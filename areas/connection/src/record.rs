@@ -7,24 +7,14 @@ use oxiflipper_design::{
     within,
 };
 use oxiflipper_ports::{DeedState, PEER_NAME};
-use oxiflipper_ui::{Both, Change, Language, Shown, Stays, Window, words::common};
+use oxiflipper_ui::{Change, Language, Shown, Stays, Window};
 
 use crate::{
     Did, Found, Next, Work,
     deeds::{name_of, sentence},
     links::{Links, Origin},
-    words::{COMPUTER, NONE_YET, OPENING, STOPPED, THEY_DID, name_or},
+    words::*,
 };
-
-const LISTED_HERE: Both = Both("What a program does is listed here", "O que um programa fizer aparece aqui");
-const WHO: Both = Both("Who", "Quem");
-const WHEN: Both = Both("When", "Quando");
-const WHAT: Both = Both("What", "O quê");
-const PLACE: Both = Both("Place", "Local");
-const TIMES: Both = Both("Times", "Vezes");
-const RESULT: Both = Both("Result", "Resultado");
-const DONE: Both = Both("Done", "Feito");
-const GOES_ON: Both = Both("Going on", "Em curso");
 
 /// Those that are at hand.
 pub(crate) type Rows = Window<Did, 24>;
@@ -109,7 +99,7 @@ impl Record {
     }
 
     pub fn show(&self, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         let title: Label<'_> = match self.of.as_str() {
             "" => say(THEY_DID).into(),
             name => Name(name).into(),
@@ -128,9 +118,9 @@ impl Record {
             let value = match did.state {
                 DeedState::Done | DeedState::GoesOn => when.as_str(),
                 DeedState::Stopped => say(STOPPED),
-                DeedState::Failed => say(common::FAILED),
+                DeedState::Failed => say(FAILED),
             };
-            let row = Row::new(Name(sentence.as_str()), Action::press(say(common::OPEN)));
+            let row = Row::new(Name(sentence.as_str()), Action::press(say(OPEN)));
             show(row.detail(Detail::Text(value.into())));
         };
         let (heading, body) = (say(NONE_YET), say(LISTED_HERE));
@@ -175,7 +165,7 @@ impl Record {
 }
 
 fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language) {
-    let say = |words: Both| words.of(language);
+    let say = |words: Word| words.of(language);
     let who = name_or(did.who.as_str(), COMPUTER, language);
     let (thing, name) = (did.thing.as_str(), name_of(did.thing.as_str()));
     let title = if thing.is_empty() { who } else { name };
@@ -183,7 +173,7 @@ fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language)
         DeedState::Done => DONE,
         DeedState::GoesOn => GOES_ON,
         DeedState::Stopped => STOPPED,
-        DeedState::Failed => common::FAILED,
+        DeedState::Failed => FAILED,
     };
     let (when, times) = (did.when.long(language), Text::<12>::from_format(format_args!("{}", did.times)));
     let mut facts = [

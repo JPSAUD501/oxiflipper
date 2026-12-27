@@ -7,30 +7,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::{LinkWay, PEER_NAME, PeerKind, Stack, Which};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{
-    Both, Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, Stays, settings::ByCable,
-    words::common,
-};
+use oxiflipper_ui::{Change, Choice, Ending, Language, Nature, Says, Settings, Shown, Spot, Stays, settings::ByCable};
 
-use crate::{
-    Found, Next, Thing, Work,
-    radio::Radio,
-    record::Record,
-    words::{
-        BLUETOOTH, BY_CABLE, COMPUTER, CONNECTION, FORGET, FORGET_IT, FORGET_THEM, FORGETTING, KEEP, NONE_YET, OPENING,
-        THEY_DID, name_or, paired,
-    },
-};
-
-const NOW: Both = Both("Now", "Agora");
-const FORGET_ALL: Both = Both("Forget all", "Esquecer tudo");
-/// Upright, a row of a list that goes on has two dots too few for the words of the other way.
-const FORGET_ALL_UPRIGHT: Both = Both("Forget all", "Tirar todos");
-const THEY_DID_UPRIGHT: Both = Both("What they did", "Histórico");
-const BY: Both = Both("By", "Por");
-const CABLE: Both = Both("Cable", "Cabo");
-const SEEN: Both = Both("Last seen", "Visto");
-const IT_DID: Both = Both("What it did", "O que fez");
+use crate::{Found, Next, Thing, Work, radio::Radio, record::Record, words::*};
 
 /// Eight programs, as many phones as the second core keeps, and what is on the cable.
 const MOST: usize = 41;
@@ -428,7 +407,7 @@ impl Links {
 
     pub fn show(&self, to: &mut Shown<'_>, settings: &Settings) {
         let language = settings.language;
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         match &self.page {
             Page::Opening(goal) => {
                 let opening = Content::Loading(say(OPENING));
@@ -459,15 +438,15 @@ impl Links {
                     Some(thing) => title(thing.name.as_str(), language),
                     None => say(CONNECTION).into(),
                 };
-                let back = Some(say(common::STOP));
+                let back = Some(say(STOP));
                 to.view("forgetting", &View { back, ..View::new(title, Content::Loading(say(FORGETTING))) });
             }
         }
     }
 
     fn show_list(&self, selected: usize, to: &mut Shown<'_>, settings: &Settings) {
-        let say = |words: Both| words.of(settings.language);
-        let (open, change) = (Action::press(say(common::OPEN)), Action::press(say(common::CHANGE)));
+        let say = |words: Word| words.of(settings.language);
+        let (open, change) = (Action::press(say(OPEN)), Action::press(say(CHANGE)));
         let is_upright = settings.turn == Turn::Portrait;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             show(match self.kind(at) {
@@ -486,7 +465,7 @@ impl Links {
                 }
                 Kind::NoneYet => Row::fact(say(NONE_YET), ""),
                 Kind::ByCable => {
-                    let now = say(settings.connection.by_cable.words());
+                    let now = settings.connection.by_cable.words().of(settings.language);
                     Row::new(say(BY_CABLE), change).detail(Detail::Choice(now.into()))
                 }
                 // There is no room for the arrow beside these words when it is upright.
@@ -566,14 +545,14 @@ const fn icon(kind: PeerKind) -> Icon {
 }
 
 fn show_thing(thing: &Thing, selected: usize, to: &mut Shown<'_>, language: Language) {
-    let say = |words: Both| words.of(language);
+    let say = |words: Word| words.of(language);
     let seen = thing.seen.short(language);
     let abouts = Links::abouts(thing);
     let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
         show(match abouts[at] {
             About::Way => Row::fact(say(BY), say(if thing.way == LinkWay::Bluetooth { BLUETOOTH } else { CABLE })),
             About::Seen => Row::fact(say(SEEN), if thing.is_here { say(NOW) } else { seen.as_str() }),
-            About::ItDid => Row::new(say(IT_DID), Action::press(say(common::OPEN))).detail(Detail::More),
+            About::ItDid => Row::new(say(IT_DID), Action::press(say(OPEN))).detail(Detail::More),
             About::Forget => Row::of(Action::press(say(FORGET))),
         });
     };

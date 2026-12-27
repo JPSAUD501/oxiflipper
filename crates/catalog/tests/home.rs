@@ -204,12 +204,18 @@ fn selected(device: &mut Device, from: usize) -> String {
     })
 }
 
+/// With names for which there is memory for all rows of a window, and with the longest that can be opened.
 #[test]
 fn a_long_shelf_goes_by_whole_and_in_order() {
+    goes_by_a_shelf("");
+    goes_by_a_shelf(&"x".repeat(220));
+}
+
+fn goes_by_a_shelf(rest: &str) {
     // No folder has them in their order, and a capital letter gives no other place.
     let path = |number: usize| match number {
-        _ if number.is_multiple_of(2) => format!("infrared/Remote {number:02}.ir"),
-        _ => format!("infrared/remote {number:02}.ir"),
+        _ if number.is_multiple_of(2) => format!("infrared/Remote {number:02}{rest}.ir"),
+        _ => format!("infrared/remote {number:02}{rest}.ir"),
     };
     let folders = ["infrared/assets/tv.ir", "infrared/Upstairs/Fan.ir"].map(String::from);
     let mut card = Card::with((0..40).map(|number| path(number * 7 % 40)).chain(folders));
@@ -217,13 +223,17 @@ fn a_long_shelf_goes_by_whole_and_in_order() {
     card.press(&mut device, &[Key::Right]);
     assert_eq!(device.screen(), "home.remotes");
     let is_at = |device: &mut Device, number: usize| {
+        let shown = selected(device, number).to_lowercase();
         let name = number.checked_sub(1).map_or("upstairs".into(), |number| format!("remote {number:02}"));
-        assert_eq!(selected(device, number).to_lowercase(), name);
+        assert!(shown.starts_with(&name), "{shown} is not {name}");
     };
     for number in 0..=40 {
         is_at(&mut device, number);
         card.press(&mut device, &[Key::Down]);
     }
+    let jobs = card.jobs;
+    device.wait_and(500, &mut |device| card.serve(device));
+    assert_eq!(card.jobs, jobs, "what is there is not read again");
     // The remotes that come with it end the tab. Then it goes round, and back the same way.
     let is_at_the_end = |device: &mut Device| assert_eq!(selected(device, 41), "Universal");
     is_at_the_end(&mut device);
@@ -609,8 +619,13 @@ fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
 
 #[test]
 fn each_place_of_a_long_menu_opens_what_it_says() {
+    opens_each_place("");
+    opens_each_place(&"x".repeat(220));
+}
+
+fn opens_each_place(folder: &str) {
     const ROWS: usize = 41;
-    let path = |row: usize| format!("/ext/subghz/Gone {row:02}.sub");
+    let path = |row: usize| format!("/ext/subghz/{folder}/Gone {row:02}.sub").replace("//", "/");
     let mut card = Card::with(std::iter::empty());
     for at in 0..9 {
         card.run(edit(&mut card.files(), List::Menu, &Edit::Remove { at: 8 - at })).expect("room");

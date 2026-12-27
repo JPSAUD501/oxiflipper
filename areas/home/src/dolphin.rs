@@ -2,13 +2,13 @@
 
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
-use oxiflipper_animations::{Act, Piece, Play, balloon, balloon_size};
+use oxiflipper_animations::{Act, Picture, Piece, Play, balloon, balloon_size};
 use oxiflipper_design::{Action, Align, Area, Canvas, Content, Ink, LINE, Name, Text, View, Weight, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Backdrop, Both, Condition, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
+use oxiflipper_ui::{Around, Backdrop, Condition, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
 
-use crate::{CELEBRATES, DOLPHIN, say_level};
+use crate::{CELEBRATES, say_level, words::*};
 
 /// How long it says that a card works, in milliseconds.
 pub const SAYS_FOR: u32 = 3_000;
@@ -28,13 +28,13 @@ pub enum Saying {
 
 impl Saying {
     /// The lines are ours, because the display held upright is only twelve letters wide.
-    const fn words(self) -> Both {
+    const fn words(self) -> Word {
         match self {
-            Self::NewLevel => Both("A new level\nPress Right", "Nível novo\nDireita abre"),
-            Self::NoCard => Both("No SD card", "Sem\ncartão SD"),
-            Self::NotRead => Both("SD card\nnot read", "Cartão SD\nnão lido"),
-            Self::NoFiles => Both("Files\nmissing\nOK repairs", "Faltam\narquivos\nOK repõe"),
-            Self::CardWorks => Both("The card\nworks", "O cartão\nfunciona"),
+            Self::NewLevel => NEW_LEVEL_HERE,
+            Self::NoCard => NO_CARD_HERE,
+            Self::NotRead => NOT_READ_HERE,
+            Self::NoFiles => NO_FILES_HERE,
+            Self::CardWorks => CARD_WORKS_HERE,
         }
     }
 }
@@ -148,8 +148,8 @@ impl Stage {
         self.play.others = self.play.others.wrapping_add(1);
     }
 
-    pub fn hear(&mut self, piece: Piece) {
-        self.act.hear(piece);
+    pub fn hear(&mut self, piece: Piece, next: &mut Picture) {
+        self.act.hear(piece, next);
     }
 
     pub fn is_over(&mut self) {
@@ -215,8 +215,8 @@ impl Stage {
         ] {
             give(words, Self { saying: Some(saying), ..Self::new() });
         }
-        let mut stage = Self::new();
-        Self::made_up(&mut |piece| stage.hear(piece));
+        let (mut stage, mut next) = (Self::new(), Picture::new());
+        Self::made_up(&mut |piece| stage.hear(piece, &mut next));
         give("an-animation", stage);
     }
 

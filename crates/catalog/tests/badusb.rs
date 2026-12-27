@@ -13,17 +13,19 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hid::{Key as Pressed, Modifiers, Report};
 use oxiflipper_ports::{Desk, Files, Me, Slot, serve};
-use oxiflipper_pretend::{self as pretend, Tasks};
+use oxiflipper_pretend::{self as pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     BadusbAssign, BadusbCheck, BadusbShuffleResult, BadusbType, BadusbTypeBy, BadusbTypeResult, JobFound, ProblemCode,
     Request,
 };
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, Order, Place, Ticket, Told, Work as _};
+use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Ticket, Told, Work as _};
 
 mod device;
 
-use device::{Device, Held, System};
+type Device = device::Device<Small>;
+type Held = oxiflipper_catalog::Held<Small>;
+type System = oxiflipper_catalog::System<Small>;
 
 const DEMO: &str = "/ext/badusb/demo.txt";
 
@@ -34,6 +36,8 @@ struct Room {
     desks: [Desk; 2],
     /// What the job has of its area, on the way there and on the way back.
     lent: Cell<Option<Held>>,
+    /// Whose code does it.
+    part: Cell<u8>,
     held: Cell<Option<(Place, Held)>>,
     /// Of the last job that came to its end.
     result: Cell<Option<Result<(), ProblemCode>>>,
@@ -49,6 +53,7 @@ impl Room {
             jobs: Runner::new(),
             desks,
             lent: Cell::new(None),
+            part: Cell::new(0),
             held: Cell::new(None),
             result: Cell::new(None),
         }
@@ -65,15 +70,20 @@ async fn works(room: &Room) {
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, keyboard, .. } = &room.device;
         let mut keyboard = keyboard.clone();
-        let ports = Ports { files: Files::new(&room.desks[0]), keyboard: &mut keyboard, clock, random };
+        let files = Files::new(&room.desks[0]);
 
         let changes = running.changes();
         let mut changes = || match changes.take()?.work {
             Work::Badusb(work) => Some(work),
             _ => None,
         };
-        let work = badusb::work(&work, permit.as_ref(), ports, &mut held, stop, &mut changes, &tell);
-        let ended = running.run(clock, || work).await;
+        let ended = if room.part.get() == 1 {
+            let ports = Ports { files, keyboard: &mut keyboard, clock };
+            let script = badusb::work_script(&work, permit.as_ref(), ports, &mut held, stop, &mut changes, &tell);
+            running.run(clock, || script).await
+        } else {
+            running.run(clock, || badusb::work(&work, files, random, stop, &tell)).await
+        };
         room.result.set(ended);
         room.held.set(Some((place, Held::Badusb(held))));
     }
@@ -88,20 +98,35 @@ struct Stage<'r> {
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room) -> Self {
+        Self::with(room, Small::default())
+    }
+
+    fn with(room: &'r Room, memory: Small) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
             serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
-        tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("there is a card") });
         tasks.add(works(room));
-        tasks.settle();
-        Self { room, tasks, device: Device::new(System::default(), Turn::Landscape, Language::English), jobs: 0 }
+        let device = Device::new(System::new(memory), Turn::Landscape, Language::English);
+        let mut stage = Self { room, tasks, device, jobs: 0 };
+        stage.mount();
+        stage
+    }
+
+    fn mount(&mut self) {
+        let room = self.room;
+        self.tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("there is a card") });
+        self.tasks.settle();
     }
 
     /// With this script on the screen, and with a computer.
     fn with_demo(room: &'r Room) -> Self {
-        let mut stage = Self::new(room);
+        Self::with_demo_in(room, Small::default())
+    }
+
+    fn with_demo_in(room: &'r Room, memory: Small) -> Self {
+        let mut stage = Self::with(room, memory);
         room.device.keyboard.connect();
         stage.device.shell.open("", Some(DEMO)).expect("this opens such files");
         stage.wait(500);
@@ -146,6 +171,7 @@ fn start(room: &Room, device: &mut Device, order: Order<Work>) {
     // What opens no screen has an empty one of its own.
     let held = device.shell.lend(order.place).unwrap_or_else(|| Held::Badusb(Box::default()));
     room.lent.set(Some(held));
+    room.part.set(device.part);
 
     let job = Job { number, effect, needs: Needs::NOTHING, work: order };
 
@@ -240,6 +266,53 @@ fn a_pause_goes_on_from_the_same_letter() {
     assert!(!room.device.keyboard.is_typing());
     stage.wait(5000);
     assert_eq!(stage.typed(), "");
+    stage.press(Key::Right);
+    stage.wait(5000);
+    assert_eq!((stage.screen(), first + &stage.typed()), ("badusb.done".to_owned(), ('a'..='z').collect()));
+}
+
+/// Where it stopped is only in the memory that the list and the script share.
+#[test]
+fn a_paused_script_is_still_there_when_its_code_comes_late() {
+    let room = Room::with(&[("badusb/demo.txt", b"DEFAULT_STRING_DELAY 100\nSTRING abcdefghijklmnopqrstuvwxyz")]);
+    let memory = Small::default();
+    let mut stage = Stage::with_demo_in(&room, memory.clone());
+    let comes = |stage: &mut Stage<'_>| {
+        stage.wait(500);
+        let how = memory.news(stage.device.now).expect("something was on its way");
+        stage.device.shell.arrived(how);
+        stage.wait(500);
+        // Nobody keeps the code of what is not on.
+        memory.forget();
+    };
+    stage.press(Key::Ok);
+    stage.wait(2000);
+    stage.press(Key::Right);
+    let first = stage.typed();
+    assert_eq!(stage.screen(), "badusb.paused");
+
+    memory.takes(500);
+    memory.forget();
+    stage.press(Key::Back);
+    comes(&mut stage);
+    assert_eq!((stage.screen().as_str(), stage.device.selected().as_str()), ("badusb", "demo.txt"));
+
+    stage.press(Key::Ok);
+    // Right goes on with a script, but only for whoever sees that it is paused. And then the card is gone.
+    stage.press(Key::Right);
+    room.device.card.pull_out();
+    stage.device.shell.sd_card(SdCard::Missing);
+    memory.has_card(false);
+    comes(&mut stage);
+    assert!(stage.device.shell.loading().is_some_and(|loading| loading.failed == Some(ProblemCode::NoCard)));
+    room.device.card.put_in();
+    memory.has_card(true);
+    stage.mount();
+    stage.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    stage.press(Key::Ok);
+    comes(&mut stage);
+    assert_eq!((stage.screen().as_str(), stage.typed().as_str()), ("badusb.paused", ""));
+
     stage.press(Key::Right);
     stage.wait(5000);
     assert_eq!((stage.screen(), first + &stage.typed()), ("badusb.done".to_owned(), ('a'..='z').collect()));

@@ -8,110 +8,89 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Trouble};
 use oxiflipper_ui::{
-    Both, Language, Settings as Device, Shown, Sight,
+    Language, Settings as Device, Shown, Sight,
     options::NoOptions,
     settings::{Alarm, Hours},
-    words::{card, common},
 };
 
 use crate::{
     Asks, Does, INTRO, Known, Lack, Screen, Settings, What,
-    rows::{
-        ABOUT, BATTERY, CHARGE, DELETE, DELETE_ALL, FORMAT, NAME, NEW, NEXT, PASSCODE, POINTS, Page, RESET, Rows, SAVE,
-        SPEED, Seen, TIME, USE_IT, name,
-    },
+    rows::{Page, Rows, Seen, name},
     say::{self, NOTHING, Short, short},
+    words::*,
 };
 
-const NO_SUCH_TIME: Both = Both("No such time", "Hora não existe");
-const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
-const LEAVE_IN: Both = Both("Leave the card in", "Não tire o cartão");
-const READING: Both = Both("Reading the SD card", "Lendo o cartão SD");
-const RESTARTING: Both = Both("Restarting", "Reiniciando");
-const STILL_SAVING: Both = Both("It is still saving", "Ainda está salvando");
-pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
-const PUT_BACK: Both = Both("Put back", "Repor");
 /// What it needs from a card, in bytes each second for what is written in blocks of 512. **Assumed**, until cards were
 /// measured on a device.
 const FAST_ENOUGH: u32 = 80_000;
 
-const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// A question, for the person here and for one that a program asked for.
+pub(crate) struct Asked {
+    title: Word,
+    icon: Icon,
+    no: Word,
+    yes: Word,
+}
 
-const GUIDE: Both = Both(
-    "It is made of the arrows and OK. It protects this Flipper, not the SD card: who takes the card out can read it.\n\n\
-     With USB or Bluetooth while locked on, a paired program can use and unlock it without the passcode.\n\n\
-     Forgot it? Hold Up while it starts. That removes the passcode, for you and for anyone who knows this.",
-    "Ele é feito das setas e do OK. Protege este Flipper, mas não o cartão SD: quem tirar o cartão pode ler.\n\n\
-     Com USB ou Bluetooth ligado no bloqueio, um programa pareado usa e desbloqueia sem o código.\n\n\
-     Esqueceu? Segure Cima ao ligar. Isso tira o código, para você e para quem mais souber.",
-);
+pub(crate) static FORMATS: Asked = Asked { title: FORMAT_FOR_GOOD, icon: Icon::SdCard, no: KEEP, yes: FORMAT };
+pub(crate) static RESETS: Asked = Asked { title: RESET_FOR_GOOD, icon: Icon::Warning, no: KEEP, yes: RESET };
+pub(crate) static WIPES: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE_ALL };
+static DELETES_ALARM: Asked = Asked { title: FOR_GOOD, icon: Icon::Trash, no: KEEP, yes: DELETE };
+static OPENS_USB: Asked = Asked { title: SKIP_THE_PASSCODE, icon: Icon::Usb, no: NO, yes: ALLOW };
+static OPENS_BLUETOOTH: Asked = Asked { title: SKIP_THE_PASSCODE, icon: Icon::Bluetooth, no: NO, yes: ALLOW };
+static ERASES_AFTER_TEN: Asked = Asked { title: DELETE_AT_10_WRONG, icon: Icon::Warning, no: NO, yes: TURN_ON };
 
-/// The words of a question, for the person here and for one that a program asked for.
-pub(crate) struct Asked<'a> {
-    pub title: Both,
-    pub icon: Icon,
+/// What a question is about, and who wants it when that is a program.
+#[derive(Default)]
+pub(crate) struct Over<'a> {
     pub thing: &'a str,
     pub words: &'a str,
     pub by: &'a str,
-    pub no: Both,
-    pub yes: Both,
 }
 
-impl Asked<'_> {
-    pub fn show(&self, screen: &'static str, selected: usize, to: &mut Shown<'_>, language: Language) {
+impl Asked {
+    pub fn show(&self, screen: &'static str, over: &Over<'_>, selected: usize, to: &mut Shown<'_>, language: Language) {
         let answers = [Action::press(self.no.of(language)), Action::press(self.yes.of(language)).commits()];
-        let Self { icon, words, by, .. } = *self;
-        let question = Question { icon, thing: Name(self.thing), words, by, answers: &answers, selected };
+        let Over { thing, words, by } = *over;
+        let question = Question { icon: self.icon, thing: Name(thing), words, by, answers: &answers, selected };
         to.view(screen, &View::new(self.title.of(language), Content::Question(question)));
-    }
-
-    pub fn format<'a>(thing: &'a str, words: &'a str, by: &'a str) -> Asked<'a> {
-        let title = Both("Format for good?", "Formatar de vez?");
-        Asked { title, icon: Icon::SdCard, thing, words, by, no: common::KEEP, yes: FORMAT }
-    }
-
-    pub fn reset<'a>(thing: &'a str, words: &'a str, by: &'a str) -> Asked<'a> {
-        let title = Both("Reset for good?", "Restaurar de vez?");
-        Asked { title, icon: Icon::Warning, thing, words, by, no: common::KEEP, yes: RESET }
-    }
-
-    pub fn wipe<'a>(thing: &'a str, words: &'a str, by: &'a str) -> Asked<'a> {
-        Asked { title: FOR_GOOD, icon: Icon::Trash, thing, words, by, no: common::KEEP, yes: DELETE_ALL }
     }
 }
 
 /// All of a card, as the question says it.
 pub(crate) fn all_of_it(kilobytes: u64, language: Language) -> Short {
-    short!("{}: {}", Both("All of it goes", "Apaga tudo").of(language), say::size(kilobytes, language).as_str())
+    short!("{}: {}", ALL_OF_IT_GOES.of(language), say::size(kilobytes, language).as_str())
 }
 
-/// The body of a message that says what is there and what to do.
+/// A message that says what is there and what to do.
 pub(crate) struct Notice {
     name: &'static str,
-    title: Both,
-    heading: Both,
-    body: Both,
+    icon: Icon,
+    title: Word,
+    heading: Word,
+    body: Word,
     /// What OK does, and whether it writes.
-    ok: Option<(Both, bool)>,
-    back: Option<Both>,
+    ok: Option<(Word, bool)>,
+    back: Option<Word>,
 }
 
 impl Notice {
-    pub const fn new(name: &'static str, title: Both, heading: Both, body: Both) -> Self {
-        Self { name, title, heading, body, ok: None, back: None }
+    pub const fn new(name: &'static str, icon: Icon, title: Word, heading: Word, body: Word) -> Self {
+        Self { name, icon, title, heading, body, ok: None, back: None }
     }
 
-    pub const fn ok(self, words: Both, commits: bool) -> Self {
+    pub const fn ok(self, words: Word, commits: bool) -> Self {
         Self { ok: Some((words, commits)), ..self }
     }
 
-    pub const fn back(self, words: Both) -> Self {
+    pub const fn back(self, words: Word) -> Self {
         Self { back: Some(words), ..self }
     }
 
-    pub fn show(&self, icon: Icon, progress: Option<Progress>, to: &mut Shown<'_>, language: Language) {
+    pub fn show(&self, percent: Option<u8>, to: &mut Shown<'_>, language: Language) {
         let (heading, body) = (self.heading.of(language), self.body.of(language));
-        let message = Message { picture: Picture::Icon(icon), heading, body, progress };
+        let progress = percent.map(Progress::Known);
+        let message = Message { picture: Picture::Icon(self.icon), heading, body, progress };
         let action = self.ok.map(|(words, commits)| {
             let action = Action::press(words.of(language));
             if commits { action.commits() } else { action }
@@ -122,28 +101,19 @@ impl Notice {
 }
 
 impl Lack {
-    fn notice(self) -> (Icon, Notice) {
+    const fn notice(self) -> &'static Notice {
+        const fn of(name: &'static str, icon: Icon, heading: Word, body: Word) -> Notice {
+            Notice::new(name, icon, CARD, heading, body)
+        }
         match self {
-            Self::Missing => (Icon::SdCard, Notice::new("card.missing", card::TITLE, card::MISSING, card::PUT_ONE_IN)),
-            Self::Gone => {
-                let notice = Notice::new("card.gone", card::TITLE, card::GONE, card::PUT_BACK);
-                (Icon::Warning, Notice { back: Some(card::LEAVE), ..notice })
+            Self::Missing => const { &of("card.missing", Icon::SdCard, CARD_MISSING, CARD_PUT_ONE_IN) },
+            Self::Gone => const { &of("card.gone", Icon::Warning, CARD_GONE, CARD_PUT_BACK).back(CARD_LEAVE) },
+            Self::NotRead => const { &of("card.bad", Icon::Warning, CARD_NOT_READ, CARD_TRY_ANOTHER).ok(CARD, false) },
+            Self::Released { is_power_needed: false } => {
+                const { &of("card.out", Icon::SdCard, TAKE_IT_OUT_NOW, TURNS_PIN_9_OFF).ok(USE_IT, true) }
             }
-            Self::NotRead => (
-                Icon::Warning,
-                Notice::new("card.bad", card::TITLE, card::NOT_READ, card::TRY_ANOTHER).ok(card::TITLE, false),
-            ),
-            Self::Released { is_power_needed } => {
-                let heading = Both("Take it out now", "Pode tirar");
-                let body = if is_power_needed {
-                    Both(
-                        "If it does not come back, unplug what is on pin 9",
-                        "Se não voltar, solte o que está no pino 9",
-                    )
-                } else {
-                    Both("Using it again turns pin 9 off for a moment", "Usar de novo desliga o pino 9 por um instante")
-                };
-                (Icon::SdCard, Notice::new("card.out", card::TITLE, heading, body).ok(USE_IT, true))
+            Self::Released { is_power_needed: true } => {
+                const { &of("card.out", Icon::SdCard, TAKE_IT_OUT_NOW, UNPLUG_PIN_9).ok(USE_IT, true) }
             }
         }
     }
@@ -151,40 +121,44 @@ impl Lack {
 
 /// What went wrong, and what can be done about it. The same reasons are said in the same words, whatever the person
 /// wanted to do.
-fn trouble(does: Does, trouble: Trouble) -> Notice {
-    let nothing = Both("", "");
+const fn trouble(does: Does, trouble: Trouble) -> &'static Notice {
+    const fn of(name: &'static str, title: Word, heading: Word, body: Word) -> Notice {
+        Notice::new(name, Icon::Warning, title, heading, body)
+    }
+    const fn not_formatted(why: Word) -> Notice {
+        of("card.failed", FORMAT, NOT_FORMATTED, why).ok(TRY_AGAIN, false)
+    }
+    const fn not_deleted(why: Word) -> Notice {
+        of("wipe.failed", DELETE_ALL, NOT_DELETED, why).ok(TRY_AGAIN, false)
+    }
     match (does, trouble) {
-        (Does::Format, trouble) => {
-            let body = match trouble {
-                Trouble::Locked => card::LOCKED,
-                Trouble::NoCard | Trouble::OtherCard => card::GONE,
-                _ => card::TRY_ANOTHER,
-            };
-            let heading = Both("Not formatted", "Não formatou");
-            Notice::new("card.failed", FORMAT, heading, body).ok(common::TRY_AGAIN, false)
-        }
-        (Does::Reset, _) => Notice::new("reset.failed", RESET, common::FAILED, nothing),
-        (Does::Wipe, trouble) => {
-            // Once it began there is no way back from it, and how it went is told after the start.
-            let body = if trouble == Trouble::InUse { STILL_SAVING } else { nothing };
-            let heading = Both("Not deleted", "Não apagou");
-            Notice::new("wipe.failed", DELETE_ALL, heading, body).ok(common::TRY_AGAIN, false)
-        }
-        (Does::Restart, _) => Notice::new("restart.failed", BATTERY, common::FAILED, nothing),
-        (Does::Card, _) | (_, Trouble::InUse) => {
-            let (heading, body) = (Both("Leave it in", "Não tire ainda"), STILL_SAVING);
-            Notice::new("card.in-use", card::TITLE, heading, body)
-        }
-        (_, Trouble::Full) => Notice::new("card.full", SPEED, card::FULL, card::DELETE_FIRST),
-        (_, Trouble::Locked) => {
-            Notice::new("card.locked", SPEED, card::LOCKED, card::ONLY_OPENS).ok(common::TRY_AGAIN, true)
-        }
+        (Does::Format, Trouble::Locked) => const { &not_formatted(CARD_LOCKED) },
+        (Does::Format, Trouble::NoCard | Trouble::OtherCard) => const { &not_formatted(CARD_GONE) },
+        (Does::Format, _) => const { &not_formatted(CARD_TRY_ANOTHER) },
+        (Does::Reset, _) => const { &of("reset.failed", RESET, FAILED, NOTHING_MORE) },
+        // Once it began there is no way back from it, and how it went is told after the start.
+        (Does::Wipe, Trouble::InUse) => const { &not_deleted(STILL_SAVING) },
+        (Does::Wipe, _) => const { &not_deleted(NOTHING_MORE) },
+        (Does::Restart, _) => const { &of("restart.failed", BATTERY, FAILED, NOTHING_MORE) },
+        (Does::Card, _) | (_, Trouble::InUse) => const { &of("card.in-use", CARD, LEAVE_IT_IN, STILL_SAVING) },
+        (_, Trouble::Full) => const { &of("card.full", SPEED, CARD_FULL, CARD_DELETE_FIRST) },
+        (_, Trouble::Locked) => const { &of("card.locked", SPEED, CARD_LOCKED, CARD_ONLY_OPENS).ok(TRY_AGAIN, true) },
         (Does::Measure, _) => {
-            let heading = Both("Not measured", "Não mediu");
-            Notice::new("card.unmeasured", SPEED, heading, card::TRY_ANOTHER).ok(common::TRY_AGAIN, true)
+            const { &of("card.unmeasured", SPEED, NOT_MEASURED, CARD_TRY_ANOTHER).ok(TRY_AGAIN, true) }
         }
     }
 }
+
+static NOT_MEASURED_SO_FAR: Notice =
+    Notice::new("card.speed", Icon::SdCard, SPEED, NOT_MEASURED_YET, WRITES_ONE_FILE).ok(MEASURE, true);
+static MEASURES: Notice = Notice::new("card.measuring", Icon::SdCard, SPEED, MEASURING, LEAVE_IN).back(STOP);
+static IS_FORMATTING: Notice = Notice::new("card.formatting", Icon::SdCard, FORMAT, FORMATTING, LEAVE_IN);
+static IS_READY: Notice = Notice::new("card.ready", Icon::Check, FORMAT, READY, CARD_IS_EMPTY);
+static IS_READY_AND_BARE: Notice =
+    Notice::new("card.ready", Icon::Check, FORMAT, READY, CARD_IS_EMPTY).ok(PUT_BACK, true);
+static IS_SAVED: Notice =
+    Notice::new("lock.passcode.done", Icon::Check, PASSCODE, PASSCODE_SAVED, REMEMBER_IT).ok(GOT_IT, false);
+static IS_REMOVED: Notice = Notice::new("lock.passcode.removed", Icon::Check, PASSCODE, PASSCODE_REMOVED, NOTHING_MORE);
 
 /// A clock on the display, with what can be typed in it.
 pub(crate) fn dial(hour: u8, minute: u8, settings: &Device) -> Dial {
@@ -212,6 +186,15 @@ pub(crate) fn read(dial: &Dial) -> Option<Alarm> {
     Alarm::at(hour, minute)
 }
 
+/// Names, each with what is known of it, so many at once as a screen has.
+fn facts<'a, const COUNT: usize>(known: &[(Word, &'a str)], language: Language) -> [Fact<'a>; COUNT] {
+    let mut facts = [Fact::new("", ""); COUNT];
+    for (fact, (name, value)) in facts.iter_mut().zip(known) {
+        *fact = Fact::new(name.of(language), value);
+    }
+    facts
+}
+
 fn details(name: &'static str, title: &str, facts: &[Fact<'_>], scroll: &Scroll, to: &mut Shown<'_>) {
     to.view(name, &View::new(title, Content::Details(Details { facts, scroll })));
 }
@@ -221,180 +204,178 @@ struct Written {
     charge: Short,
     state: Short,
     /// Without a cable what the device uses, and with one what the charger gives.
-    flow: (Both, Short),
+    flow: (Word, Short),
     health: Short,
     voltage: Short,
     temperature: Short,
     on_for: Short,
 }
 
-const USES: Both = Both("Uses", "Consumo");
 /// A device that uses more than this for long is soon empty, in milliamperes. As in Momentum.
 const A_LOT: u16 = 100;
 
 impl Written {
     fn new(power: Option<Power>, sight: &Sight<'_, NoOptions>) -> Self {
         let (language, settings) = (sight.language(), sight.settings);
-        let Some(power) = power else {
-            let nothing = || Short::of(NOTHING);
-            return Self {
-                charge: nothing(),
-                state: nothing(),
-                flow: (USES, nothing()),
-                health: nothing(),
-                voltage: nothing(),
-                temperature: nothing(),
-                on_for: nothing(),
-            };
+        let nothing = Short::of(NOTHING);
+        let mut written = Self {
+            charge: nothing.clone(),
+            state: nothing.clone(),
+            flow: (USES, nothing.clone()),
+            health: nothing.clone(),
+            voltage: nothing.clone(),
+            temperature: nothing.clone(),
+            on_for: nothing,
         };
+        let Some(power) = power else { return written };
         let state = match power.state {
-            Charging::InUse => Both("In use", "Em uso"),
-            Charging::Charging => Both("Charging", "Em carga"),
-            Charging::Full => Both("Full", "Cheia"),
-            Charging::Held => Both("Held at", "Parada em"),
-            Charging::Resting => Both("Resting", "Descansando"),
+            Charging::InUse => IN_USE,
+            Charging::Charging => CHARGING,
+            Charging::Full => IS_FULL,
+            Charging::Held => HELD_AT,
+            Charging::Resting => RESTING,
         };
-        let state = match power.state {
+        written.state = match power.state {
             Charging::Held => short!("{} {}%", state.of(language), settings.power.charge_up_to.get()),
             _ => Short::of(state.of(language)),
         };
-        let flow = match power.charger {
-            Some(charger) => {
-                (Both("Charger", "Carregador"), say::charger(charger.millivolts, charger.milliamps, language))
-            }
+        written.flow = match power.charger {
+            Some(charger) => (CHARGER, say::charger(charger.millivolts, charger.milliamps, language)),
             None => {
                 let used = power.milliamps.unsigned_abs();
-                let much = if used > A_LOT { Both(", a lot", ", alto").of(language) } else { "" };
+                let much = if used > A_LOT { A_LOT_MORE.of(language) } else { "" };
                 (USES, short!("{used}\u{a0}mA{much}"))
             }
         };
-        Self {
-            charge: short!("{}%", power.percent),
-            state,
-            flow,
-            health: short!("{}%", power.health),
-            voltage: say::volts(power.millivolts, language),
-            temperature: say::degrees(power.temperature, settings.advanced.units, language),
-            on_for: say::duration(power.on_for),
-        }
+        (written.charge, written.health) = (say::percent(power.percent.into()), say::percent(power.health.into()));
+        written.voltage = say::volts(power.millivolts, language);
+        written.temperature = say::degrees(power.temperature, settings.advanced.units, language);
+        written.on_for = say::duration(power.on_for);
+        written
     }
 }
 
-const HEALTH: Both = Both("Health", "Saúde");
-const VOLTAGE: Both = Both("Voltage", "Tensão");
-
 fn show_battery(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let say = |words| sight.say(words);
+    let language = sight.language();
     let written = Written::new(known.power.flatten(), sight);
     let (flow, flows) = &written.flow;
     let has_no_answer = known.power == Some(None);
-    let no_answer = say(Both("No answer. Turn it off and on", "Sem resposta. Desligue e ligue"));
-    let state = Fact::new(say(Both("State", "Estado")), if has_no_answer { no_answer } else { written.state.as_str() });
-    let charge = Fact::new(say(CHARGE), written.charge.as_str());
-    // What is wrong comes first.
-    let [first, second] = if has_no_answer { [state, charge] } else { [charge, state] };
-    let facts = [
-        first,
-        second,
-        Fact::new(say(*flow), flows.as_str()),
-        Fact::new(say(HEALTH), written.health.as_str()),
-        Fact::new(say(VOLTAGE), written.voltage.as_str()),
-        Fact::new(say(Both("Temperature", "Temperatura")), written.temperature.as_str()),
-        Fact::new(say(Both("On for", "Ligado há")), written.on_for.as_str()),
+    let state = if has_no_answer { NO_ANSWER.of(language) } else { written.state.as_str() };
+    let mut all = [
+        (CHARGE, written.charge.as_str()),
+        (STATE, state),
+        (*flow, flows.as_str()),
+        (HEALTH, written.health.as_str()),
+        (VOLTAGE, written.voltage.as_str()),
+        (TEMPERATURE, written.temperature.as_str()),
+        (ON_FOR, written.on_for.as_str()),
     ];
-    details("battery.details", say(BATTERY), &facts, scroll, to);
+    // What is wrong comes first.
+    if has_no_answer {
+        all.swap(0, 1);
+    }
+    details("battery.details", BATTERY.of(language), &facts::<7>(&all, language), scroll, to);
 }
 
 fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let say = |words| sight.say(words);
+    let language = sight.language();
+    let title = CARD.of(language);
     let Some(CardIs::InUse(card)) = &known.card else {
-        return to.view("card.details", &View::new(say(card::TITLE), Content::Loading(say(READING))));
+        return to.view("card.details", &View::new(title, Content::Loading(READING.of(language))));
     };
-    let (free, all) = (say::size(card.free_kilobytes, sight.language()), say::size(card.kilobytes, sight.language()));
+    let (free, all) = (say::size(card.free_kilobytes, language), say::size(card.kilobytes, language));
     let revision = short!("{}.{}", card.revision.0, card.revision.1);
     let serial = short!("{:08X}", card.serial);
     let made = short!("{:02}/{}", card.month, card.year);
-    let facts = [
-        Fact::new(say(NAME), card.name.as_str()),
-        Fact::new(say(Both("Free", "Livre")), free.as_str()),
-        Fact::new(say(Both("Size", "Tamanho")), all.as_str()),
-        Fact::new(say(Both("Format", "Formato")), card.format.as_str()),
-        Fact::new(say(Both("Maker", "Fabricante")), card.maker.as_str()),
-        Fact::new(say(Both("Product", "Produto")), card.product.as_str()),
-        Fact::new(say(Both("Revision", "Revisão")), revision.as_str()),
-        Fact::new(say(SERIAL), serial.as_str()),
-        Fact::new(say(Both("Made in", "Feito em")), made.as_str()),
+    let all = [
+        (NAME, card.name.as_str()),
+        (FREE, free.as_str()),
+        (SIZE, all.as_str()),
+        (MADE_AS, card.format.as_str()),
+        (MAKER, card.maker.as_str()),
+        (PRODUCT, card.product.as_str()),
+        (REVISION, revision.as_str()),
+        (SERIAL, serial.as_str()),
+        (MADE_IN, made.as_str()),
     ];
-    details("card.details", say(card::TITLE), &facts, scroll, to);
+    details("card.details", title, &facts::<9>(&all, language), scroll, to);
 }
 
-const SERIAL: Both = Both("Serial", "Série");
+/// What does not change. The marks are those that the hardware was sold with, as Momentum shows them. One that is only a
+/// picture there is its name here, and one with an empty number there has none here either.
+static MARKS: [(Word, Word); 15] = [
+    (MODEL, FLIPPER_ZERO),
+    (FCC_ID, FCC_NUMBER),
+    (IC, IC_NUMBER),
+    (MAKER, FLIPPER_DEVICES),
+    (USA, FCC),
+    (EUROPE, CE),
+    (UK, UKCA),
+    (AUSTRALIA, RCM),
+    (EURASIA, EAC),
+    (JAPAN, MIC),
+    (CHINA, SRRC),
+    (MEXICO, NOM),
+    (TAIWAN, NCC),
+    (ADDRESS, PHILADELPHIA),
+    (ON_THE_WEB, COMPLIANCE),
+];
 
 fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let say = |words| sight.say(words);
+    const KNOWN: usize = 17;
+    let language = sight.language();
     let settings = sight.settings;
     let written = Written::new(known.power.flatten(), sight);
-    let facts = known.facts.as_ref();
-    let text = |of: fn(&oxiflipper_ports::machine::Facts) -> &str| facts.map_or(NOTHING, of);
-    let made = facts.map_or(Short::of(NOTHING), |facts| say::date(facts.made, settings.clock.date));
-    let agents = facts.map_or(Short::of(NOTHING), |facts| short!("API {}", facts.api.as_str()));
-    let free = |kilobytes: u32| short!("{kilobytes} {}", say(Both("KB free", "KB livres")));
-    let own = facts.map_or(Short::of(NOTHING), |facts| match facts.own_free_kilobytes {
-        Some(kilobytes) => free(kilobytes),
-        None => Short::of(say(Both("Not read: use Reset", "Não lida: use Restaurar"))),
-    });
-    let apps = facts.map_or(Short::of(NOTHING), |facts| free(facts.apps_free_kilobytes));
-    let case = facts.map_or(NOTHING, |facts| match facts.case {
-        Case::Unknown => NOTHING,
-        Case::Black => say(Both("Black", "Preta")),
-        Case::White => say(Both("White", "Branca")),
-        Case::Clear => say(Both("Clear", "Incolor")),
-    });
+    let mut texts = [NOTHING; 6];
+    let [mut made, mut agents, mut own, mut apps] = [(); 4].map(|()| Short::of(NOTHING));
+    if let Some(facts) = &known.facts {
+        let case = match facts.case {
+            Case::Unknown => NOTHING,
+            Case::Black => BLACK.of(language),
+            Case::White => WHITE.of(language),
+            Case::Clear => CLEAR.of(language),
+        };
+        let (commit, radio, hardware) = (facts.commit.as_str(), facts.radio.as_str(), facts.hardware.as_str());
+        texts = [commit, radio, hardware, facts.region.as_str(), case, facts.serial.as_str()];
+        let free = |kilobytes: u32| short!("{kilobytes} {}", KB_FREE.of(language));
+        made = say::date(facts.made, settings.clock.date);
+        agents = short!("API {}", facts.api.as_str());
+        own = facts.own_free_kilobytes.map_or(Short::of(USE_RESET.of(language)), free);
+        apps = free(facts.apps_free_kilobytes);
+    }
+    let [commit, radio, hardware, region, case, serial] = texts;
     let (flow, flows) = &written.flow;
-    // The marks are those that the hardware was sold with, as Momentum shows them. One that is only a picture there is
-    // its name here, and one with an empty number there has none here either.
-    let facts = [
-        Fact::new(say(NAME), name(settings, known)),
-        Fact::new(say(Both("Version", "Versão")), VERSION),
-        Fact::new(say(BATTERY), written.charge.as_str()),
-        Fact::new(say(HEALTH), written.health.as_str()),
-        Fact::new(say(VOLTAGE), written.voltage.as_str()),
-        Fact::new(say(*flow), flows.as_str()),
-        Fact::new("Oxiflipper", say(Both("Unofficial and free, under GPL 3.0", "Não oficial e livre, sob GPL 3.0"))),
-        Fact::new(say(Both("Made on", "Feita em")), made.as_str()),
-        Fact::new("Commit", text(|facts| facts.commit.as_str())),
-        Fact::new(say(Both("For agents", "Para agentes")), agents.as_str()),
-        Fact::new(say(Both("Radio stack", "Rádio BT")), text(|facts| facts.radio.as_str())),
-        Fact::new("Hardware", text(|facts| facts.hardware.as_str())),
-        Fact::new(say(Both("Region", "Região")), text(|facts| facts.region.as_str())),
-        Fact::new(say(Both("Case", "Caixa")), case),
-        Fact::new(say(SERIAL), text(|facts| facts.serial.as_str())),
-        Fact::new(say(Both("Own memory", "Memória")), own.as_str()),
-        Fact::new(say(Both("For apps", "Para apps")), apps.as_str()),
-        Fact::new(say(Both("Model", "Modelo")), "Flipper Zero FZ.1"),
-        Fact::new("FCC ID", "2A2V6-FZ"),
-        Fact::new("IC", "27624-FZ"),
-        Fact::new(say(Both("Maker", "Fabricante")), "Flipper Devices Inc."),
-        Fact::new(say(Both("USA", "EUA")), "FCC"),
-        Fact::new(say(Both("Europe", "Europa")), "CE, WEEE"),
-        Fact::new(say(Both("UK", "Reino Unido")), "UKCA"),
-        Fact::new(say(Both("Australia", "Austrália")), "RCM"),
-        Fact::new(say(Both("Eurasia", "Eurásia")), "EAC"),
-        Fact::new(say(Both("Japan", "Japão")), "MIC"),
-        Fact::new("China", "SRRC, 5.0 V, 1.0 A"),
-        Fact::new(say(Both("Mexico", "México")), "NOM, NYCE"),
-        Fact::new("Taiwan", "NCC"),
-        Fact::new(say(Both("Address", "Endereço")), "Suite B #551, 2803 Philadelphia Pike, Claymont, DE, USA 19703"),
-        Fact::new(say(Both("On the web", "Na web")), "www.flipp.dev/compliance"),
+    let first = [
+        (NAME, name(settings, known)),
+        (VERSION, env!("CARGO_PKG_VERSION")),
+        (BATTERY, written.charge.as_str()),
+        (HEALTH, written.health.as_str()),
+        (VOLTAGE, written.voltage.as_str()),
+        (*flow, flows.as_str()),
+        (OXIFLIPPER, UNOFFICIAL.of(language)),
+        (MADE_ON, made.as_str()),
+        (COMMIT, commit),
+        (FOR_AGENTS, agents.as_str()),
+        (RADIO_STACK, radio),
+        (HARDWARE, hardware),
+        (REGION, region),
+        (CASE, case),
+        (SERIAL, serial),
+        (OWN_MEMORY, own.as_str()),
+        (FOR_APPS, apps.as_str()),
     ];
-    let action = sight.has(INTRO).then(|| Action::press(say(Both("Intro", "Abertura"))));
+    let mut facts = facts::<{ KNOWN + MARKS.len() }>(&first, language);
+    for (fact, (name, value)) in facts[KNOWN..].iter_mut().zip(&MARKS) {
+        *fact = Fact::new(name.of(language), value.of(language));
+    }
+    let action = sight.has(INTRO).then(|| Action::press(SEE_INTRO.of(language)));
     let content = Content::Details(Details { facts: &facts, scroll });
-    to.view("about", &View { action, ..View::new(say(ABOUT), content) });
+    to.view("about", &View { action, ..View::new(ABOUT.of(language), content) });
 }
 
 fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let say = |words| sight.say(words);
-    let (read, written) = (say(Both("Read", "Lido")), say(Both("Written", "Escrito")));
+    let (read, written) = (say(READ), say(WRITTEN));
     // From what matters most to what hardly does.
     let order = [4, 5, 3, 2, 1, 0];
     let texts = order.map(|at| {
@@ -406,221 +387,148 @@ fn show_speeds(speeds: &Speeds, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sig
         ]
     });
     let is_good = speeds.0[order[0]].written >= FAST_ENOUGH;
-    let short = if is_good { Both("Good", "Bom") } else { Both("Slow. Try another", "Lento. Troque") };
-    let mut facts = [Fact::new(say(Both("In short", "Resumo")), say(short)); 13];
+    let mut facts = [Fact::new(say(IN_SHORT), say(if is_good { GOOD } else { SLOW })); 13];
     for (fact, (name, value)) in facts[1..].iter_mut().zip(texts.iter().flatten()) {
         *fact = Fact::new(name.as_str(), value.as_str());
     }
     let content = Content::Details(Details { facts: &facts, scroll });
-    let action = Some(Action::press(say(common::TRY_AGAIN)).commits());
+    let action = Some(Action::press(say(TRY_AGAIN)).commits());
     to.view("card.speeds", &View { action, ..View::new(say(SPEED), content) });
 }
 
 fn show_keyboard(keyboard: &Keyboard, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let words = Commands {
-        save: sight.say(SAVE),
-        space: sight.say(Both("Space", "Espaço")),
-        erase: sight.say(DELETE),
-        all: sight.say(Both("All", "Tudo")),
-        taken: sight.say(Both("Name in use", "Nome em uso")),
-    };
+    let [save, space, erase, all, taken] =
+        [SAVE, SPACE, DELETE, ALL_LETTERS, NAME_IN_USE].map(|words| sight.say(words));
+    let words = Commands { save, space, erase, all, taken };
     to.view("name.type", &View::new(sight.say(NAME), Content::Keyboard { keyboard, words }));
 }
 
 impl Settings {
     pub(crate) fn show_screen(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words| sight.say(words), sight.language());
-        if let Some((icon, notice)) = self.lack().map(Lack::notice) {
-            return notice.show(icon, None, to, language);
+        if let Some(lack) = self.lack() {
+            return lack.notice().show(None, to, language);
         }
-        match &self.screen {
-            Screen::List(page, item) => {
-                let has = |screen: &str| sight.has(screen);
-                let seen = Seen { settings: sight.settings, known: &self.known, alarms: &self.alarms, has: &has };
-                let (selected, _) = seen.find(*page, *item);
-                let rows = |note, is_selected: bool| Rows {
-                    sight,
-                    known: &self.known,
-                    alarms: &self.alarms,
-                    page: *page,
-                    alarm: self.alarm,
-                    note,
-                    is_short: !is_selected && sight.settings.turn == Turn::Portrait,
-                };
-                let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    if let Some(item) = seen.rows(*page).nth(at) {
-                        let is_selected = at == selected;
-                        rows(self.note.as_ref().filter(|_| is_selected), is_selected).show(item, show);
-                    }
-                };
-                let empty = Message {
-                    picture: Picture::Icon(Icon::Clock),
-                    heading: say(Both("None yet", "Nenhum ainda")),
-                    body: say(Both("It rings even in silence", "Toca até no silencioso")),
-                    progress: None,
-                };
-                let empty = (*page == Page::Alarms).then_some(empty);
-                let action = empty.is_some().then_some(Action::press(say(NEW)));
-                let list = List { count: seen.rows(*page).count(), selected, row: &row, empty };
-                to.view(page.name(), &View { action, ..View::new(say(page.title()), Content::List(list)) });
-            }
+        let (notice, percent) = match &self.screen {
+            Screen::List(page, item) => return self.show_list(*page, *item, to, sight),
             Screen::Time { dial, began, what } => {
                 let (name, title, ok) = match what {
-                    What::Clock => ("clock.time", TIME, Action::press(say(Both("Set", "Acertar"))).commits()),
-                    What::Alarm(_) => ("alarm.time", Both("Rings at", "Toca às"), Action::press(say(SAVE)).commits()),
+                    What::Clock => ("clock.time", TIME, Action::press(say(SET)).commits()),
+                    What::Alarm(_) => ("alarm.time", RINGS_AT, Action::press(say(SAVE)).commits()),
                 };
                 let time = read(dial);
                 let note = if time.is_some() { "" } else { say(NO_SUCH_TIME) };
                 // Looking at the clock never sets it back.
                 let action = time.filter(|time| Some(*time) != *began).map(|_| ok);
                 let content = Content::Dial(Dialing { dial, unit: "", note });
-                to.view(name, &View { action, ..View::new(say(title), content) });
+                return to.view(name, &View { action, ..View::new(say(title), content) });
             }
             Screen::Points(dial) => {
                 let content = Content::Dial(Dialing { dial, unit: "", note: "" });
                 let action = Some(Action::press(say(SAVE)));
-                to.view("dolphin.points", &View { action, ..View::new(say(POINTS), content) });
+                return to.view("dolphin.points", &View { action, ..View::new(say(POINTS), content) });
             }
-            Screen::Typing(keyboard) => show_keyboard(keyboard, to, sight),
-            Screen::Battery(scroll) => show_battery(&self.known, scroll, to, sight),
-            Screen::Card(scroll) => show_card(&self.known, scroll, to, sight),
-            Screen::About(scroll) => show_about(&self.known, scroll, to, sight),
-            Screen::Out => {
-                let is_power_needed = self.known.card == Some(CardIs::Released { is_power_needed: true });
-                let (icon, notice) = Lack::Released { is_power_needed }.notice();
-                notice.show(icon, None, to, language);
+            Screen::Typing(keyboard) => return show_keyboard(keyboard, to, sight),
+            Screen::Battery(scroll) => return show_battery(&self.known, scroll, to, sight),
+            Screen::Card(scroll) => return show_card(&self.known, scroll, to, sight),
+            Screen::About(scroll) => return show_about(&self.known, scroll, to, sight),
+            Screen::Speeds(speeds, scroll) => return show_speeds(speeds, scroll, to, sight),
+            Screen::Asks(asks, selected) => return self.show_question(asks, *selected, to, sight),
+            Screen::Goes(Does::Wipe, percent) => {
+                let journey = Journey { heading: say(DELETING_ALL), body: say(LEAVE_IT_ON), percent: *percent };
+                return to.view("wiping", &View::new("", Content::Journey(journey)));
             }
-            Screen::Speed(None) => {
-                let heading = Both("Not measured yet", "Ainda não medido");
-                let body = Both("It writes one file and deletes it", "Escreve um arquivo e apaga");
-                let notice = Notice::new("card.speed", SPEED, heading, body);
-                notice.ok(Both("Measure", "Medir"), true).show(Icon::SdCard, None, to, language);
+            Screen::Goes(Does::Reset | Does::Restart | Does::Card | Does::Measure, _) => {
+                return to.view("restarting", &View::new("", Content::Loading(say(RESTARTING))));
             }
-            Screen::Speed(Some(percent)) => {
-                let notice = Notice::new("card.measuring", SPEED, Both("Measuring", "Medindo"), LEAVE_IN);
-                let notice = Notice { back: Some(common::STOP), ..notice };
-                notice.show(Icon::SdCard, Some(Progress::Known(*percent)), to, language);
-            }
-            Screen::Speeds(speeds, scroll) => show_speeds(speeds, scroll, to, sight),
-            Screen::Asks(asks, selected) => self.show_question(asks, *selected, to, sight),
-            Screen::Goes(does, percent) => match does {
-                Does::Format => {
-                    let heading = Both("Formatting", "Formatando");
-                    let notice = Notice::new("card.formatting", FORMAT, heading, LEAVE_IN);
-                    notice.show(Icon::SdCard, Some(Progress::Known(*percent)), to, language);
-                }
-                Does::Wipe => {
-                    let journey = Journey {
-                        heading: say(Both("Deleting all", "Apagando tudo")),
-                        body: say(Both("Do not turn it off", "Não desligue")),
-                        percent: *percent,
-                    };
-                    to.view("wiping", &View::new("", Content::Journey(journey)));
-                }
-                Does::Reset | Does::Restart | Does::Card | Does::Measure => {
-                    to.view("restarting", &View::new("", Content::Loading(say(RESTARTING))));
-                }
-            },
-            Screen::Ready { puts_back } => {
-                let notice = Notice::new(
-                    "card.ready",
-                    FORMAT,
-                    Both("Ready", "Pronto"),
-                    Both("The card is empty", "O cartão está vazio"),
-                );
-                let notice = if *puts_back { notice.ok(PUT_BACK, true) } else { notice };
-                notice.show(Icon::Check, None, to, language);
-            }
-            Screen::Trouble(does, why) => trouble(*does, *why).show(Icon::Warning, None, to, language),
             Screen::Guide(scroll) => {
                 let action = Some(Action::press(say(NEXT)));
                 let page = Content::Page(Text::new(say(GUIDE), scroll));
-                to.view("lock.passcode.about", &View { action, ..View::new(say(PASSCODE), page) });
+                return to.view("lock.passcode.about", &View { action, ..View::new(say(PASSCODE), page) });
             }
-            Screen::Code(asking) => asking.show(to, sight),
-            Screen::Saved => {
-                let heading = Both("Passcode saved", "Código salvo");
-                let body = Both("Remember it, or write it down", "Decore ou anote");
-                let notice = Notice::new("lock.passcode.done", PASSCODE, heading, body);
-                notice.ok(GOT_IT, false).show(Icon::Check, None, to, language);
+            Screen::Code(asking) => return asking.show(to, sight),
+            Screen::Out => {
+                let is_power_needed = self.known.card == Some(CardIs::Released { is_power_needed: true });
+                (Lack::Released { is_power_needed }.notice(), None)
             }
-            Screen::Removed => {
-                let heading = Both("Passcode removed", "Código tirado");
-                let notice = Notice::new("lock.passcode.removed", PASSCODE, heading, Both("", ""));
-                notice.show(Icon::Check, None, to, language);
+            Screen::Speed(None) => (&NOT_MEASURED_SO_FAR, None),
+            Screen::Speed(Some(percent)) => (&MEASURES, Some(*percent)),
+            Screen::Goes(Does::Format, percent) => (&IS_FORMATTING, Some(*percent)),
+            Screen::Ready { puts_back } => (if *puts_back { &IS_READY_AND_BARE } else { &IS_READY }, None),
+            Screen::Trouble(does, why) => (trouble(*does, *why), None),
+            Screen::Saved => (&IS_SAVED, None),
+            Screen::Removed => (&IS_REMOVED, None),
+        };
+        notice.show(percent, to, language);
+    }
+
+    fn show_list(&self, page: Page, item: crate::Item, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let say = |words| sight.say(words);
+        let has = |screen: &str| sight.has(screen);
+        let seen = Seen { settings: sight.settings, known: &self.known, alarms: &self.alarms, has: &has };
+        let (selected, _) = seen.find(page, item);
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            if let Some(item) = seen.rows(page).nth(at) {
+                let is_selected = at == selected;
+                let rows = Rows {
+                    sight,
+                    known: &self.known,
+                    alarms: &self.alarms,
+                    page,
+                    alarm: self.alarm,
+                    note: self.note.as_ref().filter(|_| is_selected),
+                    is_short: !is_selected && sight.settings.turn == Turn::Portrait,
+                };
+                rows.show(item, show);
             }
-        }
+        };
+        let empty = Message {
+            picture: Picture::Icon(Icon::Clock),
+            heading: say(NONE_YET),
+            body: say(RINGS_IN_SILENCE),
+            progress: None,
+        };
+        let empty = (page == Page::Alarms).then_some(empty);
+        let action = empty.is_some().then_some(Action::press(say(NEW)));
+        let list = List { count: seen.rows(page).count(), selected, row: &row, empty };
+        to.view(page.name(), &View { action, ..View::new(say(page.title()), Content::List(list)) });
     }
 
     fn show_question(&self, asks: &Asks, selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (settings, language) = (sight.settings, sight.language());
         let say = |words| sight.say(words);
-        let flipper = name(settings, &self.known);
-        match asks {
+        let thing = name(settings, &self.known);
+        let text;
+        let (question, screen, over) = match asks {
             Asks::DeleteAlarm => {
                 let alarm = self.alarms.get(self.alarm).unwrap_or(Alarm::FIRST);
                 let time = say::time(alarm.hour(), alarm.minute(), &settings.clock);
-                let thing = short!("{}, {}", time.as_str(), say(say::repeats(alarm.days).1));
-                let question = Asked {
-                    title: FOR_GOOD,
-                    icon: Icon::Trash,
-                    thing: thing.as_str(),
-                    words: "",
-                    by: "",
-                    no: common::KEEP,
-                    yes: DELETE,
+                text = short!("{}, {}", time.as_str(), say(say::repeats(alarm.days).1));
+                (&DELETES_ALARM, "alarm.delete", Over { thing: text.as_str(), ..Over::default() })
+            }
+            Asks::Format => {
+                let over = match &self.known.card {
+                    Some(CardIs::InUse(card)) => {
+                        text = all_of_it(card.kilobytes - card.free_kilobytes.min(card.kilobytes), language);
+                        Over { thing: card.name.as_str(), words: text.as_str(), by: "" }
+                    }
+                    Some(CardIs::NotRead) => Over { thing: say(CARD), ..Over::default() },
+                    _ => return to.view("card.format", &View::new(say(FORMAT), Content::Loading(say(READING)))),
                 };
-                question.show("alarm.delete", selected, to, language);
+                (&FORMATS, "card.format", over)
             }
-            Asks::Format => match &self.known.card {
-                Some(CardIs::InUse(card)) => {
-                    let words = all_of_it(card.kilobytes - card.free_kilobytes.min(card.kilobytes), language);
-                    Asked::format(card.name.as_str(), words.as_str(), "").show("card.format", selected, to, language);
-                }
-                Some(CardIs::NotRead) => {
-                    Asked::format(say(card::TITLE), "", "").show("card.format", selected, to, language);
-                }
-                _ => to.view("card.format", &View::new(say(FORMAT), Content::Loading(say(READING)))),
-            },
-            Asks::Reset => {
-                let words = say(Both(
-                    "Settings, passcode, pairings. The SD card stays",
-                    "Ajustes, código, pareamentos. O cartão fica",
-                ));
-                Asked::reset(flipper, words, "").show("reset", selected, to, language);
-            }
+            Asks::Reset => (&RESETS, "reset", Over { thing, words: say(ALL_BUT_CARD), by: "" }),
             Asks::Wipe => {
-                let words = if self.known.card == Some(CardIs::None) {
-                    Both("Settings, passcode, pairings. No SD card", "Ajustes, código, pareamentos. Sem cartão SD")
-                } else {
-                    Both("Settings, passcode, pairings and the SD card", "Ajustes, código, pareamentos e o cartão SD")
-                };
-                Asked::wipe(flipper, say(words), "").show("wipe", selected, to, language);
+                let has_no_card = self.known.card == Some(CardIs::None);
+                let words = say(if has_no_card { ALL_WITHOUT_CARD } else { ALL_AND_CARD });
+                (&WIPES, "wipe", Over { thing, words, by: "" })
             }
-            Asks::Usb | Asks::Bluetooth => {
-                let question = Asked {
-                    title: Both("Skip the passcode?", "Dispensar o código?"),
-                    icon: if matches!(asks, Asks::Usb) { Icon::Usb } else { Icon::Bluetooth },
-                    thing: if matches!(asks, Asks::Usb) { "USB" } else { "Bluetooth" },
-                    words: "",
-                    by: "",
-                    no: common::NO,
-                    yes: common::ALLOW,
-                };
-                question.show("lock.link", selected, to, language);
-            }
+            Asks::Usb => (&OPENS_USB, "lock.link", Over { thing: say(USB), ..Over::default() }),
+            Asks::Bluetooth => (&OPENS_BLUETOOTH, "lock.link", Over { thing: say(BLUETOOTH), ..Over::default() }),
             Asks::EraseAfterTen => {
-                let question = Asked {
-                    title: Both("Delete at 10 wrong?", "Apagar em 10 erros?"),
-                    icon: Icon::Warning,
-                    thing: say(Both("Card, settings and passcode", "Cartão, ajustes e código")),
-                    words: "",
-                    by: "",
-                    no: common::NO,
-                    yes: Both("Turn on", "Ligar"),
-                };
-                question.show("lock.erase", selected, to, language);
+                (&ERASES_AFTER_TEN, "lock.erase", Over { thing: say(CARD_AND_ALL), ..Over::default() })
             }
-        }
+        };
+        question.show(screen, &over, selected, to, language);
     }
 }

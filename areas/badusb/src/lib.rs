@@ -10,35 +10,37 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step, within};
+use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, step, within};
 use oxiflipper_protocol::oxi::{
     BadusbAssign, BadusbAssignResult, BadusbCheckResult, BadusbLayoutsResult, BadusbShuffleResult, BadusbTrouble,
-    BadusbTypeBy, BadusbTypeResult, JobFound, Operation, ProblemCode, Request,
+    BadusbTypeResult, JobFound, Operation, ProblemCode, Request,
 };
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, CardTrouble, Change, Deed, Ending, Entry, Errand, Kinds, Nature, Pick, Returned,
-    Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told,
+    Answer, Area, Around, At, Card, CardTrouble, Change, Door, Ending, Entry, Errand, Kinds, Lead, Nature, Pick,
+    Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Title, To, Told, Whole,
 };
 
 mod chosen;
 mod folders;
 mod job;
 mod keyboards;
+mod one;
 mod options;
 mod show;
 mod text;
 mod words;
 mod work;
 
-pub use job::{Held, Ports, work};
+pub use job::{Held, Ports, work, work_script};
 pub use keyboards::LayoutName;
 pub use options::{Digits, Mine, Options, Pair, Way};
 pub use work::{Begins, Checked, Doing, End, Folders, Found, Gone, Keys, Letters, Order, State, What, Without, Work};
 
 use chosen::{Choosing, Reached, Setting};
+use one::OneScript;
 use text::Part;
 use words::*;
-use work::{TOLD, TROUBLES, duration, is_fault};
+use work::{TOLD, TROUBLES, duration};
 
 /// Where the scripts are, here and in Momentum.
 pub const FOLDER: &str = "/ext/badusb";
@@ -157,8 +159,10 @@ enum Lost {
     Computer,
     Card,
     File,
-    /// There is no room for one more screen.
-    TooMany,
+    /// What the person picks one with. There may be no room for one more screen.
+    NotOpened {
+        is_full: bool,
+    },
     Radio,
     /// A program asked for a keyboard that is not there.
     Layout,
@@ -169,6 +173,12 @@ enum Lost {
     /// The keyboard of a script is not kept, because its path is too long.
     LongPath,
     NotSaved,
+}
+
+impl Lost {
+    const fn is_of_script(self) -> bool {
+        !matches!(self, Self::NotOpened { .. } | Self::NotMoved | Self::LongPath | Self::NotSaved)
+    }
 }
 
 /// A row of the first list.
@@ -274,6 +284,13 @@ impl Badusb {
         self.screen = Screen::Start { selected };
     }
 
+    /// Its text is there before it runs.
+    fn open_file(&mut self, path: &str, options: &Options) -> Option<()> {
+        let path = Line::whole(path).filter(|path| is_script(path.as_str()))?;
+        self.open_script(What::File(path), options);
+        Some(())
+    }
+
     fn open_script(&mut self, what: What, options: &Options) {
         (self.script, self.going) = (Script::new(what, usual(options)), None);
         self.screen = Screen::Opening;
@@ -303,50 +320,10 @@ impl Badusb {
         if self.script.has_news() { Screen::Trouble { by: None } } else { Screen::Script }
     }
 
-    /// The person said yes to what is on the screen.
-    fn run(&mut self, options: &mut Options) -> Step {
-        let Script { what, checked, way, .. } = &self.script;
-        if let What::File(path) = what {
-            options.last = Text::whole(path.as_str()).unwrap_or_default();
-        }
-        let keys = Keys { by_hand: checked.layout.clone(), usual: LayoutName::default() };
-        self.start(Order {
-            what: what.clone(),
-            keys,
-            way: Some(*way),
-            mine: Mine::of(options),
-            takes_over: false,
-            anyway: true,
-            begins: Begins::Start,
-            turn: 0,
-        });
-        Change::Opened.into()
-    }
-
     fn start(&mut self, order: Order) {
         self.screen = Screen::Running;
         let (state, called) = (State::default(), Line::default());
         self.going = Some(Going { order, state, percent: 0, called, end: None, is_changed: false });
-    }
-
-    /// Goes on with what is paused, or with what waits for the person.
-    fn go_on(&mut self, begins: Begins) -> Step {
-        let Some(going) = &mut self.going else { return Change::Stay.into() };
-        going.order = Order { begins, turn: going.order.turn.wrapping_add(1), ..going.order.clone() };
-        // The key of the person comes to the same work, which types on.
-        going.state.doing = if begins == Begins::Key { Doing::Types } else { Doing::Starts };
-        self.screen = Screen::Running;
-        Change::Opened.into()
-    }
-
-    fn pause(&mut self) -> Step {
-        self.screen = Screen::Paused;
-        Change::Opened.into()
-    }
-
-    fn end_it(&mut self) -> Step {
-        self.screen = Screen::Stopped;
-        Change::Opened.into()
     }
 
     fn lose(&mut self, lost: Lost) -> Step {
@@ -354,70 +331,8 @@ impl Badusb {
         Change::Opened.into()
     }
 
-    /// The file was read whole.
-    fn opened(&mut self, options: &mut Options) -> Step {
-        if self.script.is_for_keyboard {
-            return self.choose(self.script.keyboards());
-        }
-        let Checked { gone, identity, .. } = &self.script.checked;
-        self.script.way = Mine::of(options).way(identity.as_ref());
-        self.screen = match gone {
-            Some(gone) => {
-                // It is said once.
-                if !gone.is_own {
-                    options.layout = LayoutName::default();
-                }
-                Screen::LayoutGone(gone.clone())
-            }
-            None => self.page(),
-        };
-        Change::Opened.into()
-    }
-
-    /// How it ended is on the way to the screen since before.
-    fn ended(&mut self, code: Option<ProblemCode>, around: &mut Around<'_, '_, Options>) -> Step {
-        let line = self.going.as_ref().map_or(0, |going| going.state.line);
-        let end = self.going.as_mut().and_then(|going| going.end.take());
-        match (end, code) {
-            (Some(End::Done), _) | (None, None) => {
-                around.did(Deed::RanScript);
-                self.screen = Screen::Done;
-                Change::Opened.into()
-            }
-            (Some(End::Trouble(trouble)), _) => {
-                self.screen = Screen::Trouble { by: Some(trouble) };
-                Change::Opened.into()
-            }
-            (Some(End::InUse(_)), _) if self.script.is_asked => self.lose(Lost::InUse),
-            (Some(End::InUse(by)), _) => {
-                self.screen = Screen::Taken { by, selected: 0 };
-                Change::Opened.into()
-            }
-            (Some(End::Lost), _) => self.lose(Lost::Computer),
-            (Some(End::Unreadable), _) if line > 0 => self.lose(Lost::Card),
-            (Some(End::NotStarted), _) => self.lose(Lost::Radio),
-            (Some(End::NobodyCame), _)
-                if self.going.as_ref().is_some_and(|going| going.order.begins != Begins::Start) =>
-            {
-                self.pause()
-            }
-            (Some(End::NobodyCame), _) => self.close(),
-            (Some(End::Changed), _) => {
-                if let Some(going) = &mut self.going {
-                    going.is_changed = true;
-                }
-                self.pause()
-            }
-            (None, Some(ProblemCode::Invalid)) if self.script.has_news() && self.script.checked.lines > 0 => {
-                let first =
-                    self.script.troubles().iter().find(|trouble| is_fault(trouble)).map_or(0, |first| first.line);
-                self.going.iter_mut().for_each(|going| going.state.line = first);
-                self.screen = Screen::Trouble { by: None };
-                Change::Opened.into()
-            }
-            (None, Some(ProblemCode::Invalid)) => self.lose(Lost::Layout),
-            (Some(End::Unreadable), _) | (None, Some(_)) => self.lose(Lost::File),
-        }
+    fn leave_lost(&mut self) -> Step {
+        if matches!(self.screen, Screen::Lost(Lost::NotMoved)) { self.left_old() } else { self.close() }
     }
 
     fn choose(&mut self, choosing: Choosing) -> Step {
@@ -528,10 +443,50 @@ impl Area for Badusb {
         ],
         guests: &[],
     };
+    const PARTS: u8 = 2;
+    const LEADS: &'static [(Lead, u8)] = &[
+        (Lead::File("badusb/*.txt"), 1),
+        (Lead::File("badkb/*.txt"), 1),
+        (Lead::Operation(Operation::BadusbCheck), 1),
+        (Lead::Operation(Operation::BadusbType), 1),
+        // It names a file as well, and is work of the first part.
+        (Lead::Operation(Operation::BadusbAssign), 0),
+    ];
     type Options = Options;
     type Work = Work;
     type Found = Found;
     type Held = Held;
+
+    fn part(&self) -> u8 {
+        let is_of_script = match &self.screen {
+            Screen::Opening
+            | Screen::LayoutGone(_)
+            | Screen::Script
+            | Screen::Trouble { .. }
+            | Screen::Troubles { .. }
+            | Screen::Place { .. }
+            | Screen::Taken { .. }
+            | Screen::Running
+            | Screen::Paused
+            | Screen::Stopped
+            | Screen::Done => true,
+            Screen::Lost(lost) => lost.is_of_script(),
+            Screen::Start { .. }
+            | Screen::Another
+            | Screen::Old { .. }
+            | Screen::Moving
+            | Screen::Moved { .. }
+            | Screen::NoneYet
+            | Screen::Assigning(_)
+            | Screen::Choosing(_) => false,
+        };
+        u8::from(is_of_script)
+    }
+
+    /// The methods below are of the first part.
+    fn code(part: u8) -> &'static dyn Door<Self> {
+        if part == 0 { &Whole } else { &OneScript }
+    }
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         self.screen = match to {
@@ -551,13 +506,10 @@ impl Area for Badusb {
                 self.script.is_for_keyboard = true;
                 Screen::Opening
             }
-            To::File(path) | To::Screen(At { entry: "", about: path, .. }) if is_script(path) => {
-                self.script.what = What::File(Line::whole(path)?);
-                self.script.keys = usual(around.options);
-                Screen::Opening
+            To::File(path) | To::Screen(At { entry: "", about: path, .. }) => {
+                return self.open_file(path, around.options);
             }
-            // Its text is there before it runs.
-            To::File(_) | To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
+            To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
         };
         Some(())
     }
@@ -594,8 +546,6 @@ impl Area for Badusb {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         let is_back = touch == Touch::Press(Key::Back);
-        let is_right = touch == Touch::Press(Key::Right);
-        let is_down = touch == Touch::Press(Key::Down);
         // What came up with a key goes with it.
         if !is_ok
             && !matches!((&self.screen, touch), (Screen::Choosing(_), _) | (_, Touch::Press(_) | Touch::Repeat(_)))
@@ -645,85 +595,7 @@ impl Area for Badusb {
                 self.screen = Screen::Start { selected: 1 };
                 Change::Returned.into()
             }
-            Screen::Opening | Screen::Script | Screen::Trouble { by: None } if is_back => self.leave(),
-            Screen::Script | Screen::Trouble { by: None } if is_ok => self.run(around.options),
-            Screen::Script => {
-                self.script.scroll.touch(touch);
-                Change::Stay.into()
-            }
-            Screen::Trouble { by } if is_down && self.script.checked.count > 0 => {
-                self.screen = Screen::Troubles { selected: 0, by: *by };
-                Change::Opened.into()
-            }
-            Screen::Trouble { .. } if is_ok || is_back => self.close(),
-            Screen::Troubles { selected, by } if is_ok => match self.script.wrongs().nth(*selected) {
-                Some(Wrong::Keyboard) => self.choose(self.script.keyboards()),
-                Some(Wrong::Place(at)) => {
-                    self.screen = Screen::Place { selected: at, by: *by, scroll: Scroll::down(0) };
-                    Change::Opened.into()
-                }
-                Some(Wrong::More) | None => Change::Stay.into(),
-            },
-            Screen::Troubles { by, .. } if is_back => {
-                self.screen = Screen::Trouble { by: *by };
-                Change::Returned.into()
-            }
-            Screen::Troubles { selected, .. } => {
-                *selected = leap(*selected, self.script.wrongs().count(), touch);
-                Change::Moved.into()
-            }
-            Screen::Place { .. } if is_back => self.leave_place(),
-            Screen::Place { scroll, .. } => {
-                scroll.touch(touch);
-                Change::Stay.into()
-            }
-            Screen::LayoutGone(_) if is_ok => {
-                self.screen = self.page();
-                Change::Opened.into()
-            }
-            Screen::LayoutGone(_) if is_back => self.leave(),
-            // The next keyboard takes the place of the one that is gone: that of all scripts, or that of this one.
-            Screen::LayoutGone(Gone { is_own: false, .. }) if is_right => self.choose(Choosing::usual_for_script()),
-            Screen::LayoutGone(_) if is_right => self.choose(self.script.keyboards()),
-            Screen::Taken { selected: 1, .. } if is_ok => {
-                let Some(going) = &mut self.going else { return self.close() };
-                (going.order.takes_over, going.order.turn) = (true, going.order.turn.wrapping_add(1));
-                going.state.doing = Doing::Starts;
-                self.screen = Screen::Running;
-                Change::Opened.into()
-            }
-            Screen::Taken { .. } if is_ok || is_back => {
-                // One that was paused still is.
-                match self.going.as_ref().is_some_and(|going| going.order.begins != Begins::Start) {
-                    true => {
-                        self.screen = Screen::Paused;
-                        Change::Returned.into()
-                    }
-                    false => self.close(),
-                }
-            }
-            Screen::Taken { selected, .. } => {
-                *selected = step(*selected, 2, touch);
-                Change::Moved.into()
-            }
-            Screen::Running => self.touch_running(is_ok, is_right, around),
-            Screen::Paused if is_ok => self.end_it(),
-            Screen::Paused if is_right => match &self.going {
-                Some(Going { is_changed: false, .. }) => self.go_on(Begins::Pause),
-                _ => Change::Stay.into(),
-            },
-            Screen::Paused if is_back => {
-                // It waits in the list, also when the person came from somewhere else.
-                self.has_list = true;
-                self.leave()
-            }
-            // Here is where a person sees that the letters on the computer are other ones.
-            Screen::Stopped | Screen::Done if is_right && !self.script.is_asked => {
-                self.going = None;
-                self.choose(self.script.keyboards())
-            }
-            Screen::Lost(Lost::NotMoved) if is_ok || is_back => self.left_old(),
-            Screen::Stopped | Screen::Done | Screen::Lost(_) if is_ok || is_back => self.close(),
+            Screen::Lost(_) if is_ok || is_back => self.leave_lost(),
             Screen::Choosing(choosing) => {
                 let reached = choosing.touch(touch, is_ok, around);
                 self.chose(reached, around.options)
@@ -734,7 +606,6 @@ impl Area for Badusb {
 
     fn end(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.screen {
-            Screen::Stopped | Screen::Done => self.close(),
             Screen::Moved { .. } => self.left_old(),
             Screen::Choosing(choosing) => {
                 choosing.unmark();
@@ -746,91 +617,50 @@ impl Area for Badusb {
 
     fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.screen {
-            Screen::Opening => self.leave(),
             Screen::Start { .. } => {
                 self.is_looked = true;
                 Change::Stay.into()
             }
             Screen::Moving => self.left_old(),
             Screen::Assigning(_) => self.close(),
-            Screen::Place { .. } => self.leave_place(),
-            // There is no more of it.
-            Screen::Script => {
-                self.script.checked.size = u32::try_from(self.script.part.end()).unwrap_or(u32::MAX);
-                Change::Stay.into()
-            }
             Screen::Choosing(choosing) => {
                 choosing.stop();
                 Change::Stay.into()
-            }
-            Screen::Running if self.script.is_asked => self.end_it(),
-            Screen::Running => {
-                match &self.going {
-                    Some(Going {
-                        order, state: State { doing: Doing::AwaitsComputer | Doing::Starts, .. }, ..
-                    }) if order.begins == Begins::Start => self.close(),
-                    _ => self.pause(),
-                }
             }
             _ => Change::Stay.into(),
         }
     }
 
     fn work(&self) -> Option<Work> {
-        let Script { what, keys, part, .. } = &self.script;
         match &self.screen {
             Screen::Start { .. } if !self.is_looked => Some(Work::Look),
             Screen::Moving => Some(Work::Move),
-            Screen::Assigning(layout) => match what {
+            Screen::Assigning(layout) => match &self.script.what {
                 What::File(path) => Some(Work::Assign { path: path.clone(), layout: layout.clone() }),
                 What::Text(_) => None,
             },
-            Screen::Opening => Some(Work::Open { what: what.clone(), keys: keys.clone() }),
-            Screen::Script | Screen::Place { .. } => {
-                let from = u32::try_from(part.wants(self.place(), self.script.size())?).ok()?;
-                Some(Work::Read { what: what.clone(), from })
-            }
-            Screen::Running => Some(Work::Type(self.going.as_ref()?.order.clone())),
             Screen::Choosing(choosing) => choosing.work(),
             _ => None,
         }
     }
 
     fn begins(&mut self, work: &Work) {
-        match work {
-            Work::Open { .. } => {
-                (self.script.part, self.script.checked) = (Part::default(), Checked::default());
-                self.script.listed = 0;
-            }
-            Work::Read { from, .. } => self.script.part.go_to(usize::try_from(*from).unwrap_or(0)),
-            Work::Layouts => {
-                if let Screen::Choosing(choosing) = &mut self.screen {
-                    choosing.begins();
-                }
-            }
-            Work::Type(Order { begins: Begins::Start, .. }) => self.script.listed = 0,
-            Work::Look | Work::Move | Work::Assign { .. } | Work::Shuffle | Work::Type(_) => {}
+        if let (Work::Layouts, Screen::Choosing(choosing)) = (work, &mut self.screen) {
+            choosing.begins();
         }
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         match told {
             Told::Found(found) => self.found_out(found, around),
-            Told::Progress { done, .. } => {
-                let Some(going) = &mut self.going else { return Change::Stay.into() };
-                going.percent = u8::try_from(done / 10).unwrap_or(0).min(100);
-                Change::Progress.into()
-            }
+            Told::Progress { .. } => Change::Stay.into(),
             Told::Over(ending) => {
                 let code = match ending {
                     Ending::Done => None,
                     Ending::Failed(code) => Some(code),
                     Ending::Stopped => return Change::Stay.into(),
                 };
-                if let (
-                    Work::Move | Work::Assign { .. } | Work::Open { .. } | Work::Read { .. } | Work::Layouts,
-                    Some(code),
-                ) = (work, code)
+                if let (Work::Move | Work::Assign { .. } | Work::Layouts, Some(code)) = (work, code)
                     && let Some(trouble) = CardTrouble::of(code)
                 {
                     return Step::Card(trouble);
@@ -850,35 +680,16 @@ impl Area for Badusb {
                         self.screen = Screen::Opening;
                         Change::Opened.into()
                     }
-                    (Work::Assign { .. }, Some(ProblemCode::Invalid))
-                    | (Work::Open { .. }, Some(ProblemCode::Invalid)) => self.lose(Lost::Layout),
+                    (Work::Assign { .. }, Some(ProblemCode::Invalid)) => self.lose(Lost::Layout),
                     (Work::Assign { .. }, Some(ProblemCode::TooLong)) => self.lose(Lost::LongPath),
                     (Work::Assign { .. }, Some(_)) => self.lose(Lost::NotSaved),
-                    (Work::Open { .. }, None) => self.opened(around.options),
-                    (Work::Open { what, .. }, Some(code)) => {
-                        if let (What::File(path), ProblemCode::NotFound) = (what, code)
-                            && path.as_str() == around.options.last.as_str()
-                        {
-                            around.options.last = Text::default();
-                        }
-                        self.lose(Lost::File)
-                    }
-                    (Work::Read { .. }, Some(_)) => self.lose(Lost::File),
-                    (Work::Read { .. }, None) => {
-                        let part = &self.script.part;
-                        if part.wants(self.place(), self.script.size()).is_some() {
-                            // The file is shorter by now.
-                            self.script.checked.size = u32::try_from(part.end()).unwrap_or(u32::MAX);
-                        }
-                        Change::Progress.into()
-                    }
                     (Work::Layouts | Work::Shuffle, _) => {
                         if let Screen::Choosing(choosing) = &mut self.screen {
                             choosing.stop();
                         }
                         Change::Moved.into()
                     }
-                    (Work::Type(_), code) => self.ended(code, around),
+                    (Work::Open { .. } | Work::Read { .. } | Work::Type(_), _) => Change::Stay.into(),
                 }
             }
         }
@@ -899,8 +710,7 @@ impl Area for Badusb {
                 if let Screen::Choosing(choosing) = &mut self.screen {
                     choosing.did_not_open(code);
                 } else {
-                    self.screen =
-                        Screen::Lost(if code == ProblemCode::TooManyOpen { Lost::TooMany } else { Lost::File });
+                    self.screen = Screen::Lost(Lost::NotOpened { is_full: code == ProblemCode::TooManyOpen });
                 }
                 Change::Opened.into()
             }
@@ -942,44 +752,7 @@ impl Area for Badusb {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        let keys = |name| {
-            let by_hand = LayoutName::whole(name).ok_or(ProblemCode::Invalid)?;
-            Ok(Keys { by_hand, ..usual(around.options) })
-        };
-        let what = |path: &str, text: &str| match path {
-            "" => Line::whole(text).map(What::Text).ok_or(ProblemCode::TooLong),
-            path if is_script(path) => Line::whole(path).map(What::File).ok_or(ProblemCode::NotFound),
-            _ => Err(ProblemCode::NotFound),
-        };
         match request {
-            Request::BadusbCheck(request) => {
-                self.script.what = what(request.path, request.text)?;
-                self.script.keys = keys(request.layout)?;
-                self.screen = Screen::Opening;
-            }
-            // There is nothing to type, or two things.
-            Request::BadusbType(request) if request.text.is_empty() == request.path.is_empty() => {
-                return Err(ProblemCode::Invalid);
-            }
-            Request::BadusbType(request) => {
-                self.script.what = what(request.path, request.text)?;
-                self.script.keys = keys(request.layout)?;
-                self.script.is_asked = true;
-                self.start(Order {
-                    what: self.script.what.clone(),
-                    keys: self.script.keys.clone(),
-                    way: match request.by {
-                        BadusbTypeBy::Usual => None,
-                        BadusbTypeBy::Cable => Some(Way::Cable),
-                        BadusbTypeBy::Bluetooth => Some(Way::Bluetooth),
-                    },
-                    mine: Mine::of(around.options),
-                    takes_over: false,
-                    anyway: request.anyway,
-                    begins: Begins::Start,
-                    turn: 0,
-                });
-            }
             Request::BadusbLayouts => self.screen = Screen::Choosing(Choosing::layouts()),
             Request::BadusbShuffle => self.screen = Screen::Choosing(Choosing::shuffling(around.options.by)),
             _ => return Err(ProblemCode::Unsupported),
@@ -1019,41 +792,8 @@ impl Area for Badusb {
 }
 
 impl Badusb {
-    fn leave_place(&mut self) -> Step {
-        if let Screen::Place { selected, by, .. } = self.screen {
-            let selected = self.script.wrongs().position(|wrong| wrong == Wrong::Place(selected)).unwrap_or(0);
-            self.screen = Screen::Troubles { selected, by };
-        }
-        Change::Returned.into()
-    }
-
-    fn touch_running(&mut self, is_ok: bool, is_right: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        let Some(going) = &mut self.going else { return self.close() };
-        let is_first = going.order.begins == Begins::Start;
-        match going.state.doing {
-            Doing::AwaitsKey if is_ok => return self.go_on(Begins::Key),
-            Doing::AwaitsComputer if is_right && is_first && !self.script.is_asked => {
-                let way = self.script.way.other();
-                (self.script.way, around.options.by) = (way, way);
-                let order = Order { way: Some(way), turn: going.order.turn.wrapping_add(1), ..going.order.clone() };
-                self.start(order);
-                return Change::Moved.into();
-            }
-            Doing::AwaitsComputer | Doing::Starts => {}
-            _ if self.script.is_asked => {}
-            _ if is_ok => return self.end_it(),
-            _ if is_right => return self.pause(),
-            _ => {}
-        }
-        Change::Stay.into()
-    }
-
     fn found_out(&mut self, found: Found, around: &mut Around<'_, '_, Options>) -> Step {
         match found {
-            Found::Piece { at, bytes, length } => {
-                let bytes = bytes.get(..length).unwrap_or_default();
-                self.script.part.put(usize::try_from(at).unwrap_or(usize::MAX), bytes);
-            }
             Found::Folders(folders) => {
                 let Screen::Start { selected } = self.screen else { return Change::Stay.into() };
                 // The person stays on the row where they are.
@@ -1071,13 +811,6 @@ impl Badusb {
                 return Change::Opened.into();
             }
             Found::Kept(_) => {}
-            Found::Trouble(trouble) => self.script.add(trouble),
-            Found::Checked(checked) => {
-                if let Some(Going { order: Order { way, mine, .. }, .. }) = &self.going {
-                    self.script.way = way.unwrap_or_else(|| mine.way(checked.identity.as_ref()));
-                }
-                self.script.checked = checked;
-            }
             Found::Layout { name, is_whole } => {
                 if let Screen::Choosing(choosing) = &mut self.screen {
                     choosing.found(name.as_str(), is_whole);
@@ -1089,25 +822,13 @@ impl Badusb {
                     return Change::Moved.into();
                 }
             }
-            Found::Called(name) => {
-                if let Some(going) = &mut self.going {
-                    going.called = Line::of(name.as_str());
-                    return Change::Progress.into();
-                }
-            }
-            Found::State(state) => {
-                if let Some(going) = &mut self.going {
-                    let is_new = going.state.doing != state.doing;
-                    going.state = state;
-                    let wants_person = is_new && state.doing == Doing::AwaitsKey;
-                    return if wants_person { Change::Heard(Signal::Attention) } else { Change::Progress }.into();
-                }
-            }
-            Found::Ended(end) => {
-                if let Some(going) = &mut self.going {
-                    going.end = Some(end);
-                }
-            }
+            // The other part hears them.
+            Found::Piece { .. }
+            | Found::Trouble(_)
+            | Found::Checked(_)
+            | Found::Called(_)
+            | Found::State(_)
+            | Found::Ended(_) => {}
         }
         Change::Stay.into()
     }

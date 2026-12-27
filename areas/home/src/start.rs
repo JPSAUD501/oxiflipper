@@ -8,36 +8,16 @@ use oxiflipper_design::{
     Action, Content, Detail, Drawing, Icon, Key, List, Message, Picture, Row, Touch, Turn, View, step, within,
 };
 use oxiflipper_ui::{
-    Around, Both, Change, Language, Nature, NoOptions, SdCard, Shown, Sight, Stays,
+    Around, Change, Language, Nature, NoOptions, SdCard, Shown, Sight, Stays,
     options::Number,
-    words::{self, card, common},
+    words::{self as shared},
 };
 
 use crate::{
     HOUR,
-    guests::GOT_IT,
     keypad::{self, turned},
+    words::*,
 };
-
-pub const INTRO: Both = Both("Intro", "Abertura");
-const HELLO: Both = Both("Hello", "Olá");
-const WHAT_IT_IS: Both = Both("Unofficial firmware for the Flipper Zero", "Firmware não oficial para o Flipper Zero");
-const KEYS: Both = Both("Keys", "Teclas");
-const ARROWS_MOVE: Both = Both("Arrows move", "Setas movem");
-const OK_OPENS: Both = Both("OK opens what is selected", "OK abre o que está marcado");
-const BACK: Both = Both("Back", "Voltar");
-const LEAVES: Both = Both("Leaves and stops", "Sai e para tudo");
-const HOLD_IT: Both = Both("Hold it to lock, turn or silence", "Segure: bloqueia, gira e silencia");
-const YOUR_THINGS: Both = Both("Your things", "Suas coisas");
-const THINGS_ARE_HERE: Both = Both("They came along", "Vieram junto");
-const SAME_PASSCODE: Both = Both("In Cards and Remotes. Same passcode", "Em Cartões e Controles. O código é o mesmo");
-const NOTHING_YET: Both = Both("Nothing yet", "Nada ainda");
-const THEY_GO_THERE: Both = Both("They go here", "Ficam aqui");
-const THEY_GO_TO: Both = Both("They go to the tabs Cards and Remotes", "Vão para as abas Cartões e Controles");
-const IN_THE_TABS: Both = Both("In the tabs Cards and Remotes", "Nas abas Cartões e Controles");
-const NEXT: Both = Both("Next", "Próximo");
-const LEAVE: Both = Both("Skip", "Pular");
-const OPENING_CARD: Both = Both("Opening the card", "Abrindo o cartão");
 
 const CLOCK_PAGE: &str = "settings.clock.first";
 
@@ -232,7 +212,7 @@ impl Start {
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let use_it = Action::press(sight.say(common::USE));
+        let use_it = Action::press(sight.say(USE));
         match self.stage {
             Stage::Language => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -244,14 +224,13 @@ impl Start {
             }
             Stage::Grip => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    show(Row::new(sight.say(words::turn(Turn::ALL[at])), use_it))
+                    show(Row::new(sight.say(shared::turn(Turn::ALL[at])), use_it))
                 };
                 let list = List { count: Turn::ALL.len(), selected: self.selected, row: &row, empty: None };
-                to.view("start.grip", &View::new(sight.say(words::GRIP), Content::List(list)));
+                to.view("start.grip", &View::new(sight.say(shared::GRIP), Content::List(list)));
             }
             Stage::Hello => {
-                let title = Both("Oxiflipper", "Oxiflipper");
-                show_page("start.hello", title, Picture::Dolphin, (HELLO, WHAT_IT_IS), NEXT, to, sight);
+                show_page("start.hello", OXIFLIPPER, Picture::Dolphin, (HELLO, WHAT_IT_IS), NEXT, to, sight);
             }
             Stage::Keys => {
                 show_keys("start.arrows", KEYS, &keypad::ARROWS, (ARROWS_MOVE, OK_OPENS), to, sight);
@@ -271,7 +250,7 @@ impl Start {
                 return to.view("start.opening", &View::new(sight.say(YOUR_THINGS), content));
             }
             Things::Unknown | Things::NoCard => {
-                ("start.card", Picture::Icon(Icon::SdCard), (card::MISSING, card::PUT_ONE_IN))
+                ("start.card", Picture::Icon(Icon::SdCard), (CARD_MISSING, CARD_PUT_ONE_IN))
             }
             Things::Some => ("start.kept", Picture::Dolphin, (THINGS_ARE_HERE, IN_THE_TABS)),
             Things::None => ("start.nothing", Picture::Dolphin, (NOTHING_YET, THEY_GO_TO)),
@@ -293,9 +272,9 @@ impl Start {
 /// With the keys as they are under the hand of this person.
 fn show_keys(
     name: &'static str,
-    title: Both,
+    title: Word,
     keys: &Drawing<'_>,
-    words: (Both, Both),
+    words: (Word, Word),
     to: &mut Shown<'_>,
     sight: &Sight<'_, NoOptions>,
 ) {
@@ -306,10 +285,10 @@ fn show_keys(
 
 fn show_page(
     name: &'static str,
-    title: Both,
+    title: Word,
     picture: Picture<'_>,
-    (heading, body): (Both, Both),
-    ok: Both,
+    (heading, body): (Word, Word),
+    ok: Word,
     to: &mut Shown<'_>,
     sight: &Sight<'_, NoOptions>,
 ) {

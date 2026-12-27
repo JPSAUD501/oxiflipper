@@ -3,44 +3,19 @@
 //! The pages that are lists: which rows each one has, when a row is there, and what it says. What a row changes is a
 //! setting of the device, so its words, its values and who may change it come from there.
 
-use oxiflipper_design::{Action, Detail, Name, Row, Text};
+use oxiflipper_design::{Action, Detail, Label, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
-    Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
+    By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
     options::{Kind, LONGEST, NoOptions},
     settings::{Alarms, DateOrder, Hours, NamesBy},
-    words::{LANGUAGE, card, common},
 };
 
 use crate::{
     Known,
     say::{self, NOTHING, Short, short},
+    words::*,
 };
-
-pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
-pub(crate) const ABOUT: Both = Both("About", "Sobre");
-pub(crate) const BATTERY: Both = Both("Battery", "Bateria");
-pub(crate) const TURN_OFF: Both = Both("Turn off", "Desligar");
-pub(crate) const CHARGE: Both = Both("Charge", "Carga");
-pub(crate) const SPEED: Both = Both("Speed", "Velocidade");
-pub(crate) const FORMAT: Both = Both("Format", "Formatar");
-pub(crate) const RESET: Both = Both("Reset", "Restaurar");
-pub(crate) const DELETE: Both = Both("Delete", "Apagar");
-pub(crate) const DELETE_ALL: Both = Both("Delete all", "Apagar tudo");
-pub(crate) const NAME: Both = Both("Name", "Nome");
-pub(crate) const PASSCODE: Both = Both("Passcode", "Código");
-pub(crate) const TIME: Both = Both("Time", "Hora");
-pub(crate) const POINTS: Both = Both("Points", "Pontos");
-pub(crate) const SAVE: Both = Both("Save", "Salvar");
-pub(crate) const USE_IT: Both = Both("Use it", "Usar");
-pub(crate) const NEXT: Both = Both("Next", "Próximo");
-pub(crate) const NEW: Both = Both("New", "Novo");
-const NEW_ALARM: Both = Both("New alarm", "Novo alarme");
-pub(crate) const HOME: Both = Both("Home", "Início");
-pub(crate) const OFF: Both = Both("Off", "Desligado");
-const NONE: Both = Both("None", "Nenhum");
-const REPEATS: Both = Both("Repeats", "Repete");
-const NEW_PASSCODE: Both = Both("New passcode", "Novo código");
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Page {
@@ -157,20 +132,20 @@ names! {
 }
 
 impl Beyond {
-    const fn words(self) -> Both {
+    const fn words(self) -> Word {
         match self {
-            Self::Connection => Both("Connection", "Conexão"),
-            Self::Find => Both("Find Flipper", "Achar"),
-            Self::Look => Both("Look", "Visual"),
-            Self::InfraredOptions => Both("Remotes", "Controles"),
-            Self::SubghzRadio => Both("Sub-GHz", "Sub-GHz"),
-            Self::PinsModules => Both("Pins", "Pinos"),
-            Self::Update => Both("Update", "Atualização"),
-            Self::Diagnostics => Both("Developer", "Técnico"),
-            Self::FilesOptions => Both("File list", "Lista"),
-            Self::Favorites => Both("Favorites", "Favoritos"),
-            Self::Menu => Both("Menu", "Menu"),
-            Self::Arrows => Both("Arrows", "Setas"),
+            Self::Connection => CONNECTION,
+            Self::Find => FIND_FLIPPER,
+            Self::Look => LOOK,
+            Self::InfraredOptions => REMOTES,
+            Self::SubghzRadio => SUB_GHZ,
+            Self::PinsModules => PINS,
+            Self::Update => UPDATE,
+            Self::Diagnostics => DEVELOPER,
+            Self::FilesOptions => FILE_LIST,
+            Self::Favorites => FAVORITES,
+            Self::Menu => MENU,
+            Self::Arrows => ARROWS,
         }
     }
 }
@@ -194,13 +169,13 @@ pub(crate) enum Item {
     Month,
     Year,
     Weekday,
-    Alarm(usize),
+    Alarm(u8),
     NewAlarm,
     AlarmTime,
     AlarmOn,
     Repeats,
     DeleteAlarm,
-    On(usize),
+    On(u8),
     Charge,
     Restart,
     TurnOff,
@@ -224,7 +199,7 @@ pub(crate) enum Item {
     RemovePasscode,
     LockKeys,
     LockAndTurnOff,
-    Steps(usize),
+    Steps(u8),
     Level,
     Points,
     Anger,
@@ -314,27 +289,27 @@ impl Page {
         }
     }
 
-    pub const fn title(self) -> Both {
+    pub const fn title(self) -> Word {
         match self {
             Self::Index => SETTINGS,
-            Self::Lock => Both("Lock", "Bloqueio"),
-            Self::LockShows => Both("What it shows", "O que mostra"),
+            Self::Lock => LOCK,
+            Self::LockShows => WHAT_IT_SHOWS,
             Self::Passcode => PASSCODE,
-            Self::Length => Both("How many steps?", "Quantos passos?"),
+            Self::Length => HOW_MANY_STEPS,
             Self::Home => HOME,
-            Self::Card => card::TITLE,
-            Self::Clock => Both("Clock", "Relógio"),
-            Self::FirstClock => Both("Date and time", "Data e hora"),
-            Self::Date => Both("Date", "Data"),
-            Self::Alarms => Both("Alarms", "Alarmes"),
-            Self::Alarm => Both("Alarm", "Alarme"),
+            Self::Card => CARD,
+            Self::Clock => CLOCK,
+            Self::FirstClock => DATE_AND_TIME,
+            Self::Date => DATE,
+            Self::Alarms => ALARMS,
+            Self::Alarm => ALARM,
             Self::Days => REPEATS,
-            Self::Display => Both("Display", "Tela"),
+            Self::Display => DISPLAY,
             Self::Battery | Self::Off => BATTERY,
-            Self::Line => Both("Status line", "Linha de estado"),
-            Self::Dolphin => Both("Dolphin", "Golfinho"),
-            Self::Sound => Both("Sound", "Som"),
-            Self::Advanced => Both("Advanced", "Avançado"),
+            Self::Line => STATUS_LINE,
+            Self::Dolphin => DOLPHIN,
+            Self::Sound => SOUND,
+            Self::Advanced => ADVANCED,
             Self::Name => NAME,
             Self::Language => LANGUAGE,
         }
@@ -553,7 +528,7 @@ impl Seen<'_> {
             | Item::Person(Named::LockEraseAfterTen)
             | Item::LockKeys
             | Item::LockAndTurnOff => has_code,
-            Item::Alarm(at) => at < self.alarms.count(),
+            Item::Alarm(at) => usize::from(at) < self.alarms.count(),
             Item::NewAlarm => (1..Alarms::MOST).contains(&self.alarms.count()),
             Item::NoCard => matches!(card, Some(CardIs::None)),
             Item::ReadingCard => matches!(card, None | Some(CardIs::Starting)),
@@ -599,56 +574,89 @@ fn number(name: &str, now: i32, language: Language) -> Short {
         CONTRAST if now < 0 => short!("−{}", now.unsigned_abs()),
         CONTRAST if now > 0 => short!("+{now}"),
         CONTRAST => short!("0"),
-        KEYS_VIBRATE if now > 0 => short!("{now} {} 9", Both("of", "de").of(language)),
+        KEYS_VIBRATE if now > 0 => short!("{now} {} 9", OF.of(language)),
         _ if now == 0 => Short::of(OFF.of(language)),
-        _ => short!("{now}%"),
+        _ => say::percent(now),
     }
 }
 
 /// The four ways to call a new file, each as the name that it makes.
-const NEW_NAMES: [(NamesBy, bool, Both); 4] = [
-    (NamesBy::Date, true, Both("Gate 25-12", "Portão 25-12")),
-    (NamesBy::Date, false, Both("25-12 Gate", "25-12 Portão")),
-    (NamesBy::Words, true, Both("Gate blue fox", "Portão rio sul")),
-    (NamesBy::Words, false, Both("blue fox Gate", "rio sul Portão")),
+const WAYS_TO_NAME: [(NamesBy, bool, Word); 4] = [
+    (NamesBy::Date, true, WORD_AND_DATE),
+    (NamesBy::Date, false, DATE_AND_WORD),
+    (NamesBy::Words, true, WORD_AND_WORDS),
+    (NamesBy::Words, false, WORDS_AND_WORD),
 ];
 
 fn new_names(settings: &Device) -> usize {
     let now = (settings.names.by, settings.names.word_first);
-    NEW_NAMES.iter().position(|(by, word_first, _)| (*by, *word_first) == now).unwrap_or(0)
+    WAYS_TO_NAME.iter().position(|(by, word_first, _)| (*by, *word_first) == now).unwrap_or(0)
 }
 
 pub(crate) fn change_new_names(settings: &mut Device, steps: i32) {
-    let next = (new_names(settings) as i32 + steps).rem_euclid(NEW_NAMES.len() as i32) as usize;
-    (settings.names.by, settings.names.word_first, _) = NEW_NAMES[next];
+    let next = (new_names(settings) as i32 + steps).rem_euclid(WAYS_TO_NAME.len() as i32) as usize;
+    (settings.names.by, settings.names.word_first, _) = WAYS_TO_NAME[next];
 }
 
 /// What a row is called while the device is held upright and it is not the selected one, which has room for all of its
 /// name. Each of these is whole and has the word that tells it from the rows beside it.
-fn short_name(item: Item) -> Option<Both> {
+fn short_name(item: Item) -> Option<Word> {
     Some(match item {
-        Item::Set(Named::LockAsks) => Both("Ask for it", "Pedir"),
-        Item::Set(Named::LockWaitsForLink) => Both("Stay open", "Aberto"),
-        Item::Person(Named::LockAtStart) => Both("At start", "Ao ligar"),
-        Item::Set(Named::LockTurnsOff) => Both("Turn off", "Desligar"),
-        Item::Open(Page::LockShows) => Both("Shows", "Mostra"),
-        Item::Person(Named::LockUsb) => Both("USB", "USB"),
-        Item::Person(Named::LockBluetooth) => Both("Bluetooth", "Bluetooth"),
-        Item::Person(Named::LockEraseAfterTen) => Both("10 wrong", "10 erros"),
-        Item::LockKeys => Both("Keys only", "Só as teclas"),
-        Item::LockAndTurnOff => Both("And turn off", "E desligar"),
-        Item::Set(Named::LockShowsLine) => Both("Status", "Status"),
-        Item::Set(Named::LockShowsHint) => Both("Hint", "Dica"),
-        Item::Set(Named::LockShowsDolphin) => Both("Dolphin", "Golfinho"),
-        Item::Set(Named::LineDarkBand) => Both("Band", "Faixa"),
-        Item::Set(Named::DolphinAngrierAfter) => Both("Angrier", "Mais bravo"),
-        Item::Set(Named::DolphinAlwaysHappy) => Both("Happy", "Feliz"),
+        Item::Set(Named::LockAsks) => ASK_FOR_IT,
+        Item::Set(Named::LockWaitsForLink) => STAY_OPEN,
+        Item::Person(Named::LockAtStart) => AT_START,
+        Item::Set(Named::LockTurnsOff) => TURN_OFF,
+        Item::Open(Page::LockShows) => SHOWS,
+        Item::Person(Named::LockUsb) => USB,
+        Item::Person(Named::LockBluetooth) => BLUETOOTH,
+        Item::Person(Named::LockEraseAfterTen) => TEN_WRONG,
+        Item::LockKeys => KEYS_ONLY,
+        Item::LockAndTurnOff => AND_TURN_OFF,
+        Item::Set(Named::LockShowsLine) => STATUS,
+        Item::Set(Named::LockShowsHint) => HINT,
+        Item::Set(Named::LockShowsDolphin) => DOLPHIN,
+        Item::Set(Named::LineDarkBand) => BAND,
+        Item::Set(Named::DolphinAngrierAfter) => ANGRIER,
+        Item::Set(Named::DolphinAlwaysHappy) => HAPPY,
         _ => return None,
     })
 }
 
 /// Why something of a page did not work, in the place of what its row says.
 pub(crate) type Note<'a> = Option<&'a Words>;
+
+/// What OK does on a row.
+#[derive(Clone, Copy)]
+enum Does {
+    Nothing,
+    Press(Word),
+    /// It changes the clock of the device, or the card.
+    Writes(Word),
+    Hold(Word),
+    /// The name of the row is the action itself.
+    This,
+    ThisWrites,
+    ThisHeld,
+}
+
+const OPENS: Does = Does::Press(OPEN);
+const CHANGES: Does = Does::Press(CHANGE);
+const SETS: Does = Does::Writes(CHANGE);
+
+/// What is at the end of a row. "It" is the text that was just written.
+enum Says<'a> {
+    Nothing,
+    Text(Label<'a>),
+    It,
+    /// The same, for what changes by itself.
+    News,
+    /// The same, for what Left and Right change.
+    Number,
+    Choice(&'a str),
+    Switch(bool),
+    Chosen(bool),
+    More,
+}
 
 /// All that a row can say.
 pub(crate) struct Rows<'a> {
@@ -677,179 +685,177 @@ impl Rows<'_> {
     pub fn show(&self, item: Item, show: &mut dyn FnMut(Row<'_>)) {
         let (settings, language) = (self.sight.settings, self.sight.language());
         let say = |words| self.sight.say(words);
-        let press = |words| Action::press(say(words));
-        let open = |words| Row::new(say(words), press(common::OPEN));
-        let change = |words| Row::new(say(words), press(common::CHANGE));
-        let does = |words| Row::of(press(words));
-        // It changes the clock of the device, or the card.
-        let sets = |words| Row::new(say(words), press(common::CHANGE).commits());
-        let held = |words| Row::of(Action::hold(say(words)));
         let now = self.known.now;
-        // One row is made for all, and shown in one place, because a copy of both for each item takes 5 KB.
-        let text;
-        let row = match item {
-            Item::Open(Page::Language) => open(LANGUAGE).detail(Detail::Text(language.name().into())),
-            Item::Open(Page::Name) => open(NAME).detail(Detail::Text(Name(self.name()).into())),
-            Item::Open(Page::Alarms) => {
-                let next = say::next_alarm(self.alarms, now);
-                text = next
-                    .map(say::rings_at)
-                    .map_or(Short::of(say(NONE)), |(hour, minute)| say::time(hour, minute, &settings.clock));
-                open(Page::Alarms.title()).detail(Detail::Text(text.as_str().into()))
-            }
-            // Held upright its whole name has no room.
-            Item::Open(Page::Line) => open(Both("Status line", "Status")).detail(Detail::More),
-            Item::Open(page) => open(page.title()).detail(Detail::More),
-            Item::About => open(ABOUT).detail(Detail::More),
-            Item::Area(area) => open(area.words()).detail(Detail::More),
+        // Each item only says what is its own. The row is made in one place, because a copy of that for each item takes
+        // KBs.
+        let mut name: Option<Label<'_>> = None;
+        let mut text = Short::of(NOTHING);
+        let again;
+        let (words, does, says) = match item {
             Item::Set(name) | Item::Person(name) => {
                 return self.show_setting(name.name(), &mut |row| self.finish(item, row, show));
             }
-            Item::Favorite => change(Both("Favorite", "Favorito")).detail(Detail::Switch(self.is_favorite())),
-            Item::Language(one) => Row::new(one.name(), press(common::USE)).detail(Detail::Chosen(one == language)),
+            Item::Open(Page::Language) => (LANGUAGE, OPENS, Says::Text(language.name().into())),
+            Item::Open(Page::Name) => (NAME, OPENS, Says::Text(Name(self.name()).into())),
+            Item::Open(Page::Alarms) => {
+                let next = say::next_alarm(self.alarms, now).map(say::rings_at);
+                text = next.map_or(Short::of(say(NONE)), |(hour, minute)| say::time(hour, minute, &settings.clock));
+                (ALARMS, OPENS, Says::It)
+            }
+            // Held upright its whole name has no room.
+            Item::Open(Page::Line) => (LINE_UPRIGHT, OPENS, Says::More),
+            Item::Open(page) => (page.title(), OPENS, Says::More),
+            Item::About => (ABOUT, OPENS, Says::More),
+            Item::Area(area) => (area.words(), OPENS, Says::More),
+            Item::Favorite => (FAVORITE, CHANGES, Says::Switch(self.is_favorite())),
+            Item::Language(one) => {
+                name = Some(one.name().into());
+                (LANGUAGE, Does::Press(USE), Says::Chosen(one == language))
+            }
             Item::Time => {
-                text = now.map_or(Short::of(NOTHING), |now| say::time(now.hour, now.minute, &settings.clock));
-                open(TIME).detail(Detail::News(text.as_str().into()))
+                if let Some(now) = now {
+                    text = say::time(now.hour, now.minute, &settings.clock);
+                }
+                (TIME, OPENS, Says::News)
             }
             Item::Date => {
-                text = now.map_or(Short::of(NOTHING), |now| say::date(now, settings.clock.date));
-                open(Page::Date.title()).detail(Detail::News(text.as_str().into()))
+                if let Some(now) = now {
+                    text = say::date(now, settings.clock.date);
+                }
+                (DATE, OPENS, Says::News)
             }
-            Item::Save => does(SAVE),
-            Item::Day => {
-                text = now.map_or(Short::of(NOTHING), |now| short!("{}", now.day));
-                sets(Both("Day", "Dia")).detail(Detail::Choice(text.as_str().into()))
+            Item::Save => (SAVE, Does::This, Says::Nothing),
+            Item::Day | Item::Year => {
+                if let Some(now) = now {
+                    text = short!("{}", if item == Item::Day { now.day.into() } else { now.year });
+                }
+                (if item == Item::Day { DAY } else { YEAR }, SETS, Says::Number)
             }
-            Item::Month => {
-                let month = now.map_or(NOTHING, |now| say(say::month(now.month)));
-                sets(Both("Month", "Mês")).detail(Detail::Choice(month.into()))
-            }
-            Item::Year => {
-                text = now.map_or(Short::of(NOTHING), |now| short!("{}", now.year));
-                sets(Both("Year", "Ano")).detail(Detail::Choice(text.as_str().into()))
-            }
+            Item::Month => (MONTH, SETS, Says::Choice(now.map_or(NOTHING, |now| say(say::month(now.month))))),
             Item::Weekday => {
                 let day = now.map_or(NOTHING, |now| say(say::DAYS[say::weekday(now)]));
-                Row::fact(say(Both("It is a", "Cai em")), day)
+                (IT_IS_A, Does::Nothing, Says::Text(day.into()))
             }
             Item::Alarm(at) => {
-                let Some(alarm) = self.alarms.get(at) else { return };
+                let Some(alarm) = self.alarms.get(at.into()) else { return };
                 text = say::time(alarm.hour(), alarm.minute(), &settings.clock);
-                let again;
+                name = Some(text.as_str().into());
                 let when = match alarm.again() {
                     Some((hour, minute)) => {
-                        let time = say::time(hour, minute, &settings.clock);
-                        again = short!("{} {}", say(Both("Rings", "Toca")), time.as_str());
+                        again = short!("{} {}", say(RINGS), say::time(hour, minute, &settings.clock).as_str());
                         again.as_str()
                     }
                     None => say(if alarm.is_on { say::repeats(alarm.days).0 } else { OFF }),
                 };
-                let row = Row::new(text.as_str(), press(common::OPEN)).detail(Detail::Text(when.into()));
-                return self.finish(item, row, show);
+                (ALARM, OPENS, Says::Text(when.into()))
             }
             // At the foot its whole name has no room.
-            Item::NewAlarm => Row::new(say(NEW_ALARM), press(Both("Create", "Criar"))),
+            Item::NewAlarm => (NEW_ALARM, Does::Press(CREATE), Says::Nothing),
             Item::AlarmTime | Item::AlarmOn | Item::Repeats => {
                 let Some(alarm) = self.alarms.get(self.alarm) else { return };
-                text = say::time(alarm.hour(), alarm.minute(), &settings.clock);
                 match item {
-                    Item::AlarmTime => open(TIME).detail(Detail::Text(text.as_str().into())),
-                    Item::AlarmOn => change(Both("On", "Ligado")).detail(Detail::Switch(alarm.is_on)),
-                    _ => open(REPEATS).detail(Detail::Choice(say(say::repeats(alarm.days).0).into())),
+                    Item::AlarmTime => {
+                        text = say::time(alarm.hour(), alarm.minute(), &settings.clock);
+                        (TIME, OPENS, Says::It)
+                    }
+                    Item::AlarmOn => (IS_ON, CHANGES, Says::Switch(alarm.is_on)),
+                    _ => (REPEATS, OPENS, Says::Choice(say(say::repeats(alarm.days).0))),
                 }
             }
-            Item::DeleteAlarm => does(DELETE),
             Item::On(day) => {
-                let is_on = self.alarms.get(self.alarm).is_some_and(|alarm| alarm.days.has(day));
-                change(say::DAYS[day]).detail(Detail::Switch(is_on))
+                let is_on = self.alarms.get(self.alarm).is_some_and(|alarm| alarm.days.has(day.into()));
+                (say::DAYS[usize::from(day)], CHANGES, Says::Switch(is_on))
             }
+            Item::DeleteAlarm => (DELETE, Does::This, Says::Nothing),
             Item::Charge => {
-                let power = self.known.power.flatten();
-                text = power.map_or(Short::of(NOTHING), |power| short!("{}%", power.percent));
-                open(CHARGE).detail(Detail::News(text.as_str().into()))
+                if let Some(power) = self.known.power.flatten() {
+                    text = say::percent(power.percent.into());
+                }
+                (CHARGE, OPENS, Says::News)
             }
-            Item::Restart => held(Both("Restart", "Reiniciar")),
-            Item::TurnOff => held(TURN_OFF),
-            Item::NoCard => Row::fact(say(card::MISSING), say(Both("Put one in", "Coloque um"))),
-            Item::ReadingCard => Row::fact(say(Both("Reading", "Lendo")), ""),
-            Item::NotRead => {
-                let format = say(Both("Format it", "Formate"));
-                open(Both("Not read", "Não lido")).detail(Detail::Text(format.into()))
-            }
-            Item::UseCard => Row::of(press(USE_IT).commits()),
+            Item::Restart => (RESTART, Does::ThisHeld, Says::Nothing),
+            Item::TurnOff => (TURN_OFF, Does::ThisHeld, Says::Nothing),
+            Item::NoCard => (CARD_MISSING, Does::Nothing, Says::Text(say(PUT_ONE_IN).into())),
+            Item::ReadingCard => (READS, Does::Nothing, Says::Text("".into())),
+            Item::NotRead => (NOT_READ, OPENS, Says::Text(say(FORMAT_IT).into())),
+            Item::UseCard => (USE_IT, Does::ThisWrites, Says::Nothing),
             Item::FreeSpace => {
-                text = match &self.known.card {
-                    Some(CardIs::InUse(card)) => say::size(card.free_kilobytes, language),
-                    _ => Short::of(NOTHING),
-                };
-                open(Both("Free space", "Espaço livre")).detail(Detail::News(text.as_str().into()))
+                if let Some(CardIs::InUse(card)) = &self.known.card {
+                    text = say::size(card.free_kilobytes, language);
+                }
+                (FREE_SPACE, OPENS, Says::News)
             }
-            Item::TakeOut => Row::of(press(Both("Take it out", "Retirar")).commits()),
+            Item::TakeOut => (TAKE_IT_OUT, Does::ThisWrites, Says::Nothing),
             // It writes a file.
-            Item::Speed => Row::new(say(SPEED), press(Both("Measure", "Medir")).commits()),
-            Item::NewNames => {
-                let (.., name) = NEW_NAMES[new_names(settings)];
-                change(Both("New names", "Nomes novos")).detail(Detail::Choice(say(name).into()))
-            }
-            Item::Format => does(FORMAT),
+            Item::Speed => (SPEED, Does::Writes(MEASURE), Says::Nothing),
+            Item::NewNames => (NEW_NAMES, CHANGES, Says::Choice(say(WAYS_TO_NAME[new_names(settings)].2))),
+            Item::Format => (FORMAT, Does::This, Says::Nothing),
             Item::RealName => {
-                let real = self.known.facts.as_ref().map_or(FLIPPER, |facts| facts.name.as_str());
-                let is_used = settings.identity.name.get().is_none();
-                Row::new(Name(real), press(common::USE)).detail(Detail::Chosen(is_used))
+                name = Some(Name(self.known.facts.as_ref().map_or(FLIPPER, |facts| facts.name.as_str())).into());
+                (NAME, Does::Press(USE), Says::Chosen(settings.identity.name.get().is_none()))
             }
             Item::TypeName => {
-                let row = open(Both("Type it", "Digitar"));
-                match settings.identity.name.get() {
-                    Some(name) => row.detail(Detail::Text(Name(name).into())),
-                    None => row,
-                }
+                let typed = settings.identity.name.get().map_or(Says::Nothing, |name| Says::Text(Name(name).into()));
+                (TYPE_IT, OPENS, typed)
             }
-            Item::Recovery => held(Both("Recovery", "Recuperar")),
-            Item::Reset => does(RESET),
-            Item::Wipe => does(DELETE_ALL),
-            Item::Passcode => {
-                let has = if settings.code.is_some() { Detail::More } else { Detail::Text(say(NONE).into()) };
-                open(PASSCODE).detail(has)
-            }
-            Item::NewPasscode => open(NEW_PASSCODE),
-            Item::RemovePasscode => does(Both("Remove", "Tirar")),
-            Item::LockKeys => {
-                let lock = press(Both("Lock", "Bloquear"));
-                Row::new(say(Both("Lock the keys only", "Bloquear só as teclas")), lock)
-            }
-            Item::LockAndTurnOff => {
-                let off = Action::hold(say(TURN_OFF));
-                Row::new(say(Both("Lock and turn off", "Bloquear e desligar")), off)
-            }
+            Item::Recovery => (RECOVERY, Does::ThisHeld, Says::Nothing),
+            Item::Reset => (RESET, Does::This, Says::Nothing),
+            Item::Wipe => (DELETE_ALL, Does::This, Says::Nothing),
+            Item::Passcode if settings.code.is_some() => (PASSCODE, OPENS, Says::More),
+            Item::Passcode => (PASSCODE, OPENS, Says::Text(say(NONE).into())),
+            Item::NewPasscode => (NEW_PASSCODE, OPENS, Says::Nothing),
+            Item::RemovePasscode => (REMOVE, Does::This, Says::Nothing),
+            Item::LockKeys => (LOCK_THE_KEYS_ONLY, Does::Press(LOCK_IT), Says::Nothing),
+            Item::LockAndTurnOff => (LOCK_AND_TURN_OFF, Does::Hold(TURN_OFF), Says::Nothing),
             Item::Steps(count) => {
                 text = short!("{count}");
-                let row = Row::new(text.as_str(), press(NEXT));
-                let weak = Detail::Text(say(Both("Weak", "Fraco")).into());
-                if count == oxiflipper_ui::Code::SHORTEST { row.detail(weak) } else { row }
+                name = Some(text.as_str().into());
+                let is_weak = usize::from(count) == oxiflipper_ui::Code::SHORTEST;
+                (PASSCODE, Does::Press(NEXT), if is_weak { Says::Text(say(WEAK).into()) } else { Says::Nothing })
             }
             Item::Level => {
                 text = short!("{}", self.sight.home().dolphin.level());
-                let row = Row::fact(say(Both("Level", "Nível")), "");
-                row.detail(Detail::Choice(text.as_str().into()))
+                (LEVEL, Does::Nothing, Says::Number)
             }
             Item::Points => {
                 text = short!("{}", self.sight.home().dolphin.points());
-                open(POINTS).detail(Detail::Text(text.as_str().into()))
+                (POINTS, OPENS, Says::It)
             }
             Item::Anger => {
                 let dolphin = &self.sight.home().dolphin;
                 let mood = match dolphin.mood() {
-                    Mood::Happy => Both("happy", "feliz"),
-                    Mood::Calm => Both("calm", "calmo"),
-                    Mood::Angry => Both("angry", "bravo"),
+                    Mood::Happy => IS_HAPPY,
+                    Mood::Calm => CALM,
+                    Mood::Angry => ANGRY,
                 };
                 text = short!("{}, {}", dolphin.anger(), say(mood));
-                let is_idle = settings.dolphin.always_happy;
-                let row = Row::fact(say(Both("Anger", "Raiva")), if is_idle { text.as_str() } else { "" });
-                if is_idle { row } else { row.detail(Detail::Choice(text.as_str().into())) }
+                (ANGER, Does::Nothing, if settings.dolphin.always_happy { Says::It } else { Says::Number })
             }
         };
-        self.finish(item, row, show);
+        let words = say(words);
+        let name = name.unwrap_or(words.into());
+        let row = match does {
+            Does::Nothing => Row::fact(name, ""),
+            Does::Press(press) => Row::new(name, Action::press(say(press))),
+            Does::Writes(press) => Row::new(name, Action::press(say(press)).commits()),
+            Does::Hold(hold) => Row::new(name, Action::hold(say(hold))),
+            Does::This => Row::of(Action::press(words)),
+            Does::ThisWrites => Row::of(Action::press(words).commits()),
+            Does::ThisHeld => Row::of(Action::hold(words)),
+        };
+        let text: Label<'_> = text.as_str().into();
+        let detail = match says {
+            Says::Nothing => Detail::None,
+            Says::Text(text) => Detail::Text(text),
+            Says::It => Detail::Text(text),
+            Says::News => Detail::News(text),
+            Says::Number => Detail::Choice(text),
+            Says::Choice(words) => Detail::Choice(words.into()),
+            Says::Switch(is_on) => Detail::Switch(is_on),
+            Says::Chosen(is_it) => Detail::Chosen(is_it),
+            Says::More => Detail::More,
+        };
+        self.finish(item, row.detail(detail), show);
     }
 
     /// Gives it, with the note when there is one, and with the short name where the whole one has no room.
@@ -868,10 +874,10 @@ impl Rows<'_> {
         let is_idle = is_idle(settings, name);
         settings.find(name, &mut |setting| {
             let words = setting.words.of(language);
-            let change = Row::new(words, Action::press(self.sight.say(common::CHANGE)));
+            let change = Row::new(words, Action::press(self.sight.say(CHANGE)));
             match setting.kind {
                 Kind::Switch if name == VIBRATION && is_idle => {
-                    show(Row::fact(words, self.sight.say(Both("Pin in use", "Pino em uso"))));
+                    show(Row::fact(words, self.sight.say(PIN_IN_USE)));
                 }
                 Kind::Switch if is_idle => show(Row::fact(words, self.sight.say(OFF))),
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),

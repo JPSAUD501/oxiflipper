@@ -244,12 +244,11 @@ impl Ibutton {
                 let text = w::fault(error, language);
                 to.view("fault", &View::new(title, Content::Page(Page::new(text.as_str(), scroll))));
             }
-            // These are in the other part.
             Screen::CopyReady { .. }
             | Screen::Copying
             | Screen::Filling { .. }
             | Screen::Stopped { .. }
-            | Screen::Ended { .. } => {}
+            | Screen::Ended { .. } => self.show_copying(to, sight),
         }
     }
 

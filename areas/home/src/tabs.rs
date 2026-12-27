@@ -10,28 +10,16 @@ use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, AtOnce, Kind, List, Place, TABS, TOOLS, first_menu, icon, label, places};
 use oxiflipper_ui::{
-    Around, Both, Change, Favorites, NoOptions, Route, SdCard, Shown, Sight, Spot, Stays, Step, Target, Wish,
-    words::{self, common},
+    Around, Change, Favorites, NoOptions, Route, SdCard, Shown, Sight, Spot, Stays, Step, Target, Wish,
 };
 
 use crate::{
     Home, Screen, TURN_OFF_PAGE, Under,
-    edit::{ADD, Page, What},
-    rows::{Entry, Its, Source},
+    edit::{Page, What},
+    rows::{Entry, Source},
+    words::*,
     work::{Shelf, Waiting, is_shown},
 };
-
-pub const READ: Both = TABS[0].words;
-pub const FAVORITES: Both = TABS[1].words;
-pub const REMOTES: Both = TABS[2].words;
-pub const CARDS: Both = TABS[3].words;
-pub const MORE: Both = TABS[4].words;
-const NONE_YET: Both = Both("None yet", "Nenhum ainda");
-const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
-const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
-const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para guardar");
-pub const EMPTY: Both = Both("Empty", "Vazio");
-const FILL_IT: Both = Both("Put in what you use", "Coloque o que você usa");
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Tab {
@@ -99,12 +87,12 @@ enum Reads {
 impl Reads {
     const ALL: [Self; 4] = [Self::Card, Self::Gate, Self::Remote, Self::Contact];
 
-    const fn words(self) -> Both {
+    const fn words(self) -> Word {
         match self {
-            Self::Card => Both("Card or tag", "Cartão"),
-            Self::Gate => Both("Gate", "Portão"),
-            Self::Remote => Both("TV remote", "TV"),
-            Self::Contact => Both("Contact key", "Chave"),
+            Self::Card => CARD_OR_TAG,
+            Self::Gate => GATE,
+            Self::Remote => TV_REMOTE,
+            Self::Contact => CONTACT_KEY,
         }
     }
 
@@ -182,8 +170,7 @@ impl Own {
 enum Leads {
     Reads(Reads, &'static str),
     Waits(Waiting),
-    /// And whether its file is there.
-    To(Target, bool),
+    To(Entry),
 }
 
 /// What a tab has to say in the place of its rows.
@@ -256,13 +243,13 @@ impl Home {
         has: &dyn Fn(&str) -> bool,
     ) -> Option<Leads> {
         if index >= self.count_own(card, kept, has) {
-            return self.tool(card, has).map(|tool| Leads::To(tool.target(), true));
+            return self.tool(card, has).map(|tool| Leads::To(Entry::ours(tool.target())));
         }
         match (self.tab, kept) {
             (Tab::Read, _) => self.reads(has).nth(index),
-            (Tab::More, _) => self.of_menu(index, has).map(|(target, is_there)| Leads::To(target, is_there)),
-            (_, Some(kept)) => kept.all(has).nth(index).map(|target| Leads::To(target, true)),
-            (_, None) => self.rows.get(index).map(|entry| Leads::To(entry.target(), entry.is_there)),
+            (Tab::More, _) => self.of_menu(index, has).map(Leads::To),
+            (_, Some(kept)) => kept.all(has).nth(index).map(|target| Leads::To(Entry::ours(target))),
+            (_, None) => self.entry(index).map(Leads::To),
         }
     }
 
@@ -271,17 +258,17 @@ impl Home {
         self.rows.count.unwrap_or_else(|| menu_as_it_came(has).count())
     }
 
-    /// The thing of a row of the main menu, and whether its file is there.
-    pub(crate) fn of_menu(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<(Target, bool)> {
+    /// A row of the main menu.
+    pub(crate) fn of_menu(&self, index: usize, has: &dyn Fn(&str) -> bool) -> Option<Entry> {
         match self.rows.count {
-            None => menu_as_it_came(has).nth(index).map(|target| (target, true)),
-            Some(_) => self.rows.get(index).map(|entry| (entry.target(), entry.is_there)),
+            None => menu_as_it_came(has).nth(index).map(Entry::ours),
+            Some(_) => self.entry(index),
         }
     }
 
-    /// What the mod of a row says of itself.
-    pub(crate) fn its(&self, index: usize) -> Option<&Its> {
-        self.rows.get(index)?.its()
+    /// A row that was read from the card.
+    pub(crate) fn entry(&self, index: usize) -> Option<Entry> {
+        self.shared.rows()?.get(index)
     }
 
     /// The tabs stay, because the menu and what can be read need no card. So it is said here, and not over them, and only
@@ -320,17 +307,13 @@ impl Home {
             }
             Some(Leads::Waits(one)) => {
                 let (words, icon) = waiting(one);
-                show(Row::new(sight.say(words), Action::press(sight.say(common::OPEN))).icon(icon));
+                show(Row::new(sight.say(words), Action::press(sight.say(OPEN))).icon(icon));
             }
-            Some(Leads::To(target, is_there)) => {
-                // What is kept in memory has other places than what was read.
-                let its = if kept.is_none() { self.its(at) } else { None };
-                self.show_row(&target, is_there, its, sight, show);
-            }
+            Some(Leads::To(entry)) => self.show_row(&entry, sight, show),
             None => show(Row::fact("…", "")),
         };
         let nothing = match self.tab {
-            Tab::Read => message(Picture::Dolphin, EMPTY, Both("", "")),
+            Tab::Read => message(Picture::Dolphin, EMPTY, NOTHING_MORE),
             Tab::Favorites => message(Picture::Dolphin, NONE_YET, MARK_ONE),
             Tab::Remotes => message(Picture::Dolphin, NONE_YET, READ_ONE),
             Tab::Cards => message(Picture::Dolphin, NONE_YET, READ_CARD),
@@ -347,18 +330,17 @@ impl Home {
                 (Content::List(list), fill.filter(|_| count == 0).and_then(press))
             }
             Instead::NoCard => {
-                let message = message(Picture::Icon(Icon::SdCard), words::card::MISSING, words::card::PUT_ONE_IN);
-                (Content::Message(message), None)
+                (Content::Message(message(Picture::Icon(Icon::SdCard), CARD_MISSING, CARD_PUT_ONE_IN)), None)
             }
             Instead::NotRead => {
-                let message = message(Picture::Icon(Icon::SdCard), words::card::NOT_READ, words::card::TRY_ANOTHER);
+                let message = message(Picture::Icon(Icon::SdCard), CARD_NOT_READ, CARD_TRY_ANOTHER);
                 (Content::Message(message), None)
             }
             Instead::Failed => {
-                let failed = message(Picture::Icon(Icon::Warning), common::FAILED, Both("", ""));
-                (Content::Message(failed), press(common::TRY_AGAIN))
+                let failed = message(Picture::Icon(Icon::Warning), FAILED, NOTHING_MORE);
+                (Content::Message(failed), press(TRY_AGAIN))
             }
-            Instead::Loading => (Content::Loading(sight.say(common::OPENING)), None),
+            Instead::Loading => (Content::Loading(sight.say(OPENING)), None),
         };
         let marks = sight.marks();
         let status = sight.status(&marks);
@@ -369,14 +351,12 @@ impl Home {
 
     fn show_row(
         &self,
-        target: &Target,
-        is_there: bool,
-        its: Option<&Its>,
+        Entry { target, is_there, its }: &Entry,
         sight: &Sight<'_, NoOptions>,
         show: &mut dyn FnMut(Row<'_>),
     ) {
-        let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
-        let open = Action::press(sight.say(common::OPEN));
+        let name = its.as_ref().map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
+        let open = Action::press(sight.say(OPEN));
         if !is_there {
             return show(Row::new(name, open).icon(Icon::Warning));
         }
@@ -393,8 +373,8 @@ impl Home {
             Target::Thing(path) => match Kind::of(path.as_str()).and_then(|kind| kind.at_once) {
                 Some(at_once) => {
                     let words = sight.say(match at_once {
-                        AtOnce::Send => common::SEND,
-                        AtOnce::Use => common::USE,
+                        AtOnce::Send => SEND,
+                        AtOnce::Use => USE,
                     });
                     Row::new(name, open).held(Action::hold(words).harmless().sends())
                 }
@@ -402,7 +382,7 @@ impl Home {
             },
             _ => Row::new(name, open),
         };
-        match picture(its.and_then(|its| its.icon.as_ref())) {
+        match picture(its.as_ref().and_then(|its| its.icon.as_ref())) {
             Some(picture) => show(row.picture(&picture)),
             None => show(row.icon(icon(target))),
         }
@@ -456,7 +436,7 @@ impl Home {
         match self.instead(card, count) {
             Instead::Nothing => {}
             Instead::Failed => {
-                self.rows.clear();
+                self.forget_rows();
                 return Change::Moved.into();
             }
             Instead::NoCard | Instead::NotRead | Instead::Loading => return Change::Stay.into(),
@@ -474,9 +454,9 @@ impl Home {
         let selected = within(self.selected(), count);
         let (target, is_there) = match self.leads(selected, card, kept.as_ref(), &has) {
             None => return Change::Stay.into(),
-            Some(Leads::To(target, is_there)) => (target, is_there),
+            Some(Leads::To(Entry { target, is_there, .. })) => (target, is_there),
             Some(leads) => {
-                self.led = Some(TABS[0].target());
+                self.about = Some(TABS[0].target());
                 return Step::Go(match leads {
                     Leads::Waits(one) if one.screen() == "subghz" => {
                         let path = Line::from_format(format_args!("/ext/{}", one.path()));
@@ -484,20 +464,20 @@ impl Home {
                     }
                     Leads::Waits(one) => Route::to(one.screen()),
                     Leads::Reads(_, screen) => Route::to(screen),
-                    Leads::To(..) => return Change::Stay.into(),
+                    Leads::To(_) => return Change::Stay.into(),
                 });
             }
         };
         let is_held = touch == Touch::Hold(Key::Ok);
         match (&target, self.tab.source()) {
             (_, Some(Source::List(list))) if !is_there => {
-                return self.goes(Screen::Gone { from: Under::Tabs, list, target });
+                return self.goes_about(target, Screen::Gone { from: Under::Tabs, list });
             }
             (Target::Thing(path), _)
                 if is_held && Kind::of(path.as_str()).is_some_and(|kind| kind.at_once.is_some()) =>
             {
                 let route = Route::Use(path.clone());
-                self.led = Some(target);
+                self.about = Some(target);
                 return Step::Go(route);
             }
             (Target::Action(name), _) => {
@@ -513,21 +493,21 @@ impl Home {
     }
 }
 
-const fn waiting(one: Waiting) -> (Both, Icon) {
+const fn waiting(one: Waiting) -> (Word, Icon) {
     match one {
-        Waiting::Buttons => (Both("Buttons", "Botões"), Icon::Remote),
-        Waiting::Heard => (Both("Heard", "Ouvidos"), Icon::Radio),
-        Waiting::Recording => (Both("Recording", "Gravação"), Icon::Radio),
+        Waiting::Buttons => (BUTTONS, Icon::Remote),
+        Waiting::Heard => (HEARD, Icon::Radio),
+        Waiting::Recording => (RECORDING, Icon::Radio),
     }
 }
 
 /// What OK does, beside the name of an action that has no room twice.
-const fn verb(does: Does) -> Both {
+const fn verb(does: Does) -> oxiflipper_ui::Both {
     match does {
         Does::Lock | Does::LockKeys => Does::Lock.words(),
         Does::TurnOff | Does::LockAndTurnOff => Does::TurnOff.words(),
-        Does::DarkDisplay => common::CHANGE,
-        Does::Shortcuts | Does::Clock | Does::Dolphin | Does::ThisFlipper | Does::DeleteAll => common::OPEN,
+        Does::DarkDisplay => const { CHANGE.both() },
+        Does::Shortcuts | Does::Clock | Does::Dolphin | Does::ThisFlipper | Does::DeleteAll => const { OPEN.both() },
     }
 }
 
@@ -549,10 +529,10 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
         let mut count = 0;
         for target in targets {
             let is_there = !matches!(&target, Target::Thing(path) if path.as_str().ends_with("Praia.sub"));
-            home.rows.put(Entry::new(count, target, is_there));
+            home.put_row(count, &target, is_there);
             count += 1;
         }
-        home.rows.is_read(count);
+        home.has_rows(count);
         home
     };
     let favorites = || {

@@ -5,14 +5,9 @@
 use oxiflipper_design::{Content, Icon, Message, Name, Picture, Signal, Text, View};
 use oxiflipper_ports::{PEER_NAME, Which};
 use oxiflipper_protocol::oxi::{ConnectionForget, JobFound, ProblemCode};
-use oxiflipper_ui::{Both, Change, End, Ending, Language, Nature, Says, Shown, Stays, words::common};
+use oxiflipper_ui::{Change, End, Ending, Language, Nature, Says, Shown, Stays};
 
-use crate::{
-    Next, Work,
-    words::{COMPUTER, CONNECTION, FORGETTING, name_or},
-};
-
-const FORGOTTEN: Both = Both("Forgotten", "Esquecido");
+use crate::{Next, Work, words::*};
 
 fn message(icon: Icon, heading: &str) -> Content<'_> {
     Content::Message(Message { picture: Picture::Icon(icon), heading, body: "", progress: None })
@@ -60,16 +55,16 @@ impl Forget {
     }
 
     pub fn show(&self, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         let ours = if self.which == Which::All { CONNECTION } else { COMPUTER };
         let title = Name(name_or(self.name.as_str(), ours, language));
         match self.is_done {
             None => {
-                let back = Some(say(common::STOP));
+                let back = Some(say(STOP));
                 to.view("forget.going", &View { back, ..View::new(title, Content::Loading(say(FORGETTING))) });
             }
             Some(true) => to.view("forgotten", &View::new(title, message(Icon::Check, say(FORGOTTEN)))),
-            Some(false) => to.view("forget.failed", &View::new(title, message(Icon::Warning, say(common::FAILED)))),
+            Some(false) => to.view("forget.failed", &View::new(title, message(Icon::Warning, say(FAILED)))),
         }
     }
 

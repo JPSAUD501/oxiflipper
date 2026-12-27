@@ -104,10 +104,10 @@ impl Connection {
 impl Area for Connection {
     const CARD: Card = Card {
         name: NAME,
-        title: words::CONNECTION,
+        title: words::CONNECTION.both(),
         icon: Icon::Devices,
         is_in_menu: false,
-        entries: &[Entry { name: "record", words: words::THEY_DID }],
+        entries: &[Entry { name: "record", words: words::THEY_DID.both() }],
         files: &[],
         operations: &[Operation::ConnectionForget],
         guests: guests::VISITS,

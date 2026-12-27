@@ -25,7 +25,7 @@ use crate::{
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
     shown::{Known, Shown},
-    words::{Both, Language, Words},
+    words::{Both, Language, Spoken, Words},
     work::{NoWork, Told, Work},
 };
 
@@ -397,8 +397,8 @@ impl<'a, O> Sight<'a, O> {
     }
 
     /// In the language of the person.
-    pub const fn say(&self, words: Both) -> &'static str {
-        words.of(self.settings.language)
+    pub fn say(&self, words: impl Spoken) -> &'static str {
+        words.within(self.settings.language)
     }
 
     pub const fn language(&self) -> Language {

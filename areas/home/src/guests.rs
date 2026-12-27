@@ -4,33 +4,9 @@
 //! each one come, and does what was answered.
 
 use oxiflipper_design::{Action, Content, Icon, Message, Picture, Signal, View};
-use oxiflipper_ui::{Arrival, Both, Guest, Language, Rank, Shown, Spot, words::common};
+use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown, Spot};
 
-const BATTERY: Both = Both("Battery", "Bateria");
-const LOW: Both = Both("Battery low", "Bateria fraca");
-const PLUG_IT_IN: Both = Both("Plug it in", "Ligue na tomada");
-const EMPTY: Both = Both("Battery empty", "Bateria vazia");
-const TURNS_OFF: Both = Both("It turns off soon. Plug it in", "Vai desligar. Ligue na tomada");
-const TURN_OFF: Both = Both("Turn off", "Desligar");
-const STAY_ON: Both = Both("Stay on", "Ficar ligado");
-const BROKE: Both = Both("It had a problem", "Algo deu errado");
-const HUNG: Both = Both("It got stuck", "Ele travou");
-const LOST_POWER: Both = Both("It lost power", "Ficou sem energia");
-const STARTED_AGAIN: Both =
-    Both("It started again. The report is on the card", "Ele ligou de novo. O relatório está no cartão");
-const NOT_KEPT: Both = Both(
-    "It started again. Put a card in to keep the report",
-    "Ele ligou de novo. Coloque um cartão para guardar o relatório",
-);
-const LATER: Both = Both("9 min more", "Mais 9 min");
-const WRONG_VERSION: Both = Both("Wrong version", "Versão errada");
-const OTHER_HARDWARE: Both = Both("For other hardware", "Para outro hardware");
-const INSTALL_THE_OTHER: Both = Both("Install the one for this device", "Instale a deste aparelho");
-const FACTORY_KEYS: Both = Both("Factory keys", "Chaves");
-const SOME_MISSING: Both = Both("Some are missing", "Faltam algumas");
-const WILL_NOT_WORK: Both =
-    Both("The login key and some gates will not work", "A chave de login e alguns portões não vão funcionar");
-pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
+use crate::words::*;
 
 /// At 10%, once until it was charged again. It is taken back when a cable is in.
 pub static BATTERY_LOW: Notice = Notice(Kind::BatteryLow);
@@ -118,7 +94,7 @@ impl Guest for Notice {
     }
 
     fn show(&self, arrival: &Arrival, _: usize, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         let message = |icon, heading, body| {
             let (heading, body) = (say(heading), say(body));
             Content::Message(Message { picture: Picture::Icon(icon), heading, body, progress: None })
@@ -126,12 +102,12 @@ impl Guest for Notice {
         let press = |words| Some(Action::press(say(words)));
         match self.0 {
             Kind::BatteryLow => {
-                let action = Some(Action::press(say(common::CLOSE)).harmless());
+                let action = Some(Action::press(say(CLOSE)).harmless());
                 let content = message(Icon::Warning, LOW, PLUG_IT_IN);
                 to.view("notice.battery.low", &View { action, ..View::new(say(BATTERY), content) });
             }
             Kind::BatteryEmpty => {
-                let (heading, body) = (say(EMPTY), say(TURNS_OFF));
+                let (heading, body) = (say(BATTERY_IS_EMPTY), say(TURNS_OFF));
                 let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: to.left() };
                 let action = Some(Action::press(say(TURN_OFF)).commits());
                 let right = Some(Action::press(say(STAY_ON)).harmless());
@@ -142,11 +118,8 @@ impl Guest for Notice {
                 let heading = [BROKE, HUNG, LOST_POWER][(arrival.number / 2).min(2) as usize];
                 let is_kept = arrival.number % 2 == 1;
                 let content = message(Icon::Warning, heading, if is_kept { STARTED_AGAIN } else { NOT_KEPT });
-                let more = is_kept.then(|| say(common::DETAILS));
-                to.view(
-                    "notice.crash",
-                    &View { action: press(common::CLOSE), more, ..View::new("Oxiflipper", content) },
-                );
+                let more = is_kept.then(|| say(DETAILS));
+                to.view("notice.crash", &View { action: press(CLOSE), more, ..View::new("Oxiflipper", content) });
             }
             Kind::Alarm => {
                 let date = to.known().condition.and_then(|condition| condition.date).map(|date| date.say(language));
@@ -154,7 +127,7 @@ impl Guest for Notice {
                 let content = Content::Message(Message { picture, heading: "", body: "", progress: None });
                 let title = date.as_ref().map_or("", |date| date.as_str());
                 let back = Some(say(LATER));
-                to.view("alarm", &View { action: press(common::STOP), back, ..View::new(title, content) });
+                to.view("alarm", &View { action: press(STOP), back, ..View::new(title, content) });
             }
             Kind::OtherVersion => {
                 let content = message(Icon::Warning, OTHER_HARDWARE, INSTALL_THE_OTHER);

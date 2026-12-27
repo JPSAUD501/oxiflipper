@@ -38,6 +38,17 @@ impl Both {
     }
 }
 
+/// Words that are ours, in the language of the person: [`Both`], or a name from a [`words!`](crate::words!) list.
+pub trait Spoken {
+    fn within(self, language: Language) -> &'static str;
+}
+
+impl Spoken for Both {
+    fn within(self, language: Language) -> &'static str {
+        self.of(language)
+    }
+}
+
 /// [`Both`], with the letters themselves, for what is kept: the words of an area are gone with its code. Where an area
 /// knows of only a few causes, it keeps which one it is, which is smaller.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -58,6 +69,134 @@ impl Words {
             Language::Portuguese => self.0[1].as_str(),
         }
     }
+}
+
+/// The words of a [`words!`](crate::words!) list, one after the other in one text.
+#[doc(hidden)]
+pub struct Packed {
+    pub text: &'static str,
+    /// Where each of them begins, and at the end where the last one ends.
+    pub starts: &'static [u16],
+}
+
+/// What is the same in both languages is there once.
+const fn is_same(both: Both) -> bool {
+    let (one, other) = (both.0.as_bytes(), both.1.as_bytes());
+    let mut at = 0;
+    while at < one.len() && at < other.len() && one[at] == other[at] {
+        at += 1;
+    }
+    at == one.len() && at == other.len()
+}
+
+/// As it is in the list, from `at`, which counts the languages too.
+const fn part(all: &[Both], at: usize) -> &'static str {
+    let both = all[at / 2];
+    if at.is_multiple_of(2) {
+        both.0
+    } else if is_same(both) {
+        ""
+    } else {
+        both.1
+    }
+}
+
+impl Packed {
+    pub fn get(&self, at: usize, language: Language) -> &'static str {
+        let Some(&[english, portuguese, end]) = self.starts.get(at * 2..at * 2 + 3) else { return "" };
+        let is_second = language == Language::Portuguese && portuguese < end;
+        let (start, end) = if is_second { (portuguese, end) } else { (english, portuguese) };
+        self.text.get(start.into()..end.into()).unwrap_or_default()
+    }
+
+    pub const fn length(all: &[Both]) -> usize {
+        let (mut length, mut at) = (0, 0);
+        while at < all.len() * 2 {
+            length += part(all, at).len();
+            at += 1;
+        }
+        assert!(length <= u16::MAX as usize, "the list is too long, so make two of it");
+        length
+    }
+
+    pub const fn letters<const LENGTH: usize>(all: &[Both]) -> [u8; LENGTH] {
+        let (mut letters, mut end, mut at) = ([0; LENGTH], 0, 0);
+        while at < all.len() * 2 {
+            let words = part(all, at).as_bytes();
+            letters.split_at_mut(end).1.split_at_mut(words.len()).0.copy_from_slice(words);
+            end += words.len();
+            at += 1;
+        }
+        letters
+    }
+
+    pub const fn starts<const COUNT: usize>(all: &[Both]) -> [u16; COUNT] {
+        let (mut starts, mut at) = ([0; COUNT], 1);
+        while at < COUNT {
+            starts[at] = starts[at - 1] + part(all, at - 1).len() as u16;
+            at += 1;
+        }
+        starts
+    }
+}
+
+/// Makes a list of what an area says, each with a name of its own. A [`Both`] takes 16 bytes wherever it is used, before
+/// its letters. A name from a list takes one or two, and 4 in the list, so an area with many words is KBs smaller.
+///
+/// ```
+/// use oxiflipper_ui::{Both, Language, words, words::common};
+///
+/// words! {
+///     enum Word {
+///         OPEN = common::OPEN,
+///         STATE = Both("State", "Estado"),
+///     }
+/// }
+///
+/// assert_eq!([OPEN.of(Language::English), STATE.of(Language::Portuguese)], ["Open", "Estado"]);
+/// ```
+#[macro_export]
+macro_rules! words {
+    ($(#[$about:meta])* $vis:vis enum $Word:ident { $($(#[$note:meta])* $NAME:ident = $words:expr,)+ }) => {
+        $(#[$about])*
+        #[allow(non_camel_case_types, clippy::upper_case_acronyms)]
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        $vis enum $Word {
+            $($(#[$note])* $NAME,)+
+        }
+        #[allow(unused_imports)]
+        $vis use $Word::*;
+
+        impl $Word {
+            const ALL: &'static [$crate::Both] = &[$($words),+];
+
+            #[inline(never)]
+            $vis fn of(self, language: $crate::Language) -> &'static str {
+                use $crate::words::Packed;
+                const TEXT: &str = {
+                    const LETTERS: [u8; Packed::length($Word::ALL)] = Packed::letters($Word::ALL);
+                    match core::str::from_utf8(&LETTERS) {
+                        Ok(text) => text,
+                        Err(_) => panic!(),
+                    }
+                };
+                static STARTS: [u16; $Word::ALL.len() * 2 + 1] = Packed::starts($Word::ALL);
+                Packed { text: TEXT, starts: &STARTS }.get(self as usize, language)
+            }
+
+            /// For what wants a [`Both`], and only in a constant: elsewhere it brings a second list with it.
+            #[allow(dead_code)]
+            $vis const fn both(self) -> $crate::Both {
+                Self::ALL[self as usize]
+            }
+        }
+
+        impl $crate::words::Spoken for $Word {
+            fn within(self, language: $crate::Language) -> &'static str {
+                self.of(language)
+            }
+        }
+    };
 }
 
 /// What more than one area says, so that all of them say it the same way.

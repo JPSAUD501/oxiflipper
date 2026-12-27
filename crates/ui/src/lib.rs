@@ -52,7 +52,7 @@ pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
 pub use look::Look;
-pub use memory::{Memory, NotHere, PartId};
+pub use memory::{Memory, NotHere, Own, PartId};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
 pub use oxiflipper_app::Needs;
@@ -65,7 +65,7 @@ pub use shown::{Known, Shown};
 pub use system::{OPEN, System};
 pub use ticket::Ticket;
 pub use window::Window;
-pub use words::{Both, Language, Words};
+pub use words::{Both, Language, Spoken, Words};
 pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 /// What [`areas!`] says of the design and of the protocol, so that a registry needs neither.
 #[doc(hidden)]

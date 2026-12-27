@@ -3,13 +3,9 @@
 //! The passcode, as it is chosen, given twice, and given once more to change it.
 
 use oxiflipper_design::{Key, Line, Touch, Turn, system::Passcode};
-use oxiflipper_ui::{Both, Code, PasscodeAnswer, Settings as Device, Shown, Sight, Stays, options::NoOptions};
+use oxiflipper_ui::{Code, PasscodeAnswer, Settings as Device, Shown, Sight, Stays, options::NoOptions};
 
-const CURRENT: Both = Both("Current passcode", "Código atual");
-const NEW: Both = Both("New passcode", "Novo código");
-const AGAIN: Both = Both("Once more", "Mais uma vez");
-const ARROWS_AND_OK: Both = Both("Arrows and OK", "Setas e OK");
-const DIFFERENT: Both = Both("Different. Start again", "Diferente. Comece de novo");
+use crate::words::*;
 
 /// One time that the steps are given.
 #[derive(Stays)]
@@ -121,11 +117,11 @@ impl Asking {
         // Held upright, the heading has one line, and a short word is all that fits.
         let is_upright = sight.settings.turn == Turn::Portrait;
         let (name, heading) = match self.stage {
-            Stage::Current(_) if is_upright => ("lock.passcode.current", Both("Current", "Atual")),
-            Stage::New { .. } if is_upright => ("lock.passcode.new", Both("New", "Novo")),
-            Stage::Again(_) if is_upright => ("lock.passcode.again", Both("Again", "Repita")),
+            Stage::Current(_) if is_upright => ("lock.passcode.current", CURRENT_SHORT),
+            Stage::New { .. } if is_upright => ("lock.passcode.new", NEW),
+            Stage::Again(_) if is_upright => ("lock.passcode.again", AGAIN_SHORT),
             Stage::Current(_) => ("lock.passcode.current", CURRENT),
-            Stage::New { .. } => ("lock.passcode.new", NEW),
+            Stage::New { .. } => ("lock.passcode.new", NEW_PASSCODE),
             Stage::Again(_) => ("lock.passcode.again", AGAIN),
         };
         let (length, given, tries) = (self.length(sight.settings), self.given(sight.settings), &sight.settings.tries);

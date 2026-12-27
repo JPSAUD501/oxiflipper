@@ -10,35 +10,21 @@ use oxiflipper_design::{
 use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{
-    Action as Does, Kind, List, MENU, PAGES, Place, REMOTES, TABS, TECHNICAL, TOOLS, first_menu, icon, label, places,
+    Action as Does, Kind, List, PAGES, Place, TABS, TECHNICAL, TOOLS, first_menu, icon, label, places,
 };
 use oxiflipper_ui::{
-    Answer, Around, Arrow, Both, CardProblem, CardTrouble, Change, Errand, Favorites, Kinds, NoOptions, Pick, Route,
-    SdCard, Shown, Sight, Stays, Step, Target, Title,
-    words::{card, common},
+    Answer, Around, Arrow, CardProblem, CardTrouble, Change, Errand, Favorites, Kinds, NoOptions, Pick, Route, SdCard,
+    Shown, Sight, Stays, Step, Target, Title,
 };
 
 use crate::{
-    Home, REMOVE, Screen, Under, Why, page_of,
+    Home, Screen, Under, Why, page_of,
     rows::{Entry, Source},
-    tabs::{self, Tab},
+    tabs::Tab,
+    words::*,
 };
 
-pub const ADD: Both = Both("Add", "Adicionar");
-const MENU_ROWS: Both = Both("Menu", "Menu");
-const ARROWS: Both = Both("Arrows", "Setas");
-const RESET: Both = Both("Reset", "Restaurar");
-const RESETS: Both = Both("Reset?", "Restaurar?");
-const MOVE: Both = Both("Move", "Mover");
-/// Why "Move" does nothing: there is nothing to move it past.
-const ONLY_ONE: Both = Both("Only one", "Só há um");
-const DROP: Both = Both("Drop", "Soltar");
-const NOTHING: Both = Both("Nothing", "Nada");
-/// What is there already is not put there twice.
-const SHOW: Both = Both("Show", "Mostrar");
-const WHICH_ONE: Both = Both("Which one", "Qual");
-const SETTINGS_PAGES: Both = Both("Settings pages", "Páginas de Ajustes");
-const CARD: &str = "/ext";
+const FOLDER: &str = "/ext";
 
 /// Draws the row that is at this place.
 type Draws<'a> = dyn Fn(usize, &mut dyn FnMut(Row<'_>)) + 'a;
@@ -116,10 +102,10 @@ impl What {
         }
     }
 
-    pub const fn title(self) -> Both {
+    pub const fn title(self) -> Word {
         match self {
-            Self::List(List::Favorites) => tabs::FAVORITES,
-            Self::List(List::Menu) => MENU_ROWS,
+            Self::List(List::Favorites) => FAVORITES,
+            Self::List(List::Menu) => MENU,
             Self::Arrows => ARROWS,
         }
     }
@@ -152,16 +138,16 @@ impl Editor {
     }
 }
 
-const fn arrow_words(arrow: Arrow) -> Both {
+const fn arrow_words(arrow: Arrow) -> Word {
     match (arrow.key, arrow.is_held) {
-        (Key::Up, false) => Both("Up", "Cima"),
-        (Key::Down, false) => Both("Down", "Baixo"),
-        (Key::Right, false) => Both("Right", "Direita"),
-        (_, false) => Both("Left", "Esquerda"),
-        (Key::Up, true) => Both("Hold Up", "Segurar cima"),
-        (Key::Down, true) => Both("Hold Down", "Segurar baixo"),
-        (Key::Right, true) => Both("Hold Right", "Segurar direita"),
-        (_, true) => Both("Hold Left", "Segurar esquerda"),
+        (Key::Up, false) => KEY_UP,
+        (Key::Down, false) => KEY_DOWN,
+        (Key::Right, false) => KEY_RIGHT,
+        (_, false) => KEY_LEFT,
+        (Key::Up, true) => HOLD_UP,
+        (Key::Down, true) => HOLD_DOWN,
+        (Key::Right, true) => HOLD_RIGHT,
+        (_, true) => HOLD_LEFT,
     }
 }
 
@@ -190,19 +176,19 @@ const fn arrow_picture(arrow: Arrow) -> Drawing<'static> {
 impl Offer {
     const ALL: [Self; 5] = [Self::Nothing, Self::Place, Self::Action, Self::Mod, Self::Card];
 
-    const fn words(self) -> Both {
+    const fn words(self) -> Word {
         match self {
             Self::Nothing => NOTHING,
-            Self::Place => Both("Place", "Lugar"),
-            Self::Action => Both("Action", "Ação"),
-            Self::Mod => Both("Mod", "Mod"),
-            Self::Card => Both("File or folder", "Arquivo ou pasta"),
+            Self::Place => PLACE,
+            Self::Action => ACTION,
+            Self::Mod => MOD,
+            Self::Card => FILE_OR_FOLDER,
         }
     }
 
     /// The same upright, where only the selected row has room for more than a word.
-    const fn short_words(self) -> Both {
-        if let Self::Card = self { Both("File", "Arquivo") } else { self.words() }
+    const fn short_words(self) -> Word {
+        if let Self::Card = self { ONE_FILE } else { self.words() }
     }
 
     const fn icon(self) -> Icon {
@@ -254,7 +240,7 @@ impl Choice {
 }
 
 impl Choices {
-    const fn title(self) -> Both {
+    const fn title(self) -> Word {
         match self {
             Self::Places => Offer::Place.words(),
             Self::Pages => SETTINGS_PAGES,
@@ -273,7 +259,12 @@ impl Choices {
     /// Those that lead somewhere on this device.
     fn all(self, has: &dyn Fn(&str) -> bool) -> impl Iterator<Item = Choice> {
         let of = |is_wanted: bool| move |_: &&Place| is_wanted;
-        let places = TABS.iter().chain(&MENU).chain(&TECHNICAL).chain(&TOOLS).chain(&REMOTES);
+        let places = TABS
+            .iter()
+            .chain(&oxiflipper_shortcuts::MENU)
+            .chain(&TECHNICAL)
+            .chain(&TOOLS)
+            .chain(&oxiflipper_shortcuts::REMOTES);
         let places = places.filter(of(self == Self::Places)).chain(PAGES.iter().filter(of(self == Self::Pages)));
         let places = places.filter(move |place| has(place.screen)).map(Choice::Place);
         let actions = Does::ALL.into_iter().filter(move |_| self == Self::Actions);
@@ -303,7 +294,7 @@ impl Home {
 
     pub(crate) fn edits(&mut self, what: What, page: Page) {
         if what.tab().is_some_and(|tab| tab.source() != self.tab.source()) {
-            self.rows.clear();
+            self.forget_rows();
         }
         if let Some(tab) = what.tab() {
             self.tab = tab;
@@ -350,14 +341,14 @@ impl Home {
         let language = sight.language();
         let has = |screen: &str| sight.has(screen);
         let now = self.editor.arrow().and_then(|arrow| sight.home().arrows.get(arrow));
-        let show_list = |to: &mut Shown<'_>, name, title: Both, count, selected, row: &Draws<'_>| {
+        let show_list = |to: &mut Shown<'_>, name, title: Word, count, selected, row: &Draws<'_>| {
             let list = Rows { count, selected, row, empty: None };
             to.view(name, &View::new(sight.say(title), Content::List(list)));
         };
         match page {
             Page::Rows => match self.nothing_to_edit(sight.card()) {
                 Some(content) => {
-                    let content = content.map_or(Content::Loading(sight.say(common::OPENING)), |(heading, body)| {
+                    let content = content.map_or(Content::Loading(sight.say(OPENING)), |(heading, body)| {
                         let (heading, body) = (sight.say(heading), sight.say(body));
                         let picture = Picture::Icon(Icon::SdCard);
                         Content::Message(Message { picture, heading, body, progress: None })
@@ -374,11 +365,11 @@ impl Home {
                             let does = sight.home().arrows.get(*arrow);
                             let does = does.map_or(sight.say(NOTHING).into(), |target| label(target, language));
                             let picture = arrow_picture(*arrow);
-                            return show(Row::new(does, press(common::CHANGE)).picture(&picture));
+                            return show(Row::new(does, press(CHANGE)).picture(&picture));
                         }
                         match at.checked_sub(1) {
                             None => show(Row::of(press(ADD)).icon(Icon::Plus)),
-                            Some(at) => self.show_edited(at, Some(press(common::CHANGE)), sight, show),
+                            Some(at) => self.show_edited(at, Some(press(CHANGE)), sight, show),
                         }
                     };
                     show_list(to, what.name(), what.title(), count, self.editor.row, &row);
@@ -410,8 +401,8 @@ impl Home {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(offer) = Offer::all(arrow.is_some(), &has).nth(at) else { return };
                     let (does, detail) = match offer {
-                        Offer::Nothing => (common::USE, Detail::Chosen(now.is_none())),
-                        _ => (common::OPEN, Detail::More),
+                        Offer::Nothing => (USE, Detail::Chosen(now.is_none())),
+                        _ => (OPEN, Detail::More),
                     };
                     let is_short = at != *selected && sight.settings.turn == Turn::Portrait;
                     let words = if is_short { offer.short_words() } else { offer.words() };
@@ -424,12 +415,12 @@ impl Home {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(choice) = of.all(&has).nth(at) else { return };
                     let Some(target) = choice.target() else {
-                        let row = Row::new(Name(sight.say(SETTINGS_PAGES)), press(common::OPEN));
+                        let row = Row::new(Name(sight.say(SETTINGS_PAGES)), press(OPEN));
                         return show(row.icon(Icon::Settings).detail(Detail::More));
                     };
                     let is_there = self.has_already(&target, sight.favorites, &sight.home().menu, now);
                     let does = match (what, is_there) {
-                        (What::Arrows, _) => common::USE,
+                        (What::Arrows, _) => USE,
                         (What::List(_), true) => SHOW,
                         (What::List(_), false) => ADD,
                     };
@@ -439,7 +430,7 @@ impl Home {
                 show_list(to, of.name(), of.title(), of.all(&has).count(), *selected, &row);
             }
             Page::Resets(selected) => {
-                let answers = [press(common::KEEP), press(RESET).commits()];
+                let answers = [press(KEEP), press(RESET).commits()];
                 let thing = Name(sight.say(what.title()));
                 let question =
                     Question { icon: Icon::Turn, thing, words: "", by: "", answers: &answers, selected: *selected };
@@ -456,8 +447,8 @@ impl Home {
         sight: &Sight<'_, NoOptions>,
         show: &mut dyn FnMut(Row<'_>),
     ) {
-        let Some(entry) = self.rows.get(at) else { return show(Row::fact("…", "")) };
-        let (target, its) = (&entry.target(), entry.its());
+        let Some(entry) = self.entry(at) else { return show(Row::fact("…", "")) };
+        let (target, its) = (&entry.target, entry.its.as_ref());
         let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
         let is_there = entry.is_there || action.is_none();
         let row = match action {
@@ -471,15 +462,15 @@ impl Home {
     }
 
     /// Why there are no rows. Nothing in it is that they are on their way.
-    fn nothing_to_edit(&self, sd: Option<SdCard>) -> Option<Option<(Both, Both)>> {
+    fn nothing_to_edit(&self, sd: Option<SdCard>) -> Option<Option<(Word, Word)>> {
         if self.editor.what == What::Arrows || self.rows.count.is_some() && self.rows.problem.is_none() {
             return None;
         }
         match (sd, self.rows.problem) {
             (Some(SdCard::Missing), Some(_)) | (_, Some(ProblemCode::NoCard)) => {
-                Some(Some((card::MISSING, card::PUT_ONE_IN)))
+                Some(Some((CARD_MISSING, CARD_PUT_ONE_IN)))
             }
-            (_, Some(_)) => Some(Some((card::NOT_READ, card::TRY_ANOTHER))),
+            (_, Some(_)) => Some(Some((CARD_NOT_READ, CARD_TRY_ANOTHER))),
             (_, None) => Some(None),
         }
     }
@@ -532,7 +523,8 @@ impl Home {
                         return Change::Opened.into();
                     }
                     let What::List(list) = self.editor.what else { return Change::Stay.into() };
-                    return self.remove(Under::Editor, list, target, around);
+                    self.about = Some(target);
+                    return self.remove(Under::Editor, list, around);
                 }
                 (2, selected)
             }
@@ -592,8 +584,8 @@ impl Home {
         } else if row == 0 {
             Page::Kinds(0)
         } else {
-            let Some(entry) = self.rows.get(row - 1) else { return Change::Stay.into() };
-            Page::Item { target: entry.target(), selected: 0 }
+            let Some(Entry { target, .. }) = self.entry(row - 1) else { return Change::Stay.into() };
+            Page::Item { target, selected: 0 }
         };
         self.goes(Screen::Edit(page))
     }
@@ -611,10 +603,10 @@ impl Home {
             Offer::Action => return self.chooses(Choices::Actions, around),
             Offer::Mod => Errand::PickMod,
             Offer::Card => Errand::Pick(Pick {
-                title: Title::Ours(WHICH_ONE.into()),
+                title: Title::Ours(const { WHICH_ONE.both() }.into()),
                 files: Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
                 takes_folder: true,
-                folder: Line::of(CARD),
+                folder: Line::of(FOLDER),
             }),
         };
         if around.card() == Some(SdCard::Missing) {
@@ -666,8 +658,8 @@ impl Home {
             Ok(row) => {
                 let index = Self::shown_row(list, row, around);
                 self.editor.row = index + 1;
-                if is_new {
-                    self.rows.add(Entry::new(index, target.clone(), true));
+                if let Some(rows) = self.shared.rows_mut().filter(|_| is_new) {
+                    self.rows.add(rows, index, target);
                 }
                 self.screen = Screen::Edit(Page::Rows);
                 Change::Returned.into()
@@ -687,7 +679,7 @@ impl Home {
     /// The person put it down here. What is not shown on this device keeps its place beside its neighbor.
     fn drops(&mut self, target: &Target, from: usize, at: usize, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let What::List(list) = self.editor.what else { return Change::Stay.into() };
-        let Some(there) = self.rows.get(at).map(|entry| entry.target()) else { return Change::Stay.into() };
+        let Some(there) = self.entry(at).map(|entry| entry.target) else { return Change::Stay.into() };
         let rows = Self::list_of(list, around);
         let moved = match (rows.row(target), rows.row(&there)) {
             (Some(from), Some(to)) => rows.shift(from, to),
@@ -696,7 +688,9 @@ impl Home {
         if let Err(code) = moved {
             return self.not_saved(target.clone(), code, around);
         }
-        self.rows.shift(from, at);
+        if let Some(rows) = self.shared.rows_mut() {
+            self.rows.shift(rows, from, at);
+        }
         self.editor.row = at + 1;
         self.screen = Screen::Edit(Page::Rows);
         Change::Returned.into()
@@ -713,7 +707,7 @@ impl Home {
                         None => self.fail(Target::Place(Text::of(TABS[4].name)), Why::NotSaved),
                     };
                 }
-                self.rows.clear();
+                self.forget_rows();
             }
         }
         self.editor.row = 0;
@@ -724,17 +718,17 @@ impl Home {
 
 pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     let thing = |path| Target::Thing(Line::of(path));
-    let menu = || TABS[1..2].iter().chain(&MENU).map(Place::target);
+    let menu = || TABS[1..2].iter().chain(&oxiflipper_shortcuts::MENU).map(Place::target);
     let filled = |what, row, page, targets: &mut dyn Iterator<Item = Target>| {
         let mut home = Home::default();
         home.edits(what, page);
         home.editor.row = row;
         let mut count = 0;
         for target in targets {
-            home.rows.put(Entry::new(count, target, true));
+            home.put_row(count, &target, true);
             count += 1;
         }
-        home.rows.is_read(count);
+        home.has_rows(count);
         home
     };
     let favorites = || [thing("/ext/subghz/Garagem.sub"), thing("/ext/nfc/Crachá do escritório.nfc")].into_iter();

@@ -4,8 +4,8 @@
 //!
 //! - [`Play`] says what is to play, as a value that the work of an area has in it.
 //! - [`play`] does it: it picks an animation, reads its pictures ahead and knows when each is due.
-//! - [`Act`] is what the screen has of it: the picture that shows, the next one, and what the dolphin says. It hears of
-//!   both in a [`Piece`] at a time.
+//! - [`Act`] is what the screen has of it: the picture that shows, and what the dolphin says. It hears of both in a
+//!   [`Piece`] at a time, and of the next [`Picture`], which is only there while something plays.
 //!
 //! What the files say and which animation may play is in `oxiflipper-packs`.
 
@@ -19,7 +19,7 @@ use oxiflipper_design::Text;
 use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size, Stood};
 use oxiflipper_stays::Stays;
 
-pub use act::{Act, balloon, balloon_size};
+pub use act::{Act, Picture, balloon, balloon_size};
 pub use play::{Bench, Tools, play};
 
 /// The name of an animation, which is its folder.
