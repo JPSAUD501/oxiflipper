@@ -9,6 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-console.workspace = true
+oxiflipper-design.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-protocol.workspace = true

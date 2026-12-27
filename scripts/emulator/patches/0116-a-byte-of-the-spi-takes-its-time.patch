@@ -1,0 +1,157 @@
+SPI: a byte takes its eight bits, for a core that moves the bytes by itself.
+
+Each byte was in as soon as it was written, so counted instructions said nothing about how long a transfer takes. A card of
+NFC has 86 us for an answer, and 30 of them go to the bytes on the wire. Now RXNE and the level of the FIFO come when the
+last bit of a byte is over, at the clock that the firmware chose, and BSY stays until the last one is (Read in RM0434, the
+chapter on the SPI). TXE is always on, as before: the FIFO for what goes out never fills up. With DMA nothing changes, and
+a transfer is over at once.
+
+It is only for SPI1, which the radios and the header have. The driver of the SD card on SPI2 looks at each byte too, and a
+trial that reads thousands of blocks would take many times as long for a time that nobody measures.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_soc.c b/qemu/hw/arm/flipper/stm32wb55_soc.c
+index 0af19be..dbdcd40 100644
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -601,6 +601,7 @@ static void wb55_soc_realize(DeviceState *dev_soc, Error **errp)
+     static const int spi_rx[2] = { WB55_DREQ_SPI1_RX, WB55_DREQ_SPI2_RX };
+     for (int i = 0; i < 2; i++) {
+         dev = DEVICE(&s->spi[i]);
++        s->spi[i].timed = i == 0;       /* of the radios and the header */
+         soc_map(SYS_BUS_DEVICE(dev), spi_addr[i], errp);
+         sysbus_connect_irq(SYS_BUS_DEVICE(dev), 0, NVIC(spi_irq[i]));
+         qdev_connect_gpio_out_named(dev, "dma-rx", 0, DREQ(spi_rx[i]));
+diff --git a/qemu/hw/arm/flipper/stm32wb55_spi.c b/qemu/hw/arm/flipper/stm32wb55_spi.c
+index 0adfd72..713f66d 100644
+--- a/qemu/hw/arm/flipper/stm32wb55_spi.c
++++ b/qemu/hw/arm/flipper/stm32wb55_spi.c
+@@ -3,8 +3,12 @@
+  *
+  * Master-mode model: a frame written to DR is shifted out immediately over the
+  * SSI bus (chip selects are GPIOs, driven by the firmware), so TXE is always
+- * set, FTLVL is 0 and BSY is 0. The received frame enters a 32-bit RX FIFO
+- * (four 8-bit frames); FRLVL reports its level and overflow sets OVR.
++ * set and FTLVL is 0. The received frame enters a 32-bit RX FIFO (four 8-bit
++ * frames); FRLVL reports its level and overflow sets OVR.
++ *
++ * On SPI1 a frame takes its bits on the wire: a core that moves the bytes by
++ * itself sees each only when it is in, and BSY until the last one is over.
++ * For DMA there is no time in between, and on SPI2 for nobody.
+  *
+  * The firmware drains the RX FIFO by FRLVL after every transfer
+  * (furi_hal_spi_bus_end_txrx), reads byte-wide (LL_SPI_ReceiveData8) and runs
+@@ -16,6 +20,7 @@
+  */
+ #include "qemu/osdep.h"
+ #include "qemu/log.h"
++#include "qemu/timer.h"
+ #include "hw/core/irq.h"
+ #include "migration/vmstate.h"
+ #include "wb55.h"
+@@ -31,6 +36,7 @@
+ #define SR_RXNE    (1u << 0)
+ #define SR_TXE     (1u << 1)
+ #define SR_OVR     (1u << 6)
++#define SR_BSY     (1u << 7)
+ 
+ unsigned wb55_spi_bits(WB55SpiState *s)
+ {
+@@ -46,6 +52,37 @@ static bool spi_rxne(WB55SpiState *s)
+     return (s->cr2 & CR2_FRXTH) ? s->rxcount >= 1 : s->rxcount >= 2;
+ }
+ 
++static uint32_t spi_sr(WB55SpiState *s);
++
++/* how many of the received bytes the core can see */
++static int spi_arrived(WB55SpiState *s, int64_t now)
++{
++    int n = 0;
++
++    if (s->cr2 & (CR2_RXDMAEN | CR2_TXDMAEN)) {
++        return s->rxcount;
++    }
++    while (n < s->rxcount && s->rxdue[n] <= now) {
++        n++;
++    }
++    return n;
++}
++
++static uint32_t spi_core_sr(WB55SpiState *s)
++{
++    int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
++    int all = s->rxcount;
++    uint32_t sr;
++
++    s->rxcount = spi_arrived(s, now);
++    sr = spi_sr(s);
++    s->rxcount = all;
++    if (!(s->cr2 & (CR2_RXDMAEN | CR2_TXDMAEN)) && now < s->busy_until) {
++        sr |= SR_BSY;
++    }
++    return sr;
++}
++
+ static uint32_t spi_sr(WB55SpiState *s)
+ {
+     uint32_t sr = SR_TXE | s->sr_err;
+@@ -80,6 +117,7 @@ static void spi_push_rx(WB55SpiState *s, uint8_t b)
+         s->ovr_read = false;
+         return;
+     }
++    s->rxdue[s->rxcount] = s->busy_until;
+     s->rxfifo[s->rxcount++] = b;
+ }
+ 
+@@ -91,14 +129,21 @@ static uint8_t spi_pop_rx(WB55SpiState *s)
+         return 0;
+     }
+     memmove(s->rxfifo, s->rxfifo + 1, 3);
++    memmove(s->rxdue, s->rxdue + 1, 3 * sizeof(s->rxdue[0]));
+     s->rxcount--;
+     return b;
+ }
+ 
+ static void spi_xfer_frame(WB55SpiState *s, uint32_t tx, unsigned bits)
+ {
++    int64_t bit_ns = muldiv64(2u << ((s->cr1 >> 3) & 7), NANOSECONDS_PER_SECOND,
++                              64000000);
+     uint32_t rx = ssi_transfer(s->bus, tx & ((1u << bits) - 1));
+ 
++    if (s->timed && !(s->cr2 & (CR2_RXDMAEN | CR2_TXDMAEN))) {
++        s->busy_until = MAX(s->busy_until, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL)) +
++                        bits * bit_ns;
++    }
+     spi_push_rx(s, rx & 0xFF);
+     if (bits > 8) {
+         spi_push_rx(s, (rx >> 8) & 0xFF);
+@@ -114,7 +159,7 @@ static uint64_t wb55_spi_read(void *opaque, hwaddr addr, unsigned size)
+     case 0x00: v = s->cr1; break;
+     case 0x04: v = s->cr2; break;
+     case 0x08:
+-        v = spi_sr(s);
++        v = spi_core_sr(s);
+         if (s->ovr_read) {              /* DR and then SR: OVR is cleared */
+             s->sr_err &= ~SR_OVR;
+             s->ovr_read = false;
+@@ -196,6 +241,7 @@ static void wb55_spi_reset_hold(Object *obj, ResetType type)
+     s->ovr_read = false;
+     s->crcpr = 7;
+     s->rxcount = 0;
++    s->busy_until = 0;
+ }
+ 
+ static void wb55_spi_reset_exit(Object *obj, ResetType type)
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+index ecf1a11..e2b9bb8 100644
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -558,6 +558,9 @@ struct WB55SpiState {
+     SSIBus *bus;
+     uint32_t cr1, cr2, sr_err, crcpr;
+     uint8_t rxfifo[4];
++    bool timed;                 /* a byte takes its time, for the core: */
++    int64_t rxdue[4];           /* when each of them is in */
++    int64_t busy_until;         /* the last bit of what was written */
+     int rxcount;
+     bool ovr_read;              /* DR was read since OVR came */
+ };

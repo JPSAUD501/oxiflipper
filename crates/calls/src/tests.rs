@@ -392,7 +392,7 @@ fn each_request() -> Vec<Vec<u8>> {
         Request::Write { name: "a", at: 70_000, bytes: b"novo" },
         Request::Add { name: "a", bytes: b"fim" },
         Request::Replace { name: "a", to: "b" },
-        Request::Make { name: "a", size: 70_000 },
+        Request::Lengthen { name: "a", size: 70_000 },
         Request::MakeFolder { name: "a/b" },
         Request::Shorten { name: "a", size: 70_000 },
         Request::AddFrom { name: "a", from: "b", at: 70_000, most: 8192 },

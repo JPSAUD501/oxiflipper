@@ -19,6 +19,7 @@ mod problem;
 mod save;
 mod source;
 mod system;
+mod worn;
 
 pub use preview::Preview;
 pub use problem::{Error, Kind, Problem};

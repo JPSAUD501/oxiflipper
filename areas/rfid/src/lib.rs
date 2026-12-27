@@ -114,7 +114,7 @@ impl Rfid {
             draft: None,
             language,
             asked: None,
-            id: Text::new(),
+            id: Text::EMPTY,
             done: Done::Nothing,
             opened: None,
             fault: None,

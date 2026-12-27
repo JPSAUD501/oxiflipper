@@ -26,10 +26,13 @@ oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-archive = { path = "crates/archive" }
+oxiflipper-bridge = { path = "crates/bridge" }
 oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
+oxiflipper-chat = { path = "crates/chat" }
+oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-codes = { path = "crates/codes" }
 oxiflipper-console = { path = "crates/console" }
@@ -44,13 +47,15 @@ oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
-oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kept = { path = "crates/kept" }
+oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
+oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-packages = { path = "crates/packages" }
+oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
@@ -74,11 +79,13 @@ oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
 oxiflipper-terminal = { path = "crates/terminal" }
 oxiflipper-themes = { path = "crates/themes" }
+oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
+oxiflipper-typist = { path = "crates/typist" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
 oxiflipper-updating = { path = "crates/updating" }
@@ -158,11 +165,22 @@ opt-level = "z"
 [profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
+# It goes through a theme when the person chooses one, and once at the start.
+[profile.release.package.oxiflipper-theme]
+opt-level = "z"
+
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
 [profile.release.package.oxiflipper-flipbip]
 opt-level = "z"
 
 [profile.release.package.k256]
+opt-level = "z"
+
+# They wait for the card or for a person, whatever they do.
+[profile.release.package.oxiflipper-sandbox]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-trash]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

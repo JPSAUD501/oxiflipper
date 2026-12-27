@@ -130,6 +130,8 @@ pub(crate) const VOLUME: Both = Both("Volume", "Volume");
 pub(crate) const DISPLAY_LIGHT: Both = Both("Display light", "Luz da tela");
 pub(crate) const SETTINGS: Both = Both("Settings", "Ajustes");
 pub(crate) const BLUETOOTH: Both = Both("Bluetooth", "Bluetooth");
+/// The mod or the script that is open.
+pub(crate) const CLOSE: Both = Both("Close", "Fechar");
 pub const TURN_OFF: Both = Both("Turn off", "Desligar");
 pub(crate) const WAITING: Both = Both("Something is waiting", "Algo espera você");
 pub(crate) const PRESS_BACK: Both = Both("Press Back", "Aperte Voltar");

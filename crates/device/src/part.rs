@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_storage::{Blocks, Error, File, Storage};
+use oxiflipper_storage::{Blocks, Error, File, Space, Storage};
 
 use crate::{Failure, Path};
 
 const NAME: usize = 16;
+const _: () = assert!(oxiflipper_storage::is_draft(".oxiflip-0.part"));
 
 /// A file that is not whole yet. It is hidden in the root of the card until then, so whatever has its name stays as it
 /// is, and a cable that is pulled out leaves no half of a file under it.
@@ -15,6 +16,7 @@ pub(crate) struct Part {
     file: File,
 }
 
+/// It [is a draft](oxiflipper_storage::is_draft), so one that is left goes when the card comes again.
 fn name(number: u8, into: &mut [u8; NAME]) -> &str {
     *into = *b"/.oxiflip-0.part";
     into[10] = b"0123456789abcdef"[usize::from(number & 15)];
@@ -91,5 +93,29 @@ pub(crate) async fn open_or_create<B: Blocks>(storage: &mut Storage<B>, path: &P
     match storage.open(path.on_card()).await {
         Err(Error::NotFound) => Ok(storage.create(path.on_card()).await?),
         file => file.map_err(to_write),
+    }
+}
+
+/// Deletes a file or an empty folder. False when only a part of that is done: then ask again, and others can use the card
+/// in between.
+pub(crate) async fn delete<B: Blocks>(storage: &mut Storage<B>, path: &Path) -> Result<bool, Error> {
+    storage.in_pieces(true);
+    let result = storage.delete(path.on_card()).await;
+    storage.in_pieces(false);
+    Ok(whole(result)?.is_some())
+}
+
+/// None when only a part is counted, as with [`delete`].
+pub(crate) async fn space<B: Blocks>(storage: &mut Storage<B>) -> Result<Option<Space>, Error> {
+    storage.in_pieces(true);
+    let result = storage.space().await;
+    storage.in_pieces(false);
+    whole(result)
+}
+
+fn whole<T>(result: Result<T, Error>) -> Result<Option<T>, Error> {
+    match result {
+        Err(Error::Unfinished) => Ok(None),
+        result => result.map(Some),
     }
 }

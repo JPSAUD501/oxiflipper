@@ -11,8 +11,12 @@ use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Text, Touch, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
+    theme::Theme,
 };
-use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_protocol::{
+    REFUSED_FOR,
+    oxi::{Effect, ProblemCode},
+};
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
@@ -77,9 +81,6 @@ const ALONE: u32 = 5 * 60_000;
 const PAUSE: u32 = 80;
 /// How long the picture says that a program did something, in milliseconds.
 const ACTED: u32 = 2_000;
-/// How long a program that the person stopped is refused, in milliseconds. What tries again by itself, with pauses of 1, 2
-/// and 4 seconds, has given up by then.
-pub const REFUSED_FOR: u32 = 10_000;
 /// Under a question there may be work, and under that some more.
 const DEEPEST: usize = 4;
 
@@ -102,6 +103,7 @@ enum Quick {
     Light,
     Settings,
     Bluetooth,
+    Close,
     Off,
 }
 
@@ -162,6 +164,8 @@ enum Scene {
 pub struct Shell<A: App> {
     app: A,
     pub settings: Settings,
+    /// See [`Shell::wear`].
+    theme: Option<Theme<'static>>,
     pub favorites: Favorites,
     pub home: AtHome,
     pub condition: Option<Condition>,
@@ -176,7 +180,7 @@ pub struct Shell<A: App> {
     changed: u32,
     /// When the screen opened, or last went on by itself.
     began: u32,
-    /// When a key was last used, or something still went on.
+    /// When a key was last used, by a finger or a program, or something still went on.
     used: u32,
     /// The same for the light of the display. Work without an end does not keep it, and what comes while it goes on, or
     /// opens a screen by itself, lights it again.
@@ -315,6 +319,7 @@ impl<A: App> Shell<A> {
         Self {
             app,
             settings,
+            theme: None,
             favorites: Favorites::default(),
             home: AtHome::default(),
             condition: None,
@@ -647,6 +652,20 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// A key or a letter came from a computer, whatever comes of it. No pocket types, so it lights a locked device too.
+    pub fn typed(&mut self, now: u32) {
+        self.now = now;
+        // Who pressed Back wants to be rid of the program, and it does not keep the device on by trying again.
+        if self.refused.is_none() {
+            (self.used, self.lit) = (now, Some(now));
+        }
+    }
+
+    /// For how long nobody used the device, and nothing went on, in milliseconds.
+    pub fn unused_for(&self) -> u32 {
+        self.now.wrapping_sub(self.used)
+    }
+
     /// A key that stays down is no tap, so what it does on the picture that came begins now.
     fn begin_after_a_rest(&mut self) {
         if !self.fingers.guards.has_rested(self.now) {
@@ -786,7 +805,7 @@ impl<A: App> Shell<A> {
         }
         let Lock { after, waits_for_link, .. } = self.settings.lock;
         let after = after.milliseconds().filter(|_| !(waits_for_link && self.is_linked));
-        let is_late = after.is_some_and(|after| now.wrapping_sub(self.used) >= after);
+        let is_late = after.is_some_and(|after| self.unused_for() >= after);
         let after = self.settings.dolphin.angrier_after.seconds().filter(|_| !self.settings.dolphin.always_happy);
         self.home.dolphin.passes(after, self.condition.as_ref().map_or(0, |condition| condition.clock));
         if let Some(locked) = &mut self.locked {
@@ -799,6 +818,13 @@ impl<A: App> Shell<A> {
         if self.scene.is_none() && nature.off_after.is_some_and(|after| now.wrapping_sub(self.used) >= after) {
             self.turn_off();
         }
+    }
+
+    /// From here on, in the letters and with the icons of this theme, or in ours. What a key does stays the same. Where
+    /// the theme lies may only change after the next call of this one.
+    pub fn wear(&mut self, theme: Option<Theme<'static>>) {
+        self.theme = theme;
+        self.is_stale = true;
     }
 
     /// Whether [`Shell::picture`] could have another one. Whoever has to wait for the display asks this before, and goes
@@ -1166,6 +1192,17 @@ impl<A: App> Shell<A> {
     /// The same, for the work that is on the screen itself, and for nothing else: how far it is, and that it failed.
     pub fn went_on(&mut self, event: impl FnOnce(&mut A) -> Change) {
         self.go_on_with(|app, _| event(app));
+    }
+
+    /// What a key of the person did, by a program that takes its time to say so. The key is followed as if it was heard at
+    /// once, and what they press next is for the picture that it brings.
+    pub fn answered(&mut self, event: impl FnOnce(&mut A) -> Change) {
+        if self.is_covered() || self.guests.is_on() {
+            return self.went_on(event);
+        }
+        let change = self.with(|app, _| event(app));
+        self.take_back(change);
+        self.follow(change);
     }
 
     fn go_on_with(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) {
@@ -1714,11 +1751,12 @@ impl<A: App> Shell<A> {
     }
 
     fn quick(&self) -> impl Iterator<Item = Quick> + use<A> {
-        use Quick::{Bluetooth, Light, Lock, Off, Settings, Sound, Turn, Volume};
+        use Quick::{Bluetooth, Close, Light, Lock, Off, Settings, Sound, Turn, Volume};
         let Has { volume, light, bluetooth, turn_off } = self.has;
         let has_sound = self.settings.sound.is_some();
-        let has = [true, has_sound, volume, true, light, self.app.has(SETTINGS), bluetooth, turn_off];
-        let rows = [Lock, Sound, Volume, Turn, Light, Settings, Bluetooth, Off];
+        let (settings, close) = (self.app.has(SETTINGS), self.app.has_mod());
+        let has = [true, has_sound, volume, true, light, settings, bluetooth, close, turn_off];
+        let rows = [Lock, Sound, Volume, Turn, Light, Settings, Bluetooth, Close, Off];
         let rows = rows.into_iter().zip(has).filter_map(|(row, has)| has.then_some(row));
         let on = Beside::ALL.into_iter().zip(self.has_row).filter_map(|(row, has)| has.then_some(Quick::Beside(row)));
         // The lock stays the first one, for who does not look.
@@ -1760,6 +1798,10 @@ impl<A: App> Shell<A> {
             (_, Some(Quick::Settings)) if is_ok => self.go_from_panel(SETTINGS, by),
             (_, Some(Quick::Bluetooth)) if is_ok || is_sideways => {
                 self.settings.connection.bluetooth = !self.settings.connection.bluetooth;
+            }
+            (_, Some(Quick::Close)) if is_ok => {
+                self.with(A::close_mod);
+                self.uncover();
             }
             (_, Some(Quick::Off)) if is_ok => self.turn_off(),
             (_, Some(Quick::Turn)) if is_ok => {
@@ -1894,7 +1936,7 @@ impl<A: App> Shell<A> {
     }
 
     fn paint(&self, frame: &mut Frame, moment: Moment, marks: Marks) {
-        let canvas = &mut Canvas::new(frame, self.settings.turn, moment);
+        let canvas = &mut Canvas::new(frame, self.settings.turn, moment).in_theme(self.theme.as_ref());
         match self.scene {
             Some((Scene::Start, since)) => system::draw_start(canvas, self.now.wrapping_sub(since)),
             scene => {
@@ -1983,6 +2025,7 @@ impl<A: App> Shell<A> {
                 ),
                 Quick::Turn => show(Row::of(Action::press(say(words::TURN))).icon(Icon::Turn)),
                 Quick::Sound => show(lock::sound(&self.settings)),
+                Quick::Close => show(Row::of(Action::press(say(words::CLOSE))).icon(Icon::Cross)),
                 // The panel does not ask again, so this takes more than a press.
                 Quick::Off => show(Row::of(Action::hold(say(words::TURN_OFF))).icon(Icon::Power)),
             }

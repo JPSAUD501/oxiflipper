@@ -8,9 +8,13 @@ use embassy_stm32::{
     spi::{Config, Error, Spi, mode::Master},
     time::Hertz,
 };
-use embassy_sync::blocking_mutex::CriticalSectionMutex;
+use embassy_sync::{
+    blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
+    mutex::{Mutex, MutexGuard},
+    signal::Signal,
+};
 use embassy_time::Timer;
-use oxiflipper_design::Frame;
+use oxiflipper_design::{Frame, HEIGHT, WIDTH};
 use oxiflipper_parts::{
     identity::{Panel, Voltages},
     panel,
@@ -47,6 +51,25 @@ struct Wanted {
 
 static WANTED: CriticalSectionMutex<Wanted> = CriticalSectionMutex::new(Wanted { contrast: 0, trial: None });
 
+/// The bytes that the display has.
+pub type Picture = [u8; WIDTH * HEIGHT / 8];
+
+/// What was drawn last, for a program that shows it too. Nobody waits while they have it.
+static PICTURE: Mutex<CriticalSectionRawMutex, Picture> = Mutex::new([0; _]);
+static DRAWN: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+/// Waits for a picture after the last one that this told of.
+#[allow(dead_code, reason = "only a program sees it")]
+pub async fn drawn() {
+    DRAWN.wait().await;
+}
+
+/// The last picture. Never wait for anything else while you have it.
+#[allow(dead_code, reason = "only a program sees it")]
+pub async fn picture() -> MutexGuard<'static, CriticalSectionRawMutex, Picture> {
+    PICTURE.lock().await
+}
+
 /// More is darker. It counts from the next picture on, or from [`Display::adjust`].
 pub fn set_contrast(contrast: i8) {
     WANTED.lock(|wanted| wanted.contrast = contrast);
@@ -80,6 +103,12 @@ impl Display {
     }
 
     pub fn show(&mut self, mut turn: Turn<'_>, frame: &Frame) -> Result<(), Error> {
+        if let Ok(mut picture) = PICTURE.try_lock() {
+            for (kept, strip) in picture.as_chunks_mut().0.iter_mut().zip(frame.strips()) {
+                *kept = *strip;
+            }
+        }
+        DRAWN.signal(());
         self.catch_up(&mut turn)?.draw(frame)
     }
 

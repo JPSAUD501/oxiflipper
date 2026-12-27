@@ -115,7 +115,7 @@ impl Value<'_> {
             area.take_left(48)
         };
         let place = place.center(number, NUMERAL_HEIGHT);
-        canvas.write_numerals(self.number, place.x, place.y);
+        canvas.write_numerals_within(self.number, place.x, place.y, if portrait { area.width } else { 48 });
         // The arrows go over the digits and leave out the unit.
         let middle = place.x + numerals_width(self.number.trim_end_matches('°')) / 2;
         let (more, less) = (self.step("+"), self.step("−"));
@@ -374,7 +374,8 @@ impl Dial {
             (place, Area::new(whole.right() - wide, whole.bottom() - 7, wide, LINE))
         };
         canvas.write(unit, beside.x + (wide - weight.width(unit)) / 2, beside.y, Align::Left, weight);
-        digits.write(canvas, text, place.x, place.y);
+        // The arrows go over one of them.
+        digits.write(&mut canvas.plain(), text, place.x, place.y);
         let (middle, top, bottom) = if self.at == text.len() {
             (beside.x + wide / 2, beside.y, beside.y + 7)
         } else {
@@ -749,14 +750,15 @@ impl Known<'_> {
         if self.is_exact {
             canvas.write_exactly(&ExactLine::cut(rest, cut, start > 0), 6, y + 1, Weight::Bold);
         } else {
-            canvas.write(rest[..cut.end].trim_end(), 6, y + 1, Align::Left, Weight::Bold);
+            // Its lines are one text.
+            canvas.write_ours(rest[..cut.end].trim_end(), 6, y + 1, Align::Left, Weight::Bold);
         }
     }
 
     fn draw_name(&self, canvas: &mut Canvas<'_>, fact: &Fact<'_>, start: usize, y: i32) {
         let value = Details::beside(fact, self.width, self.is_exact);
         let name = if value.is_some() { fact.name } else { &fact.name[start..][..self.cut_name(fact, start).end] };
-        let line = Area::new(2, y + 1, self.width - 4, LINE);
+        let line = Area::new(2, y + 1, self.width - 4 - value.map_or(0, |value| value + 4), LINE);
         canvas.write_lines(name.trim_end(), line, Align::Left, Weight::Regular);
         let Some(value) = value else { return };
         if self.is_exact {
@@ -839,7 +841,7 @@ impl Graph<'_> {
         let mut area = canvas.area();
         let number = if canvas.is_portrait() { area.take_top(36) } else { area.take_left(62) };
         let place = number.center(numerals_width(self.number), NUMERAL_HEIGHT + 3 + LINE);
-        canvas.write_numerals(self.number, place.x, place.y);
+        canvas.write_numerals_within(self.number, place.x, place.y, number.width);
         canvas.write(self.unit, place.x + place.width / 2, place.bottom() - LINE + 1, Align::Center, Weight::Regular);
 
         let mut plot = area.inset(3, 3);

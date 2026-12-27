@@ -52,8 +52,8 @@ pub enum Request<'a> {
         at: u32,
         most: u16,
     },
-    /// Makes a file of this size, whatever is in it.
-    Make {
+    /// Does a part of making a file longer, with zeros, up to this size. The answer has how long it is now, as a `u32`.
+    Lengthen {
         name: &'a str,
         size: u32,
     },
@@ -172,7 +172,7 @@ crosses_as!(Request<'a> {
     5 => Write { name, at, bytes },
     6 => Add { name, bytes },
     7 => AddFrom { name, from, at, most },
-    8 => Make { name, size },
+    8 => Lengthen { name, size },
     9 => Shorten { name, size },
     10 => Replace { name, to },
     11 => Rename { name, to },
@@ -223,6 +223,7 @@ crosses_as!(Trouble {
     5 => BadName,
     6 => Damaged,
     7 => NotAllowed,
+    8 => InUse,
 });
 
 crosses_as!(Crypt { 0 => Encrypt, 1 => Decrypt });

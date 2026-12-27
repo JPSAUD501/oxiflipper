@@ -1,0 +1,119 @@
+The slow crystal can fail.
+
+It started at once whatever happened, and never stopped, so nobody could see what a firmware does without it. The clocks
+have a switch for that now, `no-slow-crystal` of /machine/soc/rcc. The monitor sets it while the device runs, and
+`-global stm32wb55-rcc.no-slow-crystal=on` before that. LSERDY does not come then. When the crystal stops while clock
+security is on, the chip says so with LSECSSD and the interrupt of EXTI line 18, and the crystal stays off until that
+security is turned off or the backup domain is reset.
+
+That this is how the chip does it is assumed: it is what our clock.rs and upstream's go by. Not imitated is what stands
+still without the crystal: the date and LPTIM1 go on in the emulator, whichever source they have.
+
+diff --git a/qemu/hw/arm/flipper/stm32wb55_rcc.c b/qemu/hw/arm/flipper/stm32wb55_rcc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_rcc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_rcc.c
+@@ -39,6 +39,12 @@
+ #define R_HSECR     (0x9C / 4)
+ #define R_EXTCFGR   (0x108 / 4)
+ 
++#define BDCR_LSEON    (1u << 0)
++#define BDCR_LSERDY   (1u << 1)
++#define BDCR_LSECSSON (1u << 5)
++#define BDCR_LSECSSD  (1u << 6)
++#define CIFR_LSECSSF  (1u << 9)
++
+ #define CSR_RMVF    (1u << 23)
+ #define CSR_OBLRSTF (1u << 25)
+ #define CSR_PINRSTF (1u << 26)
+@@ -217,6 +223,7 @@
+         break;                              /* read-only */
+     case R_CICR:
+         s->regs[R_CIFR] &= ~val;
++        qemu_set_irq(s->lsecss, !!(s->regs[R_CIFR] & CIFR_LSECSSF));
+         break;
+     case R_SMPSCR:
+         val = (val & ~0x300u) | ((val & 3u) << 8);  /* SMPSSWS<-SMPSSEL */
+@@ -256,8 +263,14 @@
+             s->regs[idx] = val & (1u << 16);
+             break;
+         }
+-        val &= ~((1u << 1) | (1u << 6));
+-        val |= (val & 1u) << 1;             /* LSERDY <- LSEON */
++        val &= ~(BDCR_LSERDY | BDCR_LSECSSD);
++        if (val & BDCR_LSECSSON) {
++            val |= old & BDCR_LSECSSD;
++        }
++        if ((val & BDCR_LSEON) && !(val & BDCR_LSECSSD) &&
++            !s->no_slow_crystal) {
++            val |= BDCR_LSERDY;
++        }
+         s->regs[idx] = val;
+         break;
+     case R_CSR:
+@@ -331,6 +344,31 @@
+     wb55_rcc_update_clocks(WB55_RCC(obj));
+ }
+ 
++static bool wb55_rcc_get_no_slow_crystal(Object *obj, Error **errp)
++{
++    return WB55_RCC(obj)->no_slow_crystal;
++}
++
++/* It stops, or can start again from the next time that LSEON is written. */
++static void wb55_rcc_set_no_slow_crystal(Object *obj, bool value, Error **errp)
++{
++    WB55RccState *s = WB55_RCC(obj);
++    uint32_t bdcr = s->regs[R_BDCR];
++
++    s->no_slow_crystal = value;
++    if (!value || !(bdcr & BDCR_LSERDY)) {
++        return;
++    }
++    s->regs[R_BDCR] &= ~BDCR_LSERDY;
++    if (bdcr & BDCR_LSECSSON) {
++        s->regs[R_BDCR] |= BDCR_LSECSSD;
++        s->regs[R_CIFR] |= CIFR_LSECSSF;
++        if (s->regs[R_CIER] & CIFR_LSECSSF) {
++            qemu_irq_raise(s->lsecss);
++        }
++    }
++}
++
+ static void wb55_rcc_init(Object *obj)
+ {
+     WB55RccState *s = WB55_RCC(obj);
+@@ -341,6 +379,10 @@
+     s->hclk = qdev_init_clock_out(DEVICE(obj), "hclk");
+     s->refclk = qdev_init_clock_out(DEVICE(obj), "refclk");
+     qdev_init_gpio_in_named(DEVICE(obj), wb55_rcc_sysresetreq, "sysresetreq", 1);
++    qdev_init_gpio_out_named(DEVICE(obj), &s->lsecss, "lsecss", 1);
++    object_property_add_bool(obj, "no-slow-crystal",
++                             wb55_rcc_get_no_slow_crystal,
++                             wb55_rcc_set_no_slow_crystal);
+     clock_set_hz(s->hclk, 4000000);
+     clock_set_hz(s->refclk, 500000);
+ }
+diff --git a/qemu/hw/arm/flipper/stm32wb55_soc.c b/qemu/hw/arm/flipper/stm32wb55_soc.c
+--- a/qemu/hw/arm/flipper/stm32wb55_soc.c
++++ b/qemu/hw/arm/flipper/stm32wb55_soc.c
+@@ -568,6 +568,8 @@
+     sysbus_connect_irq(sbd, 0, qdev_get_gpio_in(DEVICE(&s->exti), 17));
+     sysbus_connect_irq(sbd, 1, qdev_get_gpio_in(DEVICE(&s->exti), 19));
+     sysbus_connect_irq(sbd, 2, qdev_get_gpio_in(DEVICE(&s->exti), 18));
++    qdev_connect_gpio_out_named(DEVICE(&s->rcc), "lsecss", 0,
++                                qdev_get_gpio_in(DEVICE(&s->exti), 18));
+     s->rcc.rtc = DEVICE(&s->rtc);
+ 
+     /* ---- timers */
+diff --git a/qemu/hw/arm/flipper/wb55.h b/qemu/hw/arm/flipper/wb55.h
+--- a/qemu/hw/arm/flipper/wb55.h
++++ b/qemu/hw/arm/flipper/wb55.h
+@@ -112,6 +112,8 @@
+     void (*written)(void *opaque);
+     void *written_opaque;
+     bool powered;                /* backup domain has seen power           */
++    bool no_slow_crystal;        /* the 32,768 Hz crystal does not swing   */
++    qemu_irq lsecss;             /* its clock security, EXTI line 18       */
+     uint32_t pending_reset_flags;/* CSR flags for the next reset           */
+     DeviceState *rtc;            /* backup domain reset target             */
+ };

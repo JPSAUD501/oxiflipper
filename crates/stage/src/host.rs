@@ -9,8 +9,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     Answer, App, Ask, Both, Bytes, Change, Clock, DateTime, End as Ends, Files, Language, Lasts, Leaves, Led, MADE,
-    MOST_FACTS, News, Next, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, With,
-    file_named, name_of, shipped_name, signal::Pulse,
+    MOST_FACTS, News, Next, OldFile, Random, Right, Rights, SAMPLES, STROKES, Stroke, Through, Trouble, Typed, When,
+    With, file_named, name_of, shipped_name, signal::Pulse,
 };
 use oxiflipper_ui::{
     App as Screen, Change as Shown, Device, End, Favorites, Language as Spoken, Nature, NoWork, Says, Settings,
@@ -24,7 +24,6 @@ use crate::{
     opened::Opened,
     slot::{Reach, Slot, is_name},
     speaker::{Mouth, Speaker},
-    when::When,
 };
 
 /// Between the shell and an app: it gives the app what it may have, and asks the person what the app wants to know.

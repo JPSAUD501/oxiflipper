@@ -135,7 +135,7 @@ pub enum Notice {
 }
 
 pub struct Flipper {
-    link: Link<SESSIONS>,
+    link: Link<'static, SESSIONS>,
     shell: Shell<System>,
     ringer: settings::Ringer,
     rings: Option<(u8, u8)>,
@@ -222,12 +222,17 @@ enum Content {
     Problem(ProblemCode),
 }
 
+/// Its memory stays behind when the device restarts. This is a program that runs for a while on a computer.
+fn link(is_planned: bool, pairings: [Option<Pairing>; MOST_PAIRINGS]) -> Link<'static, SESSIONS> {
+    Link::new(Box::leak(Box::default()), areas(is_planned), pairings, number())
+}
+
 impl Flipper {
     /// Two that run at once need two chips. With `is_planned` it also pretends to do what no firmware does yet.
     pub fn new(chip: String, is_planned: bool) -> Self {
         let shell = shell(settings_of_new());
         let mut flipper = Self {
-            link: Link::new(areas(is_planned), [None; MOST_PAIRINGS], number()),
+            link: link(is_planned, [None; MOST_PAIRINGS]),
             ringer: settings::Ringer::new(&home::ALARM),
             rings: None,
             settings: settings::News::new(&shell),
@@ -401,7 +406,7 @@ impl Flipper {
         let card = std::mem::replace(&mut self.card, Card::new());
         let chip = std::mem::take(&mut self.chip);
         let notices = self.notices();
-        let link = Link::new(areas(self.is_planned), pairings, number());
+        let link = link(self.is_planned, pairings);
         let shell = shell(std::mem::replace(&mut self.shell.settings, settings_of_new()));
         let settings = settings::News::new(&shell);
         *self = Self { link, card, notices, shell, settings, now: self.now, ..Self::new(chip, self.is_planned) };
@@ -885,7 +890,7 @@ impl Answer {
         Self { status: Status::Ok, content, has_more: false }
     }
 
-    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket, now: u64) -> Result<(), NotSaid> {
+    fn say(&self, link: &mut Link<'static, SESSIONS>, ticket: Ticket, now: u64) -> Result<(), NotSaid> {
         let mut files = Vec::new();
         let content = match &self.content {
             Content::Nothing => Said::Empty,

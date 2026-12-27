@@ -16,7 +16,8 @@ pub mod jump;
 pub mod kept;
 mod keys;
 pub mod light;
-mod pins;
+mod memory;
+pub mod pins;
 pub mod radios;
 
 pub use card::{Slot, has_card, open_slot};

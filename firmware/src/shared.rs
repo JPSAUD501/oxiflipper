@@ -4,12 +4,15 @@
 
 #![expect(dead_code, reason = "no driver yet for the radios and the header")]
 
+use core::{cell::RefCell, sync::atomic::AtomicBool};
+
 use embassy_stm32::{
     Peri,
     gpio::{Flex, Level, Output, OutputOpenDrain, Speed},
     pac,
     peripherals::*,
 };
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
 
 use crate::{
     bench::{Bench, Silent},
@@ -19,7 +22,7 @@ use crate::{
     random::Random,
     second_core::SecondCore,
     secrets::Secrets,
-    turns::{Rest, Turns, hold, reset, stop},
+    turns::{Rest, Turn, Turns, hold, reset, stop},
     usb::Cable,
 };
 
@@ -39,6 +42,16 @@ pub struct Shared {
     /// Apart, because it is most of what has to be moved to its place while the device starts.
     pub bluetooth: &'static Bluetooth,
     pub bus: Bus,
+    /// It is true from before the app or the script can write a file, until it can write no more.
+    pub has_open_app: AtomicBool,
+}
+
+impl Shared {
+    /// Whether something on the header lives from the 3.3 V: it has the turn with them. So has the card for a moment, while
+    /// it is the one that turns them off.
+    pub fn needs_low_rail(&'static self) -> bool {
+        LOW_RAIL.lock(|rail| rail.borrow().is_none()) && self.supply.try_take().is_none()
+    }
 }
 
 /// No current goes through it while the pin is low.
@@ -78,6 +91,11 @@ impl Rest for Motor {
 
 /// The 3.3 V of the header and of the SD card, which are on unless somebody has this.
 pub struct Supply(pub OutputOpenDrain<'static>);
+
+/// They are off for as long as this has them, for the person or for an app. The next job may be the one that turns them on
+/// again.
+pub static LOW_RAIL: CriticalSectionMutex<RefCell<Option<Turn<'static, Supply>>>> =
+    CriticalSectionMutex::new(RefCell::new(None));
 
 impl Rest for Supply {
     fn rest(&mut self) {

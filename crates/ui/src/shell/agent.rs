@@ -334,6 +334,6 @@ impl<A: App> Shell<A> {
 
     /// A program does something for the person. The picture says so for a moment, with the light on, and Back stops it.
     pub fn acts(&mut self) {
-        (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
+        (self.acted, self.used, self.lit, self.is_stale) = (Some(self.now), self.now, Some(self.now), true);
     }
 }

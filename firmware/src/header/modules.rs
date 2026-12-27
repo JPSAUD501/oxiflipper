@@ -25,7 +25,7 @@ use oxiflipper_services::{
 use super::{
     Header, Loose,
     edges::{self, Edges},
-    five_volts::Feed,
+    five_volts::{Feed, fault},
     owner::{Ask, Loan, Parts, Wish},
     serial::{Came, Closed, Port, Which},
 };
@@ -173,6 +173,16 @@ enum Event {
 /// The line fell while the port waited for a module.
 static CALLED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
+impl Served {
+    /// The 5 V that the module asked for are off.
+    async fn starves(&self) -> ModuleEnd {
+        match &self.feed {
+            Some(feed) => ModuleEnd::NoPower(fault(feed.lost().await)),
+            None => pending().await,
+        }
+    }
+}
+
 /// What a module had is not there any more when nobody talks to it.
 struct Served {
     port: Which,
@@ -270,31 +280,42 @@ async fn work(
         }
 
         let time = until(host.wakes_at());
-        let event = match &mut now {
-            Now::Rests => {
-                time.await;
-                Event::Time
-            }
-            Now::Speaks(open) => match select(open.hears.hear(&mut bytes), time).await {
-                Either::First(came) => Event::Came(came),
-                Either::Second(()) => Event::Time,
-            },
-            Now::Listens(_) => {
-                if let Some(line) = log {
-                    send_log(header, port, line, reader).await?;
+        let next = async {
+            Ok::<_, Closed>(match &mut now {
+                Now::Rests => {
+                    time.await;
+                    Event::Time
                 }
-                let more = async {
-                    if log.is_none() {
-                        pending::<()>().await;
+                Now::Speaks(open) => match select(open.hears.hear(&mut bytes), time).await {
+                    Either::First(came) => Event::Came(came),
+                    Either::Second(()) => Event::Time,
+                },
+                Now::Listens(_) => {
+                    if let Some(line) = log {
+                        send_log(header, port, line, reader).await?;
                     }
-                    log::more(reader).await;
-                };
-                match select3(CALLED.wait(), time, more).await {
-                    Either3::First(()) => Event::Called,
-                    Either3::Second(()) => Event::Time,
-                    Either3::Third(()) => Event::Log,
+                    let more = async {
+                        if log.is_none() {
+                            pending::<()>().await;
+                        }
+                        log::more(reader).await;
+                    };
+                    match select3(CALLED.wait(), time, more).await {
+                        Either3::First(()) => Event::Called,
+                        Either3::Second(()) => Event::Time,
+                        Either3::Third(()) => Event::Log,
+                    }
                 }
+            })
+        };
+        let event = match select(served.starves(), next).await {
+            // It lives from them, so whatever it says after this is of a new start. It calls again when it has some.
+            Either::First(why) => {
+                defmt::info!("the module is gone: {}", defmt::Debug2Format(&why));
+                gone(port, why);
+                return Ok(());
             }
+            Either::Second(event) => event?,
         };
         match event {
             Event::Called => host.called(millis()),

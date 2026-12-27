@@ -1134,7 +1134,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  }
  
  /*
-@@ -467,181 +1302,381 @@
+@@ -467,181 +1302,396 @@
   * each bit of data (01 for a 0, 10 for a 1), an EOF (0x1D).
   * -> the answer's bits in s->rx, 0: none
   */
@@ -1210,12 +1210,27 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
 +            memcpy(s->rx, air[0], sizeof(s->rx));
 +            s->nrx = lens[0];
 +        } else if (l->count) {
-+            bool wrong = l->bad || l->count > 1;    /* I_err1 */
++            /* I_err1, but not in stream mode, which has no framing (2.2.13) */
++            bool wrong = tech != 'v' && (l->bad || l->count > 1);
  
 -        if (pair < 0 || bits / 8 >= sizeof(in)) {
 -            return 0;                   /* (no such symbol: no card hears it) */
 +            if (tech == 'v') {
 +                s->nrx = st25_v_halves(first->data, first->bits, s->rx);
++                /* each half that one of them loads is heard */
++                for (int i = 1; i < l->count; i++) {
++                    uint8_t other[NFC_AIR_MAX];
++                    const St25Said *it = &l->answers[i];
++
++                    s->nrx = MAX(s->nrx,
++                                 st25_v_halves(it->data, it->bits, other));
++                    for (int j = 0; j < sizeof(other); j++) {
++                        s->rx[j] |= other[j];
++                    }
++                }
++                if (l->bad) {
++                    s->rx[s->nrx / 16] ^= 1;
++                }
 +            } else {
 +                memcpy(s->rx, first->data, (first->bits + 7) / 8);
 +                s->nrx = first->bits;
@@ -1636,7 +1651,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  /* the frame just sent goes out on the link; the machine waits for the card */
  static void st25_link_poll(St25r3916State *s)
  {
-@@ -705,7 +1740,6 @@
+@@ -705,7 +1755,6 @@
  {
      St25r3916State *s = opaque;
      uint8_t data[NFC_AIR_MAX], par[NFC_AIR_MAX / 8 + 1];
@@ -1644,7 +1659,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      char *p, *end;
      long nbits;
      bool own_par;
-@@ -719,8 +1753,7 @@
+@@ -719,8 +1768,7 @@
      }
      if (g_str_has_prefix(line, "silence")) {
          st25_link_resume(s);
@@ -1654,7 +1669,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
          return;
      }
      if (!g_str_has_prefix(line, "answer ")) {
-@@ -745,11 +1778,8 @@
+@@ -745,11 +1793,8 @@
      memset(par, 0, sizeof(par));
      own_par = hex_get(p, par, sizeof(par)) > 0;  /* encrypted parity, say */
      st25_link_resume(s);
@@ -1667,7 +1682,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  }
  
  static void st25_link_timeout(void *opaque)
-@@ -765,8 +1795,7 @@
+@@ -765,8 +1810,7 @@
                      "silence", LINK_ANSWER_MS);
      }
      st25_link_resume(s);
@@ -1677,7 +1692,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  }
  
  static void st25_link_opened(void *opaque, bool open)
-@@ -781,71 +1810,37 @@
+@@ -781,71 +1825,37 @@
          st25_link_rd_end(s);            /* a reader on it: gone with it */
          if (s->stage == STAGE_LINK) {
              st25_link_resume(s);        /* gone mid-frame: silence */
@@ -1768,7 +1783,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  }
  
  static uint8_t st25_read_reg(St25r3916State *s, uint8_t a, bool b)
-@@ -865,13 +1860,19 @@
+@@ -865,13 +1875,19 @@
      }
      switch (a) {
      case REG_FIFO_STATUS1:
@@ -1795,7 +1810,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      }
      return s->rega[a & 0x3F];
  }
-@@ -890,69 +1891,180 @@
+@@ -890,69 +1906,180 @@
      switch (a) {
      case REG_IRQ_MAIN ... REG_IRQ_MAIN + 3:
      case REG_FIFO_STATUS1: case REG_FIFO_STATUS2: case REG_COLLISION:
@@ -2000,7 +2015,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  }
  
  /* ---------------------------------------------- listen: virtual reader */
-@@ -968,12 +2080,8 @@
+@@ -968,12 +2095,8 @@
  
      s->rd_field = session;
      s->ext_field = standing;
@@ -2014,7 +2029,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
          st25_rec_note(s, "reader field %s", was ? "off" : "on");
      }
  }
-@@ -1015,14 +2123,13 @@
+@@ -1015,14 +2138,13 @@
  /* a reader command reaches the firmware: into the FIFO, RXS then RXE */
  static void st25_rd_send(St25r3916State *s, const uint8_t *cmd, int n)
  {
@@ -2035,7 +2050,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      s->rd_ans_bits = -1;
      s->rd_waiting = true;
      st25_raise(s, I_RXS);
-@@ -1030,7 +2137,7 @@
+@@ -1030,7 +2152,7 @@
      timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_ANSWER_NS);
  }
  
@@ -2044,7 +2059,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  static void st25_rd_answer(St25r3916State *s)
  {
      if (!s->rd_waiting) {
-@@ -1045,8 +2152,7 @@
+@@ -1045,8 +2167,7 @@
      }
      st25_rd_recorded(s, true);
      s->rd_waiting = false;
@@ -2054,7 +2069,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  }
  
  /* an answer of n data bytes plus a good CRC_A? */
-@@ -1207,34 +2313,18 @@
+@@ -1207,34 +2328,18 @@
   * half wave of 16/fc), not an ISO14443A card's (fc/16, 8/fc)? */
  static bool st25_tm_wave_v(St25r3916State *s)
  {
@@ -2095,7 +2110,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
          int64_t mid = a + BIT_NS / 2;
          int64_t first = tm_high(s, a, mid, &from);
          int64_t second = tm_high(s, mid, a + BIT_NS, &from);
-@@ -1244,69 +2334,134 @@
+@@ -1244,69 +2349,134 @@
          }
          bit_put(s->tx, n++, first > second);
      }
@@ -2276,7 +2291,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  }
  
  /*
-@@ -1549,6 +2704,7 @@
+@@ -1549,6 +2719,7 @@
          hex_put(out, s->pt_mem, n);
          g_string_append_printf(out, " %02X%02X %02X\n", s->pt_mem[10],
                                 s->pt_mem[11], s->pt_mem[n == 4 ? 12 : 13]);
@@ -2284,7 +2299,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
          if (s->pt_sleep) {
              s->pt_sleep = false;
              st25_raise(s, I_WU_A_X);
-@@ -1602,15 +2758,12 @@
+@@ -1602,15 +2773,12 @@
      }
      /* into the FIFO as the chip receives a frame: the data, its parity
       * bits checked and dropped */
@@ -2302,7 +2317,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      }
      st25_raise(s, I_RXE);
      timer_mod(s->rd_timer, qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) + RD_LINK_ANSWER_NS);
-@@ -1627,8 +2780,9 @@
+@@ -1627,8 +2795,9 @@
      if (!s->rd_prog) {
          return;
      }
@@ -2314,7 +2329,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
           * for its start, and the reader hears it out. */
          s->rd_late++;
          timer_mod(s->rd_timer, now + RD_LATE_NS);
-@@ -1669,6 +2823,7 @@
+@@ -1669,6 +2838,7 @@
          s->rd_atqa[0] = s->pt_mem[10];
          s->rd_atqa[1] = s->pt_mem[11];
          s->rd_sak = s->pt_mem[s->rd_uid_len == 4 ? 12 : 13];
@@ -2322,7 +2337,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
          st25_raise(s, I_WU_A);
          if (s->rec) {
              g_autoptr(GString) uid = g_string_new(NULL);
-@@ -1763,6 +2918,449 @@
+@@ -1763,6 +2933,449 @@
      s->rd_prog = NULL;
  }
  
@@ -2772,7 +2787,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
  static bool st25_get_field(Object *obj, Error **errp)
  {
      return ST25R3916(obj)->ext_field;
-@@ -1789,6 +3387,10 @@
+@@ -1789,6 +3402,10 @@
                     "(read a Type 2 tag)");
          return;
      }
@@ -2783,7 +2798,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      timer_del(s->rd_timer);
      g_free(s->rd_prog);
      s->rd_prog = g_strdup(value);
-@@ -1889,6 +3491,24 @@
+@@ -1889,6 +3506,24 @@
      uint8_t b = val;
      uint8_t ret = 0;
  
@@ -2794,7 +2809,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
 +        if (s->port) {                  /* section 4.3.3 and table 125 */
 +            flipper_spi_check(s->port, 1, 10000000, &s->misuse);
 +        }
-+        if (s->act) {                   /* section 4.3.3, direct commands */
++        if (s->act && b >> 2 != 0x30) { /* 4.3.3. Table 13: C2 may end it */
 +            flipper_misuse(&s->misuse, "it was spoken to while the command "
 +                           "0x%02X went on", s->act);
 +        }
@@ -2808,7 +2823,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      switch (s->phase) {
      case PH_CMD:
          if (b == 0xFB) {                /* space B prefix */
-@@ -1922,12 +3542,16 @@
+@@ -1922,12 +3557,16 @@
          s->addr = (s->addr + 1) & 0x3F;
          return ret;
      case PH_FIFO_LOAD:
@@ -2828,7 +2843,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      case PH_PT:
          if (s->pt_pos < sizeof(s->pt_mem)) {
              if (s->pt_read) {
-@@ -2002,6 +3626,13 @@
+@@ -2002,6 +3641,13 @@
  
      qdev_init_gpio_out_named(DEVICE(d), &s->irq, "irq", 1);
      s->timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_timer, s);
@@ -2842,7 +2857,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      s->rd_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_rd_timer, s);
      s->tm_idle = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_tm_idle, s);
      s->v_timer = timer_new_ns(QEMU_CLOCK_VIRTUAL, st25_v_play, s);
-@@ -2030,6 +3661,35 @@
+@@ -2030,6 +3676,35 @@
  
  static void st25_init(Object *obj)
  {
@@ -2878,7 +2893,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      object_property_add_str(obj, "card", st25_get_card, st25_set_card);
      object_property_set_description(obj, "card",
          "The card in the field: file:PATH (from scripts/fe_nfc.py) or none");
-@@ -2146,6 +3806,9 @@
+@@ -2146,6 +3821,9 @@
      g_free(s->card_str);
      s->card_str = NULL;
      timer_del(s->rd_timer);
@@ -2888,7 +2903,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      g_free(s->rd_prog);
      s->rd_prog = NULL;
      s->rd_waiting = false;
-@@ -2172,7 +3835,7 @@
+@@ -2172,7 +3850,7 @@
          g_free(s->card_str);
          s->card_str = NULL;
      }
@@ -2897,7 +2912,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
          s->ntx < 0 || s->ntx > (NFC_AIR_MAX - 1) * 8 ||
          s->nrx < 0 || s->nrx > NFC_AIR_MAX * 8) {
          return -EINVAL;
-@@ -2186,8 +3849,8 @@
+@@ -2186,8 +3864,8 @@
          s->link_held = false;
          wb55_own_clock_hold(false);
      }
@@ -2908,7 +2923,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      }
      if (s->rd_field) {                  /* the session's reader is gone */
          st25_ext_field(s, false, s->ext_field);
-@@ -2197,8 +3860,8 @@
+@@ -2197,8 +3875,8 @@
  
  static const VMStateDescription vmstate_st25r3916 = {
      .name = "st25r3916",
@@ -2919,7 +2934,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      .pre_save = st25_pre_save,
      .pre_load = st25_pre_load,
      .post_load = st25_post_load,
-@@ -2224,7 +3887,24 @@
+@@ -2224,7 +3902,24 @@
          VMSTATE_UINT8_ARRAY(pt_mem, St25r3916State, 48),
          VMSTATE_UINT32(pt_pos, St25r3916State),
          VMSTATE_BOOL(pt_read, St25r3916State),
@@ -2945,7 +2960,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
          VMSTATE_INT32(stage, St25r3916State),
          VMSTATE_UINT8_ARRAY(tx, St25r3916State, NFC_AIR_MAX),
          VMSTATE_UINT8_ARRAY(rx, St25r3916State, NFC_AIR_MAX),
-@@ -2253,7 +3933,10 @@
+@@ -2253,7 +3948,10 @@
      St25r3916State *s = ST25R3916(obj);
  
      if (s->timer && !flipper_board_keeps()) {
@@ -2957,7 +2972,7 @@ diff --git a/qemu/hw/arm/flipper/st25r3916.c b/qemu/hw/arm/flipper/st25r3916.c
      }
      if (s->stage == STAGE_LINK) {
          st25_link_resume(s);            /* (the card's answer is not wanted) */
-@@ -2275,7 +3958,8 @@
+@@ -2275,7 +3973,8 @@
  {
      St25r3916State *s = ST25R3916(obj);
  

@@ -58,8 +58,8 @@ use tool::{Place, Tool, Went, is_back, is_move};
 pub use tv::{ForTv, TvColors};
 pub use work::{
     Bridge, Broken, ChipPart, Computer, Connected, Does, Drive, Expansion, Fault, Few, Found, Holder, Input, Keep,
-    Lengths, Look, Many, ModuleEnd, NoModule, Passed, Pin, PinSet, Pull, Reading, Register, SerialLine, Supply, Taken,
-    Talk, Until, Use, Wave, Work,
+    Lengths, Look, Many, ModuleEnd, NoModule, Passed, Pin, PinSet, Pull, Raised, Reading, Register, SerialLine, Supply,
+    Taken, Talk, Unread, Until, Use, Wave, Work,
 };
 
 #[derive(Stays)]
@@ -276,7 +276,8 @@ impl Pins {
                 self.taken = Some(taken);
                 Change::Stay.into()
             }
-            Told::Over(Ending::Failed(ProblemCode::Busy)) => {
+            // Nobody can be asked to make room for what the 3.3 V are needed for.
+            Told::Over(Ending::Failed(ProblemCode::Busy)) if !matches!(work.does, Does::LowRail { .. }) => {
                 let taken = self.taken.take().unwrap_or_default();
                 // It never began, and the screen under the question says so.
                 self.tool.tool_mut().stop();

@@ -21,7 +21,7 @@ fn bytes(hex: &str) -> Vec<u8> {
 }
 
 /// Plays what was recorded.
-fn momentum(case: &Case) -> Bench {
+pub fn momentum(case: &Case) -> Bench {
     let bench = Bench::new(None);
     let mut chip = bench.chip();
     for event in case.all("event") {

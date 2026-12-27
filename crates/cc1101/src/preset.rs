@@ -138,7 +138,12 @@ impl<M> Preset<M> {
         &self.registers
     }
 
-    pub(crate) const fn power(&self) -> &[u8; 8] {
+    /// What it writes over a reset, as addresses and values, for whoever looks for a fault in it.
+    pub fn settings(&self) -> impl Iterator<Item = (u8, u8)> {
+        self.registers.changes().map(|(register, value)| (register as u8, value))
+    }
+
+    pub const fn power(&self) -> &[u8; 8] {
         &self.power
     }
 

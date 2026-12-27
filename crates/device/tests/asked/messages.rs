@@ -31,7 +31,7 @@ const AREAS: Areas = Areas::NONE
 const NOBODY_IS_ASKED: Manners = Manners { asks: false, works_locked: false };
 
 pub struct Desk {
-    link: Link<2>,
+    link: Link<'static, 2>,
     messages: Messages<2>,
     pub device: Fake,
     files: Files,
@@ -41,7 +41,7 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(files: Files) -> Self {
-        let link = Link::new(AREAS, [None; MOST_PAIRINGS], 1);
+        let link = Link::new(Box::leak(Box::default()), AREAS, [None; MOST_PAIRINGS], 1);
         Self { link, messages: Messages::new(), device: Fake::default(), files, polls: None }
     }
 
@@ -432,6 +432,24 @@ fn a_card_that_is_pulled_out_is_an_answer() {
     for asked in [read("/ext/file"), stat("/ext/file"), delete("/ext/file", true), make_folder("/ext/x")] {
         assert_eq!(desk.ask(id, asked), Err(Status::ErrorStorageNotReady));
     }
+}
+
+#[test]
+fn a_card_that_somebody_else_has_is_an_answer_and_nothing_is_left_on_it() {
+    let mut desk = Desk::new(empty_card());
+    let id = desk.connect();
+    // The folder has room for a name from here on.
+    desk.write(id, "/ext/old", &[b"1"]);
+    let before = run(desk.files.get().space()).expect("the space").free;
+    desk.send(id, &write(9, "/ext/new", &[2; 512], true));
+    desk.files.is_in_use.set(true);
+    desk.send(id, &write(9, "/ext/new", &[2; 512], false));
+    let said = desk.received(id);
+    assert_eq!(said.iter().map(Main::command_status).collect::<Vec<_>>(), [Status::ErrorStorageAlreadyOpen]);
+    assert_eq!(desk.ask(id, stat("/ext/new")), Err(Status::ErrorStorageAlreadyOpen));
+    desk.files.is_in_use.set(false);
+    assert_eq!(desk.ask(id, stat("/ext/new")), Err(Status::ErrorStorageNotExist));
+    assert_eq!(run(desk.files.get().space()).expect("the space").free, before);
 }
 
 #[test]

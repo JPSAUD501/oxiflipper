@@ -69,8 +69,12 @@ pub(crate) fn show_not_opened(why: ProblemCode, to: &mut Shown<'_>, sight: &Sigh
 }
 
 /// So the same fault is told in the same way as when it comes later, over any other screen.
+pub(crate) fn no_power<'a>(fault: Fault, sight: &Sight<'a, Options>) -> Content<'a> {
+    message(Picture::Icon(Icon::Warning), sight.say(NO_POWER), sight.say(why(fault)))
+}
+
 pub(crate) fn show_no_power(fault: Fault, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-    let content = message(Picture::Icon(Icon::Warning), sight.say(NO_POWER), sight.say(why(fault)));
+    let content = no_power(fault, sight);
     let action = Some(Action::press(sight.say(common::TRY_AGAIN)).sends());
     to.view("power.failed", &View { action, ..View::new(Name(sight.say(words::POWER)), content) });
 }

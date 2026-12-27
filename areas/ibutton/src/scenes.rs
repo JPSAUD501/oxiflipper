@@ -75,12 +75,14 @@ fn found(give: Give<'_>) {
     give("", read(Seen::Nothing));
     give("reading", read(Seen::Reading));
     give("something", read(Seen::Something));
+    give("unfed", Ibutton { is_unfed: true, ..read(Seen::Nothing) });
     give("", Ibutton::new(Began::Read, Screen::Kinds { selected: 0 }));
     give("", new(Key::Dallas(Dallas::of(broken())), Screen::Unsure { rom: broken() }));
 
     let search = |going| Ibutton::new(Began::Pins, Screen::Search { selected: 0, going });
     give("", search(Some(None)));
     give("stopped-empty", search(None));
+    give("unfed", Ibutton { is_unfed: true, ..search(Some(None)) });
     let mut several = search(Some(None));
     let roms = [rom(0x01).corrected(), broken(), other(0x0C)];
     roms.into_iter().zip([true, true, false]).for_each(|(rom, is_there)| several.devices.see(rom, is_there));
@@ -157,6 +159,7 @@ fn copies(give: Give<'_>) {
     give("there", ready(Part::Number, Some(other(0x01)), false));
     give("same", ready(Part::Number, own(ds1990()), false));
     give("other", ready(Part::Number, None, true));
+    give("unfed", Ibutton { is_unfed: true, ..ready(Part::Number, None, false) });
     give("", ready(Part::Memory, None, false));
     give("there", ready(Part::Memory, Some(other(0x0C)), false));
     give("other-kind", ready(Part::Memory, Some(other(0x01)), false));
@@ -168,6 +171,7 @@ fn copies(give: Give<'_>) {
     give("same", ended(Part::Number, End::Same));
     give("no-change", ended(Part::Number, End::NoChange));
     give("no-key", ended(Part::Number, End::NoKey));
+    give("unfed", Ibutton { is_unfed: true, ..ended(Part::Number, End::NoChange) });
 
     let filling = |is| over(Screen::Filling { done: 2048, total: 8192, is });
     give("", filling(Filling::Going));

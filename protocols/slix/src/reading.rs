@@ -14,6 +14,9 @@ const SIGNATURE_ANSWER: Cycles = Cycles(2 * 4202).plus(Cycles(500));
 ///
 /// The passwords are never told by a tag. Those that nobody knows stay what they are at first, and so do the facts that
 /// it keeps to itself.
+///
+/// What a tag has no answer to is not in the card either, and nothing there says so. So the tag has to be there at the end,
+/// and an answer that was damaged each time is no good end, as with [`oxiflipper_iso15693::Reading`].
 #[derive(Debug)]
 pub struct Reading<'a> {
     below: oxiflipper_iso15693::Reading<'a>,
@@ -21,6 +24,10 @@ pub struct Reading<'a> {
     model: Option<Model>,
     stage: Stage,
     tries: u8,
+    /// It said something after the last question that it did not answer.
+    is_there: bool,
+    /// It has an answer to what is asked now, and that was damaged.
+    is_damaged: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -36,7 +43,7 @@ enum Stage {
 impl<'a> Reading<'a> {
     pub fn new(card: &'a mut Card, slix: &'a mut Slix) -> Self {
         let below = oxiflipper_iso15693::Reading::new(card);
-        Self { below, slix, model: None, stage: Stage::Start, tries: 0 }
+        Self { below, slix, model: None, stage: Stage::Start, tries: 0, is_there: false, is_damaged: false }
     }
 
     pub fn card(&self) -> &Card {
@@ -58,6 +65,7 @@ impl<'a> Reading<'a> {
 
     fn go_on(&mut self) {
         self.tries = 0;
+        self.is_damaged = false;
         self.stage = match self.stage {
             Stage::Below if self.model == Some(Model::Slix2) => Stage::Info,
             Stage::Below | Stage::Signature => Stage::Alarm,
@@ -95,6 +103,7 @@ impl<'a> Reading<'a> {
 impl<I: Opened> Dialog<I> for Reading<'_> {
     fn chosen(&mut self, card: &I) {
         self.tries = 0;
+        self.is_there = true;
         if self.stage == Stage::Start {
             *self.slix = Slix::new();
             self.model = Model::of(card.uid());
@@ -117,6 +126,9 @@ impl<I: Opened> Dialog<I> for Reading<'_> {
             }
         }
         if self.tries == TRIES {
+            if self.is_damaged {
+                return Ask::Fail(Trouble::Damaged);
+            }
             self.go_on();
         }
         let uid = self.below.card().uid;
@@ -124,6 +136,7 @@ impl<I: Opened> Dialog<I> for Reading<'_> {
             Stage::Info => (INFO, ANSWER),
             Stage::Signature => (SIGNATURE, SIGNATURE_ANSWER),
             Stage::Alarm => (EAS_ALARM, ANSWER),
+            Stage::Over if !self.is_there => return Ask::Wake { turns_off: false },
             Stage::Start | Stage::Below | Stage::Over => return Ask::Over,
         };
         ask(question, uid, command, Some(NXP));
@@ -138,6 +151,8 @@ impl<I: Opened> Dialog<I> for Reading<'_> {
             Told::Checked(answer) => answered(answer),
             _ => None,
         };
+        self.is_there = answer.is_some();
+        self.is_damaged |= matches!(told, Told::Raw(_) | Told::Broken);
         match answer {
             Some(Ok(data)) if self.told_data(data) => self.go_on(),
             // It keeps that to itself. A tag whose bit is off says nothing to the gate.

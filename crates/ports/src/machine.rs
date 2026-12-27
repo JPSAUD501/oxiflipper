@@ -40,7 +40,7 @@ pub enum Deed {
     Card,
     /// The time goes on from this one.
     SetDate(Stamp),
-    /// Closes what is open on the card and lets go of it, so that the person can take it out.
+    /// Closes what is open on the card and lets go of it, so that the person can take it out: [`Told::Card`].
     Release,
     /// The same card again: [`Told::Card`].
     TakeBack,
@@ -185,8 +185,11 @@ pub enum CardIs {
     Starting,
     /// It is there, and nothing here can read it.
     NotRead,
-    /// The person may take it out.
-    Released,
+    /// The person may take it out. The card has no power but that of pin 9, so to take it back turns the pin off for a
+    /// moment, unless something there [needs](crate::Power::needs_low_rail) it.
+    Released {
+        is_power_needed: bool,
+    },
     InUse(CardFacts),
 }
 

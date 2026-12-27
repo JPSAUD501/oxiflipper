@@ -64,7 +64,7 @@ Most of the code is on the SD card, so a screen may take a moment to come.
 A `Guest` comes over the screens, and all of them are where they were when it goes. It has no room of an area, so there is place for one however deep the person is.
 
 - **The one that matters most is on.** That is an alarm, then a question, then a notice, and among equals the one that waits longest. One that has to make room comes again.
-- **None comes under a finger, over a panel, in the place of a question that is there, or while something is sent.** The person is called once, with light and vibration, for what waits because of that. An alarm does not wait: it closes the panel and ends what is sent. Only `Says::Critical` makes it wait, too.
+- **None comes under a finger, over a panel, in the place of a question that is there, or while something is sent.** The person is called once, with light and vibration, for what waits because of that. A notice also waits, without a call, for a screen that shows the same by itself, such as the one of the battery. An alarm does not wait: it closes the panel and ends what is sent. Only `Says::Critical` makes it wait, too.
 - **What reads, listens or runs goes on under it.** The screen there hears what comes of it, and the person sees it when the guest is gone. Back on a question is only a no to that question. When a program is what goes on, Back stops the program first, and the question stays.
 - **Nobody answers a question on a locked device.** One that was there as it locks is answered with `Locked`, and one that comes later at once. A notice waits, and the lock says that something does.
 - **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
@@ -116,6 +116,7 @@ A script that the person started may want to send while it runs. It is still the
 - **Its order is the one of a person who has the device in the hand and does not want to look:** the lock is first, and turning it off is one Up away.
 - **Left and Right change volume and light,** five at a time, and turn a switch. OK does nothing with an amount. A step of the volume turns the sound on and plays a note, and the light never goes so low that the panel cannot be read.
 - **"Settings" opens over what is there,** so Back returns to it. When nothing can make room, the title says "Go back first".
+- **"Close" is there only while a mod or a script is open,** right above turning the device off, so it is two Ups away and never under the finger that wants to turn off. It gives what it closes two seconds to save, and asks nothing.
 - **What the device cannot do has no row.** Whoever has the hardware says what it can in `Shell::has`.
 - **An area can ask for the same things** with `around.asks`: lock, lock only the keys, turn off, open the panel. It counts only as the answer to a touch.
 

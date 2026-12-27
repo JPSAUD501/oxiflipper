@@ -613,7 +613,8 @@ pub struct Backup {
     number: u16,
 }
 
-const PART: &str = "totp.conf.part";
+const PART: &str = ".oxiflip-totp.part";
+const _: () = assert!(oxiflipper_kit::is_draft(PART));
 
 impl Backup {
     /// The first name of that day that is free.

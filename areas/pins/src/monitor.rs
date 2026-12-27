@@ -7,7 +7,7 @@ use oxiflipper_design::{
     leap,
 };
 use oxiflipper_ports::Uart;
-use oxiflipper_ui::{Both, Change, Choice as _, Nature, Says, Shown, Sight, Stays, Told, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Language, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     baud::{self, Typing},
@@ -15,7 +15,7 @@ use crate::{
     options::{Options, turned},
     tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, size, turn, waiting},
     words,
-    work::{Broken, Does, Found, Many, SerialLine, Talk},
+    work::{Broken, Does, Found, Many, Raised, SerialLine, Talk},
 };
 
 const NOTHING_YET: Both = Both("Nothing yet", "Nada ainda");
@@ -35,7 +35,8 @@ const CLEAR: Both = Both("Clear", "Limpar");
 
 const BAD_BYTE: Both = Both("[bad byte]", "[byte ruim]");
 const NOISE: Both = Both("[noise]", "[ruído]");
-const LOST_BYTES: Both = Both("[lost bytes]", "[bytes perdidos]");
+const LOST_BYTE: Both = Both("byte lost", "byte perdido");
+const LOST_BYTES: Both = Both("bytes lost", "bytes perdidos");
 const WRONG_PARITY: Both = Both("[wrong parity]", "[paridade errada]");
 const QUIET: Both = Both("[pause]", "[pausa]");
 
@@ -57,6 +58,7 @@ pub(crate) struct Monitor {
 /// [`Talk::MOST`], and then those that came.
 #[derive(Stays)]
 struct Talking {
+    steps: [Option<Raised>; Talk::STEPS],
     says: usize,
     heard: usize,
     waits: Option<u32>,
@@ -64,6 +66,19 @@ struct Talking {
     has_said: bool,
     /// How often something was wrong on the line.
     broken: u32,
+    /// How many bytes came too fast.
+    lost: u32,
+}
+
+/// What came for a program.
+#[derive(Default)]
+pub(crate) struct Answer<'a> {
+    /// As it came.
+    pub data: &'a [u8],
+    /// How often something was wrong.
+    pub broken: u32,
+    /// How many bytes came too fast.
+    pub lost: u32,
 }
 
 const _: () = assert!(LENT == 2 * Talk::MOST);
@@ -113,8 +128,9 @@ impl Monitor {
         let says = talk.says.bytes();
         log.lent_mut().iter_mut().zip(says).for_each(|(place, byte)| *place = *byte);
         let (waits, quiet) = (talk.waits, talk.quiet);
-        let talk_of = Talking { says: says.len(), heard: 0, waits, quiet, has_said: false, broken: 0 };
-        Self { log, line: talk.line, talk: Some(talk_of), ..Self::new(&Options::default()) }
+        let (steps, says) = (talk.steps, says.len());
+        let talking = Talking { steps, says, heard: 0, waits, quiet, has_said: false, broken: 0, lost: 0 };
+        Self { log, line: talk.line, talk: Some(talking), ..Self::new(&Options::default()) }
     }
 
     /// How many bytes went out for a program.
@@ -122,10 +138,18 @@ impl Monitor {
         self.talk.as_ref().filter(|talk| talk.has_said).map_or(0, |talk| talk.says)
     }
 
-    /// What came for a program, as it came, and how often something was wrong.
-    pub fn answer(&self) -> (&[u8], u32) {
-        let Some(talk) = &self.talk else { return (&[], 0) };
-        (self.log.lent().get(Talk::MOST..Talk::MOST + talk.heard).unwrap_or_default(), talk.broken)
+    pub fn answer(&self) -> Answer<'_> {
+        self.talk.as_ref().map_or_else(Answer::default, |talk| Answer {
+            data: self.log.lent().get(Talk::MOST..Talk::MOST + talk.heard).unwrap_or_default(),
+            broken: talk.broken,
+            lost: talk.lost,
+        })
+    }
+
+    /// Whether something goes out, and not only comes in.
+    fn is_sending(&self) -> bool {
+        let is_talking = |talk: &Talking| talk.says > 0 || talk.steps.iter().any(Option::is_some);
+        self.is_on && (self.echoes || self.talk.as_ref().is_some_and(is_talking))
     }
 
     /// It listens at once, and echoes nothing.
@@ -249,8 +273,7 @@ impl Monitor {
 impl Tool for Monitor {
     fn nature(&self) -> Nature {
         let says = match self.page {
-            _ if self.echoes => Says::Signal(Signal::Sending),
-            _ if self.is_on && self.talk.as_ref().is_some_and(|talk| talk.says > 0) => Says::Signal(Signal::Sending),
+            _ if self.is_sending() => Says::Signal(Signal::Sending),
             At::Text if self.is_on => Says::Signal(Signal::Working),
             // It goes on listening behind them, and Back only goes one step up.
             _ => Says::Nothing,
@@ -326,7 +349,7 @@ impl Tool for Monitor {
             return self.is_on.then_some(Does::Hear { line: self.line, echoes: self.echoes });
         };
         let (says, _) = Many::new(self.log.lent().get(..talk.says).unwrap_or_default());
-        Some(Does::Talk(Talk { line: self.line, says, waits: talk.waits, quiet: talk.quiet }))
+        Some(Does::Talk(Talk { line: self.line, steps: talk.steps, says, waits: talk.waits, quiet: talk.quiet }))
     }
 
     fn heard(&mut self, _: &Does, told: Told<Found>, around: &mut Near<'_, '_>) -> Went {
@@ -347,21 +370,16 @@ impl Tool for Monitor {
                 Change::Stay.into()
             }
             Told::Found(Found::Broken(broken)) => {
-                if let Some(talk) = &mut self.talk {
-                    talk.broken += 1;
+                match (&mut self.talk, broken) {
+                    (Some(talk), Broken::Missed(count)) => talk.lost = talk.lost.saturating_add(count),
+                    (Some(talk), _) => talk.broken += 1,
+                    (None, _) => {}
                 }
                 let is_quiet = broken == Broken::Quiet;
                 if is_quiet && !around.options.monitor_codes {
                     return Change::Stay.into();
                 }
-                let note = match broken {
-                    Broken::Frame => BAD_BYTE,
-                    Broken::Noise => NOISE,
-                    Broken::Missed => LOST_BYTES,
-                    Broken::Parity => WRONG_PARITY,
-                    Broken::Quiet => QUIET,
-                };
-                self.log.note(note.of(around.settings().language));
+                self.log.note(note(broken, around.settings().language).as_str());
                 if is_quiet || self.is_broken {
                     return Change::Stay.into();
                 }
@@ -375,6 +393,19 @@ impl Tool for Monitor {
             _ => Change::Stay.into(),
         }
     }
+}
+
+/// What the log says where it went wrong.
+fn note(broken: Broken, language: Language) -> Text<32> {
+    let (count, words) = match broken {
+        Broken::Missed(1) => (1, LOST_BYTE),
+        Broken::Missed(count) => (count, LOST_BYTES),
+        Broken::Frame => return Text::of(BAD_BYTE.of(language)),
+        Broken::Noise => return Text::of(NOISE.of(language)),
+        Broken::Parity => return Text::of(WRONG_PARITY.of(language)),
+        Broken::Quiet => return Text::of(QUIET.of(language)),
+    };
+    Text::from_format(format_args!("[{count} {}]", words.of(language)))
 }
 
 impl Monitor {
@@ -396,7 +427,8 @@ impl Monitor {
         give("", Self { page: At::Options { selected: 0 }, ..new() });
         give("echo", Self { page: At::Options { selected: 7 }, ..new() });
         let line = Options::default().line();
-        let talk = |says: &[u8]| Talk { line, says: Many::new(says).0, waits: Some(1000), quiet: None };
+        let steps = Default::default();
+        let talk = |says: &[u8]| Talk { line, steps, says: Many::new(says).0, waits: Some(1000), quiet: None };
         give("sending", Self::talking(&talk(b"AT+GMR\r\n")));
         give("sent", Self { is_on: false, ..Self::talking(&talk(b"AT+GMR\r\n")) });
         let mut monitor = Self::talking(&talk(b"AT+GMR\r\n"));

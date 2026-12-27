@@ -12,11 +12,11 @@ use core::{
 
 use embassy_time::{Duration, with_timeout};
 use oxiflipper_edges::Slot;
-use oxiflipper_ports::{Answering, Contact, Ear, Heard, Late, Permit, contact::Pull};
+use oxiflipper_ports::{Answering, Contact, Ear, Fault, Heard, Late, Permit, contact::Pull};
 use oxiflipper_signal::Pulse;
 
 use crate::{
-    header::five_volts::Feed,
+    header::five_volts::{Feed, fault},
     signals::{
         self,
         ibutton::{self, Host, Talker, Wire},
@@ -99,6 +99,10 @@ impl Contact for IButton<'_> {
 
     fn ear(&mut self) -> &mut dyn Ear {
         self
+    }
+
+    fn fault(&self) -> Option<Fault> {
+        self.feed.as_ref()?.look(None).map(fault)
     }
 }
 

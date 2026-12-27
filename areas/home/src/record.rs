@@ -75,7 +75,7 @@ pub struct Record([Text<{ Fact::LONGEST }>; Fact::ALL.len()]);
 
 impl Default for Record {
     fn default() -> Self {
-        Self([const { Text::new() }; Fact::ALL.len()])
+        Self([const { Text::EMPTY }; Fact::ALL.len()])
     }
 }
 

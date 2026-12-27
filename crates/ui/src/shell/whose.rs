@@ -107,7 +107,7 @@ impl<A: App> Shell<A> {
     }
 
     /// Back goes down. It stops the program that acts, with all that it has here, and none does anything for
-    /// [`REFUSED_FOR`](super::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
+    /// [`REFUSED_FOR`](crate::REFUSED_FOR) after that. It says whether one acted: then this Back is spent, and does not
     /// leave the screen too. On the lock it is not: it is the only way to open that.
     ///
     /// All of that is over when this returns. So no later Back finds anything of the program that would spend it again.

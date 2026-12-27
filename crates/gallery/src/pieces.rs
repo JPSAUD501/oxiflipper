@@ -246,7 +246,7 @@ pub const PIECES: &[Extreme] = &[
         let battery = Battery { is_limited: true, ..charge(90, Gauge::Bar) };
         let status = Status { battery, marks: &[Mark::OpenWhileLocked, Mark::Connected], ..Status::default() };
         Lock {
-            time: "07:32:40",
+            time: "~07:32:40",
             half: "PM",
             date: say(language, "Friday, 25 December", "Sexta, 25 de dezembro"),
             note: say(language, "Something is waiting", "Algo espera você"),

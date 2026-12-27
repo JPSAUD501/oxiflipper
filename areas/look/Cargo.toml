@@ -17,6 +17,7 @@ oxiflipper-protocol.workspace = true
 oxiflipper-services.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-trash.workspace = true
+oxiflipper-theme.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

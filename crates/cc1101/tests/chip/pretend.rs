@@ -105,6 +105,8 @@ pub struct Chip {
     pub interrupted: u64,
     /// A packet that is on its way, and comes in as soon as the chip listens.
     pub coming: Option<&'static [u8]>,
+    /// After how many transfers it is pulled out, right when it has said that it is ready for the next one.
+    pub leaves_after: Option<usize>,
     /// How strong the signal is at each frequency word, where it is not `strength`.
     pub around: fn(u32) -> Option<u8>,
     pub now: u64,
@@ -148,6 +150,7 @@ impl Chip {
             late: 0,
             interrupted: 0,
             coming: None,
+            leaves_after: None,
             around: |_| None,
             now: 0,
             ready_at: 0,
@@ -308,8 +311,10 @@ impl Chip {
     /// One byte each way.
     pub fn exchange(&mut self, byte: u8) -> u8 {
         assert!(self.selected, "nobody was selected");
-        if matches!(self.fault, Some(Fault::Absent | Fault::Shorted)) {
-            return 0;
+        match self.fault {
+            Some(Fault::Absent) => return 0xFF,
+            Some(Fault::Shorted) => return 0,
+            _ => {}
         }
         assert!(self.is_ready(), "it was spoken to before it was ready");
         self.wait(1);
@@ -570,6 +575,11 @@ impl SpiBus for Bus {
 
     fn transfer_in_place(&mut self, words: &mut [u8]) -> Result<(), Infallible> {
         let mut chip = self.0.chip();
+        match chip.leaves_after {
+            Some(0) => chip.fault = Some(Fault::Absent),
+            Some(more) => chip.leaves_after = Some(more - 1),
+            None => {}
+        }
         for word in words {
             *word = chip.exchange(*word);
         }

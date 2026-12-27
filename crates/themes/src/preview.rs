@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! How a theme looks, as one picture. The animations are the home screen of the device itself, which plays them from a card
-//! in memory with a clock that is moved by hand. The letters and the icons are those that the device keeps of the theme. No
-//! screen draws with them yet, so here they stand alone.
+//! in memory with a clock that is moved by hand. The icons are those that the device draws with once it keeps the theme. The
+//! letters are all that its files have, also the ones that no text of the device needs, so here they stand alone.
 
 use std::{
     collections::BTreeSet,
@@ -27,6 +27,7 @@ use crate::{
     device::{Room, THEMES, settle},
     problem::Problems,
     system::{Found, Work},
+    worn::Worn,
 };
 
 /// The light of the display, its dots, and the paper around, as `docs/screens` has them.
@@ -69,13 +70,15 @@ impl Packed {
                 rows.push((name, frames));
             }
         }
-        let worn = room.worn();
         for letters in Letters::ALL {
-            if let Some(font) = worn.letters(letters) {
+            let file = self.files.get(&format!("Fonts/{}.u8f", letters.file()));
+            if let Some(Ok(font)) = file.map(|file| Font::new(&file.bytes)) {
                 rows.push((format!("letters of {}", letters.file()), written(&font, letters)));
             }
         }
-        let icons: Vec<_> = Icon::ALL.iter().filter_map(|icon| worn.icon(*icon)).collect();
+        let worn = room.worn();
+        let theme = worn.as_ref().and_then(Worn::theme);
+        let icons: Vec<_> = Icon::ALL.iter().filter_map(|icon| theme.as_ref()?.icon(*icon)).collect();
         if !icons.is_empty() {
             const SIDE: i32 = 16;
             let mut frames = Vec::new();

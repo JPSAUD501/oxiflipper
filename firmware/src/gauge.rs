@@ -8,9 +8,9 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_parts::{
     charger::State,
     gauge::{
-        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, HEALTH, LEFT, NEVER,
-        NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius, is_first_battery,
-        order,
+        ADDRESS, Access, BATTERY, CHARGE, CONTROL, CURRENT, DATA, Entry, FITS, FLAGS, Flags, Gauging, HEALTH, LEFT,
+        NEVER, NUMBER, OPERATION, Operation, SELECT, TEMPERATURE, UNTIL_EMPTY, UNTIL_FULL, VOLTAGE, celsius,
+        is_first_battery, order,
     },
 };
 use oxiflipper_services::{battery::Reading, log::Level};
@@ -41,11 +41,7 @@ impl From<Error> for Fault {
 /// All that it knows about the battery, together with what the charger just said.
 pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
     const WHAT: [u8; 10] = [CHARGE, HEALTH, VOLTAGE, CURRENT, TEMPERATURE, LEFT, FITS, UNTIL_EMPTY, UNTIL_FULL, FLAGS];
-    let mut words = [0; WHAT.len()];
-    // In one place, because each place that waits for the bus takes 300 bytes.
-    for (to, register) in words.iter_mut().zip(WHAT) {
-        *to = word(bus, register).await?;
-    }
+    let words = words(bus, WHAT).await?;
     let [level, health, millivolts, current, temperature, left, fits, until_empty, until_full, flags] = words;
     let milliamperes = current.cast_signed();
     Ok(Reading {
@@ -62,11 +58,19 @@ pub async fn read(bus: &Bus, charger: State) -> Result<Reading, Error> {
     })
 }
 
+/// What these registers have.
+pub async fn words<const COUNT: usize>(bus: &Bus, registers: [u8; COUNT]) -> Result<[u16; COUNT], Error> {
+    let mut words = [0; COUNT];
+    // In one place, because each place that waits for the bus takes 300 bytes.
+    for (to, register) in words.iter_mut().zip(registers) {
+        *to = word(bus, register).await?;
+    }
+    Ok(words)
+}
+
 /// Makes sure that it knows the battery. It nearly always does, because it stays on with the device off.
 pub async fn start(bus: &Bus) -> Result<(), Fault> {
-    order(bus, order::NUMBER).await?;
-    Timer::after(ANSWER).await;
-    let number = word(bus, DATA).await?;
+    let number = ask(bus, order::NUMBER).await?;
     if number != NUMBER {
         return Err(Fault::IsNot(number));
     }
@@ -82,6 +86,8 @@ pub async fn start(bus: &Bus) -> Result<(), Fault> {
             return Err(Fault::Forgot);
         }
     }
+    let gauging = Gauging(ask(bus, order::GAUGING).await?);
+    log::say!(Level::Debug, "power", "the gauge: {gauging:?}");
     order(bus, order::SEAL).await?;
     until(bus, "sealed", 20, |now| now.access() == Some(Access::Sealed)).await
 }
@@ -168,6 +174,13 @@ async fn until(bus: &Bus, what: &'static str, time: u64, is_done: impl Fn(Operat
 async fn order(bus: &Bus, order: u16) -> Result<(), Error> {
     let [low, high] = order.to_le_bytes();
     bus.write(ADDRESS, &[CONTROL, low, high]).await
+}
+
+/// An order with an answer.
+async fn ask(bus: &Bus, what: u16) -> Result<u16, Error> {
+    order(bus, what).await?;
+    Timer::after(ANSWER).await;
+    word(bus, DATA).await
 }
 
 async fn word(bus: &Bus, register: u8) -> Result<u16, Error> {

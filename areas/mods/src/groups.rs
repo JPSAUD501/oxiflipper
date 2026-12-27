@@ -127,7 +127,7 @@ pub(crate) struct Groups {
 
 impl Default for Groups {
     fn default() -> Self {
-        let folders = [const { Folder::new() }; Self::MOST];
+        let folders = [const { Folder::EMPTY }; Self::MOST];
         Self { known: [false; KNOWN.len()], folders, count: 0, is_cut: false, mods: None }
     }
 }

@@ -21,9 +21,10 @@ use embassy_stm32::{
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use heapless::String;
-use oxiflipper_hid::{Key, Keyboard as Keys, Name, Report, UsbIdentity};
+use oxiflipper_hid::{DiskIdentity, Key, Keyboard as Keys, Name, Report, UsbIdentity};
 use oxiflipper_parts::charger::{self, ADDRESS, Change, STATE};
-use oxiflipper_usb::{AsyncBlockDevice, By, Gone, Plug, READER, SmartCard, State, Unsent};
+use oxiflipper_ports::{Permit, bench::Reader as _};
+use oxiflipper_usb::{AsyncBlockDevice, By, CardPort, CardRooms, Gone, Plug, State, Unsent};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -41,6 +42,10 @@ mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod cable;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod card_reader;
 }
 #[path = "../src/semaphore.rs"]
 #[expect(dead_code, reason = "nobody asks who has it here")]
@@ -71,7 +76,8 @@ use arena::Arena;
 use bus::Bus;
 use placed::Placed;
 use platform::cable::{Claim, Guest, Role, Stage, Users};
-use usb::{Cable, CardReader, Disk, Keyboard, Reader, SecurityKey, Serial, Wires, Writer};
+use ports::card_reader::CardRole;
+use usb::{Cable, Disk, Keyboard, Reader, SecurityKey, Serial, Wires, Writer};
 
 const NAME: Option<&str> = Some("usbmom-1");
 /// In beats of the core, 60 ms. The computer in the emulator asks something every 54.
@@ -87,7 +93,6 @@ struct Bench {
     arena: Arena,
     wish: Signal<NoopRawMutex, Wish>,
     image: Image,
-    card_is_out: Signal<NoopRawMutex, ()>,
     /// How much of the arena the last job took.
     took: Cell<usize>,
     /// The plug that was asked for last.
@@ -99,6 +104,7 @@ struct Bench {
 #[derive(Clone, Copy)]
 enum Wish {
     Role(Kind),
+    CardReader,
     /// While there is no memory left for it.
     Crowded(Kind),
     /// Every role again and again, each dropped wherever it is.
@@ -115,7 +121,6 @@ enum Kind {
     Named,
     SecurityKey,
     Disk,
-    CardReader,
 }
 
 struct Played {
@@ -123,7 +128,7 @@ struct Played {
     bench: &'static Bench,
 }
 
-type Roles = [Played; 7];
+type Roles = [Played; 6];
 
 impl Wish {
     fn read(packet: &[u8]) -> Option<Self> {
@@ -133,7 +138,7 @@ impl Wish {
             b"n" => Self::Role(Kind::Named),
             b"s" => Self::Role(Kind::SecurityKey),
             b"d" => Self::Role(Kind::Disk),
-            b"c" => Self::Role(Kind::CardReader),
+            b"c" => Self::CardReader,
             b"f" => Self::Crowded(Kind::Keyboard),
             b"x" => Self::Drops,
             b"l" => Self::Lock,
@@ -175,26 +180,19 @@ async fn begin(wires: Wires, bus: bus::Wires) {
         arena: defmt::unwrap!(Arena::take()),
         wish: Signal::new(),
         image: Image(RefCell::new([0; _])),
-        card_is_out: Signal::new(),
         took: Cell::new(0),
         plug: Cell::new(None),
         is_rested: Cell::new(false),
     }));
-    let kinds = [
-        Kind::CommandLine,
-        Kind::TwoPorts,
-        Kind::Keyboard,
-        Kind::Named,
-        Kind::SecurityKey,
-        Kind::Disk,
-        Kind::CardReader,
-    ];
+    let kinds = [Kind::CommandLine, Kind::TwoPorts, Kind::Keyboard, Kind::Named, Kind::SecurityKey, Kind::Disk];
     let roles: &Roles = defmt::unwrap!(singleton!(: Roles = kinds.map(|kind| Played { kind, bench })));
     let wires: &Cable = defmt::unwrap!(singleton!(: Cable = Cable::new(wires)));
     let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, Hertz::khz(400))));
     tasks.spawn(defmt::unwrap!(platform::cable::run(&bench.users, wires, &bench.arena, &roles[0])));
     tasks.spawn(defmt::unwrap!(charger(bench, bus)));
-    tasks.spawn(defmt::unwrap!(jobs(bench, roles)));
+    let rooms = defmt::unwrap!(singleton!(: CardRooms = CardRooms::new()));
+    let card: &CardRole = defmt::unwrap!(singleton!(: CardRole = CardRole::new(rooms)));
+    tasks.spawn(defmt::unwrap!(jobs(bench, roles, card)));
 }
 
 /// As `power.rs` starts it, and looks at it.
@@ -248,11 +246,9 @@ impl Role for Played {
                     let ended = disk.serve(&mut &bench.image, &mut [0; 4 * BLOCK]).await;
                     defmt::info!("the disk ended: {}", defmt::Debug2Format(&ended));
                 };
-                usb::disk(&mut stage, NAME, "small", serve).await;
-            }),
-            Kind::CardReader => Placed::new(arena, || async move {
-                let play = async |reader: CardReader<'_>| be_a_card(reader, &bench.card_is_out).await;
-                usb::card_reader(&mut stage, &READER, play).await;
+                let mut identity = DiskIdentity::default();
+                identity.usb.name = Name::new("usbmom-1");
+                usb::disk(&mut stage, &identity, &Name::new("small"), serve).await;
             }),
         }
     }
@@ -296,12 +292,13 @@ fn about(bench: &Bench, packet: &[u8]) -> Option<String<48>> {
 }
 
 #[embassy_executor::task]
-async fn jobs(bench: &'static Bench, roles: &'static Roles) {
+async fn jobs(bench: &'static Bench, roles: &'static Roles, card: &'static CardRole) {
     let claim = |kind| {
         let role = defmt::unwrap!(roles.iter().find(|role| role.kind == kind));
         defmt::unwrap!(bench.users.claim("a job", By::Person, role).ok())
     };
     let all = bench.arena.free();
+    let mut card = card.port(&bench.users);
     loop {
         match bench.wish.wait().await {
             Wish::Role(kind) => {
@@ -310,6 +307,7 @@ async fn jobs(bench: &'static Bench, roles: &'static Roles) {
                 bench.took.set(all - bench.arena.free());
                 until(&claim, |state| matches!(state, State::Over | State::NoCable)).await;
             }
+            Wish::CardReader => be_a_card(bench, &mut card, all).await,
             Wish::Crowded(kind) => {
                 let rest = || Layout::from_size_align(bench.arena.free(), 4).ok();
                 let above = rest().and_then(|rest| bench.arena.block(rest));
@@ -400,36 +398,32 @@ async fn answer(mut key: SecurityKey<'_>) {
     let _: Result<(), Gone> = key.settle().await;
 }
 
-/// Turns each command round. After one that starts with a 0 it is taken out, and the reader goes a little later.
-struct Card<'c>(&'c Signal<NoopRawMutex, ()>);
+/// Turns each command round. One that starts with a 9 takes long, and after one that starts with a 0 the card goes.
+async fn be_a_card(bench: &Bench, port: &mut CardPort<'_, &'static dyn Role>, all: usize) {
+    struct Asked;
+    impl Permit for Asked {}
 
-impl SmartCard for Card<'_> {
-    async fn turn_on(&mut self, room: &mut [u8]) -> usize {
-        room[..2].copy_from_slice(&[0x3B, 0]);
-        2
-    }
-
-    async fn answer(&mut self, command: &[u8], room: &mut [u8]) -> usize {
-        for (to, from) in room.iter_mut().zip(command) {
+    defmt::unwrap!(port.insert(&[0x3B, 0], &Asked).ok());
+    let mut command = [0; 261];
+    loop {
+        let length = poll_fn(|context| port.poll_command(context, &mut command)).await;
+        bench.took.set(all - bench.arena.free());
+        let first = command[0];
+        if first == 9 {
+            Timer::after_millis(2500).await;
+        }
+        let mut answer = [0; 258];
+        for (to, from) in answer.iter_mut().zip(&command[..length.min(256)]) {
             *to = !from;
         }
-        room[command.len()..][..2].copy_from_slice(&[0x90, 0]);
-        if command[0] == 0 {
-            self.0.signal(());
+        let length = length.min(256);
+        answer[length..][..2].copy_from_slice(&[0x90, 0]);
+        port.answer(&answer[..length + 2]);
+        if first == 0 {
+            break;
         }
-        command.len() + 2
     }
-}
-
-async fn be_a_card(mut reader: CardReader<'_>, is_out: &Signal<NoopRawMutex, ()>) {
-    let slot = reader.slot();
-    slot.insert();
-    let end = async {
-        is_out.wait().await;
-        slot.remove();
-        Timer::after_secs(1).await;
-    };
-    select(reader.serve(&mut Card(is_out)), end).await;
+    port.rest();
 }
 
 struct Image(RefCell<[u8; BLOCK * BLOCKS]>);

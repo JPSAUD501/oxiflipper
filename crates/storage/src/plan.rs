@@ -231,12 +231,27 @@ impl<B: Blocks> Storage<B> {
         }
         self.plan.stage = Stage::Decided;
         self.freeing = Freeing::of(no_longer_needed);
+        if !self.freeing.is_empty() {
+            self.cuts = self.cuts.wrapping_add(1);
+        }
         Ok(())
     }
 
-    /// Finishes what the last call decided, and gives back what it did not get to use.
+    /// Finishes what the last call decided, and gives back what it did not get to use. In pieces, some of what is to be
+    /// given back can be left, and then [`Storage::has_more`].
     pub(crate) async fn settle(&mut self) -> Result<(), Error> {
-        let shape = self.shape.ok_or(Error::Gone)?;
+        let shape = self.finish_plan().await?;
+        self.free_all(&shape).await?;
+        if self.freeing.is_empty() && !self.loose.is_empty() {
+            self.freeing = core::mem::replace(&mut self.loose, Loose::NOTHING).given_up();
+            self.free_all(&shape).await?;
+        }
+        Ok(())
+    }
+
+    /// Finishes what the last call decided, as far as anybody can see it.
+    pub(crate) async fn finish_plan(&mut self) -> Result<Shape, Error> {
+        let shape = self.mounted()?;
         if self.plan.stage == Stage::Decided {
             if self.plan.needs_note() {
                 self.sum_up(shape.serial).await?;
@@ -271,11 +286,7 @@ impl<B: Blocks> Storage<B> {
             }
         }
         self.plan.clear();
-        self.free_all(&shape).await?;
-        if !self.loose.is_empty() {
-            self.freeing = core::mem::replace(&mut self.loose, Loose::NOTHING).given_up();
-        }
-        self.free_all(&shape).await
+        Ok(shape)
     }
 
     /// Notes what each block has now and what it will have, so that a mount can tell whether the plan still fits. This

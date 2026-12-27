@@ -38,7 +38,7 @@ const REFUSED: &str = "ERROR_APP_CMD_ERROR";
 const NOT_RUNNING: &str = "ERROR_APP_NOT_RUNNING";
 
 struct Flipper {
-    link: Link<2>,
+    link: Link<'static, 2>,
     shell: Shell<System>,
     led: Led,
     now: u64,
@@ -62,7 +62,7 @@ impl Flipper {
         let mut shell = Shell::of_scene(System::default(), Settings::new(Language::English, Turn::Landscape));
         shell.condition = Some(Condition { time: Text::of("14:32"), battery: Some(78), ..Condition::default() });
         Self {
-            link: Link::new(areas, [None; MOST_PAIRINGS], 7),
+            link: Link::new(Box::leak(Box::default()), areas, [None; MOST_PAIRINGS], 7),
             shell,
             led: Led::new(),
             now: 0,
