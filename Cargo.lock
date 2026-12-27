@@ -2786,9 +2786,12 @@ dependencies = [
 name = "oxiflipper-firmware-modules"
 version = "0.1.0"
 dependencies = [
+ "cortex-m",
  "oxiflipper-app",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-ui",
