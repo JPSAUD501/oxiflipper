@@ -19,7 +19,7 @@ use oxiflipper_nfc::blocks::{Answering, Application, Ats, Message, Work as Answe
 use oxiflipper_nfc::file::{HeadReader, Load as _};
 use oxiflipper_nfc::{Technology, a, b};
 use oxiflipper_ports::{Desk, Files, ImageSlot, Near as _, Slot, serve};
-use oxiflipper_pretend::{self as pretend, Tasks};
+use oxiflipper_pretend::{self as pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan,
     NfcScanResultEnd, NfcSend, NfcSendHow, NfcSendResultStop, NfcUndo, PageRead, PageResultEnd, PageResultWhy,
@@ -171,6 +171,10 @@ struct Stage<'r> {
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room, at: &str, about: Option<&str>) -> Self {
+        Self::with(Small::default(), room, at, about)
+    }
+
+    fn with(memory: Small, room: &'r Room, at: &str, about: Option<&str>) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
@@ -179,7 +183,7 @@ impl<'r> Stage<'r> {
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("there is a card") });
         tasks.add(works(room));
         tasks.settle();
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
+        let device = Device::new(System::new(memory), Turn::Landscape, Language::English);
         let mut stage = Self { room, tasks, device, jobs: 0 };
         stage.device.shell.open(at, about).expect("there is such a screen");
         stage
@@ -784,6 +788,42 @@ fn a_program_is_a_card_for_as_long_as_it_says() {
     assert!(room.device.near.is_acting());
     stage.wait(1500);
     assert!(!room.device.near.is_acting(), "it ends by itself");
+}
+
+/// The code that opens the file and the code that is the card come one after the other, with room for only one.
+#[test]
+fn a_saved_card_is_used_by_code_that_comes_late() {
+    let (room, memory) = (Room::new(), Small::default());
+    let mut stage = Stage::with(memory.clone(), &room, "nfc", None);
+    let uid = [4, 1, 2, 3, 4, 5, 6];
+    let save = TagSave { path: FOX, kind: "NTAG213", uid: &uid, as_typed: false, is_numbered: false };
+    let Ok(JobFound::TagSave(_)) = stage.ask(&Request::TagSave(save), 300) else { panic!("it is saved") };
+    let be = Request::TagUse(TagUse { path: FOX, seconds: 2, ..TagUse::default() });
+    memory.waits();
+    // The SD card is gone when one of the two is to come, or it stays.
+    for gone_at in [Some(0), Some(1), None] {
+        memory.forget();
+        assert!(matches!(stage.ask(&be, 0), Err(ProblemCode::Busy)), "the code for the request is on its way");
+        stage.device.shell.arrived(memory.ends());
+        stage.ask(&be, 300).expect("its code is there");
+        let number = stage.jobs;
+        for at in 0..=gone_at.unwrap_or(1) {
+            assert!(stage.device.shell.is_unfinished(number) && !room.device.near.is_acting());
+            memory.has_card(gone_at != Some(at));
+            stage.device.shell.arrived(memory.ends());
+            stage.wait(300);
+        }
+        assert_eq!(room.device.near.is_acting(), gone_at.is_none());
+        stage.wait(2500);
+        if gone_at.is_none() {
+            // It is not a card any more, and the screen that tells about the card comes back.
+            stage.device.shell.arrived(memory.ends());
+            stage.wait(300);
+        }
+        assert!(!stage.device.shell.is_unfinished(number) && !room.device.near.is_acting());
+        assert_eq!(matches!(stage.device.shell.found(), JobFound::TagUse(_)), gone_at.is_none());
+        memory.has_card(true);
+    }
 }
 
 #[test]

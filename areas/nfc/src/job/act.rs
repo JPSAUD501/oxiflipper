@@ -96,7 +96,7 @@ impl<N: Near> Air<'_, N> {
         let talk = Shared::new(Talk { log: RefCell::new(log), last: Cell::new(None) });
         let (clock, tell) = (self.clock, self.tell);
         let mut card = Overheard { card, talk: &talk, ticks: self.ticks };
-        let watch = async {
+        let watch = || async {
             let mut told = before;
             loop {
                 clock.sleep(TICK).await;
@@ -115,7 +115,7 @@ impl<N: Near> Air<'_, N> {
                 }
             }
         };
-        match self.stop.race(|| either(self.near.act(permit, &guise, &mut card), watch)).await {
+        match self.stop.race(|| either(|| self.near.act(permit, &guise, &mut card), watch)).await {
             Ok(Either::First(fault)) => End::Fault(fault),
             Ok(Either::Second(())) => End::Quiet,
             Err(_) => End::Stopped,
@@ -311,7 +311,7 @@ pub(super) async fn listen<N: Near>(
     let chip = a::Chip::new(card.identity, Emulated::new(card, UNSTIRRED.into()));
     let mut card = Listening { chip, ticks: air.ticks, heard: &heard };
     let until = (seconds > 0).then(|| clock.now() + u64::from(seconds) * 1000);
-    let watch = async {
+    let watch = || async {
         let mut is_told = false;
         loop {
             clock.sleep(50).await;
@@ -328,7 +328,7 @@ pub(super) async fn listen<N: Near>(
             }
         }
     };
-    match air.stop.race(|| either(air.near.act(permit, &guise, &mut card), watch)).await? {
+    match air.stop.race(|| either(|| air.near.act(permit, &guise, &mut card), watch)).await? {
         Either::First(fault) => Err(Trouble::Near(fault)),
         Either::Second(password) => password.ok_or(Trouble::Code(ProblemCode::NotFound)),
     }

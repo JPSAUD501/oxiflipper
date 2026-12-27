@@ -132,9 +132,11 @@ impl<'r, F> Tell<'r, F> {
     }
 
     /// Tells something that must not be lost. It waits while nobody looks at the ones before.
-    pub async fn fact(&self, fact: F) {
+    ///
+    /// It is no `async fn`, because one keeps what it was given beside what it made of it, and a fact is large.
+    pub fn fact(&self, fact: F) -> impl Future<Output = ()> {
         let mut fact = Some(fact);
-        poll_fn(|cx| self.board.poll_fact(cx, &mut fact)).await;
+        poll_fn(move |cx| self.board.poll_fact(cx, &mut fact))
     }
 
     /// Tells how far it is. `total` is zero when nobody knows.

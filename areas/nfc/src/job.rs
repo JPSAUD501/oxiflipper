@@ -111,8 +111,8 @@ impl<'a, N: Near> Air<'a, N> {
         Ok(self.stop.race(|| self.clock.sleep(milliseconds)).await?)
     }
 
-    async fn say(&self, found: Found) {
-        self.tell.fact(found).await;
+    fn say(&self, found: Found) -> impl Future<Output = ()> {
+        self.tell.fact(found)
     }
 
     /// The same reader, which tells how far it is from this moment on.
@@ -169,9 +169,13 @@ enum Either<A, B> {
     Second(B),
 }
 
-/// Waits for two things, and drops the one that is later.
-async fn either<A, B>(first: impl Future<Output = A>, second: impl Future<Output = B>) -> Either<A, B> {
-    let (mut first, mut second) = (pin!(first), pin!(second));
+/// Waits for two things, and drops the one that is later. It takes what makes them, as [`Stop::race`] does, so that none
+/// of them is kept twice.
+async fn either<A: Future, B: Future>(
+    first: impl FnOnce() -> A,
+    second: impl FnOnce() -> B,
+) -> Either<A::Output, B::Output> {
+    let (mut first, mut second) = (pin!(first()), pin!(second()));
     poll_fn(|cx| {
         if let Poll::Ready(value) = first.as_mut().poll(cx) {
             return Poll::Ready(Either::First(value));
@@ -288,13 +292,13 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
         self.permit.ok_or(Trouble::Code(ProblemCode::Refused))
     }
 
-    async fn say(&self, found: Found) {
-        self.tell.fact(found).await;
+    fn say(&self, found: Found) -> impl Future<Output = ()> {
+        self.tell.fact(found)
     }
 
     /// Says which card is in hand. What somebody knows of it comes with [`Doing::know`], for which the lists are read.
-    async fn show(&self, card: InHand) {
-        self.say(Found::Card(InHand { is_unkept: self.held.is_unkept, ..card })).await;
+    fn show(&self, card: InHand) -> impl Future<Output = ()> {
+        self.say(Found::Card(InHand { is_unkept: self.held.is_unkept, ..card }))
     }
 
     async fn show_hand(&mut self) {
@@ -470,8 +474,8 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
     /// The numbers of the file changed with it, so the card is told again.
     async fn is_changed(&mut self, path: Option<&Path>) -> Result<(), Trouble> {
         self.held.is_unkept &= path.is_none();
+        let revision = if let Some(path) = path { file::revision(&mut self.files, path).await? } else { 0 };
         if let Some(card) = said::sum::<C>(&mut self.held.dump) {
-            let revision = if let Some(path) = path { file::revision(&mut self.files, path).await? } else { 0 };
             self.show(InHand { is_changed: path.is_some(), revision, ..card }).await;
         }
         Ok(())
@@ -631,9 +635,8 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
             // It is open all the same. The screens say what is not saved, and offer to do it again.
             let _ = file::keep::<C>(&mut self.files, path, self.held).await;
         }
+        let revision = if let Some(path) = path { file::revision(&mut self.files, path).await.unwrap_or(0) } else { 0 };
         if let Some(card) = said::sum::<C>(&mut self.held.dump) {
-            let revision =
-                if let Some(path) = path { file::revision(&mut self.files, path).await.unwrap_or(0) } else { 0 };
             self.show(InHand { is_changed, revision, path: path.cloned(), ..card }).await;
         }
         self.say(Found::Unlocked(unlocked)).await;
@@ -655,8 +658,9 @@ impl<'a, N: Near, C: Cards> Doing<'a, N, C> {
                 self.say(Found::Unlocked(Unlocked::Risky)).await;
             }
             Some((secret, risk)) => {
-                let patience = self.clock.sleep(u64::from(raw::PATIENCE) * 2000);
-                if let Either::First(opened) = either(self.unlock((secret, risk, wants), path), patience).await {
+                let clock = self.clock;
+                let patience = || clock.sleep(u64::from(raw::PATIENCE) * 2000);
+                if let Either::First(opened) = either(|| self.unlock((secret, risk, wants), path), patience).await {
                     return opened;
                 }
                 self.say(Found::Unlocked(Unlocked::Nobody)).await;
