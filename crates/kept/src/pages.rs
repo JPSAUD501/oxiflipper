@@ -50,6 +50,10 @@ pub async fn set(pages: &mut impl Writer, at: usize, bytes: &Piece) -> Result<()
 /// Erases a page, also one that seems to be erased: an erase that lost its power can look as if it was done.
 pub async fn wipe(pages: &mut impl Writer, page: usize) -> Result<(), NotWritten> {
     pages.erase(page).await?;
-    let mut pieces = (page * PAGE..(page + 1) * PAGE).step_by(PIECE);
-    if pieces.all(|at| is_blank(pages.pages(), at)) { Ok(()) } else { Err(NotWritten) }
+    if is_erased(pages.pages(), page) { Ok(()) } else { Err(NotWritten) }
+}
+
+/// Nothing is left on it that could be read.
+pub fn is_erased(pages: &impl Pages, page: usize) -> bool {
+    (page * PAGE..(page + 1) * PAGE).step_by(PIECE).all(|at| is_blank(pages, at))
 }

@@ -11,7 +11,7 @@ pub const QUIET: u64 = 2000;
 /// names.
 #[derive(Debug)]
 pub struct Waiting<'k, const MOST: usize, const ROOM: usize> {
-    /// The one that waits for the longest time comes first. Their bytes are in the same order, one right after the other.
+    /// The name that waits for the longest time comes first, also when its value changed since. Their bytes are in the same order, one right after the other.
     places: [Option<Place<'k>>; MOST],
     bytes: [u8; ROOM],
     last: u32,
@@ -145,15 +145,20 @@ impl<'k, const MOST: usize, const ROOM: usize> Waiting<'k, MOST, ROOM> {
 
     /// The bytes are there already, behind all others.
     fn put(&mut self, key: Key<'k>, version: u8, length: Option<usize>) -> Result<(), Unkept> {
-        match self.named(&key) {
+        let before = self.named(&key);
+        match before {
             Some(at) => self.remove(at),
             None if self.places.iter().all(Option::is_some) => return Err(Unkept::NoRoom),
             None => {}
         }
         self.last = self.last.wrapping_add(1);
         let ticket = Ticket { key, version, length, number: self.last };
-        if let Some(free) = self.places.iter_mut().find(|place| place.is_none()) {
-            *free = Some(Place { ticket, is_refused: false });
+        let last = self.places.iter().flatten().count();
+        self.places[last] = Some(Place { ticket, is_refused: false });
+        if let Some(at) = before {
+            let (start, end) = (used(&self.places[..at]), used(&self.places[..=last]));
+            self.bytes[start..end].rotate_right(length.unwrap_or(0));
+            self.places[at..=last].rotate_right(1);
         }
         Ok(())
     }
@@ -236,6 +241,11 @@ impl<'k, const MOST: usize, const ROOM: usize> Waiting<'k, MOST, ROOM> {
     /// Everything is written.
     pub fn is_empty(&self) -> bool {
         self.places.iter().all(Option::is_none)
+    }
+
+    /// The value of this name is written, or was refused.
+    pub fn is_settled(&self, key: &Key<'_>) -> bool {
+        self.named(key).and_then(|at| self.places[at]).is_none_or(|place| place.is_refused)
     }
 
     /// Nothing is left that could still be written.

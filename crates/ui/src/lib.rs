@@ -50,7 +50,7 @@ pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
-pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries};
+pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries, Unreadable};
 pub use look::Look;
 pub use memory::{Memory, NotHere, PartId};
 pub use opening::{Problem, Reason, Said};

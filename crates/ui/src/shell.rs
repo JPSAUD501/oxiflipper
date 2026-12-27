@@ -386,7 +386,7 @@ impl<A: App> Shell<A> {
         self.is_unseen = true;
         self.panel = None;
         let is_locked = self.settings.was_locked || self.settings.code.is_some() && self.settings.lock.at_start;
-        if is_locked || self.keeper.is_erasing() {
+        if is_locked || self.keeper.stays_locked() {
             self.cover(true);
             self.show_the_erasing();
         }
@@ -397,7 +397,7 @@ impl<A: App> Shell<A> {
     /// Up was down while it started: the only way to a passcode that nobody remembers. It asks before the picture of the
     /// start, and takes nothing else away. Whoever reads the keys says it, because no other key and no program gets here.
     pub fn ask_to_forget(&mut self, now: u32) {
-        // To forget it opens the device, and half of it is erased.
+        // To forget it opens the device, and half of it is erased. One that cannot be read is not here to be forgotten.
         if self.settings.code.is_some() && !self.keeper.is_erasing() {
             (self.now, self.scene, self.is_stale) = (now, Some((Scene::Forgot, now)), true);
             self.fingers.guards.wait(Key::Ok, ASKED, now);
@@ -482,7 +482,7 @@ impl<A: App> Shell<A> {
         self.is_off() && self.condition.as_ref().is_some_and(|condition| condition.has_cable)
     }
 
-    /// Whether the device is to start again: a key came after that, or everything was erased.
+    /// Whether the device is to start again, because a key came after that.
     pub const fn starts_again(&self) -> bool {
         self.starts_again
     }
@@ -1122,7 +1122,7 @@ impl<A: App> Shell<A> {
         self.panel = None;
         self.answered = None;
         self.fingers.forget();
-        self.locked = Some(Locked::new(self.settings.code.filter(|_| asks)));
+        self.locked = Some(Locked::new(self.keeper.opens(self.settings.code.filter(|_| asks))));
         self.settings.was_locked = true;
         self.changes = Some(self.now);
         self.pending = None;
@@ -1503,6 +1503,7 @@ impl<A: App> Shell<A> {
                 }
                 Did::TurnsOff => self.turn_off(),
                 Did::ChangesSound => self.settings.sound = self.settings.sound.map(|is_on| !is_on),
+                Did::ErasesAll => self.begin_erasing(),
                 Did::HasRead => self.has_read_the_erasing(),
             }
             self.tapped = is_tap.then_some(self.now);

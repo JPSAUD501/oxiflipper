@@ -2,7 +2,7 @@
 
 //! Puts the keys of the apps on trial: a package from the card locks a file, another one with the same folder wants to read
 //! it, the device starts again, and the person deletes everything. scripts/app-secrets-test/run.py makes the card and the
-//! key in the chip, runs this twice in the emulator with the flash kept, and says if it held.
+//! key in the chip, runs this three times in the emulator with the flash kept, and says if it held.
 //!
 //! It must not run on a device that somebody uses: it erases what the device keeps on itself.
 
@@ -28,6 +28,7 @@ use oxiflipper_modules::Bytes;
 use oxiflipper_ports::{Card, Files, Folder, KeyDesk, Keys, Pool};
 use oxiflipper_sandbox::{Allowed, Checked, Guest, Home, Now, Package, Screen, Slots, load};
 use oxiflipper_storage::{Error, File};
+use oxiflipper_ui::Erased;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -235,12 +236,15 @@ async fn judge(device: Device, packages: OwnDesk, home: OwnDesk, seat: Seat) {
         return found.end();
     }
 
-    found.is("the secret is there from the start", is_there_at_once);
-    found.is("the app opens its file after a restart", place.says(LOCKER, &locker, "/open", "opened").await);
-    found.is("and the other one does not", place.says(OTHER, &other, "/open", "another key").await);
-    found.is("everything is deleted", store.clear(LONG).await);
-    found.is("no key for a moment", place.says(LOCKER, &locker, "/open", "no key").await);
-    found.is("then there is a new secret", is_soon(secrets).await);
+    if is_there_at_once {
+        found.is("the app opens its file after a restart", place.says(LOCKER, &locker, "/open", "opened").await);
+        found.is("and the other one does not", place.says(OTHER, &other, "/open", "another key").await);
+        found.is("everything is deleted", store.reset(Erased::Settings, LONG).await);
+        found.is("no app has a key after that", place.says(LOCKER, &locker, "/open", "no key").await);
+        return found.end();
+    }
+
+    found.is("there is a new secret after another restart", is_soon(secrets).await);
     found.is("the app hears of another key", place.says(LOCKER, &locker, "/open", "another key").await);
     found.is("it locks the file again", place.says(LOCKER, &locker, "/lock", "locked").await);
     found.is("and opens that", place.says(LOCKER, &locker, "/open", "opened").await);

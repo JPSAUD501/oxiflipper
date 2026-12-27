@@ -9,7 +9,7 @@ until the person deletes everything.
 EMULATOR is a folder where scripts/emulator/setup.sh built one. It makes a card with the package, and with another one that
 says the same of itself, down to its folder. The chip has a key in slot 12, as after Momentum's TOTP. The first start locks
 a file, and its power goes at once. The second one has the same flash and card, and deletes everything at its end. The
-secret of the device must never be on the card, and must be gone from the flash after that.
+third one finds another secret. The one of before must never be on the card, and must be gone from the flash after that.
 
 It needs mtools and dosfstools. It ends with 0 when all is right, 1 when something is not, and 4 when the emulator did not
 run.
@@ -74,7 +74,8 @@ def run(given: argparse.Namespace, folder: Path) -> bool:
     keys = {11: sha256(b"the device's own").digest(), 12: OLD_KEY}
 
     flash, is_right, before = None, True, set()
-    for start in ("the first start", "a restart, and everything is deleted"):
+    starts = {"the first start": 1, "a restart, and everything is deleted": 0, "the start after that": 1}
+    for start, count in starts.items():
         print(start)
         with Trial(given.firmware.absolute(), given.emulator.absolute(), flash=flash, card=card, keys=keys) as trial:
             code, _ = follow(trial)
@@ -83,10 +84,10 @@ def run(given: argparse.Namespace, folder: Path) -> bool:
             raise NoEmulator("The program did not say anything.")
         now = secrets(flash)
         is_right &= code == 0
-        is_right &= tell("secrets in the flash", len(now), 1)
+        is_right &= tell("secrets in the flash", len(now), count)
         is_right &= tell("the one of before is among them", bool(now & before), False)
         is_right &= tell("one is on the card", any(secret in card.read_bytes() for secret in now | before), False)
-        before = now
+        before |= now
     return is_right
 
 

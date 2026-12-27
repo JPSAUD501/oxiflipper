@@ -20,8 +20,9 @@ use embassy_stm32::{
     peripherals::FLASH,
 };
 use embassy_time::{Duration, Instant, TICK_HZ, Timer};
-use oxiflipper_kept::{Pages, Piece};
+use oxiflipper_kept::{self as kept, Pages, Piece};
 use oxiflipper_ports::Store as _;
+use oxiflipper_ui::LockRecord;
 use panic_probe as _;
 
 #[path = "../src/clock.rs"]
@@ -48,7 +49,7 @@ mod time;
 
 use flash::{Flash, KeptPages};
 use ports::store::{
-    self, Found, Store,
+    self, Found, Store, Unusable,
     table::{ALL, HELD, LOCK, SETTINGS},
 };
 use second_core::SecondCore;
@@ -189,6 +190,7 @@ async fn try_the_port(store: &Store) {
     };
 
     // It counts at once, and nothing is erased while a person is at the keys. The store is empty, so it needs an erase.
+    check!(store.find_lock(&mut room) == Ok(None));
     store.key_pressed();
     check!(give(store, b"dark: true\n") && is_there(b"dark: true\n"));
     Timer::after(SHORT).await;
@@ -201,14 +203,22 @@ async fn try_the_port(store: &Store) {
     check!(matches!(store.look_for(&LOCK), Found::Nothing));
     check!(store.keep(&LOCK, b"up up down").is_ok());
     check!(!store.all_written(SHORT).await && matches!(store.look_for(&LOCK), Found::Waits));
+    check!(!store.is_written(&LOCK, SHORT).await);
     drop(timed);
-    check!(store.all_written(LONG).await && matches!(store.look_for(&LOCK), Found::Written));
+    // The settings came first, and the store has a lock all the same.
+    let first = kept::Store::open(&KeptPages);
+    let first = first.as_ref().and_then(|store| store.find(&KeptPages, &LOCK.key));
+    check!(first.is_some_and(|value| value.len() == LockRecord::SIZE));
+    check!(store.is_written(&LOCK, LONG).await && matches!(store.look_for(&LOCK), Found::Written));
+    check!(store.find_lock(&mut room) == Ok(Some(10)));
+    check!(store.find_lock(&mut room[..9]) == Err(Unusable::Foreign));
     check!(store.read(&LOCK, &mut room) == Some(10) && room.starts_with(b"up up down"));
 
     check!(store.forget(&LOCK).is_ok() && store.read(&LOCK, &mut room).is_none());
-    check!(store.all_written(LONG).await && store.read(&LOCK, &mut room).is_none());
+    check!(store.all_written(LONG).await && store.find_lock(&mut room) == Err(Unusable::Lost));
     check!(!give(store, &[b'#'; SETTINGS.key.limit() + 1]) && is_there(b"dark: true\n"));
-    check!(store.clear(LONG).await && store.read(&SETTINGS, &mut room).is_none() && is_blank());
+    check!(store.forget(&SETTINGS).is_ok() && store.all_written(LONG).await);
+    check!(store.read(&SETTINGS, &mut room).is_none());
 }
 
 fn is_blank() -> bool {

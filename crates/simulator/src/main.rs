@@ -8,6 +8,7 @@ use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
 use oxiflipper_pretend::Heap;
 use oxiflipper_ui::{
     Beside, Code, Condition, Date, Erase, Erased, Has, Language, LockRecord, Problem, Reason, SdCard, Settings, Shell,
+    Unreadable,
 };
 
 mod app_icons;
@@ -92,7 +93,7 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 22] = [
+const POSES: [Pose; 24] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -134,6 +135,10 @@ const POSES: [Pose; 22] = [
         hand.press(Key::Back, HOLD);
     }),
     ("", true, |hand| {
+        hand.finds(Err(Unreadable));
+        hand.press(Key::Back, TAP);
+    }),
+    ("", true, |hand| {
         hand.gives_the_last_wrong_one();
         hand.shell.has_erased(40);
         // The dolphin is out of the water by then.
@@ -141,13 +146,16 @@ const POSES: [Pose; 22] = [
     }),
     ("", true, |hand| {
         hand.gives_the_last_wrong_one();
-        hand.shell.erase_is_over(None);
+        hand.shell.did_not_erase();
     }),
     ("", true, |hand| {
         hand.wakes(LockRecord { erase: Erase::Over(Erased::All), ..LockRecord::default() });
     }),
     ("but-not-the-card", true, |hand| {
         hand.wakes(LockRecord { erase: Erase::Over(Erased::AllButCard), ..LockRecord::default() });
+    }),
+    ("only-the-settings", true, |hand| {
+        hand.wakes(LockRecord { erase: Erase::Over(Erased::Settings), ..LockRecord::default() });
     }),
     ("", true, |hand| {
         hand.shell.settings.code = Code::new(&CODE);
@@ -224,7 +232,11 @@ impl Hand {
 
     /// The device starts, and stays there until every wait is over.
     fn wakes(&mut self, record: LockRecord) {
-        self.shell.bring_back_lock(record, self.now);
+        self.finds(Ok(record));
+    }
+
+    fn finds(&mut self, found: Result<LockRecord, Unreadable>) {
+        self.shell.bring_back_lock(found, self.now);
         self.shell.start_up(self.now);
         self.wait(5 * 60_000);
     }

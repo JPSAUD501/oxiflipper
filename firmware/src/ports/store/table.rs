@@ -32,8 +32,8 @@ pub struct Item {
 }
 
 macro_rules! table {
-    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal $(or $oldest:literal)?, up to $limit:expr;)+) => {
-        $($(#[$about])* pub const $item: Item = item($name, &[$version $(, $oldest)?], $limit);)+
+    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal $(or $oldest:literal)?, up to $limit:expr $(, $twice:ident)?;)+) => {
+        $($(#[$about])* pub const $item: Item = item($name, &[$version $(, $oldest)?], $limit)$(.$twice())?;)+
         pub const ALL: [Item; [$($name),+].len()] = [$($item),+];
     };
 }
@@ -42,9 +42,9 @@ table! {
     /// What the person set, one value for the shell and all areas, with a record for each that is not as usual. The alarms
     /// are in it too. Its limit is what all of them take when each has its longest value.
     SETTINGS: oxiflipper_choices::NAME, version 2 or 1, up to oxiflipper_choices::longest::<Options>();
-    /// The passcode, how many wrong ones there were in a row, how long none is taken yet, and whether the device was
-    /// locked.
-    LOCK: "lock", version 1, up to 32;
+    /// The passcode, how many wrong ones there were in a row, whether the device was locked, and whether everything is
+    /// being deleted. Every store begins with it, so one without it lost it.
+    LOCK: "lock", version 1, up to 32, twice;
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
     /// The phones that know the device, as in upstream's `.bt.keys`.
@@ -66,6 +66,13 @@ table! {
     /// What each app gets a key of its own from, and what seals the list of what the person let them do. When it changes, no
     /// app reads what it locked before.
     APP_SECRET: "app-secret", version 1, up to Secret::LENGTH;
+}
+
+impl Item {
+    /// See [`Key::twice`].
+    const fn twice(self) -> Self {
+        Self { key: self.key.twice(), ..self }
+    }
 }
 
 const fn item(name: &'static str, versions: &[u8], limit: usize) -> Item {

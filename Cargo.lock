@@ -3269,7 +3269,9 @@ name = "oxiflipper-kept"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
+ "oxiflipper-design",
  "oxiflipper-rescue",
+ "oxiflipper-ui",
 ]
 
 [[package]]

@@ -21,6 +21,8 @@ pub mod ending;
 pub mod factory_keys;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod home;
+#[expect(dead_code, reason = "nothing starts it yet")]
+pub mod lock;
 #[expect(dead_code, reason = "nobody lets their screens come yet")]
 pub mod notices;
 pub mod plug;

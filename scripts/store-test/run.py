@@ -149,7 +149,8 @@ def torn(given: argparse.Namespace, flash: bytes) -> None:
     end = min(end_of(flash), start + HALF - 8)
     for what, place, loses in [
         ("behind the last change", (end, 8), None),
-        ("the first piece of a value", (newest(flash, b"lock"), 8), b"lock"),
+        ("the first piece of a value", (newest(flash, b"programs"), 8), b"programs"),
+        ("the first piece of one that is there twice", (newest(flash, b"lock"), 8), None),
         ("the middle of a value", (newest(flash, b"bluetooth.phones") + 32, 8), b"bluetooth.phones"),
         ("one of the two numbers of the half", (start, 8), None),
         ("a page of the other half", (other, PAGE), None),

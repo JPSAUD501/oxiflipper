@@ -33,7 +33,7 @@ pub enum Next {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Settings {
     Kept,
-    /// The next start says this, when they are gone.
+    /// The next start says this, when they are gone. None is for them alone, without the card.
     Erased(Option<Wiped>),
 }
 
@@ -81,12 +81,14 @@ impl Kind {
 pub trait Parts {
     /// Until everything that was kept is in the flash.
     async fn write_settings(&self);
-    /// Erases them, and leaves for the next start what it says then.
+    /// Erases them, and leaves for the next start what it says then. With none it says that only they are gone.
     async fn erase_settings(&self, tells: Option<Wiped>);
     /// Until nothing is open on it.
     async fn release_card(&self);
     /// Until none of them sends.
     async fn rest_radios(&self);
+    /// Until nothing shines. Some lights go on through a restart, and nobody after it knows of them.
+    async fn put_lights_out(&self);
 }
 
 /// One that took longer than its limit.
@@ -96,6 +98,7 @@ pub enum Step {
     Settings,
     Card,
     Radios,
+    Lights,
 }
 
 impl Step {
@@ -104,6 +107,7 @@ impl Step {
     const SETTINGS: u64 = 3_500;
     const CARD: u64 = 3_000;
     const RADIOS: u64 = 1_000;
+    const LIGHTS: u64 = 1_000;
 }
 
 /// The one end of the device.
@@ -188,6 +192,7 @@ impl<M: RawMutex> Ending<M> {
         within(clock, Step::SETTINGS, settings, || late(Step::Settings)).await;
         within(clock, Step::CARD, || parts.release_card(), || late(Step::Card)).await;
         within(clock, Step::RADIOS, || parts.rest_radios(), || late(Step::Radios)).await;
+        within(clock, Step::LIGHTS, || parts.put_lights_out(), || late(Step::Lights)).await;
 
         self.end.try_get().map_or(Next::Off, |end| end.next)
     }

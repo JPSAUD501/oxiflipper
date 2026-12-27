@@ -14,19 +14,16 @@ use embassy_futures::{
 };
 use embassy_sync::blocking_mutex::raw::CriticalSectionRawMutex;
 use embassy_time::{Duration, with_timeout};
-use oxiflipper_choices::AFTER_RESET;
 use oxiflipper_rescue::{Mode, Notes};
 use oxiflipper_services::log::Level;
+use oxiflipper_ui::Erased;
 use oxiflipper_whole::{End, Ending, Kind, Next, Parts, Wiped};
 
 use crate::{
     calendar,
     card::Keeper,
     light, log,
-    ports::{
-        clock::Ticking,
-        store::{Store, table::SETTINGS},
-    },
+    ports::{clock::Ticking, store::Store},
     power, radios,
     restart::restart,
     shared::Shared,
@@ -52,9 +49,10 @@ pub async fn begun() {
     ENDING.begun().await;
 }
 
-/// What the last erase left to say. It is told once.
-#[expect(dead_code, reason = "the screen that tells it comes later")]
-pub fn wiped() -> Option<Wiped> {
+/// What an erase that did not get to its end left to say. It is told once, to the [lock](super::lock), which has the rest
+/// of it in its record.
+#[expect(dead_code, reason = "nobody starts the lock yet")]
+pub(super) fn wiped() -> Option<Wiped> {
     let wiped = Wiped::read(calendar::kept(Wiped::WORD));
     if wiped.is_some() {
         calendar::keep(Wiped::WORD, 0);
@@ -116,15 +114,15 @@ impl Parts for Owners {
     /// The date stays, and so do the keys, the one-time memory, the radio stack and the option bytes: the store can only
     /// name its own pages, and nothing else here writes to the flash.
     async fn erase_settings(&self, tells: Option<Wiped>) {
-        calendar::forget();
-        calendar::keep(Wiped::WORD, Wiped::Halfway.word());
-        if self.store.clear(LONG).await {
-            // A card that still has the settings of another firmware does not bring them again.
-            if let Err(why) = self.store.keep(&SETTINGS, AFTER_RESET) {
-                log::say!(Level::Error, "end", "the settings of a card can come back: {why:?}");
-            }
-            self.write_settings().await;
-            calendar::keep(Wiped::WORD, tells.map_or(0, Wiped::word));
+        let erased = match tells {
+            None => Erased::Settings,
+            Some(Wiped::Whole) => Erased::All,
+            Some(Wiped::Halfway | Wiped::ButTheCard(_)) => Erased::AllButCard,
+        };
+        // First this, so that a cut before it leaves everything as it was.
+        if self.store.reset(erased, LONG).await {
+            calendar::forget();
+            calendar::keep(Wiped::WORD, 0);
         }
     }
 
@@ -138,5 +136,10 @@ impl Parts for Owners {
         let bench = async { radios::rest(&mut *self.shared.bench.take().await) };
         join(bench, self.shared.bluetooth.end()).await;
         self.is_quiet.set(true);
+    }
+
+    async fn put_lights_out(&self) {
+        light::turn_off();
+        light::went_out().await;
     }
 }

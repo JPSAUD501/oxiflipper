@@ -8,7 +8,7 @@ use core::array;
 use oxiflipper_rescue::{Crc, Piece};
 
 use crate::{
-    Bytes, LONGEST_NAME, Pages, Unkept, Writer,
+    Bytes, Key, LONGEST_NAME, Pages, Unkept, Writer,
     pages::{PIECE, piece, set},
 };
 
@@ -60,6 +60,21 @@ impl Record {
         Some(Self { at, size, length, version, name, name_length })
     }
 
+    /// Whether one of this name was here whole and is damaged by now. The first piece came last, so nothing that was cut
+    /// has it. A part of the name can be what is damaged.
+    fn was_here(pages: &impl Pages, at: usize, end: usize, key: &Key<'_>, version: u8) -> bool {
+        let name = key.name().as_bytes();
+        let Ok([.., low, high, its_version, name_length]) = piece(pages, at) else { return false };
+        let length = usize::from(u16::from_le_bytes([low, high]));
+        let is_like_it = usize::from(name_length) == name.len() && its_version == version && length <= key.limit();
+        is_like_it
+            && at + size(name.len(), length) <= end
+            && name
+                .chunks(PIECE)
+                .zip(1..)
+                .all(|(part, number)| piece(pages, at + number * PIECE).map_or(true, |there| there.starts_with(part)))
+    }
+
     pub fn name(&self) -> &[u8] {
         &self.name[..self.name_length]
     }
@@ -87,6 +102,27 @@ impl Walk {
             self.at += PIECE;
         }
         None
+    }
+
+    /// Whether the newest one of this name was whole and is not anymore. The first piece has the sum of all of it, so
+    /// nothing is lost when the one before it has the same.
+    pub fn ends_damaged(mut self, pages: &impl Pages, key: &Key<'_>, version: u8) -> bool {
+        let (mut is_damaged, mut last) = (false, None);
+        while self.at < self.end {
+            let first = piece(pages, self.at).ok();
+            if let Some(record) = Record::read(pages, self.at, self.end) {
+                if record.name() == key.name().as_bytes() {
+                    (is_damaged, last) = (false, first);
+                }
+                self.at += record.size;
+            } else {
+                if Record::was_here(pages, self.at, self.end, key, version) {
+                    is_damaged = first != last;
+                }
+                self.at += PIECE;
+            }
+        }
+        is_damaged
     }
 }
 
