@@ -36,8 +36,9 @@ use crate::{
     turns::{Turn, close, reset, stop},
 };
 
-/// Two ports that wait for a module, and what one app has open at once.
-const PLACES: usize = 10;
+/// Two ports that wait for a module, a few jobs, and what one app has open at once, which is a loan for each pin at most, and
+/// one for the converter, for a line and for the 5 V.
+const PLACES: usize = 21;
 
 static LENDING: CriticalSectionMutex<RefCell<Lending<Holder, PLACES>>> =
     CriticalSectionMutex::new(RefCell::new(Lending::new()));
@@ -83,6 +84,8 @@ pub fn own(mut wires: Wires) {
     });
     rest(Parts::USART.and(Parts::LPUART).and(Parts::I2C));
     close([0, 1, 4, 7]);
+    // After a reset it is an output of the four wires that a debug probe can use too. Ours has two, SWC and SIO.
+    Flex::new(wires.b3.reborrow()).set_as_analog();
     for pin in [Pin::Swc, Pin::Sio] {
         give_to_the_probe(pin);
     }
@@ -314,5 +317,10 @@ impl HeldBench {
 
     pub const fn brings(&self) -> Brings<'static> {
         Brings { parts: self.parts, _bench: PhantomData }
+    }
+
+    /// Whether the job has something of it, and has to keep it.
+    pub fn is_used(&self) -> bool {
+        with(|lending| lending.is_out(self.parts))
     }
 }

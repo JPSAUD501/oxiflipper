@@ -150,8 +150,10 @@ There are fewer timers than radios, so the bench has what more than one of them 
 | Sub-GHz | TIM2 | DMA2 1, 2 | SPI1. The speaker, while the person hears the signal |
 | Sub-GHz with a CC1101 on the header | TIM2 | DMA2 1, 2 | SPI1, pins 2 to 7 of the header, and the comparator of RFID to listen |
 | Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
+| Rows of pulses and of bits on the header | TIM2 | DMA2 1, 2 | Any pin that drives, or two of one port that are never the same |
+| Samples of voltages on the header | TIM1 | DMA2 3 | ADC1 |
 | SPI on the header | | | SPI1, with A7, A6, B3 and a select |
-| Edges on the header | | | Line 2 for B2, 14 for pin 17 and SWC, 7 for A7 and RX, 4 for A4, 0 and 1 for C1 and C0 |
+| Edges on the header | TIM17, for pins without a line | | Line 2 for B2, 14 for pin 17 and SWC, 7 for A7 and RX, 4 for A4, 0 and 1 for C1 and C0 |
 | Voltages on the header | | | ADC1 and its reference |
 | A clock on the header | | | TX, so the serial port there can only hear meanwhile |
 | Serial ports of the header | | DMA1 5, 6 and 1, 7 | USART1 on TX and RX, LPUART1 on C1 and C0 |
@@ -215,6 +217,7 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 | 4 | TIM1, TIM2, TIM17, line 2 (the NFC chip, or B2) and lines 10 to 15 (the iButton, and four keys) |
 | 6 | [The device as a card](jobs.md#the-shape-of-a-port), in the interrupt of TSC |
 | 8 | Everything else |
+| 12 | What fills the ring of a row of pulses on the header, for up to 0.1 ms |
 | 14 | What notices that a task hangs, so that it can stop one |
 | 15 | The tasks |
 
@@ -252,6 +255,18 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 - **Sound comes out of A6 too,** as it is the other pin of the speaker's timer, TIM16 (**Read** in ST's data of the chip). Whoever has the pin hears there what the speaker plays, and between two sounds it is low. A7 and A4 have other timers, so they have waves and no sound.
 - **A debug probe for another device** needs two pins of ours that it can read and write within a microsecond, and nothing else. `Loose` gives that, on any two pins.
 - **A reader of doors has no pull from us** on D0 and D1, as in upstream. Many readers hold their wires at 5 V, and a pin with its pull on may not see more than its supply (**Read** in DS11929). That A4 and A7 bear 5 V without one is **Assumed**. A reader that only pulls its wires low needs a resistor on each. [`door.rs`](../../firmware/src/header/door.rs) goes by the time of each fall, which the interrupt takes. So bits that were lost, or two readers at once, are told from a code by their times. Two readers half a beat apart are not, unless no code has as many bits. The job hears which of these it was, once for a contact that says the same again and again. Fewer than four bits are a wire that somebody touched, and only the log has them.
+
+### An app on the pins
+
+[`app_wires`](../../firmware/src/ports/app_wires.rs) does for an app from the card what the [guard](sandbox.md#what-an-app-may-do) lets through.
+
+- **All that the app has is in one place,** which is empty again when the app closes, also in the middle of a transfer. Each pin rests then, and the 5 V are off unless somebody else wants them.
+- **Whoever needs a pin more gets it,** also while the app waits for that very transfer. The app hears that it lost the whole part, such as all its pins or its SPI, because half of a board is of no use to it.
+- **The lock ends what a key began,** but for the 5 V, and a transfer that was on its way ends with it. What the app listens to stays open, and is not told.
+- **Nobody waits for longer than 1 ms because of an app,** as far as counted instructions say: 0.9 ms with one that does nothing but shift bits by hand. That gives the others a turn every 0.25 ms, so one half of its clock can be longer than the rest.
+- **A row of bits is written as fast as lamps need it,** a word of the timer and one of the pin for each half of a bit. Filling the ring is the work of an interrupt, with a loop that does nothing else: made one by one, the entries took three times as long as the lamps do. With the shortest bits that are let through, of 1 µs, that is up to half of the time of the core (**Assumed**, from the instructions). A row that repeats a few pulses is written out first, because to begin anew costs the most.
+- **When a row comes too late, the pin stays at rest and the app hears that it is broken.** Old pulses never go out again.
+- **One request takes 3 s at most:** that is the longest row of bits by hand, and a longer one is refused. A chip on I2C may hold the clock for 0.1 s on top of its bytes, and whoever has to let go of a pin gets half a second.
 
 ### Who has a serial port
 

@@ -115,6 +115,12 @@ impl<'a> Block<'a> {
     }
 }
 
+impl AsMut<[u8]> for Block<'_> {
+    fn as_mut(&mut self) -> &mut [u8] {
+        self.bytes()
+    }
+}
+
 impl Drop for Block<'_> {
     fn drop(&mut self) {
         self.arena.shelf.borrow_mut().give_back(&self.range);

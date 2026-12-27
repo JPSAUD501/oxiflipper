@@ -11,7 +11,7 @@ impl Parts {
 
     // The first bits are the pins, in the order of their type.
     pub const CONVERTER: Self = Self(1 << 15);
-    /// Makes the pulses on A7.
+    /// Makes the pulses on A7, and says when the converter looks at a pin again.
     pub const TIMER_1: Self = Self(1 << 16);
     /// Makes the pulses on A4.
     pub const LOW_POWER_TIMER_2: Self = Self(1 << 17);
@@ -22,6 +22,10 @@ impl Parts {
     /// What tells one job of every pin that changes, in their order.
     pub const CHANGES: Self = Self(1 << 22);
     const FIRST_LINE: u8 = 23;
+    /// Puts rows of pulses on a pin, with two channels of DMA.
+    pub const TIMER_2: Self = Self(1 << 29);
+    /// Looks again and again at the pins that have no line.
+    pub const TIMER_17: Self = Self(1 << 30);
 
     /// The numbers of the lines that tell of an edge. The other ones are the keys'.
     pub const LINES: [u8; 6] = [0, 1, 2, 4, 7, 14];
@@ -32,8 +36,13 @@ impl Parts {
     pub const LOW_POWER_SERIAL: Self = Self::pins([Pin::C1, Pin::C0]).and(Self::LPUART);
 
     /// What a job has only while it has the bench, because the radios use it too.
-    pub const OF_THE_BENCH: Self =
-        Self::pins([Pin::OneWire, Pin::Light]).and(Self::TIMER_1).and(Self::SPI).and(Self::line(2)).and(Self::line(14));
+    pub const OF_THE_BENCH: Self = Self::pins([Pin::OneWire, Pin::Light])
+        .and(Self::TIMER_1)
+        .and(Self::TIMER_2)
+        .and(Self::TIMER_17)
+        .and(Self::SPI)
+        .and(Self::line(2))
+        .and(Self::line(14));
     /// The same with the speaker.
     pub const OF_THE_SPEAKER: Self = Self::pin(Pin::Speaker);
     /// All that whoever asks does not get here.

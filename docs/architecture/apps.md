@@ -162,7 +162,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** All of it [crosses the wall](sandbox.md#what-an-app-may-do) from a package, and waits for the drivers. Bluetooth has [one behind it](hardware.md#the-second-core), and so have the [cards of 125 kHz, the contact keys and 1-Wire](signals.md#cards-and-keys-for-an-app). Both are on trial in the emulator, and the firmware does not start them for an app yet. `stage` has a pretend one of each.
+**None of it works on a device yet.** All of it [crosses the wall](sandbox.md#what-an-app-may-do) from a package, and waits for the drivers. Bluetooth has [one behind it](hardware.md#the-second-core), and so have the [cards of 125 kHz, the contact keys and 1-Wire](signals.md#cards-and-keys-for-an-app) and the [pins, the buses on them and the 5 V](hardware.md#an-app-on-the-pins). Two uses of the pins are still refused as not possible: a sound on a pin, and SPI where the device is the chip. All of them are on trial in the emulator, and the firmware does not start them for an app yet. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -353,7 +353,7 @@ To hold the charge back is `Glow::holding_charge`, with the light.
 
 **A test feeds all of it and asks afterwards.** `Stage::news` gives the app what comes from outside, and says whether it listens. `Stage::change_bench` plugs in a radio, puts a level or a voltage on a pin, says what a chip or a card answers, and changes the frequencies that the person can choose. Cards of ours in `Bench::near` answer a reader of the app, and `Stage::reader_says` asks the card that it is. `Stage::done` is what the app did, on which pin and when. A scene has `Step::News`, `Step::Answers`, `Step::Level` and `Step::Millivolts` for its pictures. There is an app for each group in [`crates/stage/tests`](../../crates/stage/tests).
 
-**Nothing of this is in the firmware yet.** `stage` holds the rules, and whoever joins the drivers to it gives them the same ones.
+**`stage` holds the rules,** and whoever joins a driver to them gives it the same ones, as the pins have.
 
 ## Words
 

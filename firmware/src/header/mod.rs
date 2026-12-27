@@ -32,11 +32,15 @@ pub mod converter;
 pub mod door;
 pub mod edges;
 pub mod five_volts;
+pub mod heard;
 pub mod modules;
 pub mod one_wire;
 pub mod owner;
 pub mod pulses;
+pub mod row;
+pub mod samples;
 pub mod serial;
+pub mod spy;
 pub mod wires;
 
 /// Why there is none.
@@ -322,6 +326,11 @@ impl Loose<'_> {
     /// For one that already drives.
     pub fn set(&mut self, level: Level) {
         self.wire.set_level(level);
+    }
+
+    /// What it was told to be last, also by a row of pulses.
+    pub fn told(&self) -> Level {
+        self.wire.output_level()
     }
 
     /// What is on it, also while it drives. One that is not what it was told to be is held by somebody stronger. An analog

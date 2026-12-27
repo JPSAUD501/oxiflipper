@@ -6,6 +6,7 @@
 pub mod app_bluetooth;
 pub mod app_cards;
 pub mod app_secrets;
+pub mod app_wires;
 pub mod backlight;
 pub mod battery;
 pub mod beacons;
