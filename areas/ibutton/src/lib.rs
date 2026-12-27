@@ -1133,7 +1133,7 @@ impl Area for Ibutton {
                 Some(step) => return step,
                 None => Screen::NotSaved { why, keep: None },
             },
-            (Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
+            (Work::Read(_) | Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
                 return self.fail(code);
             }
             (Work::Keep(_), _) => {
