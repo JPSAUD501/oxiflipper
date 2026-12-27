@@ -121,6 +121,8 @@ const TRY_ANOTHER: Both = Both("Try another one", "Tente com outro");
 const NOT_TAKEN: Both = Both("It did not take it", "Ele não aceitou");
 const HOLD_AND_TRY: Both = Both("Hold it still and try again", "Encoste bem e repita");
 const COPIED: Both = Both("Copied", "Copiado");
+const IS_CUT: Both = Both("Not all of it", "Não foi tudo");
+const GOES_EMPTY: Both = Both("The tag is empty now", "A tag ficou vazia");
 const READ_BACK: Both = Both("Read back, and it is equal", "Conferido, está igual");
 const SAME: Both = Both("It is the same", "Já é igual");
 const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
@@ -988,12 +990,20 @@ fn show_copied(copied: Copied, name: &str, to: &mut Shown<'_>, sight: &Sight<'_,
         Copied::Locked => (Icon::Lock, LOCKED_FOR_GOOD, sight.say(TRY_ANOTHER)),
         Copied::NotTaken => (Icon::Warning, NOT_TAKEN, sight.say(HOLD_AND_TRY)),
         Copied::NoPlace => (Icon::Card, NO_PLACE, sight.say(CAN_PREPARE)),
+        Copied::Cut(Some(last)) => {
+            count = match sight.language() {
+                Language::English => Text::from_format(format_args!("Pages 4 to {last} are new")),
+                Language::Portuguese => Text::from_format(format_args!("Páginas 4 a {last} são novas")),
+            };
+            (Icon::Warning, IS_CUT, count.as_str())
+        }
+        Copied::Cut(None) => (Icon::Warning, IS_CUT, sight.say(GOES_EMPTY)),
         Copied::Another => (Icon::Card, ANOTHER_CARD, sight.say(NOTHING_COPIED)),
         Copied::Nobody => (Icon::Eye, NO_CARD_THERE, sight.say(HOLD_AGAIN)),
     };
     let action = match copied {
         Copied::Done | Copied::Partly(_) => Some(ANOTHER_COPY),
-        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Another | Copied::Nobody => {
+        Copied::Password | Copied::Locked | Copied::NotTaken | Copied::Cut(_) | Copied::Another | Copied::Nobody => {
             Some(common::TRY_AGAIN)
         }
         Copied::NoPlace => Some(PREPARE),

@@ -54,6 +54,16 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 **A link can last longer than a job.** With [`Computer`](../../crates/ports/src/computer.rs) there is a new job for nearly every key of the person, and a computer needs seconds to accept a keyboard. So this port does not rest at once when what holds it is dropped. What is down comes up after 50 ms, which leaves time for the next job to keep it down, and the cable and the radio are given back after 5 seconds. Both times are starting points. A job that ends lets go of what it pressed itself. What the person holds on purpose, such as Shift or a drag, comes up with those 50 ms when no other job asks for it.
 
 **Whoever asks for the cable or the radio says for whom.** When the person opens a remote, the driver ends what else has them, and nobody is asked what to close. Only what would break waits for its end, such as a card that a computer writes to, and then the remote goes on by itself. A program takes nothing away, and hears BUSY.
+**Only one thing runs outside of the tasks: the device as a card.** Its reader wants the answer within 86 µs, and a task that draws keeps the others waiting for milliseconds. So `Near::act` lends the work, which is one future, to [`Urgent`](../../firmware/src/urgent.rs), and that polls it in an interrupt that stands above every driver and every task. The job still waits in its task, and to whoever writes one it is a call like any other. The rest of the ports knows of one thread, and stays that way. This is why it holds, by the types and not by care:
+
+- **What goes there is `Send`,** the card as well: `act` takes a `dyn Card + Send`. A `Cell`, a `RefCell` or a `&dyn Clock` in a card does not compile. What a card shares with its screen is an atomic number, or a channel or a cell with a lock of `embassy-sync`.
+- **Nobody else has it meanwhile.** The future is borrowed for as long as the wait lasts, and the chip and the wires with it. The job can look at what the card left for it, and touches nothing of the card itself.
+- **Who lends takes back.** The guard of the loan is not `Send`, so the wait cannot move to another executor. It is dropped by a task, and every task is less urgent than the interrupt, so no poll is halfway then. It turns the interrupt off first, and only then does the task drop the work, which puts the chip to rest. Without a heap, a future that is waited for cannot be leaked either.
+- **There is one.** The right to it is a part of the bench, so a second one waits for its turn. Nothing keeps the first waiting but the interrupts of the signals.
+
+**Nothing in that interrupt waits for a port.** Random numbers come the other way: the task that waits asks the port for the next one before the card needs it, and it is in a queue when a reader chooses the card or its field goes. A card that is chosen more often than that goes on from the last one until the next is there.
+
+What a card does keeps the drivers waiting too, for as long as [measured](hardware.md#the-nfc-chip). So it answers from memory, and leaves the log, the picture and the file to the task.
 
 ## The card
 

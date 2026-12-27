@@ -8,7 +8,7 @@ use embassy_stm32::pac::{
         vals::{Etp, Ocm},
     },
 };
-use oxiflipper_edges::{PER_MICRO, Tick};
+use oxiflipper_edges::{Levels, PER_MICRO, Tick};
 
 use super::player::Registers;
 
@@ -41,4 +41,19 @@ pub(super) fn wave(output: Output, tick: Tick) -> Registers {
     // SAFETY: both are registers of this timer.
     let of = |register: Reg<u32, _>| unsafe { Reg::from_ptr(register.as_ptr()) };
     Registers { timer: basic, time: of(timer.arr()), pin: of(timer.ccr(channel)) }
+}
+
+/// Has TIM2 ready to time the [`Levels`] of B2, which is no output of any timer: DMA writes them to the port.
+pub(super) fn levels_of_b2() -> (Registers, Levels) {
+    const HIGH: u32 = 1 << 2;
+    const LOW: u32 = HIGH << 16;
+    let timer = pac::TIM2;
+    timer.psc().write_value(PER_MICRO as u16 - 1);
+    // SAFETY: the first registers are the same in every timer.
+    let basic = unsafe { TimBasicNoCr2::from_ptr(timer.as_ptr()) };
+    // SAFETY: one is a register of this timer. In the other, a word touches no pin but those that it names, so it is as
+    // good as a register of this pin.
+    let (time, pin) =
+        unsafe { (Reg::from_ptr(timer.arr().as_ptr()), Reg::from_ptr(pac::GPIOB.bsrr().as_ptr().cast())) };
+    (Registers { timer: basic, time, pin }, Levels::new(LOW, HIGH))
 }

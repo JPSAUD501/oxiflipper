@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing, numerals_width};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Toward, Weight, drawing, numerals_width};
 
 use crate::{
     level::{Kind, Level},
@@ -167,57 +167,43 @@ impl Scene<'_> {
                 Kind::Block => canvas.fill(Area::new(x, y, i32::from(thing.length) * CELL, CELL), Ink::Dark),
                 _ if thing.is_portal() => {
                     let height = PORTAL * CELL;
-                    frame(Area::new(x, y + CELL - height, CELL, height), canvas);
+                    canvas.frame(Area::new(x, y + CELL - height, CELL, height), Ink::Dark);
                 }
                 kind => draw_small_spike(kind, x, y, canvas),
             }
         }
-        frame(Area::new(PLAYER / HALF, self.run.top() / HALF, CELL, CELL), canvas);
+        canvas.frame(Area::new(PLAYER / HALF, self.run.top() / HALF, CELL, CELL), Ink::Dark);
     }
-}
-
-/// As [`Canvas::outline`], but some of it may be beside the display.
-fn frame(area: Area, canvas: &mut Canvas<'_>) {
-    canvas.fill(Area { height: 1, ..area }, Ink::Dark);
-    canvas.fill(Area { y: area.bottom() - 1, height: 1, ..area }, Ink::Dark);
-    canvas.fill(Area { width: 1, ..area }, Ink::Dark);
-    canvas.fill(Area { x: area.right() - 1, width: 1, ..area }, Ink::Dark);
 }
 
 fn draw_portal(kind: Kind, x: i32, y: i32, canvas: &mut Canvas<'_>) {
     let height = PORTAL * CELL;
     let top = y + CELL - height;
-    frame(Area::new(x, top, CELL, height), canvas);
+    canvas.frame(Area::new(x, top, CELL, height), Ink::Dark);
     let (x, y) = (x + 2, top + (height - A_CUBE.height()) / 2);
     match kind {
         Kind::ToShip => canvas.draw(&A_SHIP, x, y),
         Kind::ToCube => canvas.draw(&A_CUBE, x, y),
         Kind::FallUp => canvas.draw(&UP, x, y),
-        _ => UP.dots().for_each(|(column, row)| canvas.dot(x + column, y + UP.height() - 1 - row, Ink::Dark)),
+        _ => canvas.draw_turned(&UP, x, y, Toward::Down),
     }
 }
 
 /// The point is where its name says.
 fn draw_spike(kind: Kind, x: i32, y: i32, canvas: &mut Canvas<'_>) {
-    for dot in SPIKE.dots() {
-        let (column, row) = turned(kind, dot, CELL);
-        canvas.dot(x + column, y + row, Ink::Dark);
-    }
+    canvas.draw_turned(&SPIKE, x, y, toward(kind));
 }
 
 fn draw_small_spike(kind: Kind, x: i32, y: i32, canvas: &mut Canvas<'_>) {
     const SMALL: Drawing = drawing!(".##." ".##." "####" "####");
-    for dot in SMALL.dots() {
-        let (column, row) = turned(kind, dot, SMALL.width());
-        canvas.dot(x + column, y + row, Ink::Dark);
-    }
+    canvas.draw_turned(&SMALL, x, y, toward(kind));
 }
 
-const fn turned(kind: Kind, (column, row): (i32, i32), size: i32) -> (i32, i32) {
+const fn toward(kind: Kind) -> Toward {
     match kind {
-        Kind::SpikeDown => (column, size - 1 - row),
-        Kind::SpikeLeft => (row, column),
-        Kind::SpikeRight => (size - 1 - row, column),
-        _ => (column, row),
+        Kind::SpikeDown => Toward::Down,
+        Kind::SpikeLeft => Toward::Left,
+        Kind::SpikeRight => Toward::Right,
+        _ => Toward::Up,
     }
 }

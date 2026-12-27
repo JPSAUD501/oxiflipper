@@ -71,6 +71,10 @@ impl Plan for Waves {
         0
     }
 
+    fn step(&self) -> u32 {
+        self.steps.step()
+    }
+
     fn feed(&mut self, pulse: Pulse) {
         let ticks = self.steps.of(pulse.length());
         if pulse.level() != self.level_at_rest {

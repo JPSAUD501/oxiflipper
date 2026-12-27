@@ -4170,8 +4170,8 @@
                     },
                     "power": {
                       "type": "integer",
-                      "minimum": 0,
-                      "maximum": 4294967295,
+                      "minimum": -2147483648,
+                      "maximum": 2147483647,
                       "description": "In dBm."
                     },
                     "duty": {

@@ -87,6 +87,27 @@ fn a_hidden_tag_is_opened_and_read() {
     assert_eq!(nobody.result(), Some(Err(Trouble::Gone)));
 }
 
+/// Wherever it leaves, the reading ends well only with all of it. A card has no place that says that its locks and its
+/// signature are not known.
+#[test]
+fn a_tag_that_leaves_is_never_whole() {
+    let (mut there, mut its) = (tag(SLIX2, 40), Slix::new());
+    its.signature = Some([7; 32]);
+    let whole = (there.clone(), its.clone());
+    for steps in 1.. {
+        let (mut card, mut slix) = (Tag::new(), Slix::new());
+        let mut reader = Reader::new(Reading::new(&mut card, &mut slix));
+        let mut chip = chip(&mut there, &mut its);
+        meet(&mut reader, &mut [(Technology::V, &mut chip)], |_| Harm::None, steps);
+        assert!(meet(&mut reader, &mut [], |_| Harm::None, 100));
+        if reader.result() == Some(Ok(())) {
+            assert_eq!((card, slix), whole);
+            break;
+        }
+        assert_eq!(reader.result(), Some(Err(Trouble::Gone)), "after {steps}");
+    }
+}
+
 #[test]
 fn what_is_behind_a_password_is_read_with_it() {
     let (mut card, mut slix) = (tag(SLIX2, 80), Slix::new());

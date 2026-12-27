@@ -8,6 +8,8 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+# What waits for a card in an interrupt of the device has a lock, and this is the one of a computer.
+critical-section = { version = "1.2", features = ["std"] }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }

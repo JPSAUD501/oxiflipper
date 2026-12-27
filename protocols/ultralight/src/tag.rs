@@ -175,11 +175,10 @@ impl<'a> Emulated<'a> {
 
     fn read(&mut self, page: u8, answer: &mut Frame) -> Said {
         let settings = self.card.settings();
-        if self.show(page, settings.as_ref()).is_none() {
-            return REFUSED;
-        }
-        let mut next = Some(page);
-        for _ in 0..4 {
+        let Some(first) = self.show(page, settings.as_ref()) else { return REFUSED };
+        answer.extend(&first);
+        let mut next = page.checked_add(1);
+        for _ in 0..3 {
             let shown = next.and_then(|at| self.show(at, settings.as_ref()));
             let is_hole = self.card.model.has_sectors() && next.is_none_or(|at| self.page_at(at).is_none());
             let shown = shown.or(is_hole.then_some([0; 4])).unwrap_or_else(|| {
@@ -440,6 +439,10 @@ impl Tag for Emulated<'_> {
             }
             Said::NoCommand => Reaction::Sleep,
         }
+    }
+
+    fn stir(&mut self, random: u64) {
+        self.chance = random | 1;
     }
 
     fn field_lost(&mut self) {

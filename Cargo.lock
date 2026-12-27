@@ -2068,6 +2068,7 @@ dependencies = [
 name = "oxiflipper-area-nfc"
 version = "0.1.0"
 dependencies = [
+ "embassy-sync",
  "oxiflipper-app",
  "oxiflipper-desfire",
  "oxiflipper-design",
@@ -2424,6 +2425,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-protocol",
 ]
 
 [[package]]
@@ -2713,6 +2715,8 @@ dependencies = [
  "heapless",
  "oxiflipper-app",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-home",
+ "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-badusb",
  "oxiflipper-barcode",
@@ -2732,6 +2736,7 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-header",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
  "oxiflipper-kept",
@@ -2743,11 +2748,13 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-qrcode",
  "oxiflipper-rescue",
+ "oxiflipper-rfid",
  "oxiflipper-sandbox",
  "oxiflipper-second-core",
  "oxiflipper-services",
  "oxiflipper-signal",
  "oxiflipper-slix",
+ "oxiflipper-speaker",
  "oxiflipper-st25r3916",
  "oxiflipper-st25tb",
  "oxiflipper-storage",
@@ -3517,6 +3524,7 @@ dependencies = [
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "embassy-futures",
  "oxiflipper-app",
  "oxiflipper-area-subghz",
@@ -3724,9 +3732,14 @@ name = "oxiflipper-second-core"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-parts",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-storage",
 ]
 
 [[package]]
@@ -3853,12 +3866,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-speaker"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-kit",
+ "oxiflipper-signal",
+ "proptest",
+]
+
+[[package]]
 name = "oxiflipper-st25r3916"
 version = "0.1.0"
 dependencies = [
  "embedded-hal 1.0.0",
+ "oxiflipper-felica",
  "oxiflipper-golden",
+ "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-slix",
+ "oxiflipper-ultralight",
  "proptest",
 ]
 
@@ -4218,7 +4244,6 @@ dependencies = [
  "embassy-time",
  "embassy-usb",
  "oxiflipper-hid",
- "oxiflipper-turns",
  "oxiflipper-u2f",
 ]
 

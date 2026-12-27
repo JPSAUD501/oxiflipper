@@ -33,6 +33,7 @@ impl<T: Rest> Turns<T> {
     }
 
     /// The same for who only waits for something with it. Whoever turns it on then holds [`sleep::stay_awake`] too.
+    #[allow(dead_code, reason = "only the cable waits like that, and an example may be without it")]
     pub async fn take_asleep(&self) -> oxiflipper_turns::Turn<'_, CriticalSectionRawMutex, T> {
         self.0.take().await
     }

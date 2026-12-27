@@ -358,6 +358,10 @@ impl<T: Tag> Card for Chip<T> {
         self.course.heard(frame, &mut self.tag)
     }
 
+    fn stir(&mut self, random: u64) {
+        self.tag.stir(random);
+    }
+
     fn field_lost(&mut self) {
         self.course.state = State::Idle;
         self.tag.field_lost();

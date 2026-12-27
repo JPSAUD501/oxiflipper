@@ -328,6 +328,37 @@ fn a_tag_that_leaves_keeps_what_was_read() {
     assert!(left.blocks() == 20 && missing > 5 && missing < 20, "{missing}");
 }
 
+/// Wherever it leaves, the reading ends well only with all of it. The locks come last, and a card has no place that says
+/// that they are not known.
+#[test]
+fn a_tag_that_leaves_is_never_whole() {
+    let mut there = tag(UID, 40, 4);
+    let whole = there.clone();
+    for steps in 1.. {
+        let mut card = Tag::new();
+        let mut reader = Reader::new(Reading::new(&mut card));
+        meet(&mut reader, &mut [(Technology::V, &mut Chip::new(&mut there))], |_| Harm::None, steps);
+        assert!(meet(&mut reader, &mut [], |_| Harm::None, 100));
+        if reader.result() == Some(Ok(())) {
+            assert_eq!(card, whole);
+            break;
+        }
+        assert_eq!(reader.result(), Some(Err(Trouble::Gone)), "after {steps}");
+    }
+}
+
+/// A tag that has never heard of the question for its locks says nothing to it, and is read all the same.
+#[test]
+fn a_tag_without_that_question_is_read() {
+    let mut tags = [tag(UID, 40, 4)];
+    let mut card = Tag::new();
+    let security = |frame: &Frame| matches!(frame.bytes(), [0x22, 0x2C, ..]);
+    let reader =
+        talk(Reading::new(&mut card), &mut tags, |frame| if security(frame) { Harm::Lose } else { Harm::None });
+    assert_eq!(reader.result(), Some(Ok(())));
+    assert!(!reader.dialog().knows_locks() && card.is_whole());
+}
+
 /// The tag from before is taken away in the middle, and another one is there.
 #[test]
 fn two_tags_are_never_mixed() {

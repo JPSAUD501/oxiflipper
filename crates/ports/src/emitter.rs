@@ -14,13 +14,17 @@ pub trait Permit {}
 
 /// Something that sends pulses, such as the infrared light.
 pub trait Emitter {
+    /// Nothing goes out yet. That begins when whoever has the pulses waits for this one for the first time, so by then as
+    /// much is ahead as the job wants. An emitter that cannot send, such as one without that carrier, is [`Late`] from the
+    /// first pulse, and nothing goes out.
     fn start(&mut self, carrier: Carrier);
 
     /// Takes the pulses that come next, as many as there is room for and at least one, or wakes the one who asked when
     /// there is room.
     fn poll_play(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>>;
 
-    /// Ready when so many microseconds or fewer are left of what it took. With 0, all of it is out.
+    /// Ready when so many microseconds or fewer are left until more pulses have to be there. With 0 there are no more: it
+    /// is ready when all is out, and pulses after that are [`Late`].
     fn poll_left(&mut self, cx: &mut Context<'_>, microseconds: u32) -> Poll<Result<(), Late>>;
 
     /// Stops at once, also in the middle of a pulse, and leaves everything off.
@@ -54,34 +58,75 @@ impl<'p> Sender<'p> {
 
     /// Sends all that the source has. A key that is let go is for the source to notice, because only it knows where a
     /// code ends.
-    ///
-    /// The source is asked for each pulse as late as it can be. If it was asked for as many as fit, a key that is let go
-    /// would send on for seconds, as a code of a held key can be four pulses.
     pub async fn play<S: Source>(&mut self, carrier: Carrier, source: &mut S) -> Result<(), Unsent<S::Error>> {
-        const PIECE: usize = 32;
-        /// In microseconds. For so long something else can keep the job from its turn. A starting point.
-        const AHEAD: u32 = 50_000;
-
         let playing = async || {
             let mut playing = Playing { emitter: self.emitter, is_started: false };
-            let mut pulses = [Pulse::low(0); PIECE];
-            let mut is_over = false;
-            while !is_over {
-                playing.wait(AHEAD).await?;
-                let (mut count, mut length) = (0, 0);
-                while let Some(place) = pulses.get_mut(count..=count).filter(|_| length < AHEAD) {
-                    if source.fill(place).await.map_err(Unsent::Source)? == 0 {
-                        is_over = true;
-                        break;
-                    }
-                    length = place.iter().fold(length, |length, pulse| length.saturating_add(pulse.length()));
-                    count += 1;
-                }
-                playing.play(carrier, &pulses[..count]).await?;
+            let mut piece = Piece::new();
+            while !piece.is_last {
+                playing.wait(Piece::AHEAD).await?;
+                piece.fill(source).await.map_err(Unsent::Source)?;
+                playing.play(carrier, piece.pulses()).await?;
             }
             playing.wait(0).await
         };
         self.stop.race(playing).await.unwrap_or_else(|Stopped| Err(Unsent::Stopped))
+    }
+}
+
+/// The pulses that a source is asked for at once, for whoever plays them.
+///
+/// It is asked for each one as late as it can be. If it was asked for as many as fit, a key that is let go would send on
+/// for seconds, as a code of a held key can be four pulses. With these two numbers the source is never more than 50 ms
+/// ahead, and the pulse that it is at.
+#[derive(Debug)]
+pub struct Piece {
+    pulses: [Pulse; 32],
+    count: usize,
+    /// The source has no more after it.
+    pub is_last: bool,
+}
+
+impl Piece {
+    /// In microseconds. The next piece is asked for when so much is left, so for so long something else can keep the one who
+    /// plays from its turn.
+    pub const AHEAD: u32 = 40_000;
+    /// In microseconds, and no other pulse is asked for after that.
+    pub const LENGTH: u32 = 8_000;
+
+    #[expect(clippy::new_without_default, reason = "there is no other place that would want one")]
+    pub const fn new() -> Self {
+        Self { pulses: [Pulse::low(0); 32], count: 0, is_last: false }
+    }
+
+    /// Takes the next ones from the source, in place of the ones before.
+    pub async fn fill<S: Source>(&mut self, source: &mut S) -> Result<(), S::Error> {
+        self.count = 0;
+        let mut length = 0_u32;
+        while let Some(place) = self.pulses.get_mut(self.count..=self.count).filter(|_| length < Self::LENGTH) {
+            if source.fill(place).await? == 0 {
+                self.is_last = true;
+                break;
+            }
+            length = place.iter().fold(length, |length, pulse| length.saturating_add(pulse.length()));
+            self.count += 1;
+        }
+        Ok(())
+    }
+
+    pub fn pulses(&self) -> &[Pulse] {
+        &self.pulses[..self.count]
+    }
+
+    /// The first of these for so many microseconds, with the one that goes beyond.
+    pub fn of(pulses: &[Pulse], micros: u32) -> &[Pulse] {
+        let mut length = 0_u32;
+        let fits = |pulse: &&Pulse| {
+            let is_wanted = length < micros;
+            length = length.saturating_add(pulse.length());
+            is_wanted
+        };
+        let count = pulses.iter().take_while(fits).count();
+        &pulses[..count]
     }
 }
 

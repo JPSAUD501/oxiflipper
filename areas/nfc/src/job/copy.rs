@@ -153,11 +153,16 @@ async fn insist<N: Near, D: Dialog<a::Identity>>(
     let mut tries = 0;
     loop {
         let mut reader = a::Reader::new(Only { uid: Some(to), is_other: false, dialog });
-        let mut telling = air.telling(&mut reader, 0, |reader| {
+        let far = |reader: &a::Reader<Only<'_, D>>| {
             let only = reader.dialog();
             reader.identity().filter(|_| !only.is_other).map(|_| count(only.dialog))
-        });
-        air.talk(&mut telling).await?;
+        };
+        let talked = air.talk(&mut air.telling(&mut reader, 0, far)).await;
+        // However it ended, also when somebody stopped it, this is how far it came.
+        if let Some((done, total)) = far(&reader) {
+            air.tell.progress(done, total);
+        }
+        talked?;
         let loss = match reader.result() {
             Some(Err(loss @ (Loss::Gone | Loss::OtherCard))) => loss,
             Some(Err(Loss::OtherKind)) => return Ok(Err(Loss::OtherKind)),
@@ -187,13 +192,15 @@ pub(super) async fn copy<N: Near>(
         Dump::Ultralight(card) => {
             let own = card.password().map(|(password, _)| password);
             let secret = password.or(own).map(Secret::Password);
-            let pages = card.total().into();
+            let pages = card.model().user_pages().iter().map(|pages| pages.len() as u32).sum();
             let mut writing = oxiflipper_ultralight::Writing::new(card, secret);
-            let result = insist(air, to, &mut writing, |writing| (writing.at().into(), pages)).await?;
+            let result =
+                insist(air, to, &mut writing, |writing| (Copied::done(writing.at()).min(pages), pages)).await?;
             let (stayed, written) = (Stayed::of(writing.stayed()), writing.written());
             let has_password = card.model().settings().is_some();
             let copied = match result {
                 Err(Loss::OtherKind) => Copied::Another,
+                Err(_) if Copied::done(writing.at()) > 0 => Copied::Cut(Some(Copied::last(Copied::done(writing.at())))),
                 Err(_) => Copied::NotTaken,
                 Ok(()) => match (stayed.count, written) {
                     (0, 0) => Copied::Same,
@@ -213,6 +220,7 @@ pub(super) async fn copy<N: Near>(
             let result = insist(air, to, &mut writing, |writing| (writing.talk().written().into(), total)).await?;
             Ok(match (result, writing.talk().stop()) {
                 (Err(Loss::OtherKind), _) => Copied::Another,
+                (Err(_), _) if writing.talk().written() > 0 => Copied::Cut(None),
                 (Err(_), _) => Copied::NotTaken,
                 (Ok(()), None) => Copied::Done,
                 (Ok(()), Some(Stop::Locked)) => Copied::Locked,

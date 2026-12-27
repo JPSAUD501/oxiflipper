@@ -29,6 +29,8 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
+oxiflipper-app.workspace = true
+oxiflipper-area-nfc = { path = "../areas/nfc" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-calls.workspace = true
 oxiflipper-card.workspace = true
@@ -39,7 +41,9 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-kept.workspace = true
+oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
@@ -49,6 +53,7 @@ oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true
 oxiflipper-services.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-turns.workspace = true
@@ -56,11 +61,11 @@ oxiflipper-ui.workspace = true
 oxiflipper-usb.workspace = true
 oxiflipper-whole.workspace = true
 
-# What only the examples use. Embassy brings the first one anyway.
+# What only the examples use.
 [dev-dependencies]
 heapless = "0.9.4"
-oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../areas/badusb" }
+oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
@@ -76,6 +81,7 @@ oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-kit.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
+oxiflipper-rfid = { path = "../protocols/rfid" }
 oxiflipper-slix = { path = "../protocols/slix" }
 oxiflipper-st25tb = { path = "../protocols/st25tb" }
 oxiflipper-subghz = { path = "../protocols/subghz" }

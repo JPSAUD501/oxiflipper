@@ -415,6 +415,10 @@ impl<T: Tag> Card for Chip<T> {
         self.tag.chosen(Chosen::A);
     }
 
+    fn stir(&mut self, random: u64) {
+        self.tag.stir(random);
+    }
+
     fn field_lost(&mut self) {
         self.course.state = State::Idle;
         self.course.is_asleep = false;

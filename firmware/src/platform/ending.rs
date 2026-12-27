@@ -19,7 +19,6 @@ use oxiflipper_services::log::Level;
 use oxiflipper_whole::{End, Ending, Kind, Next, Parts, Wiped};
 
 use crate::{
-    bluetooth::{Order, State},
     calendar,
     card::Keeper,
     log,
@@ -121,17 +120,7 @@ impl Parts for Owners {
     /// With a cable in, the chips go on when the device is off, and a restart does not reach them.
     async fn rest_radios(&self) {
         let bench = async { radios::rest(&mut *self.shared.bench.take().await) };
-        join(bench, self.rest_bluetooth()).await;
+        join(bench, self.shared.bluetooth.end()).await;
         self.is_quiet.set(true);
-    }
-}
-
-impl Owners {
-    async fn rest_bluetooth(&self) {
-        let bluetooth = self.shared.bluetooth;
-        let Some(mut state) = bluetooth.state() else { return bluetooth.order(Order::Rest).await };
-        if !matches!(state.try_get(), Some(State::Broken(_))) {
-            bluetooth.rest(&mut state).await;
-        }
     }
 }

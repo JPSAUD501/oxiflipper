@@ -129,7 +129,8 @@ const PIONEER: Shape = Shape {
     bits: Bits::Spaces { mark: 500, zero: 500, one: 1500 },
     // Upstream sends a bit more, a zero, whose space is lost in the silence. It hears codes with and without it.
     counts: &[33, 32],
-    split: 26_000,
+    // Upstream waits for more than 26000. Remotes in its own captures leave 25400, so there only the last one is heard.
+    split: 5000,
     silence: 26_000,
     held: Held::Whole(Gap::Lasts(26_500)),
 };

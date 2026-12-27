@@ -320,6 +320,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
         ("locked", Copied::Locked),
         ("not-taken", Copied::NotTaken),
         ("no-place", Copied::NoPlace),
+        ("cut", Copied::Cut(Some(57))),
+        ("cut-message", Copied::Cut(None)),
         ("another", Copied::Another),
         ("nobody", Copied::Nobody),
     ] {

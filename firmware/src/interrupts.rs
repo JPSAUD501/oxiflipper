@@ -10,7 +10,7 @@ use embassy_stm32::{
     bind_interrupts, dma, exti,
     interrupt::{
         Priority,
-        typelevel::{EXTI2, EXTI15_10, Handler, Interrupt, TIM1_CC, TIM1_TRG_COM_TIM17, TIM1_UP_TIM16, TIM2},
+        typelevel::{EXTI2, EXTI15_10, Handler, Interrupt, TIM1_CC, TIM1_TRG_COM_TIM17, TIM1_UP_TIM16, TIM2, TSC},
     },
     peripherals,
 };
@@ -47,6 +47,8 @@ bind_interrupts!(pub struct Interrupts {
 
 /// For a radio that has to answer within microseconds, so its code runs right there.
 const SIGNALS: Priority = Priority::P4;
+/// For the Flipper as a card, in `urgent.rs`. It takes longer than those, and has to answer before any driver.
+const URGENT: Priority = Priority::P6;
 /// For all the others, which wake a task and are done.
 const DRIVERS: Priority = Priority::P8;
 /// For the tasks, so that none keeps a driver waiting.
@@ -67,6 +69,7 @@ pub fn rank(all: &NVIC) {
     TIM2::set_priority(SIGNALS);
     EXTI2::set_priority(SIGNALS);
     EXTI15_10::set_priority(SIGNALS);
+    TSC::set_priority(URGENT);
 }
 
 type Code = CriticalSectionMutex<Option<fn()>>;
@@ -109,7 +112,7 @@ impl<I: Lent> Direct<I> {
 
     /// Set the part up first, and then what came before is forgotten. The code looks at the flag that it runs for, because
     /// this interrupt can have others, and clears it, or it never stops running.
-    #[expect(dead_code, reason = "no radio has a driver yet")]
+    #[allow(dead_code, reason = "no radio has a driver yet")]
     pub fn run(&mut self, code: fn()) -> Running<'_, I> {
         I::code().lock(|slot| *slot = Some(code));
         // A key that was just pressed stays, because its line still asks.

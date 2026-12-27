@@ -9,7 +9,9 @@ pub enum Heard {
     /// Low for so long that nothing more belongs to this signal. It is said once, and the low pulse still comes whole
     /// when it ends.
     Silence,
-    /// The reader was too slow, and pulses are gone. What comes next does not follow what came before.
+    /// The reader was too slow, and pulses are gone. What comes next does not follow what came before, and the first pulse
+    /// is a whole one again. If no edge comes for as long as a silence is, that is one too, so whoever waits for a new
+    /// signal does not miss the next.
     Lost,
 }
 
@@ -47,10 +49,6 @@ impl Inbox {
     fn peek(&self) -> Option<u32> {
         self.times[self.first..self.end].first().copied()
     }
-
-    fn clear(&mut self) {
-        (self.first, self.end) = (0, 0);
-    }
 }
 
 /// The start of a level.
@@ -75,12 +73,14 @@ pub struct Edges {
     /// It ended that one, if it lasts itself.
     next: Option<Edge>,
     is_silent: bool,
+    /// When edges were lost, while none came since and no silence was said.
+    lost_at: Option<u32>,
 }
 
 impl Edges {
     #[expect(clippy::new_without_default, reason = "there is no other place that would want one")]
     pub const fn new() -> Self {
-        Self { rose: Inbox::new(), fell: Inbox::new(), lasts: None, next: None, is_silent: false }
+        Self { rose: Inbox::new(), fell: Inbox::new(), lasts: None, next: None, is_silent: false, lost_at: None }
     }
 
     /// Whether there may be edges that it does not have. It has to have all of them up to some moment before
@@ -118,9 +118,16 @@ impl Edges {
         }
     }
 
-    /// Whether the pin has been low for `patience` by now. True once for each low level.
+    /// Whether the pin has been low for `patience` by now, or has not moved for as long since edges were lost. True once
+    /// for each time.
     pub fn is_silence(&mut self, until: u32, patience: u32) -> bool {
-        let Some(lasts) = &mut self.lasts else { return false };
+        let Some(lasts) = &mut self.lasts else {
+            let is_new = self.next.is_none() && self.lost_at.is_some_and(|lost| until.wrapping_sub(lost) >= patience);
+            if is_new {
+                self.lost_at = None;
+            }
+            return is_new;
+        };
         let length = until.wrapping_sub(lasts.at);
         // The counter must not go around under a level that never ends. It is as long as a pulse can be then.
         if length > Pulse::LONGEST {
@@ -131,17 +138,14 @@ impl Edges {
         is_new
     }
 
-    /// Edges are missing, so nothing that is known holds any more.
-    pub fn lose(&mut self) {
-        self.rose.clear();
-        self.fell.clear();
-        self.lasts = None;
-        self.next = None;
-        self.is_silent = false;
+    /// Edges are missing until `now`, so nothing that is known holds any more.
+    pub fn lose(&mut self, now: u32) {
+        *self = Self { lost_at: Some(now), ..Self::new() };
     }
 
     fn begin(&mut self, edge: Edge) -> Option<Pulse> {
         self.is_silent = false;
+        self.lost_at = None;
         let before = self.lasts.replace(edge)?;
         Some(Pulse::new(before.level, edge.at.wrapping_sub(before.at)))
     }

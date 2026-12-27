@@ -5,6 +5,13 @@
 
 use oxiflipper_stays::Stays;
 
+use crate::{
+    Drawing, Icon,
+    action::PRESS,
+    list::{TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+};
+
+
 /// How long OK or Back stays down to count as held.
 pub const HOLD: u32 = 500;
 /// How long a direction stays down before it repeats, and how often it does.
@@ -27,6 +34,18 @@ pub enum Key {
 impl Key {
     /// Each at the place that `key as usize` gives.
     pub const ALL: [Self; 6] = [Self::Up, Self::Down, Self::Left, Self::Right, Self::Ok, Self::Back];
+
+    /// How the key looks beside what it does, for a drawing that says it by itself.
+    pub const fn mark(self) -> &'static Drawing<'static> {
+        match self {
+            Self::Up => &TO_UP,
+            Self::Down => &TO_DOWN,
+            Self::Left => &TO_LEFT,
+            Self::Right => &TO_RIGHT,
+            Self::Ok => &PRESS,
+            Self::Back => &Icon::BACK,
+        }
+    }
 }
 
 /// How the person holds the device.

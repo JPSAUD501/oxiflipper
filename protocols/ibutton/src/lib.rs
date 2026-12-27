@@ -11,7 +11,7 @@
 //! - **To talk to a key**, it carries out the slots of a [`Host`] and says what it saw. What has to be exact is a one,
 //!   and the time from the fall to the look: 18 us, or 2 us at overdrive speed. A zero of 64 us may grow to 120 us, and
 //!   one of 8 us at overdrive speed to 16 us. The wire may be high for longer than a slot asks, because a key waits for
-//!   as long as it takes. So interrupts are off for a part of a slot, and never for a whole key.
+//!   as long as it takes. So a timer does each slot, and the next one starts when somebody comes for it.
 //! - **To be a key**, it asks a [`Slave`], which is an [`oxiflipper_edges::Key`], ahead of time what to do when the wire falls, and does that at once: a reader
 //!   may look 15 us after the fall, or 2 us at overdrive speed. When the wire rises it says for how long it was low, and
 //!   it has the next answer in place before the wire falls again, which may be 1 us later.
@@ -27,6 +27,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod asking;
 mod copying;
 mod decoder;
 mod encoder;
@@ -42,6 +43,7 @@ mod writing;
 
 pub use oxiflipper_edges::{Hold, Slot};
 
+pub use asking::{Asked, Asking};
 pub use copying::{Copied, Copying};
 pub use decoder::Decoder;
 pub use encoder::Encoder;
