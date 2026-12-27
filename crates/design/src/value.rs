@@ -8,6 +8,7 @@ use crate::{
     action::{Aside, ROW},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
+    glide::{Part as Moves, SLIDES},
     keys::{Key, Touch},
     letters::{
         Align, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, count_lines, cut_words, exact_width_within,
@@ -115,7 +116,7 @@ impl Value<'_> {
             area.take_left(48)
         };
         let place = place.center(number, NUMERAL_HEIGHT);
-        canvas.write_numerals(self.number, place.x, place.y);
+        canvas.roll_numerals(self.number, place.x, place.y);
         // The arrows go over the digits and leave out the unit.
         let middle = place.x + numerals_width(self.number.trim_end_matches('°')) / 2;
         let (more, less) = (self.step("+"), self.step("−"));
@@ -216,6 +217,12 @@ impl Fact<'_> {
         let room = room - if self.sideways { 6 } else { 0 };
         let width = if let Some(width) = weight.width_within(self.value, room) {
             canvas.write(self.value, right, y, Align::Right, weight);
+            if self.sideways {
+                let window = Area::new(right - width - 2, y - 1, width + 3, LINE);
+                canvas.slide_choice(self.value, window, &|canvas, text, aside| {
+                    canvas.write(text, right + aside, y, Align::Right, weight);
+                });
+            }
             width
         } else {
             let short = shortened(self.value, room, weight);
@@ -374,7 +381,10 @@ impl Dial {
             (place, Area::new(whole.right() - wide, whole.bottom() - 7, wide, LINE))
         };
         canvas.write(unit, beside.x + (wide - weight.width(unit)) / 2, beside.y, Align::Left, weight);
-        digits.write(canvas, text, place.x, place.y);
+        match digits {
+            Digits::Large => canvas.roll_numerals(text, place.x, place.y),
+            Digits::Small(_) => digits.write(canvas, text, place.x, place.y),
+        }
         let (middle, top, bottom) = if self.at == text.len() {
             (beside.x + wide / 2, beside.y, beside.y + 7)
         } else {
@@ -382,6 +392,8 @@ impl Dial {
             let part = |from| digits.width(text.get(from..=self.at).unwrap_or(""));
             (place.x + part(0) - part(self.at) + part(self.at) / 2, place.y, place.bottom())
         };
+        // They go from digit to digit.
+        let middle = canvas.glide(Moves::Left, middle, SLIDES);
         canvas.draw_arrow(Key::Up, middle - 2, top - 6, None);
         canvas.draw_arrow(Key::Down, middle - 2, bottom + 3, None);
     }
@@ -540,9 +552,10 @@ impl Scroll {
         count.set(count.get().saturating_add(by));
     }
 
-    /// Which lines are in sight in this height. Only the person changes the place: what one way to hold the device cannot
-    /// show is there again in the other. `has_end` says whether the last of these lines is the last of all.
-    pub(crate) fn sight(&self, lines: &impl Lines, height: i32, has_end: bool) -> Sight {
+    /// Which lines are in sight on all of the canvas. Only the person changes the place: what one way to hold the device
+    /// cannot show is there again in the other. `has_end` says whether the last of these lines is the last of all.
+    pub(crate) fn sight(&self, lines: &impl Lines, canvas: &mut Canvas<'_>, has_end: bool) -> Sight {
+        let height = canvas.height();
         let (laid, line) = Laid::out(lines, self.at.get());
         let end = laid.end;
         // The first one from which on all fit.
@@ -563,7 +576,13 @@ impl Scroll {
             self.at.set(if is_end { END } else { first.start });
         }
         let from = (end.index > 0).then_some(first.start);
-        Sight { first: first.index, from, furthest: furthest.index, count: end.index }
+        let top_of = |place| Some(laid.around(|spot| spot.start >= place).1).filter(|spot| spot.start == place);
+        let passes = from.and_then(|from| {
+            let left = canvas.scroll_text(from, &|place| top_of(place).map(|spot| spot.top));
+            let upper = laid.around(|spot| spot.bottom() > first.top - left).1;
+            (left != 0).then_some(Passes { from: upper.start, y: upper.top - first.top + left, left })
+        });
+        Sight { first: first.index, from, furthest: furthest.index, count: end.index, passes }
     }
 
     /// The same for lines of this many bytes each, of which there may be more than anyone can count one by one.
@@ -598,6 +617,27 @@ pub(crate) struct Sight {
     /// The first line when the last one is in sight.
     pub furthest: usize,
     pub count: usize,
+    pub passes: Option<Passes>,
+}
+
+/// Lines that are still on their way to where they are at rest.
+pub(crate) struct Passes {
+    /// The upper one in sight, and where it is.
+    from: Place,
+    y: i32,
+    /// How far all of them still have to go up.
+    pub left: i32,
+}
+
+impl Passes {
+    /// Every line that is in sight in this height, and where it is.
+    pub fn lines(self, lines: &impl Lines, height: i32) -> impl Iterator<Item = (Place, i32)> {
+        let start = Some((self.from, self.y)).filter(|(_, y)| *y < height);
+        core::iter::successors(start, move |(at, y)| {
+            let (tall, next) = lines.after(*at);
+            Some((next?, y + tall)).filter(|(_, y)| *y < height)
+        })
+    }
 }
 
 impl Spot {
@@ -782,7 +822,7 @@ impl<'a> Details<'a> {
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
         let (width, height) = (canvas.width() - 3, canvas.height());
         let lines = Known { facts: self.facts, width, is_exact };
-        let Sight { first, from, furthest, count } = self.scroll.sight(&lines, height, true);
+        let Sight { first, from, furthest, count, passes } = self.scroll.sight(&lines, canvas, true);
         // OK is about all of it, and not only what is in sight.
         aim_with_facts(canvas, self.facts);
         for fact in self.facts {
@@ -803,6 +843,11 @@ impl<'a> Details<'a> {
             }
             lines.draw(canvas, at, y);
             (y, next) = (y + tall, after);
+        }
+        if let Some(passes) = passes {
+            canvas.again(Area { width, ..canvas.area() }, |canvas| {
+                passes.lines(&lines, height).for_each(|(at, y)| lines.draw(canvas, at, y));
+            });
         }
         if furthest > 0 {
             let bar = canvas.area().take_right(3);
@@ -843,16 +888,22 @@ impl Graph<'_> {
         canvas.write(self.unit, place.x + place.width / 2, place.bottom() - LINE + 1, Align::Center, Weight::Regular);
 
         let mut plot = area.inset(3, 3);
-        if let Some(Marks { every, since }) = self.marks.filter(|marks| marks.every > 0) {
+        let marks = self.marks.filter(|marks| marks.every > 0);
+        // What came goes in from the right, and takes all of it along, with one more at the far end.
+        let aside = canvas.move_graph(self.samples, marks.map(|marks| (marks.since, marks.every)));
+        let columns = plot.width / 3 + (aside + 2) / 3;
+        let canvas = &mut canvas.part(plot);
+        plot = canvas.area();
+        if let Some(Marks { every, since }) = marks {
             let under = plot.take_bottom(3);
-            for column in (since as i32..plot.width / 3).step_by(every) {
-                canvas.fill(Area::new(plot.right() - 2 - 3 * column, under.bottom() - 2, 2, 2), Ink::Dark);
+            for column in (since as i32..columns).step_by(every) {
+                canvas.fill(Area::new(plot.right() - 2 - 3 * column + aside, under.bottom() - 2, 2, 2), Ink::Dark);
             }
         }
         let height = |sample: u8| plot.height * i32::from(sample.min(100)) / 100;
-        for (sample, column) in self.samples.iter().rev().zip(0..plot.width / 3) {
+        for (sample, column) in self.samples.iter().rev().zip(0..columns) {
             let tall = height(*sample).max(1);
-            canvas.fill(Area::new(plot.right() - 2 - 3 * column, plot.bottom() - tall, 2, tall), Ink::Dark);
+            canvas.fill(Area::new(plot.right() - 2 - 3 * column + aside, plot.bottom() - tall, 2, tall), Ink::Dark);
         }
         for x in (plot.x..plot.right()).step_by(2) {
             canvas.dot(x, plot.bottom() - height(self.threshold), Ink::Flip);

@@ -72,7 +72,7 @@ fn draw_wide(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
     draw_score_in(SIDE, game.score, &mut side);
     let row = 6 * i32::from(game.lives.min(6)) - 6 - 2;
     draw_lives(game, middle - row / 2 + 2, 16, false, &mut side);
-    let is_seen = blinks(&side);
+    let is_seen = blinks(&mut side);
     match game.phase {
         Phase::Waiting => {
             side.write("OK", middle, height - 2 * LINE - 2, Align::Center, Weight::Bold);
@@ -94,8 +94,10 @@ fn draw_wide(game: &Game, words: &Words, canvas: &mut Canvas<'_>) {
     Paint { canvas: &mut canvas.part(map), top: 0, per_dot: 20.0 }.table(game);
 }
 
-fn blinks(canvas: &Canvas<'_>) -> bool {
-    (canvas.moment().now / BLINK).is_multiple_of(2)
+fn blinks(canvas: &mut Canvas<'_>) -> bool {
+    let now = canvas.moment().now;
+    canvas.moves(BLINK - now % BLINK);
+    (now / BLINK).is_multiple_of(2)
 }
 
 /// Words over the table, in a box, so that they can be read whatever is there.

@@ -3,10 +3,10 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
-    Graph, Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
-    Progress, Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View,
-    WIDTH, within,
+    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Ending, Face, Fact,
+    Found, Frame, Graph, Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page,
+    Picture, Portrait, Progress, Question, ROW, Reached, Reading, Row, Scene, Scroll, Side, SideDoes, Tabs, Takes,
+    Text, Turn, Value, View, WIDTH, within,
 };
 
 use crate::VERSION;
@@ -110,6 +110,33 @@ crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown, 
 crosses_as!(Grown { 0 => Calf, 1 => Adult, 2 => Old });
 crosses_as!(Face { 0 => Happy, 1 => Calm, 2 => Angry });
 crosses_whole!(Portrait { grown, face });
+crosses_as!(Scene {
+    0 => SendsLight,
+    1 => SeesLight,
+    2 => Sends(icon),
+    3 => Listens(icon, strength),
+    4 => Searches,
+    5 => Nears(icon),
+    6 => Reads(icon),
+    7 => Shows(icon),
+    8 => Touches,
+    9 => Opens,
+    10 => Types,
+    11 => Points,
+    12 => Plugs,
+    13 => Computer,
+    14 => Looks,
+    15 => Links(icon),
+    16 => Copies,
+    17 => Saves,
+    18 => Deletes,
+    19 => Unpacks,
+    20 => CardIn,
+    21 => CardOut,
+    22 => Charges(percent),
+    23 => Rings,
+});
+crosses_as!(Ending { 0 => Done, 1 => Failed, 2 => Stopped, 3 => Half });
 crosses_whole!(Journey<'a> { heading, body, percent });
 crosses_whole!(Fact<'a> { name, value, sideways });
 crosses_whole!(Graph<'a> { number, unit, samples, threshold, marks });
@@ -317,6 +344,19 @@ fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
             to.put::<u8>(8);
             to.put(portrait);
         }
+        Picture::Goes(scene) => {
+            to.put::<u8>(9);
+            to.put(scene);
+        }
+        Picture::Ended(ending, scene) => {
+            to.put::<u8>(10);
+            to.put(ending);
+            to.put(scene);
+        }
+        Picture::Rings(time) => {
+            to.put::<u8>(11);
+            to.put(time);
+        }
     }
     to.put(message.heading);
     to.put(message.body);
@@ -345,6 +385,9 @@ enum Shown<'a> {
     Pins(usize),
     Moving(Animation<'a>),
     Portrait(Portrait),
+    Goes(Scene),
+    Ended(Ending, Scene),
+    Rings(&'a str),
 }
 
 impl<'a> Told<'a> {
@@ -360,6 +403,9 @@ impl<'a> Told<'a> {
             6 => Shown::Pins(from.many(&mut pins)?.len()),
             7 => Shown::Moving(from.take()?),
             8 => Shown::Portrait(from.take()?),
+            9 => Shown::Goes(from.take()?),
+            10 => Shown::Ended(from.take()?, from.take()?),
+            11 => Shown::Rings(from.take()?),
             _ => return Err(Bad),
         };
         Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
@@ -376,6 +422,9 @@ impl<'a> Told<'a> {
             Shown::Pins(count) => Picture::Pins(&self.pins[..*count]),
             Shown::Moving(animation) => Picture::Moving(*animation),
             Shown::Portrait(portrait) => Picture::Portrait(*portrait),
+            Shown::Goes(scene) => Picture::Goes(*scene),
+            Shown::Ended(ending, scene) => Picture::Ended(*ending, *scene),
+            Shown::Rings(time) => Picture::Rings(time),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }
     }

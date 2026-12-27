@@ -6,8 +6,8 @@
 use oxiflipper_design::{
     About, Action, Alphabet, Area, Axis, Battery, Button, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing,
     Face, Fixture, Gauge, Graph, Ground, Grown, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, List, Mark, Marks,
-    Message, Moment, Name, Pad, Page, Panel, Picture, Portrait, Progress, Question, Reading, Row, Scroll, Side, Status,
-    Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
+    Message, Moment, Motion, Name, Pad, Page, Panel, Past, Picture, Portrait, Progress, Question, Reading, Row, Scroll,
+    Side, Status, Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
     brand::MARK,
     system::{Lock, Prompt, Who},
 };
@@ -26,6 +26,8 @@ const START: Moment = Moment {
     hides_hold: false,
     too_early: [false; 6],
     armed: None,
+    motion: Motion::Less,
+    past: Past::NOTHING,
 };
 /// OK is on its way to what a held one does.
 const HOLDING: Moment = Moment { ok_down_for: 300, ..START };

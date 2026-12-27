@@ -3,7 +3,9 @@
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
 use oxiflipper_animations::{Act, Piece, Play, balloon, balloon_size};
-use oxiflipper_design::{Action, Align, Area, Canvas, Content, Ink, LINE, Name, Text, View, Weight, brand::MARK};
+use oxiflipper_design::{
+    Action, Align, Area, Canvas, Content, FRAME, Ink, LINE, Name, Text, View, Weight, brand::MARK,
+};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
 use oxiflipper_ui::{Around, Backdrop, Both, Condition, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
@@ -275,6 +277,9 @@ pub fn show_level(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let level = say_level(sight.language(), sight.home().dolphin.level());
     let draw = |canvas: &mut Canvas<'_>| {
         let age = canvas.moment().age.min(CELEBRATES) as i32;
+        if age < CELEBRATES as i32 {
+            canvas.moves(FRAME);
+        }
         let (across, down) = (canvas.width(), canvas.height());
         let words = Area::new(0, down - LINE - 4, across, LINE);
         let place = Area::new(0, 0, across, words.y).center(MARK.width(), MARK.height());

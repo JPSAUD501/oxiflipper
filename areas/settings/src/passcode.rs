@@ -136,7 +136,7 @@ impl Asking {
             false => Line::of(sight.say(ARROWS_AND_OK)),
         };
         let refused_for = tries.refused_for().filter(|_| is_current);
-        let (heading, hint) = (sight.say(heading), hint.as_str());
-        to.passcode(name, &Passcode { heading, length, given, refused_for, hint });
+        let (heading, hint, waits) = (sight.say(heading), hint.as_str(), tries.wait());
+        to.passcode(name, &Passcode { heading, length, given, refused_for, waits, hint });
     }
 }

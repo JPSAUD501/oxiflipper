@@ -310,6 +310,7 @@ pub(crate) struct State<'a> {
     /// Whether this device can be turned off from here.
     pub turns_off: bool,
     pub behind: Option<&'a dyn Backdrop>,
+    pub now: u32,
 }
 
 /// What a touch on the lock does.
@@ -358,6 +359,8 @@ pub(crate) struct Locked {
     screen: Screen,
     /// When the last key was, or when one began to count again.
     touched: u32,
+    /// When a key was down last that does not open it.
+    tried: Option<u32>,
 }
 
 impl Locked {
@@ -373,6 +376,8 @@ impl Locked {
             (Screen::Erased(_), Touch::Press(Key::Back), _) => return Did::HasRead,
             (Screen::Erased(_), ..) if is_ok => return Did::HasRead,
             (Screen::Closed, Touch::Hold(Key::Back), None) => return Did::Opens,
+            (Screen::Closed, Touch::Press(_), None) => self.tried = Some(now),
+            (Screen::Closed, Touch::Press(key), Some(_)) if key != Key::Back => self.tried = Some(now),
             (Screen::Closed, Touch::Press(Key::Back), Some(_)) => self.screen = Screen::Asks(Steps::default()),
             (Screen::Closed, Touch::Hold(Key::Back), Some(_)) => {
                 let has_rows = quick(settings, turns_off).next().is_some();
@@ -424,6 +429,10 @@ impl Locked {
         }
     }
 
+    pub const fn has_panel(&self) -> bool {
+        matches!(self.screen, Screen::Panel(_))
+    }
+
     pub fn is_erasing(&self) -> bool {
         matches!(self.screen, Screen::Erases(_))
     }
@@ -466,7 +475,8 @@ impl Locked {
                 };
                 let refused_for = tries.refused_for().filter(|_| given.count() == 0);
                 let (heading, given, hint) = (say(words::PASSCODE), given.count(), hint.as_str());
-                let passcode = Passcode { heading, length: code.count(), given, refused_for, hint };
+                let waits = tries.wait();
+                let passcode = Passcode { heading, length: code.count(), given, refused_for, waits, hint };
                 to.see("", "lock.passcode", Seen::Passcode(&passcode));
             }
             (Screen::Panel(selected), _) => {
@@ -518,6 +528,7 @@ impl Locked {
             note: if state.is_waiting { say(words::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
             down_for,
+            tried_for: self.tried.map(|since| state.now.wrapping_sub(since)),
             behind: draw.as_ref().map(|draw| draw as &dyn Fn(&mut Canvas<'_>)),
             status: None,
         };

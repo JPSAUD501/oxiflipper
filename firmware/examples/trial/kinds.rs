@@ -178,11 +178,11 @@ pub const KINDS: &[Kind] = &[
     ("lock", |canvas, given| {
         let [date, note, hint, time] = given.words;
         let status = Some(Status { battery: battery(), marks: &[Mark::Connected], ..Status::default() });
-        Lock { time, half: "PM", date, note, hint, status, behind: None, down_for: 200 }.draw(canvas);
+        Lock { time, half: "PM", date, note, hint, status, behind: None, down_for: 200, tried_for: None }.draw(canvas);
     }),
     ("passcode", |canvas, given| {
         let [heading, hint, ..] = given.words;
-        Passcode { heading, length: 8, given: 5, refused_for: None, hint }.draw(canvas);
+        Passcode { heading, length: 8, given: 5, refused_for: None, waits: 0, hint }.draw(canvas);
     }),
     ("prompt", |canvas, given| {
         let [name, what, no, digits] = given.words;

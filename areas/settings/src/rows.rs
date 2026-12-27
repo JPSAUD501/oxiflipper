@@ -118,6 +118,7 @@ names! {
     DisplayLight "display.light"
     DisplayContrast "display.contrast"
     DisplayStatusLight "display.status_light"
+    DisplayMotion "display.motion"
     PowerOffAfter "power.off_after"
     PowerChargeUpTo "power.charge_up_to"
     LineBattery "line.battery"
@@ -452,6 +453,7 @@ impl Page {
                 Item::Set(Named::DisplayLight),
                 Item::Set(Named::DisplayContrast),
                 Item::Set(Named::DisplayStatusLight),
+                Item::Set(Named::DisplayMotion),
                 Item::Favorite,
             ],
             Self::Battery | Self::Off => &[

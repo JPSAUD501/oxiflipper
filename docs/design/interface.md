@@ -2,7 +2,7 @@
 
 The display has 128 by 64 dots, each on or off, and there are six keys. A person holds the device in one hand, often standing, often in a hurry, with a card or a remote in the other. These rules are for that moment.
 
-The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png). What an app draws by itself is on two more: [shapes and words](gallery/shapes.png), and [what moves](gallery/moving.png).
+The pieces are in [`crates/design`](../../crates/design/src/lib.rs). Our screens and mods use the same ones. All of them are at work, in every way to hold the device, in the gallery: [landscape](gallery/landscape.en.png), [portrait](gallery/portrait.en.png), and the same in Portuguese, [landscape](gallery/landscape.pt-BR.png) and [portrait](gallery/portrait.pt-BR.png). The same pieces with more in them than anyone would like, or nothing, are in the extremes: [landscape](gallery/extremes.landscape.en.png) and [portrait](gallery/extremes.portrait.en.png). Everything that moves is there step by step: [landscape](gallery/motion.landscape.png) and [portrait](gallery/motion.portrait.png), and on sheets of its own: every way from one picture to the next ([landscape](gallery/passages.landscape.png), [portrait](gallery/passages.portrait.png)), what a key moves inside a piece ([landscape](gallery/glides.landscape.png), [portrait](gallery/glides.portrait.png)), and what goes on, with every way that it ends ([landscape](gallery/scenes.landscape.png), [portrait](gallery/scenes.portrait.png)). What no screen uses yet is on sheets of its own: [landscape](gallery/pieces.landscape.en.png) and [portrait](gallery/pieces.portrait.en.png). What an app draws by itself is on two more: [shapes and words](gallery/shapes.png), and [what moves](gallery/moving.png).
 
 ## Before drawing a screen
 
@@ -119,7 +119,7 @@ Pick by what the person is doing.
 | Using a remote | `Pad` | The keys, each with what it does. `Adjust` for more and less of one thing, `Pair` for two different ones, or only one when the remote has no other. Each `Side` of a `Pair` says whether its key sends `once`, such as Power, sends `repeated` while it is down, acts for as long as it is `held`, or only `shows` other keys, and the shell keeps to that. Until the name of the remote was read, a bar is in the place of OK and no arrow is there |
 | Setting one amount | `Value` | It is sent as it changes, and the screen says so. All four directions are taken, so OK opens a list with the rest. Whatever the values become, the keys stay: what has no room gives up its air, then its bold letters, and at last its middle, with "…", the one that Left and Right change after all the others. `pressed` shows the key that was used, also when the number is at its end |
 | Setting an exact number | `Dial` | Digit by digit. A sign at the start is a place too, and so is a word after the digits, such as AM or PM, which `with_words` gives. Digits that have no room as large ones are written small. The number is a part of what OK does: a key that went down for one never sends another. While the number cannot be used, a note says why and there is nothing on OK |
-| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words: a bar that fills, or one that gets shorter when time runs out. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. In the place of the icon there can be a `Picture::Portrait` of the dolphin, a `Picture::Number`, for a code to type somewhere else or for the time that an alarm rings, `Picture::Pins`, for which wire goes to which pin, and `Picture::Moving`, which shows the person what to do with their hands |
+| Waiting, or being told something | `Message` | One picture, one heading, one sentence, and how far it is. A held OK is for every word there, so what counts by itself goes in `progress`, never in the words: a bar that fills, or one that gets shorter when time runs out. `Invite` is the same for how to use what is in the title. Both can have `more`, which Down opens. In landscape there is no room for it beside both Back and OK. A `Message` can have `right`, too, for what Right does. The picture says what goes on, and how that looks is not for the screen to say: [What goes on, and how it ended](#what-goes-on-and-how-it-ended). In its place there can be a `Picture::Portrait` of the dolphin, a `Picture::Number`, for a code to type somewhere else, `Picture::Rings`, for the time that an alarm rings, `Picture::Pins`, for which wire goes to which pin, and `Picture::Moving`, which shows the person what to do with their hands |
 | Opening by its name a screen that writes or sends | `Message` or `Invite` | Nothing begins by itself. Its first state says that there is nothing yet, "Not measured yet", and what begins it is on OK, with a verb: "Measure" |
 | Waiting for something that is there in a moment | `Loading` | One short sentence. For the first 300 ms there is only the title, so what is quick does not flash |
 | Waiting for a long job with an end | `Journey` | An update, or anything that takes most of a minute. It says what is being done, and what not to do |
@@ -213,6 +213,17 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
 
 Three rows are over the goal. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken. And a text of several kinds of words is measured to its end, however long it is.
+
+### What goes on, and how it ended
+
+A screen names it, and the design system draws it.
+
+- **`Picture::Goes`** has a [`Scene`](../../crates/design/src/scene.rs): a card that comes near, a cable that is to go in, a file on its way into the trash. `Emitting`, `Receiving`, and an `Icon` beside a progress choose the scene that goes with their icon, and that is enough most of the time.
+- **`Icon::Check`, `Icon::Warning` and `Icon::Stop`** are ends. What the picture before them showed falls together into a line, and the line becomes the mark, so the end is what became of it.
+- **`Picture::Ended`** is for what is over before anybody saw it. The page falls into the trash first, and then there is the check. `Ending::Half` is for what only worked in part, and half of its check is thin.
+- **How strong a signal is** goes with `Scene::Listens`, and how full the battery is with `Scene::Charges`. They change the waves and the water, and nothing begins again.
+- **A gesture that shows the hands what to do** is made three times, and then it rests: the cable, and the SD card. What the device waits for goes on for as long as it waits.
+- **Success is short and glad, and failure is clear and never funny.** Neither keeps a key waiting.
 
 ## Held in landscape, in the left hand, or in portrait
 
@@ -336,12 +347,39 @@ The light of the display goes off half a minute after the last key, and not whil
 
 ## Motion
 
-The display takes a moment to change a dot, so motion is in few and large steps, one every 80 ms. All of it is in [`motion`](../../crates/design/src/motion.rs) and in the pieces that use it, so a screen or a mod gets it by saying what goes on.
+Motion says where a thing came from and where it went. Everything may move, in one language, so that a person who saw one screen open knows how all of them do.
+
+**What moves in a moment** has a picture every 33 ms, `FRAME`, and is over in 100 to 160 ms. **What goes on slowly**, such as a wave or a fin, has one every 80 ms, `STEP`. Both go by the clock and not by a count, so a slow device shows fewer pictures and is not late. How long this display takes to change a dot is **Assumed**: nobody measured it yet, so each time is one constant, in [`motion`](../../crates/design/src/motion.rs) or [`passage`](../../crates/design/src/passage.rs).
+
+- **It starts fast and settles.** The first picture is already a third of the way there, and what is left gets smaller with the square of the time. Nothing overshoots, and nothing waits before it starts.
+- **Areas move, and thin things do not.** This display follows slowly, so a letter that slides is a smear. An edge goes over the picture, and behind it every letter is where it stays. So most dots change once, and the person reads while it still moves.
+- **It never keeps a key waiting.** What a key does is on the next picture. The next key acts on the new screen, also in the middle of the way there, and what is on the display goes on from where it is: nothing jumps, and no key is lost. A radio job with timing goes before a picture.
+- **The title, the tabs and what the keys do are never late.** Within an area they are there with the first picture, and only what is between them moves. What is the same on both sides stays still.
+- **It ends.** Nothing goes on moving on a screen that waits for the person, except the dolphin, a name too long for its place, and a picture that shows them what to do. The last picture is the one that would be there without any motion, and a program and `cargo screens` only see that one.
+- **The person decides.** Motion is a setting of the display. With Less, one picture is there and then the next one is, and only what goes on or takes long moves.
+
+### From one picture to the next
+
+| When | What the person sees |
+| --- | --- |
+| OK opens something | The thing that was selected grows into the screen. Where nothing is selected, the words of OK do |
+| Back | The screen shrinks into the thing it came out of |
+| Another tab | It comes from its side: right with Right, left with Left |
+| The quick panel | It comes down from above, and goes up again. What the device does by itself lives there |
+| A question, a notice, a keyboard, the passcode, the details that Down opens | They rise from below, where the keys are said, and sink again. What comes from there wants something from the person or tells more |
+| A result takes the place of its work | One becomes the other, dot by dot, because nobody went anywhere |
+| It locks, and opens | A heavy shutter falls, and is lifted |
+| It is held another way | Four blades turn the picture, the way that the device was turned |
+| The start is over | The sea rises to the top, and the first screen is under it. 0.2 s |
+| It is turned off | The picture closes to a line, and the line to nothing. 0.3 s |
+
+What begins to send, and an alarm, are there at once: neither is a moment for a show.
+
+### What goes on
 
 | When | What moves | For how long |
 | --- | --- | --- |
 | The device starts | The dolphin leaps over the sea and leaves the name behind it | 1.5 s, or until any key |
-| It is turned off | The picture closes to a line, and to a dot | 0.5 s |
 | An update, or another long job | A small dolphin leaps along the sea, and the water behind it fills | While it lasts |
 | Something is being looked for or loaded | A fin crosses the water | While it lasts, and only after 300 ms |
 | A job whose end is known | A glint goes through what is done, and then a gap along the edge of what is not, so nobody takes a slow one for one that stopped | While it lasts |
@@ -352,10 +390,7 @@ The display takes a moment to change a dot, so motion is in few and large steps,
 | It did not, or the passcode is wrong | The warning, or the passcode, shakes | 0.3 s |
 | The first start, an empty list, the end of a long job | The dolphin goes around its circle once | 0.4 s |
 
-- **It never delays a key.** What a key does is there on the next frame, whatever was moving. A result that shows its check for a moment can be left before it is written.
-- **What is done a hundred times a day does not move.** Going through a list, from tab to tab, into a screen and back, or into the quick panel is one frame.
-- **It says something.** Waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
-- **It ends.** Nothing goes on moving on a screen that waits for the person, except a name too long for it, and a picture that shows them what to do.
+It says something: waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
 
 ![A picture that moves in a message, in a row and on a canvas](gallery/moving.png)
 

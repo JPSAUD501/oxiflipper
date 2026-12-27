@@ -1080,6 +1080,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", list(Page::Display));
     give("light", on(Page::Display, Item::Set(Named::DisplayLight)));
     give("grip", on(Page::Display, Item::Set(Named::DeviceGrip)));
+    give("motion", on(Page::Display, Item::Set(Named::DisplayMotion)));
     give("", list(Page::Sound));
     give("volume", on(Page::Sound, Item::Set(Named::SpeakerVolume)));
 

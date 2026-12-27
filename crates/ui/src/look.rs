@@ -213,7 +213,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
 fn say_message(message: &Message<'_>, each: Each<'_>) {
     say_lines([message.heading.into(), message.body.into()], each);
     match message.picture {
-        Picture::Number(number) => each(Said::Line(2, number.into())),
+        Picture::Number(number) | Picture::Rings(number) => each(Said::Line(2, number.into())),
         Picture::Pins(pins) => {
             for ((pin, word), at) in pins.iter().zip(2..) {
                 each(Said::Line(at, Text::<SHORT>::from_format(format_args!("{pin} {word}")).as_str().into()));

@@ -4,8 +4,10 @@
 
 use std::{error::Error, path::Path};
 
-use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
-use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PIECES, Pose, SCREENS, SHAPES};
+use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Motion, Turn, Weight};
+use oxiflipper_gallery::{
+    EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PASSAGES, PICTURES, PIECES, Pose, SCENES, SCREENS, SHAPES,
+};
 use oxiflipper_ui::Language;
 
 use crate::sheet::Sheet;
@@ -46,6 +48,24 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
             }
         }
         Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("motion.{name}.png")))?;
+        // What is on its way is no screen to read.
+        let film = |language| PASSAGES.iter().flat_map(move |passage| passage.film(Gallery::new(turn, language)));
+        let frames = film(Language::English).collect::<Vec<_>>();
+        Sheet { scale: 2, columns: PICTURES, turn }.save(&frames, &folder.join(format!("passages.{name}.png")))?;
+        let mut frames = Vec::new();
+        for played in SCENES {
+            for language in [Language::Portuguese, Language::English] {
+                let ages = (0..MOMENTS as u32).map(|at| at * played.apart);
+                let scene = played.draw(turn, language, Motion::Full, ages);
+                for frame in &scene {
+                    check(&format!("{} in {name}, as it goes on", played.name), frame, Fit::Whole)?;
+                }
+                if language == Language::English {
+                    frames.extend(scene);
+                }
+            }
+        }
+        Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("scenes.{name}.png")))?;
     }
     let sketch = |draw: fn(&mut Canvas<'_>), time: u32| {
         let mut frame = Frame::new();

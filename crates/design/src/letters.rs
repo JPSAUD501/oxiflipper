@@ -11,6 +11,7 @@ use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, WIDTH, digest},
     line::{Line, Text},
+    motion::STEP,
 };
 
 /// From the top of an accent to the end of a tail.
@@ -875,6 +876,12 @@ impl Canvas<'_> {
         let age = if self.is_name_read(name) { u32::MAX } else { age.saturating_sub(name_late) };
         if age / LINE_TIME >= over as u32 {
             self.finish_name(name);
+        }
+        // The mark of what waits for it fills meanwhile.
+        if age / LINE_TIME < over as u32 {
+            self.moves(STEP);
+        } else if most == 1 && age / LINE_TIME == over as u32 {
+            self.moves(LINE_TIME - age % LINE_TIME);
         }
         // On one line, the end alone would not say which one it is.
         if most == 1 && age / LINE_TIME > over as u32 {

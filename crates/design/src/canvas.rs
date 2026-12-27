@@ -6,11 +6,15 @@ use crate::{
     action::{Action, Aside},
     drawing::Drawing,
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
+    glide::Trail,
     keys::{Key, Turn},
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    passage::Stage,
+    scene::Past,
     toward::Toward,
 };
+use oxiflipper_stays::Stays;
 
 /// A rectangle, in dots.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,6 +91,17 @@ impl Area {
     }
 }
 
+/// How much moves. The person sets it.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
+pub enum Motion {
+    /// Everything that says something by it.
+    Full,
+    /// Only what goes on or takes long. One picture is there, and then the next one is. A picture that nobody sees on a
+    /// display, as in a test, is drawn so.
+    #[default]
+    Less,
+}
+
 /// The time, as a picture needs it. All in milliseconds.
 #[derive(Clone, Copy, Default)]
 pub struct Moment {
@@ -110,6 +125,9 @@ pub struct Moment {
     pub too_early: [bool; 6],
     /// The key that is down for what is done as it comes up.
     pub armed: Option<Key>,
+    pub motion: Motion,
+    /// What the picture before this one showed, so that an end comes out of what went on: see [`Frame::past`].
+    pub past: Past,
 }
 
 /// A part of the picture. It starts at 0, 0 whatever part it is, and nothing drawn on it leaves it.
@@ -125,6 +143,10 @@ pub struct Canvas<'f> {
     /// Where it is on the display. It may go past `visible`.
     part: Area,
     visible: Area,
+    /// Where things were. A picture at rest has none.
+    trail: Option<&'f mut Trail>,
+    /// See [`Self::again`].
+    is_again: bool,
 }
 
 /// Which way dots go, as the person sees them.
@@ -154,12 +176,19 @@ const fn apart(dots: u32) -> u16 {
 impl<'f> Canvas<'f> {
     pub fn new(frame: &'f mut Frame, turn: Turn, moment: Moment) -> Self {
         let top = Toward::of(turn);
-        Self { frame, held: turn, top, ink: Ink::Dark, moment, part: top.whole(), visible: top.whole() }
+        let (part, visible) = (top.whole(), top.whole());
+        Self { frame, held: turn, top, ink: Ink::Dark, moment, part, visible, trail: None, is_again: false }
+    }
+
+    /// For a picture that shows how things get from where they were to where they are now.
+    pub fn with_trail(self, trail: &'f mut Trail) -> Self {
+        Self { trail: Some(trail), ..self }
     }
 
     pub fn part(&mut self, area: Area) -> Canvas<'_> {
         let part = area.moved(self.part.x, self.part.y);
-        Canvas { frame: self.frame, part, visible: self.visible.common(part), ..*self }
+        let visible = self.visible.common(part);
+        Canvas { frame: self.frame, part, visible, trail: self.trail.as_deref_mut(), ..*self }
     }
 
     /// The same part for what is turned: a word along the side of a chart, an arrow that points down. All that is drawn
@@ -179,14 +208,46 @@ impl<'f> Canvas<'f> {
     /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
-        Canvas::new(self.frame, Turn::Portrait, self.moment)
+        let canvas = Canvas::new(self.frame, Turn::Portrait, self.moment);
+        Canvas { trail: self.trail.as_deref_mut(), is_again: self.is_again, ..canvas }
+    }
+
+    pub(crate) fn trail(&mut self) -> Option<&mut Trail> {
+        self.trail.as_deref_mut()
+    }
+
+    pub(crate) const fn is_again(&self) -> bool {
+        self.is_again
+    }
+
+    /// Clears this area and draws what is there once more, somewhere on its way. Only its dots count. What the picture
+    /// says and what the keys do on it is known from drawing it at rest, before this.
+    pub(crate) fn again(&mut self, area: Area, draw: impl FnOnce(&mut Canvas<'_>)) {
+        let said = self.frame.said();
+        let place = self.placed(area);
+        let mut canvas = self.part(self.area());
+        (canvas.visible, canvas.is_again) = (canvas.visible.common(place), true);
+        canvas.fill(area, Ink::Clear);
+        draw(&mut canvas);
+        self.frame.say(said);
+    }
+
+    /// The same area in the whole picture.
+    pub(crate) const fn placed(&self, area: Area) -> Area {
+        Area { x: self.part.x + area.x, y: self.part.y + area.y, ..area }
+    }
+
+    /// The same area of the whole picture in this part.
+    pub(crate) const fn in_part(&self, area: Area) -> Area {
+        Area { x: area.x - self.part.x, y: area.y - self.part.y, ..area }
     }
 
     /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
     /// as the display.
     pub fn sideways(&mut self) -> Canvas<'_> {
         let turn = if self.turn() == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
-        Canvas::new(self.frame, turn, self.moment)
+        let canvas = Canvas::new(self.frame, turn, self.moment);
+        Canvas { trail: self.trail.as_deref_mut(), is_again: self.is_again, ..canvas }
     }
 
     pub const fn area(&self) -> Area {
@@ -255,7 +316,7 @@ impl<'f> Canvas<'f> {
             is_clean &= (shown == 0 || self.dots(x, y, shown, Way::Down)) && shown == *dots;
         }
         if !is_clean {
-            self.frame.worsen(Fit::Broken);
+            self.worsen(Fit::Broken);
         }
     }
 
@@ -293,7 +354,10 @@ impl<'f> Canvas<'f> {
     }
 
     pub(crate) fn worsen(&mut self, fit: Fit) {
-        self.frame.worsen(fit);
+        // What is on its way is cut by an edge, and lies over other things.
+        if !self.is_again {
+            self.frame.worsen(fit);
+        }
     }
 
     /// What OK acts on is only named in part, so nothing that takes a held key is offered.
@@ -313,11 +377,24 @@ impl<'f> Canvas<'f> {
     /// The title, which says which screen this is.
     pub(crate) fn name_screen(&mut self, title: &str) {
         self.frame.name_screen(title);
+        let title = self.frame.title();
+        self.trail().into_iter().for_each(|trail| trail.name_screen(title));
     }
 
     /// A name that has to be told apart before OK does anything.
     pub(crate) fn add_name(&mut self, name: &str) {
         self.frame.add_name(name);
+    }
+
+    /// Something here looks different after this many milliseconds, whatever happens: see [`Frame::next_in`]. Whoever
+    /// draws by the time of the [`Moment`] says so for as long as it goes on, because nothing else brings the next picture.
+    pub fn moves(&mut self, every: u32) {
+        self.frame.moves(every);
+    }
+
+    /// What is shown here, for the next picture.
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.frame.pass_on(past);
     }
 
     /// All of a long name went by. This is its [`digest`](crate::frame::digest).
@@ -496,6 +573,18 @@ impl<'f> Canvas<'f> {
         Some(self.top.on_display(x as usize, y as usize))
     }
 
+    /// The nearest place on the display, also for what is out of sight.
+    pub(crate) fn nearest(&self, x: i32, y: i32) -> (i32, i32) {
+        let whole = self.top.whole();
+        let at = |at: i32, most: i32| at.clamp(0, most - 1) as usize;
+        let (x, y) = self.top.on_display(at(self.part.x + x, whole.width), at(self.part.y + y, whole.height));
+        (x as i32, y as i32)
+    }
+
+    pub(crate) const fn stage(&mut self) -> &mut Stage {
+        self.frame.stage_mut()
+    }
+
     /// Also just outside of this part.
     pub(crate) fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
@@ -523,6 +612,12 @@ impl<'f> Canvas<'f> {
 
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.
     pub fn select(&mut self, area: Area) {
+        self.focus(area);
+        self.turn_over(area);
+    }
+
+    /// The same for what is not the thing itself, such as how long its key was held.
+    pub(crate) fn turn_over(&mut self, area: Area) {
         if area.width > 0 && area.height > 0 {
             self.fill(Area::new(area.x + 1, area.y, area.width - 2, 1), Ink::Flip);
             self.fill(Area::new(area.x, area.y + 1, area.width, area.height - 2), Ink::Flip);

@@ -17,6 +17,7 @@ mod app_icons;
 mod apps;
 mod brand;
 mod gallery;
+mod glides;
 mod sheet;
 
 use sheet::Sheet;
@@ -33,6 +34,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("gallery") => {
             let folder = root.join("docs/design/gallery");
             gallery::write(&folder)?;
+            glides::write(&folder)?;
             app_icons::write(&folder)
         }
         Some("brand") => brand::write(&root.join("assets/brand")),

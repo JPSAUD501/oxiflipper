@@ -5,6 +5,8 @@ use core::ops::Range;
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
     keys::{Key, Touch},
+    passage::Stage,
+    scene::Past,
 };
 
 /// The display as it is built, whichever way it is held.
@@ -46,7 +48,24 @@ pub struct Frame {
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
     are_arrows_held: bool,
+    stage: Stage,
+    time: Time,
 }
+
+/// What a picture says of the time. Two that look and do the same are the same picture, whenever they were drawn.
+#[derive(Clone, Copy)]
+struct Time {
+    next_in: Option<u32>,
+    past: Past,
+}
+
+impl PartialEq for Time {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Time {}
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,6 +119,23 @@ pub enum Fit {
     Broken,
 }
 
+/// All that a picture says beside its dots.
+pub(crate) struct Said {
+    fit: Fit,
+    offer: Option<Meaning>,
+    waiting: Option<Waiting>,
+    held: Held,
+    arrows: [Option<Meaning>; 4],
+    /// Its target, values, names and title.
+    digests: [u32; 4],
+    /// Whether its name is cut, its words are unclear, its target has a name, OK answers, and the arrows are held.
+    marks: [bool; 5],
+    name_passed: Option<u8>,
+    names_read: NamesRead,
+    stage: Stage,
+    time: Time,
+}
+
 impl Frame {
     pub const fn new() -> Self {
         Self {
@@ -120,7 +156,34 @@ impl Frame {
             title: 0,
             is_answered: false,
             are_arrows_held: false,
+            stage: Stage::NONE,
+            time: Time { next_in: None, past: Past::NOTHING },
         }
+    }
+
+    /// When something on it looks different again, in milliseconds. Without one, nothing moves until something happens.
+    /// What a [`Trail`](crate::Trail) has on its way is not counted here.
+    pub const fn next_in(&self) -> Option<u32> {
+        self.time.next_in
+    }
+
+    pub(crate) fn moves(&mut self, every: u32) {
+        self.time.next_in = Some(self.time.next_in.map_or(every, |next| next.min(every)));
+    }
+
+    /// What it showed, for the next [`Moment`](crate::Moment).
+    pub const fn past(&self) -> Past {
+        self.time.past
+    }
+
+    /// How something ended is seen from its beginning once the picture is there, which takes so long: see
+    /// [`Passage`](crate::Passage).
+    pub const fn wait_with_end(&mut self, now: u32, time: u32) {
+        self.time.past.wait(now, time);
+    }
+
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.time.past = past;
     }
 
     pub fn fit(&self) -> Fit {
@@ -375,6 +438,46 @@ impl Frame {
         self.fit = self.fit.max(fit);
     }
 
+    /// To be given back to [`Self::say`], when something is drawn again and says nothing new.
+    pub(crate) const fn said(&self) -> Said {
+        // Without "..", so that nothing new is forgotten here.
+        let Self {
+            strips: _,
+            fit,
+            offer,
+            waiting,
+            held,
+            arrows,
+            target,
+            values,
+            names,
+            is_name_cut,
+            are_words_unclear,
+            has_named_target,
+            name_passed,
+            names_read,
+            title,
+            is_answered,
+            are_arrows_held,
+            stage,
+            time,
+        } = *self;
+        let marks = [is_name_cut, are_words_unclear, has_named_target, is_answered, are_arrows_held];
+        let digests = [target, values, names, title];
+        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, time }
+    }
+
+    pub(crate) const fn say(&mut self, said: Said) {
+        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, time } = said;
+        (self.fit, self.offer, self.waiting) = (fit, offer, waiting);
+        (self.held, self.arrows) = (held, arrows);
+        [self.target, self.values, self.names, self.title] = digests;
+        [self.is_name_cut, self.are_words_unclear, self.has_named_target, self.is_answered, self.are_arrows_held] =
+            marks;
+        (self.name_passed, self.names_read) = (name_passed, names_read);
+        (self.stage, self.time) = (stage, time);
+    }
+
     /// The strips from top to bottom.
     pub fn strips(&self) -> impl Iterator<Item = &[u8; WIDTH]> {
         self.strips.as_chunks().0.iter()
@@ -382,6 +485,27 @@ impl Frame {
 
     pub(crate) const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / STRIP_ROWS]) {
         self.strips = *strips;
+    }
+
+    /// All rows of a column, with the top one in bit 0.
+    pub(crate) fn column(&self, x: usize) -> u64 {
+        let strips = self.strips.as_chunks::<WIDTH>().0;
+        u64::from_le_bytes(core::array::from_fn(|strip| strips[strip][x]))
+    }
+
+    pub(crate) fn set_column(&mut self, x: usize, rows: u64) {
+        let strips = self.strips.as_chunks_mut::<WIDTH>().0;
+        for (strip, rows) in strips.iter_mut().zip(rows.to_le_bytes()) {
+            strip[x] = rows;
+        }
+    }
+
+    pub(crate) const fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    pub(crate) const fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
     }
 
     pub fn is_dark(&self, x: usize, y: usize) -> bool {

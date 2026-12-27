@@ -174,6 +174,9 @@ impl Portrait {
 
     pub(crate) fn draw(self, canvas: &mut Canvas<'_>, x: i32, y: i32) {
         let step = canvas.moment().ok_held_for.map_or(0, |time| (time / STEP) as usize);
+        if let Some(time) = canvas.moment().ok_held_for {
+            canvas.moves(STEP - time % STEP);
+        }
         let at = step % SINKS.len();
         let (drawing, eye, mouth) = self.grown.drawn();
         let blinks = step > 0 && BLINKS.contains(&at);

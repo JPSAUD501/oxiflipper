@@ -3,9 +3,9 @@
 use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
-    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
-    Graph, Grown, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait, Progress,
-    Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
+    self as design, Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face,
+    Fact, Found, Frame, Graph, Grown, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture,
+    Portrait, Progress, Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
@@ -106,6 +106,9 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Picture::Pins(&pins),
         Picture::Pins(&[(9, "3,3 V")]),
         Picture::Portrait(Portrait { grown: Grown::Old, face: Face::Angry }),
+        Picture::Goes(design::Scene::Listens(Icon::Radio, 3)),
+        Picture::Ended(design::Ending::Half, design::Scene::Copies),
+        Picture::Rings("07:30"),
     ] {
         say(Content::Message(message(picture)));
         say(Content::Invite(message(picture)));
@@ -521,7 +524,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "76f0d650", "0d881fa3", "8e319559"],
+        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "2255b525", "0d881fa3", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }
