@@ -23,7 +23,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Battery, Clock, Files, Images, Person, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_script::{Classes, Event, Fault, FileDoor, Language, PAGE, Reading, ScriptDoor, Values};
+use oxiflipper_script::{Classes, Device, Event, Fault, FileDoor, Language, PAGE, Reading, ScriptDoor, Values};
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{CardTrouble, Ending};
 
@@ -125,9 +125,11 @@ enum Came {
 }
 
 impl<'p, M: Machine> Engine<'p, M> {
-    /// The last that a script printed is in `printed`, as much as there is room for. Its own memory comes from the machine.
-    pub fn new(machine: M, printed: &'p mut [u8]) -> Self {
+    /// The last that a script printed is in `printed`, as much as there is room for. Its own memory comes from the machine,
+    /// and chance and the time of day from the device.
+    pub fn new(machine: M, device: &'static Device, printed: &'p mut [u8]) -> Self {
         let classes = Classes::new(host::CLASSES);
+        classes.use_device(device);
         for table in Which::TABLES.iter().filter(|table| !table.is_empty()) {
             // There is room for three times as many.
             _ = classes.register(table);

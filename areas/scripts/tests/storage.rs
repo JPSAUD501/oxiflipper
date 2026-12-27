@@ -54,10 +54,15 @@ impl Room {
     }
 }
 
+/// What the engine asks by itself: chance, and a clock that stands still.
+static CHIP: oxiflipper_script::Device =
+    oxiflipper_script::Device { random: || 4, now: || Some(1_798_292_730_007), ahead: |_| 0 };
+
 /// The task of the device that has the scripts.
 async fn works(room: &Room) {
     let mut printed = vec![0; 8 * 1024];
-    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &mut printed);
+    let mut engine =
+        Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &CHIP, &mut printed);
     let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;

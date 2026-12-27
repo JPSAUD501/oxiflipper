@@ -73,6 +73,7 @@ pub const SCRIPTS: &[(&str, &str)] = &[
     ("part.js", include_str!("script_test/part.js")),
     ("library.js", include_str!("script_test/library.js")),
     ("codes.js", include_str!("script_test/codes.js")),
+    ("curves.js", include_str!("script_test/curves.js")),
     ("typed.ts", include_str!("script_test/typed.ts")),
     ("mixed.js", include_str!("script_test/mixed.js")),
     ("part.ts", include_str!("script_test/part.ts")),
@@ -111,6 +112,7 @@ async fn run() {
     loads(&arena, &mut found).await;
     library(&arena, &mut found).await;
     expressions(&arena, &mut found).await;
+    curves(&arena, &mut found).await;
     types(&arena, &mut found).await;
     drop(area);
     found.check("bytes free after all of it", arena.free() as u32, all as u32);
@@ -189,6 +191,18 @@ async fn expressions(arena: &Arena, found: &mut Findings) {
     note(found, "bytes that the code of the expressions took", whole - engine.size());
 }
 
+async fn curves(arena: &Arena, found: &mut Findings) {
+    let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::JavaScript));
+    let mut times = Times::default();
+    times.read(&mut engine, Read { name: "curves.js", names: None, is_first: true }).await;
+    let whole = engine.size();
+    let mut host = Host::new(&[]);
+    let is_over = run_to_end(&mut engine, &mut host, &mut times).await;
+    found.is("curves.js comes to its end", is_over);
+    found.is("the curves and the dates are right", host.text() == b"0.5 1.4142135623730951 2026-12-26 10");
+    note(found, "bytes that the code of the curves took", whole - engine.size());
+}
+
 /// Each language has a reader of its own. A script of one can load a file of the other, whichever it is.
 async fn types(arena: &Arena, found: &mut Findings) {
     let mut engine = defmt::unwrap!(Engine::take(arena, &made::MANIFEST, Language::TypeScript));
@@ -261,6 +275,7 @@ enum Next {
 /// Runs the script whose first file was read. It says whether it came to its end without an error.
 async fn run_to_end(engine: &mut Engine<'_>, host: &mut Host, times: &mut Times) -> bool {
     let classes = Classes::new(host::CLASSES);
+    classes.use_device(&host::DEVICE);
     let mut next = Next::Start;
     let mut since = Instant::now();
     loop {

@@ -8,8 +8,7 @@
 
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{
-    Classes, Code, EXPRESSIONS, File, FileDoor, JavaScript, Language, Object, Part, Script, ScriptDoor, TypeScript,
-    prepare,
+    Classes, Code, File, FileDoor, JavaScript, Language, Loaded, Object, Part, Script, ScriptDoor, TypeScript, prepare,
 };
 
 /// The methods of a script that are files of their own. They come as code, which has to be of the same version as the
@@ -73,7 +72,7 @@ pub struct AtHand<const BLOCK: usize, const SCRATCH: usize> {
     /// How much of the block the script has.
     size: usize,
     library: fn(Part) -> &'static [u8],
-    has_expressions: bool,
+    loaded: Loaded,
 }
 
 /// The code of the parts at hand, which is nothing for one that is not there.
@@ -92,7 +91,13 @@ impl Library for Shelf {
 
 impl<const BLOCK: usize, const SCRATCH: usize> AtHand<BLOCK, SCRATCH> {
     pub const fn new(library: fn(Part) -> &'static [u8]) -> Self {
-        Self { block: [0; BLOCK], scratch: [0; SCRATCH], size: 0, library, has_expressions: false }
+        Self {
+            block: [0; BLOCK],
+            scratch: [0; SCRATCH],
+            size: 0,
+            library,
+            loaded: Loaded { expressions: None, curves: None },
+        }
     }
 }
 
@@ -148,7 +153,7 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
         classes: &Classes,
         with: impl AsyncFnOnce(&mut dyn ScriptDoor, &mut Self::Library) -> T,
     ) -> Result<T, ProblemCode> {
-        classes.bring(self.has_expressions.then_some(EXPRESSIONS));
+        classes.bring(self.loaded);
         let script = Script::resume(self.block.get_mut(..self.size).unwrap_or_default(), classes);
         let mut script = Open(script, |script| _ = Script::pause(script));
         Ok(with(script.0.as_mut().ok_or(ProblemCode::Failed)?, &mut Shelf(self.library)).await)
@@ -156,7 +161,8 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
 
     async fn bring(&mut self, code: Code) -> Result<(), ProblemCode> {
         match code {
-            Code::Expressions => self.has_expressions = true,
+            Code::Expressions => self.loaded.expressions = Loaded::ALL.expressions,
+            Code::Curves => self.loaded.curves = Loaded::ALL.curves,
         }
         Ok(())
     }
@@ -166,6 +172,6 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
     }
 
     fn free(&mut self) {
-        (self.size, self.has_expressions) = (0, false);
+        (self.size, self.loaded) = (0, Loaded::default());
     }
 }

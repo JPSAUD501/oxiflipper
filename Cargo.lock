@@ -2507,6 +2507,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-rescue",
  "oxiflipper-rfid",
+ "oxiflipper-script",
  "oxiflipper-script-library",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
@@ -3929,6 +3930,7 @@ dependencies = [
 name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
+ "libm",
  "oxiflipper-golden",
  "oxiflipper-script-library",
  "oxiflipper-stays",

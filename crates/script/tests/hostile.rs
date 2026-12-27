@@ -8,7 +8,7 @@ extern crate alloc;
 mod shell;
 
 use oxiflipper_script::{
-    CallId, Classes, Event, Fault, FileDoor, Function, PAGE, Part, Reading, Script, Text, Value, shrink,
+    CallId, Classes, Event, Fault, FileDoor, Function, Loaded, PAGE, Part, Reading, Script, Text, Value, shrink,
 };
 use proptest::prelude::*;
 use shell::turns::{self, Names, Pace, Source, Steps};
@@ -159,7 +159,7 @@ impl Pace for Turns {
 /// How many turns a file takes to its end, to be read and to run.
 fn turns(text: &str) -> Turns {
     let mut memory = vec![0; 128 * 1024];
-    let classes = Classes::new(shell::CLASSES);
+    let classes = turns::classes(shell::CLASSES);
     let mut script = Script::new(&mut memory, &classes).expect("there is memory");
     for part in Part::ALL {
         script.offer(part, true);
@@ -169,7 +169,7 @@ fn turns(text: &str) -> Turns {
     loop {
         match turns.run(&mut script) {
             Event::Paused { .. } => {}
-            Event::NeedsCode(code) => turns::bring(&classes, code),
+            Event::NeedsCode(_) => classes.bring(Loaded::ALL),
             Event::Needs(part) => turns::load_part(&mut script, part, &mut turns).expect("there is room"),
             Event::Failed(fault) => panic!("{fault:?}: {text:.200}"),
             _ => return turns,

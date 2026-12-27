@@ -1,4 +1,4 @@
-# 15468 of 16552 pass.
+# 15506 of 16552 pass.
 language/arguments-object/10.6-13-c-1-s
 language/arguments-object/10.6-13-c-2-s
 language/arguments-object/10.6-13-c-3-s
@@ -15,7 +15,6 @@ language/arguments-object/S10.6_A5_T4
 language/comments/S7.4_A1_T1
 language/comments/S7.4_A2_T1
 language/computed-property-names/class/static/method-number-order
-language/expressions/addition/S11.6.1_A2.2_T2
 language/expressions/addition/S11.6.1_A4_T3
 language/expressions/addition/S11.6.1_A4_T4
 language/expressions/addition/S11.6.1_A4_T5
@@ -25,8 +24,6 @@ language/expressions/addition/S11.6.1_A4_T8
 language/expressions/addition/S11.6.1_A4_T9
 language/expressions/arrow-function/ArrowFunction_restricted-properties
 language/expressions/assignment/11.13.1-4-14-s
-language/expressions/assignment/11.13.1-4-28gs
-language/expressions/assignment/11.13.1-4-29gs
 language/expressions/assignment/11.13.1-4-6-s
 language/expressions/assignment/8.12.5-3-b_1
 language/expressions/assignment/destructuring/default-expr-throws-iterator-return-is-not-callable
@@ -46,7 +43,6 @@ language/expressions/await/await-in-nested-generator
 language/expressions/bitwise-and/order-of-evaluation
 language/expressions/bitwise-or/order-of-evaluation
 language/expressions/bitwise-xor/order-of-evaluation
-language/expressions/call/S11.2.3_A4_T5
 language/expressions/class/class-name-ident-await
 language/expressions/class/class-name-ident-await-escaped
 language/expressions/class/elements/arrow-body-derived-cls-indirect-eval-contains-superproperty-1
@@ -99,7 +95,6 @@ language/expressions/class/restricted-properties
 language/expressions/class/static-init-await-reference
 language/expressions/class/subclass-builtins/subclass-ArrayBuffer
 language/expressions/class/subclass-builtins/subclass-DataView
-language/expressions/class/subclass-builtins/subclass-Date
 language/expressions/class/subclass-builtins/subclass-Float32Array
 language/expressions/class/subclass-builtins/subclass-Float64Array
 language/expressions/class/subclass-builtins/subclass-Function
@@ -118,7 +113,6 @@ language/expressions/compound-assignment/S11.13.2_A4.2_T2.3
 language/expressions/compound-assignment/S11.13.2_A4.2_T2.7
 language/expressions/compound-assignment/S11.13.2_A4.2_T2.9
 language/expressions/delete/11.4.1-4.a-10
-language/expressions/delete/11.4.1-4.a-9-s
 language/expressions/delete/S11.4.1_A2.2_T3
 language/expressions/delete/super-property
 language/expressions/delete/super-property-method
@@ -325,18 +319,6 @@ language/expressions/equals/S11.9.1_A4.1_T1
 language/expressions/equals/S11.9.1_A4.1_T2
 language/expressions/equals/S11.9.1_A4.3
 language/expressions/equals/S11.9.1_A6.2_T2
-language/expressions/exponentiation/applying-the-exp-operator_A10
-language/expressions/exponentiation/applying-the-exp-operator_A11
-language/expressions/exponentiation/applying-the-exp-operator_A12
-language/expressions/exponentiation/applying-the-exp-operator_A14
-language/expressions/exponentiation/applying-the-exp-operator_A16
-language/expressions/exponentiation/applying-the-exp-operator_A17
-language/expressions/exponentiation/applying-the-exp-operator_A18
-language/expressions/exponentiation/applying-the-exp-operator_A20
-language/expressions/exponentiation/applying-the-exp-operator_A22
-language/expressions/exponentiation/applying-the-exp-operator_A23
-language/expressions/exponentiation/applying-the-exp-operator_A4
-language/expressions/exponentiation/exp-operator-precedence-update-expression-semantics
 language/expressions/exponentiation/order-of-evaluation
 language/expressions/function/static-init-await-binding
 language/expressions/function/static-init-await-reference
@@ -359,7 +341,6 @@ language/expressions/import.meta/syntax/goal-module-nested-function
 language/expressions/in/S11.8.7_A2.1_T1
 language/expressions/in/S11.8.7_A2.4_T1
 language/expressions/in/private-field-rhs-await-absent
-language/expressions/instanceof/S11.8.6_A6_T2
 language/expressions/instanceof/S11.8.6_A7_T3
 language/expressions/instanceof/S15.3.5.3_A2_T2
 language/expressions/instanceof/S15.3.5.3_A2_T6
@@ -383,7 +364,6 @@ language/expressions/logical-or/S11.11.2_A3_T2
 language/expressions/modulus/S11.5.3_A4_T2
 language/expressions/modulus/S11.5.3_A4_T5
 language/expressions/modulus/S11.5.3_A4_T6
-language/expressions/modulus/S11.5.3_A4_T7
 language/expressions/modulus/order-of-evaluation
 language/expressions/multiplication/S11.5.1_A4_T2
 language/expressions/multiplication/S11.5.1_A4_T4
@@ -392,7 +372,6 @@ language/expressions/multiplication/S11.5.1_A4_T6
 language/expressions/multiplication/S11.5.1_A4_T7
 language/expressions/multiplication/S11.5.1_A4_T8
 language/expressions/multiplication/order-of-evaluation
-language/expressions/new/S11.2.2_A4_T5
 language/expressions/object/__proto__-fn-name
 language/expressions/object/computed-property-name-topropertykey-before-value-evaluation
 language/expressions/object/fn-name-accessor-get
@@ -425,8 +404,6 @@ language/expressions/property-accessors/S11.2.1_A4_T3
 language/expressions/property-accessors/S11.2.1_A4_T4
 language/expressions/property-accessors/S11.2.1_A4_T5
 language/expressions/property-accessors/S11.2.1_A4_T7
-language/expressions/property-accessors/S11.2.1_A4_T8
-language/expressions/property-accessors/S11.2.1_A4_T9
 language/expressions/right-shift/order-of-evaluation
 language/expressions/strict-does-not-equals/S11.9.5_A4.1_T1
 language/expressions/strict-does-not-equals/S11.9.5_A4.1_T2
@@ -457,11 +434,8 @@ language/expressions/tagged-template/invalid-escape-sequences
 language/expressions/template-literal/tv-line-continuation
 language/expressions/this/*
 language/expressions/typeof/built-in-exotic-objects-no-call
-language/expressions/typeof/built-in-functions
 language/expressions/typeof/built-in-ordinary-objects-no-call
 language/expressions/typeof/get-value
-language/expressions/typeof/number
-language/expressions/typeof/string
 language/expressions/unary-minus/S11.4.7_A4.2
 language/expressions/unary-plus/S9.3_A2_T2
 language/expressions/unary-plus/S9.3_A3_T2
@@ -748,7 +722,6 @@ language/statements/class/definition/fn-name-accessor-set
 language/statements/class/definition/fn-name-gen-method
 language/statements/class/definition/fn-name-method
 language/statements/class/definition/fn-name-static-precedence-order
-language/statements/class/definition/invalid-extends
 language/statements/class/definition/methods-restricted-properties
 language/statements/class/definition/prototype-getter
 language/statements/class/elements/arrow-body-derived-cls-indirect-eval-contains-superproperty-1
@@ -802,7 +775,6 @@ language/statements/class/static-init-await-binding-valid
 language/statements/class/strict-mode/*
 language/statements/class/subclass-builtins/subclass-ArrayBuffer
 language/statements/class/subclass-builtins/subclass-DataView
-language/statements/class/subclass-builtins/subclass-Date
 language/statements/class/subclass-builtins/subclass-Float32Array
 language/statements/class/subclass-builtins/subclass-Float64Array
 language/statements/class/subclass-builtins/subclass-Function
@@ -819,7 +791,6 @@ language/statements/class/subclass-builtins/subclass-WeakMap
 language/statements/class/subclass-builtins/subclass-WeakSet
 language/statements/class/subclass/builtin-objects/ArrayBuffer/*
 language/statements/class/subclass/builtin-objects/DataView/*
-language/statements/class/subclass/builtin-objects/Date/*
 language/statements/class/subclass/builtin-objects/Function/*
 language/statements/class/subclass/builtin-objects/GeneratorFunction/*
 language/statements/class/subclass/builtin-objects/Map/*
@@ -857,9 +828,7 @@ language/statements/function/13.2-19-b-3gs
 language/statements/function/13.2-2-s
 language/statements/function/13.2-30-s
 language/statements/function/13.2-4-s
-language/statements/function/S13.2.1_A5_T2
 language/statements/function/S13.2.2_A8_T3
-language/statements/function/S13_A18
 language/statements/function/static-init-await-binding-valid
 language/statements/generators/default-proto
 language/statements/generators/prototype-relation-to-function
@@ -867,8 +836,6 @@ language/statements/generators/restricted-properties
 language/statements/labeled/value-await-non-module
 language/statements/labeled/value-await-non-module-escaped
 language/statements/let/static-init-await-binding-valid
-language/statements/return/S12.9_A4
-language/statements/try/S12.14_A17
 language/statements/try/scope-catch-block-lex-open
 language/statements/try/static-init-await-binding-valid
 language/statements/variable/12.2.1-10-s
@@ -884,13 +851,9 @@ language/statements/variable/static-init-await-binding-valid
 language/types/number/S8.5_A1
 language/types/number/S8.5_A12.1
 language/types/number/S8.5_A12.2
-language/types/number/S8.5_A13_T2
-language/types/number/S8.5_A14_T1
-language/types/number/S8.5_A14_T2
 language/types/object/S8.6.2_A5_T1
 language/types/object/S8.6.2_A5_T2
 language/types/object/S8.6.2_A5_T3
 language/types/object/S8.6.2_A5_T4
-language/types/object/S8.6.2_A7
 language/types/reference/S8.7.1_A1
 language/types/reference/S8.7.2_A3

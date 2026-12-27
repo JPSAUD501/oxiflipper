@@ -16,8 +16,8 @@ use alloc::vec::Vec;
 use core::fmt::Write;
 
 use oxiflipper_script::{
-    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, List, Member, Object, PAGE, Part, Script,
-    Text, Value, Values,
+    Bytes, CallId, Class, ClassId, Classes, Event, Fault, Function, Kept, List, Loaded, Member, Object, PAGE, Part,
+    Script, Text, Value, Values,
 };
 
 use super::show::{self, MOST_TEXT, arguments, show};
@@ -336,7 +336,7 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
     let files = session.files.into_iter().map(|(path, real)| (path, open(&real))).chain(session.texts).collect();
     let Session { answers, events, stop, .. } = session;
     let mut world = World { files, answers, events, stop, ..World::default() };
-    let classes = Classes::new(CLASSES);
+    let classes = turns::classes(CLASSES);
     let started =
         Script::new(memory, &classes).and_then(|mut script| World::set_up(&mut script, &main).map(|()| script));
     let mut script = match started {
@@ -441,8 +441,8 @@ impl World {
                         Ok(())
                     }
                 },
-                Event::NeedsCode(code) => {
-                    turns::bring(classes, code);
+                Event::NeedsCode(_) => {
+                    classes.bring(Loaded::ALL);
                     Ok(())
                 }
                 Event::Needs(part) => turns::load_part(&mut script, part, pace),

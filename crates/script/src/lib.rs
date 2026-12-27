@@ -21,7 +21,8 @@
 //! - **It is its block.** Between any two runs a script can be [put down](Script::pause). Then the block can move, and the
 //!   place of the machine can be lent to something else.
 //! - **It does nothing by itself.** A script reaches the device only through the [classes](Classes) that it is given. A
-//!   call is an [`Event`], and the host answers it when it is ready: after a delay, a dialog or an answer by radio.
+//!   call is an [`Event`], and the host answers it when it is ready: after a delay, a dialog or an answer by radio. What the
+//!   engine reads by itself are the time and chance, from a [`Device`].
 //!
 //! # What it promises
 //!
@@ -43,8 +44,10 @@ mod bodies;
 mod builtin;
 #[cfg(test)]
 mod check;
+mod circle;
 mod code;
 mod collector;
+mod curves;
 mod device;
 mod door;
 mod doors;
@@ -55,6 +58,7 @@ mod language;
 mod lexer;
 mod library;
 mod machine;
+mod math;
 mod memory;
 mod names;
 mod number;
@@ -70,7 +74,8 @@ mod text;
 mod value;
 mod word;
 
-pub use device::Code;
+pub use curves::curve;
+pub use device::{Code, Curves, Device, Loaded};
 pub use door::{
     Argument, Bytes, Choice, Class, ClassId, Classes, Fields, Function, Kept, List, Member, Object, OneOf, Text, Values,
 };

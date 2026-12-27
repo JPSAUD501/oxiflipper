@@ -7,6 +7,7 @@
 
 use core::cell::Cell;
 
+use crate::device::{Curves, Device, Loaded};
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
@@ -62,14 +63,16 @@ const TABLES: usize = 32;
 /// The classes of the host and of its modules. They stay for as long as a script runs that can reach them.
 pub struct Classes {
     tables: [Cell<&'static [Class]>; TABLES],
-    expressions: Cell<Option<Expressions>>,
+    device: Cell<Option<&'static Device>>,
+    loaded: Cell<Loaded>,
 }
 
 impl Classes {
     /// The first of these classes has the names that a script finds without a module, such as `print`.
     pub const fn new(first: &'static [Class]) -> Self {
         let tables = [const { Cell::new([].as_slice()) }; TABLES];
-        let classes = Self { tables, expressions: Cell::new(None) };
+        let loaded = Loaded { expressions: None, curves: None };
+        let classes = Self { tables, device: Cell::new(None), loaded: Cell::new(loaded) };
         classes.tables[0].replace(first);
         classes
     }
@@ -95,13 +98,26 @@ impl Classes {
         None
     }
 
-    /// Says where the code is that a script [needs](crate::Event::NeedsCode), or that it is not there any more.
-    pub fn bring(&self, expressions: Option<Expressions>) {
-        self.expressions.set(expressions);
+    /// What the engine asks the device for by itself. Without it there is no chance and no time.
+    pub fn use_device(&self, device: &'static Device) {
+        self.device.set(Some(device));
+    }
+
+    /// Says which of the code is there that a script can [need](crate::Event::NeedsCode).
+    pub fn bring(&self, loaded: Loaded) {
+        self.loaded.set(loaded);
+    }
+
+    pub(crate) fn device(&self) -> Option<&'static Device> {
+        self.device.get()
     }
 
     pub(crate) fn expressions(&self) -> Option<Expressions> {
-        self.expressions.get()
+        self.loaded.get().expressions
+    }
+
+    pub(crate) fn curves(&self) -> Option<Curves> {
+        self.loaded.get().curves
     }
 
     pub(crate) fn get(&self, class: u8) -> Option<&'static Class> {

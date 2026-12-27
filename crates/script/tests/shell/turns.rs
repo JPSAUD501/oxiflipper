@@ -3,10 +3,11 @@
 //! How a host gives the engine its turns: reading a file, and making room.
 
 use alloc::vec;
+use core::sync::atomic::{AtomicU32, Ordering};
 
 use oxiflipper_script::{
-    CallId, Class, ClassId, Classes, Code, EXPRESSIONS, Event, Fault, File, FileDoor, Grammar, JavaScript, Language,
-    Object, Part, Reading, Script, TypeScript,
+    CallId, Class, ClassId, Classes, Device, Event, Fault, File, FileDoor, Grammar, JavaScript, Language, Object, Part,
+    Reading, Script, TypeScript,
 };
 
 /// Who gives the turns. A test only does it, and `tools/script-count` counts what each one takes.
@@ -59,11 +60,19 @@ pub fn load<'m>(
     (script, call)
 }
 
-/// Gives the script the code for the chip that it needs, which is a file of its own on the device.
-pub fn bring(classes: &Classes, code: Code) {
-    match code {
-        Code::Expressions => classes.bring(Some(EXPRESSIONS)),
-    }
+/// A device whose clock stands still, in a place that is as UTC. Its chance is none.
+pub static DEVICE: Device = Device { random, now: || Some(1_798_292_730_007), ahead: |_| 0 };
+
+fn random() -> u32 {
+    static STATE: AtomicU32 = AtomicU32::new(1);
+    STATE.fetch_add(0x9e37_79b9, Ordering::Relaxed).wrapping_mul(0x85eb_ca6b)
+}
+
+/// The classes of a script that has this device, and what else it asks its host for.
+pub fn classes(first: &'static [Class]) -> Classes {
+    let classes = Classes::new(first);
+    classes.use_device(&DEVICE);
+    classes
 }
 
 /// Gives the script a part of the library that it needs.

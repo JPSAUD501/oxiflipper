@@ -12,7 +12,7 @@ use core::panic::{Location, PanicInfo};
 use core::pin::Pin;
 use core::ptr::NonNull;
 
-use oxiflipper_script::Expressions;
+use oxiflipper_script::{Curves, Expressions};
 
 use crate::door::{Area, Desk, Door, Opened, live};
 use crate::ports::Ports;
@@ -45,6 +45,7 @@ pub enum Brings {
     Runner(Runner),
     /// What the engine has beside them, for the scripts that use it.
     Expressions(Expressions),
+    Curves(Curves),
 }
 
 pub type Panicked = fn(Option<&Location<'_>>) -> !;

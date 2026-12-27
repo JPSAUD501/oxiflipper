@@ -233,6 +233,9 @@ pub(crate) enum Root {
     Promises,
     Streams,
     Expressions,
+    Math,
+    Dates,
+    Written,
     /// An object with what the script put on the functions and the prototypes of the engine: an object for each of them.
     /// The lists of the tagged templates that ran are there too.
     Changed,
@@ -240,7 +243,7 @@ pub(crate) enum Root {
     Symbols,
 }
 
-pub(crate) const ROOT_COUNT: usize = 23;
+pub(crate) const ROOT_COUNT: usize = 26;
 
 /// Why something did not come to its end.
 pub(crate) enum End {

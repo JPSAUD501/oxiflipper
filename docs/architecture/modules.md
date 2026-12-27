@@ -14,7 +14,7 @@ cargo modules --example script_test             # the same for the script engine
 scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_test EMULATOR
 ```
 
-A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which says what it brings: an area, or half of the script engine. The files for the card end up in `target/modules`.
+A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which says what it brings: an area, or a piece of the script engine. The files for the card end up in `target/modules`.
 
 ## Only from the same build
 
@@ -67,9 +67,11 @@ At first the block takes all that is left, because nobody knows how large the fi
 
 When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
 
-Most of what a list or a text can do, all that `Object` has, iterators, promises and `RegExp` are JavaScript of ours, in [seven files](../../crates/script/library) beside the engine. `cargo modules` compiles each of them with the reader of the engine, and the manifest has them like the modules. The runner does not know the names in them. When a script asks a list for something that it does not have, the code for lists is copied from the card into the block of the script, and the step begins again. No reader has to come for that, because the code has no address in it. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
+Most of what a list or a text can do, all that `Object` has, iterators, promises, `RegExp`, `Date` and much of `Math` are JavaScript of ours, in [files](../../crates/script/library) beside the engine. `cargo modules` compiles each of them with the reader of the engine, and the manifest has them like the modules. The runner does not know the names in them. When a script asks a list for something that it does not have, the code for lists is copied from the card into the block of the script, and the step begins again. No reader has to come for that, because the code has no address in it. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
 
-What reads and runs a regular expression is code for the chip that most scripts do without, so it is a module of its own, `script_regexp`. It comes when a script first uses an expression, and stands in the gap beside the block. If the gap is too small, the block gets smaller by so much.
+What reads and runs a regular expression is code for the chip that most scripts do without, so it is a module of its own, `script_regexp`. So are the sine, the logarithms and the powers with a fraction: `script_curves`. Such a module comes when a script first uses it, and stands in the gap beside the block until the script ends. When there is no gap for it, the block gets smaller by so much, and a script that uses all of its memory ends with an error instead.
+
+What the engine asks of the device by itself is chance, the time, and how far the clock of the place is ahead of UTC. The clock of the chip knows no zone, so today a host has to answer 0 there.
 
 ## How it is moved to where there is room
 

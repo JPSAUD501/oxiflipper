@@ -610,6 +610,20 @@ impl Machine<'_> {
                 Word::Symbol => &[Word::Constructor, Word::Description, Word::ToString, Word::ValueOf],
                 Word::Error => &[Word::Constructor, Word::Name, Word::Message, Word::Stack, Word::ToString],
                 Word::ArrayBuffer => &[Word::Constructor, Word::ByteLength, Word::Slice],
+                // It is no prototype, but an object of the engine like them.
+                Word::Math => &[
+                    Word::Pi,
+                    Word::Abs,
+                    Word::Ceil,
+                    Word::Floor,
+                    Word::Max,
+                    Word::Min,
+                    Word::Random,
+                    Word::Round,
+                    Word::Sign,
+                    Word::Sqrt,
+                    Word::Trunc,
+                ],
                 kind if kind.is_error() => &[Word::Constructor, Word::Name, Word::Message],
                 _ => &[Word::Constructor, Word::Buffer, Word::ByteLength, Word::Length],
             },
@@ -641,6 +655,7 @@ impl Machine<'_> {
             Tag::Prototype(Word::Array) => Some(Part::Lists),
             Tag::Prototype(Word::ToText) => Some(Part::Texts),
             Tag::Native(Word::Object) => Some(Part::Objects),
+            Tag::Prototype(Word::Math) => Some(Part::Math),
             _ => None,
         }
     }
@@ -715,6 +730,7 @@ impl Machine<'_> {
                 Some(trace) => self.stack_text(trace)?,
                 None => Value::UNDEFINED,
             },
+            Word::Pi => self.new_number(core::f64::consts::PI)?,
             Word::Description => self.description(self.unboxed(this))?,
             Word::ByteLength if !self.is_plain(this) => Value::int(self.bytes(this).len() as i32),
             Word::Buffer => self.block_of(this, Shape::View).map_or(Value::UNDEFINED, |view| self.memory.get(view, 0)),
@@ -805,6 +821,7 @@ impl Machine<'_> {
             Found::Member(holder) => {
                 let Some(there) = self.member(holder, holder, key)? else { return Ok(None) };
                 let lets = match (self.kind(value), key.tag()) {
+                    _ if holder == Value::prototype(Word::Math) && self.number(there).is_some() => 0,
                     (_, Tag::Int(_)) => Lets::SHOW,
                     (Kind::Function, Tag::Known(Word::Prototype)) => Lets::WRITE,
                     (Kind::Function, _) => Lets::CHANGE,

@@ -197,3 +197,17 @@ for (let n = 100; n < 3000; n = n * 2) { try { new RegExp('(?<=' + '(?:ab|c)*'.r
 for (let n = 10; n < 200; n += 50) { try { let t = ''; for (let i = 0; i < n; i++) { t += '(?<a' + i + '>.)?'; } let e = new RegExp('(?:' + t + ')*b', 'g'); e.exec('ac'.repeat(n)); 'acab'.replace(e, '$<a1>$1$20'); } catch { } }
 //-- sets with many letters
 let t = ''; for (let i = 0; i < 1200; i++) { t += '\\u' + (4096 + 2 * i).toString(16); if (i % 300 === 9) { try { let e = new RegExp('[^' + t + ']+$', 'iu'); e.test('éσаb'.repeat(90)); } catch { } } }
+//-- the largest of a long list
+let a = []; for (let i = 0; i < 12000; i++) { a[i] = i % 7 === 0 ? '' + i : i; } while (true) { Math.max.apply(null, a); Math.hypot.apply(null, a); Math.min.apply(null, a); }
+//-- the largest of values that ask the script
+let v = { valueOf() { return Math.max(1, {}); } }; let a = []; a.length = 3000; a.fill(v); while (true) { Math.max.apply(null, a); }
+//-- a value that asks for the largest of itself
+let v = { valueOf() { return Math.max(v, 1); } }; Math.max(v);
+//-- every curve
+while (true) { for (let x = 1e-300; x < 1e300; x = x * 1e9) { Math.sin(x); Math.tan(x); Math.pow(x, 1.1); Math.atanh(x); Math.sinh(x); Math.cbrt(x); Math.clz32(x); 1.0000001 ** x; } }
+//-- dates from long texts
+let t = '1 '; while (true) { t += t + 'Jan:'; new Date(t); Date.parse('2026-12-26T10:00:00.' + t); Date.parse('(' + t); }
+//-- dates with parts that ask the script
+let v = { valueOf() { return new Date(v, 1); } }; new Date(v, 1);
+//-- many dates
+let all = []; while (true) { let d = new Date(all.length * 1e9, 1); d.setMonth(1e300); all.push(d); d.toString(); d.mine = d; d < all[0]; }

@@ -24,7 +24,7 @@ use oxiflipper_firmware_modules::{
     script::{self, Opened},
 };
 use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, read};
-use oxiflipper_script::{Classes, Code, Expressions, Fault, FileDoor, Language, Object, Part, ScriptDoor, shrink};
+use oxiflipper_script::{Classes, Code, Fault, FileDoor, Language, Loaded, Object, Part, ScriptDoor, shrink};
 
 use crate::arena::{Arena, Block};
 
@@ -48,8 +48,9 @@ pub struct Engine<'a> {
     manifest: &'static Manifest,
     block: Block<'a>,
     place: Block<'a>,
-    /// Where the code is that these lead to.
-    expressions: Option<(Expressions, Block<'a>)>,
+    loaded: Loaded,
+    /// Where that code is.
+    codes: [Option<Block<'a>>; Code::COUNT],
 }
 
 /// The half that reads files. It goes when this is dropped, and what it read is in the block.
@@ -63,7 +64,7 @@ pub struct Reader<'e> {
 pub struct Runner<'e> {
     half: script::Runner,
     block: &'e mut [u8],
-    expressions: Option<Expressions>,
+    loaded: Loaded,
 }
 
 impl<'a> Engine<'a> {
@@ -78,7 +79,8 @@ impl<'a> Engine<'a> {
         let place = place.next_multiple_of(ALIGN);
         let left = arena.widest().checked_sub(place).filter(|left| *left > 0)?;
         let take = |size| arena.block(Layout::from_size_align(size, ALIGN).ok()?);
-        Some(Self { manifest, block: take(left / ALIGN * ALIGN)?, place: take(place)?, expressions: None })
+        let (block, place) = (take(left / ALIGN * ALIGN)?, take(place)?);
+        Some(Self { manifest, block, place, loaded: Loaded::default(), codes: [const { None }; Code::COUNT] })
     }
 
     /// The bytes that the script has.
@@ -113,8 +115,7 @@ impl<'a> Engine<'a> {
     pub async fn runner<B: Bytes>(&mut self, file: &mut B) -> Result<Runner<'_>, Refusal<B::Error>> {
         let (head, _) = self.place.load(self.manifest, RUNNER, file).await?;
         let Brings::Runner(half) = head.brings else { return Err(Refusal::Unknown) };
-        let expressions = self.expressions.as_ref().map(|(expressions, _)| *expressions);
-        Ok(Runner { half, block: self.block.bytes(), expressions })
+        Ok(Runner { half, block: self.block.bytes(), loaded: self.loaded })
     }
 
     /// Loads the code that the script needs, and keeps it. When there is no gap for it, the block gets smaller by so much.
@@ -130,9 +131,11 @@ impl<'a> Engine<'a> {
         let mut block = arena.block(layout).ok_or(Refusal::NoRoom)?;
         let (head, _) = block.load(self.manifest, code.module(), file).await?;
         match (code, head.brings) {
-            (Code::Expressions, Brings::Expressions(brought)) => self.expressions = Some((brought, block)),
+            (Code::Expressions, Brings::Expressions(brought)) => self.loaded.expressions = Some(brought),
+            (Code::Curves, Brings::Curves(brought)) => self.loaded.curves = Some(brought),
             _ => return Err(Refusal::Unknown),
         }
+        self.codes[code as usize] = Some(block);
         Ok(())
     }
 }
@@ -172,7 +175,7 @@ impl Runner<'_> {
     /// order. None when the block has no script.
     pub fn resume<'r>(&'r mut self, classes: &'r Classes) -> Option<Opened<'r, dyn ScriptDoor + 'r>> {
         // Whatever they knew, only the code of this engine is there for as long as the script runs.
-        classes.bring(self.expressions);
+        classes.bring(self.loaded);
         // SAFETY: as in `Reader::open`.
         unsafe { self.half.open(self.block, classes) }
     }

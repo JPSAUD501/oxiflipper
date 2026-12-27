@@ -44,6 +44,8 @@ pub(crate) fn hint(word: Word, index: usize) -> Option<Hint> {
         | Word::ArrayBuffer => [number, None, None],
         Word::AggregateError | Word::Own | Word::Define => [None, text, None],
         Word::ErrorToString => [None, text, text],
+        Word::Curve => [None, number, number],
+        word if word.is_of_math() => [number, None, None],
         word if word.is_error() => [text, None, None],
         _ => [None, None, None],
     };
@@ -230,6 +232,9 @@ impl Machine<'_> {
                     is_plain => Ok(Value::bool(!is_plain && !self.is_plain(this) && self.climb(value, this)? == this)),
                 }
             }
+
+            Word::Clock | Word::Curve => self.do_math(word, call.this + 2, count),
+            word if word.is_of_math() => self.do_math(word, call.this + 2, count),
 
             // What only the library calls.
             Word::Own => {

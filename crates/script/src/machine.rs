@@ -55,7 +55,7 @@ pub(crate) enum Stop {
     Left(u32),
     /// The step waits for a part of the library.
     Needs(Part),
-    /// The step waits for code that is a file of its own.
+    /// It waits for code that is a file of its own.
     NeedsCode(Code),
     /// There is nothing to do until the host does something.
     Idle,
@@ -186,7 +186,7 @@ pub(crate) struct Machine<'m> {
     pub thrown: Option<Fault>,
     look: usize,
     pub is_over: bool,
-    /// What the last step gave up for.
+    /// What the last step gave up for, up to when that is there.
     pub needs: Option<Part>,
     pub needs_code: Option<Code>,
 
@@ -847,6 +847,17 @@ impl<'m> Machine<'m> {
             }
 
             Tag::Native(word) => {
+                if matches!(word, Word::Max | Word::Min)
+                    && let Some(index) = self.next_to_convert(self.memory.depth - count, count)?
+                {
+                    let operand = count - 1 - index;
+                    if !self.converts(operand, Hint::Number, Some(call)) {
+                        let number = self.number_value(self.below(operand))?;
+                        self.set_below(operand, number);
+                        self.next = Some(call);
+                    }
+                    return Ok(None);
+                }
                 for (index, operand) in (0..count).rev().enumerate().take(3) {
                     if let Some(hint) = hint(word, index)
                         && self.converts(operand, hint, Some(call))
@@ -885,7 +896,10 @@ impl<'m> Machine<'m> {
     fn call_function(&mut self, spot: Spot, scope: Value, Call { count, flags }: Call) -> Result<(), Raised> {
         let body = self.memory.unit_start(spot.unit) + spot.at as usize;
         let [wanted, kind] = [1, BODY_KIND].map(|index| self.memory.byte_at(body + index));
-        if kind & Function::CONSTRUCTOR != 0 && flags & IS_NEW == 0 {
+        // `Date` is one that can be called without it, and sees that itself.
+        let is_new = flags & IS_NEW != 0;
+        let is_date = || self.memory.root(Root::Dates).as_spot().is_some_and(|dates| dates.unit == spot.unit);
+        if kind & Function::CONSTRUCTOR != 0 && !is_new && !is_date() {
             let name = self.name_of(self.below(count))?;
             return Err(self.unknown(name, Fault::NeedsNew));
         }
@@ -897,7 +911,7 @@ impl<'m> Machine<'m> {
         let count = count.max(wanted);
         self.push_frame(count, flags, scope);
         self.go(spot);
-        if kind & (Function::CONSTRUCTOR | Function::DERIVED) == Function::CONSTRUCTOR {
+        if kind & (Function::CONSTRUCTOR | Function::DERIVED) == Function::CONSTRUCTOR && is_new {
             self.make_own(self.function(self.frame), self.this());
         }
         Ok(())
@@ -1359,6 +1373,7 @@ impl<'m> Machine<'m> {
         {
             return match word {
                 Word::Expressions => self.method(Part::Expressions, name),
+                Word::Written => self.method(Part::Written, name),
                 _ => Ok(Some(Value::native(word))),
             };
         }
@@ -1376,6 +1391,8 @@ impl<'m> Machine<'m> {
             Tag::Known(Word::NaN) => self.new_number(f64::NAN).map(Some),
             Tag::Known(Word::Infinity) => self.new_number(f64::INFINITY).map(Some),
             Tag::Known(word) if word.is_of_promises() => self.method(Part::Promises, name),
+            Tag::Known(Word::Math) => Ok(Some(Value::prototype(Word::Math))),
+            Tag::Known(Word::Date) => self.method(Part::Dates, name),
             Tag::Known(word) if word.is_global() => Ok(Some(Value::native(word))),
             Tag::Known(Word::RegExp) => self.method(Part::Expressions, name),
             _ => self.host_member(0, name),
@@ -2507,38 +2524,6 @@ impl<'m> Machine<'m> {
             Step::BitAnd => (left & right) as i32 as i64,
             Step::BitXor => (left ^ right) as i32 as i64,
             _ => (left | right) as i32 as i64,
-        })
-    }
-
-    fn power(&mut self, base: f64, power: f64) -> Result<f64, Raised> {
-        let whole = number::whole(power);
-        if power.is_nan() || power.abs() == f64::INFINITY && base.abs() == 1.0 {
-            return Ok(f64::NAN);
-        }
-        if power.abs() < 1e18 && whole as f64 != power {
-            self.memory.set_root(Root::Subject, Value::UNDEFINED);
-            return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet)));
-        }
-        self.memory.add_work(Digits::WORK);
-        // A number as large as this is even.
-        let base = if power.abs() >= 9_007_199_254_740_992.0 { base.abs() } else { base };
-        let times = |mut base: f64| {
-            let (mut left, mut all) = (whole.unsigned_abs(), 1.0);
-            while left > 0 {
-                if left & 1 == 1 {
-                    all *= base;
-                }
-                base *= base;
-                left >>= 1;
-            }
-            all
-        };
-        let all = times(base);
-        Ok(match power < 0.0 {
-            false => all,
-            // The result can still be a number, though a very small one.
-            true if all.abs() == f64::INFINITY => times(1.0 / base),
-            true => 1.0 / all,
         })
     }
 

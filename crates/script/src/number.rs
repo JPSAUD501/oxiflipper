@@ -340,6 +340,27 @@ fn split(number: f64) -> (u64, i32) {
     }
 }
 
+/// A number above 0 to a whole power, if that is exact, or the one next to it that a single division gives.
+pub(crate) fn power(size: f64, whole: i64) -> Option<f64> {
+    let (bits, twos) = split(size);
+    let zeros = bits.trailing_zeros();
+    let odd = bits >> zeros;
+    // No `f64` is as large as the last of these, or as small.
+    let twos = |count: i64| (twos as i64 + zeros as i64).saturating_mul(count).clamp(-4000, 4000) as i32;
+    if odd == 1 {
+        return Some(round(1 << 63, twos(whole) - 63));
+    }
+    let count = whole.unsigned_abs();
+    // 3^34 has more than 53 bits.
+    if count > 33 {
+        return None;
+    }
+    let all = (0..count).try_fold(1u64, |all, _| all.checked_mul(odd)).filter(|all| *all < 1 << 53)?;
+    let free = all.leading_zeros();
+    let all = round(all << free, twos(count as i64) - free as i32);
+    if whole > 0 { Some(all) } else { all.is_normal().then_some(1.0 / all) }
+}
+
 /// How many tens a number has, or one less.
 fn tens_in(bits: u64, twos: i32) -> i32 {
     ((bits.max(1).ilog2() as i32 + twos) * 78913) >> 18

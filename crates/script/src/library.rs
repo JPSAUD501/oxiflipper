@@ -38,11 +38,27 @@ pub enum Part {
     Streams,
     /// `RegExp`, and what a text does with one.
     Expressions,
+    /// What `Math` has beside the part that is always there.
+    Math,
+    /// `Date`.
+    Dates,
+    /// The texts that only `Date` takes, and not the standard.
+    Written,
 }
 
 impl Part {
-    pub const ALL: [Self; 7] =
-        [Self::Lists, Self::Texts, Self::Objects, Self::Iteration, Self::Promises, Self::Streams, Self::Expressions];
+    pub const ALL: [Self; 10] = [
+        Self::Lists,
+        Self::Texts,
+        Self::Objects,
+        Self::Iteration,
+        Self::Promises,
+        Self::Streams,
+        Self::Expressions,
+        Self::Math,
+        Self::Dates,
+        Self::Written,
+    ];
 
     /// The name of its file.
     pub fn file(self) -> &'static str {
@@ -54,6 +70,9 @@ impl Part {
             Self::Promises => "promises.js",
             Self::Streams => "streams.js",
             Self::Expressions => "expressions.js",
+            Self::Math => "math.js",
+            Self::Dates => "dates.js",
+            Self::Written => "written.js",
         }
     }
 
@@ -68,6 +87,9 @@ impl Part {
             Self::Promises => Root::Promises,
             Self::Streams => Root::Streams,
             Self::Expressions => Root::Expressions,
+            Self::Math => Root::Math,
+            Self::Dates => Root::Dates,
+            Self::Written => Root::Written,
         }
     }
 }

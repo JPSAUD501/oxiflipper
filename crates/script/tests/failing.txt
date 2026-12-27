@@ -40,17 +40,7 @@ modern/ours: an encoder makes bytes of letters, whatever the text is made of
 modern/ours: a buffer without new
 modern/ours: the lines of an error have the name of the file
 modern/ours: names of the script are not fields of globalThis, and are fields of global
-modern/parts: the basic part of Math
-modern/parts: Math that needs more
-modern/parts: Math on whole numbers
-modern/parts: chance is between 0 and 1
-modern/parts: the constants
 modern/parts: a date from numbers, in UTC
-modern/parts: the time of the place is UTC
-modern/parts: dates from texts
-modern/parts: months that go over their end
-modern/parts: dates before 1970, and no date
-modern/parts: a date as a text
 modern/syntax: a tag gets the pieces
 modern/syntax: with
 modern/values: questions about numbers
@@ -80,15 +70,12 @@ programs: 11-settings.js
 programs: 12-frames.js
 programs: 13-words.js
 programs: 15-parallel.js
-programs: 17-tree.js
 programs: 18-events.js
 programs: 19-calculator.js
 programs: 20-log.js
-programs: 21-dates.js
 programs: 22-template.js
 programs: 23-cache.js
 programs: 26-result.ts
-programs: 28-units.ts
 programs: 29-frequencies.ts
 programs: 30-dump.ts
 programs: real.ts

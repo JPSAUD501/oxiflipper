@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
 use oxiflipper_script::{
-    CallId, Class, Classes, Event, Fault, Function, Kept, Member, Object, PAGE, Part, Script, Value, Values,
+    CallId, Class, Event, Fault, Function, Kept, Loaded, Member, Object, PAGE, Part, Script, Value, Values,
 };
 
 use super::cases::{self, Case};
@@ -243,7 +243,7 @@ impl Run {
     }
 
     fn go(&mut self, name: &str, source: &[u8], memory: &mut [u8]) -> Result<(), Fault> {
-        let classes = Classes::new(CLASSES);
+        let classes = turns::classes(CLASSES);
         let mut script = Script::new(memory, &classes)?;
         let values = script.values().ok_or(Fault::Busy)?;
         let global = values.global();
@@ -266,7 +266,7 @@ impl Run {
                         script.fail(call, fault);
                     }
                 }
-                Event::NeedsCode(code) => turns::bring(&classes, code),
+                Event::NeedsCode(_) => classes.bring(Loaded::ALL),
                 Event::Needs(part) => {
                     if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(STEPS)) {
                         script.end(fault);
