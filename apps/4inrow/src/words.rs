@@ -19,8 +19,6 @@ pub struct Words {
     pub player_x: &'static str,
     pub player_o: &'static str,
     pub clear: &'static str,
-    pub not_saved: &'static str,
-    pub why: &'static str,
     pub lose_it: &'static str,
 }
 
@@ -39,8 +37,6 @@ pub const WORDS: Both<Words> = Both {
         player_x: "Player X",
         player_o: "Player O",
         clear: "Score to 0",
-        not_saved: "Not saved",
-        why: "Why?",
         lose_it: "Lose this game?",
     },
     portuguese: Words {
@@ -57,8 +53,6 @@ pub const WORDS: Both<Words> = Both {
         player_x: "Jogador X",
         player_o: "Jogador O",
         clear: "Zerar placar",
-        not_saved: "Não salvo",
-        why: "Por quê?",
         lose_it: "Perder este jogo?",
     },
 };

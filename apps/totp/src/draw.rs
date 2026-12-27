@@ -3,13 +3,11 @@
 //! The pictures that no piece of the design system has: the code, the PIN, the faces and the QR code.
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Icon, Ink, LINE, Line, Name, Weight, drawing, wrap};
+use oxiflipper_kit::{Mark, draw_key};
 
 use crate::config::Groups;
 use crate::faces;
 
-/// OK, as every other screen has it.
-const PRESS: Drawing = drawing!(".###." "#####" "#####" "#####" ".###.");
-const DOWN: Drawing = drawing!("#####" ".###." "..#..");
 const LEFT: Drawing = drawing!("...#" "..##" ".###" "####" ".###" "..##" "...#");
 const RIGHT: Drawing = drawing!("#..." "##.." "###." "####" "###." "##.." "#...");
 
@@ -23,7 +21,8 @@ pub struct Home<'a> {
     pub face: u8,
     pub groups: Groups,
     pub under: Under<'a>,
-    pub use_it: &'a str,
+    /// What OK does.
+    pub action: &'a str,
     pub more: &'a str,
 }
 
@@ -32,16 +31,6 @@ pub enum Under<'a> {
     Time { left: u8, of: u8, unit: &'a str },
     /// The number of this code.
     Count { word: &'a str, counter: u64 },
-}
-
-/// What a key does, in the middle of these rows or at one side of them.
-fn hint(canvas: &mut Canvas<'_>, mark: &Drawing, word: &str, x: i32, y: i32) {
-    canvas.draw(mark, x, y + 1 + (5 - mark.height()) / 2);
-    canvas.write(word, x + 8, y, Align::Left, Weight::Regular);
-}
-
-fn hint_width(word: &str) -> i32 {
-    8 + Weight::Regular.width(word)
 }
 
 impl Home<'_> {
@@ -69,15 +58,15 @@ impl Home<'_> {
         canvas.part(line).rule(1);
 
         if portrait {
-            for (mark, word) in [(&DOWN, self.more), (&PRESS, self.use_it)] {
+            for key in [(Mark::Ok, self.action), (Mark::Down, self.more)] {
                 let row = area.take_bottom(LINE);
-                hint(canvas, mark, word, row.center(hint_width(word), 0).x, row.y + 1);
+                draw_key(canvas, key, row.x + row.width / 2, row.y + 1, Align::Center);
             }
             area.take_bottom(3);
         } else {
             let row = area.take_bottom(LINE);
-            hint(canvas, &PRESS, self.use_it, 2, row.y + 1);
-            hint(canvas, &DOWN, self.more, row.right() - 2 - hint_width(self.more), row.y + 1);
+            draw_key(canvas, (Mark::Down, self.more), 2, row.y + 1, Align::Left);
+            draw_key(canvas, (Mark::Ok, self.action), row.right() - 2, row.y + 1, Align::Right);
         }
 
         self.draw_under(canvas, area.take_bottom(LINE).inset(2, 0));
@@ -154,7 +143,7 @@ impl Arrows<'_> {
             let below = Area::new(2, top + 25, area.width - 4, 3 * LINE);
             canvas.write_lines(self.hint, below, Align::Center, Weight::Regular);
         } else {
-            hint(canvas, &PRESS, self.action, middle - hint_width(self.action) / 2, area.bottom() - LINE + 1);
+            draw_key(canvas, (Mark::Ok, self.action), middle, area.bottom() - LINE + 1, Align::Center);
         }
     }
 }

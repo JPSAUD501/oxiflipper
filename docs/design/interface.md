@@ -86,7 +86,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 - **Things stay where they were put.** A list never reorders itself, and each tab remembers its place. Only the person moves a favorite, and leaving without putting it down, also through "Home", puts it back. One taken out by mistake goes back to where it was.
 - **Say only what the device knows.** "Sent", never "Opened": the gate does not answer. An air conditioner does not either, so "Turn on" and "Turn off" are two rows, and not one that guesses.
 - **Good defaults before settings.** A person should rarely need one. Every option upstream has is still there, out of the way.
-- **Never a dead end.** An empty list says how to fill it, and an error says what to try.
+- **Never a dead end.** An empty list says how to fill it, and an error says what to try. Where that takes a file from a computer, Down says in which folder of the card.
 
 ## Keys
 

@@ -13,18 +13,19 @@ mod words;
 
 use oxiflipper_arcade::{Best, Record, number};
 use oxiflipper_design::{
-    Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Signal, Touch, Turn, View, step,
+    Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Signal, Touch, Turn, View, step, within,
 };
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, Deed, GameOver, Group, Language, License, NotSaved, Origin, Scene, Step,
+    Trouble, With,
 };
 
 use draw::{PORTER, draw};
 use game::{Game, Happened, PACE, Shape, TALL, WIDE, Way};
 use words::{WORDS, Words};
 
-/// Milliseconds for a last look at the box that fell on them, before the list comes.
+/// Milliseconds for a last look at the box that fell on them, before the end comes.
 const LAST_LOOK: u32 = 1_200;
 
 pub struct HeapDefence {
@@ -45,9 +46,7 @@ enum State {
     Paused {
         selected: usize,
     },
-    Over {
-        selected: usize,
-    },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -67,9 +66,19 @@ const fn shape(turn: Turn) -> Shape {
 impl HeapDefence {
     /// The rows of the list, when it is not playing.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain([Entry::NewGame, Entry::Rows, Entry::Best]).chain(not_saved)
+        // The end has said all that there is, beside another game.
+        let paused: &[Entry] = match self.state {
+            State::Over(_) => &[],
+            _ => &[Entry::GoOn, Entry::NewGame, Entry::Rows, Entry::Best],
+        };
+        paused.iter().copied().chain(self.trouble.map(Entry::NotSaved))
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.best.count(self.game.rows.into());
+        self.game = Game::new(shape(with.turn));
+        self.begin(with)
     }
 
     fn begin(&mut self, with: &mut With<'_>) -> Change {
@@ -110,13 +119,11 @@ impl HeapDefence {
         let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still plays when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Rows) => show(Row::fact(words.rows, number(self.game.rows.into()).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(self.best.with(self.game.rows.into())).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -179,9 +186,12 @@ impl App for HeapDefence {
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected } => {
-                let title = if self.best.is_beaten_by(self.game.rows.into()) { words.new_best } else { words.over };
-                self.show_list(title, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(words.rows, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -192,19 +202,24 @@ impl App for HeapDefence {
             State::Ready if is_ok => return self.begin(with),
             State::Ready | State::Ending => return Change::Stay,
             State::Playing => return self.play(touch, with),
-            State::Paused { selected } | State::Over { selected } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                self.best.count(self.game.rows.into());
-                self.game = Game::new(shape(with.turn));
-                self.begin(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
@@ -216,6 +231,9 @@ impl App for HeapDefence {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+        if let State::Over(ending) = &mut self.state {
+            return ending.back();
+        }
         self.is_playing().then(|| {
             self.pause(with);
             Change::Opened
@@ -257,7 +275,7 @@ impl App for HeapDefence {
                 self.state = State::Paused { selected: 0 };
                 self.keep(with);
             }
-            State::Ending => self.state = State::Over { selected: 0 },
+            State::Ending => self.state = State::Over(self.best.ending(self.game.rows.into())),
             _ => {}
         }
     }
@@ -306,5 +324,4 @@ const ROW: &[Step] = &[
     LEFT,
     Step::Wait(14_000),
     Step::Wait(ALONE),
-    UP,
 ];

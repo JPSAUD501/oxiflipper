@@ -8,7 +8,7 @@ use oxiflipper_kit::{Card, Language};
 use oxiflipper_stage::{Slot, Stage};
 
 const SONG: &str = "Filetype: Flipper Music Format\nVersion: 0\nBPM: 240\nDuration: 32\nOctave: 5\nNotes: C, G\n";
-const SAVED: &str = "/ext/subghz/Flip1.sub";
+const SAVED: &str = "/ext/subghz/Song.sub";
 const UNFINISHED: &str = "/ext/subghz/Flip.part";
 
 /// With the list of songs open, and this one in it.

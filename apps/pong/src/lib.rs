@@ -11,9 +11,9 @@ mod icon;
 mod settings;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Glow, Group, Language, Origin, Random, Rgb, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Glow, Group, Language, NotSaved, Origin, Random, Rgb, Scene, Step, Trouble, With,
 };
 
 use draw::draw;
@@ -117,9 +117,7 @@ impl Pong {
             }
             Some(Entry::Person) => show(Row::fact(words.you, points(self.game.points.0).as_str())),
             Some(Entry::Rival) => show(Row::fact("Flipper", points(self.game.points.1).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -191,7 +189,7 @@ impl App for Pong {
             }
             return Change::Progress;
         };
-        let at = *selected;
+        let at = within(*selected, count);
         let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
         if !is_ok && !is_sideways {
             *selected = step(at, count, touch);
@@ -208,6 +206,10 @@ impl App for Pong {
             Some(Entry::NewGame) if is_ok => {
                 self.game = new_game(with.random);
                 self.go_on(with)
+            }
+            Some(Entry::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }

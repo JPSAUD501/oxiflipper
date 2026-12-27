@@ -247,6 +247,8 @@ enum Deed {
 /// What is under the codes.
 #[derive(Clone, Copy)]
 enum More {
+    /// What else can be done with one that has no secret to use, where OK adds it.
+    Account,
     New,
     Settings,
     Lock,
@@ -297,8 +299,9 @@ impl Authenticator {
         ]
     }
 
-    fn more(&self) -> [(More, bool); 3] {
-        [(More::New, true), (More::Settings, true), (More::Lock, self.settings.has_pin)]
+    fn more(&self) -> [(More, bool); 4] {
+        let lacks_secret = self.count() > 0 && self.shown.code.is_none();
+        [(More::Account, lacks_secret), (More::New, true), (More::Settings, true), (More::Lock, self.settings.has_pin)]
     }
 
     fn go(&mut self, screen: Screen) -> Change {
@@ -552,6 +555,10 @@ impl Authenticator {
         }
         // On a drawing it is the drawing that says what OK does.
         match touch {
+            Touch::Press(Key::Ok) if self.shown.code.is_none() => {
+                self.draft = Draft::of(self.index, &self.shown.account);
+                Ok(self.go(Screen::Editor(Draft::SECRET)))
+            }
             Touch::Press(Key::Ok) => {
                 self.place = self.index;
                 Ok(self.go(Screen::Menu(0)))
@@ -662,6 +669,10 @@ impl Authenticator {
     fn touch_more(&mut self, selected: usize, touch: Touch, is_ok: bool) -> Change {
         let rows = self.more();
         match row_at(&rows, selected) {
+            Some(More::Account) if is_ok => {
+                self.place = self.index;
+                self.go(Screen::Menu(0))
+            }
             Some(More::New) if is_ok => self.new_account(),
             Some(More::Settings) if is_ok => self.go(Screen::Settings(0)),
             Some(More::Lock) if is_ok => {
@@ -822,7 +833,7 @@ impl Authenticator {
                 Counts::Time => Under::Time { left: self.shown.left, of: account.seconds, unit: words.left },
                 Counts::Uses => Under::Count { word: words.uses, counter: self.shown.counter },
             },
-            use_it: words.use_it,
+            action: if self.shown.code.is_some() { words.use_it } else { words.add_secret },
             more: words.more,
         };
         show(&View::new(Name(name), Content::Drawing(&|canvas: &mut Canvas<'_>| home.draw(canvas))));
@@ -853,10 +864,12 @@ impl Authenticator {
         let rows = self.more();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(more) = row_at(&rows, at) else { return };
+            // With an icon the longest of them would be cut on a device that is held upright.
             show(match more {
-                More::New => Row::new(words.new_account, Action::press(words.add)).icon(Icon::Plus),
-                More::Settings => Row::new(words.settings, Action::press(words.open)).icon(Icon::Settings),
-                More::Lock => Row::of(Action::press(words.lock_now)).icon(Icon::Lock),
+                More::Account => Row::new(words.this_account, Action::press(words.open)),
+                More::New => Row::new(words.new_account, Action::press(words.add)),
+                More::Settings => Row::new(words.settings, Action::press(words.open)),
+                More::Lock => Row::of(Action::press(words.lock_now)),
             });
         };
         let list = List { count: count_rows(&rows), selected, row: &row, empty: None };

@@ -9,10 +9,11 @@
 mod amount;
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Detail, Drawing, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, Weight,
-    step,
+    Action, Align, Area, Canvas, Content, Detail, Drawing, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, step,
 };
-use oxiflipper_kit::{About, App, Both, Change, Files, Language, Random, Rights, Scene, Trouble, With};
+use oxiflipper_kit::{
+    About, App, Both, Change, Files, Language, Mark, Random, Rights, Scene, Trouble, With, draw_key, key_width,
+};
 
 pub use amount::{Amount, Turned};
 
@@ -106,8 +107,8 @@ struct Words {
 }
 
 const WORDS: Both<Words> = Both {
-    english: Words { hint: "OK: options", change: "Change", reset: "Reset" },
-    portuguese: Words { hint: "OK: opções", change: "Mudar", reset: "Padrões" },
+    english: Words { hint: "Options", change: "Change", reset: "Reset" },
+    portuguese: Words { hint: "Opções", change: "Mudar", reset: "Padrões" },
 };
 
 /// For how long the picture says what OK does, in milliseconds.
@@ -277,11 +278,12 @@ impl<S: Scenery> App for Watch<S> {
 
 /// What OK does, at the bottom and over the picture.
 fn draw_hint(text: &str, canvas: &mut Canvas<'_>) {
-    let (width, height) = (Weight::Regular.width(text) + 8, LINE + 3);
+    let key = (Mark::Ok, text);
+    let (width, height) = (key_width(key) + 8, LINE + 3);
     let place = Area::new((canvas.width() - width) / 2, canvas.height() - height - 1, width, height);
     canvas.fill(place.inset(-1, -1), Ink::Clear);
     canvas.outline(place);
-    canvas.write(text, place.x + 4, place.y + 2, Align::Left, Weight::Regular);
+    draw_key(canvas, key, place.x + 4, place.y + 2, Align::Left);
 }
 
 #[cfg(test)]

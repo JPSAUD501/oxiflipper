@@ -25,7 +25,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, End, Group, Language, Origin, Right, Rights, Scene, Step, Stroke,
-    Through, Trouble, Typed, With, name_of,
+    Through, Trouble, Typed, With, name_of, try_again,
 };
 
 use album::{Album, RATES, Size};
@@ -165,7 +165,7 @@ enum Told {
     NoRoom,
     Fault(Fault),
     /// Of a save, which goes back to the formats.
-    Save(Trouble),
+    Save(Trouble, Format, Frames),
 }
 
 /// The one of [`App::ABOUT`], from the top of the card.
@@ -428,7 +428,7 @@ impl IconEdit {
                 self.go_to(Screen::Saved { format, frames })
             }
             Err(Trouble::Taken) if !is_sure => self.go_to(Screen::Replace { format, frames, selected: 0 }),
-            Err(trouble) => self.go_to(Screen::Told(Told::Save(trouble))),
+            Err(trouble) => self.go_to(Screen::Told(Told::Save(trouble, format, frames))),
         }
     }
 
@@ -810,7 +810,11 @@ impl IconEdit {
             Told::Fault(Fault::OtherKind) => (Icon::Warning, words.other_kind),
             Told::Fault(Fault::Damaged) => (Icon::Warning, words.damaged),
             Told::Fault(Fault::TooLarge | Fault::NoRoom) => (Icon::Warning, words.too_large),
-            Told::Fault(Fault::Card(trouble)) | Told::Save(trouble) => {
+            Told::Save(trouble, ..) => {
+                let view = View::new(Name(self.name.as_str()), Content::Message(trouble.message(language)));
+                return show(&View { action: Some(try_again(language)), ..view });
+            }
+            Told::Fault(Fault::Card(trouble)) => {
                 return show(&View::new(words.name_of_app, Content::Message(trouble.message(language))));
             }
         };
@@ -1034,6 +1038,10 @@ impl App for IconEdit {
                 Change::Stay
             }
             Screen::Told(Told::Cut) if is_ok => self.draw_on(),
+            Screen::Told(Told::Save(_, format, frames)) if is_ok => {
+                let (format, frames) = (*format, *frames);
+                self.save(format, frames, false, with)
+            }
             Screen::Saved { .. } | Screen::Told(Told::Restored) | Screen::NotKept(_)
                 if matches!(touch, Touch::Press(Key::Ok)) =>
             {
@@ -1069,7 +1077,7 @@ impl App for IconEdit {
             }
             Screen::OtherSize { .. } => Screen::Sizes,
             Screen::Replace { frames, .. } => Screen::Formats { way: Way::Save, frames: *frames },
-            Screen::Told(Told::Save(_)) => Screen::Formats { way: Way::Save, frames: self.all_frames() },
+            Screen::Told(Told::Save(..)) => Screen::Formats { way: Way::Save, frames: self.all_frames() },
             Screen::Typing { frames, .. } => Screen::Formats { way: Way::Type, frames: *frames },
             // After its name comes the picture.
             Screen::Typed { format, frames, .. } => {

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::Both;
+use oxiflipper_kit::{Both, Mark};
 
 pub struct Words {
     /// How to draw, for an empty picture.
-    pub how: [&'static str; 3],
+    pub how: [(Mark, &'static str); 3],
     pub pencil_up: &'static str,
     pub pencil_down: &'static str,
     pub go_on: &'static str,
@@ -14,9 +14,6 @@ pub struct Words {
     pub eraser: &'static str,
     pub pencil: &'static str,
     pub clear: &'static str,
-    /// The picture is not on the card yet, so it goes away with the app.
-    pub not_kept: &'static str,
-    pub why: &'static str,
     /// Of the picture.
     pub name: &'static str,
     pub saved: &'static str,
@@ -25,7 +22,7 @@ pub struct Words {
 
 pub const WORDS: Both<Words> = Both {
     english: Words {
-        how: ["OK: a dot", "Hold OK: a line", "Back: menu"],
+        how: [(Mark::Ok, "A dot"), (Mark::Hold, "A line"), (Mark::Back, "Menu")],
         pencil_up: "pencil up",
         pencil_down: "pencil down",
         go_on: "Go on",
@@ -35,14 +32,12 @@ pub const WORDS: Both<Words> = Both {
         eraser: "Eraser",
         pencil: "Pencil",
         clear: "Clear",
-        not_kept: "Not kept",
-        why: "Why",
         name: "Name",
         saved: "Saved",
         none_yet: "The pictures that you save will be here",
     },
     portuguese: Words {
-        how: ["OK: um ponto", "Segure OK: linha", "Voltar: menu"],
+        how: [(Mark::Ok, "Um ponto"), (Mark::Hold, "Uma linha"), (Mark::Back, "Menu")],
         pencil_up: "lápis no ar",
         pencil_down: "lápis no papel",
         go_on: "Continuar",
@@ -52,8 +47,6 @@ pub const WORDS: Both<Words> = Both {
         eraser: "Borracha",
         pencil: "Lápis",
         clear: "Limpar",
-        not_kept: "Não salvo",
-        why: "Motivo",
         name: "Nome",
         saved: "Salvo",
         none_yet: "Os desenhos que você salvar ficam aqui",

@@ -4,6 +4,7 @@
 //! end is that something is still to come.
 
 use oxiflipper_design::Line;
+use oxiflipper_kit::Language;
 
 use crate::function::Function;
 
@@ -78,6 +79,15 @@ impl Token {
             Self::Pi => "π",
             Self::E => "e",
             Self::Answer => "Ans",
+        }
+    }
+
+    /// As a person reads it. In Portuguese the comma is of the number, so another sign stands between two of them.
+    pub const fn shown(self, language: Language) -> &'static str {
+        match (self, language) {
+            (Self::Point, Language::Portuguese) => ",",
+            (Self::Comma, Language::Portuguese) => "; ",
+            _ => self.face(),
         }
     }
 

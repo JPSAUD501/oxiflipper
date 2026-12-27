@@ -23,8 +23,8 @@ use oxiflipper_design::{
     step,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Change, Fault, Files, Glow, Language, Note, Over, Rgb, Scene, Trouble, With, file_named,
-    name_of,
+    About, Answer, App, Ask, Change, Fault, Files, Glow, Language, NotSaved, Note, Over, Rgb, Scene, Trouble, With,
+    file_named, name_of, try_again,
 };
 
 pub use board::{Board, Did};
@@ -77,6 +77,7 @@ pub struct Sketch<K> {
     kind: PhantomData<K>,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap, and there is one of it")]
 enum Screen {
     /// An empty picture, and how to draw on it.
     Welcome,
@@ -93,6 +94,8 @@ enum Screen {
         until: u32,
     },
     Problem(Fault),
+    /// The picture is not in the file of this name yet.
+    NotSaved(Trouble, Line),
 }
 
 #[derive(Clone, Copy)]
@@ -103,7 +106,8 @@ enum Entry {
     Undo,
     Tool,
     Clear,
-    NotKept(Trouble),
+    /// The card does not have the drawing for the next time.
+    NotSaved(Trouble),
 }
 
 impl<K: Kind> Sketch<K> {
@@ -115,12 +119,13 @@ impl<K: Kind> Sketch<K> {
         let is_empty = self.board.grid.is_empty();
         [
             Some(Entry::GoOn),
+            // Before the others, because it has to be in sight: the next Back closes the app.
+            self.trouble.map(Entry::NotSaved),
             (!is_empty).then_some(Entry::Save),
             Some(Entry::Open),
             self.before.is_some().then_some(Entry::Undo),
             Some(Entry::Tool),
             (!is_empty).then_some(Entry::Clear),
-            self.trouble.map(Entry::NotKept),
         ]
         .into_iter()
         .flatten()
@@ -160,11 +165,10 @@ impl<K: Kind> Sketch<K> {
         change
     }
 
-    /// Where the next Back closes the app. What it would lose is what the person sees first there.
+    /// Where the next Back closes the app.
     fn open_menu(&mut self, with: &mut With<'_>) {
         self.keep(with.files);
-        let warning = self.entries().position(|entry| matches!(entry, Entry::NotKept(_)));
-        self.screen = Screen::Menu { selected: warning.unwrap_or(0) };
+        self.screen = Screen::Menu { selected: 0 };
     }
 
     fn return_to_board(&mut self) -> Change {
@@ -198,6 +202,14 @@ impl<K: Kind> Sketch<K> {
                 Screen::Board
             }
             Err(fault) => Screen::Problem(fault),
+        };
+        Change::Opened
+    }
+
+    fn save_as(&mut self, name: Line, with: &mut With<'_>) -> Change {
+        self.screen = match self.save(name.as_str(), with.files) {
+            Ok(()) => Screen::Saved { until: with.now.wrapping_add(LOOK) },
+            Err(trouble) => Screen::NotSaved(trouble, name),
         };
         Change::Opened
     }
@@ -244,9 +256,9 @@ impl<K: Kind> Sketch<K> {
                 };
                 Change::Opened
             }
-            Entry::NotKept(trouble) => {
-                self.screen = Screen::Problem(Fault::Card(trouble));
-                Change::Opened
+            Entry::NotSaved(_) => {
+                self.keep(with.files);
+                NotSaved::tried_again(self.trouble.is_none())
             }
         }
     }
@@ -262,7 +274,7 @@ impl<K: Kind> Sketch<K> {
                 Entry::Undo => Row::of(Action::press(words.undo)),
                 Entry::Tool => Row::of(Action::press(if self.board.erases { words.pencil } else { words.eraser })),
                 Entry::Clear => Row::of(Action::press(words.clear)),
-                Entry::NotKept(_) => Row::new(words.not_kept, Action::press(words.why)).icon(Icon::Warning),
+                Entry::NotSaved(trouble) => NotSaved::Card(trouble).row(language),
             });
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -328,6 +340,10 @@ impl<K: Kind> App for Sketch<K> {
             Screen::Problem(fault) => {
                 show(&View::new(*K::ABOUT.name.of(language), Content::Message(fault.message(language))));
             }
+            Screen::NotSaved(trouble, name) => {
+                let view = View::new(Name(name.as_str()), Content::Message(trouble.message(language)));
+                show(&View { action: Some(try_again(language)), ..view });
+            }
         }
     }
 
@@ -360,7 +376,11 @@ impl<K: Kind> App for Sketch<K> {
                 }
             }
             Screen::Saved { .. } if matches!(touch, Touch::Press(_)) => self.return_to_board(),
-            Screen::Saved { .. } | Screen::Problem(_) => Change::Stay,
+            Screen::NotSaved(_, name) if is_ok => {
+                let name = name.clone();
+                self.save_as(name, with)
+            }
+            Screen::Saved { .. } | Screen::Problem(_) | Screen::NotSaved(..) => Change::Stay,
         };
         self.lit(change, with)
     }
@@ -374,7 +394,7 @@ impl<K: Kind> App for Sketch<K> {
             }
             Screen::Menu { .. } => return None,
             Screen::Saved { .. } => self.return_to_board(),
-            Screen::Problem(_) => {
+            Screen::Problem(_) | Screen::NotSaved(..) => {
                 self.open_menu(with);
                 Change::Returned
             }
@@ -385,13 +405,7 @@ impl<K: Kind> App for Sketch<K> {
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
         match answer {
             Answer::File(file) => self.load(file.as_str(), with),
-            Answer::Name(name) => {
-                self.screen = match self.save(name, with.files) {
-                    Ok(()) => Screen::Saved { until: with.now.wrapping_add(LOOK) },
-                    Err(trouble) => Screen::Problem(Fault::Card(trouble)),
-                };
-                Change::Opened
-            }
+            Answer::Name(name) => self.save_as(Line::from_format(format_args!("{name}")), with),
             _ => Change::Returned,
         }
     }
@@ -400,7 +414,7 @@ impl<K: Kind> App for Sketch<K> {
         match self.screen {
             Screen::Shaken { next, .. } => Some(next),
             Screen::Saved { until } => Some(until),
-            Screen::Welcome | Screen::Board | Screen::Menu { .. } | Screen::Problem(_) => None,
+            Screen::Welcome | Screen::Board | Screen::Menu { .. } | Screen::Problem(_) | Screen::NotSaved(..) => None,
         }
     }
 
@@ -415,7 +429,9 @@ impl<K: Kind> App for Sketch<K> {
                 Change::Progress
             }
             Screen::Saved { .. } => self.return_to_board(),
-            Screen::Welcome | Screen::Board | Screen::Menu { .. } | Screen::Problem(_) => Change::Stay,
+            Screen::Welcome | Screen::Board | Screen::Menu { .. } | Screen::Problem(_) | Screen::NotSaved(..) => {
+                Change::Stay
+            }
         };
         self.lit(change, with)
     }

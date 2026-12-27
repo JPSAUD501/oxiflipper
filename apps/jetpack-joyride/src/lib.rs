@@ -15,9 +15,10 @@ mod world;
 #[cfg(test)]
 mod tests;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Signal, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Signal, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, OldFile, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, NotSaved, OldFile, Origin, Scene, Step, Trouble,
+    With,
 };
 
 use draw::{count, higher, meters};
@@ -27,7 +28,7 @@ use world::{METER, Went, World};
 
 /// Milliseconds for each step.
 const PACE: u32 = 40;
-/// For how long the crash is seen before the list comes.
+/// For how long the crash is seen before the end comes.
 const LOOK: u32 = 800;
 
 pub struct JetpackJoyride {
@@ -52,15 +53,12 @@ enum State {
     /// The last picture of a game.
     Crashed {
         since: u32,
-        is_best: bool,
+        ending: GameOver,
     },
     Paused {
         selected: usize,
     },
-    Over {
-        selected: usize,
-        is_best: bool,
-    },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -85,10 +83,13 @@ fn hall(with: &With<'_>) -> World {
 impl JetpackJoyride {
     /// The rows of the list, when it is not playing.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let numbers = [Entry::NewGame, Entry::Distance, Entry::Best, Entry::Coins, Entry::AllCoins];
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain(numbers).chain([Entry::Clear]).chain(not_saved)
+        // Once it is over, what there is beside another game.
+        let first: &[Entry] = match self.state {
+            State::Over(_) => &[],
+            _ => &[Entry::GoOn, Entry::NewGame, Entry::Distance, Entry::Best],
+        };
+        let rest = [Entry::Coins, Entry::AllCoins, Entry::Clear];
+        first.iter().copied().chain(rest).chain(self.trouble.map(Entry::NotSaved))
     }
 
     /// The game that is there.
@@ -99,7 +100,7 @@ impl JetpackJoyride {
     /// Of all games, with this one while it is not over.
     fn all(&self) -> Save {
         let before = self.saved.and(self.owed);
-        if matches!(self.state, State::Over { .. } | State::Crashed { .. }) { before } else { before.and(self.game()) }
+        if matches!(self.state, State::Over(_) | State::Crashed { .. }) { before } else { before.and(self.game()) }
     }
 
     /// Puts what is owed on the card. The card is asked again, because it may be another one by now.
@@ -122,7 +123,7 @@ impl JetpackJoyride {
 
     /// The game counts, however it ended. What it brought is there for the next one, or for the way out.
     fn count_game(&mut self, with: &mut With<'_>) {
-        if !matches!(self.state, State::Over { .. } | State::Crashed { .. }) {
+        if !matches!(self.state, State::Over(_) | State::Crashed { .. }) {
             self.owed = self.owed.and(self.game());
         }
         self.keep(with);
@@ -132,6 +133,9 @@ impl JetpackJoyride {
         match Save::default().write(with.files) {
             Ok(()) => {
                 (self.saved, self.owed, self.trouble) = (Save::default(), Save::default(), None);
+                if let State::Over(ending) = &mut self.state {
+                    ending.forget();
+                }
                 Change::Says(Signal::Done)
             }
             Err(trouble) => {
@@ -139,6 +143,13 @@ impl JetpackJoyride {
                 Change::Says(Signal::Failed)
             }
         }
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.count_game(with);
+        self.world = hall(with);
+        self.play(false, with.now);
+        Change::Opened
     }
 
     fn play(&mut self, is_up: bool, now: u32) {
@@ -153,27 +164,27 @@ impl JetpackJoyride {
             self.world.arrive(self.is_up, with.random);
             return Change::Progress;
         }
-        let is_farther = self.world.meters() > self.saved.and(self.owed).best / METER;
+        let flew = self.world.meters();
+        let before = self.saved.and(self.owed).best / METER;
         self.count_game(with);
         // The card may have come only now, with a better one.
-        let is_best = is_farther && self.world.meters() == self.saved.and(self.owed).best / METER;
-        self.state = State::Crashed { since: with.now, is_best };
-        if is_best { Change::Says(Signal::Done) } else { Change::Felt }
+        let best = self.saved.and(self.owed).best / METER;
+        let ending = GameOver::scored(flew, if best > flew { best } else { before });
+        self.state = State::Crashed { since: with.now, ending };
+        if ending.is_record() { Change::Says(Signal::Done) } else { Change::Felt }
     }
 
     fn show_list(&self, title: &str, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still flies when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Distance) => show(Row::fact(words.distance, meters(self.world.meters()).as_str())),
             Some(Entry::Coins) => show(Row::fact(words.coins, count(self.world.coins).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, meters(self.all().best / METER).as_str())),
             Some(Entry::AllCoins) => show(Row::fact(words.all_coins, count(self.all().coins).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             Some(Entry::Clear) => show(Row::of(Action::hold(words.clear))),
             None => {}
         };
@@ -225,7 +236,8 @@ impl App for JetpackJoyride {
         Scene { name: "the crash", card: SCORES, steps: CRASH },
         Scene { name: "over", card: SCORES, steps: OVER },
         Scene { name: "over, with nothing on the card yet", card: Card::In(&[]), steps: OVER },
-        Scene { name: "over, with no card", card: Card::Out, steps: TO_THE_END },
+        Scene { name: "over, with no card", card: Card::Out, steps: OVER },
+        Scene { name: "what else there is then", card: Card::Out, steps: MORE },
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -246,8 +258,12 @@ impl App for JetpackJoyride {
         match self.state {
             State::Ready | State::Playing | State::Crashed { .. } => self.show_game(words, show),
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.over }, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(words.meters, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -268,11 +284,17 @@ impl App for JetpackJoyride {
                 return Change::Stay;
             }
             State::Ready | State::Crashed { .. } => return Change::Stay,
-            State::Paused { selected } | State::Over { selected, .. } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => {
@@ -280,11 +302,10 @@ impl App for JetpackJoyride {
                 self.state = State::Ready;
                 Change::Opened
             }
-            Some(Entry::NewGame) => {
-                self.count_game(with);
-                self.world = hall(with);
-                self.play(false, with.now);
-                Change::Opened
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
             }
             Some(Entry::Clear) => self.clear(with),
             _ => Change::Stay,
@@ -297,6 +318,9 @@ impl App for JetpackJoyride {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+        if let State::Over(ending) = &mut self.state {
+            return ending.back();
+        }
         let has_begun = self.world.distance > 0;
         (self.is_playing() && has_begun).then(|| {
             self.pause(with);
@@ -324,7 +348,7 @@ impl App for JetpackJoyride {
         self.is_up = false;
         match self.state {
             State::Ready | State::Playing => self.state = State::Paused { selected: 0 },
-            State::Crashed { is_best, .. } => self.state = State::Over { selected: 0, is_best },
+            State::Crashed { ending, .. } => self.state = State::Over(ending),
             _ => {}
         }
     }
@@ -346,19 +370,5 @@ const HIT: Step = Step::Wait(8_300);
 const CRASH: &[Step] = &[UP, Step::Wait(3_500), UP, Step::Wait(500), UP, Step::Wait(500), HIT];
 const OVER: &[Step] = &[UP, Step::Wait(3_500), UP, Step::Wait(500), UP, Step::Wait(500), HIT, Step::Wait(1_000)];
 const DOWN: Step = Step::Press(Key::Down);
-const TO_THE_END: &[Step] = &[
-    UP,
-    Step::Wait(3_500),
-    UP,
-    Step::Wait(500),
-    UP,
-    Step::Wait(500),
-    HIT,
-    Step::Wait(1_000),
-    DOWN,
-    DOWN,
-    DOWN,
-    DOWN,
-    DOWN,
-    DOWN,
-];
+const MORE: &[Step] =
+    &[UP, Step::Wait(3_500), UP, Step::Wait(500), UP, Step::Wait(500), HIT, Step::Wait(1_000), DOWN, DOWN, DOWN, DOWN];

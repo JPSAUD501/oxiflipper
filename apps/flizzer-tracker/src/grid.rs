@@ -6,7 +6,7 @@
 use core::cmp::Ordering;
 
 use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Line, Name, Weight, wrap};
-use oxiflipper_kit::Language;
+use oxiflipper_kit::{Language, Mark, draw_key};
 use oxiflipper_synth::VOICES;
 
 use crate::{
@@ -320,9 +320,13 @@ impl Grid<'_> {
     fn draw_words(&self, area: Area, align: Align, canvas: &mut Canvas<'_>) {
         let words = WORDS.of(self.language);
         if self.player.plays == Plays::Song {
-            let (place, is_two) = (area, area.height > LINE);
-            let hint = if is_two { words.mute_hint } else { words.short_mute_hint };
-            canvas.write_lines(hint, place, align, Weight::Regular);
+            if area.height > LINE {
+                let middle = area.x + area.width / 2;
+                draw_key(canvas, (Mark::Up, words.mute), middle, area.y, Align::Center);
+                draw_key(canvas, (Mark::Down, words.solo), middle, area.y + LINE, Align::Center);
+            } else {
+                draw_key(canvas, (Mark::Ok, words.stop), area.right(), area.y, Align::Right);
+            }
             return;
         }
         let pattern = self.song.at(self.player.position)[self.cursor.channel()];

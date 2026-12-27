@@ -180,6 +180,14 @@ impl Calculator {
         }
     }
 
+    /// The marks of a number and between two of them are those of the language.
+    fn look(key: Key, language: Language) -> Look {
+        match key {
+            Key::Token(token @ (Token::Point | Token::Comma)) => Look::Says(token.shown(language).trim_end()),
+            _ => Look::Plain,
+        }
+    }
+
     fn show_list(&self, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -250,18 +258,20 @@ impl App for Calculator {
             return self.show_list(selected, language, show);
         }
         let under = self.under(language);
+        let look = |key| Self::look(key, language);
+        let selected = if let Look::Says(face) = look(self.keypad.at) { face } else { PAD.face(self.keypad.at) };
         let mut title = Line::from_format(format_args!(
-            "{} [{}] {}",
+            "{} [{selected}] {}",
             WORDS.of(language).title,
-            PAD.face(self.keypad.at),
-            under.text(i32::MAX, false).as_str()
+            under.text(i32::MAX, false, language).as_str()
         ));
         // Last, because it may be longer than there is room for.
         title.push(':');
-        self.formula.tokens().iter().flat_map(|token| token.face().chars()).for_each(|letter| _ = title.push(letter));
+        let letters = self.formula.tokens().iter().flat_map(|token| token.shown(language).chars());
+        letters.for_each(|letter| _ = title.push(letter));
         let picture = |canvas: &mut Canvas<'_>| {
-            let room = self.keypad.draw(canvas, &PAD, &|_| Look::Plain);
-            draw(&mut canvas.part(room), self.formula.tokens(), &under);
+            let room = self.keypad.draw(canvas, &PAD, &look);
+            draw(&mut canvas.part(room), self.formula.tokens(), &under, language);
         };
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }

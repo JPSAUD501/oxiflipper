@@ -18,7 +18,6 @@ pub struct Words {
     pub count: &'static str,
     pub go_on: &'static str,
     pub clear: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -35,7 +34,6 @@ pub const WORDS: Both<Words> = Both {
         count: "Count",
         go_on: "Go on",
         clear: "Clear all",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         name: "Contagem do árbitro",
@@ -50,6 +48,5 @@ pub const WORDS: Both<Words> = Both {
         count: "Contagem",
         go_on: "Continuar",
         clear: "Zerar tudo",
-        not_saved: "Não salvo",
     },
 };

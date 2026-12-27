@@ -2,6 +2,7 @@
 
 use oxiflipper_design::{Align, Canvas, LINE, Line, Weight, wrap};
 use oxiflipper_keypad::{Number, halves, width};
+use oxiflipper_kit::Language;
 
 /// One of the two numbers, and the name of its unit.
 pub struct Side<'a> {
@@ -19,13 +20,16 @@ pub enum Value {
 
 impl Value {
     /// `room` is for a number that goes on, on one line or on two.
-    pub fn text(&self, room: i32, has_two: bool) -> Line {
+    pub fn text(&self, room: i32, has_two: bool, language: Language) -> Line {
+        let fits = |number: &str| {
+            // Measured as it is shown: a comma is a dot wider than a point.
+            let text = language.number(number);
+            let rest = halves(text.as_str(), room, Weight::Bold)[1];
+            if has_two { width(rest, Weight::Bold) <= room } else { rest.is_empty() }
+        };
         match self {
-            Self::Text(text) => text.clone(),
-            Self::Number(number) => number.longest(Number::ALL, |text| {
-                let rest = halves(text, room, Weight::Bold)[1];
-                if has_two { width(rest, Weight::Bold) <= room } else { rest.is_empty() }
-            }),
+            Self::Text(text) => language.number(text.as_str()),
+            Self::Number(number) => language.number(number.longest(Number::ALL, fits).as_str()),
             Self::Words(words) => Line::from_format(format_args!("{words}")),
         }
     }
@@ -46,11 +50,11 @@ impl Value {
 
 /// The number that is typed, and under it what it comes to. The name goes over its number, or before it when the lines
 /// are needed. `note` takes the place of the result for as long as the finger does not move on.
-pub fn draw(canvas: &mut Canvas<'_>, from: &Side<'_>, to: &Side<'_>, note: Option<&str>) {
+pub fn draw(canvas: &mut Canvas<'_>, from: &Side<'_>, to: &Side<'_>, note: Option<&str>, language: Language) {
     let mut room = canvas.area().inset(2, 0);
     room.take_top(1);
     let wide = room.width;
-    let texts = [from, to].map(|side| side.value.text(wide, canvas.is_portrait()));
+    let texts = [from, to].map(|side| side.value.text(wide, canvas.is_portrait(), language));
     let counts =
         [(from, &texts[0]), (to, &texts[1])].map(|(side, text)| side.value.lines(text.as_str(), wide).0.count() as i32);
     let has_lines = (2 + counts[0] + counts[1]) * LINE <= room.height;
