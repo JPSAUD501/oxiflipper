@@ -29,6 +29,7 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
+oxiflipper-app-bluetooth.workspace = true
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
 oxiflipper-calls.workspace = true

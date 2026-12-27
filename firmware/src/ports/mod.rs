@@ -3,6 +3,7 @@
 //! What a job may ask of the device, over the drivers. Each file is one port of `crates/ports`, where the traits are, and
 //! what a caller of each may count on.
 
+pub mod app_bluetooth;
 pub mod backlight;
 pub mod battery;
 pub mod beacons;

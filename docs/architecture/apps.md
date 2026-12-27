@@ -160,7 +160,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** All of it [crosses the wall](sandbox.md#what-an-app-may-do) from a package, and waits for the drivers. `stage` has a pretend one of each.
+**None of it works on a device yet.** All of it [crosses the wall](sandbox.md#what-an-app-may-do) from a package, and waits for the drivers. Bluetooth is the first with one behind it, [on trial](hardware.md#the-second-core) in the emulator, and nothing opens it for an app yet. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 
@@ -222,6 +222,8 @@ A row of short signals is `Pins::bits`, with the two shapes of a bit in nanoseco
 **The settings of the person come with it.** `SubGhz::frequency` and `SubGhz::preset` have those that they can choose, with the ones that they added. `With::units` says in which units they think, and `With::name` how their device is called, for a chat or for the name that a phone shows.
 
 **By Bluetooth each app is a device of its own.** `AppIdentity` says who: a name, an address, how a new phone proves itself, and whether it is known from then on. By default the address is made from that of the device and the folder of the app, so a computer that knows the remote does not take a game for it. An app that is made after one of Momentum gives the number that this one has (`mac_xor`), and a computer that paired there finds it here. The device keeps the pairings of each app by themselves, and `Bluetooth::forget` clears them, and no others. An app has no store of pairings to make, load, lock or save, and never sees the root keys: whoever has those can work out the keys of every link.
+
+**Whoever talks to an app is somebody that the person let in.** [`crates/app-bluetooth`](../../crates/app-bluetooth/src/lib.rs) stands before the radio, and asks for the right, the key and an open lock before anything else. A new phone always proves itself with a code, also where the app said `Pairing::Open`, and the firmware shows that code. The app hears `Connected` only after that, and never of a device that did not get so far. While the radio still belongs to what was there before, what the app sends waits, so it never gets to the person's own phone. When something else on the device takes the radio, the app hears `Ended`, and has to begin again with a key.
 
 **A beacon is one signal, and a key begins it.** It goes out beside whatever the device is to a phone, never faster than every 20 ms, until the app or the person stops it. A sensor may say something new without another key, as long as it is the same address. Another address is another device to who hears it, and takes a key each time. It goes out on all three channels, because who listens is on one of them at a time, and with fewer some hear it late or never.
 

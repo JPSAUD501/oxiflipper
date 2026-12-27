@@ -57,6 +57,8 @@ table! {
     KNOWN: Roster::NAME, version 1, up to Roster::LONGEST;
     /// By what the files of the three books on the card are known again.
     CARD: Shelf::SUMS, version 1, up to Shelf::LONGEST;
+    /// The devices that know an app, as a device of its own, for each app by its folder.
+    APPS: Shelf::APPS, version 1, up to Shelf::LONGEST_APPS;
     /// The beacon that the person left on, as it goes out.
     BEACON: LeftOn::NAME, version 1, up to LeftOn::LONGEST;
     /// How often the security key signed. A site refuses a number that it saw before.

@@ -1813,6 +1813,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-app-bluetooth"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-hid",
+ "oxiflipper-kit",
+ "oxiflipper-ports",
+ "oxiflipper-second-core",
+]
+
+[[package]]
 name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [
@@ -2820,6 +2830,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless",
+ "oxiflipper-app-bluetooth",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-bridge",

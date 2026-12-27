@@ -113,7 +113,8 @@ fn the_remote_is_called_as_in_momentum() {
         let asked = |start: &str| described(&golden, case).all("asked").find_map(|line| line.strip_prefix(start));
         assert_eq!(asked("public address "), Some(hex(&profile.address.reversed()).as_str()), "{case}");
         assert_eq!(asked("name "), Some(profile.name.as_str()), "{case}");
-        let service = hex(&profile.service.to_le_bytes());
+        let Uuid::Short(service) = profile.service else { panic!("upstream's are short") };
+        let service = hex(&service.to_le_bytes());
         let seen = format!("128 to 160, services 02{service}, name {}", profile.name.as_str());
         assert_eq!(asked("seen every "), Some(seen.as_str()), "{case}");
     }

@@ -60,7 +60,8 @@ pub struct AppIdentity {
     /// An empty one becomes that of the app and that of the device, as in `Air Mouse Anelo`.
     pub name: Name<19>,
     pub address: AppAddress,
-    /// By default both show a code. Who has no display to show one takes [`Pairing::ShowCode`].
+    /// By default both show a code. Who has no display to show one takes [`Pairing::ShowCode`]. On a device
+    /// [`Pairing::Open`] is the same as the default: nobody gets in without the person.
     pub pairing: Pairing,
     /// Whether who paired once is known from then on. If not, they pair again each time.
     pub remembers: bool,
@@ -113,7 +114,9 @@ impl BluetoothRole<'_> {
         const HID: Uuid = Uuid::Short(0x1812);
         match self {
             Self::Controls(_) => Right::Keyboard,
-            Self::Profile(profile) if profile.services.iter().any(|service| service.uuid == HID) => Right::Keyboard,
+            Self::Profile(profile) if profile.services.iter().any(|service| service.uuid.shortest() == HID) => {
+                Right::Keyboard
+            }
             Self::Serial(_) | Self::Profile(_) => Right::Accessory,
         }
     }

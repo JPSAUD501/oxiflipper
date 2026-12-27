@@ -6,9 +6,11 @@ use std::cell::{Cell, RefCell};
 
 use oxiflipper_bluetooth::{Address, AddressKind, Beacon, Name, Pace, Pairings, Power, RootKeys};
 use oxiflipper_hid::BluetoothIdentity;
-use oxiflipper_ports::{Desk, Slot, serve};
+use oxiflipper_ports::{Desk, Slot, Unkept, serve};
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_second_core::{BeaconOf, Book, LeftOn, Me, START, Sheet, Shelf, Table, Taken, Trouble, Use, Wish};
+use oxiflipper_second_core::{
+    AppFolder, AppRole, AppUse, BeaconOf, Book, LeftOn, Me, START, Sheet, Shelf, Table, Taken, Trouble, Use, Wish,
+};
 use oxiflipper_storage::Storage;
 
 const FLIPPER: Address = Address([0x80, 0xE1, 0x26, 1, 2, 3]);
@@ -254,4 +256,94 @@ fn what_was_forgotten_does_not_come_back_from_the_card() {
     assert_eq!(Pairings::read(&after).expect("a file").keys, THEIRS);
     with_shelf(&device, async |shelf, _| shelf.clear(true).await.expect("room"));
     assert_eq!((device.card.file(HERE), device.card.file(of_an_app)), (None, None));
+}
+
+fn app(folder: &str) -> AppFolder {
+    AppFolder::new(folder)
+}
+
+#[test]
+fn an_app_that_says_the_same_again_is_something_new() {
+    let mut table = Table::new(me("Oxi"));
+    let profile = BluetoothIdentity::of_remote(FLIPPER, "Oxi", Name::EMPTY).profile();
+    let what = Use::App(AppUse::new(app("mouse"), AppRole::Controls, profile));
+    let first = table.take("mouse", what, true).expect("nobody has it");
+    let now = table.wish();
+    assert_eq!(table.change(&now, true), None);
+    table.take("mouse", what, true).expect("it is the same app");
+    assert_eq!(table.change(&now, true), Some(table.wish()));
+    table.give_back(first);
+    assert_ne!(table.wish(), Wish::Nothing);
+    table.end_app();
+    assert_eq!(table.wish(), Wish::Nothing);
+}
+
+/// Opens it as the owner does, and gives the first byte of its devices.
+async fn open_app(shelf: &mut Shelf<'_>, folder: &str, sheet: &mut Sheet) -> Option<u8> {
+    shelf.open_app(&app(folder), true, sheet).await.map(|keys| {
+        assert_eq!(keys, KEYS);
+        sheet[START]
+    })
+}
+
+/// Somebody pairs with an app that nobody knew, or changes something.
+fn pair(shelf: &mut Shelf<'_>, folder: &str, sheet: &mut Sheet, id: u8, count: usize) -> Result<bool, Unkept> {
+    shelf.begin_app(KEYS, sheet);
+    sheet[START..START + count].fill(id);
+    shelf.keep_app(&app(folder), sheet)
+}
+
+#[test]
+fn each_app_has_its_own_pairings_and_forgets_no_others() {
+    let device = Device::new();
+    with_shelf(&device, async |shelf, sheet| {
+        assert_eq!(open_app(shelf, "mouse", sheet).await, None);
+        for (folder, id) in [("mouse", 1), ("sensor", 2), ("clock", 3)] {
+            assert_eq!(pair(shelf, folder, sheet, id, 300), Ok(true));
+            assert_eq!(pair(shelf, folder, sheet, id, 300), Ok(false));
+        }
+        assert_eq!(pair(shelf, "sensor", sheet, 4, 310), Ok(true));
+        shelf.forget_app(&app("mouse"), true).await.expect("room");
+        assert_eq!(open_app(shelf, "mouse", sheet).await, None);
+        assert_eq!(open_app(shelf, "sensor", sheet).await, Some(4));
+        assert_eq!((sheet[START + 309], sheet[START + 310]), (4, 0));
+        assert_eq!(open_app(shelf, "clock", sheet).await, Some(3));
+        // The books are others, and go with the rest when the person forgets all.
+        assert_eq!(shelf.open(Book::Remote, true, sheet).await, (None, None));
+        shelf.clear(true).await.expect("room");
+        assert_eq!(open_app(shelf, "clock", sheet).await, None);
+    });
+}
+
+#[test]
+fn the_app_that_changed_longest_ago_gives_up_its_room() {
+    let device = Device::new();
+    with_shelf(&device, async |shelf, sheet| {
+        for (folder, id) in [("a", 1), ("b", 2), ("c", 3), ("dungeon", 4)] {
+            pair(shelf, folder, sheet, id, 400).expect("room");
+        }
+        assert_eq!(open_app(shelf, "dungeon", sheet).await, Some(4));
+        assert_eq!((open_app(shelf, "c", sheet).await, open_app(shelf, "b", sheet).await), (Some(3), Some(2)));
+        assert_eq!(open_app(shelf, "a", sheet).await, None);
+        // More than there is room for changes nothing.
+        assert_eq!(pair(shelf, "dungeon", sheet, 5, Pairings::MOST_DEVICE_BYTES), Err(Unkept::Never));
+        assert_eq!(open_app(shelf, "dungeon", sheet).await, Some(4));
+    });
+}
+
+#[test]
+fn an_app_takes_the_pairings_of_momentum_once() {
+    let device = Device::new();
+    let there = "apps_data/totp/.bt_hid_00.keys";
+    device.card.put(there, &file(KEYS, &[7; 200]));
+    with_shelf(&device, async |shelf, sheet| {
+        assert_eq!(open_app(shelf, "totp", sheet).await, Some(7));
+        device.card.put(there, &file(KEYS, &[8; 200]));
+        assert_eq!(open_app(shelf, "totp", sheet).await, Some(7), "what is here counts");
+        // It is forgotten while the card is away, and does not come back with it.
+        shelf.forget_app(&app("totp"), false).await.expect("room");
+        assert_eq!(open_app(shelf, "totp", sheet).await, None);
+        shelf.forget_app(&app("totp"), true).await.expect("room");
+    });
+    assert_eq!(device.card.file(there), None);
 }

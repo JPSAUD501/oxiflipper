@@ -8,8 +8,11 @@
 //! `platform/roles.rs` has. Everybody else asks there.
 
 use core::{
+    cell::RefCell,
     future::pending,
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    pin::pin,
+    sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed},
+    task::{Context, Poll, ready},
 };
 
 use embassy_futures::select::{Either, Either4, select, select4};
@@ -22,10 +25,10 @@ use embassy_sync::{
     watch::{Receiver, Watch},
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
-use oxiflipper_bluetooth::{Beacon, RootKeys, serial};
+use oxiflipper_bluetooth::{Beacon, Characteristic, RootKeys, serial};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_second_core::{
-    Code, Device, Found, Host, Kind, News, Refusal, Role, Test, Unfit, Why, system::SystemEvent,
+    Code, Device, Found, Head, Host, Kind, Layout, News, Refusal, Role, Test, Unfit, Why, system::SystemEvent,
 };
 
 use crate::{
@@ -36,6 +39,10 @@ use crate::{
 
 /// How many bytes of the phone wait here until they are read, as upstream has it. It is the room of [`Role::Phone`].
 pub const ROOM: usize = 1024;
+/// A message of a phone, or a value of an app with what comes before it.
+const TO_PHONE: usize = Layout::LONGEST_VALUE + Head::LENGTH;
+/// The second core gives no longer piece.
+const LONGEST_PIECE: usize = 255;
 /// How many may look at the [`State`] at once.
 const LOOKERS: usize = 4;
 /// How many devices one answer can hold.
@@ -141,7 +148,9 @@ pub struct Bluetooth {
     from_phone: Pipe<Raw, ROOM>,
     /// Somebody took bytes out of `from_phone`. More may have come since.
     was_read: Signal<Raw, ()>,
-    to_phone: Pipe<Raw, { serial::LONGEST as usize }>,
+    to_phone: Pipe<Raw, TO_PHONE>,
+    /// A value of an app is out of `to_phone`.
+    was_taken: Signal<Raw, ()>,
     reports: Channel<Raw, Report, 1>,
     /// Whether the last of them is on its way.
     reported: Signal<Raw, bool>,
@@ -151,6 +160,14 @@ pub struct Bluetooth {
     pairings_changed: Signal<Raw, ()>,
     devices: Signal<Raw, Devices>,
     beacon_refused: Signal<Raw, ()>,
+    /// What is in the next [`Role::Own`].
+    layout: Mutex<Raw, RefCell<Layout>>,
+    /// The second core has no room for it.
+    refused: Signal<Raw, ()>,
+    /// Goes up with each session.
+    sessions: AtomicU32,
+    /// A bit for each channel of an app where something is missing.
+    lost: Signal<Raw, u16>,
     /// What a test found.
     pub count: Signal<Raw, u32>,
     pub strength: Signal<Raw, i16>,
@@ -167,6 +184,7 @@ impl Bluetooth {
             from_phone: Pipe::new(),
             was_read: Signal::new(),
             to_phone: Pipe::new(),
+            was_taken: Signal::new(),
             reports: Channel::new(),
             reported: Signal::new(),
             lamps: Signal::new(),
@@ -174,6 +192,10 @@ impl Bluetooth {
             pairings_changed: Signal::new(),
             devices: Signal::new(),
             beacon_refused: Signal::new(),
+            layout: Mutex::new(RefCell::new(Layout::EMPTY)),
+            refused: Signal::new(),
+            sessions: AtomicU32::new(0),
+            lost: Signal::new(),
             count: Signal::new(),
             strength: Signal::new(),
         }
@@ -264,6 +286,70 @@ impl Bluetooth {
         self.reported.wait().await
     }
 
+    /// The same for who is polled. False when another one still waits. [`Bluetooth::poll_reported`] says when it is on its
+    /// way.
+    pub fn try_report(&self, report: Report) -> bool {
+        self.reported.reset();
+        self.reports.try_send(report).is_ok()
+    }
+
+    pub fn poll_reported(&self, cx: &mut Context<'_>) -> Poll<bool> {
+        self.reported.poll_wait(cx)
+    }
+
+    /// [`Bluetooth::write`] for who does not wait: as many as there is room for, which may be none.
+    pub fn try_write(&self, bytes: &[u8]) -> usize {
+        let mut count = 0;
+        // The line ends somewhere in its room and goes on at the start, and it takes no more than up to there at once.
+        while let Ok(more @ 1..) = self.to_phone.try_write(bytes.get(count..).unwrap_or_default()) {
+            count += more;
+        }
+        count
+    }
+
+    /// What is in the next [`Role::Own`].
+    pub fn set_layout(&self, layout: &Layout) {
+        self.layout.lock(|room| room.borrow_mut().clone_from(layout));
+    }
+
+    /// What was [set](Bluetooth::set_layout) for this channel.
+    pub fn part(&self, channel: u8) -> Option<Characteristic> {
+        self.layout.lock(|layout| layout.borrow().part(channel).copied())
+    }
+
+    /// The value of a channel of [`Role::Own`] from now on, whoever is there. False when there is no room for it yet.
+    pub fn try_set(&self, channel: u8, value: &[u8]) -> bool {
+        let head = Head { channel, length: value.len() as u16, starts: true, goes_on: false };
+        put(&self.to_phone, head, value)
+    }
+
+    /// Something left since [`Bluetooth::try_set`] had no room.
+    pub fn poll_room(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.was_taken.poll_wait(cx)
+    }
+
+    /// A piece of what the other device wrote to an app. What it wrote just before it left is still here after that.
+    pub fn poll_written(&self, cx: &mut Context<'_>, piece: &mut [u8; LONGEST_PIECE]) -> Poll<Head> {
+        let head = ready!(pin!(take(&self.from_phone, piece)).poll(cx));
+        self.was_read.signal(());
+        Poll::Ready(head)
+    }
+
+    /// The channels of an app where something is missing, a bit for each.
+    pub fn poll_lost(&self, cx: &mut Context<'_>) -> Poll<u16> {
+        self.lost.poll_wait(cx)
+    }
+
+    /// Another number is another session, also when nobody saw the one before end.
+    pub fn sessions(&self) -> u32 {
+        self.sessions.load(Relaxed)
+    }
+
+    fn lose(&self, channel: u8) {
+        let before = self.lost.try_take().unwrap_or(0);
+        self.lost.signal(before | 1 << (channel & 0xF));
+    }
+
     fn say(&self, state: State) {
         self.state.sender().send(state);
     }
@@ -272,14 +358,22 @@ impl Bluetooth {
         self.now().device()
     }
 
-    fn forget_the_session(&self) {
-        self.from_phone.clear();
-        self.to_phone.clear();
+    /// The values of an app are not of a session: whoever comes next can read them.
+    fn forget_the_session(&self, role: &Role) {
+        if !matches!(role, Role::Own { .. }) {
+            self.to_phone.clear();
+        }
         self.reports.clear();
         self.reported.reset();
         self.was_read.reset();
         self.lamps.reset();
         self.sleeps.reset();
+    }
+
+    fn forget_the_role(&self) {
+        self.forget_the_session(&Role::Alone);
+        self.from_phone.clear();
+        self.lost.reset();
     }
 }
 
@@ -315,10 +409,14 @@ impl Giver {
         (known, self.bluetooth.pairings_changed.try_take().is_some())
     }
 
-    /// Begins a role with the pairings that are on the sheet, after [`Giver::rest`]. The keys are what they come from.
+    /// Begins a role with the pairings that are on the sheet, after [`Giver::rest`]. The keys are what they come from. What
+    /// is in [`Role::Own`] was [set](Bluetooth::set_layout) before. When the second core has no room for that, this ends
+    /// all the same, and then it rests again.
     pub async fn be(&mut self, role: Role, keys: RootKeys) {
+        self.bluetooth.refused.reset();
         self.ask(Ask::Be(role, keys)).await;
-        self.state.changed_and(|state| !matches!(state, State::Starting | State::Resting)).await;
+        let is_on = self.state.changed_and(|state| !matches!(state, State::Starting | State::Resting));
+        select(is_on, self.bluetooth.refused.wait()).await;
     }
 
     /// The next [`State`].
@@ -369,7 +467,7 @@ pub async fn run(
         Fault::NoCrystal
     };
     defmt::error!("there is no Bluetooth: {}", fault);
-    bluetooth.forget_the_session();
+    bluetooth.forget_the_role();
     // Nobody waits for an order that cannot be carried out.
     loop {
         bluetooth.say(State::Broken(fault));
@@ -407,12 +505,13 @@ impl Driver {
             if let Err(fault) = self.mailbox.start_bluetooth().await {
                 return Fault::SecondCore(fault);
             }
-            let mut host = Host::new(role, keys, chip(), kind);
+            let layout = self.bluetooth.layout.lock(|layout| *layout.borrow());
+            let mut host = Host::new(role, keys, chip(), kind).with(layout);
             host.beacon(self.beacon);
             if let Some((level, state)) = self.battery {
                 host.battery(level, state);
             }
-            next = match self.serve(&mut host).await {
+            next = match self.serve(&mut host, &role).await {
                 Ok(next) => next,
                 Err(fault) => return fault,
             };
@@ -448,9 +547,12 @@ impl Driver {
     }
 
     /// Until the role ends. Gives the next one, when somebody already asked for it.
-    async fn serve(&mut self, host: &mut Host) -> Result<Option<(Role, RootKeys)>, Fault> {
+    async fn serve(&mut self, host: &mut Host, role: &Role) -> Result<Option<(Role, RootKeys)>, Fault> {
         let mut next = None;
-        let mut message = [0; serial::LONGEST as usize];
+        let mut message = [0; Layout::LONGEST_VALUE];
+        let is_own = matches!(role, Role::Own { .. });
+        // Whether the rest of what somebody writes has no start any more.
+        let mut is_broken = false;
         let mut look_at = Instant::now() + LOOK_EVERY;
         let mut is_reporting = false;
         loop {
@@ -466,7 +568,7 @@ impl Driver {
                         tell(self.bluetooth, event);
                     }
                 }
-                self.bluetooth.forget_the_session();
+                self.bluetooth.forget_the_role();
                 return Ok(next);
             }
             if is_reporting && host.is_free() {
@@ -490,8 +592,9 @@ impl Driver {
             let bluetooth = self.bluetooth;
             let to_send = async {
                 match room.and_then(|room| message.get_mut(..room)) {
-                    Some(message) => Either::First(bluetooth.to_phone.read(message).await),
-                    None if can_report => Either::Second(bluetooth.reports.receive().await),
+                    Some(message) => Out::Message(bluetooth.to_phone.read(message).await),
+                    None if can_report && is_own => Out::Value(take(&bluetooth.to_phone, &mut message).await),
+                    None if can_report => Out::Report(bluetooth.reports.receive().await),
                     None => pending().await,
                 }
             };
@@ -516,8 +619,15 @@ impl Driver {
                             if bluetooth.from_phone.try_write_all(bytes).is_err() {
                                 host.overrun();
                             }
+                        } else if let News::Written { channel, starts, goes_on, bytes } = news {
+                            let head = Head { channel, length: bytes.len() as u16, starts, goes_on };
+                            is_broken &= !starts;
+                            if !is_broken && !put(&bluetooth.from_phone, head, bytes) {
+                                is_broken = true;
+                                bluetooth.lose(channel);
+                            }
                         } else {
-                            pass_on(bluetooth, news);
+                            pass_on(bluetooth, role, news);
                         }
                     }
                 }
@@ -554,15 +664,21 @@ impl Driver {
                         host.emptied();
                     }
                 }
-                Either::Second(Either4::Third(Either::First(length))) => {
-                    host.send(message.get(..length).unwrap_or(&[]));
-                }
-                Either::Second(Either4::Third(Either::Second(report))) => {
-                    is_reporting = host.report(report);
-                    if !is_reporting {
-                        bluetooth.reported.signal(false);
+                Either::Second(Either4::Third(out)) => match out {
+                    Out::Message(length) => _ = host.send(message.get(..length).unwrap_or(&[])),
+                    Out::Value(Head { channel, length, .. }) => {
+                        bluetooth.was_taken.signal(());
+                        if !host.set(channel, message.get(..length.into()).unwrap_or(&[])) {
+                            bluetooth.lose(channel);
+                        }
                     }
-                }
+                    Out::Report(report) => {
+                        is_reporting = host.report(report);
+                        if !is_reporting {
+                            bluetooth.reported.signal(false);
+                        }
+                    }
+                },
                 Either::Second(Either4::Fourth(())) => {}
             }
         }
@@ -575,6 +691,40 @@ async fn rests(state: &mut Looker<'_>) -> bool {
     matches!(state.changed_and(is_over).await, State::Resting)
 }
 
+/// What goes to the other side next. The bytes are in the message.
+enum Out {
+    Message(usize),
+    Value(Head),
+    Report(Report),
+}
+
+/// Lets a packet wait whole, or not at all.
+fn put<const N: usize>(line: &Pipe<Raw, N>, head: Head, bytes: &[u8]) -> bool {
+    // So that nobody takes the head before the rest is there.
+    cortex_m::interrupt::free(|_| {
+        let has_room = line.free_capacity() >= Head::LENGTH + bytes.len();
+        has_room && line.try_write_all(&head.bytes()).is_ok() && line.try_write_all(bytes).is_ok()
+    })
+}
+
+/// The next packet that [`put`] let wait. Its bytes are at the start of `into`. It can be dropped while it waits, and then
+/// nothing is lost.
+async fn take<const N: usize>(line: &Pipe<Raw, N>, into: &mut [u8]) -> Head {
+    let mut head = [0; Head::LENGTH];
+    let length = line.read(&mut head).await;
+    take_rest(line, head.get_mut(length..).unwrap_or_default());
+    let head = Head::read(head);
+    take_rest(line, into.get_mut(..head.length.into()).unwrap_or_default());
+    head
+}
+
+/// All of it is there, but the line may give it in two parts.
+fn take_rest<const N: usize>(line: &Pipe<Raw, N>, mut into: &mut [u8]) {
+    while let Some(length) = line.try_read(into).ok().filter(|length| *length > 0) {
+        into = into.get_mut(length..).unwrap_or_default();
+    }
+}
+
 fn tell(bluetooth: &Bluetooth, event: SystemEvent) {
     match event {
         SystemEvent::PairingsChanged => bluetooth.pairings_changed.signal(()),
@@ -583,7 +733,7 @@ fn tell(bluetooth: &Bluetooth, event: SystemEvent) {
     }
 }
 
-fn pass_on(bluetooth: &Bluetooth, news: News<'_>) {
+fn pass_on(bluetooth: &Bluetooth, role: &Role, news: News<'_>) {
     match news {
         News::Ready => bluetooth.say(State::Alone(None)),
         News::Connected(device) => bluetooth.say(State::Connected(device)),
@@ -593,13 +743,18 @@ fn pass_on(bluetooth: &Bluetooth, news: News<'_>) {
             }
         }
         News::Paired => {
-            bluetooth.forget_the_session();
+            bluetooth.forget_the_session(role);
+            bluetooth.from_phone.clear();
+            bluetooth.sessions.fetch_add(1, Relaxed);
             if let Some(device) = bluetooth.device() {
                 bluetooth.say(State::Paired(device));
             }
         }
         News::Closed(why) => {
-            bluetooth.forget_the_session();
+            bluetooth.forget_the_session(role);
+            if !matches!(role, Role::Own { .. } | Role::Serial { .. }) {
+                bluetooth.from_phone.clear();
+            }
             bluetooth.say(State::Alone(Some(why)));
         }
         News::Lamps(lamps) => bluetooth.lamps.signal(lamps),
@@ -612,7 +767,12 @@ fn pass_on(bluetooth: &Bluetooth, news: News<'_>) {
         News::Counted(count) => bluetooth.count.signal(count),
         News::Strength(dbm) => bluetooth.strength.signal(dbm),
         News::BeaconRefused => bluetooth.beacon_refused.signal(()),
-        News::CodeWanted | News::Broken(_) | News::Received(_) => {}
+        News::Impossible(Refusal { command, status }) => {
+            defmt::warn!("no room for the services of an app: {=u16:#x} gave {=u8:#x}", command, status);
+            bluetooth.refused.signal(());
+        }
+        News::Missed(channel) => bluetooth.lose(channel),
+        News::CodeWanted | News::Broken(_) | News::Received(_) | News::Written { .. } => {}
     }
 }
 
@@ -627,4 +787,4 @@ pub fn chip() -> u32 {
     unsafe { NUMBER.read_volatile() }
 }
 
-const _: () = assert!(ROOM <= u16::MAX as usize);
+const _: () = assert!(ROOM <= u16::MAX as usize && TO_PHONE >= serial::LONGEST as usize);
