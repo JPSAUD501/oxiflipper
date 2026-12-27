@@ -135,8 +135,9 @@ def others(trial: Owner) -> None:
     # The job in front asks for nothing meanwhile, and lets go all the same.
     trial.expect("other 3 over", "ok Off")
     trial.judge("the pin was let go", trial.pin("PA6"), r".*analog.*")
-    trial.expect("is 3", "low")
+    trial.expect("lost", 'taken by "other"')
     trial.expect("take 3 over", "ok")
+    trial.expect("lost", "none")
     trial.expect("other-is", r"false Some\(TakenAway\)")
     trial.expect("rest", "ok")
     trial.expect("other-ends", "ok")
@@ -182,9 +183,9 @@ def power(trial: Owner) -> None:
     trial.expect("other-is", "true None")
     trial.expect("other-ends", "ok")
 
-    trial.expect("rail-off", "ok")
+    trial.expect("rail-off", "true needs false")
     trial.uses("1:Off 3:High 9:Off")
-    trial.expect("rail-on", "ok")
+    trial.expect("rail-on", "true needs false")
     trial.expect("guest-on", r"Ok\(Ok\(\(\)\)\)")
     trial.expect("guest-ends", "ok")
     trial.expect("rest", "ok")

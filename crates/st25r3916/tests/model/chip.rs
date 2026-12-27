@@ -89,6 +89,8 @@ pub struct Chip {
     pub supply: u8,
     /// It never says that a frame is over: one that it hears, or one that it sends as a card.
     pub never_ends: bool,
+    /// Nobody answers on the bus, whose line is high then, or pulls the line of the interrupt.
+    pub is_gone: bool,
     pub is_running: bool,
     pub is_transparent: bool,
     /// As a card, it hears what comes next.
@@ -118,6 +120,7 @@ impl Chip {
             allows_heat: false,
             supply: 200,
             never_ends: false,
+            is_gone: false,
             is_running: false,
             is_transparent: false,
             is_listening: false,
@@ -148,6 +151,10 @@ impl Chip {
 
     /// One transfer of the SPI.
     pub fn transfer(&mut self, now: u64, sent: &[u8], got: &mut [u8]) -> Option<Act> {
+        if self.is_gone {
+            got.fill(0xFF);
+            return None;
+        }
         self.is_transparent = false;
         let act = match *sent {
             [0xFC, 0x04, value] => {
@@ -291,7 +298,7 @@ impl Chip {
     /// Sees whether the line is high.
     fn look(&mut self, now: u64) {
         let masks = self.registers[MASKS..MASKS + 4].try_into().expect("four of them");
-        let is_high = self.happened & !u32::from_le_bytes(masks) != 0 && !self.is_transparent;
+        let is_high = self.happened & !u32::from_le_bytes(masks) != 0 && !self.is_transparent && !self.is_gone;
         self.high_since = is_high.then(|| self.high_since.unwrap_or(now));
     }
 

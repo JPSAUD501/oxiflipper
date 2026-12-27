@@ -894,9 +894,9 @@ impl App for IconEdit {
 
     const CLOSED: Option<Self> = Some(Self {
         album: Album::NEW,
-        name: Line::new(),
+        name: Line::EMPTY,
         is_named: false,
-        place: Line::new(),
+        place: Line::EMPTY,
         own: Own::NONE,
         is_unsaved: false,
         draft: None,

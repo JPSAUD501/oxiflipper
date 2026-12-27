@@ -9,7 +9,7 @@ mod plain;
 use oxiflipper_design::{HOLD, Key};
 use oxiflipper_kit::{
     AppIdentity, Ban, BluetoothProfile, BluetoothRole, BluetoothService, DiskIdentity, Ending, Endpoint, EndpointKind,
-    Missing, News, Part, Refusal, Request, Right, Rights, Trouble, UsbClass, UsbInterface, UsbRole, Way, With,
+    Missing, News, Part, Refusal, Request, Right, Rights, UsbClass, UsbInterface, UsbRole, Way, With,
     bluetooth::{Characteristic, Name, Properties, Security, Size, Uuid},
     hid::{self, Keyboard, Report, Slots, UsbIdentity},
 };
@@ -115,9 +115,9 @@ impl Does for Disk {
     const RIGHTS: Rights = Rights::NONE.with(Right::Accessory);
 
     fn open(with: &mut With<'_>) -> Self {
-        assert_eq!(with.files.make("Stick.img", 4096), Ok(()));
+        assert_eq!(with.files.add("Stick.img", &[]), Ok(()));
+        assert_eq!(with.files.lengthen("Stick.img", 4096), Ok(4096));
         assert_eq!(with.files.write("Stick.img", 510, &[0x55, 0xAA]), Ok(2));
-        assert_eq!(with.files.make("Stick.img", 512), Err(Trouble::Taken));
         Self::default()
     }
 

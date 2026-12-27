@@ -70,7 +70,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | 500 ms | OK or Back goes down | A hold. The action fills with black |
 | 700 ms | A key lights the display, going down or coming up, a question comes, or a script ended | What `commits`: ○ in the place of ● |
 | 1 s | Each line of a name that is too long | What OK does to it: a line that grows over dots |
-| 30 s | The last key | The light goes off, except during work that `is_awaited` |
+| 30 s | The last key, of a finger or typed on a computer | The light goes off, except during work that `is_awaited` |
 | 1 minute, or as it is set | The last key | The device locks, except while something goes on |
 
 ## Principles
@@ -97,7 +97,7 @@ The person never has to know these. The pieces and the shell keep them, and nobo
 | **OK**, while it is down | Sends, on the screen of what is sent to |
 | **OK**, held | The shortcut where the mark is a dot with a track: sends from the list, clears, turns off. Until it is done only Back is the way out, and the arrows do nothing |
 | **Back** | Goes one step back. While something goes on, it stops that first, and keeps what was found. A script pauses, as with Right, which also goes on with it. OK ends it, running or paused |
-| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, turn off. What this device cannot do is not there |
+| **Back**, held | Opens the quick panel: lock, sound, volume, turn, display light, settings, Bluetooth, closing what is open, turn off. What this device cannot do is not there |
 | **Up**, **Down** | Go through what is on the screen, or change its value. Down opens the details where the screen says so |
 | An arrow, held | Goes on. On a `Pad` with `Side::held` it acts for as long as it is down, and two of them act together. On a `Drawing` that asks for it with `Canvas::hold_arrows`, it is another shortcut, and a press answers as the key comes up |
 | **Left**, **Right** | Go to the tab beside this one, or change the selected setting. In a long list with neither, go over five rows, and in a text over a page. Right does more where the foot of the screen says so |
@@ -197,17 +197,17 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 
 **A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
 
-[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places and in every way to hold the device: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
+[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places, in every way to hold the device, in our letters and in those of a theme: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 0.9 to 2.0 ms | 3.5 to 7.1 ms |
-| Messages, questions and what was found | 0.5 to 1.4 ms | 3.6 to 6.6 ms |
-| Pages and details to read | 1.1 to 2.1 ms | 4.6 to 7.5 ms |
-| Pages and details that OK runs or writes | 1.5 ms | 16.3 ms |
-| A number with facts, and a pad | 1.3 to 1.7 ms | 14.2 ms |
-| Words of several kinds in a bubble, and one along the edge | 2.3 ms | 16.1 ms |
-| Everything else | 0.1 to 2.9 ms | 0.1 to 7.9 ms |
+| Lists, menus and the launcher | 1.1 to 2.4 ms | 3.5 to 7.2 ms |
+| Messages, questions and what was found | 0.6 to 1.7 ms | 3.6 to 6.6 ms |
+| Pages and details to read | 1.1 to 2.2 ms | 4.6 to 7.7 ms |
+| Pages and details that OK runs or writes | 1.5 ms | 16.6 ms |
+| A number with facts, and a pad | 1.3 to 1.7 ms | 14.3 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 16.4 ms |
+| Everything else | 0.1 to 2.9 ms | 0.1 to 8.0 ms |
 
 A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
 
@@ -248,6 +248,15 @@ They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a m
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
 - Each external app has a picture of its own, drawn by the rules of [app icons](app-icons.md). It, and what a mod, a script or a theme brings, goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
+
+## Themes
+
+A theme has letters and icons that a person chose for their Flipper, out of an [asset pack](../architecture/packs.md). It changes how a picture looks, and nothing else.
+
+- **Our words always fit.** Where a line breaks, what is shortened and what a key does are always measured in our letters. A text is then written in those of the theme when it has all of its letters and they have room, and all of that text is in ours when not. So Portuguese has its accents with any theme, and a screen can have both kinds of letters.
+- **A theme never decides what a person is told.** A question, a passcode, a pairing and a permission are always in our letters and with our icons, and so is a row or a screen where OK sends, saves or deletes. An icon of a theme could be a check where it should warn.
+- **What is read letter by letter is in ours:** a page, a script, and the text that is being typed.
+- **Nobody has to do anything for it.** Whoever draws takes an icon by its name, with `Canvas::icon`, and writes with `Canvas::write`. Only a screen that decides something says so, with `Canvas::plain`.
 
 ## Drawing
 
@@ -326,9 +335,11 @@ The same few signals everywhere, so that a person can use the device without loo
 | **A byte** out, in, or broken, on a line between two other things | Blue, green or red, a blink | None | None |
 | **Asking**, only the firmware, and no mod can give it | White, steady | Short, then long | One note |
 
+Every color stays for at least 100 ms, so that it is seen, also when what it says is over sooner. An app that sets the light itself has its own rhythm.
+
 No signal is the only one to say something: the screen says it too. Silent mode turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
 
-The light of the display goes off half a minute after the last key, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
+The light of the display goes off half a minute after the last key, also one that a computer sent, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 
 ## Motion
 

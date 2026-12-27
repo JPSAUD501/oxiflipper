@@ -9,7 +9,7 @@ use oxiflipper_stage::{Slot, Stage};
 
 const SONG: &str = "Filetype: Flipper Music Format\nVersion: 0\nBPM: 240\nDuration: 32\nOctave: 5\nNotes: C, G\n";
 const SAVED: &str = "/ext/subghz/Song.sub";
-const UNFINISHED: &str = "/ext/subghz/Flip.part";
+const UNFINISHED: &str = ".oxiflip-flip.part";
 
 /// With the list of songs open, and this one in it.
 fn stage(song: &str, old: Option<&str>) -> Stage<FmfToSub> {

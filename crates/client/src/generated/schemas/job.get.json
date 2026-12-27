@@ -1562,7 +1562,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "0 also when this pin cannot be measured."
+                "description": "0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more."
               },
               "stays": {
                 "type": "array",
@@ -1824,9 +1824,20 @@
                   "NONE",
                   "QUIET",
                   "GARBLED",
-                  "LET_GO"
+                  "LET_GO",
+                  "NO_POWER"
                 ],
-                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins."
+                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins. NO_POWER: It asked for 5 V, and they did not come. \"last_fault\" says why."
+              },
+              "last_fault": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "TOO_MUCH_CURRENT",
+                  "BATTERY_LOW",
+                  "CHARGING"
+                ],
+                "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
               }
             },
             "required": [
@@ -1834,7 +1845,8 @@
               "listens",
               "speed",
               "connected_for_s",
-              "last_end"
+              "last_end",
+              "last_fault"
             ]
           },
           "serial_write": {
@@ -1857,12 +1869,19 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often something was wrong on the line. The speed or the format may be another one."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "At least so many bytes came too fast to be read."
               }
             },
             "required": [
               "written",
               "data",
-              "broken"
+              "broken",
+              "lost"
             ]
           },
           "serial_read": {
@@ -1879,11 +1898,18 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often something was wrong on the line. The speed or the format may be another one."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "At least so many bytes came too fast to be read."
               }
             },
             "required": [
               "data",
-              "broken"
+              "broken",
+              "lost"
             ]
           },
           "battery_read": {

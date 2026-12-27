@@ -1,0 +1,261 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The mods that are on the card: which there are, what the person allowed each, and which one is open. It is all behind
+//! [`Shelf`](oxiflipper_ports::mods::Shelf), so whoever asks knows nothing of this.
+
+mod counter;
+mod file;
+mod grants;
+mod index;
+mod old;
+mod record;
+mod work;
+
+use core::{alloc::Layout, future::Future, future::pending, ops::DerefMut, pin::pin};
+
+use embassy_futures::select::{Either, Either3, select, select3};
+use oxiflipper_calls::LONGEST_CARD;
+use oxiflipper_design::Line;
+use oxiflipper_kit::Language;
+use oxiflipper_ports::{
+    Card, Clock, Files, Path,
+    mods::{Answer, Key, Refusal, Trouble},
+};
+use oxiflipper_storage::Error;
+
+pub use counter::{Counter, Counters};
+pub use index::Sorter;
+
+use crate::{
+    apart::apart,
+    beside::Door,
+    cage::Placed,
+    files::Home,
+    package::{Allowed, Package, load},
+};
+use counter::Question;
+use grants::{Grants, HomeName};
+use index::Index;
+
+const APPS: &str = "/ext/apps";
+const DATA: &str = "/ext/apps_data";
+/// What the device keeps on the card about the mods.
+const OWN: &str = "/ext/.mods";
+
+fn path(path: &str) -> Result<Path<'_>, Error> {
+    Path::named(path)
+}
+
+/// What opens a mod. The firmware has the one of the chip.
+pub trait Machine: Door {
+    type Room<'a>: DerefMut<Target = Sorter>
+    where
+        Self: 'a;
+
+    /// Memory to put the list in order, while no mod is open. It is [`Sorter::EMPTY`]. None is that something else has it.
+    fn room(&self) -> Option<Self::Room<'_>>;
+
+    fn language(&self) -> Language;
+
+    /// In milliseconds, from the clock of the shell.
+    fn time(&self) -> u32;
+
+    /// Opens it, and is over when it closed. [`Door`] leads to it from when it shows something. Dropping this ends it.
+    fn run(&self, opening: Opening<'_>) -> impl Future<Output = Result<(), Trouble>>;
+}
+
+/// A mod that the person allowed, and that opens now.
+pub struct Opening<'a> {
+    card: &'a dyn Card,
+    path: &'a str,
+    folder: &'a HomeName,
+    allowed: Allowed,
+    memory: Layout,
+}
+
+impl<'a> Opening<'a> {
+    /// The folder of its files, which says which one it is.
+    pub fn folder(&self) -> &'a str {
+        self.folder.as_str()
+    }
+
+    /// What it takes while it is open.
+    pub fn memory(&self) -> Layout {
+        self.memory
+    }
+
+    /// Puts it in memory, of which this is all and `base` the address.
+    pub async fn load(&self, into: &mut [u8], base: u32) -> Result<Placed, Trouble> {
+        let path = path(self.path).map_err(file::trouble)?;
+        let mut file = file::Reader::open(self.card, path).await.map_err(file::trouble)?;
+        load(&mut file, &self.allowed, into, base).await.map_err(file::refused)
+    }
+
+    /// Its files, and the rest of the card as far as the person allowed it.
+    pub fn home(&self) -> Result<Home<'a>, Trouble> {
+        let home = Home::new(Files::new(self.card), self.folder.as_str(), self.allowed.rights(), None);
+        home.ok_or(Trouble::Refused(Refusal::Damaged))
+    }
+}
+
+/// Answers all who ask for mods, one question after the other, and has the one that is open.
+///
+/// While one is open it has the memory and the card. A program that asks for anything then hears that it is busy. When the
+/// screen asks for something else, the person is somewhere else, and the mod closes first. It does not close because
+/// nobody waits for its end any more: the person went on to another area, finds it when they come back, and can close it
+/// from the quick panel.
+pub struct Keeper<'a, M> {
+    counters: &'a Counters,
+    card: &'a dyn Card,
+    clock: &'a dyn Clock,
+    grants: Grants,
+    machine: M,
+    index: Index,
+    /// How the last one ended while nobody waited for it. Whoever asks for the same one hears this, and does not open it
+    /// again.
+    ended: Option<(Key, Result<(), Trouble>)>,
+}
+
+/// What is read of a mod before it opens.
+struct Prepared {
+    path: Line,
+    folder: HomeName,
+    allowed: Allowed,
+    memory: Layout,
+}
+
+impl<'a, M: Machine> Keeper<'a, M> {
+    /// `secret` is a random number that the device made once and keeps on itself. With another one, all that the person
+    /// allowed is asked again. `card` is the desk of the mods and of what is open, and nobody else's.
+    pub const fn new(
+        counters: &'a Counters,
+        card: &'a dyn Card,
+        clock: &'a dyn Clock,
+        secret: [u8; 32],
+        machine: M,
+    ) -> Self {
+        Self { counters, card, clock, grants: Grants::new(secret), machine, index: Index::new(), ended: None }
+    }
+
+    /// Answers until nobody asks any more. What it needs for that is only there meanwhile, and is about 7 KB: whoever has
+    /// the memory makes it when [`Counters::wanted`] says so.
+    pub async fn serve(&mut self) {
+        let mut waits = None;
+        while let Some((counter, question)) = waits.take().or_else(|| self.counters.question()) {
+            if let Question::Open(key) = question {
+                waits = apart(|| self.open(counter, key)).await;
+                continue;
+            }
+            self.ended = None;
+            let answer = match question {
+                // These are done or not done, so they do not stop in the middle.
+                Question::Install { from, folder, is_unsigned } => {
+                    let work = apart(|| self.install(counter, from.as_str(), folder.as_str(), is_unsigned));
+                    work.await.map(Answer::Installed)
+                }
+                Question::Delete { key, how } => apart(|| self.delete(counter, &key, how)).await.map(Answer::Trashed),
+                question => match select(apart(|| self.answer(counter, question)), counter.given_up()).await {
+                    Either::First(answer) => answer,
+                    Either::Second(()) => Err(Trouble::Failed),
+                },
+            };
+            counter.finish(answer);
+        }
+    }
+
+    /// Gives the question that comes next, when the mod had to close for it.
+    async fn open(&mut self, counter: &'a Counter, key: Key) -> Option<(&'a Counter, Question)> {
+        if let Some((_, end)) = self.ended.take_if(|(ended, _)| *ended == key) {
+            counter.finish(end.map(|()| Answer::Done));
+            return None;
+        }
+        self.ended = None;
+        let prepared = match select(apart(|| self.prepare(&key)), counter.given_up()).await {
+            Either::First(Ok(prepared)) => prepared,
+            Either::First(Err(trouble)) => {
+                counter.finish(Err(trouble));
+                return None;
+            }
+            Either::Second(()) => {
+                counter.finish(Err(Trouble::Failed));
+                return None;
+            }
+        };
+        let Prepared { path, folder, allowed, memory } = &prepared;
+        let opening = Opening { card: self.card, path: path.as_str(), folder, allowed: *allowed, memory: *memory };
+        let mut running = pin!(apart(|| self.machine.run(opening)));
+        let mut waits = Some(counter);
+        let mut next = None;
+        loop {
+            let has_gone = async {
+                match waits {
+                    Some(counter) => counter.given_up().await,
+                    None => pending().await,
+                }
+            };
+            match select3(running.as_mut(), self.counters.next(), has_gone).await {
+                Either3::First(end) => {
+                    match waits {
+                        Some(counter) => counter.finish(end.map(|()| Answer::Done)),
+                        None if next.is_none() => self.ended = Some((key, end)),
+                        None => {}
+                    }
+                    // It may have changed what is on the card.
+                    self.index.look_again();
+                    return next;
+                }
+                Either3::Second((other, question)) => match question {
+                    Question::Open(wanted) if wanted == key && waits.is_none() && next.is_none() => waits = Some(other),
+                    question if self.counters.is_front(other) => {
+                        self.machine.with(|visit| visit.close(self.machine.time()));
+                        next = Some((other, question));
+                    }
+                    _ => other.finish(Err(Trouble::Busy)),
+                },
+                Either3::Third(()) => {
+                    if let Some(counter) = waits.take() {
+                        counter.finish(Err(Trouble::Failed));
+                    }
+                    let is_open = self.machine.with(|visit| {
+                        visit.cover();
+                        visit.is_open()
+                    });
+                    if is_open != Some(true) {
+                        return next;
+                    }
+                }
+            }
+        }
+    }
+
+    async fn prepare(&mut self, key: &Key) -> Result<Prepared, Trouble> {
+        let Key::Mod(id) = key else { return Err(Trouble::Refused(Refusal::Missing)) };
+        let whole = self.path_of(key).await?;
+        let mut file =
+            file::Reader::open(self.card, path(whole.as_str()).map_err(file::trouble)?).await.map_err(file::trouble)?;
+        let mut room = [0; LONGEST_CARD];
+        let package = Package::look(&mut file, &mut room).await.map_err(file::refused)?;
+        // The file could be another one since the list was made.
+        if package.card.id != id.as_str() {
+            return Err(Trouble::NotFound);
+        }
+        let mut files = Files::new(self.card);
+        let known = self.grants.find(&mut files, id.as_str(), package.card.folder).await.map_err(file::trouble)?;
+        let allowed = known.allowed.filter(|allowed| package.is(allowed)).ok_or(Trouble::Unsigned)?;
+        let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
+        old::take_over(&mut files, &package.card, &folder).await.map_err(file::trouble)?;
+        Ok(Prepared { path: whole, folder, allowed, memory: package.memory() })
+    }
+
+    /// Where the file of this one is, from `/ext` on.
+    async fn path_of(&mut self, key: &Key) -> Result<Line, Trouble> {
+        let count = self.count().await?;
+        let record = self.index.find(&mut Files::new(self.card), count, key).await?;
+        Ok(Line::from_format(format_args!("{APPS}/{}", record.path.as_str())))
+    }
+
+    async fn count(&mut self) -> Result<u16, Trouble> {
+        let Self { index, card, machine, .. } = self;
+        apart(|| index.count(*card, machine.language(), || machine.room())).await
+    }
+}

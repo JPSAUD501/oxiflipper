@@ -29,6 +29,10 @@ use oxiflipper_speaker::{Pace, Pulses, Ring, Wave};
 
 use crate::light;
 
+/// The function of a pin on which this timer is its output: the one of the speaker, and A6 of the header, which
+/// [`Loose::sound`](crate::header::Loose::sound) can have it on too. Read in ST's data for the chip.
+pub const TIMER_16: u8 = 14;
+
 /// The timer, on the pin of the speaker.
 struct Output<'s> {
     timer: Timer<'s, TIM16>,
@@ -55,8 +59,6 @@ impl<'s> Output<'s> {
     }
 
     fn start(&mut self) {
-        /// This timer, on this pin.
-        const TIMER_16: u8 = 14;
         self.timer.start();
         self.pin.set_as_af_unchecked(TIMER_16, AfType::output(OutputType::PushPull, Speed::Low));
     }
@@ -66,6 +68,9 @@ impl<'s> Output<'s> {
         self.pin.set_low();
         self.pin.set_as_output(Speed::Low);
         self.timer.stop();
+        // Whoever has the output on another pin would keep the level where the wave stopped.
+        self.timer.regs_1ch_cmp().ccr(0).write(|w| w.set_ccr(0));
+        self.timer.regs_1ch_cmp().egr().write(|w| w.set_ug(true));
     }
 }
 

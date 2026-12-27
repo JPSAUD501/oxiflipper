@@ -14,8 +14,8 @@ use embassy_stm32::{
     usb,
 };
 use embassy_time::{Instant, Timer};
-use oxiflipper_hid::UsbIdentity;
-use oxiflipper_usb::{Device, GAP, Guest, LAST_WORDS, Room, Users};
+use oxiflipper_hid::{DiskIdentity, UsbIdentity};
+use oxiflipper_usb::{Cards, Device, DiskNumber, GAP, Guest, LAST_WORDS, Room, Users};
 
 use crate::{
     held::Held,
@@ -173,26 +173,26 @@ pub async fn security_key<R>(
     during(&mut Running { device, users: stage.users }, pin!(job(key))).await
 }
 
-/// The image's name is the one of its file, without the ending.
 pub async fn disk<R>(
     stage: &mut Stage<'_, impl Copy>,
-    name: Option<&str>,
-    image: &str,
+    identity: &DiskIdentity,
+    number: &DiskNumber,
     job: impl for<'d> AsyncFnOnce(Disk<'d>) -> R,
 ) -> R {
     let mut room = Room::default();
     let mut plugged = Plugged::new(stage.wires).await;
-    let (device, disk) = Disk::start(plugged.driver(), &mut room, name, image);
+    let (device, disk) = Disk::start(plugged.driver(), &mut room, identity, number);
     during(&mut Running { device, users: stage.users }, pin!(job(disk))).await
 }
 
 pub async fn card_reader<R>(
     stage: &mut Stage<'_, impl Copy>,
     identity: &UsbIdentity,
+    cards: &Cards,
     job: impl for<'d> AsyncFnOnce(CardReader<'d>) -> R,
 ) -> R {
     let mut room = Room::default();
     let mut plugged = Plugged::new(stage.wires).await;
-    let (device, reader) = CardReader::start(plugged.driver(), &mut room, identity);
+    let (device, reader) = CardReader::start(plugged.driver(), &mut room, identity, cards);
     during(&mut Running { device, users: stage.users }, pin!(job(reader))).await
 }

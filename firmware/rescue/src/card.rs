@@ -79,6 +79,8 @@ fn swap(byte: u8) -> u8 {
 
 impl sd::Slot for Slot {
     type Turn<'a> = Bus;
+    /// There is no log here, and no room for one.
+    type Reason = sd::What;
 
     async fn turn(&mut self) -> Bus {
         Bus
@@ -108,6 +110,8 @@ impl sd::Slot for Slot {
     async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
         wait_for_card(micros)
     }
+
+    fn went_wrong(&mut self, _: sd::Cause) {}
 }
 
 fn wait_for_card(micros: u32) -> Result<(), Fault> {

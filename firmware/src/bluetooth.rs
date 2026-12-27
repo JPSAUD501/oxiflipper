@@ -29,6 +29,7 @@ use oxiflipper_second_core::{
 };
 
 use crate::{
+    clock,
     random::Random,
     second_core::{self, Heard, Known, Mailbox, SecondCore},
 };
@@ -69,6 +70,8 @@ pub enum State {
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Fault {
+    /// It only wakes in time by the slow crystal, which does not start.
+    NoCrystal,
     /// Nothing is installed on the second core.
     NoStack,
     /// Its installer runs, and not the Bluetooth that is there too.
@@ -83,6 +86,7 @@ pub enum Fault {
 impl defmt::Format for Fault {
     fn format(&self, to: defmt::Formatter) {
         match self {
+            Self::NoCrystal => defmt::write!(to, "the slow crystal does not start"),
             Self::NoStack => defmt::write!(to, "nothing is installed"),
             Self::InTheInstaller => defmt::write!(to, "the installer runs"),
             Self::Unfit(_) => defmt::write!(to, "another stack is installed"),
@@ -138,8 +142,9 @@ pub struct Bluetooth {
     /// Somebody took bytes out of `from_phone`. More may have come since.
     was_read: Signal<Raw, ()>,
     to_phone: Pipe<Raw, { serial::LONGEST as usize }>,
-    /// What is pressed on the keyboard, in order.
-    pub reports: Channel<Raw, Report, 8>,
+    reports: Channel<Raw, Report, 1>,
+    /// Whether the last of them is on its way.
+    reported: Signal<Raw, bool>,
     pub lamps: Signal<Raw, Lamps>,
     /// The computer went to sleep, or woke up.
     pub sleeps: Signal<Raw, bool>,
@@ -163,6 +168,7 @@ impl Bluetooth {
             was_read: Signal::new(),
             to_phone: Pipe::new(),
             reports: Channel::new(),
+            reported: Signal::new(),
             lamps: Signal::new(),
             sleeps: Signal::new(),
             pairings_changed: Signal::new(),
@@ -249,6 +255,15 @@ impl Bluetooth {
         self.to_phone.write(bytes).await
     }
 
+    /// What is pressed on the keyboard, one report at a time. It ends once the second core has it, so nothing that waits
+    /// here is lost with the session. False when nobody is there. Drop it when the session ends: see
+    /// [`Bluetooth::read`].
+    pub async fn report(&self, report: Report) -> bool {
+        self.reported.reset();
+        self.reports.send(report).await;
+        self.reported.wait().await
+    }
+
     fn say(&self, state: State) {
         self.state.sender().send(state);
     }
@@ -261,6 +276,7 @@ impl Bluetooth {
         self.from_phone.clear();
         self.to_phone.clear();
         self.reports.clear();
+        self.reported.reset();
         self.was_read.reset();
         self.lamps.reset();
         self.sleeps.reset();
@@ -346,8 +362,12 @@ pub async fn run(
     if let Some(sheet) = Known::take().await.sheet() {
         sheet.fill(0);
     }
-    let mailbox = Mailbox::new(mailbox, core);
-    let fault = Driver { mailbox, random, bluetooth, battery: None, beacon: None }.go_on().await;
+    let fault = if clock::is_exact() {
+        let mailbox = Mailbox::new(mailbox, core);
+        Driver { mailbox, random, bluetooth, battery: None, beacon: None }.go_on().await
+    } else {
+        Fault::NoCrystal
+    };
     defmt::error!("there is no Bluetooth: {}", fault);
     bluetooth.forget_the_session();
     // Nobody waits for an order that cannot be carried out.
@@ -432,6 +452,7 @@ impl Driver {
         let mut next = None;
         let mut message = [0; serial::LONGEST as usize];
         let mut look_at = Instant::now() + LOOK_EVERY;
+        let mut is_reporting = false;
         loop {
             while let Some(packet) = host.next(now()) {
                 self.mailbox.say(&packet).await;
@@ -447,6 +468,10 @@ impl Driver {
                 }
                 self.bluetooth.forget_the_session();
                 return Ok(next);
+            }
+            if is_reporting && host.is_free() {
+                is_reporting = false;
+                self.bluetooth.reported.signal(true);
             }
             if host.is_dead(now()) {
                 self.mailbox.lose().await;
@@ -533,7 +558,10 @@ impl Driver {
                     host.send(message.get(..length).unwrap_or(&[]));
                 }
                 Either::Second(Either4::Third(Either::Second(report))) => {
-                    host.report(report);
+                    is_reporting = host.report(report);
+                    if !is_reporting {
+                        bluetooth.reported.signal(false);
+                    }
                 }
                 Either::Second(Either4::Fourth(())) => {}
             }

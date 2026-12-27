@@ -1,0 +1,24 @@
+[package]
+name = "oxiflipper-bridge"
+description = "What goes on between a serial port of the header and the computer, when the Flipper is an adapter"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-time.workspace = true
+oxiflipper-header.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-usb.workspace = true
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+embassy-sync.workspace = true
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+embassy-usb.workspace = true
+
+[lints]
+workspace = true

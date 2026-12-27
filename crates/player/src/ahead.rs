@@ -144,7 +144,7 @@ mod tests {
         fn add(&mut self, _: &str, _: &[u8]) -> Result<(), Trouble> {
             Err(Trouble::Gone)
         }
-        fn make(&mut self, _: &str, _: u32) -> Result<(), Trouble> {
+        fn lengthen(&mut self, _: &str, _: u32) -> Result<u32, Trouble> {
             Err(Trouble::Gone)
         }
         fn replace(&mut self, _: &str, _: &str) -> Result<(), Trouble> {

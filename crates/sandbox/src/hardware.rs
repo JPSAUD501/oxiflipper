@@ -62,11 +62,11 @@ pub(crate) async fn act(
     files: &mut impl Files,
     drivers: &mut impl Drivers,
     guard: &mut Guard,
+    room: &mut [u8; REQUEST],
     press: impl FnOnce() -> Press,
     asks: Asks<'_>,
 ) -> usize {
-    let mut answer = [0; REQUEST];
-    let mut to = Writer::new(&mut answer);
+    let mut to = Writer::new(room);
     put_answer(&mut to, Ok(()));
     let done = match asks {
         Asks::Stop(part) => {
@@ -128,11 +128,11 @@ pub(crate) async fn act(
     // What does not fit is a mistake of the driver, and the app is not to blame for it.
     let done = done.and_then(|()| to.finish().ok_or(Refusal::Broken));
     let length = done.unwrap_or_else(|refusal| {
-        let mut to = Writer::new(&mut answer);
+        let mut to = Writer::new(room);
         put_answer(&mut to, Err(refusal));
         to.length()
     });
-    give(cage, &answer[..length])
+    give(cage, &room[..length])
 }
 
 /// Where the file is on the card for which the app has this name.

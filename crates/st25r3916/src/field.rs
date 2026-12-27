@@ -32,9 +32,11 @@ impl<S: SpiDevice, L: Line> Watching<'_, S, L> {
         loop {
             let is_there = self.job.0.display()? & display::OTHER_FIELD != 0;
             if self.is_there.replace(is_there) != Some(is_there) {
+                // Where no chip is, the line of the bus is high, and that would be a field.
+                self.job.0.bus.identify()?;
                 return Ok(is_there);
             }
-            self.job.0.next(None).await?;
+            self.job.0.attend().await?;
         }
     }
 }

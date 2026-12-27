@@ -10,7 +10,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::Error as FileError;
 use oxiflipper_nfc::{Heard, Reader, Step};
-use oxiflipper_ports::{Clock, Files, Near, NearFault, NoneLeft, Random, Stop, Stopped};
+use oxiflipper_ports::{Clock, Files, Near, NearFault, NoneLeft, Random, Stop, Stopped, Ticks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_tags::{Broken, Wrong};
@@ -40,6 +40,7 @@ pub struct Ports<'a, N> {
     pub files: Files<'a>,
     pub near: &'a mut N,
     pub clock: &'a dyn Clock,
+    pub ticks: &'a dyn Ticks,
     pub random: &'a dyn Random,
 }
 
@@ -82,6 +83,7 @@ fn drawn<const COUNT: usize>(random: &dyn Random) -> Result<[u8; COUNT], Trouble
 struct Air<'a, N> {
     near: &'a mut N,
     clock: &'a dyn Clock,
+    ticks: &'a dyn Ticks,
     stop: &'a Stop,
     tell: &'a Tell<'a, Found>,
 }
@@ -192,8 +194,8 @@ async fn go<N: Near>(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let Ports { mut files, near, clock, random } = ports;
-    let mut air = Air { near, clock, stop, tell };
+    let Ports { mut files, near, clock, ticks, random } = ports;
+    let mut air = Air { near, clock, ticks, stop, tell };
     let permit = permit.ok_or(Trouble::Code(ProblemCode::Refused));
     match work {
         Work::Open { path, facts } => {
@@ -229,8 +231,7 @@ async fn go<N: Near>(
             }
             let path = if let Source::File(path) = of { Some(path) } else { None };
             let until = (*seconds > 0).then(|| clock.now() + u64::from(*seconds) * 1000);
-            let seed = u64::from_le_bytes(drawn(random)?);
-            act::be_it(&mut air, permit, &mut files, path, held, seed, (*language, until)).await?;
+            act::be_it(&mut air, permit, &mut files, path, held, (*language, until)).await?;
         }
         Work::Names { wanted } => {
             let mut free = [1; oxiflipper_tags::Wanted::COUNT];
@@ -430,8 +431,7 @@ async fn go<N: Near>(
             if let Some(card) = given::bring(&mut files, of, held).await? {
                 show(&air, &mut files, held, card).await;
             }
-            let seed = u64::from_le_bytes(drawn(random)?);
-            let password = act::listen(&mut air, permit, &mut held.dump, seed, *seconds).await?;
+            let password = act::listen(&mut air, permit, &mut held.dump, *seconds).await?;
             air.say(Found::Said(password)).await;
         }
     }

@@ -64,6 +64,7 @@ pub struct Prompt<'a> {
 
 impl Prompt<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let canvas = &mut canvas.plain();
         const BAND: i32 = 17;
         let mut area = canvas.area();
         let band = if canvas.is_portrait() { area.take_top(BAND) } else { area.take_left(BAND) };
@@ -185,8 +186,11 @@ impl Lock<'_> {
         if self.status.is_some() {
             area.take_top(LINE);
         }
+        // Upright there is no room beside the seconds for the sign of a clock that is only about right.
+        let clock = Some(self.time).filter(|time| numerals_width(time) <= whole.width - 2);
+        let numerals = clock.unwrap_or(self.time.trim_start_matches('~'));
         // "AM" is after the time, or under it when there is no room for that.
-        let (time, half) = (numerals_width(self.time), Weight::Bold.width(self.half));
+        let (time, half) = (numerals_width(numerals), Weight::Bold.width(self.half));
         let is_beside = time + 3 + half <= whole.width - 2;
         let time = if is_beside && !self.half.is_empty() { time + 3 + half } else { time };
         let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 + if is_beside { 0 } else { LINE } };
@@ -224,7 +228,7 @@ impl Lock<'_> {
             status.draw_over(canvas);
         }
         let left = place.x + (place.width - time) / 2;
-        canvas.write_numerals(self.time, left, y);
+        canvas.write_numerals_within(numerals, left, y, if is_beside { time } else { place.width });
         if !self.time.is_empty() && is_beside {
             canvas.write(self.half, left + time, y + NUMERAL_HEIGHT - 7, Align::Right, Weight::Bold);
         } else if !self.time.is_empty() {
@@ -252,6 +256,7 @@ pub struct Passcode<'a> {
 
 impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let canvas = &mut canvas.plain();
         let whole = canvas.area();
         let x = whole.width / 2;
         const SLOT: i32 = 10;

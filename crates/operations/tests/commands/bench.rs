@@ -224,7 +224,7 @@ async fn work(room: &Room) {
                 };
                 doing.run(tools, &mut signals).await;
             }
-            Due::Chat(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
+            Due::Talk(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
             Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,
             Due::Rfid(doing) => {
                 let mut coil = room.device.coil.clone();

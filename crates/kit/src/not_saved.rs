@@ -42,6 +42,10 @@ impl NotSaved {
                 english: Why { alone: "Read only", sentence: "Not saved: read only" },
                 portuguese: Why { alone: "Só leitura", sentence: "Não salvo: só leitura" },
             },
+            Self::Card(Trouble::InUse) => Both {
+                english: Why { alone: "Card in use", sentence: "Not saved: card in use" },
+                portuguese: Why { alone: "Cartão em uso", sentence: "Não salvo: cartão em uso" },
+            },
             Self::Card(Trouble::Taken | Trouble::Gone | Trouble::BadName | Trouble::NotAllowed | Trouble::Damaged) => {
                 Both {
                     english: Why { alone: "Card error", sentence: "Not saved: card error" },

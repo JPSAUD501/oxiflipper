@@ -108,9 +108,9 @@ fn only_the_beacon_that_the_person_left_on_comes_back() {
 
     // It is off, and that is tried again until there is room to write it.
     left_on.set(None);
-    store.set_full(true);
+    store.set_busy(true);
     assert!(left_on.keep(&store, false).is_err() && left_on.comes_back());
-    store.set_full(false);
+    store.set_busy(false);
     left_on.keep(&store, false).expect("room");
     assert_eq!(LeftOn::read(&store).beacon(), None);
 }

@@ -16,7 +16,6 @@ mod host;
 mod opened;
 mod slot;
 mod speaker;
-mod when;
 
 use std::{
     any::Any,

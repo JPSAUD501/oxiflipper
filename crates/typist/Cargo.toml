@@ -1,0 +1,24 @@
+[package]
+name = "oxiflipper-typist"
+description = "The one keyboard that scripts and remotes share, by cable and by Bluetooth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+embassy-time.workspace = true
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
+oxiflipper-design.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-ports.workspace = true
+
+[dev-dependencies]
+critical-section = { version = "1.2", features = ["std"] }
+embassy-time = { workspace = true, features = ["generic-queue-8", "mock-driver"] }
+
+[lints]
+workspace = true

@@ -2,18 +2,20 @@
 
 //! All that the device keeps on itself, a line for each value: its name, how its bytes are meant, and the most that there
 //! can be of them. A later firmware finds a value by its name, so a line never changes its name, and it gets a new number
-//! when its bytes mean something else.
+//! when its bytes mean something else. Whoever reads it can still take older ones: "version 2 or 1".
 //!
 //! What lies there is not locked: whoever reads the flash of the device reads the passcode and the pairings.
 
 use oxiflipper_bluetooth::Pairings;
+use oxiflipper_catalog::Options;
 use oxiflipper_kept::{Key, Store};
 use oxiflipper_second_core::{Book, LeftOn, Roster, Shelf};
 
 use crate::flash::KeptPages;
 
 /// What the values that wait to be written have together, in bytes. Somebody who pairs changes a book, the list and the
-/// sums at once, and that has room beside some small ones.
+/// sums at once, and that has room beside some small ones. The settings have room beside all but the books and the list,
+/// and wait for those a moment.
 pub const HELD: usize = 2688;
 /// What a later firmware can add without that this one has no room for its own values anymore.
 const LEFT_FOR_LATER: usize = 512;
@@ -23,22 +25,26 @@ const LEFT_FOR_LATER: usize = 512;
 pub struct Item {
     pub key: Key<'static>,
     pub version: u8,
+    /// The oldest version that whoever reads it takes, which can be longer than one of today.
+    pub oldest: u8,
 }
 
 macro_rules! table {
-    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal, up to $limit:expr;)+) => {
-        $($(#[$about])* pub const $item: Item = item($name, $version, $limit);)+
+    ($($(#[$about:meta])* $item:ident: $name:expr, version $version:literal $(or $oldest:literal)?, up to $limit:expr;)+) => {
+        $($(#[$about])* pub const $item: Item = item($name, &[$version $(, $oldest)?], $limit);)+
         pub const ALL: [Item; [$($name),+].len()] = [$($item),+];
     };
 }
 
 table! {
-    /// What the person set, one text for the shell and all areas, with a line for each that is not as usual. The alarms are
-    /// in it too.
-    SETTINGS: "settings", version 1, up to 2048;
+    /// What the person set, one value for the shell and all areas, with a record for each that is not as usual. The alarms
+    /// are in it too. Its limit is what all of them take when each has its longest value.
+    SETTINGS: oxiflipper_choices::NAME, version 2 or 1, up to oxiflipper_choices::longest::<Options>();
     /// The passcode, how many wrong ones there were in a row, how long none is taken yet, and whether the device was
     /// locked.
     LOCK: "lock", version 1, up to 32;
+    /// The random bytes that seal what the person let the mods on the card do.
+    MODS: "mods", version 1, up to 32;
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
     /// The phones that know the device, as in upstream's `.bt.keys`.
@@ -57,14 +63,26 @@ table! {
     LOGINS: "logins", version 1, up to 16;
 }
 
-const fn item(name: &'static str, version: u8, limit: usize) -> Item {
+const fn item(name: &'static str, versions: &[u8], limit: usize) -> Item {
     match Key::new(name, limit) {
-        Some(key) => Item { key, version },
+        Some(key) => Item { key, version: versions[0], oldest: versions[versions.len() - 1] },
         None => panic!("a name is too long"),
     }
 }
 
 const _: () = assert!(PHONES.key.limit() + KNOWN.key.limit() + CARD.key.limit() + BEACON.key.limit() <= HELD);
+/// See [`HELD`].
+const _: () = assert!(
+    SETTINGS.key.limit()
+        + LOCK.key.limit()
+        + MODS.key.limit()
+        + PROGRAMS.key.limit()
+        + CARD.key.limit()
+        + BEACON.key.limit()
+        + LOGINS.key.limit()
+        <= HELD,
+    "there are more settings than can wait to be written",
+);
 
 /// The names have to differ, everything has to fit even when each is as long as it can be, and each has to fit in memory.
 const _: () = {

@@ -53,7 +53,20 @@ fn a_cable_takes_over_and_the_battery_goes_on_after_it() {
     assert_eq!(device.look(), State::FromCable);
     assert!(!device.charger.feeds);
     device.charger.has_cable = false;
+    device.five.look(Some(device.charger));
+    assert_eq!(device.five.state(), State::Off, "nobody gives them until the battery does");
+    device.charger.feeds = true;
     assert_eq!(device.look(), State::FromBattery);
+}
+
+#[test]
+fn a_cable_that_nobody_looks_at_any_more_gives_nothing() {
+    let mut device = Device::new();
+    device.charger.has_cable = true;
+    device.five.switch(true);
+    assert_eq!(device.look(), State::FromCable);
+    device.five.switch(false);
+    assert_eq!((device.five.state(), device.five.is_done()), (State::Off, true));
 }
 
 #[test]
@@ -63,13 +76,15 @@ fn a_fault_says_why_and_waits_for_somebody_to_ask_again() {
         device.five.switch(true);
         let before = device.five.share();
         assert_eq!(device.look(), State::FromBattery);
+        assert_eq!(device.five.lost(&before), None);
         // The charger stops by itself.
         (device.charger.feeds, device.charger.has_fault, device.charger.millivolts) = (false, true, millivolts);
         assert_eq!(device.look(), State::Failed(why));
         assert_eq!(device.look(), State::Failed(why));
         assert!(device.five.is_done() && !device.charger.feeds);
-        let _after = device.five.share();
+        let after = device.five.share();
         assert_eq!(device.look(), State::FromBattery);
+        assert_eq!((device.five.lost(&before), device.five.lost(&after)), (Some(why), None));
         device.five.give_back(before);
         assert_eq!(device.look(), State::FromBattery, "one from before the fault turned them off for another");
     }

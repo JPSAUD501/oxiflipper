@@ -15,18 +15,17 @@ use oxiflipper_card::{Piece, State};
 use oxiflipper_design::Text;
 use oxiflipper_parts::identity::{self, Identity, Region};
 use oxiflipper_ports::{
-    Clock,
+    Store as _,
     machine::{
         self, CardFacts, CardIs, Case, Charger, Charging, Chip, Deed, Erase, Facts, Power, Speeds, Start, Told, Trouble,
     },
 };
 use oxiflipper_rescue::{POINTER, Page};
-use oxiflipper_second_core::Kind as Radio;
 use oxiflipper_services::{battery::Use, calendar::at};
 use oxiflipper_storage::{Error, System, sd};
 use oxiflipper_whole::{Deeds, End, Kind, Next, Settings, Wiped};
 
-use super::clock::Ticking;
+use super::{built, files, store::Store};
 use crate::{
     arena::Arena,
     bluetooth::Bluetooth,
@@ -34,20 +33,18 @@ use crate::{
     card::Keeper,
     platform::ending::{self, Working},
     power,
+    shared::Shared,
 };
-
-mod built {
-    //! What build.rs knows of this build.
-    include!(concat!(env!("OUT_DIR"), "/built.rs"));
-}
 
 /// It is for one job at a time, as [`Deeds`] says.
 pub struct Machine {
     deeds: Deeds,
     identity: Identity,
+    store: &'static Store,
     keeper: &'static Keeper,
     bluetooth: &'static Bluetooth,
     arena: &'static Arena,
+    shared: &'static Shared,
 }
 
 impl machine::Machine for Machine {
@@ -62,7 +59,7 @@ impl machine::Machine for Machine {
             options: unsafe { OPTIONS.read_volatile() },
             radio: self.bluetooth.found().and_then(|found| found.stack).map(|stack| {
                 let version = stack.version;
-                [version.major, version.minor, version.patch, stack.branch, stack.release, number(stack.kind)]
+                [version.major, version.minor, version.patch, stack.branch, stack.release, stack.kind.number()]
             }),
         }
     }
@@ -89,22 +86,25 @@ pub async fn run(machine: &'static Machine) {
 impl Machine {
     pub const fn new(
         identity: Identity,
+        store: &'static Store,
         keeper: &'static Keeper,
         bluetooth: &'static Bluetooth,
         arena: &'static Arena,
+        shared: &'static Shared,
     ) -> Self {
-        Self { deeds: Deeds::new(), identity, keeper, bluetooth, arena }
+        Self { deeds: Deeds::new(), identity, store, keeper, bluetooth, arena, shared }
     }
 
     async fn act(&self, what: Deed, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
         match what {
-            Deed::Facts => Ok(Told::Facts(self.facts())),
+            Deed::Facts => Ok(Told::Facts(self.facts().await)),
             Deed::Power => Ok(Told::Power(power())),
             Deed::Card => self.card().await,
             Deed::SetDate(stamp) => calendar::set(stamp).then_some(Told::Done).ok_or(Trouble::Failed),
             Deed::Release => {
                 self.has_a_turn().await?;
-                self.keeper.release().await.map(|()| Told::Done).map_err(trouble)
+                self.keeper.release().await.map_err(trouble)?;
+                self.card().await
             }
             Deed::TakeBack => match self.keeper.use_again().await {
                 Err(Error::Gone) => Err(Trouble::NoCard),
@@ -115,8 +115,7 @@ impl Machine {
             Deed::Restart(Start::Again) => end(End::then(Next::Again)).await,
             Deed::Restart(Start::Recovery) => end(End::then(Next::Bootloader)).await,
             Deed::Install => {
-                self.has_a_turn().await?;
-                self.keeper.files().await.stat(POINTER).await.map_err(trouble)?;
+                files::turn(self.keeper).await.map_err(trouble)?.stat(POINTER).await.map_err(trouble)?;
                 end(End::then(Next::Updater)).await
             }
             Deed::Erase(Erase::Card { serial }) => {
@@ -140,13 +139,15 @@ impl Machine {
         }
     }
 
-    fn facts(&self) -> Facts {
+    async fn facts(&self) -> Facts {
         let Identity { serial, board, make, case, region, .. } = self.identity;
         let stack = self.bluetooth.found().and_then(|found| found.stack);
         Facts {
             name: Text::of(self.identity.name().unwrap_or_default()),
             made: at(built::SECONDS),
-            commit: Text::of(built::COMMIT),
+            commit: Text::of(
+                Text::<40>::from_format(format_args!("{} {}", built::COMMIT, built::BRANCH)).as_str().trim_end(),
+            ),
             api: Text::from_format(format_args!("{}", oxiflipper_calls::VERSION)),
             radio: stack.map_or_else(Text::default, |stack| {
                 Text::from_format(format_args!("{} {}", stack.version, stack.kind))
@@ -169,7 +170,7 @@ impl Machine {
                 None => Case::Unknown,
             },
             serial: Text::from_format(format_args!("{serial}")),
-            own_free_kilobytes: None,
+            own_free_kilobytes: Some((self.store.free() / 1024) as u32),
             apps_free_kilobytes: (self.arena.free() / 1024) as u32,
         }
     }
@@ -179,7 +180,7 @@ impl Machine {
         let State::Ready { system, identity } = self.keeper.state() else {
             return Ok(Told::Card(match self.keeper.state() {
                 State::Empty => CardIs::None,
-                State::Released => CardIs::Released,
+                State::Released => CardIs::Released { is_power_needed: self.shared.needs_low_rail() },
                 State::Unread { .. } => CardIs::NotRead,
                 State::Starting | State::Formatting | State::Ready { .. } => CardIs::Starting,
             }));
@@ -243,18 +244,8 @@ impl Machine {
         if found == serial { Ok(()) } else { Err(Trouble::OtherCard) }
     }
 
-    /// Who saves a file has the card until it is whole, and nobody waits for that without an answer. A card that is being
-    /// prepared is waited for.
     async fn has_a_turn(&self) -> Result<(), Trouble> {
-        /// As long as anybody waits at a desk of the card, in milliseconds.
-        const PATIENCE: u64 = 3_000;
-        let clock: &dyn Clock = &Ticking;
-        while clock.within(PATIENCE, || self.keeper.files()).await.is_none() {
-            if self.keeper.state() != State::Starting {
-                return Err(Trouble::InUse);
-            }
-        }
-        Ok(())
+        files::turn(self.keeper).await.map(drop).map_err(trouble)
     }
 }
 
@@ -324,18 +315,4 @@ fn maker(card: &sd::Identity) -> Text<16> {
 fn printable(bytes: &[u8]) -> &str {
     let end = bytes.iter().position(|byte| !byte.is_ascii_graphic()).unwrap_or(bytes.len());
     str::from_utf8(&bytes[..end]).unwrap_or_default()
-}
-
-/// ST's number for it.
-const fn number(kind: Radio) -> u8 {
-    match kind {
-        Radio::Full => 1,
-        Radio::Hci => 2,
-        Radio::Light => 3,
-        Radio::Beacon => 4,
-        Radio::Basic => 5,
-        Radio::FullExtended => 6,
-        Radio::HciExtended => 7,
-        Radio::Other(number) => number,
-    }
 }

@@ -1,0 +1,77 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The theme that the person chose, on its way to the screens.
+//!
+//! A theme is a folder on the card with hundreds of files. When the person chooses one, all of it is looked at once, and
+//! what we have a place for goes to one [prepared file](PREPARED) in that folder. This takes it from there:
+//!
+//! - [`Prepared`] reads that file, checks all of it, and writes it to a few pages of the flash, as
+//!   [`Theme`](oxiflipper_design::theme::Theme) draws it from where it lies. So it takes no RAM, and is there without a card.
+//! - [`Worn`] is what lies there, once every byte of it was checked.
+//! - [`Wardrobe`] knows which one the person chose, gives it to the screens, and has it written.
+//! - [`move_old`] brings the themes of the first versions of Momentum to where they are now.
+//!
+//! **Ours are always there.** A part that a theme does not have stays as ours is. One that is damaged, or that lost its
+//! power while it was written, does not count at all, and everything is ours.
+//!
+//! **The flash is only written after a choice of the person:** when they choose, or when a card comes with the theme that
+//! they had chosen and that is not there yet.
+
+#![no_std]
+#![forbid(unsafe_code)]
+
+mod letters;
+mod old;
+mod prepared;
+mod read;
+mod wardrobe;
+mod worn;
+
+use oxiflipper_design::Text;
+use oxiflipper_packs::LONGEST_PACK_NAME;
+use oxiflipper_ports::Folder;
+use oxiflipper_storage::Error;
+
+pub use old::move_old;
+pub use prepared::{Block, Header, Kind, PREPARED, Summary};
+pub use read::Prepared;
+pub use wardrobe::{Shelf, Wardrobe, Workshop};
+pub use worn::Worn;
+
+/// The name of the folder of a theme. It is empty for the original.
+pub type ThemeName = Text<LONGEST_PACK_NAME>;
+
+const THEMES: Folder = Folder::new("asset_packs");
+
+/// Why the theme from the card is not used.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unused {
+    /// It is not on this card, or was not prepared by this version.
+    NotPrepared,
+    /// Its prepared file makes no sense.
+    Damaged,
+    Card(Error),
+    /// The flash did not take it.
+    NotWritten,
+}
+
+impl From<Error> for Unused {
+    fn from(error: Error) -> Self {
+        match error {
+            Error::NotFound | Error::BadName | Error::IsAFolder | Error::NotAFolder => Self::NotPrepared,
+            error => Self::Card(error),
+        }
+    }
+}
+
+impl From<oxiflipper_kept::NotWritten> for Unused {
+    fn from(_: oxiflipper_kept::NotWritten) -> Self {
+        Self::NotWritten
+    }
+}
+
+impl From<oxiflipper_packs::Flaw> for Unused {
+    fn from(_: oxiflipper_packs::Flaw) -> Self {
+        Self::Damaged
+    }
+}

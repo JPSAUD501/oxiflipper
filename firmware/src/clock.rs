@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The clocks: 64 MHz from the 32 MHz crystal, and the time from the one of 32,768 Hz. The reasons are in
-//! docs/architecture/hardware.md.
+//! The clocks: 64 MHz from the 32 MHz crystal, and the time from the one of 32,768 Hz, or from the chip alone when that one
+//! does not start. The reasons are in docs/architecture/hardware.md.
 
 use cortex_m::peripheral::{DWT, SCB};
 use embassy_stm32::{
@@ -25,13 +25,25 @@ pub struct Saved {
     pub kept: [u32; 20],
 }
 
+/// Whether the date and the time of the tasks come from the crystal. Without it both go on, some percent off.
+pub fn is_exact() -> bool {
+    RCC.bdcr().read().rtcsel() == vals::Rtcsel::Lse
+}
+
 /// Starts every clock, whatever the firmware before this one left behind. The cycle counter has to go already.
 pub fn start() -> (Peripherals, Option<Saved>) {
-    let saved = start_the_slow_crystal();
+    let (is_there, saved) = start_the_slow_crystal();
     tune_the_crystal();
-    let peripherals = embassy_stm32::init(config());
+    let mut config = config();
+    if !is_there {
+        do_without_the_slow_crystal(&mut config);
+    }
+    let peripherals = embassy_stm32::init(config);
     save_power();
-    watch_the_crystals();
+    watch_the_fast_crystal();
+    if is_there {
+        watch_the_slow_crystal();
+    }
     // The second core turns the 48 MHz off when it is done with them, unless somebody holds this. It is never given back.
     match Semaphore::Clock48.try_take() {
         Some(held) => core::mem::forget(held),
@@ -92,25 +104,49 @@ fn config() -> Config {
     config
 }
 
-/// Makes sure that the slow crystal goes, because Embassy waits for it without an end. Clock security turns it off for
-/// good when it fails, and that lasts through a reset, or it may not come up at all. Then everything that is kept with it
-/// starts from nothing, as often as it takes, and the date stood still since the failure.
-fn start_the_slow_crystal() -> Option<Saved> {
+/// The part of the chip that needs no crystal, of about 32,000 Hz.
+fn do_without_the_slow_crystal(config: &mut Config) {
+    let rcc = &mut config.rcc;
+    rcc.ls = LsConfig { rtc: RtcClockSource::Lsi, lsi: true, lse: None };
+    rcc.mux.rtcsel = mux::Rtcsel::Lsi;
+    rcc.mux.lptim1sel = mux::Lptimsel::Lsi;
+    // This one cannot have it, so there is no Bluetooth.
+    rcc.mux.rfwkpsel = mux::Rfwkpsel::Disable;
+}
+
+/// Whether the slow crystal goes, because Embassy waits for it without an end. Clock security turns it off for good when
+/// it fails, and that lasts through a reset, or it may not come up at all. Then everything that is kept with it starts from
+/// nothing, and the date stood still since the failure. If it does not come then either, the date goes on without it, and
+/// each start gives it one more chance.
+fn start_the_slow_crystal() -> (bool, Option<Saved>) {
     PWR.cr1().modify(|w| w.set_dbp(true));
     while !PWR.cr1().read().dbp() {}
-    if !RCC.bdcr().read().lsecssd() && slow_crystal_starts() {
-        return None;
+    let before = RCC.bdcr().read();
+    let did_without = before.rtcsel() == vals::Rtcsel::Lsi;
+    let starts = !before.lsecssd() && slow_crystal_starts();
+    if starts && !did_without {
+        return (true, None);
+    }
+    if !starts && did_without {
+        RCC.bdcr().modify(|w| w.set_lseon(false));
+        return (false, None);
     }
     let saved = save();
-    loop {
-        RCC.bdcr().modify(|w| w.set_lsecsson(false));
-        RCC.bdcr().modify(|w| w.set_lseon(false));
-        RCC.bdcr().modify(|w| w.set_bdrst(true));
-        RCC.bdcr().modify(|w| w.set_bdrst(false));
-        if slow_crystal_starts() {
-            return Some(saved);
-        }
+    // The date can only get another clock this way.
+    erase();
+    let starts = slow_crystal_starts();
+    if !starts {
+        erase();
     }
+    (starts, Some(saved))
+}
+
+/// Everything that stays on with the device off.
+fn erase() {
+    RCC.bdcr().modify(|w| w.set_lsecsson(false));
+    RCC.bdcr().modify(|w| w.set_lseon(false));
+    RCC.bdcr().modify(|w| w.set_bdrst(true));
+    RCC.bdcr().modify(|w| w.set_bdrst(false));
 }
 
 fn slow_crystal_starts() -> bool {
@@ -166,11 +202,13 @@ fn save_power() {
 /// The line that wakes the chip when clock security sees the slow crystal stop.
 const SLOW_CRYSTAL: usize = 18;
 
-/// Without the slow crystal no task ever wakes, so the chip starts again. Without the fast one it goes on with HSI and
-/// ends in Embassy's `NonMaskableInt`, which panics.
-fn watch_the_crystals() {
+/// Without it the chip goes on with HSI and ends in Embassy's `NonMaskableInt`, which panics.
+fn watch_the_fast_crystal() {
     RCC.cr().modify(|w| w.set_csson(true));
+}
 
+/// Without it no task ever wakes, so the chip starts again.
+fn watch_the_slow_crystal() {
     RCC.cier().modify(|w| w.set_lsecssie(true));
     EXTI.rtsr(0).modify(|w| w.set_line(SLOW_CRYSTAL, true));
     EXTI.cpu(0).imr(0).modify(|w| w.set_line(SLOW_CRYSTAL, true));

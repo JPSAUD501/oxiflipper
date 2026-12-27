@@ -13,6 +13,7 @@ oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
 oxiflipper-area-infrared = { path = "../../areas/infrared" }
 oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
+oxiflipper-chat.workspace = true
 oxiflipper-cc1101 = { path = "../cc1101" }
 oxiflipper-console.workspace = true
 oxiflipper-design.workspace = true

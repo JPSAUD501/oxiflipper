@@ -27,7 +27,7 @@ from trial import PATIENCE, NoEmulator, Trial
 
 MARK = b"oxi store test 1"
 NAMES = (
-    *(b"settings", b"lock", b"programs"),
+    *(b"settings", b"lock", b"mods", b"programs"),
     *(b"bluetooth." + name for name in (b"phones", b"remote", b"scripts", b"known", b"card", b"beacon")),
     b"logins",
 )

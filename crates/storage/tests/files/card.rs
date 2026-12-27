@@ -44,7 +44,17 @@ pub struct Inside {
     pub left: Option<(usize, Fault)>,
     /// A block that it can no longer read or write.
     pub broken: Option<u32>,
+    /// How long all of it took until now, in microseconds.
+    pub micros: u64,
 }
+
+/// What a card takes at 16 MHz: for a block, to find what is read, and to be done with what was written. None of it was
+/// measured. The first is what `sd.rs` counts with, and the other two are of a middling card.
+const BLOCK_MICROS: u64 = 300;
+const FIND_MICROS: u64 = 200;
+const DONE_MICROS: u64 = 1000;
+/// How many blocks go in one command.
+const RUN: u64 = 32;
 
 /// Several can hold the same card, as the one who tests and the one who is tested.
 #[derive(Clone)]
@@ -52,7 +62,7 @@ pub struct Ram(pub Rc<RefCell<Inside>>);
 
 impl Ram {
     pub fn new(image: Image) -> Self {
-        Self(Rc::new(RefCell::new(Inside { image, left: None, broken: None })))
+        Self(Rc::new(RefCell::new(Inside { image, left: None, broken: None, micros: 0 })))
     }
 
     pub fn image(&self) -> Image {
@@ -75,6 +85,18 @@ impl Ram {
 
     pub fn heal(&self) {
         self.0.borrow_mut().left = None;
+    }
+
+    /// How long something keeps the card.
+    pub fn time<T>(&self, work: impl FnOnce() -> T) -> (T, u64) {
+        let before = self.0.borrow().micros;
+        let result = work();
+        (result, self.0.borrow().micros - before)
+    }
+
+    fn take(&self, count: usize, per_command: u64) {
+        let count = count as u64;
+        self.0.borrow_mut().micros += count.div_ceil(RUN) * per_command + count * BLOCK_MICROS;
     }
 
     fn put(&self, number: u32, block: &Block) -> Result<(), Fault> {
@@ -106,6 +128,7 @@ impl Blocks for Ram {
     }
 
     async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+        self.take(into.len(), FIND_MICROS);
         for (number, block) in (first..).zip(into) {
             Pause(false).await;
             let inside = self.0.borrow();
@@ -123,6 +146,7 @@ impl Blocks for Ram {
     }
 
     async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+        self.take(from.len(), DONE_MICROS);
         for (number, block) in (first..).zip(from) {
             Pause(false).await;
             self.put(number, block)?;
@@ -132,6 +156,7 @@ impl Blocks for Ram {
     }
 
     async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        self.take(count as usize, DONE_MICROS);
         for number in first..first + count {
             // Long stretches of zeros are not what is being tested.
             if number < first + 4 {

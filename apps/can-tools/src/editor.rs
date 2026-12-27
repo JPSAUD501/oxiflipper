@@ -195,7 +195,7 @@ impl Draft {
         let id = |title, id: Option<&dyn fmt::Display>| Ask::Text {
             title,
             longest: 10,
-            text: id.map_or(Line::new(), |id| Line::from_format(format_args!("{id}"))),
+            text: id.map_or(Line::EMPTY, |id| Line::from_format(format_args!("{id}"))),
         };
         Some(match field {
             Field::Name => Ask::Text { title: words.name, longest: Word::LONGEST, text: Line::of(now.name.as_str()) },

@@ -4,6 +4,8 @@ use crate::blocks::{BLOCK, Block, Blocks, Fault};
 
 /// One for the table, one for the folder, one for the file, and one for the copy of the table.
 const SLOTS: usize = 4;
+/// How much longer a block takes to write than to read. No card was measured for it.
+const WRITTEN: u32 = 3;
 
 /// The last blocks that were used. What is changed here goes to the card at once, so nothing waits in it.
 pub(crate) struct Cache {
@@ -12,6 +14,9 @@ pub(crate) struct Cache {
     has: [Option<u32>; SLOTS],
     used: [u32; SLOTS],
     turn: u32,
+    /// What went to the card and came from it, as it takes the time of whoever waits: 1 for a block that is read, and
+    /// [`WRITTEN`] for one that is written. It goes round.
+    pub work: u32,
 }
 
 /// A block in the cache, by its place.
@@ -20,7 +25,7 @@ pub(crate) struct Slot(usize);
 
 impl Cache {
     pub const fn new() -> Self {
-        Self { blocks: [[0; BLOCK]; SLOTS], has: [None; SLOTS], used: [0; SLOTS], turn: 0 }
+        Self { blocks: [[0; BLOCK]; SLOTS], has: [None; SLOTS], used: [0; SLOTS], turn: 0, work: 0 }
     }
 
     pub fn forget(&mut self) {
@@ -39,6 +44,7 @@ impl Cache {
             Some(slot) => slot,
             None => {
                 let Slot(slot) = self.oldest();
+                self.work = self.work.wrapping_add(1);
                 card.read(block, core::slice::from_mut(&mut self.blocks[slot])).await?;
                 self.has[slot] = Some(block);
                 slot
@@ -57,6 +63,7 @@ impl Cache {
     pub async fn store(&mut self, card: &mut impl Blocks, slot: Slot, block: u32) -> Result<(), Fault> {
         self.forget_blocks(block, 1);
         self.has[slot.0] = None;
+        self.work = self.work.wrapping_add(WRITTEN);
         card.write(block, core::slice::from_ref(&self.blocks[slot.0])).await?;
         self.has[slot.0] = Some(block);
         Ok(())

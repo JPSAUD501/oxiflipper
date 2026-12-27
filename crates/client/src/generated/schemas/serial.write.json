@@ -11,7 +11,8 @@
       "data": {
         "type": "string",
         "contentEncoding": "base64",
-        "maxLength": 684
+        "maxLength": 684,
+        "description": "It can be nothing when there are \"steps\"."
       },
       "port": {
         "type": "string",
@@ -51,11 +52,36 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "It ends earlier once something came and then nothing for this long. 0 is never."
+      },
+      "direction": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "SENDS_LOW",
+          "SENDS_HIGH"
+        ],
+        "description": "For a transceiver of RS-485: pin 4 tells it who sends. SENDS_LOW: The pin is low while the Flipper sends."
+      },
+      "lines": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "PINS_2_3",
+          "PINS_6_7",
+          "PINS_16_15"
+        ],
+        "description": "Where RTS and DTR go. INVALID when the port needs one of these pins."
+      },
+      "steps": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "What RTS and DTR do before the first byte goes out, up to 8 steps with a space between them. Each has the letters of those that are raised, R and D, or \"-\" for none, and for how many milliseconds, up to 10000: \"R100 D50 -0\" makes an ESP32 wait for a new program. They stay as the last step has them until the job is over, and then nobody drives them."
+      },
+      "is_inverted": {
+        "type": "boolean",
+        "description": "One that is raised is low, as on any adapter. With this it is high."
       }
     },
-    "required": [
-      "data"
-    ],
     "additionalProperties": false
   },
   "outputSchema": {
@@ -78,12 +104,19 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "How often something was wrong on the line. The speed or the format may be another one."
+      },
+      "lost": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "At least so many bytes came too fast to be read."
       }
     },
     "required": [
       "written",
       "data",
-      "broken"
+      "broken",
+      "lost"
     ]
   }
 }

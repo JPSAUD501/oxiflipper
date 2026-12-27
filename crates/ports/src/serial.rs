@@ -45,27 +45,42 @@ pub struct SerialLine {
     /// In baud, from 100 to 4,000,000.
     pub speed: u32,
     pub format: ByteFormat,
+    /// On pin 4, for a transceiver of RS-485: whether it sends while the pin is high.
+    pub sends_high: Option<bool>,
+    /// Where RTS and DTR go, for [`SerialEar::tell`]. Neither is pin 4 with [`sends_high`](Self::sends_high), nor one of the
+    /// port's own.
+    pub lines: Option<[Pin; 2]>,
+    /// RTS and DTR are upside down.
+    pub inverts: bool,
 }
 
 /// Listens to a serial output.
 pub trait SerialEar {
-    /// What has the pins makes room only when the person said so. It drives no pin until something is sent.
+    /// What has the pins makes room only when the person said so. It drives no pin until something is sent, but for the one
+    /// that says who sends: that one says from here on that nobody does.
     fn begin(&mut self, line: &SerialLine, takes_over: bool) -> Result<(), Taken>;
 
     /// Gives what came since the last time, in its order.
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8]) -> Poll<HeardByte>;
 
-    /// Takes the bytes that go out next, at least one.
-    fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<usize>;
+    /// Takes the bytes that go out next, at least one. Somebody can have taken the port away meanwhile, and that is said once,
+    /// here or in [`HeardByte::Taken`].
+    fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<Result<usize, Taken>>;
+
+    /// Raises or lowers RTS and DTR, where the [`SerialLine`] has pins for them. As on any adapter, one that is raised is low.
+    /// Before the first time nobody drives them.
+    fn tell(&mut self, rts: bool, dtr: bool);
 
     fn rest(&mut self);
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug)]
 pub enum HeardByte {
     /// So many, at the start of the buffer. It is never zero.
     Bytes(usize),
     Broken(Broken),
+    /// Something else has the port now. It hears again by itself once the port is free.
+    Taken(Taken),
 }
 
 /// What went wrong on a serial line, where it did.
@@ -74,8 +89,8 @@ pub enum Broken {
     /// No stop bit where one had to be.
     Frame,
     Noise,
-    /// One was not read in time.
-    Missed,
+    /// At least so many were not read in time.
+    Missed(u32),
     Parity,
     /// Nothing went wrong: the line went quiet.
     Quiet,
@@ -96,12 +111,19 @@ impl<'p> SerialListening<'p> {
         poll_fn(|cx| self.ear.poll_hear(cx, into)).await
     }
 
-    pub async fn send(&mut self, bytes: &[u8], _permit: &dyn Permit) {
+    /// All of them, unless somebody takes the port away before.
+    pub async fn send(&mut self, bytes: &[u8], _permit: &dyn Permit) -> Result<(), Taken> {
         let mut left = bytes;
         while !left.is_empty() {
-            let taken = poll_fn(|cx| self.ear.poll_send(cx, left)).await;
-            left = left.get(taken..).unwrap_or_default();
+            let count = poll_fn(|cx| self.ear.poll_send(cx, left)).await?;
+            left = left.get(count..).unwrap_or_default();
         }
+        Ok(())
+    }
+
+    /// As [`SerialEar::tell`]. A board that is reset with them needs each for a while, so the job waits in between.
+    pub fn tell(&mut self, rts: bool, dtr: bool, _permit: &dyn Permit) {
+        self.ear.tell(rts, dtr);
     }
 }
 

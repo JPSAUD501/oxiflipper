@@ -11,7 +11,10 @@ use std::{
     task::{Context, Poll, Waker},
 };
 
-use embassy_futures::select::{Either, select};
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+};
 use embassy_sync::blocking_mutex::raw::NoopRawMutex;
 use oxiflipper_card::{Keeper, Outside, SIZES, Seen, State, Step};
 use oxiflipper_ports::{Clock, Desk, Files, Folder, serve};
@@ -28,6 +31,7 @@ const STEP: u32 = 50;
 #[derive(Clone)]
 struct World {
     now: Rc<Cell<u32>>,
+    has_open_app: Rc<Cell<bool>>,
     card: Rc<RefCell<Fake>>,
 }
 
@@ -47,6 +51,10 @@ impl Outside for World {
     async fn wait(&self, millis: u32) {
         let end = self.now.get() + millis * 1000;
         poll_fn(|_| if self.now.get() >= end { Poll::Ready(()) } else { Poll::Pending }).await;
+    }
+
+    fn has_open_app(&self) -> bool {
+        self.has_open_app.get()
     }
 }
 
@@ -90,7 +98,7 @@ impl Bench {
 
     fn blank(kind: Kind) -> Self {
         let card = Rc::new(RefCell::new(Fake::new(kind)));
-        let world = World { now: Rc::default(), card: card.clone() };
+        let world = World { now: Rc::default(), has_open_app: Rc::default(), card: card.clone() };
         let keeper: &'static Keep = Box::leak(Box::new(Keeper::new(Socket(card), world.clone())));
         Self { world, keeper, task: RefCell::new(Box::pin(async { keeper.run().await })) }
     }
@@ -266,6 +274,43 @@ fn a_job_hears_that_its_card_is_out_and_goes_on_with_it_later() {
     });
 }
 
+/// As a computer does that has a file as its disk, with a job at a desk that wants the same one.
+#[test]
+fn a_file_that_is_held_is_in_use_until_it_is_dropped() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    bench.run(async { bench.keeper.files().await.make_folder("infrared").await }).unwrap();
+    bench.run(async { bench.keeper.files().await.rename("tv.ir", "infrared/tv.ir").await }).unwrap();
+    let path = AREA.path("tv.ir").unwrap();
+    at_desks(&bench, async |[mut files, _]| {
+        let mut held = bench.keeper.hold("infrared/tv.ir").await.unwrap();
+        assert_eq!(files.delete(path).await, Err(Error::InUse));
+        assert_eq!(bench.keeper.format(&mut |_| {}).await, Err(Error::InUse));
+        assert!(bench.is_ready());
+        assert!(matches!(bench.keeper.hold("infrared/tv.ir").await, Err(Error::InUse)));
+        held.write(1024, &[9; 1500]).await.unwrap();
+        drop(held);
+        let mut found = [0; 3000];
+        let mut file = files.open(path).await.unwrap();
+        files.read(&mut file, 0, &mut found).await.unwrap();
+        let expected: Vec<u8> = [vec![7; 1024], vec![9; 1500], vec![7; 476]].concat();
+        assert!(found == *expected);
+
+        // The same card comes back while the one who had the file still has not noticed.
+        let mut held = bench.keeper.hold("infrared/tv.ir").await.unwrap();
+        bench.pull_out();
+        <dyn Clock>::sleep(&bench.world, 1000).await;
+        assert_eq!(held.read(0, &mut found).await, Err(Error::Gone));
+        bench.put_in();
+        <dyn Clock>::sleep(&bench.world, 1000).await;
+        assert_eq!(held.read(0, &mut found).await, Err(Error::Changed));
+        files.open(path).await.unwrap();
+        drop(held);
+        bench.keeper.hold("infrared/tv.ir").await.unwrap();
+        files.delete(path).await.unwrap();
+    });
+}
+
 /// It lost its power, or hangs, and nobody touched it.
 #[test]
 fn a_card_that_hangs_comes_back_by_itself() {
@@ -334,6 +379,60 @@ fn a_card_without_files_is_formatted_and_not_tried_again() {
 }
 
 #[test]
+fn a_format_lets_others_ask_and_does_not_touch_the_next_card() {
+    let bench = Bench::new();
+    bench.pass(1000);
+    let heard = RefCell::new(Vec::new());
+    let is_over = Cell::new(false);
+    bench.run(join(
+        async {
+            bench.keeper.format(&mut |_| {}).await.unwrap();
+            is_over.set(true);
+        },
+        async {
+            while !is_over.get() {
+                let error = bench.keeper.files().await.stat("tv.ir").await.err();
+                heard.borrow_mut().push(error);
+            }
+        },
+    ));
+    let heard = heard.into_inner();
+    assert!(heard.iter().filter(|error| **error == Some(Error::InUse)).count() > 4, "{heard:?}");
+    assert!(heard.iter().all(|error| matches!(error, None | Some(Error::InUse | Error::NotFound))), "{heard:?}");
+
+    // Another card is put in while whoever formats waits for a turn.
+    let bench = Bench::new();
+    bench.pass(1000);
+    let mut progress = |_| {};
+    let mut format = Box::pin(bench.keeper.format(&mut progress));
+    let files = match bench.run_for(
+        5,
+        select(&mut format, async {
+            while bench.keeper.state() != State::Formatting {
+                bench.world.wait(1).await;
+            }
+            bench.keeper.files().await
+        }),
+    ) {
+        Some(Either::Second(files)) => files,
+        _ => panic!("it takes longer"),
+    };
+    bench.pull_out();
+    assert!(bench.run_for(1000, &mut format).is_none());
+    assert_eq!(bench.keeper.state(), State::Empty);
+    let other = Bench::new();
+    other.pull_out();
+    other.put_in();
+    bench.world.card.swap(&other.world.card);
+    assert!(bench.run_for(1000, &mut format).is_none());
+    drop(files);
+    assert_eq!(bench.run(format), Err(Error::Gone));
+    bench.pass(1000);
+    assert!(bench.is_ready());
+    assert_eq!(bench.has("tv.ir"), Ok(()));
+}
+
+#[test]
 fn a_card_that_does_not_answer_is_tried_three_times() {
     let bench = Bench::new();
     // The contact is closed, and nothing comes from it.
@@ -379,8 +478,7 @@ fn a_call_that_is_dropped_leaves_a_card_that_works() {
 fn a_measurement_leaves_nothing_behind() {
     let bench = Bench::new();
     bench.pass(1000);
-    bench.run(async { bench.keeper.files().await.rename("tv.ir", "rwfiletest.bin").await }).unwrap();
-    let left = || bench.has("rwfiletest2.bin");
+    let left = || bench.has(".oxiflip-speed.part");
     let (mut speeds, mut piece) = (vec![], [0; 1024]);
     bench.run(bench.keeper.measure(&mut piece, &mut |speed| speeds.push(speed))).unwrap();
     let sizes: Vec<_> = speeds.iter().map(|speed| (speed.size, speed.is_write)).collect();
@@ -397,7 +495,59 @@ fn a_measurement_leaves_nothing_behind() {
     bench.run_for(100, bench.keeper.measure(&mut piece, &mut |_| {}));
     bench.run(bench.keeper.measure(&mut piece, &mut |_| {})).unwrap();
     bench.pass(500);
-    assert_eq!((left(), bench.has("rwfiletest3.bin")), (Err(Error::NotFound), Err(Error::NotFound)));
-    let own = bench.run(async { bench.keeper.files().await.stat("rwfiletest.bin").await }).unwrap();
-    assert_eq!(own.size, 3000);
+    assert_eq!(left(), Err(Error::NotFound));
+}
+
+#[test]
+fn what_was_not_whole_when_the_card_was_pulled_out_goes_and_nothing_else() {
+    const LEFT: [&str; 4] = [
+        ".oxiflip-0.part",
+        ".oxiflip-speed.part",
+        "apps_data/one/.oxiflip-copy 2.part",
+        "apps_data/two/.oxiflip-a.part",
+    ];
+    const STAY: [&str; 4] = ["film.part", ".oxiflip-note", "apps_data/one/copy.part", "nfc/.oxiflip-0.part"];
+    let bench = Bench::new();
+    bench.pass(1000);
+    let write = |paths: &[&str]| {
+        bench.run(async {
+            let mut files = bench.keeper.files().await;
+            for path in paths {
+                let mut save = files.save(path).await.unwrap();
+                save.write(&[1; 700]).await.unwrap();
+                save.finish().await.unwrap();
+            }
+        });
+    };
+    bench.run(async {
+        let mut files = bench.keeper.files().await;
+        for folder in ["nfc", "apps_data", "apps_data/one", "apps_data/two", "apps_data/three"] {
+            files.make_folder(folder).await.unwrap();
+        }
+    });
+    write(&STAY);
+    let come_again = |bytes: Option<usize>| {
+        bench.pull_out();
+        bench.pass(1000);
+        let now = bench.world.card.borrow().bytes;
+        bench.world.card.borrow_mut().faults.gone_after = bytes.map(|bytes| now + bytes);
+        bench.pass(1000);
+    };
+    // It is pulled out again before all of that is done.
+    for bytes in (0..200_000).step_by(4999) {
+        write(&LEFT);
+        come_again(Some(bytes));
+        come_again(None);
+        assert_eq!(LEFT.map(|path| bench.has(path)), [Err(Error::NotFound); 4], "{bytes}");
+        assert_eq!(STAY.map(|path| bench.has(path)), [Ok(()); 4], "{bytes}");
+    }
+    // An app that is open goes on with its own when the card is back.
+    write(&LEFT);
+    bench.world.has_open_app.set(true);
+    come_again(None);
+    assert_eq!(LEFT.map(|path| bench.has(path).is_ok()), [false, false, true, true]);
+    bench.world.has_open_app.set(false);
+    bench.has("tv.ir").unwrap();
+    bench.pass(1000);
+    assert_eq!(LEFT.map(|path| bench.has(path)), [Err(Error::NotFound); 4]);
 }

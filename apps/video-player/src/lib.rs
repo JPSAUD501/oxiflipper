@@ -87,7 +87,7 @@ enum Home {
 const HOME: [Home; 4] = [Home::GoOn, Home::Videos, Home::Card, Home::How];
 
 impl Film {
-    const NONE: Self = Self { file: Line::new(), reel: Reel::EMPTY, wakes: 0, place_until: None, volume_until: None };
+    const NONE: Self = Self { file: Line::EMPTY, reel: Reel::EMPTY, wakes: 0, place_until: None, volume_until: None };
 
     /// Takes the place of the one that was here, when it is a video. All of it is too large to be there twice.
     fn open(&mut self, file: &str, with: &mut With<'_>) -> Result<(), Wrong> {

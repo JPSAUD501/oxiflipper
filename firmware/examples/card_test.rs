@@ -110,6 +110,9 @@ mod time;
 mod trial;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+#[allow(dead_code, reason = "it has no job here")]
+mod urgent;
 #[path = "../src/usb.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod usb;

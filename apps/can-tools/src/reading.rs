@@ -71,7 +71,7 @@ pub struct Reading {
 
 impl Reading {
     pub const CLOSED: Self = Self {
-        file: Line::new(),
+        file: Line::EMPTY,
         size: 0,
         from: 0,
         line: [0; LONGEST],

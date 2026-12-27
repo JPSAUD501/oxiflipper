@@ -6,6 +6,11 @@ use core::task::{Context, Poll};
 
 use oxiflipper_storage::Stamp;
 
+/// The same time as that of the [`Clock`], for what runs in an interrupt: it can only read it.
+pub trait Ticks: Sync {
+    fn now(&self) -> u64;
+}
+
 /// The time that passes, and the time of day.
 pub trait Clock {
     /// Milliseconds since the device started. It never goes back.

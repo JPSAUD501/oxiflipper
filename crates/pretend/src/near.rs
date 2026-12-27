@@ -100,7 +100,7 @@ impl oxiflipper_ports::Near for Near {
         Ok(())
     }
 
-    async fn act(&mut self, _: &impl Permit, guise: &Guise, card: &mut dyn Card) -> NearFault {
+    async fn act(&mut self, _: &impl Permit, guise: &Guise, card: &mut (dyn Card + Send)) -> NearFault {
         let technology = match guise {
             Guise::A(_) => Technology::A,
             Guise::F { .. } => Technology::F,

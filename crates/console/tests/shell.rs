@@ -309,10 +309,16 @@ fn a_command_that_is_dropped_where_it_waits_is_stopped() {
 
 #[test]
 fn a_script_can_send_a_line_and_leave() {
-    let mut terminal = Terminal::ready();
-    assert_eq!(terminal.shell.feed(b"mark\r"), 5);
-    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
-    assert!(terminal.commands.mark);
+    // However far it came until then.
+    for rounds in 0..4 {
+        let mut terminal = Terminal::ready();
+        assert_eq!(terminal.shell.feed(b"mark\r"), 5);
+        for _ in 0..rounds {
+            wait(terminal.shell.work(&mut terminal.commands, terminal.now));
+        }
+        wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+        assert!(terminal.commands.mark, "after {rounds} rounds");
+    }
 }
 
 #[test]

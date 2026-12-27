@@ -9,7 +9,7 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-app.workspace = true
-oxiflipper-design.workspace = true
+oxiflipper-design = { workspace = true, features = ["themes"] }
 oxiflipper-files.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true

@@ -369,20 +369,20 @@ impl Files for Slot {
         Ok(())
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        self.is_there()?;
-        let new = self.new_name(name)?;
-        if self.has(name) {
-            return Err(Trouble::Taken);
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        /// What the device does in one call.
+        const PART: usize = 1 << 18;
+        let length = self.file(name)?.len();
+        let more = (size as usize).saturating_sub(length).min(PART);
+        if more > 0 {
+            if let Some(room) = &mut self.room {
+                *room = room.checked_sub(more).ok_or(Trouble::Full)?;
+            }
+            self.wear()?;
+            self.file(name)?.resize(length + more, 0);
+            self.date(&self.find(name).unwrap_or_default(), self.now);
         }
-        let size = size as usize;
-        if let Some(room) = &mut self.room {
-            *room = room.checked_sub(size).ok_or(Trouble::Full)?;
-        }
-        self.wear()?;
-        // What was there before is anything but zeros.
-        self.put(&new, &vec![0xE5; size]);
-        Ok(())
+        Ok((length + more) as u32)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -529,9 +529,9 @@ impl Files for Reach<'_> {
         self.slot.add(name, bytes)
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
         self.can(Right::Write, name)?;
-        self.slot.make(name, size)
+        self.slot.lengthen(name, size)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

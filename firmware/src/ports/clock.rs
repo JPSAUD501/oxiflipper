@@ -3,7 +3,7 @@
 use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
-use oxiflipper_ports::Clock;
+use oxiflipper_ports::{Clock, Ticks};
 use oxiflipper_storage::Stamp;
 
 use crate::calendar;
@@ -12,9 +12,15 @@ use crate::calendar;
 /// the queue of the timer.
 pub struct Ticking;
 
-impl Clock for Ticking {
+impl Ticks for Ticking {
     fn now(&self) -> u64 {
         Instant::now().as_millis()
+    }
+}
+
+impl Clock for Ticking {
+    fn now(&self) -> u64 {
+        Ticks::now(self)
     }
 
     fn date(&self) -> Stamp {
@@ -22,7 +28,7 @@ impl Clock for Ticking {
     }
 
     fn poll_until(&self, cx: &mut Context<'_>, moment: u64) -> Poll<()> {
-        if self.now() >= moment {
+        if Clock::now(self) >= moment {
             return Poll::Ready(());
         }
         // A tick is no whole part of a millisecond, and the one that is right before it still says the one before.

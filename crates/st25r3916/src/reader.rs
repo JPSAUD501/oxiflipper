@@ -5,7 +5,7 @@ use oxiflipper_nfc::{Cycles, Frame, Heard, Reader, Receive, Send, Step, Technolo
 
 use crate::registers::{Command, Interrupts, Register, fifo, operation, timers, type_a};
 use crate::settings::Settings;
-use crate::{Fault, Job, Line, Moment, Radio, v};
+use crate::{Event, Fault, Job, Line, Moment, Radio, v};
 
 /// Longer than any frame takes, in either direction. 256 bytes of ISO15693 take 80 ms.
 const LONGEST: Cycles = Cycles::millis(100);
@@ -116,9 +116,9 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
         // It can be so late that the answer is there together with the end of the question.
         let until = radio.line.now().plus(LONGEST);
         let (mut happened, mut at) = loop {
-            let Some((happened, at)) = radio.next(Some(until)).await? else { return Err(Fault::Stuck) };
+            let Some(Event { happened, at, .. }) = radio.next(until).await? else { return Err(Fault::Stuck) };
             if happened.has(Interrupts::SENT) {
-                break (happened, at);
+                break (happened, radio.line.moment(at));
             }
             if happened.has(Interrupts::WATER_LEVEL) {
                 loaded += question.load(radio, loaded, fifo::LENGTH - fifo::LOW)?;
@@ -149,8 +149,8 @@ impl<S: SpiDevice, L: Line> Reading<'_, S, L> {
             if question.is_v() && happened.has(Interrupts::WATER_LEVEL) && !radio.drain(&mut answer)? {
                 return Ok(Outcome::Broken);
             }
-            match radio.next(Some(until)).await? {
-                Some(next) => (happened, at) = next,
+            match radio.next(until).await? {
+                Some(next) => (happened, at) = (next.happened, radio.line.moment(next.at)),
                 // ST's library knows of frames so damaged that the chip never says that they are over. Momentum waits
                 // for them until somebody leaves the app.
                 None if has_started => return Ok(Outcome::Broken),

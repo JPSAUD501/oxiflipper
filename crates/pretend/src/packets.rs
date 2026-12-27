@@ -61,6 +61,10 @@ impl ports::Packets for Radio {
         Poll::Ready(Ok(Packet { length: bytes.len(), strength: -500 }))
     }
 
+    fn is_hearing(&mut self) -> bool {
+        !self.air.borrow().waiting.is_empty()
+    }
+
     fn send(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard> {
         self.may_send(self.frequency().unwrap_or_default(), limits).map_err(Unheard::Barred)?;
         if !(1..=LONGEST_PACKET).contains(&bytes.len()) {
