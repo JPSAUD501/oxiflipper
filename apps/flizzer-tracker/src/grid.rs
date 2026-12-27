@@ -46,10 +46,11 @@ impl Field {
 }
 
 /// The cursor goes through all fields of all channels.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Cursor(usize);
 
 impl Cursor {
+    pub const START: Self = Self(0);
     pub const COUNT: usize = Field::ALL.len() * VOICES;
 
     pub const fn channel(self) -> usize {

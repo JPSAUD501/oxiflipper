@@ -70,7 +70,7 @@ pub fn is_same_name(one: &str, other: &str) -> bool {
 
 impl<const BYTES: usize> Default for Text<BYTES> {
     fn default() -> Self {
-        Self { bytes: [0; BYTES], length: 0 }
+        Self::new()
     }
 }
 

@@ -2312,12 +2312,9 @@ dependencies = [
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
- "gimli",
- "object",
  "oxiflipper-pack",
  "oxiflipper-rescue",
  "oxiflipper-services",
- "rustc-demangle",
  "serde",
  "serde_json",
 ]
@@ -2828,13 +2825,10 @@ dependencies = [
 name = "oxiflipper-firmware-apps"
 version = "0.1.0"
 dependencies = [
- "oxiflipper-barcode",
+ "oxiflipper-apps",
  "oxiflipper-calls",
- "oxiflipper-counter",
  "oxiflipper-design",
  "oxiflipper-kit",
- "oxiflipper-qrcode",
- "oxiflipper-tetris",
 ]
 
 [[package]]
@@ -3509,11 +3503,14 @@ dependencies = [
 name = "oxiflipper-pack"
 version = "0.1.0"
 dependencies = [
+ "gimli",
  "object",
  "oxiflipper-calls",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
+ "rustc-demangle",
+ "serde",
 ]
 
 [[package]]

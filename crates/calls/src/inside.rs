@@ -15,7 +15,7 @@ use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
     Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES,
-    STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name,
+    STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name, is_closed_known,
 };
 
 use crate::{
@@ -44,7 +44,9 @@ pub struct TooMuch;
 
 /// Runs an [`App`] on its side: from what the firmware called it for to what it says. The app itself knows nothing of it.
 pub struct Inside<A> {
+    /// Also there before it is open, when it is an [`App::CLOSED`].
     app: Option<A>,
+    is_open: bool,
     random: Random,
 }
 
@@ -56,7 +58,7 @@ impl<A: App> Default for Inside<A> {
 
 impl<A: App> Inside<A> {
     pub const fn new() -> Self {
-        Self { app: None, random: Random::new(0) }
+        Self { app: A::CLOSED, is_open: false, random: Random::new(0) }
     }
 
     /// Does what the message on the desk is about, and leaves what the app has to say there. It says how long that is.
@@ -75,6 +77,10 @@ impl<A: App> Inside<A> {
             desk[..length].fill(0);
         }
 
+        // It opens once, and may be asked what a card is before that.
+        if self.is_open == matches!(event, Kept::Open { .. }) && !matches!(event, Kept::Explain) {
+            return Err(TooMuch);
+        }
         let app = &mut self.app;
         if let (Some(app), Some(reached)) = (&*app, reached) {
             app.show(language, &mut |view| {
@@ -109,8 +115,13 @@ impl<A: App> Inside<A> {
         };
         let (app, did) = match (event, app) {
             (Kept::Open { has_file, .. }, app) => {
+                self.is_open = true;
                 let file = has_file.then_some(word.as_str());
-                open(app, file, with);
+                if const { !is_closed_known::<A>() } {
+                    open(app, file, with);
+                } else if let Some(app) = app {
+                    apart(|| app.begin(file, with));
+                }
                 let app = app.as_mut().ok_or(TooMuch)?;
                 apart(|| app.opened(file, with));
                 (&*app, Some(Change::Opened))

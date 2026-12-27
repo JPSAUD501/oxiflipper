@@ -33,8 +33,11 @@ pub trait Scenery: Sized {
     /// Something to do with the picture beside its options: "New planets".
     const OTHER: Option<Both<&'static str>> = None;
 
-    /// With the options from the card, or with the first ones when it has none.
-    fn open(with: &mut With<'_>) -> Self;
+    /// Before it opens. See [`App::CLOSED`].
+    const CLOSED: Self;
+
+    /// Takes the options from the card, or the first ones when it has none.
+    fn open(&mut self, with: &mut With<'_>);
     fn name(choice: Self::Choice) -> Both<&'static str>;
     fn setting(&self, choice: Self::Choice) -> Setting;
     fn change(&mut self, choice: Self::Choice, turned: Turned, random: &mut Random);
@@ -184,9 +187,13 @@ impl<S: Scenery> App for Watch<S> {
     const ICON: Option<Drawing<'static>> = Some(S::ICON);
     const SCENES: &'static [Scene] = S::SCENES;
 
-    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let screen = Screen::Watching { hint: Some(with.now.wrapping_add(HINT)) };
-        Self { scenery: S::open(with), screen, stepped: with.now, is_changed: false }
+    const CLOSED: Option<Self> =
+        Some(Self { scenery: S::CLOSED, screen: Screen::Watching { hint: None }, stepped: 0, is_changed: false });
+
+    fn begin(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.scenery.open(with);
+        self.screen = Screen::Watching { hint: Some(with.now.wrapping_add(HINT)) };
+        self.stepped = with.now;
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

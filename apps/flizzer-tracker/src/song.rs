@@ -240,8 +240,8 @@ impl Size {
     }
 }
 
-impl Default for Song {
-    fn default() -> Self {
+impl Song {
+    pub const NEW: Self = {
         let mut order = [[0; VOICES]; MOST_POSITIONS as usize];
         order[0] = [1, 2, 3, 4];
         Self {
@@ -254,14 +254,12 @@ impl Default for Song {
             order,
             positions: 1,
             patterns: 5,
-            instruments: [const { Instrument::NEW }; MOST_INSTRUMENTS as usize],
+            instruments: [Instrument::NEW; MOST_INSTRUMENTS as usize],
             instrument_count: 1,
             steps: [Step::EMPTY; ROOM],
         }
-    }
-}
+    };
 
-impl Song {
     pub fn name(&self) -> &str {
         text(&self.name)
     }
@@ -286,16 +284,22 @@ impl Song {
         self.loop_start != 0 || self.loop_end != 0
     }
 
-    /// As new, with this many of everything. What comes from a file goes in after this.
-    pub(crate) fn begin(&mut self, size: Size, positions: u16) {
-        (self.rows, self.patterns, self.positions) = (size.rows, size.patterns, positions);
+    /// Empty, with patterns of this many rows. What comes from a file goes in after this.
+    pub(crate) fn begin(&mut self, rows: u16, positions: u16) {
+        (self.rows, self.patterns, self.positions) = (rows, 0, positions);
         self.instrument_count = 0;
         self.steps.fill(Step::EMPTY);
         self.order.fill([0; VOICES]);
     }
 
+    /// Right after [`Song::begin`], when all of them are empty.
+    pub(crate) const fn set_patterns(&mut self, patterns: u8) {
+        self.patterns = patterns;
+    }
+
     pub fn clear(&mut self) {
-        self.begin(Size { rows: 64, patterns: 5 }, 1);
+        self.begin(64, 1);
+        self.set_patterns(5);
         self.order[0] = [1, 2, 3, 4];
         (self.name, self.loop_start, self.loop_end) = ([0; SONG_LETTERS + 1], 0, 0);
         (self.speed, self.rate) = (6, 50);
@@ -470,7 +474,7 @@ mod tests {
 
     #[test]
     fn patterns_keep_their_rows_when_they_get_longer_and_shorter() {
-        let mut song = Song::default();
+        let mut song = Song::NEW;
         let mark = |pattern: u8, row: u16| Step([pattern, row as u8, 0, 0]);
         let all = |song: &Song| (0..song.patterns()).flat_map(move |pattern| (0..64).map(move |row| (pattern, row)));
         for (pattern, row) in all(&song).collect::<Vec<_>>() {
@@ -485,7 +489,7 @@ mod tests {
 
     #[test]
     fn the_loop_stays_around_the_same_positions() {
-        let mut song = Song::default();
+        let mut song = Song::NEW;
         (0..5).for_each(|_| assert!(song.repeat_position(0)));
         (song.loop_start, song.loop_end) = (2, 4);
         assert!(song.repeat_position(0) && (song.loop_start, song.loop_end) == (3, 5));

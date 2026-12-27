@@ -33,7 +33,7 @@ fn open(file: &[u8]) -> Stage<VideoPlayer> {
 }
 
 fn shown(stage: &Stage<VideoPlayer>) -> (u32, u8) {
-    let reel = &stage.app().film.as_ref().expect("it is open").reel;
+    let reel = &stage.app().film().expect("it is open").reel;
     (reel.at(), reel.bits()[0])
 }
 
@@ -115,5 +115,5 @@ fn what_is_no_video_is_told() {
         assert_eq!(String::from(name), std::format!("{wrong:?}"));
     }
     let stage = open(&long(film(3, 1_000, 8_000, 64, 128)));
-    assert_eq!(stage.app().film.as_ref().map(|film| film.reel.video.frames), Some(2));
+    assert_eq!(stage.app().film().map(|film| film.reel.video.frames), Some(2));
 }

@@ -144,7 +144,7 @@ impl Table {
             Self::Card(file) => {
                 let name = name_of(file.as_str(), ENDS);
                 match name.as_bytes() {
-                    [b'0'..=b'9', b'0'..=b'9', b'_', _, ..] => &name[3..],
+                    [b'0'..=b'9', b'0'..=b'9', b'_', _, ..] => name.get(3..).unwrap_or(name),
                     _ => name,
                 }
             }
@@ -557,25 +557,27 @@ impl App for Pinball0 {
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            screen: Screen::Menu,
-            settings: settings::read(with.files).unwrap_or(Settings::FIRST),
-            menu: 0,
-            chosen: Table::Ours(0),
-            game: Game::new(),
-            best: 0,
-            kept: 0,
-            trouble: None,
-            next: with.now,
-            touched: with.now,
-            heard: None,
-            tilted: None,
-        };
+    const CLOSED: Option<Self> = Some(Self {
+        screen: Screen::Menu,
+        settings: Settings::FIRST,
+        menu: 0,
+        chosen: Table::Ours(0),
+        game: Game::new(),
+        best: 0,
+        kept: 0,
+        trouble: None,
+        next: 0,
+        touched: 0,
+        heard: None,
+        tilted: None,
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
+        self.settings = settings::read(with.files).unwrap_or(Settings::FIRST);
+        (self.next, self.touched) = (with.now, with.now);
         if let Some(file) = file {
-            app.load(Table::Card(line(file)), with);
+            self.load(Table::Card(line(file)), with);
         }
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

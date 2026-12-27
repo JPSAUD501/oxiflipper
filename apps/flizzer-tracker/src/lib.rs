@@ -243,11 +243,11 @@ impl FlizzerTracker {
     }
 
     /// Everything that belongs to the song that was there is as new.
-    fn begin(&mut self, file: Option<Line>) {
-        self.player = Player::default();
+    fn begin_song(&mut self, file: Option<Line>) {
+        self.player = Player::NEW;
         self.file = file;
         (self.has_changed, self.is_kept) = (false, false);
-        (self.cursor, self.is_editing, self.clipboard) = (Cursor::default(), false, None);
+        (self.cursor, self.is_editing, self.clipboard) = (Cursor::START, false, None);
         (self.note, self.instrument, self.volume) = (MIDDLE, 0, NEW_VOLUME);
         (self.place, self.selections) = (Place::Home, [0; Place::COUNT]);
     }
@@ -271,7 +271,7 @@ impl FlizzerTracker {
                 } else {
                     example::write(&mut self.song);
                 }
-                self.begin(None);
+                self.begin_song(None);
                 Change::Returned
             }
             Doubt::Open(file) => self.load_song(file, with),
@@ -296,10 +296,10 @@ impl FlizzerTracker {
             return self.tell(Notice::File(fault));
         }
         if let Err(fault) = file::load_song(with.files, file.as_str(), &mut self.song) {
-            self.begin(None);
+            self.begin_song(None);
             return self.tell(Notice::File(fault));
         }
-        self.begin(own(file));
+        self.begin_song(own(file));
         match file::forget_kept(with.files) {
             Ok(()) => Change::Returned,
             Err(trouble) => self.tell(Notice::File(trouble.into())),
@@ -588,61 +588,62 @@ impl App for FlizzerTracker {
 
     const SCENES: &'static [Scene] = scenes::ALL;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            song: Song::default(),
-            player: Player::default(),
-            file: None,
-            has_changed: false,
-            is_kept: false,
-            place: Place::Home,
-            selections: [0; Place::COUNT],
-            help: Scroll::default(),
-            over: None,
-            wish: None,
-            cursor: Cursor::default(),
-            is_editing: false,
-            from: Place::Home,
-            note: MIDDLE,
-            instrument: 0,
-            volume: NEW_VOLUME,
-            clipboard: None,
-            group: Group::Wave,
-            step: 0,
-            hears: MIDDLE,
-            wakes: None,
-            seen: (0, 0),
-        };
+    #[expect(clippy::declare_interior_mutable_const, reason = "it is only what the one place of the app begins with")]
+    const CLOSED: Option<Self> = Some(Self {
+        song: Song::NEW,
+        player: Player::NEW,
+        file: None,
+        has_changed: false,
+        is_kept: false,
+        place: Place::Home,
+        selections: [0; Place::COUNT],
+        help: Scroll::down(0),
+        over: None,
+        wish: None,
+        cursor: Cursor::START,
+        is_editing: false,
+        from: Place::Home,
+        note: MIDDLE,
+        instrument: 0,
+        volume: NEW_VOLUME,
+        clipboard: None,
+        group: Group::Wave,
+        step: 0,
+        hears: MIDDLE,
+        wakes: None,
+        seen: (0, 0),
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
         if file::has_kept(with.files) {
-            match file::read_kept(with.files, &mut app.song) {
+            match file::read_kept(with.files, &mut self.song) {
                 Ok(from) => {
-                    (app.file, app.has_changed, app.is_kept) = (from, true, true);
-                    app.tell(Notice::Kept);
+                    (self.file, self.has_changed, self.is_kept) = (from, true, true);
+                    self.tell(Notice::Kept);
                 }
                 Err(fault) => {
-                    app.tell(Notice::File(fault));
+                    self.tell(Notice::File(fault));
                 }
             }
         }
-        let Some(file) = file.map(|file| line(format_args!("{file}"))) else { return app };
+        let Some(file) = file.map(|file| line(format_args!("{file}"))) else { return };
         if name_of(file.as_str(), file::INSTRUMENT) == name_of(file.as_str(), "") {
-            app.replace_song(Doubt::Open(file), with);
-        } else {
-            app.over = None;
-            // It takes no place of another one.
-            let last = app.song.instruments().len() as u8 - 1;
-            match app.song.add_instrument() {
-                Some(new) => app.instrument = new,
-                None if app.song.instrument(last) == Some(&Instrument::NEW) => app.instrument = last,
-                None => {
-                    app.tell(Notice::InstrumentsFull);
-                    return app;
-                }
-            }
-            app.place = Place::Instrument;
-            app.load_instrument(&file, with);
+            self.replace_song(Doubt::Open(file), with);
+            return;
         }
-        app
+        self.over = None;
+        // It takes no place of another one.
+        let last = self.song.instruments().len() as u8 - 1;
+        match self.song.add_instrument() {
+            Some(new) => self.instrument = new,
+            None if self.song.instrument(last) == Some(&Instrument::NEW) => self.instrument = last,
+            None => {
+                self.tell(Notice::InstrumentsFull);
+                return;
+            }
+        }
+        self.place = Place::Instrument;
+        self.load_instrument(&file, with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
