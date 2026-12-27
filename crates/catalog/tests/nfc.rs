@@ -307,14 +307,14 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     room.device.near.take_away();
     stage.press(Key::Ok);
     stage.wait(500);
-    stage.is_on("nfc.use", "NTAG213");
+    stage.is_on("nfc.use", "On");
     assert!(room.device.near.is_acting());
     room.device.near.visit(a::Reader::new(Writing::new(Box::leak(Box::new(tag(9))), None)));
     stage.wait(3000);
     // It is on for the next reader too, also while the person looks at what this one said.
-    stage.is_on("nfc.use", "");
-    for screen in ["nfc.use.log", "nfc.use"] {
-        stage.press(Key::Ok);
+    stage.is_on("nfc.use", "wrote");
+    for (key, screen) in [(Key::Ok, "nfc.use"), (Key::Down, "nfc.use.log"), (Key::Ok, "nfc.use")] {
+        stage.press(key);
         stage.wait(100);
         stage.is_on(screen, "");
         assert!(room.device.near.is_acting());
@@ -333,7 +333,7 @@ fn a_tag_is_read_saved_and_used_and_what_a_reader_wrote_can_be_undone() {
     stage.press(Key::Down);
     stage.is_on("nfc.details", "Changed");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("Undo");
     stage.is_on("nfc.undo", "");
     stage.choose("Undo");
@@ -456,7 +456,7 @@ fn what_a_password_opens_goes_to_the_file_of_the_card() {
     stage.is_on("nfc.ready", "");
     stage.press(Key::Down);
     stage.press(Key::Ok);
-    stage.choose("Get the rest");
+    stage.choose("Read all");
     stage.choose("Amiibo");
     stage.is_on("nfc.open.ready", "");
     stage.press(Key::Ok);
@@ -761,7 +761,7 @@ fn a_card_for_transport_says_its_money_and_its_trips() {
     stage.is_on("nfc.details", "Clipper");
     stage.is_on("nfc.details", "USD 12.34");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("History");
     stage.is_on("nfc.contents", "BART");
     stage.choose("BART");
@@ -889,7 +889,7 @@ fn each_record_and_each_block_is_looked_at_by_itself() {
         stage.wait(3000);
         stage.press(Key::Down);
         stage.press(Key::Ok);
-        stage.choose("Inside");
+        stage.choose("Advanced");
         stage.choose("Contents");
         stage
     };
@@ -990,7 +990,7 @@ fn a_card_of_paris_is_asked_while_it_is_there_and_its_stations_come_from_the_lis
     stage.wait(3000);
     stage.is_on("nfc.details", "13/02/2027");
     stage.press(Key::Ok);
-    stage.choose("Inside");
+    stage.choose("Advanced");
     stage.choose("History");
     stage.choose("Metro");
     let told = [0, 5, 10].map(|first| stage.device.shell.look(first).lend(|screen| format!("{:?}", screen.content)));
@@ -1030,7 +1030,7 @@ fn a_card_that_only_says_its_balance_keeps_it_in_its_file() {
     let ats = Ats::new(&[0x07, 0x75, 0x77, 0x81, 0x02, 0x04, 0x09]).expect("it is whole");
     room.device.near.put(Technology::A, a::Chip::new(identity, Answering::new(ats, TMoney)));
     let mut stage = Stage::new(&room, "nfc.read", None);
-    let path = read_and_save(&mut stage, "T-money KRW 12,345");
+    let path = read_and_save(&mut stage, "KRW 12,345");
     let (name, facts, _) = stage.facts(&path);
     assert_eq!((name.as_str(), &facts[..]), ("T-money", &["balance 12345 KRW".to_owned()][..]));
 }

@@ -147,23 +147,30 @@ impl Known {
         self.facts.iter().flatten()
     }
 
-    /// What a person looks for: "Clipper USD 12.50". Only the money and the trips that are left are ever here, because
-    /// this is also on the screens that others see.
+    /// What a person looks for: "Clipper USD 12.50".
     pub fn title(&self, style: Style) -> Option<Line> {
         let name = self.name.as_ref()?.of(style.language);
-        let left = self.facts().find_map(|Fact { what, value }| match (what, value, style.language) {
-            (What::Balance, value, _) => Some(Text::<24>::from_format(format_args!(" {}", value.say(style)))),
-            (What::TripsLeft, Value::Count(1), Language::English) => Some(Text::of(" 1 trip")),
-            (What::TripsLeft, Value::Count(1), Language::Portuguese) => Some(Text::of(" 1 viagem")),
+        Some(match self.left(style) {
+            Some(left) => Line::from_format(format_args!("{name} {}", left.as_str())),
+            None => Line::of(name),
+        })
+    }
+
+    /// The money and the trips that are left: "USD 12.50". Nothing else is ever here, because this is also on the screens
+    /// that others see.
+    pub fn left(&self, style: Style) -> Option<Text<24>> {
+        self.facts().find_map(|Fact { what, value }| match (what, value, style.language) {
+            (What::Balance, value, _) => Some(Text::from_format(format_args!("{}", value.say(style)))),
+            (What::TripsLeft, Value::Count(1), Language::English) => Some(Text::of("1 trip")),
+            (What::TripsLeft, Value::Count(1), Language::Portuguese) => Some(Text::of("1 viagem")),
             (What::TripsLeft, value, Language::English) => {
-                Some(Text::from_format(format_args!(" {} trips", value.say(style))))
+                Some(Text::from_format(format_args!("{} trips", value.say(style))))
             }
             (What::TripsLeft, value, Language::Portuguese) => {
-                Some(Text::from_format(format_args!(" {} viagens", value.say(style))))
+                Some(Text::from_format(format_args!("{} viagens", value.say(style))))
             }
             _ => None,
-        });
-        Some(Line::from_format(format_args!("{name}{}", left.unwrap_or_default().as_str())))
+        })
     }
 }
 

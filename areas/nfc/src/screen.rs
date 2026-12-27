@@ -9,6 +9,7 @@ use oxiflipper_tags::{Broken, Hearing, Naming, Reader};
 use oxiflipper_ui::Stays;
 
 use crate::{
+    Home,
     card::{InHand, New, Number, Uid, stem},
     facts::Style,
     work::{
@@ -57,7 +58,7 @@ impl Hand {
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Then {
     /// This row of the first screen.
-    Home(usize),
+    Home(Home),
     ReadAgain,
     /// The same card as another kind, by its row.
     OtherKind(usize),
@@ -68,7 +69,7 @@ pub(crate) enum Then {
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Place {
-    Home(usize),
+    Home(Home),
     Read,
     /// How to read: any card, or the one in hand once more.
     Kinds {
@@ -134,7 +135,7 @@ impl Way {
     /// From a card down to a file in one of its applications there are eight.
     const MOST: usize = 9;
 
-    pub const START: Self = Self { places: [Place::Home(0); Self::MOST], count: 0 };
+    pub const START: Self = Self { places: [Place::Home(Home::Read); Self::MOST], count: 0 };
 
     pub fn push(&mut self, place: Place) {
         if self.count == Self::MOST {

@@ -32,7 +32,7 @@ mod view;
 mod work;
 
 use asked::{Asked, name_of};
-use card::{Acts, Does, Felica, Lacks, Second, Secrets, folder};
+use card::{Acts, Does, Felica, Find, Lacks, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
@@ -51,18 +51,20 @@ const FOLDER: &str = "/ext/nfc";
 const WHICH: Both = Both("Which card", "Qual cartão");
 
 /// The rows of the first screen.
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Home {
+    /// The card in hand, for as long as it is nowhere else. Whoever comes back comes for it.
+    Waiting,
     Read,
     Saved,
     New,
     Unlock,
-    /// The card in hand, for as long as it is nowhere else.
-    Waiting,
 }
 
 impl Home {
-    const ALL: [Self; 5] = [Self::Read, Self::Saved, Self::New, Self::Unlock, Self::Waiting];
+    const ALL: &[Self] = &[Self::Waiting, Self::Read, Self::Saved, Self::New, Self::Unlock];
+    /// Those that are always there.
+    const STAY: &[Self] = &[Self::Read, Self::Saved, Self::New, Self::Unlock];
 }
 
 /// The rows of [`Place::Inside`] that a card can have.
@@ -114,7 +116,7 @@ pub struct Nfc {
 
 impl Default for Nfc {
     fn default() -> Self {
-        Self::new(Hand::Nothing, Screen::At(Place::Home(0)), Style::plain(Language::English))
+        Self::new(Hand::Nothing, Screen::At(Place::Home(Home::Read)), Style::plain(Language::English))
     }
 }
 
@@ -196,7 +198,8 @@ impl Nfc {
     fn back(&mut self) -> Step {
         let is_home = matches!(self.screen, Screen::At(Place::Home(_)));
         let place = match self.way.pop() {
-            Some(Place::Home(_)) | None if self.is_waiting() && !is_home => Place::Home(Home::ALL.len() - 1),
+            Some(Place::Home(_)) | None if self.is_waiting() && !is_home => Place::Home(Home::Waiting),
+            Some(Place::Home(Home::Waiting)) => Place::Home(Home::Read),
             Some(place) => place,
             None => return Step::Leave,
         };
@@ -214,8 +217,7 @@ impl Nfc {
     }
 
     fn homes(&self) -> &'static [Home] {
-        const ALL: &[Home] = &Home::ALL;
-        if self.is_waiting() { ALL } else { &ALL[..ALL.len() - 1] }
+        if self.is_waiting() { Home::ALL } else { Home::STAY }
     }
 
     /// Does something that ends the card in hand, or asks first when it is nowhere else.
@@ -226,20 +228,18 @@ impl Nfc {
         if let Then::Another(_) = then {
             self.wants = Wants::Hand;
             self.way.cut(Place::is_of_thing);
-            self.way.push(Place::Found(0));
+            self.way.push(self.found_place());
         }
         self.go(Place::Losing(then, 0))
     }
 
     fn go_on_without(&mut self, then: Then) -> Step {
         match then {
-            Then::Home(row) => match Home::ALL.get(row) {
-                Some(Home::Read) | None => self.read(As::Best),
-                Some(Home::Saved) => pick_card(),
-                Some(Home::New) => self.go(Place::Add(0)),
-                Some(Home::Unlock) => self.go(Place::Unlocks(0)),
-                Some(Home::Waiting) => Change::Stay.into(),
-            },
+            Then::Home(Home::Read) => self.read(As::Best),
+            Then::Home(Home::Saved) => pick_card(),
+            Then::Home(Home::New) => self.go(Place::Add(0)),
+            Then::Home(Home::Unlock) => self.go(Place::Unlocks(0)),
+            Then::Home(Home::Waiting) => Change::Stay.into(),
             Then::ReadAgain => {
                 self.way.cut(Place::is_of_thing);
                 self.ways = As::Best;
@@ -266,7 +266,12 @@ impl Nfc {
 
     /// The card that waits is on again, or its file gets the rest of it.
     fn see_waiting(&mut self) -> Step {
-        if self.hand.path().is_some() { self.open_screen(Screen::Keeping) } else { self.go(Place::Found(0)) }
+        if self.hand.path().is_some() { self.open_screen(Screen::Keeping) } else { self.go(self.found_place()) }
+    }
+
+    /// What was found, as it is when somebody gets there.
+    fn found_place(&self) -> Place {
+        Place::Found(self.hand.card().map_or(0, InHand::first_find))
     }
 
     /// The card is gone, and so are its screens.
@@ -307,7 +312,7 @@ impl Nfc {
         (self.hand, self.frames, self.wants) = (Hand::Card(card), 0, Wants::Hand);
         // Back is for this card, and does not read the next one in its place.
         self.way.cut(|place| place == Place::Read || place.is_of_thing());
-        self.turn_screen(if is_supported { Screen::At(Place::Found(0)) } else { Screen::NotYet })
+        self.turn_screen(if is_supported { Screen::At(self.found_place()) } else { Screen::NotYet })
     }
 
     /// The first screen of a card that has a file: the one that waits for "Use", or its details when somebody knows it or
@@ -332,10 +337,21 @@ impl Nfc {
             }
             Some(_) => {
                 self.way.cut(Place::is_of_thing);
-                self.turn(Place::Found(0))
+                self.turn(self.found_place())
             }
             None => self.back(),
         }
+    }
+
+    /// Whether the person can try the same way once more. What a program tried is over, and it says it again itself.
+    pub(crate) fn opens_again(&self) -> bool {
+        self.asked.is_none()
+    }
+
+    /// What was read of the tag that has no password, over the first screen of it.
+    fn see_details(&mut self) -> Step {
+        let step = self.see_opened();
+        if matches!(self.screen, Screen::Details { .. }) { step } else { self.go(Place::Details) }
     }
 
     /// The tag that was opened, which is the card in hand from now on.
@@ -404,9 +420,13 @@ impl Nfc {
         })
     }
 
-    /// The ways that make sense for the tag in hand, or for the one that is wanted.
+    /// The ways that make sense for the tag in hand, or for the one that is wanted, with the likely one first.
     fn openers(&self) -> &'static [Opener] {
+        use oxiflipper_ultralight::Model;
         const NTAG: &[Opener] = &[Opener::ItsReader, Opener::Amiibo, Opener::Xiaomi, Opener::TypeIt];
+        // Assumed: figures are NTAG215, and the filters of an air purifier are NTAG213.
+        const OF_FIGURES: &[Opener] = &[Opener::Amiibo, Opener::ItsReader, Opener::Xiaomi, Opener::TypeIt];
+        const OF_FILTERS: &[Opener] = &[Opener::Xiaomi, Opener::ItsReader, Opener::Amiibo, Opener::TypeIt];
         // Nothing is known of the tag yet, so the device cannot stand in for it.
         const ANY_NTAG: &[Opener] = &[Opener::Amiibo, Opener::Xiaomi, Opener::TypeIt];
         const SLIX: &[Opener] = &[Opener::Toniebox, Opener::TypeIt];
@@ -414,6 +434,8 @@ impl Nfc {
             (Wants::Ntag, _) => ANY_NTAG,
             (Wants::SlixL, _) | (Wants::Hand, Some(Kind::Slix(_))) => SLIX,
             (Wants::Hand, Some(kind)) if has_key(kind) => &[Opener::TypeKey],
+            (Wants::Hand, Some(Kind::Ultralight { model: Model::Ntag215, .. })) => OF_FIGURES,
+            (Wants::Hand, Some(Kind::Ultralight { model: Model::Ntag213, .. })) => OF_FILTERS,
             (Wants::Hand, _) => NTAG,
         }
     }
@@ -529,10 +551,8 @@ impl Nfc {
 
     fn touch_ok(&mut self, place: Place, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match place {
-            Place::Home(row) => match Home::ALL.get(row) {
-                Some(Home::Waiting) => self.see_waiting(),
-                _ => self.go_on(Then::Home(row)),
-            },
+            Place::Home(Home::Waiting) => self.see_waiting(),
+            Place::Home(row) => self.go_on(Then::Home(row)),
             Place::Losing(_, 0) if self.hand.path().is_some() => self.turn_screen(Screen::Keeping),
             Place::Losing(_, 0) => self.turn(Place::Naming),
             Place::Losing(then, _) => {
@@ -550,24 +570,24 @@ impl Nfc {
                 self.ways = *ways;
                 self.turn(Place::Read)
             }
-            Place::Found(0) => self.go(Place::Naming),
-            Place::Found(1) => match self.hand.card().map(InHand::second) {
-                Some(Second::Use) => self.use_it(0),
-                Some(Second::Details) => self.go(Place::Details),
-                Some(Second::Rest) => {
+            Place::Found(row) => match self.hand.card().and_then(|hand| hand.finds().get(row).copied()) {
+                Some(Find::Save) => self.go(Place::Naming),
+                Some(Find::Second(Second::Use)) => self.use_it(0),
+                Some(Find::Second(Second::Details)) => self.go(Place::Details),
+                Some(Find::Second(Second::Rest)) => {
                     self.wants = Wants::Hand;
                     self.open_ways()
                 }
-                Some(Second::GoOn) => self.open_screen(Screen::Reading {
+                Some(Find::Second(Second::GoOn)) => self.open_screen(Screen::Reading {
                     goes_on: true,
                     place: Where::Here,
                     done: 0,
                     total: 0,
                     is_over: false,
                 }),
+                Some(Find::More) => self.go(Place::More(0)),
                 None => Change::Stay.into(),
             },
-            Place::Found(_) => self.go(Place::More(0)),
             Place::Ready => self.use_it(0),
             Place::More(row) | Place::Edit(row) => {
                 let menu = if matches!(place, Place::More(_)) { Menu::Found } else { Menu::Saved };
@@ -620,7 +640,11 @@ impl Nfc {
     fn select(&self, place: Place, touch: Touch, around: &Around<'_, '_, NoOptions>) -> Option<Place> {
         let menu = |menu| self.hand.card().map_or(0, |hand| Menus::of(hand, menu).count());
         Some(match place {
-            Place::Home(row) => Place::Home(step(row, self.homes().len(), touch)),
+            Place::Home(row) => {
+                let homes = self.homes();
+                let at = homes.iter().position(|home| *home == row).unwrap_or(0);
+                Place::Home(homes.get(step(at, homes.len(), touch)).copied()?)
+            }
             Place::Losing(then, row) => Place::Losing(then, step(row, 2, touch)),
             Place::Kinds { of_card, row } => {
                 let kind = if of_card { self.hand.card().map(|hand| hand.kind) } else { None };
@@ -693,6 +717,7 @@ impl Nfc {
 
     /// OK on a screen that is more than its place.
     fn touch_screen(&mut self) -> Step {
+        let again = self.opens_again();
         match &mut self.screen {
             Screen::Saved { name, problem: Some(_) } => {
                 let saving = Some(name.clone());
@@ -700,8 +725,8 @@ impl Nfc {
                 Change::Moved.into()
             }
             // The card stays on, which any other change would end.
-            Screen::Use { reader: Reader::Asked, shown, .. } => {
-                *shown = if shown.is_none() { Some(Scroll::end()) } else { None };
+            Screen::Use { shown: shown @ Some(_), .. } => {
+                *shown = None;
                 Change::Progress.into()
             }
             Screen::Details { .. } if self.hand.path().is_some() => self.go(Place::Edit(0)),
@@ -743,6 +768,8 @@ impl Nfc {
                 self.turn_screen(Screen::Unlocking { with: Opening::Ready(secret, risk), is_here: false })
             }
             Screen::Unlocked(Unlocked::Wrong) => self.type_password(Purpose::Open),
+            Screen::Unlocked(Unlocked::Another) if again => self.turn(Place::OpenReady),
+            Screen::Unlocked(Unlocked::NoPassword) if again && self.hand.card().is_some() => self.see_details(),
             Screen::Unlocked(Unlocked::NoPassword | Unlocked::Another | Unlocked::Nobody | Unlocked::Risky) => {
                 Change::Stay.into()
             }
@@ -759,7 +786,7 @@ impl Nfc {
         }
     }
 
-    /// Down stops what goes on, and says more of it. None when it is for a list or for a page.
+    /// Down says more of what is on. None when it is for a list or for a page.
     fn touch_down(&mut self) -> Option<Step> {
         Some(match &mut self.screen {
             Screen::Read { .. } => {
@@ -767,7 +794,10 @@ impl Nfc {
                 self.go(Place::Kinds { of_card: false, row })
             }
             Screen::At(Place::Ready) => self.go(Place::Details),
-            Screen::Use { shown: None, .. } if self.hand.card().is_some() => self.turn(Place::Details),
+            Screen::Use { reader: Reader::Asked, shown: shown @ None, .. } => {
+                *shown = Some(Scroll::end());
+                Change::Progress.into()
+            }
             Screen::Copying { over: Some(Copied::Password), .. } => self.type_password(Purpose::Copy),
             Screen::Copying { over: Some(Copied::Partly(_)), .. } => self.turn(Place::Part(Part::Stayed)),
             Screen::Unlocked(Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_)) => {
@@ -830,7 +860,7 @@ impl Nfc {
                 self.draft = Some(Numbers::of(&card));
                 let is_only_numbers = matches!(new, New::A { .. });
                 (self.hand, self.wants) = (Hand::Card(card), Wants::Hand);
-                if is_only_numbers { self.turn(Place::Numbers(0)) } else { self.turn(Place::Found(0)) }
+                if is_only_numbers { self.turn(Place::Numbers(0)) } else { self.turn(self.found_place()) }
             }
             Work::Change { path, .. } => {
                 card.path = path.clone();
@@ -838,7 +868,7 @@ impl Nfc {
                 self.hand = Hand::Card(card);
                 self.way
                     .cut(|place| matches!(place, Place::Edit(_) | Place::More(_) | Place::Found(_) | Place::Details));
-                self.turn(if is_saved { Place::Details } else { Place::Found(0) })
+                self.turn(if is_saved { Place::Details } else { self.found_place() })
             }
             Work::Undo { path, .. } => {
                 card.path = Some(path.clone());
@@ -964,6 +994,7 @@ impl Nfc {
                     && *reader != Reader::Asked
                 {
                     *reader = Reader::Asked;
+                    return Change::Heard(Signal::Done).into();
                 }
                 Change::Progress.into()
             }
@@ -1219,7 +1250,7 @@ impl Area for Nfc {
             To::Screen(At { entry, about, row }) => {
                 let row = row.unwrap_or(0);
                 match entry {
-                    "" => Place::Home(row.min(self.homes().len() - 1)),
+                    "" => Place::Home(Home::STAY.get(row).copied().unwrap_or(Home::Read)),
                     "read" => Place::Read,
                     "kind" => Place::Kinds { of_card: false, row: 0 },
                     "add" => Place::Add(row.min(New::ALL.len() - 1)),
@@ -1307,7 +1338,10 @@ impl Area for Nfc {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (turn, now) = (around.settings().turn, around.now);
-        self.style = Style::of(around.settings());
+        // A card that is on would go off and on again for another language of its log.
+        if !matches!(self.screen, Screen::Use { .. }) {
+            self.style = Style::of(around.settings());
+        }
         let wanted = self.wanted();
         // Those that type have a Back of their own.
         match &mut self.screen {
@@ -1433,6 +1467,7 @@ impl Area for Nfc {
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.screen {
+            // It may be saved before the names are known, and that is what stopped then.
             Screen::Naming { saving: saving @ Some(_), .. } => *saving = None,
             Screen::Naming { is_known, .. } => *is_known = true,
             Screen::Numbers { is_saving, .. } | Screen::Inside { is_saving, .. } => {
@@ -1492,7 +1527,9 @@ impl Area for Nfc {
                 let is_here = window.as_ref().is_some_and(|window| window.from == from);
                 (!is_here).then_some(Work::Bytes { of: self.source(), data: *data, from })?
             }
-            Screen::SaveLog(SaveLog::Going) => Work::SaveLog { name: file_name(self.hand.name(style).as_str()) },
+            Screen::SaveLog(SaveLog::Going) => {
+                Work::SaveLog { name: file_name(self.hand.card()?.whole_name(style).as_str()) }
+            }
             Screen::Log { window, scroll } => {
                 let at = u32::try_from(scroll.place()).unwrap_or(u32::MAX);
                 (!view::is_in(window.as_ref(), at)).then_some(Work::Log { from: at, language })?
@@ -1592,7 +1629,9 @@ impl Area for Nfc {
             return None;
         }
         match &self.screen {
-            Screen::At(Place::Home(row)) => Some(Spot::new("nfc").on_row(*row)),
+            Screen::At(Place::Home(row)) => {
+                Some(Spot::new("nfc").on_row(Home::STAY.iter().position(|home| home == row).unwrap_or(0)))
+            }
             Screen::At(Place::Add(row)) => Some(Spot::new("nfc.add").on_row(*row)),
             Screen::At(Place::Unlocks(row)) => Some(Spot::new("nfc.unlock.list").on_row(*row)),
             Screen::Opening | Screen::At(Place::Ready) | Screen::Details { .. } => {
