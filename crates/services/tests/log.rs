@@ -7,9 +7,9 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 200, ..ProptestConfig::default() })]
 
     /// Lines of any length and a reader that comes when it likes: every line is either read whole and in order, or
-    /// counted as lost. A tag of ten letters has at most the 40 bytes that a line keeps of it.
+    /// counted as lost.
     #[test]
-    fn each_line_is_read_or_counted(lines in vec((".{0,10}", ".{0,200}", 0u8..4), 1..200)) {
+    fn each_line_is_read_or_counted(lines in vec((".{0,12}", ".{0,200}", 0u8..4), 1..200)) {
         let mut log = Log::<512>::new();
         let mut reader = log.reader();
         let mut next = 0;
@@ -26,7 +26,9 @@ proptest! {
                     Read::Line(line) => {
                         let (tag, text, _) = &lines[next];
                         prop_assert_eq!(line.time as usize, next);
-                        prop_assert_eq!(line.tag, tag.as_str());
+                        // A quarter of the line is for the tag at most, and it is cut between two letters.
+                        prop_assert!(tag.starts_with(line.tag));
+                        prop_assert!(line.tag.len() == tag.len() || line.tag.len() > LONGEST / 4 - 4);
                         prop_assert!(text.starts_with(line.text));
                         let is_whole = line.text.len() == text.len();
                         prop_assert!(is_whole || line.tag.len() + line.text.len() > LONGEST - 4);

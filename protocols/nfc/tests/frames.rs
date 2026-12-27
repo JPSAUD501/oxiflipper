@@ -14,8 +14,7 @@ fn checksums_are_those_of_momentum() {
             "iso14443a" => Checksum::A,
             "iso14443b" | "iso13239" => Checksum::B,
             "felica" => Checksum::F,
-            // For cards that no family here reads.
-            "picopass" => continue,
+            "picopass" => Checksum::Picopass,
             _ => panic!("what is {kind}?"),
         };
         let bytes: Vec<u8> = hex(case.name().rsplit(' ').next().unwrap_or_default());
@@ -59,6 +58,28 @@ proptest! {
         let bits = frame.to_stream(&mut stream);
         prop_assert_eq!(bits, bytes.len() * 9 + usize::from(count));
         prop_assert_eq!(Frame::from_stream(&stream, bits), frame);
+    }
+
+    /// A byte that takes the place of another leaves the others and their parity as they are.
+    #[test]
+    fn a_byte_takes_the_place_of_another(
+        bytes in prop::collection::vec(any::<(u8, bool)>(), 1..40),
+        (at, byte, parity) in (any::<prop::sample::Index>(), any::<u8>(), any::<bool>()),
+    ) {
+        let fill = |bytes: &[(u8, bool)]| {
+            let mut frame = Frame::new();
+            bytes.iter().for_each(|(byte, parity)| frame.push_with_parity(*byte, *parity));
+            frame
+        };
+        let mut frame = fill(&bytes);
+        let at = at.index(bytes.len());
+        prop_assert!(frame.set_with_parity(at, byte, parity));
+        prop_assert!(!frame.set_with_parity(bytes.len(), byte, parity));
+        let mut wanted = bytes.clone();
+        wanted[at] = (byte, parity);
+        for (at, (byte, parity)) in wanted.into_iter().enumerate() {
+            prop_assert_eq!((frame.bytes()[at], frame.parity(at)), (byte, Some(parity)));
+        }
     }
 
     /// Whatever a reader sends must not stop the device, and what is understood is what was said.

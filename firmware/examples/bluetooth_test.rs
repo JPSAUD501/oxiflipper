@@ -200,6 +200,10 @@ impl Programs for Nobody {
         None
     }
 
+    fn changes(&self, _: &Context<'_>) -> u32 {
+        0
+    }
+
     fn ask_again(&self) {}
 
     fn poll_deed(&self, _: &mut Context<'_>, _: Option<&str>, _: usize, _: &mut dyn FnMut(Deed)) -> Poll<usize> {

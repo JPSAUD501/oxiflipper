@@ -2,15 +2,15 @@
 
 //! What a reader gets from an emulated key, against the examples and the tables in the datasheets.
 
-use oxiflipper_edges::Key as _;
+use oxiflipper_edges::Key;
 use oxiflipper_ibutton::{Dallas, Hold, Rom, Served};
 
 use crate::shared::Reader;
 use crate::{pattern, rom};
 
-impl Reader<'_> {
+impl<K: Key> Reader<K> {
     /// A reset, and then these bytes.
-    fn tell(&mut self, bytes: &[u8]) {
+    pub fn tell(&mut self, bytes: &[u8]) {
         assert!(self.reset().is_some());
         self.write(bytes);
     }

@@ -13,18 +13,27 @@ mod bench;
 mod body;
 mod computer;
 mod host;
+mod opened;
 mod slot;
 mod speaker;
+mod when;
 
+use std::{
+    any::Any,
+    marker::PhantomData,
+    ops::{Deref, DerefMut},
+};
+
+use host::{Host, World};
 use oxiflipper_design::{DELAY, Frame, HOLD, Key, Pattern, REPEAT, Touch, Turn};
 use oxiflipper_kit::{
-    App, Card, Clock, DateTime, Deed, Hours, Language, News, Order, Part, Rgb, Rights, Scene, Step, Stroke, Through,
+    App, Card, Clock, DateTime, Deed, Hours, Language, Led, LogLevel, News, Next, Order, Part, Rgb, Rights, Scene,
+    Step, Stroke, Through, nfc, signal::Pulse,
 };
 use oxiflipper_ui::{Change, Settings, Shell, settings::LockAfter};
 
 pub use bench::{Act, Bench, Done};
 pub use body::{Body, Shaken, Still};
-use host::{Host, World};
 pub use slot::Slot;
 pub use speaker::{Heard, Silence};
 
@@ -41,15 +50,30 @@ const READ: u32 = 30_000;
 const LIGHT: u32 = 10_000;
 /// When every app opens: 25/12/2026, 14:32.
 const START: DateTime = DateTime::from_seconds(1_798_209_120);
+/// What the clock says then, in milliseconds. It is not zero, because no app may count on that.
+const START_TICK: u32 = u32::MAX - 3_000;
 pub const CLOCK: Clock = Clock { time: START, millisecond: 0, hours: Hours::Day, order: Order::DayMonthYear };
 
-pub struct Stage<A: App> {
-    shell: Shell<Host<A>>,
+/// A [`Flipper`] with this app open.
+pub struct Stage<A> {
+    flipper: Flipper,
+    app: PhantomData<A>,
+}
+
+/// The device in which an app is open. It does not know which one, so that it is built once, and not again for each app.
+pub struct Flipper {
+    shell: Shell<Host>,
     now: u32,
     lit: u32,
     /// The keys that a game knows to be down.
     held: Vec<Held>,
     said: Vec<Pattern>,
+}
+
+/// What an app says of the card in this file without being opened, as the device asks it after a reading.
+pub fn explain<A: App>(mut slot: Slot, file: &str, language: Language) -> Vec<(String, String)> {
+    slot.give_to(A::ABOUT.folder);
+    World::new(slot, Body::default(), CLOCK, 0, language, Turn::Landscape).explain::<A>(file)
 }
 
 struct Held {
@@ -58,7 +82,7 @@ struct Held {
     next: u32,
 }
 
-impl<A: App> Stage<A> {
+impl<A: App + 'static> Stage<A> {
     /// Opens the app from the list of apps.
     pub fn new(slot: Slot, language: Language, turn: Turn) -> Self {
         Self::start(slot, Body::default(), None, language, turn)
@@ -74,43 +98,86 @@ impl<A: App> Stage<A> {
         Self::start(slot, Body::default(), Some(file), language, turn)
     }
 
-    /// Goes through a scene, and stays at its end.
-    pub fn play(scene: &Scene, language: Language, turn: Turn) -> Self {
-        let mut stage = Self::new(Slot::new(scene.card), language, turn);
-        for step in scene.steps {
-            match *step {
-                Step::Press(key) => stage.press(key),
-                Step::Hold(key) => stage.hold(key, HOLD + TICK),
-                Step::Wait(time) => stage.wait(time),
-                Step::Type(text) => stage.type_text(text),
-                Step::News(news) => assert!(stage.news(news), "the app does not listen to {news:?}"),
-                Step::Answers(replies) => stage.change_bench(|bench| bench.answers = bench::answers_of(replies)),
-                Step::Level(pin, level) => stage.change_bench(|bench| bench.set_level(pin, level)),
-                Step::Millivolts(pin, millivolts) => stage.change_bench(|bench| {
-                    bench.millivolts.insert(pin, millivolts);
-                }),
-                Step::PullCard => stage.change_slot(|slot| *slot = Slot::new(Card::Out)),
-            }
+    /// The person types a line for the app in the terminal while it is not open. The device opens it for that, and closes it
+    /// when the answer is whole. An app that has none after a minute is still open.
+    pub fn answer(slot: Slot, line: &str) -> Self {
+        let mut stage = Self::new(slot, Language::English, Turn::Landscape);
+        assert!(stage.news(News::Command(line)), "the app has no command");
+        let is_done = |stage: &Self| stage.done().iter().any(|done| done.act == Act::IsDone);
+        let end = stage.now.wrapping_add(60_000);
+        while !is_done(&stage) && stage.now != end {
+            stage.wait(TICK);
+        }
+        if is_done(&stage) {
+            stage.shell.went_on(Host::leave);
         }
         stage
     }
 
+    /// Goes through a scene, and stays at its end.
+    pub fn play(scene: &Scene, language: Language, turn: Turn) -> Self {
+        let mut stage = Self::new(Slot::new(scene.card), language, turn);
+        stage.go_through(scene.steps);
+        stage
+    }
+
     fn start(slot: Slot, body: Body, file: Option<&str>, language: Language, turn: Turn) -> Self {
+        let host = Host::new::<A>(World::new(slot, body, CLOCK, START_TICK, language, turn), file);
+        Self { flipper: Flipper::new(host, language, turn), app: PhantomData }
+    }
+
+    pub fn app(&self) -> &A {
+        let app: &dyn Any = &*self.shell.app().app;
+        app.downcast_ref().expect("it is the one that was opened")
+    }
+}
+
+impl<A> Deref for Stage<A> {
+    type Target = Flipper;
+
+    fn deref(&self) -> &Flipper {
+        &self.flipper
+    }
+}
+
+impl<A> DerefMut for Stage<A> {
+    fn deref_mut(&mut self) -> &mut Flipper {
+        &mut self.flipper
+    }
+}
+
+impl Flipper {
+    fn new(host: Host, language: Language, turn: Turn) -> Self {
         let spoken = match language {
             Language::English => oxiflipper_ui::Language::English,
             Language::Portuguese => oxiflipper_ui::Language::Portuguese,
         };
         let mut settings = Settings::new(spoken, turn);
         settings.lock.after = LockAfter::Never;
-        // Not at zero, because no app may count on it.
-        let now = u32::MAX - 3_000;
-        let host = Host::new(World::new(slot, body, CLOCK, now, language, turn), file);
-        let mut stage =
-            Self { shell: Shell::begun(host, settings, now), now, lit: now, held: Vec::new(), said: Vec::new() };
-        stage.shell.tick(now);
-        stage.shell.went_on(|_| Change::Opened);
-        stage.wait(LOOK);
-        stage
+        let (now, shell) = (START_TICK, Shell::begun(host, settings, START_TICK));
+        let mut flipper = Self { shell, now, lit: now, held: Vec::new(), said: Vec::new() };
+        flipper.shell.tick(now);
+        flipper.shell.went_on(|_| Change::Opened);
+        flipper.wait(LOOK);
+        flipper
+    }
+
+    fn go_through(&mut self, steps: &[Step]) {
+        for step in steps {
+            match *step {
+                Step::Press(key) => self.press(key),
+                Step::Hold(key) => self.hold(key, HOLD + TICK),
+                Step::Wait(time) => self.wait(time),
+                Step::Type(text) => self.type_text(text),
+                Step::News(news) => assert!(self.news(news), "the app does not listen to {news:?}"),
+                Step::Answers(replies) => self.change_bench(|bench| bench.answers = bench::answers_of(replies)),
+                Step::Level(pin, level) => self.change_bench(|bench| bench.set_level(pin, level)),
+                Step::Millivolts(pin, millivolts) => self.change_bench(|bench| {
+                    bench.millivolts.insert(pin, millivolts);
+                }),
+                Step::PullCard => self.put_card(Slot::new(Card::Out)),
+            }
+        }
     }
 
     /// Time goes by, and the app is woken when it asked for it.
@@ -120,7 +187,8 @@ impl<A: App> Stage<A> {
             self.shell.tick(self.now);
             let now = self.now;
             self.repeat();
-            if self.app().wakes().is_some_and(|then| (now.wrapping_sub(then) as i32) >= 0) && !self.has_left() {
+            if self.shell.app().app.wakes().is_some_and(|then| (now.wrapping_sub(then) as i32) >= 0) && !self.has_left()
+            {
                 self.shell.went_on(|host| {
                     host.world.now = now;
                     host.wake()
@@ -130,6 +198,13 @@ impl<A: App> Stage<A> {
                 self.shell.went_on(|host| {
                     host.world.now = now;
                     host.feed();
+                    Change::Stay
+                });
+            }
+            if self.shell.app().world.bench.is_making() {
+                self.shell.went_on(|host| {
+                    host.world.now = now;
+                    host.make();
                     Change::Stay
                 });
             }
@@ -143,7 +218,7 @@ impl<A: App> Stage<A> {
                 host.world.now = now;
                 host.work_on(is_locked)
             });
-            if self.app().keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
+            if self.shell.app().app.keeps_light() && now.wrapping_sub(self.lit) >= LIGHT {
                 self.lit = now;
                 self.shell.went_on(|_| Change::Progress);
             }
@@ -257,6 +332,15 @@ impl<A: App> Stage<A> {
         });
     }
 
+    /// Somebody puts another card in, or takes it out, and the app hears of it.
+    pub fn put_card(&mut self, slot: Slot) {
+        let now = self.now;
+        self.shell.went_on(|host| {
+            host.world.now = now;
+            host.put_card(slot)
+        });
+    }
+
     /// The person gives the app these rights, and no others. Until then it has all that it asks for.
     pub fn allow(&mut self, rights: Rights) {
         self.shell.went_on(|host| {
@@ -269,7 +353,7 @@ impl<A: App> Stage<A> {
     pub fn change_slot(&mut self, change: impl FnOnce(&mut Slot)) {
         self.shell.went_on(|host| {
             change(&mut host.world.slot);
-            host.world.slot.give_to(A::ABOUT.folder);
+            host.world.slot.give_to(host.app.folder());
             Change::Stay
         });
     }
@@ -287,13 +371,33 @@ impl<A: App> Stage<A> {
     pub fn news(&mut self, news: News<'_>) -> bool {
         let now = self.now;
         let mut is_heard = false;
-        self.shell.went_on(|host| {
+        let hear = |host: &mut Host| {
             host.world.now = now;
             let (heard, change) = host.hear(news);
             is_heard = heard;
             change
-        });
+        };
+        match news {
+            // What it sends has to begin with a press, and this one never gets to the app of a locked device.
+            News::Led(Led::Press(_) | Led::Tap(_)) => _ = self.shell.press_in_app(hear),
+            _ => self.shell.went_on(hear),
+        }
         is_heard
+    }
+
+    /// A reader says this to the card that the app is, frame by frame, and gets this from it. The app hears of it as it
+    /// does on the device: only what comes after it was chosen.
+    pub fn reader_says(&mut self, frame: &nfc::Frame) -> Option<nfc::Frame> {
+        let mut answer = None;
+        self.change_bench(|bench| answer = bench.hears_reader(frame));
+        let answer = answer?;
+        if let Some(news) = answer.news {
+            self.news(news);
+        }
+        if answer.is_told {
+            self.news(News::Frame(frame));
+        }
+        answer.answer
     }
 
     /// Lets a test plug something in, or change what is there.
@@ -307,6 +411,20 @@ impl<A: App> Stage<A> {
     /// All that the app did with the hardware, and when.
     pub fn done(&self) -> &[Done] {
         self.shell.app().world.bench.done()
+    }
+
+    /// All that the app printed in the terminal.
+    pub fn printed(&self) -> String {
+        let prints = |done: &Done| if let Act::Prints(text) = &done.act { Some(text.clone()) } else { None };
+        self.done().iter().filter_map(prints).collect()
+    }
+
+    /// The person types this on the computer, with a program that controls the device.
+    pub fn type_on_computer(&mut self, text: &str) {
+        for letter in text.chars() {
+            self.news(News::Typed(letter));
+        }
+        self.wait(TICK);
     }
 
     /// Whether the app has something to do with this part right now.
@@ -366,10 +484,6 @@ impl<A: App> Stage<A> {
         &self.shell.app().world.slot
     }
 
-    pub fn app(&self) -> &A {
-        &self.shell.app().app
-    }
-
     /// How often the person would feel something that they did. The shell has no vibration without a light and a sound yet,
     /// so this only counts what the app asked for.
     pub fn felt(&self) -> u32 {
@@ -392,6 +506,11 @@ impl<A: App> Stage<A> {
         self.shell.app().world.speaker.samples()
     }
 
+    /// All pulses of the signals that the app made while they went out.
+    pub fn made(&self) -> &[Pulse] {
+        self.shell.app().world.bench.pulses()
+    }
+
     /// Whether a note or a stream goes on.
     pub fn is_sounding(&self) -> bool {
         let world = &self.shell.app().world;
@@ -406,6 +525,17 @@ impl<A: App> Stage<A> {
     /// Whether the app closed.
     pub fn has_left(&self) -> bool {
         self.shell.app().has_left
+    }
+
+    /// What the firmware opens after the app, which has closed. None is that there is nothing, that the app may not read
+    /// it, or that it is not there.
+    pub fn next(&self) -> Option<&Next> {
+        self.shell.app().next.as_ref()
+    }
+
+    /// What the app put in the log.
+    pub fn log(&self) -> &[(LogLevel, String)] {
+        self.shell.app().world.body.log()
     }
 
     pub fn is_lit(&self) -> bool {

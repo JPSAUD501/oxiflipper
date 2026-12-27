@@ -15,8 +15,8 @@ use crate::wire::{Bad, Crosses, Reader, Writer, crosses_as, crosses_whole};
 const MOST_ICONS: usize = 16;
 const MOST_FACTS: usize = 48;
 const MOST_ACTIONS: usize = 8;
-/// The last place of a dial.
-const MOST_WORDS: usize = 16;
+/// The last place of a dial has two words, or there is none.
+const DIAL_WORDS: usize = 2;
 /// As many as the device has.
 const MOST_PINS: usize = 18;
 /// How many rows are in sight at once, at most: in portrait, with nothing else on the display.
@@ -579,7 +579,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
         }
         Content::Dial(Dialing { dial, unit, note }) => {
             to.put(dial.text());
-            to.many(dial.words(), MOST_WORDS);
+            to.many(dial.words().as_ref().map_or(&[][..], |words| words), DIAL_WORDS);
             put_count(to, dial.selected());
             put_count(to, dial.at());
             to.put(unit);
@@ -690,10 +690,15 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
             show(from, Content::Value(Value { number, facts, state, sends, pressed }))
         }),
         10 => apart(|| {
-            let (text, mut words) = (from.take()?, [""; MOST_WORDS]);
+            let (text, mut words) = (from.take()?, [""; DIAL_WORDS]);
             let words = from.many(&mut words)?;
             let (selected, at) = (take_count(from)?, take_count(from)?);
-            let dial = Dial::new(text).with_words(words, selected).on(at).ok_or(Bad)?;
+            let dial = match words {
+                [] => Dial::new(text),
+                [one, other] => Dial::new(text).with_words(&[one, other], selected),
+                [_] | [_, _, _, ..] => return Err(Bad),
+            };
+            let dial = dial.on(at).ok_or(Bad)?;
             let (unit, note) = (from.take()?, from.take()?);
             show(from, Content::Dial(Dialing { dial: &dial, unit, note }))
         }),

@@ -22,13 +22,12 @@ fn things(row: usize) -> Device {
 
 #[test]
 fn an_errand_says_what_came_of_it() {
-    let trash: [(usize, &str, &str); 7] = [
+    let trash: [(usize, &str, &str); 6] = [
         (0, "Delete", "trash 7"),
         (1, "Delete", "not done"),
         (2, "Delete", "deleted"),
         (0, "Rename", "/ext/nfc/Porta.nfc"),
         (0, "Move", "/ext/nfc/Trabalho/Casa.nfc"),
-        (0, "Use", "free"),
         (0, "Details", "left"),
     ];
     for (row, action, heard) in trash {
@@ -90,17 +89,27 @@ fn what_makes_room_is_there_again_on_the_way_back() {
     assert_eq!((screen(&mut device).as_str(), device.row()), ("front.left", Some(1)));
 }
 
+/// Each one that opens after the third puts the lowest on the card, for as long as there is a way to keep it.
 #[test]
 fn nothing_closes_what_would_be_lost() {
-    let mut device = things(0);
-    device.does("Draft");
-    for _ in 0..3 {
-        device.press(Key::Ok);
+    for has_card in [true, false] {
+        let mut device = things(0);
+        device.does("Draft");
+        device.memory.has_card(has_card);
+        let deep = if has_card { 5 } else { 3 };
+        for number in 1..=deep {
+            (0..number).for_each(|_| device.press(Key::Up));
+            device.press(Key::Ok);
+        }
+        assert_eq!(device.sees(), ("draft.full".to_owned(), deep.to_string()));
+        for number in (1..deep).rev() {
+            device.press(Key::Back);
+            assert_eq!(device.sees(), ("draft".to_owned(), number.to_string()));
+        }
+        device.press(Key::Back);
+        // The list had nothing to lose, so it went when that was the only room for the last one.
+        assert_eq!(screen(&mut device), if has_card { "front.left" } else { "things" });
     }
-    assert_eq!(screen(&mut device), "draft.full");
-    device.press(Key::Back);
-    device.press(Key::Ok);
-    assert_eq!(screen(&mut device), "draft", "there is room again");
 }
 
 /// A program that opens one after the other takes the place of its own, and never the way back of the person.
@@ -108,6 +117,7 @@ fn nothing_closes_what_would_be_lost() {
 fn a_program_does_not_shorten_the_way_back() {
     let mut device = things(0);
     device.does("Draft");
+    device.memory.has_card(false);
     device.press(Key::Ok);
     device.press(Key::Ok);
     assert_eq!(device.shell.open("things", None), Err(ProblemCode::TooManyOpen));

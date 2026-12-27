@@ -112,7 +112,7 @@ pub const REMOTES: [Place; 11] = [
     place("computer.meeting", Both("Meeting", "Reunião"), Icon::Computer),
     place("computer.mouse", Both("Mouse", "Mouse"), Icon::Mouse),
     place("computer.numbers", Both("Numbers", "Números"), Icon::Keyboard),
-    place("computer.shorts", Both("Short videos", "Vídeo curto"), Icon::Computer),
+    place("computer.shorts", Both("Shorts", "Shorts"), Icon::Computer),
     place("computer.movie", Both("Movie", "Filme"), Icon::Computer),
     place("computer.awake", Both("Stay awake", "Não dormir"), Icon::Computer),
     place("computer.clicker", Both("Clicker", "Cliques"), Icon::Mouse),

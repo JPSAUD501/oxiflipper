@@ -9,10 +9,12 @@
 use core::{arch::asm, cell::UnsafeCell, mem::MaybeUninit, panic::PanicInfo};
 
 use oxiflipper_calls::{Call, DESK, Firmware, TooMuch, Writer};
-use oxiflipper_kit::{App, Origin};
+use oxiflipper_kit::Origin;
 
 #[doc(hidden)]
 pub use oxiflipper_calls::{Inside, Written};
+#[doc(hidden)]
+pub use oxiflipper_kit::App;
 
 /// Memory that only the app and the firmware know, and never both at a time.
 #[doc(hidden)]
@@ -26,6 +28,10 @@ impl<T> Own<T> {
     #[expect(clippy::new_without_default, reason = "it is only for a static")]
     pub const fn new() -> Self {
         Self(UnsafeCell::new(MaybeUninit::uninit()))
+    }
+
+    pub const fn zeros() -> Self {
+        Self(UnsafeCell::new(MaybeUninit::zeroed()))
     }
 }
 
@@ -58,14 +64,20 @@ fn call(call: Call, length: usize) -> usize {
 
 /// All that a program does. `length` is that of the first message.
 #[doc(hidden)]
-pub fn run<A: App>(length: usize, inside: &'static Own<Inside<A>>) -> ! {
+pub fn run<A: App, const ROOM: usize>(
+    length: usize,
+    inside: &'static Own<Inside<A>>,
+    room: &'static Own<[u8; ROOM]>,
+) -> ! {
     // SAFETY: this is called once, when the program begins, so nobody else has either. The desk has a message, or zeros, and
     // both are bytes.
     let (inside, desk) = unsafe { ((*inside.0.get()).write(Inside::new()), (*DESK_MEMORY.0.get()).assume_init_mut()) };
+    // SAFETY: the same holds for the room, which has zeros.
+    let room = unsafe { (*room.0.get()).assume_init_mut() };
     let mut outside = Outside { desk };
     let mut length = length;
     loop {
-        length = match inside.answer(length, &mut outside) {
+        length = match inside.answer(length, room, &mut outside) {
             Ok(said) => call(Call::Next, said),
             Err(TooMuch) => fail("its screen is too much", None),
         };
@@ -124,6 +136,40 @@ pub const fn bytes<const LENGTH: usize>(text: &str) -> [u8; LENGTH] {
     bytes
 }
 
+/// How long [`shipped`] is.
+#[doc(hidden)]
+pub const fn shipped_length<A: App>() -> usize {
+    let (mut at, mut length) = (0, 0);
+    while at < A::FILES.len() {
+        length += 8 + A::FILES[at].name.len() + A::FILES[at].bytes.len();
+        at += 1;
+    }
+    length
+}
+
+/// The files that come with an app, for the packer: how long the name and the file are, and then both.
+#[doc(hidden)]
+pub const fn shipped<A: App, const LENGTH: usize>() -> [u8; LENGTH] {
+    let mut all = [0; LENGTH];
+    let mut rest: &mut [u8] = &mut all;
+    let mut at = 0;
+    while at < A::FILES.len() {
+        let (name, bytes) = (A::FILES[at].name.as_bytes(), A::FILES[at].bytes);
+        rest = put(rest, &(name.len() as u32).to_le_bytes());
+        rest = put(rest, &(bytes.len() as u32).to_le_bytes());
+        rest = put(rest, name);
+        rest = put(rest, bytes);
+        at += 1;
+    }
+    all
+}
+
+const fn put<'a>(into: &'a mut [u8], bytes: &[u8]) -> &'a mut [u8] {
+    let (place, rest) = into.split_at_mut(bytes.len());
+    place.copy_from_slice(bytes);
+    rest
+}
+
 /// Makes a program the app of this type. The number is how much stack it gets, in bytes.
 #[macro_export]
 macro_rules! app {
@@ -135,6 +181,10 @@ macro_rules! app {
         #[used]
         #[unsafe(link_section = ".app_notice")]
         static NOTICE: [u8; $crate::notice::<$app>().len()] = $crate::bytes($crate::notice::<$app>());
+
+        #[used]
+        #[unsafe(link_section = ".app_files")]
+        static FILES: [u8; $crate::shipped_length::<$app>()] = $crate::shipped::<$app, _>();
 
         #[used]
         #[unsafe(link_section = ".bss.app_stack")]
@@ -149,7 +199,8 @@ macro_rules! app {
 
         extern "C" fn run(length: usize) -> ! {
             static INSIDE: $crate::Own<$crate::Inside<$app>> = $crate::Own::new();
-            $crate::run(length, &INSIDE)
+            static ROOM: $crate::Own<[u8; <$app as $crate::App>::ROOM]> = $crate::Own::zeros();
+            $crate::run(length, &INSIDE, &ROOM)
         }
 
         #[panic_handler]

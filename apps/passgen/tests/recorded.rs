@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{Battery, Card, Language};
+use oxiflipper_kit::{Battery, Card, Language, Rgb};
 use oxiflipper_passgen::{Kind, PasswordGenerator};
 use oxiflipper_stage::{Body, Slot, Stage};
 
@@ -23,6 +23,19 @@ fn each_byte_gives_the_letter_of_momentum_and_no_letter_comes_up_more_often() {
         let mut times: Vec<i32> = times.into_iter().filter(|times| *times > 0).collect();
         times.dedup();
         assert_eq!(times.len(), 1, "{}", case.name());
+    }
+}
+
+#[test]
+fn the_light_tells_a_new_password_from_an_end() {
+    let mut stage = Stage::<PasswordGenerator>::new(Slot::new(Card::Out), Language::English, Turn::Landscape);
+    // Eight more letters, and then there is nothing further on.
+    for at in 0..9 {
+        stage.down(Key::Right);
+        assert_eq!(stage.light(), Some(if at < 8 { Rgb::BLUE } else { Rgb::RED }), "press {at}");
+        stage.up(Key::Right);
+        stage.wait(200);
+        assert_eq!(stage.light(), None);
     }
 }
 

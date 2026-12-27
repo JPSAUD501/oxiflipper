@@ -1,0 +1,325 @@
+{
+  "name": "subghz.decode",
+  "description": "Finds the remotes, sensors and pages that are in a recording.",
+  "effect": "READS",
+  "longestMs": 120000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "which": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Which of them to say all about. 0 for the first."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "count": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "signal": {
+        "type": "object",
+        "properties": {
+          "protocol": {
+            "type": "string",
+            "maxLength": 32,
+            "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
+          },
+          "bits": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "key": {
+            "type": "string",
+            "contentEncoding": "base64",
+            "maxLength": 12,
+            "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
+          },
+          "frequency": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "In hertz."
+          },
+          "modulation": {
+            "type": "string",
+            "maxLength": 16,
+            "description": "Such as \"AM650\". Empty for one that was made for this file."
+          },
+          "pulse": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "The length of a short pulse, in microseconds, where the remote does not always have the same."
+          },
+          "maker": {
+            "type": "string",
+            "maxLength": 31,
+            "description": "Who made the remote, where that is known."
+          },
+          "serial": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What tells this remote from others of its kind: the last 32 bits of it."
+          },
+          "button": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "is_rolling": {
+            "type": "boolean",
+            "description": "The code is another one with each press. `counter` says how far it is, when it can be read."
+          },
+          "has_counter": {
+            "type": "boolean"
+          },
+          "counter": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "milliseconds": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How long a recording is, and how much is in it."
+          },
+          "pulses": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295
+          },
+          "place": {
+            "type": "object",
+            "properties": {
+              "latitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the north, unless `is_south`."
+              },
+              "is_south": {
+                "type": "boolean"
+              },
+              "longitude": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "To the east, unless `is_west`."
+              },
+              "is_west": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "latitude",
+              "is_south",
+              "longitude",
+              "is_west"
+            ],
+            "description": "Where it was heard, when a GPS said so."
+          },
+          "mode": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "How the counter moves with each press. 0 for the usual way, and \"subghz.edit\" says what the others are."
+          },
+          "seed": {
+            "type": "integer",
+            "minimum": 0,
+            "maximum": 4294967295,
+            "description": "What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it."
+          }
+        },
+        "required": [
+          "protocol",
+          "bits",
+          "key",
+          "frequency",
+          "modulation",
+          "pulse",
+          "maker",
+          "serial",
+          "button",
+          "is_rolling",
+          "has_counter",
+          "counter",
+          "milliseconds",
+          "pulses",
+          "mode"
+        ],
+        "description": "Nothing when there is no such one."
+      },
+      "report": {
+        "type": "object",
+        "properties": {
+          "weather": {
+            "type": "object",
+            "properties": {
+              "temperature": {
+                "type": "object",
+                "properties": {
+                  "celsius": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "In hundredths of a degree Celsius."
+                  }
+                },
+                "required": [
+                  "celsius"
+                ]
+              },
+              "humidity": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In percent."
+              },
+              "channel": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What a switch of the sensor chose, so that two of a kind can be told apart."
+              },
+              "has_low_battery": {
+                "type": "boolean",
+                "description": "The sensor says that its battery is weak. Not every kind can say it."
+              },
+              "is_pressed": {
+                "type": "boolean",
+                "description": "Somebody pressed the button on the sensor."
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Many sensors take another one when they get a new battery."
+              },
+              "wind": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In millimeters per second."
+              },
+              "wind_from": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where the wind comes from, in tenths of a degree from the north to the east."
+              },
+              "is_wrong": {
+                "type": "boolean",
+                "description": "The message has a sum that does not fit it, so the values may be wrong."
+              }
+            },
+            "required": [
+              "has_low_battery",
+              "is_pressed",
+              "id",
+              "is_wrong"
+            ]
+          },
+          "tire": {
+            "type": "object",
+            "properties": {
+              "pressure": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Above that of the air outside, in pascals. 100000 is 1 bar."
+              },
+              "temperature": {
+                "type": "object",
+                "properties": {
+                  "celsius": {
+                    "type": "integer",
+                    "minimum": -2147483648,
+                    "maximum": 2147483647,
+                    "description": "In hundredths of a degree Celsius."
+                  }
+                },
+                "required": [
+                  "celsius"
+                ]
+              },
+              "id": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "pressure",
+              "id"
+            ]
+          },
+          "page": {
+            "type": "object",
+            "properties": {
+              "address": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The number of the pager, which is also called its RIC."
+              },
+              "speed": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "In bits per second."
+              },
+              "function": {
+                "type": "string",
+                "maxLength": 1,
+                "description": "\"A\", \"B\", \"C\" or \"D\". By custom, A has digits, B is a call without a text, and C and D have letters."
+              },
+              "text": {
+                "type": "string",
+                "maxLength": 256
+              },
+              "is_cut": {
+                "type": "boolean",
+                "description": "The end of the text is missing."
+              },
+              "is_damaged": {
+                "type": "boolean",
+                "description": "Some of the letters may be others."
+              }
+            },
+            "required": [
+              "address",
+              "speed",
+              "function",
+              "text",
+              "is_cut",
+              "is_damaged"
+            ]
+          }
+        }
+      }
+    },
+    "required": [
+      "count"
+    ]
+  }
+}

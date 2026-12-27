@@ -1,0 +1,38 @@
+{
+  "name": "settings.restore",
+  "description": "Puts the settings of a copy in the place of those of now, which are saved first.",
+  "effect": "REPLACES",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_replace",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 100
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How many files of settings came back."
+      },
+      "saved": {
+        "type": "string",
+        "maxLength": 100,
+        "description": "Where those of before are."
+      }
+    },
+    "required": [
+      "files",
+      "saved"
+    ]
+  }
+}

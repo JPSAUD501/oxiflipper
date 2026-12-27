@@ -176,7 +176,7 @@ fn a_computer_gets_the_same_letters() {
         let mut ours = String::new();
         for part in [Part::Name, Part::Picture].into_iter().skip(usize::from(!has_name)) {
             target.type_out(part, &mut |letter| {
-                ours.push(letter.into());
+                ours.push(letter);
                 true
             });
         }

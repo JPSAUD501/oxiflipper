@@ -38,7 +38,9 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
         "| --- | ---: | ---: | ---: | ---: | ---: |".to_owned(),
     ];
     lines.extend(
-        now.parts.iter().map(|(name, part)| line_of(name, part, before.and_then(|before| before.parts.get(name)))),
+        now.parts
+            .iter()
+            .map(|(name, part)| line_of(name, part, image.arena, before.and_then(|before| before.parts.get(name)))),
     );
     let missing: Vec<_> = PLANNED.iter().map(|(name, _)| *name).filter(|name| !now.parts.contains_key(*name)).collect();
     if !missing.is_empty() {
@@ -102,8 +104,8 @@ pub fn number(number: u64) -> String {
     text
 }
 
-fn line_of(name: &str, now: &Part, before: Option<&Part>) -> String {
-    let most = kind_of(name).most();
+fn line_of(name: &str, now: &Part, arena: u64, before: Option<&Part>) -> String {
+    let most = kind_of(name).most(arena);
     row([
         name,
         &cell(now.memory, before.map(|before| before.memory)),

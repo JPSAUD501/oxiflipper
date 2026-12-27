@@ -2,6 +2,7 @@
 
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_hash::sha256;
+use oxiflipper_stays::Stays;
 
 use crate::certificate::{self, Pen, Signature};
 use crate::doors::{Card, Chip, ChipFault};
@@ -84,13 +85,13 @@ pub enum Trouble<F> {
 }
 
 /// What a program wants the person to agree to.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Question {
     pub purpose: Purpose,
     pub site: Site,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Purpose {
     /// The site gets a new key.
     Register,
@@ -207,6 +208,11 @@ impl Token {
         };
         let (certificate, certificate_key) = open_certificate(card, chip, room).await?;
         Ok(Opened { token: Self { key, counter, certificate_key, asked: None }, is_new, certificate })
+    }
+
+    /// How often this key signed until now. After a counter that was lost it goes on from the date.
+    pub const fn count(&self) -> u32 {
+        self.counter
     }
 
     /// What to show now, if a program is waiting for the person.

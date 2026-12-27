@@ -1,6 +1,6 @@
 # Asset packs and animations
 
-An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`crates/theme`](../../crates/theme/src/lib.rs) has the letters and the icons of the one that the person chose. Only examples start it, in the emulator, and no screen plays an animation yet.
+An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. [`crates/theme`](../../crates/theme/src/lib.rs) has the letters and the icons of the chosen one, and every screen is drawn with them. Only examples start it, in the emulator, and no screen plays an animation yet.
 
 What is written here was **read** in Momentum and compared with its own code on a computer, with the two packs of its release and with damaged ones ([the oracle](../../tools/oracle/README.md)). None of it was tried on a device.
 
@@ -29,7 +29,7 @@ What is written here was **read** in Momentum and compared with its own code on 
 
 A pack has hundreds of files, and a start may read none of them. So its letters and icons go through two places:
 
-1. **One file in the folder of the pack,** `.oxi.theme`. Whoever offers the packs to the person makes it when they choose one, with everything in it checked. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there.
+1. **One file in the folder of the pack,** `.oxi.theme`. [`areas/look`](../../areas/look/src/prepare.rs) makes it when the person chooses the pack, with everything in it checked. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there. It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use. Animations are not in it, only how many can play: they are read from their own files as they play.
 2. **The 20 KB of the flash that are for a theme.** What a screen can use goes there, as letters and icons that are drawn from where they are. So they take no memory, and are there before a card is read and without one. [`worn.rs`](../../crates/theme/src/worn.rs) says how they lie there.
 
 [`Wardrobe`](../../crates/theme/src/wardrobe.rs) decides what the screens have:

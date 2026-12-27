@@ -2,6 +2,7 @@
 
 //! The pictures of the Flipper: a bit for each dot, in rows of whole bytes, where 1 is dark.
 
+use oxiflipper_archive::{Token, Tokens};
 use oxiflipper_viewer::Document;
 
 /// What the display has.
@@ -70,28 +71,22 @@ pub fn read(document: &Document, has_size: bool, into: &mut [u8; BYTES]) -> Opti
     (count > 0 && count % ROW == 0).then_some(Shape { width: ROW * 8, height: count / ROW, order })
 }
 
-/// Undoes the packing of the firmware, which is heatshrink with a window of 8 bits and a length of 4. A 1 is before a
-/// byte. A 0 is before how far back to go and how much to take from there, both less one. None is that it is broken, or
-/// more than there is room for.
+/// Undoes the packing of the firmware. None is that there is more in it than there is room for.
 fn unpack(packed: &[u8], into: &mut [u8; BYTES]) -> Option<usize> {
-    let mut bits = packed.iter().flat_map(|byte| (0..8).rev().map(move |bit| byte >> bit & 1));
-    let mut count = 0;
-    // What is left at the end is too little for another step, and only fills the last byte.
-    while let Some(is_byte) = bits.next() {
-        let mut number =
-            |size| (0..size).try_fold(0_usize, |number, _| bits.next().map(|bit| number << 1 | usize::from(bit)));
-        if is_byte == 1 {
-            let Some(byte) = number(8) else { break };
-            *into.get_mut(count)? = byte as u8;
-            count += 1;
-        } else {
-            let Some((back, length)) = number(8).zip(number(4)) else { break };
-            for _ in 0..=length {
-                // Before the start there are zeros to take from.
-                let byte = count.checked_sub(back + 1).map_or(0, |at| into[at]);
+    let (mut tokens, mut bytes, mut count) = (Tokens::OF_PICTURES, packed.iter().copied(), 0);
+    while let Some(token) = tokens.next(&mut bytes) {
+        let (back, length) = match token {
+            Token::Byte(byte) => {
                 *into.get_mut(count)? = byte;
                 count += 1;
+                continue;
             }
+            Token::Copy { back, count } => (back, count),
+        };
+        for _ in 0..length {
+            let byte = count.checked_sub(back).map_or(0, |at| into[at]);
+            *into.get_mut(count)? = byte;
+            count += 1;
         }
     }
     Some(count)

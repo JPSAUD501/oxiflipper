@@ -27,7 +27,7 @@ fn job(bench: &Bench, device: &Device, operation: &str, arguments: Value, during
         bench.sees(|notice| matches!(notice, Notice::Started { .. }));
         during();
         runs.join().expect("it does not panic").map(|done| match done {
-            Done::Job(job) => job,
+            Done::Job(job) => *job,
             done => panic!("{operation} is a job, and it gave {done:?}"),
         })
     })
@@ -69,6 +69,39 @@ fn only_the_person_lets_a_program_in() {
         .try_iter()
         .any(|notice| matches!(notice, Notice::Asks { code: None, .. }));
     assert!(!asked, "the person is not asked to let in what they just put out");
+}
+
+#[test]
+fn a_pairing_that_is_given_back_is_gone_on_both_sides() {
+    let (bench, device) = Bench::paired("leave", false);
+    device.unpair().expect("it is its own");
+    assert_eq!(run(&device, "files.list", json!({ "path": "/ext" })), Err("NOT_PAIRED"));
+    assert_eq!(device.greeting().expect("it answers").program, None);
+
+    bench.answer(&device, Act::Yes).expect("it can come again");
+    assert_eq!(run(&device, "connection.leave", json!({})), Ok(json!({})));
+    assert_eq!(device.greeting().expect("it answers").program, None);
+    assert_eq!(run(&device, "connection.leave", json!({})), Err("NOT_PAIRED"));
+}
+
+#[test]
+fn a_program_has_others_forgotten_only_by_the_person() {
+    let (bench, device) = Bench::paired("forget", true);
+    let list = || run(&device, "connection.list", json!({})).expect("it is paired")["things"].clone();
+    let things = list();
+    assert_eq!((&things[0]["name"], &things[0]["is_here"]), (&json!("test"), &json!(true)));
+    // The question is there before it takes a key, and goes to the row that does it.
+    let answer = |keys: &'static [Key]| {
+        job(&bench, &device, "connection.forget", json!({ "all": true }), || {
+            bench.flipper.pass(2_000);
+            keys.iter().for_each(|key| bench.flipper.act(Act::Press(*key)));
+            bench.flipper.pass(1_000);
+        })
+    };
+    assert_eq!(why(&answer(&[Key::Back]).expect("it ended")), Code::Refused);
+    assert_eq!(list().as_array().map(Vec::len), Some(1));
+    let _ = answer(&[Key::Down, Key::Ok]);
+    assert_eq!(run(&device, "connection.list", json!({})), Err("NOT_PAIRED"));
 }
 
 #[cfg(unix)]
@@ -267,15 +300,23 @@ fn events_go_on_after_the_cable_was_out() {
 #[test]
 fn what_is_not_marked_as_planned_works() {
     let (_bench, device) = Bench::paired("promises", false);
-    for operation in operations() {
+    // The last one is over for this program, and so are the others after it.
+    let (leaves, others): (Vec<_>, Vec<_>) =
+        operations().iter().partition(|operation| operation.name == "connection.leave");
+    for operation in others.into_iter().chain(leaves) {
         // The first two are how a connection starts, and `events` holds the last two.
         if ["hello", "pair", "events.follow", "events.leave"].contains(&operation.name) {
             continue;
         }
         let required = operation.input["required"].as_array().into_iter().flatten().filter_map(Value::as_str);
-        let given = |name: &str| match operation.input["properties"][name]["type"].as_str() {
-            Some("integer") => json!(1),
-            _ => json!("/ext/infrared/Television.ir"),
+        let given = |name: &str| match &operation.input["properties"][name] {
+            field if field["type"] == "integer" => json!(1),
+            field if field["contentEncoding"] == "base64" => json!("AQID"),
+            field => {
+                let text = "/ext/infrared/Television.ir";
+                let longest = field["maxLength"].as_u64().map_or(text.len(), |most| text.len().min(most as usize));
+                json!(text[..longest])
+            }
         };
         let arguments: Value = required.map(|name| (name.to_owned(), given(name))).collect();
         let done = run(&device, operation.name, arguments);

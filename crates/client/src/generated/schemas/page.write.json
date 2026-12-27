@@ -1,0 +1,91 @@
+{
+  "name": "page.write",
+  "description": "Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.",
+  "effect": "WRITES_TAG",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "write_tag",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "page": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "contents": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8
+      },
+      "password": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "The tag can count the wrong ones, so it hears it once, and only after it said no."
+      },
+      "for_good": {
+        "type": "boolean",
+        "description": "For a page that is not for the owner: locks, one-time bits, settings and the password. What is written there can stay for ever, or close the tag."
+      },
+      "over": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24,
+        "description": "The number of the only tag that may be written. When it is empty, it is the first one that comes."
+      }
+    },
+    "required": [
+      "contents"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "end": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "DONE",
+          "SAME",
+          "NO_CARD_THERE",
+          "OTHER_CARD",
+          "OTHER_KIND",
+          "NO_CHANGE"
+        ],
+        "description": "NONE: It did not come to an end. DONE: It was read, or written and read back. SAME: It had these bytes already, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says. OTHER_KIND: It is no NTAG or MIFARE Ultralight. NO_CHANGE: `why` says what was in the way."
+      },
+      "why": {
+        "type": "string",
+        "enum": [
+          "NOT_SAID",
+          "PASSWORD",
+          "LOCKED",
+          "NOT_TAKEN",
+          "NO_SUCH_PAGE",
+          "HIDDEN",
+          "FOR_GOOD"
+        ],
+        "description": "PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and `contents` has what is there now. HIDDEN: The tag never shows this one, which has its password or its key. FOR_GOOD: It needs `for_good`. Nothing was written."
+      },
+      "uid": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24
+      },
+      "contents": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "What is on the page now. Empty when nobody knows."
+      }
+    },
+    "required": [
+      "end",
+      "why",
+      "uid",
+      "contents"
+    ]
+  }
+}

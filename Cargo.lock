@@ -9,6 +9,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "320119579fcad9c21884f5c4861d16174d0e06250625266f50fe6898340abefa"
 
 [[package]]
+name = "aead"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1973cfbc1a2daf9cf550e74e1f088c28e7f7d8c1e1418fb6c9dc5184b7e84c99"
+dependencies = [
+ "crypto-common",
+ "inout",
+]
+
+[[package]]
 name = "aes"
 version = "0.9.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17,6 +27,21 @@ dependencies = [
  "cipher",
  "cpubits",
  "cpufeatures",
+ "zeroize",
+]
+
+[[package]]
+name = "aes-gcm"
+version = "0.11.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7f2b8006a0c83f52b62ba44a97b58bf76fe2f70a329e588f67f89691d93d498f"
+dependencies = [
+ "aead",
+ "aes",
+ "cipher",
+ "ctr",
+ "ctutils",
+ "ghash",
 ]
 
 [[package]]
@@ -182,6 +207,12 @@ dependencies = [
 
 [[package]]
 name = "base16ct"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4c7f02d4ea65f2c1853089ffd8d2787bdbc63de2f0d29dedbcf8ccdfa0ccd4cf"
+
+[[package]]
+name = "base16ct"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "fd307490d624467aa6f74b0eabb77633d1f758a7b25f12bceb0b22e08d9726f6"
@@ -267,7 +298,7 @@ checksum = "65c35e4b699c7e15ccbe7ee35c005e4fc0a278d22238a2857e6ce2dadeda1b06"
 dependencies = [
  "cfg-if",
  "cpufeatures",
- "rand_core",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -279,6 +310,7 @@ dependencies = [
  "block-buffer",
  "crypto-common",
  "inout",
+ "zeroize",
 ]
 
 [[package]]
@@ -320,6 +352,12 @@ name = "colorchoice"
 version = "1.0.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
+
+[[package]]
+name = "const-oid"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c2459377285ad874054d797f3ccebf984978aa39129f6eafde5cdc8315b612f8"
 
 [[package]]
 name = "const-oid"
@@ -437,6 +475,18 @@ checksum = "790eea4361631c5e7d22598ecd5723ff611904e3344ce8720784c93e3d83d40b"
 
 [[package]]
 name = "crypto-bigint"
+version = "0.5.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0dc92fb57ca44df6db8059111ab3af99a63d5d0f8375d9972e319a379c6bab76"
+dependencies = [
+ "generic-array",
+ "rand_core 0.6.4",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "crypto-bigint"
 version = "0.7.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c20ddcb723ddbfd26159cd407e040dcfd3b07b1021a0d9548a8a63d3bdd47ddd"
@@ -445,7 +495,7 @@ dependencies = [
  "ctutils",
  "hybrid-array",
  "num-traits",
- "rand_core",
+ "rand_core 0.10.1",
  "subtle",
  "zeroize",
 ]
@@ -457,7 +507,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ce6e4c961d6cd6c9a86db418387425e8bdeaf05b3c8bc1411e6dca4c252f1453"
 dependencies = [
  "hybrid-array",
- "rand_core",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "ctr"
+version = "0.10.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "baaca1c4b237092596f64d571e9db6ce4109c4ef9742e27590f1709594461f21"
+dependencies = [
+ "cipher",
 ]
 
 [[package]]
@@ -519,11 +578,21 @@ dependencies = [
 
 [[package]]
 name = "der"
+version = "0.7.10"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e7c1832837b905bbfb5101e07cc24c8deddf52f93225eee6ead5f4d63d53ddcb"
+dependencies = [
+ "const-oid 0.9.6",
+ "zeroize",
+]
+
+[[package]]
+name = "der"
 version = "0.8.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "6a996a108feb8b427a6e12fcf6af4aa83409b79d72c15337d7741368131ee004"
 dependencies = [
- "const-oid",
+ "const-oid 0.10.3",
  "zeroize",
 ]
 
@@ -534,7 +603,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
  "block-buffer",
- "const-oid",
+ "const-oid 0.10.3",
  "crypto-common",
  "ctutils",
  "zeroize",
@@ -570,9 +639,9 @@ version = "0.17.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b31635845eb6b8be1cc614f7362b617641f5cac177e88da15cc759461c832d53"
 dependencies = [
- "der",
+ "der 0.8.3",
  "digest",
- "elliptic-curve",
+ "elliptic-curve 0.14.3",
  "rfc6979",
  "signature",
  "zeroize",
@@ -586,19 +655,36 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "elliptic-curve"
+version = "0.13.8"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b5e6043086bf7973472e0c7dff2142ea0b680d30e18d9cc40f267efbf222bd47"
+dependencies = [
+ "base16ct 0.2.0",
+ "crypto-bigint 0.5.5",
+ "ff 0.13.1",
+ "generic-array",
+ "group 0.13.0",
+ "rand_core 0.6.4",
+ "sec1 0.7.3",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "elliptic-curve"
 version = "0.14.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "900f37e7e18d74a2347389af6cd69e3a30d5cc9e697f40004865679aa75e9c7c"
 dependencies = [
- "base16ct",
- "crypto-bigint",
+ "base16ct 1.0.0",
+ "crypto-bigint 0.7.12",
  "crypto-common",
  "digest",
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "hybrid-array",
- "rand_core",
- "sec1",
+ "rand_core 0.10.1",
+ "sec1 0.8.1",
  "subtle",
  "zeroize",
 ]
@@ -727,7 +813,7 @@ dependencies = [
  "nb 1.1.0",
  "proc-macro2",
  "quote",
- "rand_core",
+ "rand_core 0.10.1",
  "sdio",
  "stm32-fmc",
  "stm32-metapac",
@@ -922,11 +1008,21 @@ dependencies = [
 
 [[package]]
 name = "ff"
+version = "0.13.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c0b50bfb653653f9ca9095b427bed08ab8d75a137839d9ad64eb11810d5b6393"
+dependencies = [
+ "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
+name = "ff"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a1f686ab92a9fb0eaf188f6c6c87b89490baa6fdb0db4544ba4dc47f7942489f"
 dependencies = [
- "rand_core",
+ "rand_core 0.10.1",
  "subtle",
 ]
 
@@ -1065,6 +1161,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "generic-array"
+version = "0.14.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4bb6743198531e02858aeaea5398fcc883e71851fcbcb5a2f773e2fb6cb1edf2"
+dependencies = [
+ "typenum",
+ "version_check",
+ "zeroize",
+]
+
+[[package]]
 name = "gethostname"
 version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1083,7 +1190,16 @@ dependencies = [
  "cfg-if",
  "libc",
  "r-efi",
- "rand_core",
+ "rand_core 0.10.1",
+]
+
+[[package]]
+name = "ghash"
+version = "0.6.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2eecf2d5dc9b66b732b97707a0210906b1d30523eb773193ab777c0c84b3e8d5"
+dependencies = [
+ "polyval",
 ]
 
 [[package]]
@@ -1097,12 +1213,23 @@ dependencies = [
 
 [[package]]
 name = "group"
+version = "0.13.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0f9ef7462f7c099f518d754361858f86d8a07af53ba9af0fe635bbccb151a63"
+dependencies = [
+ "ff 0.13.1",
+ "rand_core 0.6.4",
+ "subtle",
+]
+
+[[package]]
+name = "group"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7fd1a1c7a5206c5b7a3f5a0d7ccd3ff85d0c8f5133d62a02680255b0004af5f4"
 dependencies = [
- "ff",
- "rand_core",
+ "ff 0.14.0",
+ "rand_core 0.10.1",
  "subtle",
 ]
 
@@ -1351,8 +1478,8 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "93f50113171a713f4a4231ef82eb26703607139b35dcb56241f0ceab2ae1f7d8"
 dependencies = [
  "cpubits",
- "elliptic-curve",
- "primeorder",
+ "elliptic-curve 0.14.3",
+ "primeorder 0.14.0",
  "wnaf",
 ]
 
@@ -1682,6 +1809,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -1699,11 +1827,13 @@ dependencies = [
  "oxiflipper-bpm-tapper",
  "oxiflipper-caesar-cipher",
  "oxiflipper-calculator",
+ "oxiflipper-can-tools",
  "oxiflipper-chess",
  "oxiflipper-cntdown-tim",
  "oxiflipper-color-guess",
  "oxiflipper-combo-cracker",
  "oxiflipper-counter",
+ "oxiflipper-design",
  "oxiflipper-doom",
  "oxiflipper-dtmf-dolphin",
  "oxiflipper-em4100-generator",
@@ -1754,6 +1884,7 @@ dependencies = [
  "oxiflipper-slotmachine",
  "oxiflipper-snake20",
  "oxiflipper-solitaire",
+ "oxiflipper-stage",
  "oxiflipper-sub-analyzer",
  "oxiflipper-subghz-playlist-creator",
  "oxiflipper-t-rex-runner",
@@ -1807,6 +1938,15 @@ dependencies = [
 name = "oxiflipper-area-badusb"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -1814,6 +1954,11 @@ dependencies = [
 name = "oxiflipper-area-computer"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-hid",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
 
@@ -1821,6 +1966,12 @@ dependencies = [
 name = "oxiflipper-area-connection"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1828,6 +1979,13 @@ dependencies = [
 name = "oxiflipper-area-diagnostics"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1835,8 +1993,13 @@ dependencies = [
 name = "oxiflipper-area-files"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
+ "oxiflipper-hash",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -1844,6 +2007,13 @@ dependencies = [
 name = "oxiflipper-area-find"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bluetooth",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-findmy",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1852,6 +2022,11 @@ name = "oxiflipper-area-home"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1859,6 +2034,13 @@ dependencies = [
 name = "oxiflipper-area-ibutton"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ibutton",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1866,11 +2048,14 @@ dependencies = [
 name = "oxiflipper-area-infrared"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1878,6 +2063,12 @@ dependencies = [
 name = "oxiflipper-area-login"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
 ]
 
@@ -1885,6 +2076,15 @@ dependencies = [
 name = "oxiflipper-area-look"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-theme",
+ "oxiflipper-trash",
  "oxiflipper-ui",
 ]
 
@@ -1892,11 +2092,41 @@ dependencies = [
 name = "oxiflipper-area-mods"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
  "oxiflipper-ui",
 ]
 
 [[package]]
 name = "oxiflipper-area-nfc"
+version = "0.1.0"
+dependencies = [
+ "embassy-sync",
+ "oxiflipper-app",
+ "oxiflipper-desfire",
+ "oxiflipper-design",
+ "oxiflipper-emv",
+ "oxiflipper-felica",
+ "oxiflipper-files",
+ "oxiflipper-iso15693",
+ "oxiflipper-known-cards",
+ "oxiflipper-ndef",
+ "oxiflipper-nfc",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
+ "oxiflipper-type4",
+ "oxiflipper-ui",
+ "oxiflipper-ultralight",
+]
+
+[[package]]
+name = "oxiflipper-area-parts"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-ui",
@@ -1906,6 +2136,11 @@ dependencies = [
 name = "oxiflipper-area-pins"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1913,6 +2148,16 @@ dependencies = [
 name = "oxiflipper-area-rfid"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-rfid-words",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-tags",
  "oxiflipper-ui",
 ]
 
@@ -1928,6 +2173,9 @@ name = "oxiflipper-area-settings"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1935,6 +2183,14 @@ dependencies = [
 name = "oxiflipper-area-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-gps",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
  "oxiflipper-ui",
 ]
 
@@ -1942,7 +2198,15 @@ dependencies = [
 name = "oxiflipper-area-update"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -1985,6 +2249,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-hid",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2019,6 +2284,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-parts",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2104,6 +2370,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-can"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-can-tools"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-can",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-kit",
+ "oxiflipper-stage",
+]
+
+[[package]]
 name = "oxiflipper-card"
 version = "0.1.0"
 dependencies = [
@@ -2127,6 +2412,9 @@ dependencies = [
 name = "oxiflipper-catalog"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "ecdsa",
+ "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
@@ -2141,23 +2429,44 @@ dependencies = [
  "oxiflipper-area-look",
  "oxiflipper-area-mods",
  "oxiflipper-area-nfc",
+ "oxiflipper-area-parts",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
  "oxiflipper-area-scripts",
  "oxiflipper-area-settings",
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
+ "oxiflipper-badusb",
+ "oxiflipper-bluetooth",
+ "oxiflipper-bundle",
  "oxiflipper-catalog",
  "oxiflipper-choices",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-gallery",
  "oxiflipper-golden",
+ "oxiflipper-hash",
+ "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-known-cards",
+ "oxiflipper-libraries",
+ "oxiflipper-nfc",
+ "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-rfid",
+ "oxiflipper-shortcuts",
  "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
+ "oxiflipper-ultralight",
+ "oxiflipper-update",
+ "oxiflipper-weather",
+ "p256",
 ]
 
 [[package]]
@@ -2249,6 +2558,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-codes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
+]
+
+[[package]]
 name = "oxiflipper-color-guess"
 version = "0.1.0"
 dependencies = [
@@ -2276,6 +2594,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "oxiflipper-protocol",
+ "oxiflipper-terminal",
 ]
 
 [[package]]
@@ -2294,6 +2613,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2302,6 +2622,7 @@ name = "oxiflipper-design"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -2354,6 +2675,15 @@ name = "oxiflipper-e0c6s46"
 version = "0.1.0"
 
 [[package]]
+name = "oxiflipper-ears"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-pocsag",
+ "oxiflipper-signal",
+ "oxiflipper-weather",
+]
+
+[[package]]
 name = "oxiflipper-edges"
 version = "0.1.0"
 dependencies = [
@@ -2382,6 +2712,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2421,6 +2752,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2429,6 +2761,7 @@ name = "oxiflipper-files"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2440,6 +2773,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -2473,6 +2807,7 @@ dependencies = [
  "oxiflipper-desfire",
  "oxiflipper-design",
  "oxiflipper-device",
+ "oxiflipper-ears",
  "oxiflipper-edges",
  "oxiflipper-expansion",
  "oxiflipper-felica",
@@ -2513,6 +2848,7 @@ dependencies = [
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
+ "oxiflipper-update",
  "oxiflipper-usb",
  "oxiflipper-whole",
  "p256",
@@ -2587,10 +2923,12 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-kit",
+ "oxiflipper-ndef",
  "oxiflipper-qr",
  "oxiflipper-stage",
  "rc4",
  "sha1",
+ "zeroize",
 ]
 
 [[package]]
@@ -2736,6 +3074,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2796,6 +3135,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2809,6 +3149,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-oracle",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2842,6 +3183,7 @@ dependencies = [
 name = "oxiflipper-image-viewer"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-kit",
@@ -2857,6 +3199,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-oracle",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
  "serde",
 ]
@@ -2868,6 +3211,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -2915,14 +3259,24 @@ name = "oxiflipper-kit"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-ccid",
  "oxiflipper-design",
+ "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-iso15693",
+ "oxiflipper-nfc",
+ "oxiflipper-protocol",
  "oxiflipper-rfid",
+ "oxiflipper-rfid-words",
  "oxiflipper-signal",
+ "oxiflipper-slix",
+ "oxiflipper-st25tb",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-terminal",
 ]
 
 [[package]]
@@ -2935,7 +3289,16 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-nfc",
  "oxiflipper-st25tb",
+ "oxiflipper-stays",
  "oxiflipper-ultralight",
+]
+
+[[package]]
+name = "oxiflipper-libraries"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-infrared",
 ]
 
 [[package]]
@@ -3067,6 +3430,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3076,9 +3440,11 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-iso15693",
  "oxiflipper-kit",
  "oxiflipper-ndef",
  "oxiflipper-nfc",
+ "oxiflipper-slix",
  "oxiflipper-stage",
  "oxiflipper-type4",
  "oxiflipper-ultralight",
@@ -3089,6 +3455,7 @@ name = "oxiflipper-nightstand"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-timepiece",
@@ -3101,6 +3468,35 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-operations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-subghz",
+ "oxiflipper-catalog",
+ "oxiflipper-cc1101",
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-ears",
+ "oxiflipper-golden",
+ "oxiflipper-ibutton",
+ "oxiflipper-infrared",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-rfid",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-tags",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -3122,12 +3518,18 @@ dependencies = [
  "gethostname",
  "getrandom",
  "md-5",
+ "oxiflipper-area-connection",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
+ "oxiflipper-findmy",
  "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "p224",
  "png",
  "rmcp",
  "serde_json",
@@ -3210,10 +3612,11 @@ dependencies = [
 name = "oxiflipper-pocsag"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-subghz",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -3232,31 +3635,48 @@ name = "oxiflipper-ports"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-bluetooth",
+ "oxiflipper-codes",
  "oxiflipper-design",
+ "oxiflipper-ears",
+ "oxiflipper-edges",
  "oxiflipper-files",
  "oxiflipper-hid",
  "oxiflipper-nfc",
+ "oxiflipper-pocsag",
  "oxiflipper-services",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "oxiflipper-storage",
+ "oxiflipper-weather",
 ]
 
 [[package]]
 name = "oxiflipper-pretend"
 version = "0.1.0"
 dependencies = [
+ "critical-section",
  "embassy-futures",
  "oxiflipper-app",
+ "oxiflipper-area-subghz",
+ "oxiflipper-bluetooth",
  "oxiflipper-client",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-hid",
+ "oxiflipper-ibutton",
  "oxiflipper-infrared",
  "oxiflipper-link",
+ "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-rfid",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
+ "oxiflipper-weather",
  "prost",
  "serde_json",
 ]
@@ -3275,6 +3695,9 @@ dependencies = [
 [[package]]
 name = "oxiflipper-protocol"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays",
+]
 
 [[package]]
 name = "oxiflipper-protocol-gen"
@@ -3370,7 +3793,16 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
+ "oxiflipper-stays",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-rfid-words"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
+ "oxiflipper-rfid",
 ]
 
 [[package]]
@@ -3485,6 +3917,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-services",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "oxiflipper-ui",
 ]
@@ -3494,6 +3927,7 @@ name = "oxiflipper-signal"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3517,6 +3951,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-gallery",
  "oxiflipper-kit",
+ "oxiflipper-pretend",
  "oxiflipper-stage",
  "oxiflipper-ui",
  "png",
@@ -3540,6 +3975,7 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3609,6 +4045,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3616,16 +4053,36 @@ dependencies = [
 name = "oxiflipper-stage"
 version = "0.1.0"
 dependencies = [
+ "aes",
+ "aes-gcm",
  "oxiflipper-archive",
  "oxiflipper-design",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-kit",
+ "oxiflipper-pocsag",
  "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-weather",
 ]
+
+[[package]]
+name = "oxiflipper-stays"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays-derive",
+]
+
+[[package]]
+name = "oxiflipper-stays-derive"
+version = "0.1.0"
 
 [[package]]
 name = "oxiflipper-storage"
 version = "0.1.0"
+dependencies = [
+ "oxiflipper-stays",
+]
 
 [[package]]
 name = "oxiflipper-sub-analyzer"
@@ -3644,6 +4101,7 @@ dependencies = [
 name = "oxiflipper-subghz"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
@@ -3691,6 +4149,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-tags"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-tama-p1"
 version = "0.1.0"
 dependencies = [
@@ -3709,6 +4177,13 @@ dependencies = [
  "oxiflipper-golden",
  "oxiflipper-kit",
  "oxiflipper-stage",
+]
+
+[[package]]
+name = "oxiflipper-terminal"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-golden",
 ]
 
 [[package]]
@@ -3757,6 +4232,7 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
+ "oxiflipper-stays",
  "oxiflipper-storage",
 ]
 
@@ -3824,6 +4300,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
+ "oxiflipper-stays",
  "oxiflipper-storage",
 ]
 
@@ -3861,6 +4338,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3887,6 +4365,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
+ "oxiflipper-stays",
  "p256",
  "proptest",
  "sha2",
@@ -3903,8 +4382,14 @@ dependencies = [
 name = "oxiflipper-ui"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
 ]
 
 [[package]]
@@ -3914,6 +4399,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-nfc",
+ "oxiflipper-stays",
  "proptest",
 ]
 
@@ -3938,6 +4424,7 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
+ "oxiflipper-stays",
  "oxiflipper-storage",
  "proptest",
 ]
@@ -4022,10 +4509,11 @@ dependencies = [
 name = "oxiflipper-weather"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-codes",
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-signal",
- "oxiflipper-subghz",
+ "oxiflipper-stays",
 ]
 
 [[package]]
@@ -4074,15 +4562,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "p224"
+version = "0.13.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "30c06436d66652bc2f01ade021592c80a2aad401570a18aa18b82e440d2b9aa1"
+dependencies = [
+ "elliptic-curve 0.13.8",
+ "primeorder 0.13.6",
+]
+
+[[package]]
 name = "p256"
 version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d2c9239b2dbc807adbbe147e8cf72ea7450c3a0aabe62cb8e75ff4ec22e1f72a"
 dependencies = [
  "ecdsa",
- "elliptic-curve",
+ "elliptic-curve 0.14.3",
  "primefield",
- "primeorder",
+ "primeorder 0.14.0",
  "sha2",
 ]
 
@@ -4149,6 +4647,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "polyval"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f0fa31d631f2b2cb2a544d0aa321ce847a94764d701ca2becc411138b93d49cd"
+dependencies = [
+ "cpubits",
+ "cpufeatures",
+ "universal-hash",
+]
+
+[[package]]
 name = "portable-atomic"
 version = "1.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4179,12 +4688,21 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c555a6e4eb7d4e158fcb028c835c3b8642206ddc279b5c6b202ef9a8bdb592f4"
 dependencies = [
- "crypto-bigint",
+ "crypto-bigint 0.7.12",
  "crypto-common",
- "ff",
- "rand_core",
+ "ff 0.14.0",
+ "rand_core 0.10.1",
  "subtle",
  "zeroize",
+]
+
+[[package]]
+name = "primeorder"
+version = "0.13.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353e1ca18966c16d9deb1c69278edbc5f194139612772bd9537af60ac231e1e6"
+dependencies = [
+ "elliptic-curve 0.13.8",
 ]
 
 [[package]]
@@ -4193,7 +4711,7 @@ version = "0.14.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "5c9f42978c78a00e3d68f69fc03e57a234debae69da4020a4fb588fcdcd07b06"
 dependencies = [
- "elliptic-curve",
+ "elliptic-curve 0.14.3",
  "primefield",
  "wnaf",
 ]
@@ -4339,8 +4857,14 @@ checksum = "c3c39e495a89562f371647a166266ac5e2e5e1734a9961edbf41222eab2697d7"
 dependencies = [
  "chacha20",
  "getrandom",
- "rand_core",
+ "rand_core 0.10.1",
 ]
+
+[[package]]
+name = "rand_core"
+version = "0.6.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ec0be4795e2f6a28069bec0b5ff3e2ac9bafc99e6a9a7dc3547996c5c816922c"
 
 [[package]]
 name = "rand_core"
@@ -4354,7 +4878,7 @@ version = "0.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "60aa6af80be32871323012e02e6e65f8a7cc7890931ae421d217ad8fe0df2ccf"
 dependencies = [
- "rand_core",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -4421,7 +4945,7 @@ version = "0.6.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "b4a459cddafb3fe76b31fd8f1108007566c40301feb64dc7b54656eb7388172b"
 dependencies = [
- "crypto-bigint",
+ "crypto-bigint 0.7.12",
  "hmac",
 ]
 
@@ -4556,13 +5080,26 @@ dependencies = [
 
 [[package]]
 name = "sec1"
+version = "0.7.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d3e97a565f76233a6003f9f5c54be1d9c5bdfa3eccfb189469f11ec4901c47dc"
+dependencies = [
+ "base16ct 0.2.0",
+ "der 0.7.10",
+ "generic-array",
+ "subtle",
+ "zeroize",
+]
+
+[[package]]
+name = "sec1"
 version = "0.8.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d56d437c2f19203ce5f7122e507831de96f3d2d4d3be5af44a0b0a09d8a80e4d"
 dependencies = [
- "base16ct",
+ "base16ct 1.0.0",
  "ctutils",
- "der",
+ "der 0.8.3",
  "hybrid-array",
  "subtle",
  "zeroize",
@@ -4736,7 +5273,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "28d567dcbaf0049cb8ac2608a76cd95ff9e4412e1899d389ee400918ca7537f5"
 dependencies = [
  "digest",
- "rand_core",
+ "rand_core 0.10.1",
 ]
 
 [[package]]
@@ -5107,6 +5644,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "universal-hash"
+version = "0.6.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "f4987bdc12753382e0bec4a65c50738ffaabc998b9cdd1f952fb5f39b0048a96"
+dependencies = [
+ "crypto-common",
+ "ctutils",
+]
+
+[[package]]
 name = "utf8parse"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5134,6 +5681,12 @@ name = "vcell"
 version = "0.1.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "77439c1b53d2303b20d9459b1ade71a83c716e3f9c34f3228c00e6f185d6c002"
+
+[[package]]
+name = "version_check"
+version = "0.9.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
 
 [[package]]
 name = "void"
@@ -5300,8 +5853,8 @@ version = "0.14.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "795ca18b3fdb5e62bf982199278341ddcf7ebf7d32e25e212ad05d496e95f6fa"
 dependencies = [
- "ff",
- "group",
+ "ff 0.14.0",
+ "group 0.14.0",
  "hybrid-array",
  "primefield",
 ]

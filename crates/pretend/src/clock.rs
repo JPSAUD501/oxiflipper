@@ -2,6 +2,7 @@
 
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_ports as ports;
@@ -11,8 +12,16 @@ use oxiflipper_storage::Stamp;
 #[derive(Clone)]
 pub struct Clock(Rc<Inside>);
 
+struct Now(AtomicU64);
+
+impl ports::Ticks for Now {
+    fn now(&self) -> u64 {
+        self.0.load(Relaxed)
+    }
+}
+
 struct Inside {
-    now: Cell<u64>,
+    now: Now,
     date: Cell<Stamp>,
     waiting: RefCell<Vec<(u64, Waker)>>,
 }
@@ -20,12 +29,17 @@ struct Inside {
 impl Clock {
     pub(crate) fn new() -> Self {
         let date = Stamp { year: 2026, month: 12, day: 25, hour: 12, minute: 30, second: 0 };
-        Self(Rc::new(Inside { now: Cell::new(0), date: Cell::new(date), waiting: RefCell::default() }))
+        Self(Rc::new(Inside { now: Now(AtomicU64::new(0)), date: Cell::new(date), waiting: RefCell::default() }))
     }
 
     /// In milliseconds since the device started.
     pub fn time(&self) -> u64 {
-        self.0.now.get()
+        self.0.now.0.load(Relaxed)
+    }
+
+    /// The same time, for what may run in an interrupt.
+    pub fn ticks(&self) -> &dyn ports::Ticks {
+        &self.0.now
     }
 
     /// Moves it to a moment, and wakes who waits for that.
@@ -35,7 +49,7 @@ impl Clock {
     /// When it would go back.
     pub fn set_time(&self, now: u64) {
         assert!(now >= self.time(), "time does not go back");
-        self.0.now.set(now);
+        self.0.now.0.store(now, Relaxed);
         let due: Vec<_> = self.0.waiting.borrow_mut().extract_if(.., |(moment, _)| *moment <= now).collect();
         due.into_iter().for_each(|(_, waker)| waker.wake());
     }

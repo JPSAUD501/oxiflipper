@@ -109,7 +109,11 @@ impl Picture<'_> {
     /// `room` is how wide its place is.
     fn draw(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, room: i32) {
         match self {
-            Self::Icon(Icon::Check) => draw_check(canvas, x, y),
+            Self::Icon(Icon::Check) => {
+                // It does not shine on the words beside it.
+                let place = Area { x: x - (room - self.size().0) / 2, width: room, ..canvas.area() };
+                draw_check(&mut canvas.part(place), x - place.x, y);
+            }
             Self::Icon(Icon::Warning) => {
                 // It shakes its head.
                 let aside = [2, -2, 1].get((canvas.moment().age / STEP) as usize).copied().unwrap_or(0);
@@ -267,7 +271,7 @@ impl Message<'_> {
             let left = place.x;
             let place = place.center(width, height);
             beside.width -= 2;
-            if lines(beside.width) * LINE <= area.height {
+            if height <= area.height && lines(beside.width) * LINE <= area.height {
                 // Close to the words, a wave would look like a bracket around them.
                 let x = if self.picture.waves(room) > 0 { left + self.picture.waves(room) } else { place.x };
                 self.picture.draw(canvas, x, place.y, room);

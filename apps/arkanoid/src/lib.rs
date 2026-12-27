@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod game;
+mod icon;
 
 use oxiflipper_arcade::{Arcade, Best, Game, Went, number};
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, Key, LINE, Turn, Weight, drawing};
@@ -71,6 +72,7 @@ impl Game for Arkanoid {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "before the ball is thrown", card: BEST, steps: &[OK] },
@@ -81,6 +83,7 @@ impl Game for Arkanoid {
     ];
     const BEST: Best = Best::Ours(&[Kind { name: "Oxiflipper Arkanoid Best", versions: 1..=1, kind: () }]);
     const HIT: Option<Note> = Some(Note::new(Pitch::key(72), 50));
+    const HAS_POINTS: bool = true;
     const PACE: u32 = PACE;
     const HOW: Both<&'static str> =
         Both { english: "OK throws the ball. Up makes it faster", portuguese: "OK lança a bola. Cima a acelera" };

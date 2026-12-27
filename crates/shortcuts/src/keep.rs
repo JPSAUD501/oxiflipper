@@ -7,6 +7,7 @@ use core::ops::ControlFlow;
 use oxiflipper_design::Text;
 use oxiflipper_files::{Data, Line, SAVED_HEADER, Saved, header, saved_header};
 use oxiflipper_ports::{Files, Folder, Path, Saving};
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{Arrow, Arrows, Dolphin, Edit, Target};
 
@@ -48,7 +49,7 @@ const OWN_MENU: &str = "Menu changed: true";
 const LONGEST: usize = 288;
 
 /// One of the two lists that are kept row by row.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum List {
     Favorites,
     Menu,

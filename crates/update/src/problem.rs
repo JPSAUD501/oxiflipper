@@ -1,10 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_rescue::Unread;
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
 /// What was being done.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Step {
     /// Read the description.
     Package,
@@ -28,7 +29,7 @@ pub enum Step {
 }
 
 /// Why it did not work.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Reason {
     /// A part of the package is missing, or is not what it should be at all.
     NotWhole,
@@ -53,7 +54,7 @@ pub enum Reason {
 }
 
 /// Which file it was about.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Part {
     Description,
     Loader,
@@ -63,7 +64,7 @@ pub enum Part {
     Backup,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Problem {
     pub step: Step,
     pub reason: Reason,
@@ -75,6 +76,14 @@ pub struct Problem {
 impl Step {
     pub const fn problem(self, reason: Reason) -> Problem {
         Problem { step: self, reason, part: None, percent: 0 }
+    }
+
+    /// The one with this name.
+    pub fn named(name: &str) -> Option<Self> {
+        use Step::*;
+        [Package, Check, Save, Bluetooth, Options, Write, Compare, Restore, Clean, Files]
+            .into_iter()
+            .find(|step| step.name() == name)
     }
 
     /// The name that an agent gets.
@@ -94,7 +103,47 @@ impl Step {
     }
 }
 
+impl Part {
+    pub fn named(name: &str) -> Option<Self> {
+        use Part::*;
+        [Description, Loader, Firmware, Radio, Resources, Backup].into_iter().find(|part| part.name() == name)
+    }
+
+    /// The name that the file has in most packages.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Description => "update.fuf",
+            Self::Loader => "updater.bin",
+            Self::Firmware => "firmware.dfu",
+            Self::Radio => "radio.bin",
+            Self::Resources => "resources.tar.gz",
+            Self::Backup => "backup.tar",
+        }
+    }
+}
+
 impl Reason {
+    /// The one with this name. A name does not say a number, so that is 0.
+    pub fn named(name: &str) -> Option<Self> {
+        use Reason::*;
+        [
+            NotWhole,
+            Damaged,
+            OtherModel(0),
+            TooOld(0),
+            Outside,
+            CardRead,
+            CardWrite,
+            NoRoom(0),
+            NotWritten,
+            NotEqual,
+            ChipOptions,
+            Unknown,
+        ]
+        .into_iter()
+        .find(|reason| reason.name() == name)
+    }
+
     pub const fn name(self) -> &'static str {
         match self {
             Self::NotWhole => "not-whole",

@@ -20,7 +20,7 @@ use crate::{
 #[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
 pub enum Rank {
     /// The person should know. It waits while something is sent, while a program acts, behind the lock, and on a screen
-    /// that [`keeps_notices`](crate::Area::keeps_notices).
+    /// that [`keeps_notices`](crate::Nature::keeps_notices).
     Notice,
     /// Somebody waits for an answer that only the person can give. On a locked device it is over at once, because nobody
     /// is there.
@@ -65,9 +65,21 @@ pub trait Guest: Sync {
         None
     }
 
+    /// Where Down leads, for one with more to know about it than its message has room for: the `more` of its picture. It
+    /// counts as a yes, because the person saw it. Not for an alarm.
+    fn more(&self, _: &Arrival) -> Option<Spot> {
+        None
+    }
+
     /// What is said after the yes to a question.
     fn done(&self) -> Both {
         common::ALLOWED
+    }
+
+    /// Whoever asked says what came of the yes, with a screen of its own, because a yes alone does not do it: the phone
+    /// decides too. Then nothing is said here.
+    fn is_followed(&self) -> bool {
+        false
     }
 
     /// The operation that it is the question for, when that needs the yes of the person: see [`Operation::needs_yes`].
@@ -356,13 +368,19 @@ impl Guests {
                     return Next::Opens(spot);
                 }
                 self.say_yes(on.number, guest);
-                if is_question {
+                if is_question && !guest.is_followed() {
                     self.on = Some(On { since: now, stage: Stage::Done, ..on });
                     return Next::Says;
                 }
                 self.leave()
             }
             _ if is_ok => self.say_no(on.number),
+            Touch::Press(Key::Down)
+                if guest.rank() != Rank::Alarm
+                    && let Some(spot) = guest.more(arrival) =>
+            {
+                Next::Opens(spot)
+            }
             Touch::Press(Key::Back) | Touch::Hold(Key::Back) => self.say_no(on.number),
             // Who reaches for it in the dark finds any key but Back.
             _ if is_arrow && guest.rank() == Rank::Alarm => {

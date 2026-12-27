@@ -10,7 +10,7 @@
 
 pub mod album;
 mod draw;
-mod inflate;
+mod icon;
 pub mod pen;
 pub mod png;
 pub mod read;
@@ -24,7 +24,8 @@ use oxiflipper_design::{
     Touch, Turn, View, is_same_name, step, within,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With, name_of,
+    About, Answer, App, Ask, Both, Card, Change, End, Group, Language, Origin, Right, Rights, Scene, Step, Stroke,
+    Through, Trouble, Typed, With, name_of,
 };
 
 use album::{Album, RATES, Size};
@@ -59,6 +60,22 @@ pub struct IconEdit {
     format_row: usize,
     /// How large the picture is seen alone. None is as large as fits.
     zoom: Option<u8>,
+    piece: Piece,
+}
+
+/// A part of what is typed. To get to its place all that is before it is worked out again, so it is a long one.
+struct Piece {
+    from: u32,
+    letters: [char; 256],
+    count: usize,
+}
+
+impl Piece {
+    const NONE: Self = Self { from: 0, letters: ['\0'; 256], count: 0 };
+
+    fn from(&self, from: u32) -> Option<&[char]> {
+        self.letters[..self.count].get(from.checked_sub(self.from)? as usize..).filter(|rest| !rest.is_empty())
+    }
 }
 
 enum Screen {
@@ -98,9 +115,11 @@ enum Screen {
         frames: Frames,
         selected: usize,
     },
-    NoTyping {
+    /// What came of it.
+    Typed {
         format: Format,
         frames: Frames,
+        typed: Typed,
     },
     Help {
         page: usize,
@@ -242,6 +261,7 @@ impl IconEdit {
             other_size: Size::FIRST,
             format_row: 0,
             zoom: None,
+            piece: Piece::NONE,
         }
     }
 
@@ -355,6 +375,16 @@ impl IconEdit {
 
     fn target(&self, format: Format, frames: Frames) -> Target<'_> {
         Target { album: &self.album, place: self.place.as_str(), name: self.name.as_str(), format, frames }
+    }
+
+    fn type_out(&mut self, format: Format, frames: Frames, selected: usize, words: &'static Words) -> Change {
+        let mut count = 0;
+        self.target(format, frames).type_out(parts(format)[selected], &mut |_| {
+            count += 1;
+            true
+        });
+        self.piece = Piece::NONE;
+        Change::Ask(Ask::Type { title: words.type_it, through: Through::Cable, count })
     }
 
     fn ask_file(&self, words: &'static Words) -> Ask {
@@ -756,6 +786,21 @@ impl IconEdit {
         show(&View::new(Name(self.target(format, frames).title().as_str()), Content::Menu(list)));
     }
 
+    fn show_typed(typed: Typed, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
+        let (icon, (heading, body)) = match typed {
+            Typed { end: End::NotAllowed, .. } => {
+                let message = Trouble::NotAllowed.message(language);
+                return show(&View::new(words.type_it, Content::Message(message)));
+            }
+            Typed { end: End::Whole, left_out: 0, .. } => (Icon::Check, words.typed),
+            Typed { end: End::Whole, .. } => (Icon::Warning, words.left_out),
+            Typed { end: End::Stopped | End::Lost, .. } => (Icon::Usb, words.lost),
+        };
+        let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
+        show(&View::new(words.type_it, Content::Message(message)));
+    }
+
     fn show_told(&self, told: Told, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let (icon, (heading, body)) = match told {
@@ -851,6 +896,10 @@ impl App for IconEdit {
             authors: "Roberto De Feo (rdefeo)",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
+
+    /// It types the picture on a computer.
+    const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);
 
     const SCENES: &'static [Scene] = SCENES;
 
@@ -909,7 +958,7 @@ impl App for IconEdit {
             Screen::Typing { format, frames, selected } => {
                 self.show_typing((*format, *frames), *selected, words, show);
             }
-            Screen::NoTyping { .. } => show(&View::new(words.type_it, told(Icon::Usb, words.no_typing))),
+            Screen::Typed { typed, .. } => Self::show_typed(*typed, language, show),
             Screen::Help { page, scroll } => {
                 let (name, text) = words.pages[*page];
                 show(&View::new(name, Content::Page(Page::new(text, scroll))));
@@ -971,9 +1020,9 @@ impl App for IconEdit {
                 *selected = step(*selected, 3, touch);
                 Change::Moved
             }
-            Screen::Typing { format, frames, .. } if is_ok => {
-                let (format, frames) = (*format, *frames);
-                self.go_to(Screen::NoTyping { format, frames })
+            Screen::Typing { format, frames, selected } if is_ok => {
+                let (format, frames, selected) = (*format, *frames, *selected);
+                self.type_out(format, frames, selected, WORDS.of(with.language))
             }
             Screen::Typing { format, selected, .. } => {
                 *selected = step(*selected, parts(*format).len(), touch);
@@ -989,7 +1038,7 @@ impl App for IconEdit {
             {
                 self.return_to(Screen::Menu)
             }
-            Screen::Saved { .. } | Screen::NoTyping { .. } | Screen::Told(_) | Screen::NotKept(_) => Change::Stay,
+            Screen::Saved { .. } | Screen::Typed { .. } | Screen::Told(_) | Screen::NotKept(_) => Change::Stay,
         }
     }
 
@@ -1021,7 +1070,8 @@ impl App for IconEdit {
             Screen::Replace { frames, .. } => Screen::Formats { way: Way::Save, frames: *frames },
             Screen::Told(Told::Save(_)) => Screen::Formats { way: Way::Save, frames: self.all_frames() },
             Screen::Typing { frames, .. } => Screen::Formats { way: Way::Type, frames: *frames },
-            Screen::NoTyping { format, frames } => {
+            // After its name comes the picture.
+            Screen::Typed { format, frames, .. } => {
                 Screen::Typing { format: *format, frames: *frames, selected: parts(*format).len() - 1 }
             }
             Screen::Canvas { .. }
@@ -1036,9 +1086,34 @@ impl App for IconEdit {
         Some(self.return_to(to))
     }
 
+    fn strokes(&mut self, from: u32, into: &mut [Stroke], _with: &mut With<'_>) -> usize {
+        let Screen::Typing { format, frames, selected } = self.screen else { return 0 };
+        if self.piece.from(from).is_none() {
+            let mut piece = Piece { from, ..Piece::NONE };
+            let mut before = from;
+            self.target(format, frames).type_out(parts(format)[selected], &mut |letter| {
+                if before > 0 {
+                    before -= 1;
+                } else {
+                    piece.letters[piece.count] = letter;
+                    piece.count += 1;
+                }
+                piece.count < piece.letters.len()
+            });
+            self.piece = piece;
+        }
+        let letters = into.iter_mut().zip(self.piece.from(from).unwrap_or_default());
+        letters.map(|(stroke, letter)| *stroke = Stroke::Letter(*letter)).count()
+    }
+
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
         match answer {
             Answer::File(file) => return self.load(file.as_str(), with),
+            Answer::Typed(typed) if typed.end != End::Stopped => {
+                if let Screen::Typing { format, frames, .. } = self.screen {
+                    return self.go_to(Screen::Typed { format, frames, typed });
+                }
+            }
             Answer::Name(name) => {
                 self.rename(name);
                 // It was asked for on the way to a save.
@@ -1293,7 +1368,7 @@ const SCENES: &[Scene] = &[
         steps: &[RIGHT, RIGHT, DOWN, OK, DOWN, OK, BACK, RIGHT, RIGHT, DOWN, DOWN, OK, OK],
     },
     Scene {
-        name: "this version does not type",
+        name: "it waits for a computer",
         card: PICTURES,
         steps: &[RIGHT, RIGHT, DOWN, OK, DOWN, OK, BACK, RIGHT, RIGHT, DOWN, DOWN, OK, OK, OK],
     },

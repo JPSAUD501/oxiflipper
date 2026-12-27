@@ -2,73 +2,25 @@
 
 use core::ops::Range;
 
-use miniz_oxide::inflate::core::DecompressorOxide;
-
 use crate::{Damaged, Event, Heatshrink, Tar, Tokens, gzip::Gzip};
 
-/// How far back the packing of an archive can copy from.
+/// How far back the packing of an archive can copy from. A window of this size opens every one that there is.
 pub const WINDOW: usize = 32 * 1024;
 /// The most that comes out at once, so that a file is written while the next bytes come.
 const AT_ONCE: usize = 8 * 1024;
 
-/// What an [`Unpacker`] needs, about 42 KB. All of it is zeros before it is used, so a `static` with one takes no place in
-/// a program.
-pub struct Memory {
-    /// What was unpacked last. Both formats copy from it, and gzip up to 32 KB back.
-    window: [u8; WINDOW],
-    inflate: Inflate,
-}
-
-#[repr(u8)]
-#[allow(clippy::large_enum_variant, reason = "there is one, and it has its place from the start")]
-enum Inflate {
-    Later = 0,
-    Now(DecompressorOxide),
-}
-
-impl Default for Memory {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
-impl Memory {
-    pub const fn new() -> Self {
-        Self { window: [0; WINDOW], inflate: Inflate::Later }
-    }
-
-    /// Without this it is done when the first archive comes, and takes 10 KB of the stack while there is less left.
-    pub fn prepare(&mut self) {
-        self.inflate.get();
-    }
-
-    /// For something else, between two archives.
-    pub const fn window(&mut self) -> &mut [u8; WINDOW] {
-        &mut self.window
-    }
-}
-
-impl Inflate {
-    /// Not a part of who calls it, because 10 KB are on the stack while this runs.
-    #[inline(never)]
-    fn get(&mut self) -> &mut DecompressorOxide {
-        if let Self::Later = self {
-            *self = Self::Now(DecompressorOxide::new());
-        }
-        match self {
-            Self::Now(inflate) => inflate,
-            Self::Later => unreachable!("it was just made"),
-        }
-    }
-}
-
 /// Unpacks a file as it comes. Its name says how it was packed, as in Momentum: `.ths`, `.tgz`, `.tar.gz`, or not at all.
+///
+/// The window is where the bytes come out. Both packings copy from what is in it, so it is the same one until the end, and
+/// what was in it before does not matter. What is not packed can do with any size, and so can what was packed with a
+/// smaller one. A copy from further back than the window goes is [`Damaged`].
 pub struct Unpacker {
     packing: Packing,
     /// Where the next byte goes in the window.
     at: usize,
 }
 
+#[expect(clippy::large_enum_variant, reason = "there is no heap, and an app has only one")]
 enum Packing {
     Nothing,
     Gzip(Gzip),
@@ -93,15 +45,14 @@ impl Unpacker {
         Self { packing, at: 0 }
     }
 
-    /// Takes from the start of `input` what it needs for the next bytes. When it gives none, it took everything. The
-    /// memory is the same one until the end.
-    pub fn next<'m>(&mut self, input: &mut &[u8], memory: &'m mut Memory) -> Result<&'m [u8], Damaged> {
-        let new = self.step(input, memory)?;
-        Ok(&memory.window[new])
+    /// Takes from the start of `input` what it needs for the next bytes. When it gives none, it took everything.
+    pub fn next<'w>(&mut self, input: &mut &[u8], window: &'w mut [u8]) -> Result<&'w [u8], Damaged> {
+        let new = self.step(input, window)?;
+        Ok(&window[new])
     }
 
-    /// Where the new bytes are in the window.
-    fn step(&mut self, input: &mut &[u8], memory: &mut Memory) -> Result<Range<usize>, Damaged> {
+    /// The same as [`next`](Self::next), and says where the new bytes are in the window.
+    pub fn step(&mut self, input: &mut &[u8], window: &mut [u8]) -> Result<Range<usize>, Damaged> {
         if let Packing::HeatshrinkHead(head, count) = &mut self.packing {
             let (now, later) = input.split_at(input.len().min(HEAD - *count));
             head[*count..*count + now.len()].copy_from_slice(now);
@@ -114,19 +65,25 @@ impl Unpacker {
             let tokens = Tokens::new(window, ahead).filter(|_| mark == MARK).ok_or(Damaged)?;
             self.packing = Packing::Heatshrink(Heatshrink::new(tokens));
         }
-        let (at, window) = (self.at, &mut memory.window);
+        let at = self.at;
+        if at >= window.len() {
+            return Err(Damaged);
+        }
         let count = match &mut self.packing {
             Packing::Nothing => {
-                let (now, later) = input.split_at(input.len().min(AT_ONCE).min(WINDOW - at));
+                let (now, later) = input.split_at(input.len().min(AT_ONCE).min(window.len() - at));
                 window[at..at + now.len()].copy_from_slice(now);
                 *input = later;
                 now.len()
             }
-            Packing::Gzip(gzip) => gzip.next(input, window, at, memory.inflate.get())?,
+            Packing::Gzip(gzip) => {
+                let end = window.len().min(at + AT_ONCE);
+                gzip.next(input, window, at, end)?
+            }
             Packing::Heatshrink(stream) => return stream.step(input, window, AT_ONCE),
             Packing::HeatshrinkHead(..) => 0,
         };
-        self.at = (at + count) % WINDOW;
+        self.at = (at + count) % window.len();
         Ok(at..at + count)
     }
 
@@ -144,12 +101,12 @@ impl Unpacker {
 /// Reads an archive as it comes, packed as its name says:
 ///
 /// ```
-/// # use oxiflipper_archive::{Archive, Damaged, END, Event, Memory, filling, header};
+/// # use oxiflipper_archive::{Archive, Damaged, END, Event, WINDOW, filling, header};
 /// # let file = [&header("hi.txt", Some(5)).unwrap()[..], b"hello", filling(5), &END].concat();
-/// let (mut archive, mut memory) = (Archive::new("some.tar"), Box::new(Memory::new()));
+/// let (mut archive, mut window) = (Archive::new("some.tar"), vec![0; WINDOW]);
 /// # let mut text = Vec::<u8>::new();
 /// for mut piece in file.chunks(100) {
-///     while let Some(event) = archive.next(&mut piece, &mut memory)? {
+///     while let Some(event) = archive.next(&mut piece, &mut window)? {
 ///         match event {
 ///             Event::Folder(name) => println!("make {name}"),
 ///             Event::File(name, size) => println!("begin {name}, which will have {size} bytes"),
@@ -175,17 +132,17 @@ impl Archive {
     }
 
     /// Takes from the start of `input` what it needs for the next event. When there is none, it took everything. The
-    /// memory is the same one until the end.
-    pub fn next<'a>(&'a mut self, input: &mut &[u8], memory: &'a mut Memory) -> Result<Option<Event<'a>>, Damaged> {
+    /// window is as for an [`Unpacker`].
+    pub fn next<'a>(&'a mut self, input: &mut &[u8], window: &'a mut [u8]) -> Result<Option<Event<'a>>, Damaged> {
         loop {
             let from = self.unread.start;
-            let mut bytes = &memory.window[self.unread.clone()];
+            let mut bytes = &window[self.unread.clone()];
             let found = self.tar.step(&mut bytes)?;
             self.unread.start = self.unread.end - bytes.len();
             if let Some(found) = found {
-                return Ok(Some(self.tar.event(found, &memory.window[from..self.unread.start])));
+                return Ok(Some(self.tar.event(found, &window[from..self.unread.start])));
             }
-            self.unread = self.unpacker.step(input, memory)?;
+            self.unread = self.unpacker.step(input, window)?;
             if self.unread.is_empty() {
                 return Ok(None);
             }

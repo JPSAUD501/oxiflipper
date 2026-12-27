@@ -50,7 +50,7 @@ impl<A: App> Shell<A> {
     /// last key and before the device locks or turns off. It gives what to say to [`Shell::settings_are_kept`] when that is
     /// done.
     pub fn has_settings_to_keep(&mut self) -> Option<u32> {
-        let since = self.changes?;
+        let since = self.changes.filter(|_| !self.keeper.is_erasing())?;
         let is_leaving = self.is_locked() || matches!(self.scene, Some((Scene::Off, _)));
         if !is_leaving && (self.now.wrapping_sub(since) < SETTLED || self.fingers.keys.is_down()) {
             return None;

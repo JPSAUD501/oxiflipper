@@ -172,16 +172,16 @@ impl<'t> Link<'t> {
         Self { spi, select: &mut bus.display, data }
     }
 
-    fn adjust(&mut self, Voltages { contrast, ratio, is_bias_seventh }: Voltages) -> Result<(), Error> {
-        let bias = command::BIAS | u8::from(is_bias_seventh);
-        let ratio = command::RESISTOR_RATIO | ratio & 0b111;
-        self.send(Level::Low, &[bias, ratio, command::CONTRAST, contrast.min(Voltages::MOST)])
-    }
-
     /// Apart from the task that it starts in, which would have a picture on the stack for as long as it runs.
     #[inline(never)]
     fn clear(&mut self) -> Result<(), Error> {
         self.draw(&Frame::new())
+    }
+
+    fn adjust(&mut self, Voltages { contrast, ratio, is_bias_seventh }: Voltages) -> Result<(), Error> {
+        let bias = command::BIAS | u8::from(is_bias_seventh);
+        let ratio = command::RESISTOR_RATIO | ratio & 0b111;
+        self.send(Level::Low, &[bias, ratio, command::CONTRAST, contrast.min(Voltages::MOST)])
     }
 
     fn draw(&mut self, frame: &Frame) -> Result<(), Error> {

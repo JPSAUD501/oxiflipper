@@ -66,6 +66,7 @@ oxiflipper-turns.workspace = true
 oxiflipper-typist.workspace = true
 oxiflipper-u2f = { path = "../protocols/u2f" }
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 oxiflipper-usb.workspace = true
 oxiflipper-whole.workspace = true
 
@@ -78,6 +79,7 @@ oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }
+oxiflipper-ears.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-infrared = { path = "../protocols/infrared" }

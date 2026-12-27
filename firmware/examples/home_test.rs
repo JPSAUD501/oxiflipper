@@ -96,6 +96,8 @@ mod ports {
 mod random;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -126,6 +128,7 @@ use arena::Arena;
 use board::Board;
 use platform::home::{Guests, Home, Why};
 use ports::files::OwnDesk;
+use rooms::Rooms;
 use second_core::{Mailbox, SecondCore};
 use shared::Shared;
 
@@ -207,7 +210,7 @@ fn learn() -> Target {
 }
 
 struct Device {
-    shell: &'static mut Shell<System>,
+    shell: &'static mut Shell<System<Rooms>>,
     at_home: AtHome,
     home: Home,
     /// What is said right now.
@@ -529,13 +532,13 @@ fn device(home: Home, desk: OwnDesk, report: &'static mut Report) -> Device {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System>>()));
-    let mut place = block.start().cast::<MaybeUninit<Shell<System>>>();
+    let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System<Rooms>>>()));
+    let mut place = block.start().cast::<MaybeUninit<Shell<System<Rooms>>>>();
     mem::forget(block);
     // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
     let place = unsafe { place.as_mut() };
     Device {
-        shell: Shell::new_in(place, System::default, settings),
+        shell: Shell::new_in(place, || System::new(Rooms(arena)), settings),
         at_home: AtHome::default(),
         home,
         on: "",

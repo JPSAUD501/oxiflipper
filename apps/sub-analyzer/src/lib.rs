@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod facts;
+mod icon;
 mod section;
 mod sheet;
 mod words;
@@ -100,6 +101,7 @@ impl App for SubAnalyzer {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const RIGHTS: Rights = Rights::NONE;
 

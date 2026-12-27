@@ -54,18 +54,13 @@ impl Look {
     /// `hue` is the place of a rainbow in its round, and `level` how bright the display is, from 0 to 255.
     pub fn shown(&self, hue: u8, level: u8) -> [Rgb; LIGHTS] {
         match self {
-            Self::Still(lights) => lights.map(|light| dimmed(light, level)),
+            Self::Still(lights) => lights.map(|light| light.dimmed(level)),
             Self::Moves(rainbow) => Rainbow::AHEAD.map(|ahead| {
                 let ahead = if rainbow.is_wave { ahead } else { 0 };
                 Hsv { hue: hue.wrapping_add(ahead), strength: rainbow.strength, level }.into()
             }),
         }
     }
-}
-
-fn dimmed(light: Rgb, level: u8) -> Rgb {
-    let part = |full: u8| (u16::from(full) * u16::from(level) / 255) as u8;
-    Rgb { red: part(light.red), green: part(light.green), blue: part(light.blue) }
 }
 
 /// What the LEDs were told last. They keep it by themselves, also while the device starts again.

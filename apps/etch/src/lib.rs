@@ -5,8 +5,10 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
+
 use oxiflipper_design::{Area, Canvas, Drawing, drawing};
-use oxiflipper_kit::{About, Both, Card, Group, License, Note, Origin, Pitch, Scene};
+use oxiflipper_kit::{About, Both, Card, Group, License, Note, Origin, Pitch, Rgb, Scene};
 use oxiflipper_sketch::{Kind, Sketch, keys};
 
 pub type App = Sketch<Etch>;
@@ -52,6 +54,7 @@ impl Kind for Etch {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
         Scene { name: "with the pencil down", card: Card::In(&[]), steps: keys!(spiral!()) },
@@ -63,6 +66,7 @@ impl Kind for Etch {
     const CELL: i32 = 2;
     const LOWERED: &'static [Note] = &[Note::new(G5, 50), Note::new(C6, 50)];
     const LIFTED: &'static [Note] = &[Note::new(G5, 50), Note::new(E5, 50)];
+    const LIGHT: Option<Rgb> = Some(Rgb::RED);
     const SHAKES: bool = true;
 
     /// The toy, with the words behind its glass and a knob in each corner under it.

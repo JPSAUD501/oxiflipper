@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_nfc::{Card, Reader, a};
+use oxiflipper_stays::Stays;
 
 use crate::Permit;
 
@@ -43,7 +44,7 @@ pub enum Guise {
 }
 
 /// Why the chip cannot go on. What goes wrong with a card is not here.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum NearFault {
     /// Nothing goes over the wires to it.
     Bus,

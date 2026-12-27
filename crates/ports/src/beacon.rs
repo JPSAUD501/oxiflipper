@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_bluetooth::Beacon;
+use oxiflipper_stays::Stays;
 
 use crate::Permit;
 
@@ -17,7 +18,7 @@ pub trait Beacons {
     fn silent(&self) -> Option<Silent>;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Silent {
     /// The second core has no Bluetooth that the device knows.
     NoStack,

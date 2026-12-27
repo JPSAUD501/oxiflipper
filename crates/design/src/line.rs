@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::fmt;
+use oxiflipper_stays::Stays;
 
 /// The longest text a person can type, in characters.
 pub const LONGEST: usize = 64;
@@ -13,7 +14,7 @@ pub type Line = Text<{ 4 * LONGEST }>;
 pub(crate) type Number = Text<24>;
 
 /// A text that is made while the device runs, in at most this many bytes. What does not fit is left out.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, PartialEq, Eq, Stays)]
 pub struct Text<const BYTES: usize> {
     bytes: [u8; BYTES],
     length: usize,

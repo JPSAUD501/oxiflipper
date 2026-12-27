@@ -19,9 +19,14 @@ use oxiflipper_parts::{
 };
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
-use oxiflipper_ui::{Settings, Shell};
+use oxiflipper_ui::{
+    Ending, SdCard, Settings, Shell, Told,
+    oxi::ProblemCode,
+    settings::{Clock, Hours},
+};
 
 use crate::{
+    arena::Arena,
     calendar,
     display::{self, Display},
     feedback,
@@ -30,6 +35,7 @@ use crate::{
     platform::condition,
     power,
     restart::restart,
+    rooms::Rooms,
     shared::DisplayAndCard,
     trial::Trial,
     turns::Turns,
@@ -43,15 +49,25 @@ pub fn typed() {
     TYPED.store(true, Relaxed);
 }
 
+pub struct Wires {
+    pub display: display::Wires,
+    pub panel: Panel,
+    pub bus: &'static Turns<DisplayAndCard>,
+    pub keys: keys::Wires,
+}
+
 #[embassy_executor::task]
-pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>, keys: keys::Wires) {
+pub async fn run(wires: Wires) {
+    let Wires { display, panel, bus, keys } = wires;
+    // Before the display, which waits several times until it is ready: to make this takes longer than any picture, and with
+    // the first one in the same turn all other tasks would wait for both.
+    let shell = shell();
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
-    let shell = shell();
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
     let mut taken = None::<Key>;
-    // Whether the battery was low, and empty. The person hears of both, and they have no screen here yet.
+    // Whether the battery was low, and empty. The person hears of both, and nobody lets their screens come yet.
     let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
@@ -115,6 +131,14 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
             shell.typed(millis(now));
         }
         power::used(now.checked_sub(Duration::from_millis(shell.unused_for().into())).unwrap_or(Instant::MIN));
+        // Nothing here writes to the flash yet, so the lock says that a wrong passcode could not be counted.
+        if let Some(record) = shell.lock_to_keep() {
+            shell.lock_is_kept(&record, false);
+        }
+        // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
+        if let Some(order) = shell.order(|_| Some(0)) {
+            shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
+        }
         look_at_the_device(shell);
         let power = power::known();
         let has = (power.is_low, power.empty != Notice::None);
@@ -138,19 +162,28 @@ pub async fn run(display: display::Wires, panel: Panel, bus: &'static Turns<Disp
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell() -> &'static mut Shell<System> {
-    let is_left_handed = calendar::system().is_left_handed();
-    let settings = Settings { sound: Some(true), is_left_handed, ..Settings::default() };
-    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System>> = MaybeUninit::uninit()));
-    let shell = Shell::new_in(place, System::default, settings);
+fn shell() -> &'static mut Shell<System<Rooms>> {
+    let kept = calendar::system();
+    let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
+    let settings = Settings {
+        sound: Some(true),
+        is_left_handed: kept.is_left_handed(),
+        clock: Clock { hours, ..Clock::default() },
+        ..Settings::default()
+    };
+    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
+    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
     shell.has.turn_off = true;
+    // No area gets the card yet.
+    shell.sd_card(SdCard::Missing);
     shell
 }
 
 /// Apart, because the text of the time is made in there.
 #[inline(never)]
-fn look_at_the_device(shell: &mut Shell<System>) {
-    shell.condition = Some(condition::now());
+fn look_at_the_device(shell: &mut Shell<System<Rooms>>) {
+    shell.condition = Some(condition::now(&shell.settings.clock));
 }
 
 /// What does not count is never done.

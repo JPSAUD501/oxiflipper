@@ -2,6 +2,7 @@
 
 use core::future::poll_fn;
 use core::task::{Context, Poll};
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::Text;
 
@@ -11,7 +12,7 @@ use crate::Permit;
 pub type Holder = Text<32>;
 
 /// Something else has the pins, the port or the cable. The name can be empty, when it gave none.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Taken {
     pub by: Holder,
     /// It is a program on the cable, and not something on the pins.
@@ -19,7 +20,7 @@ pub struct Taken {
 }
 
 /// A pin that can be controlled: the eight of the header that nothing in the device uses, and seven that it uses itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Pin {
     A7,
     A6,
@@ -106,7 +107,7 @@ impl Pin {
 }
 
 /// What a pin is made to do.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Drives {
     High,
     Low,
@@ -118,7 +119,7 @@ pub enum Drives {
     },
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Pull {
     #[default]
     None,
@@ -127,7 +128,7 @@ pub enum Pull {
 }
 
 /// What one of the holes does right now, or one of the two places inside.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Use {
     /// Nobody looked yet.
     #[default]
@@ -221,7 +222,7 @@ impl Drop for HeldPins<'_> {
 }
 
 /// 5 V on pin 1.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub enum Supply {
     #[default]
     Off,
@@ -229,7 +230,7 @@ pub enum Supply {
     Failed(Fault),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Fault {
     TooMuchCurrent,
     BatteryLow,
@@ -277,7 +278,7 @@ pub trait Modules {
     fn last_end(&self) -> Option<ModuleEnd>;
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Connected {
     /// In baud, as the module asked for.
     pub speed: u32,
@@ -285,7 +286,7 @@ pub struct Connected {
     pub since: u64,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum ModuleEnd {
     /// It said nothing for too long, as when somebody pulls it out.
     Quiet,

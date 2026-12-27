@@ -1,0 +1,659 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! Does what the screens want, over the ports. Whatever it took from the device is as it was when it ends, also when it is
+//! dropped halfway.
+
+use core::fmt::Write as _;
+use core::future::poll_fn;
+use core::ops::{Deref, DerefMut};
+use core::task::{Context, Poll};
+
+use oxiflipper_app::Tell;
+use oxiflipper_design::{Text, Touch};
+use oxiflipper_infrared::{Decoder, SILENCE};
+use oxiflipper_ports::{
+    Card, Clock, Ear, Emitter, Files, Folder, Heard as Hears, Listening, Sender, Stop, Unsent,
+    bench::{Air, Bluetooth, Body, Cable, Coil, Inside, Look, Reader, Refused, Rgb, Subghz, Wave},
+};
+use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse};
+use oxiflipper_storage::File;
+use oxiflipper_ui::{Permit, Work as _, card_code};
+
+use crate::{
+    Held, What, Work,
+    body::TURNS,
+    card,
+    infrared::Hearing,
+    tune::{self, Tune},
+    work::{Bytes, Exchange, Found, Heard, Lamp, Melody, Strokes},
+};
+
+/// The parts of the device that this area uses. Each of them is only used while a work needs it.
+pub struct Ports<'p> {
+    pub clock: &'p dyn Clock,
+    pub inside: &'p dyn Inside,
+    pub body: &'p mut dyn Body,
+    pub air: &'p mut dyn Air,
+    pub coil: &'p mut dyn Coil,
+    pub cable: &'p mut dyn Cable,
+    pub reader: &'p mut dyn Reader,
+    pub card: &'p dyn Card,
+    /// The infrared receiver.
+    pub ear: &'p mut dyn Ear,
+    /// Pin 2, with the carrier of infrared.
+    pub pin: &'p mut dyn Emitter,
+}
+
+/// How long the 50 bursts take, with the 49 pauses between them, in microseconds.
+pub(crate) const BURSTS: u32 = 99 * BURST;
+const BURST: u32 = 600;
+
+/// What sends ends after this, in milliseconds, whoever asked for it and for how long.
+const LONGEST: u32 = 300_000;
+/// A card only answers.
+const LONGEST_ANSWERS: u32 = 600_000;
+
+/// Gives back what it has, however the work ends.
+struct Until<'p, P: ?Sized> {
+    port: &'p mut P,
+    rest: fn(&mut P),
+}
+
+impl<P: ?Sized> Drop for Until<'_, P> {
+    fn drop(&mut self) {
+        (self.rest)(self.port);
+    }
+}
+
+impl<P: ?Sized> Deref for Until<'_, P> {
+    type Target = P;
+
+    fn deref(&self) -> &P {
+        self.port
+    }
+}
+
+impl<P: ?Sized> DerefMut for Until<'_, P> {
+    fn deref_mut(&mut self) -> &mut P {
+        self.port
+    }
+}
+
+/// Counts what is left of the time that a work has.
+struct Time<'c> {
+    clock: &'c dyn Clock,
+    ends_at: Option<u64>,
+}
+
+impl Time<'_> {
+    /// Waits so many milliseconds, unless all of the time is over before that. It says whether there is any left.
+    async fn goes_on(&self, milliseconds: u64) -> bool {
+        let next = self.clock.now().saturating_add(milliseconds);
+        match self.ends_at {
+            Some(end) if end < next => {
+                self.clock.until(end).await;
+                false
+            }
+            _ => {
+                self.clock.until(next).await;
+                true
+            }
+        }
+    }
+
+    async fn end(&self) {
+        poll_fn(|cx| self.poll_end(cx)).await;
+    }
+
+    fn poll_end(&self, cx: &mut Context<'_>) -> Poll<()> {
+        self.ends_at.map_or(Poll::Pending, |end| self.clock.poll_until(cx, end))
+    }
+}
+
+const fn code(refused: Refused) -> ProblemCode {
+    match refused {
+        Refused::Region | Refused::NoRegion => ProblemCode::Region,
+        Refused::Unsupported => ProblemCode::Unsupported,
+        Refused::Busy => ProblemCode::Busy,
+        Refused::Failed => ProblemCode::Failed,
+    }
+}
+
+/// Ends when it is done, when its time is over, or when it is stopped. What sends does nothing without a permit for that.
+/// `later` gives what the work became, once each time: see `Changes::take` of the runner.
+pub async fn run(
+    work: &Work,
+    later: &dyn Fn() -> Option<Work>,
+    permit: Option<&Permit>,
+    ports: Ports<'_>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let (clock, effect) = (ports.clock, work.effect());
+    let is_let = effect <= Effect::Listens || permit.is_some_and(|permit| permit.effect() >= effect);
+    if !is_let {
+        return Err(ProblemCode::Refused);
+    }
+    let most = if matches!(work.what, What::Card { .. }) { LONGEST_ANSWERS } else { LONGEST };
+    let longest = match effect {
+        Effect::Sends => Some(work.longest.unwrap_or(most).min(most)),
+        _ => work.longest,
+    };
+    let time = Time { clock, ends_at: longest.map(|longest| clock.now().saturating_add(longest.into())) };
+    let done = match (&work.what, permit) {
+        (What::Send(wave), Some(given)) => stop.race(|| send(ports.air, wave, given, &time, tell)).await,
+        (What::Hop { channel, power }, Some(given)) => {
+            stop.race(|| hop(ports.air, *channel, *power, given, &time, tell)).await
+        }
+        (What::Bursts, Some(given)) => return burst(ports, given, stop, tell).await,
+        (What::Field(field), Some(given)) => {
+            let shine = async || {
+                let mut coil = Until { port: ports.coil, rest: Coil::rest };
+                coil.field(*field, given).map_err(code)?;
+                let total = longest.unwrap_or(LONGEST);
+                let mut done = 0;
+                while time.goes_on(1000).await {
+                    done += 1000;
+                    tell.progress(done, total);
+                }
+                Ok(())
+            };
+            stop.race(shine).await
+        }
+        (What::Card { takes_over }, Some(given)) => {
+            let cable = ports.cable;
+            let look = cable.look();
+            if look.user.is_some() && !takes_over {
+                tell.fact(Found::Cable(look)).await;
+                return Ok(());
+            }
+            stop.race(|| be_card(ports.reader, cable, given, &time, tell)).await
+        }
+        (What::Keys(strokes), _) => stop.race(|| write_down(*strokes, later, ports.inside, &time)).await,
+        (what, _) => stop.race(|| look(what, ports, held, &time, tell)).await,
+    };
+    // Whoever stopped it knows that.
+    done.unwrap_or(Ok(()))
+}
+
+/// Everything that needs no permit to send.
+async fn look(
+    what: &What,
+    ports: Ports<'_>,
+    held: &mut Held,
+    time: &Time<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    /// In milliseconds. What is on the display follows what happens.
+    const SOON: u64 = 250;
+    let inside = ports.inside;
+    match what {
+        What::Memory => loop {
+            tell.fact(Found::Memory(inside.memory())).await;
+            for (at, piece) in (0..).map_while(|at| inside.piece(at)).enumerate() {
+                tell.fact(Found::Piece(at, piece)).await;
+            }
+            if !time.goes_on(1000).await {
+                return Ok(());
+            }
+        },
+        What::Tasks => loop {
+            let mut count = 0;
+            while let Some(task) = inside.task(count) {
+                tell.fact(Found::Task(count, task)).await;
+                count += 1;
+            }
+            tell.fact(Found::Tasks { count, idle: inside.idle() }).await;
+            if !time.goes_on(1000).await {
+                return Ok(());
+            }
+        },
+        What::Log { after, level } => {
+            let mut after = *after;
+            loop {
+                let mut has_any = false;
+                while let Some(line) = inside.log(after) {
+                    after = line.number;
+                    has_any |= line.level <= *level;
+                    // Who shows it leaves out what is under the level, and counts what is missing.
+                    tell.fact(Found::Line(line)).await;
+                }
+                // Who waits only for a while wants the next ones, and not all of them until then.
+                if has_any && time.ends_at.is_some() || !time.goes_on(100).await {
+                    return Ok(());
+                }
+            }
+        }
+        What::LogPins => loop {
+            tell.fact(Found::LogPins(inside.log_pins_user())).await;
+            if !time.goes_on(1000).await {
+                return Ok(());
+            }
+        },
+        What::Power => loop {
+            tell.fact(Found::Power(inside.power().ok_or(ProblemCode::Failed)?)).await;
+            if !time.goes_on(500).await {
+                return Ok(());
+            }
+        },
+        What::Registers => loop {
+            let mut count = 0;
+            while let Some(register) = inside.register(count) {
+                tell.fact(Found::Register(count, register)).await;
+                count += 1;
+            }
+            if count == 0 {
+                return Err(ProblemCode::Failed);
+            }
+            if !time.goes_on(1000).await {
+                return Ok(());
+            }
+        },
+        What::Cable => loop {
+            tell.fact(Found::Cable(ports.cable.look())).await;
+            if !time.goes_on(SOON).await {
+                return Ok(());
+            }
+        },
+        What::Stack => {
+            tell.fact(Found::Stack(inside.stack(), inside.connected())).await;
+            Ok(())
+        }
+        What::Pictures => {
+            while time.goes_on(1000).await {
+                tell.fact(Found::Pictures(inside.pictures())).await;
+            }
+            Ok(())
+        }
+        What::Timings(number) => {
+            let Some(timings) = held.timings(*number) else {
+                tell.fact(Found::NotKept).await;
+                return Ok(());
+            };
+            let mut piece = Text::default();
+            for timing in timings {
+                if piece.as_str().len() + 6 > PIECE {
+                    tell.fact(Found::Timings(core::mem::take(&mut piece))).await;
+                }
+                // There is room for it, and for a space.
+                let _ = write!(piece, "{timing} ");
+            }
+            tell.fact(Found::Timings(piece)).await;
+            Ok(())
+        }
+        What::Lamp(lamp) => {
+            shine(&mut *Until { port: ports.body, rest: Body::rest }, *lamp, time).await;
+            Ok(())
+        }
+        What::Shake => {
+            let mut body = Until { port: ports.body, rest: Body::rest };
+            body.motor(true);
+            body.light(Rgb([0, 255, 0]));
+            time.end().await;
+            Ok(())
+        }
+        What::Play { tune, volume } => {
+            let mut body = Until { port: ports.body, rest: Body::rest };
+            play(tune, *volume, &mut *body, ports.inside, ports.card, time.clock, tell).await
+        }
+        What::Panel(panel) => {
+            let mut body = Until { port: ports.body, rest: Body::rest };
+            body.panel(*panel);
+            while time.goes_on(1000).await {
+                tell.fact(Found::Pictures(inside.pictures())).await;
+            }
+            Ok(())
+        }
+        What::Signals => hear(ports.ear, inside, held, tell).await,
+        What::Listen(wave) => {
+            let mut air = Until { port: ports.air, rest: Air::rest };
+            tuned(wave, air.listen(wave), tell).await?;
+            while time.goes_on(SOON).await {
+                tell.fact(Found::Sample(air.sample())).await;
+            }
+            Ok(())
+        }
+        What::Usb(plug) => {
+            let mut cable = Until { port: ports.cable, rest: Cable::rest };
+            cable.set(*plug).map_err(code)?;
+            loop {
+                tell.fact(Found::Cable(cable.look())).await;
+                if !time.goes_on(SOON).await {
+                    return Ok(());
+                }
+            }
+        }
+        // Each has a way of its own, and most of them would send.
+        What::Keys(_) | What::Send(_) | What::Hop { .. } | What::Bursts | What::Field(_) | What::Card { .. } => {
+            Err(ProblemCode::Refused)
+        }
+    }
+}
+
+/// One line for each thing that a key did.
+async fn write_down(
+    mut strokes: Strokes,
+    later: &dyn Fn() -> Option<Work>,
+    inside: &dyn Inside,
+    time: &Time<'_>,
+) -> Result<(), ProblemCode> {
+    let mut written = Strokes::default();
+    loop {
+        for touch in strokes.since(&written) {
+            let (key, does) = match touch {
+                Touch::Press(key) => (key, "pressed"),
+                Touch::Repeat(key) => (key, "again"),
+                Touch::Hold(key) => (key, "down"),
+                Touch::Release(key) => (key, "up"),
+            };
+            inside.note(format_args!("keys: {key:?} {does}"));
+        }
+        written = strokes;
+        // The runner wakes this when there is a change.
+        let next = poll_fn(|cx| match later() {
+            Some(work) => Poll::Ready(Some(work)),
+            None => time.poll_end(cx).map(|()| None),
+        });
+        match next.await {
+            Some(Work { what: What::Keys(now), .. }) => strokes = now,
+            Some(_) => {}
+            None => return Ok(()),
+        }
+    }
+}
+
+/// How many bytes of timings are told at once.
+const PIECE: usize = 64;
+
+/// A radio says what it is tuned to, or why it does not do it, which the screen may have words for.
+async fn tuned(wave: &Wave, done: Result<u32, Refused>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    match done {
+        Ok(kilohertz) => {
+            tell.fact(Found::Tuned(kilohertz)).await;
+            Ok(())
+        }
+        Err(refused) => {
+            tell.fact(Found::Refused(refused)).await;
+            // One on the pins that does not answer is not there.
+            let is_outside = matches!(wave, Wave::Subghz { radio: Subghz::Outside, .. });
+            Err(if is_outside && refused == Refused::Failed { ProblemCode::NotFound } else { code(refused) })
+        }
+    }
+}
+
+async fn send(
+    air: &mut dyn Air,
+    wave: &Wave,
+    given: &Permit,
+    time: &Time<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut air = Until { port: air, rest: Air::rest };
+    tuned(wave, air.send(wave, given), tell).await?;
+    while time.goes_on(250).await {
+        let sample = air.sample();
+        tell.fact(Found::Sample(sample)).await;
+        if sample.is_over {
+            break;
+        }
+    }
+    Ok(())
+}
+
+/// A carrier that is on another channel every two seconds, beginning with this one.
+async fn hop(
+    air: &mut dyn Air,
+    channel: u8,
+    power: u8,
+    given: &Permit,
+    time: &Time<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut air = Until { port: air, rest: Air::rest };
+    for channel in (0..40).cycle().skip(channel.into()) {
+        let wave = Wave::Bluetooth { channel, says: Bluetooth::Carrier { power } };
+        tuned(&wave, air.send(&wave, given), tell).await?;
+        for _ in 0..8 {
+            if !time.goes_on(250).await {
+                return Ok(());
+            }
+            tell.fact(Found::Sample(air.sample())).await;
+        }
+    }
+    Ok(())
+}
+
+async fn burst(ports: Ports<'_>, given: &Permit, stop: &Stop, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
+    let carrier = Carrier { frequency: 38_000, duty: 330_000 };
+    let levels = [Level::High, Level::Low].into_iter().cycle();
+    let mut bursts = levels.take((BURSTS / BURST) as usize).map(|level| Pulse::new(level, BURST));
+    let started = ports.inside.microseconds();
+    match Sender::new(ports.pin, given, stop).play(carrier, &mut bursts).await {
+        Ok(()) => {
+            let took = ports.inside.microseconds().wrapping_sub(started);
+            ports.inside.note(format_args!("infrared: the bursts took {took} us of {BURSTS}"));
+            tell.fact(Found::Took(took)).await;
+            Ok(())
+        }
+        Err(Unsent::Stopped) => Ok(()),
+        Err(Unsent::Late) => Err(ProblemCode::Failed),
+        Err(Unsent::Source(never)) => match never {},
+    }
+}
+
+async fn shine(body: &mut dyn Body, lamp: Lamp, time: &Time<'_>) {
+    fn set(body: &mut dyn Body, lamp: Lamp) {
+        match lamp {
+            Lamp::Steady(light) => body.light(light),
+            Lamp::Blinks(light) => body.blink(light),
+            Lamp::With(light, display) => {
+                body.light(light);
+                body.display(display);
+            }
+            Lamp::Off | Lamp::Turns => body.light(Rgb::default()),
+        }
+    }
+    if lamp == Lamp::Turns {
+        for lamp in TURNS {
+            set(body, lamp);
+            if !time.goes_on(1000).await {
+                return;
+            }
+        }
+        return;
+    }
+    set(body, lamp);
+    time.end().await;
+}
+
+/// A tune, a piece at a time.
+enum Score<'t> {
+    Text(&'t [u8]),
+    File { files: Files<'t>, file: File, at: u64 },
+}
+
+impl<'t> Score<'t> {
+    async fn open(tune: &'t Melody, card: &'t dyn Card) -> Result<Self, ProblemCode> {
+        let path = match tune {
+            Melody::File(path) => path,
+            Melody::Text(text) => return Ok(Self::Text(text.as_str().as_bytes())),
+            Melody::Test | Melody::Tone(..) => return Ok(Self::Text(tune::TEST.as_bytes())),
+        };
+        let rest = path.as_str().strip_prefix("/ext/").ok_or(ProblemCode::Invalid)?;
+        let path = Folder::CARD.path(rest).map_err(card_code)?;
+        let mut files = Files::new(card);
+        let file = files.open(path).await.map_err(card_code)?;
+        Ok(Self::File { files, file, at: 0 })
+    }
+
+    /// The next letters, and none at the end.
+    async fn read(&mut self, into: &mut [u8]) -> Result<usize, ProblemCode> {
+        match self {
+            Self::Text(text) => {
+                let (now, rest) = text.split_at(text.len().min(into.len()));
+                into[..now.len()].copy_from_slice(now);
+                *text = rest;
+                Ok(now.len())
+            }
+            Self::File { files, file, at } => {
+                let count = files.read(file, *at, into).await.map_err(card_code)?;
+                *at += count as u64;
+                Ok(count)
+            }
+        }
+    }
+}
+
+/// Reads all of a tune once before it plays, so one with a mistake makes no sound.
+async fn play(
+    melody: &Melody,
+    volume: u8,
+    body: &mut dyn Body,
+    inside: &dyn Inside,
+    card: &dyn Card,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    if let Melody::Tone(hertz, milliseconds) = *melody {
+        body.tone(Some((hertz, volume)));
+        clock.sleep(milliseconds.into()).await;
+        tell.progress(milliseconds, milliseconds);
+        return Ok(());
+    }
+    let mut total = 0;
+    for is_heard in [false, true] {
+        let mut score = Score::open(melody, card).await?;
+        let (mut tune, mut letters, mut done) = (Tune::default(), [0; 32], 0_u32);
+        loop {
+            let count = score.read(&mut letters).await?;
+            let end = (count == 0).then_some(None);
+            for letter in letters[..count].iter().copied().map(Some).chain(end) {
+                let note = if let Some(letter) = letter { tune.feed(letter) } else { tune.finish() };
+                let note = match note {
+                    Ok(Some(note)) => note,
+                    Ok(None) => continue,
+                    Err(mistake) => {
+                        let (at, letters) = (mistake.at, mistake.letters.as_str());
+                        inside.note(format_args!("sound: a mistake at letter {at}: {letters}"));
+                        tell.fact(Found::Mistake(mistake)).await;
+                        return Err(ProblemCode::Invalid);
+                    }
+                };
+                done = done.saturating_add(note.milliseconds);
+                if is_heard {
+                    body.tone(note.hertz.map(|hertz| (hertz, volume)));
+                    clock.sleep(note.milliseconds.into()).await;
+                    tell.progress(done, total);
+                }
+            }
+            if count == 0 {
+                break;
+            }
+        }
+        total = done;
+    }
+    Ok(())
+}
+
+async fn hear(
+    ear: &mut dyn Ear,
+    inside: &dyn Inside,
+    held: &mut Held,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut listening = Listening::new(ear, SILENCE);
+    let (mut decoder, mut hearing) = (Decoder::default(), Hearing::default());
+    let mut pulses = [Pulse::low(0); 32];
+    // The rest of a signal is not a signal, so nothing counts until it is over.
+    let mut is_broken = false;
+    loop {
+        match listening.hear(&mut pulses).await {
+            Hears::Pulses(_) | Hears::Lost if is_broken => {}
+            Hears::Silence if is_broken => is_broken = false,
+            Hears::Pulses(count) => {
+                for pulse in &pulses[..count] {
+                    hearing.hear(*pulse, held);
+                    if let Some(found) = decoder.feed(*pulse) {
+                        said(hearing.decoded(found, held), inside, held, tell).await;
+                    }
+                }
+            }
+            Hears::Silence => {
+                if let Some(found) = decoder.silence() {
+                    said(hearing.decoded(found, held), inside, held, tell).await;
+                }
+                if let Some(found) = hearing.silence(held) {
+                    said(found, inside, held, tell).await;
+                }
+            }
+            Hears::Lost => {
+                is_broken = true;
+                decoder.reset();
+                hearing = Hearing::default();
+                said(Found::Signal(0, Heard::Lost), inside, held, tell).await;
+            }
+        }
+    }
+}
+
+/// Every signal is in the log as well, with all that is known of it.
+async fn said(found: Found, inside: &dyn Inside, held: &Held, tell: &Tell<'_, Found>) {
+    match &found {
+        Found::Signal(_, Heard::Known(message)) => {
+            let (name, address, command) = (message.protocol().name(), message.address(), message.command());
+            inside.note(format_args!("infrared: {name} {address:02X} {command:02X}"));
+        }
+        Found::Signal(number, Heard::Unknown { count, mark }) => {
+            inside.note(format_args!("infrared: {count} timings {mark:04X}"));
+            let mut line = Text::<80>::default();
+            for timing in held.timings(*number).into_iter().flatten() {
+                if line.as_str().len() + 6 > 80 {
+                    inside.note(format_args!("{}", core::mem::take(&mut line).as_str()));
+                }
+                let _ = write!(line, "{timing} ");
+            }
+            inside.note(format_args!("{}", line.as_str()));
+        }
+        Found::Signal(_, Heard::TooLong) => {
+            inside.note(format_args!("infrared: more than {} timings", oxiflipper_infrared::Raw::MOST));
+        }
+        Found::Signal(_, Heard::Lost) => inside.note(format_args!("infrared: one was lost")),
+        _ => {}
+    }
+    tell.fact(found).await;
+}
+
+async fn be_card(
+    reader: &mut dyn Reader,
+    cable: &dyn Cable,
+    given: &Permit,
+    time: &Time<'_>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let mut reader = Until { port: reader, rest: Reader::rest };
+    reader.insert(card::ANSWER_TO_RESET, given).map_err(code)?;
+    let (mut command, mut answer) = ([0; card::COMMAND], [0; card::ANSWER]);
+    let mut seen: Option<Look> = None;
+    loop {
+        let look = cable.look();
+        if seen.as_ref() != Some(&look) {
+            seen = Some(look.clone());
+            tell.fact(Found::Cable(look)).await;
+        }
+        let next = time.clock.within(250, || poll_fn(|cx| reader.poll_command(cx, &mut command))).await;
+        if let Some(length) = next {
+            let command = &command[..length.min(card::COMMAND)];
+            let count = card::answer(command, length, &mut answer);
+            reader.answer(&answer[..count]);
+            let (data, status) = answer[..count].split_at(count - 2);
+            let status = [status[0], status[1]];
+            let exchange = Exchange { command: Bytes::of(command, length), data: Bytes::of(data, data.len()), status };
+            tell.fact(Found::Exchange(exchange)).await;
+        }
+        if time.ends_at.is_some_and(|end| end <= time.clock.now()) {
+            return Ok(());
+        }
+    }
+}

@@ -27,9 +27,10 @@ mod sites;
 mod store;
 mod token;
 
+pub use certificate::{About, about};
 pub use doors::{Card, Chip, ChipFault, Slot};
 pub use hid::{Hid, LONGEST, Message, Packet, Packets, REPORT_MAP, Received};
-pub use sites::Site;
+pub use sites::{Known, Site};
 pub use store::File;
 pub use token::{
     Answer, Certificate, CertificateFault, News, Opened, PATIENCE, Purpose, Question, Reply, Start, Token, Trouble,

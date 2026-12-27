@@ -14,11 +14,12 @@ use core::fmt::{self, Write};
 use core::str;
 
 use oxiflipper_nfc::Bytes;
+use oxiflipper_stays::Stays;
 
 use crate::calypso::navigo::{self, Transport};
 use crate::felica::japan::{Railway, Station};
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum List {
     /// The names of bank cards by the number of their application, 4,742 bytes.
     Applications,

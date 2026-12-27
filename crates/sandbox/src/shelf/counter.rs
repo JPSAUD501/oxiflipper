@@ -61,7 +61,6 @@ pub(super) enum Question {
     Trust(Key),
     Allow { key: Key, right: Right, is_allowed: bool },
     Open(Key),
-    EndScript,
     Install { from: Line, folder: Text<32>, is_unsigned: bool },
     Delete { key: Key, how: Delete },
 }
@@ -102,7 +101,6 @@ impl Question {
                 Self::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed }
             }
             Ask::Open(key) => Self::Open((*key).clone()),
-            Ask::EndScript => Self::EndScript,
             Ask::Install { from, folder, is_unsigned, .. } => {
                 Self::Install { from: Line::whole(from)?, folder: Text::whole(folder)?, is_unsigned: *is_unsigned }
             }

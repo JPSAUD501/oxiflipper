@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod options;
 mod space;
 
@@ -63,6 +64,7 @@ impl Scenery for Playground {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     /// For the options, in the file that Momentum's app has at the top of the card.
     const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles).with(Right::Write);
     const TITLE: Both<&'static str> = Both { english: "Space", portuguese: "Espaço" };

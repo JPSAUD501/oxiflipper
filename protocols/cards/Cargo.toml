@@ -13,6 +13,7 @@ oxiflipper-felica = { path = "../felica" }
 oxiflipper-files.workspace = true
 oxiflipper-nfc = { path = "../nfc" }
 oxiflipper-st25tb = { path = "../st25tb" }
+oxiflipper-stays.workspace = true
 oxiflipper-ultralight = { path = "../ultralight" }
 
 [dev-dependencies]

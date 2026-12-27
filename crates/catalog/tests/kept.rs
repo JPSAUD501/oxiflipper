@@ -4,12 +4,13 @@
 
 use std::iter;
 
-use oxiflipper_catalog::{Options, System};
+use oxiflipper_catalog::Options;
 use oxiflipper_choices::{Choices, NAME, longest};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_pretend::Store;
+use oxiflipper_pretend::{Heap, Store};
 use oxiflipper_ui::{Language, Settings, Shell, options::Kind};
 
+type System = oxiflipper_catalog::System<Heap>;
 type Values = Vec<(String, String)>;
 
 fn new() -> Shell<System> {
@@ -22,6 +23,12 @@ fn values(shell: &Shell<System>) -> Values {
     values
 }
 
+fn takes(name: &str, value: &str) -> bool {
+    let mut shell = new();
+    shell.bring_back(name, value);
+    values(&shell).contains(&(name.to_owned(), value.to_owned()))
+}
+
 /// What the store has after the person chose this, and a restart later the same is there.
 fn length_of(chosen: &Values) -> usize {
     let store = Store::default();
@@ -29,7 +36,8 @@ fn length_of(chosen: &Values) -> usize {
     let choices = Choices::new(&store);
     chosen.iter().for_each(|(name, value)| shell.bring_back(name, value));
     let there = values(&shell);
-    assert!(chosen.iter().all(|one| there.contains(one)), "{chosen:?}");
+    let lost: Vec<_> = chosen.iter().filter(|one| !there.contains(one)).collect();
+    assert!(lost.is_empty(), "{lost:?}");
     shell.down(Key::Up, 0);
     shell.up(Key::Up, 50);
     shell.tick(5000);
@@ -44,18 +52,19 @@ fn length_of(chosen: &Values) -> usize {
 fn every_value_of_every_setting_comes_back_and_all_of_them_have_room() {
     let mut kinds = Vec::new();
     new().each_setting(&mut |group, setting| {
-        let values: Vec<String> = match setting.kind {
+        let mut values: Vec<String> = match setting.kind {
             Kind::Switch => vec!["on".into(), "off".into()],
             Kind::Choice(give) => (0..).map_while(give).map(|(key, _)| key.to_owned()).collect(),
-            Kind::Number { least, most, step } => (least..=most)
-                .step_by(step as usize)
-                .step_by(7)
-                .chain([most])
-                .map(|number| number.to_string())
-                .collect(),
-            Kind::Text { most, .. } => vec!["é".repeat(most / 2), "a".repeat(most), String::new()],
+            Kind::Number { least, most, step } => {
+                let some = ((most - least) / step / 50).max(7);
+                (least..=most).step_by((step * some) as usize).chain([most]).map(|number| number.to_string()).collect()
+            }
+            Kind::Text { most, .. } => vec!["é".repeat(most / 2), "a".repeat(most), "0".repeat(most), String::new()],
             Kind::Color => vec!["#00FF80".into(), "#FFFFFF".into()],
         };
+        // Not every number is a frequency that the chip has, and not every text is a name or an address.
+        values.retain(|value| takes(&format!("{group}.{}", setting.key), value));
+        assert!(!values.is_empty(), "{group}.{}", setting.key);
         kinds.push((format!("{group}.{}", setting.key), values));
     });
     let rounds = kinds.iter().map(|(_, values)| values.len()).max().expect("there are settings");

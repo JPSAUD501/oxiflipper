@@ -11,7 +11,7 @@ use core::{
 };
 
 use embassy_time::{Duration, with_timeout};
-use oxiflipper_edges::{Hold, Key, Slot};
+use oxiflipper_edges::Slot;
 use oxiflipper_ports::{Answering, Contact, Ear, Heard, Late, Permit, contact::Pull};
 use oxiflipper_signal::Pulse;
 
@@ -87,7 +87,7 @@ impl Contact for IButton<'_> {
     async fn be<K: Answering + Send>(&mut self, _permit: &impl Permit, key: &mut K) -> Infallible {
         self.end();
         self.feed = None;
-        ibutton::be_key(self.wire.reborrow(), &mut Asked(key)).await
+        ibutton::be_key(self.wire.reborrow(), key).await
     }
 
     async fn talk(&mut self, _permit: &impl Permit, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
@@ -118,22 +118,5 @@ impl Ear for IButton<'_> {
 
     fn rest(&mut self) {
         self.talker = None;
-    }
-}
-
-/// The key of a job, as the interrupts ask it.
-struct Asked<'k, K>(&'k mut K);
-
-impl<K: Answering> Key for Asked<'_, K> {
-    fn answer(&self) -> Option<u32> {
-        self.0.answer()
-    }
-
-    fn rose(&mut self, low: u32) -> Option<Hold> {
-        self.0.rose(low).map(|(after, low)| Hold { after, low })
-    }
-
-    fn is_fast(&self) -> bool {
-        self.0.is_fast()
     }
 }

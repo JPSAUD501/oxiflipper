@@ -24,6 +24,7 @@ struct Some {
 enum Run {
     Count { next: u32, last: u32 },
     Lamp,
+    Glow,
     Mark,
     Stuck,
     Take { left: usize },
@@ -39,8 +40,9 @@ const COMMANDS: List = List::These(&[
     Command::new("take", "<bytes>", "Takes raw bytes"),
     Command::new("say", "<text>", "Says it").words(&["hello", "help me", "no"]),
     Command::new("long", "", "Has a long answer"),
-    Command::new("deep", "", "Has its own commands").opens("[deep]"),
+    Command::new("deep", "", "Has its own commands").opens("[deep]", "It is dark\r\n"),
     Command::new("say", "", "Says where it is").within("[deep]"),
+    Command::new("glow", "", "Leaves a light on").within("[deep]"),
 ]);
 
 impl Commands for Some {
@@ -52,6 +54,7 @@ impl Commands for Some {
         Ok(match (command.name, command.within) {
             ("count", _) => Run::Count { next: 1, last: arguments.number().ok_or(Wrong::Argument("count", "<last>"))? },
             ("lamp", _) => Run::Lamp,
+            ("glow", _) => Run::Glow,
             ("mark", _) => Run::Mark,
             ("stuck", _) => Run::Stuck,
             ("take", _) => Run::Take { left: arguments.number().ok_or(Wrong::Say("how many?"))? as usize },
@@ -63,7 +66,7 @@ impl Commands for Some {
 
     fn effect(run: &Run) -> Effect {
         match run {
-            Run::Lamp | Run::Mark | Run::Stuck => Effect::Changes,
+            Run::Lamp | Run::Glow | Run::Mark | Run::Stuck => Effect::Changes,
             Run::Take { .. } => Effect::Reads,
             _ => Effect::Open,
         }
@@ -88,6 +91,10 @@ impl Commands for Some {
             Run::Lamp => {
                 self.lamp = true;
                 Next::Listen
+            }
+            Run::Glow => {
+                self.lamp = true;
+                Next::Keeps
             }
             Run::Mark => {
                 self.mark = true;
@@ -119,6 +126,10 @@ impl Commands for Some {
     }
 
     async fn stop(&mut self, _: &mut Run) {
+        self.lamp = false;
+    }
+
+    async fn release(&mut self) {
         self.lamp = false;
     }
 }
@@ -401,13 +412,36 @@ fn some_commands_wait_until_the_app_is_closed() {
 #[test]
 fn an_inner_command_line_has_its_own_commands() {
     let mut terminal = Terminal::ready();
-    assert_eq!(terminal.types("deep\r"), "deep\r\n\r\n[deep]>: ");
+    assert_eq!(terminal.types("deep\r"), "deep\r\nIt is dark\r\n\r\n[deep]>: ");
     assert_eq!(terminal.types("say it\r"), "say it\r\ndeep\r\n[deep]>: ");
     assert!(terminal.types("count 1\r").contains("could not find command"));
     let help = terminal.types("help\r");
     assert!(help.contains("exit") && help.contains("Says where it is") && !help.contains("Counts"));
     assert_eq!(terminal.types("exit\r"), "exit\r\n\r\n>: ");
     assert!(terminal.types("exit\r").contains("could not find command"));
+}
+
+#[test]
+fn what_a_command_leaves_on_goes_off_with_whoever_wanted_it() {
+    let glows = || {
+        let mut terminal = Terminal::ready();
+        terminal.types("deep\rglow\r");
+        assert_eq!((terminal.commands.lamp, terminal.shell.acts()), (true, Some(Effect::Changes)));
+        terminal
+    };
+    let ends: [&dyn Fn(&mut Terminal); 3] = [
+        &|terminal| _ = terminal.types("exit\r"),
+        &|terminal| {
+            terminal.shell.stop(terminal.now);
+            terminal.see();
+        },
+        &|terminal| wait(terminal.shell.close(&mut terminal.commands, terminal.now)),
+    ];
+    for end in ends {
+        let mut terminal = glows();
+        end(&mut terminal);
+        assert_eq!((terminal.commands.lamp, terminal.shell.acts()), (false, None));
+    }
 }
 
 #[test]

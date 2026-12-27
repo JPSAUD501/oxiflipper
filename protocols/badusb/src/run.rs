@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_hid::{Key, Lamps, Report};
+use oxiflipper_stays::Stays;
 
 use crate::command::{Chord, Code, Command, Fault, Press, Text, Way, is_space};
 use crate::hands::{Hands, Pose};
@@ -18,8 +19,9 @@ const PART: usize = 128;
 /// Carries out a script.
 ///
 /// Call [`Run::next`] again and again, and do what it says. All times are milliseconds of one clock that never goes back.
-pub struct Run<'a> {
-    layout: &'a Layout,
+#[derive(Stays)]
+pub struct Run {
+    layout: Layout,
     file: File,
     reader: Reader,
     hands: Hands,
@@ -28,6 +30,8 @@ pub struct Run<'a> {
     computer: Computer,
     lamps: Option<Lamps>,
     has_lit_num_lock: bool,
+    /// It was put out for a pause, and the text needs it.
+    wants_num_lock: bool,
     delays: Delays,
     task: Task,
     /// The command that is being carried out.
@@ -39,6 +43,8 @@ pub struct Run<'a> {
     gap: Gap,
     /// Nothing goes on before this time.
     until: u64,
+    /// The person pressed the key that it waited for, so the next command waits no more.
+    goes_at_once: bool,
     /// How much of the wait was left when it was paused.
     paused: Option<u64>,
     end: Option<End>,
@@ -61,7 +67,7 @@ pub enum Step {
     Over(End),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum End {
     Done,
     /// By the person.
@@ -98,6 +104,7 @@ pub enum Doing {
 }
 
 /// The part of the script that is in memory.
+#[derive(Stays)]
 struct File {
     part: [u8; PART],
     /// Where the part starts in the file.
@@ -107,22 +114,22 @@ struct File {
     has_ended: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Computer {
     Away,
     Settling { until: u64 },
     Ready,
 }
 
-#[derive(Default)]
-struct Delays {
-    command: u32,
-    text: u32,
-    next_text: Option<u32>,
+#[derive(Default, Stays)]
+pub(crate) struct Delays {
+    pub command: u32,
+    pub text: u32,
+    pub next_text: Option<u32>,
 }
 
 /// What `REPEAT` repeats.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Last {
     command: Command,
     /// What comes after the command, which is where a text starts.
@@ -131,7 +138,7 @@ struct Last {
 
 /// The spaces at the end of a text are not typed. So at a space the text is read on without typing, and when more than
 /// spaces follows, it is read again from there.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy, Default, Stays)]
 struct Gap {
     /// Where the spaces started that wait for what follows.
     from: Option<Place>,
@@ -139,7 +146,7 @@ struct Gap {
     to: u32,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Task {
     Read,
     Do(Command),
@@ -150,7 +157,7 @@ enum Task {
     AwaitButton,
 }
 
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 enum Typed {
     Chord(Chord),
     Code(Code),
@@ -187,11 +194,11 @@ impl File {
     }
 }
 
-impl<'a> Run<'a> {
+impl Run {
     /// Tell it of the computer next, with [`Run::connected`].
-    pub fn new(layout: &'a Layout) -> Self {
+    pub fn new(layout: &Layout) -> Self {
         Self {
-            layout,
+            layout: *layout,
             file: File { part: [0; PART], start: 0, length: 0, next: 0, has_ended: false },
             reader: Reader::new(),
             hands: Hands::new(),
@@ -199,6 +206,7 @@ impl<'a> Run<'a> {
             computer: Computer::Away,
             lamps: None,
             has_lit_num_lock: false,
+            wants_num_lock: false,
             delays: Delays::default(),
             task: Task::Read,
             place: Place { line: 1, offset: 0 },
@@ -207,6 +215,7 @@ impl<'a> Run<'a> {
             way_back: None,
             gap: Gap::default(),
             until: 0,
+            goes_at_once: false,
             paused: None,
             end: None,
             elapsed: 0,
@@ -233,15 +242,15 @@ impl<'a> Run<'a> {
     }
 
     /// Nobody is there to hear that the keys go up, but a computer lets go of the keys of a keyboard that left. A script
-    /// that has started to type is over, because the computer may not be where it was when it comes back.
+    /// that types is over, because the computer may not be where it was when it comes back. One that is paused waits for
+    /// the person, who sees where the computer is.
     pub fn disconnected(&mut self, now: u64) {
         self.count(now);
-        if self.computer == Computer::Ready {
+        if self.computer == Computer::Ready && self.paused.is_none() {
             self.end = self.end.or(Some(End::Disconnected));
         }
         self.computer = Computer::Away;
         self.hands = Hands::new();
-        self.held = Pose::default();
         self.has_lit_num_lock = false;
     }
 
@@ -270,7 +279,7 @@ impl<'a> Run<'a> {
     pub fn go_on(&mut self, now: u64) {
         self.count(now);
         if matches!(self.task, Task::AwaitButton) && self.paused.is_none() {
-            self.task = Task::Read;
+            (self.task, self.goes_at_once) = (Task::Read, true);
         }
     }
 
@@ -335,15 +344,21 @@ impl<'a> Run<'a> {
             if !self.hands.are_still() {
                 continue;
             }
+            if is_at_rest && core::mem::take(&mut self.has_lit_num_lock) {
+                self.lamps.iter_mut().for_each(|lamps| lamps.num_lock = false);
+                self.wants_num_lock = true;
+                self.hands.tap(Pose::default(), Chord::key(Key::NUM_LOCK));
+                continue;
+            }
             if let Some(end) = self.end {
-                if core::mem::take(&mut self.has_lit_num_lock) {
-                    self.hands.tap(Pose::default(), Chord::key(Key::NUM_LOCK));
-                    continue;
-                }
                 return Step::Over(end);
             }
             if self.paused.is_some() {
                 return Step::Idle;
+            }
+            if core::mem::take(&mut self.wants_num_lock) {
+                self.light_num_lock();
+                continue;
             }
             if now < self.until {
                 return Step::Wait { until: self.until };
@@ -357,6 +372,12 @@ impl<'a> Run<'a> {
 
     fn wait(&mut self, now: u64, milliseconds: u32) {
         self.until = now.saturating_add(u64::from(milliseconds));
+    }
+
+    /// The time between two commands.
+    fn wait_for_command(&mut self, now: u64) {
+        let time = if core::mem::take(&mut self.goes_at_once) { 0 } else { self.delays.command };
+        self.wait(now, time);
     }
 
     /// Does the next small thing. It gives a step when it cannot go on by itself.
@@ -457,11 +478,11 @@ impl<'a> Run<'a> {
         loop {
             match self.file.next() {
                 Ok(byte) => {
-                    if let Some(piece) = self.reader.push(byte, self.layout) {
+                    if let Some(piece) = self.reader.push(byte, &self.layout) {
                         return Ok(Some(piece));
                     }
                 }
-                Err(_) if self.file.has_ended => return Ok(self.reader.finish(self.layout)),
+                Err(_) if self.file.has_ended => return Ok(self.reader.finish(&self.layout)),
                 Err(offset) => return Err(offset),
             }
         }
@@ -471,7 +492,7 @@ impl<'a> Run<'a> {
         if !matches!(command, Command::Nothing | Command::Identity(_) | Command::Repeat(_)) {
             self.last = Some(Last { command, rest: self.reader.place() });
         }
-        self.wait(now, self.delays.command);
+        self.wait_for_command(now);
         self.task = Task::Do(command);
     }
 
@@ -482,7 +503,7 @@ impl<'a> Run<'a> {
             self.file.go_to(rest.offset);
             self.reader.go_to_text(rest);
         }
-        self.wait(now, self.delays.command);
+        self.wait_for_command(now);
         self.task = Task::Do(command);
     }
 

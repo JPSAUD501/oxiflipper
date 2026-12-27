@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, and to send.
+//! What a job may ask of the device: to hear pulses, to read and keep files, to wait, to send, to be a key to log in, to
+//! be the keyboard and the mouse of a computer, and to use what is wired to the header.
 //!
 //! Each port has two sides. A driver writes a trait whose functions never wait: they answer, or say that they will wake
 //! the one who asked. A job uses a small type with `async` calls over a reference to that trait, such as [`Files`] over
@@ -16,20 +17,24 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod asking;
 mod backlight;
 mod beacon;
 pub mod bench;
 mod card;
 mod cipher;
 mod clock;
+pub mod codes;
 mod coil;
 pub mod computer;
 pub mod contact;
 pub mod disk;
 mod ear;
+pub mod ears;
 mod emitter;
 mod gps;
 mod header;
+mod key_cable;
 mod keyboard;
 mod links;
 pub mod log;
@@ -43,25 +48,30 @@ mod random;
 mod reader;
 mod serial;
 mod settings;
+mod speaker;
 mod stop;
 mod waker;
 mod wires;
 
+pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{Answer, Ask, Card, Desk, Files, Folder, Listed, Path, ROOM, Saving, Slot, refuse_late, serve};
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
-pub use clock::Clock;
+pub use clock::{Clock, Ticks};
 pub use coil::{Blanking, Coil, Loading, Reading};
-pub use contact::{Answering, Contact};
+pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
 pub use emitter::{Emitter, Late, Permit, Piece, Sender, Unsent};
 pub use gps::{Gps, Receiving, SerialPins};
 pub use header::{
     Connected, Drives, Fault, HeldPins, Holder, ModuleEnd, Modules, Pin, PinSet, Pins, Power, Pull, Supply, Taken, Use,
 };
+pub use key_cable::{KeyCable, NoComputer, Plugged, User};
 pub use keyboard::{Gone, Keyboard, Me, NotReady, Typing};
-pub use links::{Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackVersion, Which};
+pub use links::{
+    Deed, DeedState, LinkTrouble, LinkWay, Links, PEER_NAME, Peer, PeerKind, Stack, StackKind, StackVersion, Which,
+};
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
 pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, Unheard};
@@ -74,6 +84,7 @@ pub use serial::{
     SerialLine, SerialListening, StopBits, Uart,
 };
 pub use settings::{Settings, Store, Stored, Unkept};
+pub use speaker::{Sounding, Speaker, Tone};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;
 pub use wires::{Bus, NoAnswer, Wires};

@@ -5,18 +5,26 @@
 //! of them can be forgotten. How to add one is in docs/architecture/areas.md.
 
 use core::fmt::Write as _;
+use oxiflipper_stays::Stays;
 
-use oxiflipper_design::{Icon, Label, Line, Name, Text, Touch};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_design::{Icon, Label, Line, Name, Status, Text, Touch};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
-    favorites::Favorites,
-    guests::Guest,
+    arrows::AtHome,
+    beside::{Beside, Marks},
+    condition::Condition,
+    dolphin::Deed,
+    door::{Door, Whole},
+    favorites::{Favorites, Target},
+    guests::{Arrival, Guest},
+    leads::Lead,
     options::{NoOptions, Options},
+    sdcard::{CardTrouble, SdCard},
     settings::Settings,
-    shown::Shown,
-    words::{Both, Language},
+    shown::{Known, Shown},
+    words::{Both, Language, Words},
     work::{NoWork, Told, Work},
 };
 
@@ -53,17 +61,17 @@ impl Card {
     }
 }
 
-fn ends_with(path: &str, end: &str) -> bool {
+pub(crate) fn ends_with(path: &str, end: &str) -> bool {
     let (path, end) = (path.as_bytes(), end.as_bytes());
     path.len().checked_sub(end.len()).is_some_and(|start| path[start..].eq_ignore_ascii_case(end))
 }
 
 /// Where in the device something is, so that anything can lead there, and an area can begin again from there. It is a
 /// value, because no area knows another one.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Spot {
     /// An area, "infrared", or one of its entries, "infrared.learn".
-    pub screen: &'static str,
+    pub screen: Text<32>,
     /// What it is about, such as the path of a folder or the name of a pairing. Empty when the screen says it all.
     pub about: Line,
     /// The row to begin on, in a list, when it is not the one that the screen begins on by itself.
@@ -71,8 +79,8 @@ pub struct Spot {
 }
 
 impl Spot {
-    pub fn new(screen: &'static str) -> Self {
-        Self { screen, about: Line::default(), row: None }
+    pub fn new(screen: &str) -> Self {
+        Self { screen: Text::of(screen), about: Line::default(), row: None }
     }
 
     pub fn about(self, about: Line) -> Self {
@@ -118,11 +126,13 @@ pub enum To<'a> {
 
 /// What one area does for all of them. What comes back is a [`Returned::Answer`], or [`Returned::Left`] when the person
 /// left things as they were.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
 pub enum Errand {
     /// The person picks a file or a folder: [`Answer::Path`].
     Pick(Pick),
+    /// The person picks one of the mods, or a script among them: [`Answer::Picked`].
+    PickMod,
     /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
     /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
     Delete(Thing),
@@ -132,43 +142,46 @@ pub enum Errand {
     Place(Thing),
     /// Shows all that is known about the file. There is no answer.
     Details(Thing),
-    /// Something else has what the person wants to use, and this is what they call it: [`Answer::Yes`] once it is free.
-    TakeOver(Line),
 }
 
 /// Something of the person's on the card.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Thing {
     pub path: Line,
     /// As the person knows it: "TV da sala".
     pub name: Line,
     /// The ends of the names of all its files, when there is more than one: `[".nfc", ".shd"]`. The path has one of
     /// them, and the others are beside it. They go, stay and come back together.
-    pub parts: &'static [&'static str],
+    pub parts: Kinds,
 }
 
 /// What an area lets the person pick on the card.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Pick {
     /// What it is for: "Which remote".
     pub title: Title,
     pub files: Kinds,
     /// Whether it can be a folder.
     pub takes_folder: bool,
-    /// Where to begin.
+    /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
+    /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
 }
 
 /// What a screen is called.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the name in")]
 pub enum Title {
-    Ours(Both),
+    Ours(Words),
     /// From somebody else, such as a script, so that nobody takes it for our words.
     Theirs(Line),
 }
 
 impl Title {
+    pub fn ours(words: Both) -> Self {
+        Self::Ours(words.into())
+    }
+
     pub fn label(&self, language: Language) -> Label<'_> {
         match self {
             Self::Ours(words) => words.of(language).into(),
@@ -178,7 +191,7 @@ impl Title {
 }
 
 /// The ends of the names of files, each with its dot. A script brings its own while it runs.
-#[derive(Clone, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Kinds(Text<64>);
 
 impl Kinds {
@@ -188,6 +201,13 @@ impl Kinds {
     /// No file at all, for who wants a folder.
     pub fn none() -> Self {
         Self::default()
+    }
+
+    /// Those that an area says itself, which fit.
+    pub fn of(ends: &[&str]) -> Self {
+        let all = Self::new(ends);
+        debug_assert!(all.is_some(), "one of {ends:?} is no end of a name, or they are too many");
+        all.unwrap_or_default()
     }
 
     /// Nothing when they do not fit, or when one of them is no end of a name.
@@ -240,6 +260,33 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.favorites
     }
 
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&mut self) -> &mut AtHome {
+        self.device.home
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&Condition> {
+        self.device.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.device.card
+    }
+
+    /// The person did this, or a program for them. Whoever does it says so once it was done, and not when it begins. What
+    /// it is worth is for the dolphin to know.
+    pub fn did(&mut self, deed: Deed) {
+        let clock = self.device.condition.map_or(0, |condition| condition.clock);
+        self.device.home.dolphin.did(deed, clock);
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
+    }
+
     /// What the device does over every screen, once this touch is over.
     pub const fn asks(&mut self, wish: Wish) {
         self.device.asks(wish);
@@ -249,6 +296,17 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     /// yes is only one when the picture said so: it `commits` or `sends`.
     pub const fn lets(&mut self, is_yes: bool) {
         *self.device.lets = Some(is_yes);
+    }
+
+    /// Turns one that [lasts](Beside::lasts) on or off. It only counts as the answer to a touch, and what turns one on
+    /// `sends` or `commits` on the picture. What a program turned on is the person's when they turn it on, too.
+    pub fn turns(&mut self, beside: Beside, is_on: bool) {
+        debug_assert!(beside.lasts(), "it goes on for as long as an area wants it");
+        *self.device.turns = Some((beside, is_on));
+    }
+
+    pub const fn is_on(&self, beside: Beside) -> bool {
+        self.device.goes.is_on(beside)
     }
 
     /// The areas that the menu shows, in its order.
@@ -262,6 +320,7 @@ pub struct Sight<'a, O> {
     pub options: &'a O,
     pub settings: &'a Settings,
     pub favorites: &'a Favorites,
+    known: Known<'a>,
     cards: &'static [&'static Card],
 }
 
@@ -270,9 +329,48 @@ impl<'a, O> Sight<'a, O> {
         options: &'a O,
         settings: &'a Settings,
         favorites: &'a Favorites,
+        known: Known<'a>,
         cards: &'static [&'static Card],
     ) -> Self {
-        Self { options, settings, favorites, cards }
+        Self { options, settings, favorites, known, cards }
+    }
+
+    /// Whether this goes on now, whoever began it.
+    pub const fn is_on(&self, beside: Beside) -> bool {
+        self.known.goes.is_on(beside)
+    }
+
+    /// There is none while nobody knows how the device is.
+    pub const fn condition(&self) -> Option<&'a Condition> {
+        self.known.condition
+    }
+
+    /// There is none while nobody said how it is.
+    pub const fn card(&self) -> Option<SdCard> {
+        self.known.card
+    }
+
+    /// The marks of the line at the top, for [`Sight::status`].
+    pub fn marks(&self) -> Marks {
+        self.known.marks(self.settings)
+    }
+
+    /// The line at the top, for a screen that wants more in it than the marks, which are on all of them.
+    pub fn status<'m>(&self, marks: &'m Marks) -> Option<Status<'m>>
+    where
+        'a: 'm,
+    {
+        self.known.status(self.settings, marks)
+    }
+
+    /// The rows of the main menu, the arrows and the dolphin.
+    pub const fn home(&self) -> &'a AtHome {
+        self.known.home
+    }
+
+    /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.
+    pub fn has(&self, screen: &str) -> bool {
+        has(self.cards, screen)
     }
 
     /// In the language of the person.
@@ -290,6 +388,12 @@ impl<'a, O> Sight<'a, O> {
     }
 }
 
+pub(crate) fn has(cards: &[&Card], screen: &str) -> bool {
+    let (area, entry) = screen.split_once('.').unwrap_or((screen, ""));
+    let has_entry = |card: &Card| entry.is_empty() || card.entries.iter().any(|one| one.name == entry);
+    cards.iter().any(|card| card.name == area && has_entry(card))
+}
+
 fn menu(cards: &'static [&'static Card]) -> impl Iterator<Item = &'static Card> + Clone {
     cards.iter().copied().filter(|card| card.is_in_menu)
 }
@@ -305,6 +409,9 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
+    /// the card is there again or the person leaves. See [`CardTrouble::of`].
+    Card(CardTrouble),
 }
 
 impl From<Change> for Step {
@@ -314,7 +421,7 @@ impl From<Change> for Step {
 }
 
 /// The way to another area. No area knows another one, so it only says what it wants.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the paths in")]
 pub enum Route {
     Spot(Spot),
@@ -328,18 +435,20 @@ pub enum Route {
 
 impl Route {
     /// To an area, or to one of its entries: "infrared.learn".
-    pub fn to(screen: &'static str) -> Self {
+    pub fn to(screen: &str) -> Self {
         Self::Spot(Spot::new(screen))
     }
 }
 
 /// What came of an [`Errand`]. The person saw it already.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
 pub enum Answer {
     Yes,
     /// Of what they picked, or where the thing is now.
     Path(Line),
+    /// What a favorite, a row of the menu or an arrow leads to.
+    Picked(Target),
     /// It is in the trash, under this number, and can come back.
     Trashed(u32),
     Deleted,
@@ -355,8 +464,9 @@ pub enum Returned<'a> {
     Left,
     Answer(&'a Answer),
     /// It did not open. [`ProblemCode::NotFound`] is for what this device does not have, and
-    /// [`ProblemCode::TooManyOpen`] for when every area that is open would lose something:
-    /// [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so.
+    /// [`ProblemCode::TooManyOpen`] for when there is no room for it, with all
+    /// that can make room gone already: [`common::TOO_MANY`](crate::words::common::TOO_MANY) says so. When its code does
+    /// not come from the card, a screen of the shell says that, and this is [`Returned::Left`].
     NotOpened(ProblemCode),
 }
 
@@ -365,30 +475,50 @@ pub enum Returned<'a> {
 ///
 /// Everything here is asked by the shell, which has the rules that no screen can forget. What each method is for is what
 /// it is for in an [`App`](crate::App).
-pub trait Area: Sized {
+/// Its [`Default`] is what it is before anything opened in it: whatever it shows then is never seen.
+pub trait Area: Default + Stays + Sized {
     const CARD: Card;
-    type Options: Options + Default;
+    /// How many parts its code is in: see [`Area::code`].
+    const PARTS: u8 = 1;
+    /// What leads to it that its card does not say, and to which part. What nobody names leads to the first one.
+    const LEADS: &'static [(Lead, u8)] = &[];
+    type Options: Options + Default + Stays;
     /// What its screens want done. [`NoWork`] when there is nothing.
-    type Work: Work;
+    type Work: Work + Stays;
     /// What its work finds, as values: a screen never waits for a pin.
-    type Found;
+    type Found: Stays;
     /// What its works keep for the next one and is too large for a screen: the timings of a signal that was heard, until
     /// it is sent or saved. Only what is whole counts in there, because a work can be over at any time. Whoever does the
-    /// work has it, and gives an empty one to each area that opens. See [`Rooms`](crate::Rooms). It is `()` when there
-    /// is nothing.
-    type Held: Default;
+    /// work borrows it, and each area that opens gets an empty one of its own size. See
+    /// [`System::lend`](crate::System::lend). It is `()` when there is nothing.
+    type Held: Default + Stays;
 
-    /// There is none when it does not have this, as when a file is not what its name says.
-    fn open(to: To<'_>, around: &mut Around<'_, '_, Self::Options>) -> Option<Self>;
+    /// The part of the code that has the screen that is on. It is asked without that code, so it only looks at which screen
+    /// that is. To go to a scene of another part is to put that scene in the area, and the code comes by itself.
+    fn part(&self) -> u8 {
+        0
+    }
+
+    /// Back, while the code of the screen that is on is on its way or does not come: puts the screen back that led to it,
+    /// and says whether there is one. So the person is where they were, and nothing in here is lost. Like [`Area::part`] it
+    /// is asked without that code, and is only for an area that is in parts. When it says no, Back waits for the code, and
+    /// leaves the area when that does not come.
+    fn retreat(&mut self) -> bool {
+        false
+    }
+
+    /// The code of a part, where all of it is in the program. An area that is not cut has only one, and says nothing here.
+    fn code(_part: u8) -> &'static dyn Door<Self> {
+        &Whole
+    }
+
+    /// Opens in its own room, or gives nothing when it does not have this, as when a file is not what its name says. It is
+    /// as its [`Default`] then, so this only sets what is another than there. The room is gone when it gives nothing. Only
+    /// the first screen of the device is as the person left it: it begins anew, or stays as it was when it gives nothing.
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Self::Options>) -> Option<()>;
 
     fn nature(&self) -> Nature {
         Nature::STILL
-    }
-
-    /// What the person only should know waits until this screen is gone, because what it shows says so already: whoever
-    /// watches a battery to its end needs nobody to say that it is low.
-    fn keeps_notices(&self) -> bool {
-        false
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Self::Options>);
@@ -416,6 +546,36 @@ pub trait Area: Sized {
         Change::Stay.into()
     }
 
+    /// A work of this screen that nobody wants any more is over: Back stopped it, or `job.stop`. `done` is what it said last
+    /// of how far it was, and it counts what still went out after [`Area::stop`]. It only comes while the area is on.
+    fn stopped(&mut self, _: &Self::Work, _done: u32, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// What goes on beside the screen for as long as this wants it, also under its own options and under another area: a
+    /// radio that listens, a GPS. It at most listens. Behind the panel and the lock it pauses. What it finds comes to
+    /// [`Area::heard`], and an area that is under another one only changes its own state then.
+    fn beside(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
+    /// gives another value. One area has each of them.
+    fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
+        None
+    }
+
+    /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
+    /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
+    fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Stay.into()
+    }
+
+    /// The person wants once more what the card did not let this do. The work that writes begins with this key.
+    fn again(&mut self, _: &mut Around<'_, '_, Self::Options>) -> Step {
+        Change::Returned.into()
+    }
+
     /// The area is on again, after another one was over it. One that goes to a file or lets the person pick has to have an
     /// answer for each [`Returned`]: whether something opens is not for it to know.
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Self::Options>) -> Step {
@@ -424,20 +584,38 @@ pub trait Area: Sized {
     }
 
     /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. Nothing closes the area then but the person.
+    /// was learned, a card that was read, a text that was typed. No program closes the area then.
     fn is_unsaved(&self) -> bool;
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
-    /// room for only a few areas. When one more opens, the lowest one that can makes room, and opens again on the way back.
-    /// While something [`is_unsaved`](Self::is_unsaved) nobody asks.
+    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
+    /// There is room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back.
+    /// One that has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
     fn fold(&self) -> Option<Spot> {
         None
     }
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
-    /// had gone there.
-    fn ask(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<Self, ProblemCode> {
+    /// had gone there, and in the same way as with [`Area::open`].
+    fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<(), ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// The work for an operation of its card that has no screen: whatever is open stays open. Without one the operation
+    /// opens this area with [`Area::ask`]. It never sends, and nothing [critical](oxiflipper_protocol::oxi::Effect::Critical)
+    /// goes on where nobody sees it.
+    fn does(_: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Option<Result<Self::Work, ProblemCode>> {
+        None
+    }
+
+    /// The last thing that such a work found, for the program.
+    fn gave(_: &Self::Found) -> JobFound<'_> {
+        JobFound::Unknown
+    }
+
+    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when the area is not open: that it
+    /// went off by itself, and why.
+    fn unheard(_: &Self::Found) -> Option<Arrival> {
+        None
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
@@ -446,13 +624,20 @@ pub trait Area: Sized {
         JobFound::Unknown
     }
 
+    /// Answers an operation that only reads what this area knows while it is open, on whatever screen. The
+    /// number is the time now. It says whether there was anything to say.
+    fn answer(&self, _: &Request<'_>, _: u32, _: &mut dyn FnMut(Reply<'_>)) -> bool {
+        false
+    }
+
     /// Gives each of its screens with made-up things in it, for the pictures of the documentation and the checks that go
     /// over all of them. The words say what is special about it, such as "empty", or are empty.
     fn scenes(give: &mut dyn FnMut(&'static str, Self));
 }
 
 /// An area that is not begun. The device shows nothing of it.
-pub enum Planned {}
+#[derive(Default, Stays)]
+pub struct Planned;
 
 impl Area for Planned {
     const CARD: Card = Card {
@@ -470,20 +655,18 @@ impl Area for Planned {
     type Found = NoWork;
     type Held = ();
 
-    fn open(_: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<Self> {
+    fn open(&mut self, _: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         None
     }
 
-    fn show(&self, _: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
-        match *self {}
-    }
+    fn show(&self, _: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {}
 
     fn touch(&mut self, _: Touch, _: bool, _: &mut Around<'_, '_, NoOptions>) -> Step {
-        match *self {}
+        Step::Leave
     }
 
     fn is_unsaved(&self) -> bool {
-        match *self {}
+        false
     }
 
     fn scenes(_: &mut dyn FnMut(&'static str, Self)) {}

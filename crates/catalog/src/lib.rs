@@ -11,22 +11,23 @@ oxiflipper_ui::areas! {
     // has them in this order.
     first home: Home = oxiflipper_area_home::Home;
     infrared: Infrared = oxiflipper_area_infrared::Infrared, begun;
-    subghz: Subghz = oxiflipper_area_subghz::Subghz;
-    nfc: Nfc = oxiflipper_area_nfc::Nfc;
-    rfid: Rfid = oxiflipper_area_rfid::Rfid;
-    ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton;
+    subghz: Subghz = oxiflipper_area_subghz::Subghz, begun;
+    nfc: Nfc = oxiflipper_area_nfc::Nfc, begun;
+    rfid: Rfid = oxiflipper_area_rfid::Rfid, begun;
+    ibutton: Ibutton = oxiflipper_area_ibutton::Ibutton, begun;
     files: Files = oxiflipper_area_files::Files, begun;
-    badusb: Badusb = oxiflipper_area_badusb::Badusb;
-    computer: Computer = oxiflipper_area_computer::Computer;
-    login: Login = oxiflipper_area_login::Login;
-    pins: Pins = oxiflipper_area_pins::Pins;
+    badusb: Badusb = oxiflipper_area_badusb::Badusb, begun;
+    computer: Computer = oxiflipper_area_computer::Computer, begun;
+    login: Login = oxiflipper_area_login::Login, begun;
+    pins: Pins = oxiflipper_area_pins::Pins, begun;
     scripts: Scripts = oxiflipper_area_scripts::Scripts;
-    mods: Mods = oxiflipper_area_mods::Mods;
-    find: Find = oxiflipper_area_find::Find;
-    look: Look = oxiflipper_area_look::Look;
-    connection: Connection = oxiflipper_area_connection::Connection;
+    mods: Mods = oxiflipper_area_mods::Mods, begun;
+    find: Find = oxiflipper_area_find::Find, begun;
+    look: Look = oxiflipper_area_look::Look, begun;
+    connection: Connection = oxiflipper_area_connection::Connection, begun;
     agents: Agents = oxiflipper_area_agents::Agents;
-    update: Update = oxiflipper_area_update::Update;
+    update: Update = oxiflipper_area_update::Update, begun;
+    parts: Parts = oxiflipper_area_parts::Parts;
     settings: Settings = oxiflipper_area_settings::Settings;
-    diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics;
+    diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics, begun;
 }

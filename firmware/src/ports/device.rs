@@ -16,7 +16,7 @@ use oxiflipper_design::Signal as Sign;
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys as FactoryKeys, Light, LogLevel,
     Memory, Moment, Move, Power, PowerDebug, Pressing, Radio, Rail, Setting, Settings, State, Still, Task, Units,
-    Watching, key_for,
+    Unpacked, Watching, key_for,
 };
 use oxiflipper_parts::{
     gauge::{CHARGE, CURRENT, DESIGN, FITS, FLAGS, HEALTH, LEFT, OPERATION, TEMPERATURE, VOLTAGE, celsius},
@@ -34,7 +34,7 @@ use oxiflipper_services::{
 };
 use oxiflipper_storage::{Error, Stamp, sd};
 
-use super::{built, files};
+use super::{built, files, unpacking::Unpacking};
 use crate::{
     arena::Arena,
     bluetooth::chip,
@@ -558,11 +558,12 @@ pub struct Files {
     keeper: &'static Keeper,
     identity: &'static Identity,
     changed_at: Cell<u32>,
+    unpacking: Unpacking,
 }
 
 impl Files {
-    pub const fn new(keeper: &'static Keeper, identity: &'static Identity) -> Self {
-        Self { keeper, identity, changed_at: Cell::new(0) }
+    pub const fn new(keeper: &'static Keeper, identity: &'static Identity, arena: &'static Arena) -> Self {
+        Self { keeper, identity, changed_at: Cell::new(0), unpacking: Unpacking::new(keeper, arena) }
     }
 
     pub fn keeper(&self) -> &'static Keeper {
@@ -611,6 +612,18 @@ impl Card for &'static Files {
 
     async fn go_on_formatting(&mut self, format: &mut Self::Format) -> Result<bool, Error> {
         Ok(format.go_on().await?.1.is_some())
+    }
+
+    async fn unpack(&mut self, archive: &str, folder: &str) -> bool {
+        self.unpacking.open(archive, folder).await
+    }
+
+    async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked {
+        self.unpacking.go_on(name).await
+    }
+
+    async fn stop_unpacking(&mut self) {
+        self.unpacking.stop().await;
     }
 }
 

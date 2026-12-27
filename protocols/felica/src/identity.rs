@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_nfc::Cycles;
+use oxiflipper_stays::Stays;
 
 /// How long to wait at least. The chip notices the start of an answer late, and Momentum waits this long for all of them.
 pub(crate) const PATIENCE: Cycles = Cycles(200_000);
@@ -8,7 +9,7 @@ pub(crate) const PATIENCE: Cycles = Cycles(200_000);
 const WAITING: u32 = 256 * 16;
 
 /// Who a card says it is.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Identity {
     /// The number of the card. The first four bits are the number of the system that answered.
     pub idm: [u8; 8],
@@ -17,7 +18,7 @@ pub struct Identity {
 }
 
 /// What can be done with a card.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub enum Kind {
     Standard,
     Lite,
@@ -36,7 +37,7 @@ pub struct Ic {
     pub is_for_transit: bool,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Family {
     Standard,
     /// In a phone.
@@ -102,7 +103,7 @@ impl Identity {
 }
 
 /// The codes from the first to the last, and what they are. From Momentum, which has them from the Proxmark.
-const IC: [(u8, u8, Family, Option<&str>); 34] = [
+const IC: [(u8, u8, Family, Option<&str>); 35] = [
     (0x00, 0x00, Family::Standard, Some("RC-S830")),
     (0x01, 0x01, Family::Standard, Some("RC-S915")),
     (0x02, 0x02, Family::Standard, Some("RC-S919")),
@@ -136,5 +137,6 @@ const IC: [(u8, u8, Family, Option<&str>); 34] = [
     (0xE1, 0xE1, Family::LinkAsPlug, Some("RC-S967")),
     (0xF0, 0xF0, Family::Lite, Some("RC-S965")),
     (0xF1, 0xF1, Family::LiteS, Some("RC-S966")),
-    (0xF2, 0xFF, Family::LinkAsLite, Some("RC-S967")),
+    (0xF2, 0xF2, Family::LinkAsLite, Some("RC-S967")),
+    (0xFF, 0xFF, Family::LinkAsPeer, Some("RC-S967")),
 ];

@@ -16,7 +16,7 @@ mod tilt;
 use oxiflipper_design::{
     Action, Canvas, Content, Drawing, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step,
 };
-use oxiflipper_kit::{About, App, Both, Change, Language, Note, Random, Scene, Trouble, With};
+use oxiflipper_kit::{About, App, Both, Change, Deed, Language, Note, Random, Scene, Trouble, With};
 
 pub use arrows::Arrows;
 pub use best::Best;
@@ -27,6 +27,7 @@ pub use tilt::Tilt;
 /// The rules and the picture of a game. Time only comes in steps.
 pub trait Game: Sized {
     const ABOUT: About;
+    const ICON: Drawing<'static>;
     const SCENES: &'static [Scene];
     const BEST: Best;
     /// Milliseconds from one step to the next.
@@ -39,6 +40,8 @@ pub trait Game: Sized {
     const OTHER: Option<Both<&'static str>> = None;
     /// What a [`Went::Hit`] sounds like.
     const HIT: Option<Note> = None;
+    /// The dolphin gets points for a game that begins, as in Momentum's app.
+    const HAS_POINTS: bool = false;
 
     fn new() -> Self;
     /// The next one, with what the person chose for this one.
@@ -207,6 +210,13 @@ impl<G: Game> Arcade<G> {
             .chain([Entry::Score, Entry::Best])
     }
 
+    fn begin(&mut self, with: &mut With<'_>) -> Change {
+        if G::HAS_POINTS {
+            with.device.did(Deed::Played);
+        }
+        self.go_on(with)
+    }
+
     fn go_on(&mut self, with: &With<'_>) -> Change {
         self.game.turn(with.turn);
         (self.state, self.stepped, self.sides) = (State::Playing, with.now, Sides::default());
@@ -246,6 +256,7 @@ impl<G: Game> Arcade<G> {
 
 impl<G: Game> App for Arcade<G> {
     const ABOUT: About = G::ABOUT;
+    const ICON: Option<Drawing<'static>> = Some(G::ICON);
     const SCENES: &'static [Scene] = G::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -297,7 +308,7 @@ impl<G: Game> App for Arcade<G> {
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let count = self.entries().count();
         let at = match &mut self.state {
-            State::Ready if is_ok => return self.go_on(with),
+            State::Ready if is_ok => return self.begin(with),
             State::Ready if touch == Touch::Press(Key::Right) && G::OTHER.is_some() => {
                 self.game.choose();
                 return Change::Moved;
@@ -323,7 +334,7 @@ impl<G: Game> App for Arcade<G> {
             Some(Entry::NewGame) => {
                 self.keep(with);
                 self.game = self.game.again();
-                self.go_on(with)
+                self.begin(with)
             }
             Some(Entry::Choose(_)) => {
                 self.keep(with);

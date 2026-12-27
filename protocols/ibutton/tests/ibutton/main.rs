@@ -4,6 +4,7 @@
 
 mod asking;
 mod bus;
+mod chip;
 mod files;
 mod keys;
 mod memory;

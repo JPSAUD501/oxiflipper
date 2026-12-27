@@ -4,8 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+use oxiflipper_bluetooth::Beacon;
 use oxiflipper_design::Signal;
-use oxiflipper_ports::{self as ports, Charge, Unkept};
+use oxiflipper_ports::{self as ports, Charge, LastingYes, Silent, Tone, Unkept};
 
 /// The settings, for as long as the program runs.
 #[derive(Clone, Default)]
@@ -70,6 +71,50 @@ impl ports::Store for Store {
 
     fn is_failing(&self) -> bool {
         self.0.is_failing.get()
+    }
+}
+
+/// Keeps what was played, and the silence after it.
+#[derive(Clone, Default)]
+pub struct Speaker(Rc<RefCell<Vec<Option<Tone>>>>);
+
+impl Speaker {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn played(&self) -> Vec<Option<Tone>> {
+        self.0.borrow().clone()
+    }
+
+    pub fn is_sounding(&self) -> bool {
+        matches!(self.0.borrow().last(), Some(Some(_)))
+    }
+}
+
+impl ports::Speaker for Speaker {
+    fn play(&mut self, tone: Option<Tone>) {
+        self.0.borrow_mut().push(tone);
+    }
+}
+
+/// Three lights with colors, and what they show.
+#[derive(Clone, Default)]
+pub struct Backlight(Rc<Cell<[[u8; 3]; 3]>>);
+
+impl Backlight {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn now(&self) -> [[u8; 3]; 3] {
+        self.0.get()
+    }
+}
+
+impl ports::Backlight for Backlight {
+    fn show(&self, colors: [[u8; 3]; 3]) {
+        self.0.set(colors);
     }
 }
 
@@ -150,5 +195,45 @@ impl Battery {
 impl ports::Battery for Battery {
     fn charge(&self) -> Charge {
         self.0.get()
+    }
+}
+
+/// Notes the beacon that goes out.
+#[derive(Clone, Default)]
+pub struct Beacons(Rc<Air>);
+
+#[derive(Default)]
+struct Air {
+    given: Cell<Option<Beacon>>,
+    silent: Cell<Option<Silent>>,
+}
+
+impl Beacons {
+    pub(crate) fn new() -> Self {
+        Self::default()
+    }
+
+    /// What the radio cannot do from now on, or that an app has it.
+    pub fn set_silent(&self, silent: Option<Silent>) {
+        self.0.silent.set(silent);
+    }
+
+    /// What goes out now.
+    pub fn sent(&self) -> Option<Beacon> {
+        self.0.given.get().filter(|_| self.0.silent.get().is_none())
+    }
+}
+
+impl ports::Beacons for Beacons {
+    fn send(&self, beacon: &Beacon, _: &LastingYes) {
+        self.0.given.set(Some(*beacon));
+    }
+
+    fn rest(&self) {
+        self.0.given.set(None);
+    }
+
+    fn silent(&self) -> Option<Silent> {
+        self.0.silent.get()
     }
 }

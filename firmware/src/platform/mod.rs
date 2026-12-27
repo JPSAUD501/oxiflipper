@@ -21,7 +21,7 @@ pub mod ending;
 pub mod factory_keys;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod home;
-#[expect(dead_code, reason = "the area with their screens is not here yet")]
+#[expect(dead_code, reason = "nobody lets their screens come yet")]
 pub mod notices;
 pub mod plug;
 #[expect(dead_code, reason = "nobody gives them their work yet")]

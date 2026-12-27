@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_signal::Carrier;
+use oxiflipper_stays::Stays;
 
 /// A protocol, in the order in which it is asked: when several hear a card in the same signal, the first one has it.
-#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Debug, Stays)]
 pub enum Protocol {
     Em4100,
     Em4100Rf32,
@@ -33,7 +34,7 @@ pub enum Protocol {
 }
 
 /// What a card changes in the field, which decides how the reader has to listen.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Demodulation {
     /// The strength. Cards that change their frequency are heard this way too.
     Ask,

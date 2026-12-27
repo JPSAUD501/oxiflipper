@@ -6,7 +6,7 @@ use oxiflipper_design::{Key, Touch, Turn};
 use oxiflipper_kit::{
     App, Battery, Card, Clock, DateTime, Hours, Language, Naming, NoHardware, Note, Order, Random, Sound, Units, With,
 };
-use oxiflipper_stage::{Slot, Still};
+use oxiflipper_stage::{Body, Slot};
 use oxiflipper_totp::Authenticator;
 use oxiflipper_totp::command::Input;
 
@@ -48,8 +48,9 @@ fn with<R>(slot: &mut Slot, now: u32, act: impl FnOnce(&mut With<'_>) -> R) -> R
         random: &mut Random::new(1),
         files: slot,
         sound: &mut Silence,
-        device: &mut Still,
+        device: &mut Body::default().device(Authenticator::RIGHTS),
         hardware: &mut NoHardware,
+        room: &mut [],
     })
 }
 
@@ -160,6 +161,8 @@ fn a_command_that_makes_no_sense_changes_nothing() {
         ("automation -k abc", ""),
         ("pin", ""),
         ("pin set -c 11", ""),
+        // Nobody made a key there.
+        ("pin set -c 12", ""),
         ("reset", "no\r"),
     ];
     for (line, keys) in typed {

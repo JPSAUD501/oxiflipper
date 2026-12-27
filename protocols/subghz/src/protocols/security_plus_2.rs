@@ -131,13 +131,9 @@ impl Kind for SecurityPlus2 {
     type Listener = Ears;
     type Frame = [u64; 2];
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Some(Remote { serial, button, counter }) = Self::remote(code, secret) {
-            tell(Fact::Serial(serial));
+            tell(Fact::serial(serial));
             tell(Fact::Button(button, None));
             counter.map(Fact::Counter).into_iter().for_each(tell);
         }
@@ -179,7 +175,7 @@ impl Kind for SecurityPlus2 {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then(|| Code::heard(Protocol::SecurityPlus2, bits, 0).with(Extra::FirstHalf(0)))
+        Some(Code::new(Protocol::SecurityPlus2, bits, 0)?.with(Extra::FirstHalf(0)))
     }
 
     fn frame(code: &Code, _secret: &Secret) -> Result<[u64; 2], Refused> {

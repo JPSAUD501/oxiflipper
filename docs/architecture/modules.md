@@ -35,19 +35,18 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 56 KB of RAM to what is always there, with the stack at their end. The other 136 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 30 KB without the stack.
+[`memory.x`](../../firmware/memory.x) gives the first 80 KB of RAM to what is always there, with the stack at their end. The other 112 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 46 KB without the stack, and 22 of them are the shell with the first screen and room for the areas that show today. The deepest that the stack gets is while the shell is made, because it is there once more until it is in its place. When the shell holds only the areas that are open, the arena gets 24 KB of this back.
 
 **The last 3 KB of the arena are the stack of who writes down a crash.** Nothing goes on after that, so it costs no memory of its own, and whatever was there is lost. An app can have closed that memory with the protection, and DMA can still write a signal there, so [`crash.rs`](../../firmware/src/crash.rs) turns off the protection and every channel of DMA before it puts anything on that stack.
 
-The arena is where it is so that the memory protection of the chip can cover it to the byte with three of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). An app gets [its own two pieces](sandbox.md#how-it-is-kept-in) of the arena that way, and a module goes without. Regions 6 and 7 are of [`crash.rs`](../../firmware/src/crash.rs).
+The arena is where it is so that the memory protection of the chip can cover it to the byte with two of its eight regions. A region is a power of two in size, starts at a multiple of it, and can leave out any of its eighths (**Read** in the ARMv7-M Architecture Reference Manual, B3.5). An app gets [its own two pieces](sandbox.md#how-it-is-kept-in) of the arena that way, and a module goes without. Regions 6 and 7 are of [`crash.rs`](../../firmware/src/crash.rs).
 
 | Region | Size | Eighths that are left out | What it covers |
 | --- | --- | --- | --- |
-| `0x2000C000` | 16 KB | the first four | 8 KB, from `0x2000E000` |
-| `0x20010000` | 64 KB | none | 64 KB |
+| `0x20010000` | 64 KB | the first two | 48 KB, from `0x20014000` |
 | `0x20020000` | 128 KB | the last four, which are the second core's | 64 KB, to `0x20030000` |
 
-With the same three, the arena can start at any multiple of 2 KB from `0x2000C000` on.
+With three, the arena can start at any multiple of 2 KB from `0x2000C000` to `0x20010000`, and of 4 KB from there to `0x20018000`.
 
 ## How it is moved to where there is room
 
@@ -69,6 +68,19 @@ Nobody has to trust that this finds every address: the tool links each module a 
 | Generic, with the files of `crates/storage` | 46,952 | 38,332 |
 
 The call itself costs the same everywhere. A generic one carries its drivers with it, and the table is `unsafe` for no gain.
+
+**Code that more than one part needs can be a port too.** The fifty protocols of Sub-GHz are the largest piece of its area, and whatever listens, sends, opens a file or makes a remote needs them. So they stay in the firmware once, behind [`Codes`](../../crates/codes/src/codes.rs). What goes through it are values, and they and the files of the area are in the same crate, so an area cannot bring the protocols along by mistake. [`protocols/subghz`](../../protocols/subghz/src/engine.rs) is the port itself and not something behind it, so the recorded answers of Momentum go through the very code that the device has.
+
+| With `opt-level = "z"` (December 2026) | Before | After |
+| --- | --- | --- |
+| The whole area, if it were one module | 346,692 | 303,116 |
+| What it does while it listens | 100,856 | 78,940 |
+| What it does to send what is saved | 83,896 | 62,816 |
+| The protocols, in the flash of the firmware | | 50,944 |
+
+To hear a pulse takes 2,503 instructions with the protocols at hand and 2,501 through the port. What they remember while they listen, 1,104 bytes, is made by whoever starts the job, so it is no `static`. A screen never asks them: what a protocol says about a code comes along with the code, from the work that found it.
+
+What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears/src/lib.rs) for the same reason. It is 14,896 bytes in the flash of the firmware and 848 bytes beside the job, and what the area does while it listens went from 115,288 to 105,464 bytes with it. It is a port of its own because these are never sent, and few works listen for them.
 
 **A screen crosses as a [`View`](../../crates/design/src/view.rs),** lent to whoever draws it. A module that draws by itself has a copy of all that `design` can draw: 70,000 bytes more.
 

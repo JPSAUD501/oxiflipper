@@ -14,6 +14,7 @@ use crate::{
     list::{TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     steps::toward,
 };
+use oxiflipper_stays::Stays;
 
 const ROWS: usize = 4;
 /// The letters of a page with places for all of them.
@@ -22,7 +23,7 @@ const FULL: usize = 28;
 const EXTRA: usize = FULL - SYMBOLS.len();
 
 /// A key of the computer.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Cap {
     /// What is typed, whichever keys of the layout give it.
     Sign(char),
@@ -62,10 +63,10 @@ impl Modifier {
 }
 
 /// The ones that go with a key.
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Modifiers([Latch; 4]);
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug, Stays)]
 enum Latch {
     #[default]
     Up,
@@ -110,7 +111,7 @@ pub struct TypewriterWords<'a> {
     pub command: &'a str,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Page {
     Letters,
     Digits,
@@ -129,7 +130,7 @@ enum Place {
     Next,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Typewriter {
     page: Page,
     /// Counted over the caps of the page and then the ones beside them.
@@ -390,6 +391,15 @@ impl Typewriter {
         self.selected().map_or(Text::default(), |place| self.words(place, words))
     }
 
+    /// What OK does, with what [`Typewriter::told`] gave.
+    pub fn action<'a>(&self, told: &'a Text<32>) -> Option<Action<'a>> {
+        Some(match self.selected()? {
+            Place::Cap(_) => Action::at_once(told.as_str()).sends(),
+            Place::Modifier(_) => Action::press(told.as_str()).sends(),
+            Place::Next => Action::press(told.as_str()),
+        })
+    }
+
     fn words(&self, place: Place, words: &TypewriterWords<'_>) -> Text<32> {
         let cap = match place {
             Place::Cap(cap) => cap,
@@ -482,13 +492,8 @@ impl Typewriter {
                 (line.y + 1..room.bottom()).step_by(2).for_each(|y| canvas.dot(line.x - 1, y, Ink::Dark));
             }
         }
-        let Some(place) = self.selected() else { return };
-        let told = self.words(place, words);
-        canvas.offer(&match place {
-            Place::Cap(_) => Action::at_once(told.as_str()).sends(),
-            Place::Modifier(_) => Action::press(told.as_str()).sends(),
-            Place::Next => Action::press(told.as_str()),
-        });
+        let told = self.told(words);
+        self.action(&told).into_iter().for_each(|action| _ = canvas.offer(&action));
     }
 
     /// A line around it is where OK is. It is black while it is down on the computer, or will be with the next key.
@@ -518,8 +523,9 @@ impl Typewriter {
             canvas.write(told.as_str(), left, top, Align::Left, Weight::Regular);
         }
         // Not all of the display's width, or two keys beside each other would be one.
-        let wide = if key.width < 12 { key } else { Area::new(left - 4, key.y, width + 8, key.height) };
-        let ring = wide.center(wide.width.min(key.width), key.height.min(LINE + 3));
+        let is_full = key.width < 12 || width + 8 > key.width;
+        let wide = if is_full { key } else { Area::new(left - 4, key.y, width + 8, key.height) };
+        let ring = wide.center(wide.width, key.height.min(LINE + 3));
         let (is_down, is_kept) = match place {
             Place::Cap(Cap::NumLock) if self.down != Some(Cap::NumLock) => (self.has_num_lock, false),
             Place::Cap(cap) => (self.down == Some(cap) && is_selected, false),

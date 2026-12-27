@@ -196,6 +196,24 @@ fn a_program_needs_the_yes_of_the_person() {
     assert_eq!(ask(&mut device, Some(other)), Err(ProblemCode::Refused), "it was a yes to something else");
 }
 
+/// Nobody is asked twice because the card is slow, and nothing else gets that yes.
+#[test]
+fn a_yes_is_kept_until_the_code_is_there() {
+    let mut device = Device::new();
+    device.memory.takes(300);
+    device.shell.come_for(Operation::CardFormat, "Claude", "SANDISK").expect("nothing is in its way");
+    device.wait(1000);
+    device.press(Key::Down);
+    device.press(Key::Ok);
+    let Some((_, Reply::Yes(yes))) = device.shell.reply(|_| true) else { panic!("it was a yes") };
+    let ask = |device: &mut Device, number, yes| device.shell.ask(number, &FORMATS, yes).map(|_| ());
+    assert_eq!(ask(&mut device, JOB, Some(yes)), Err(ProblemCode::Busy));
+    device.wait(400);
+    assert_eq!(ask(&mut device, JOB + 1, None), Err(ProblemCode::Refused));
+    assert_eq!(ask(&mut device, JOB, None), Ok(()));
+    assert_eq!(screen(&mut device), "script");
+}
+
 #[test]
 fn a_program_cannot_use_what_is_only_for_the_person() {
     let mut device = Device::new();
@@ -310,4 +328,32 @@ fn a_yes_for_all_signals_does_not_outlive_its_script() {
     let mut writes = started();
     is_over(&mut writes);
     assert_eq!(writes.shell.lets(JOB, Effect::WritesTag), Lets::NotYet);
+}
+
+/// The device can be set to ask once for what a script sends. What writes or logs in is asked for each time, and its yes
+/// counts all the same.
+#[test]
+fn a_yes_that_is_not_for_a_signal_counts_once_however_the_device_asks() {
+    for send in [ModsSend::EachTime, ModsSend::Once] {
+        let mut device = script();
+        device.shell.settings.mods.send = send;
+        assert_eq!(device.shell.lets(JOB, Effect::WritesTag), Lets::NotYet);
+        device.shell.tell(JOB, Told::Found(Found::Script(Script::Asks { selected: 0 })));
+        device.wait(1000);
+        say_yes(&mut device);
+        assert!(matches!(device.shell.lets(JOB, Effect::WritesTag), Lets::Yes(_)), "{send:?}");
+        assert_eq!(device.shell.lets(JOB, Effect::WritesTag), Lets::NotYet, "{send:?}");
+    }
+}
+
+/// The question went away as the person answered it, and another one is there before the work heard of the answer.
+#[test]
+fn an_answer_is_never_to_the_question_after_it() {
+    let mut device = script();
+    for _ in 0..2 {
+        device.shell.tell(JOB, Told::Found(Found::Script(Script::Asks { selected: 0 })));
+        assert_eq!(device.shell.lets(JOB, Effect::Sends), Lets::NotYet);
+        device.wait(1000);
+        say_yes(&mut device);
+    }
 }

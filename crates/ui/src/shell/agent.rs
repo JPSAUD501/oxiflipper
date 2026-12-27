@@ -7,7 +7,7 @@
 //! is down, on a locked device, or in the place of an answer that only the person can give.
 
 use oxiflipper_design::{Key, Signal, Takes, Touch};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, ScreenSays};
+use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
@@ -109,13 +109,23 @@ impl<A: App> Shell<A> {
     ///
     /// What [`Operation::needs_yes`](oxiflipper_protocol::oxi::Operation::needs_yes) is only done with the yes that the
     /// person gave to [`Shell::come_for`], and nothing here does it without one.
+    ///
+    /// When its code comes from the card first, it is [`ProblemCode::Busy`], and [`Shell::waited`] says when to ask again,
+    /// with the same number.
+    ///
+    /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
+    /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
-        if operation.needs_yes() && yes.and_then(|yes| yes.operation) != Some(operation) {
+        let yes = self.yes_of(number, yes);
+        if operation.needs_yes() && yes.as_ref().and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
         let effect = operation.effect();
-        self.begin_for_program(effect, |app, device| app.ask(request, device))?;
+        if let Some(order) = self.ask_beside(number, request, effect) {
+            return order;
+        }
+        self.begin_for_program(effect, yes.map(|yes| (number, yes)), |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
@@ -124,9 +134,14 @@ impl<A: App> Shell<A> {
     }
 
     /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
-    /// wants to read or to listen to comes from [`Shell::order`].
+    /// wants to read or to listen to comes from [`Shell::order`]. It may have to [wait](Shell::waited) for its code, too.
     pub fn open(&mut self, name: &str, file: Option<&str>) -> Result<(), ProblemCode> {
-        self.begin_for_program(Effect::Listens, |app, device| app.open(name, file, device))
+        self.begin_for_program(Effect::Listens, None, |app, device| app.open(name, file, device))
+    }
+
+    /// Presses a button of the app that the program leads. It is the app that knows its buttons, and not the picture.
+    pub fn press_in_app(&mut self, press: impl FnOnce(&mut A) -> Change) -> Result<(), ProblemCode> {
+        self.begin_for_program(Effect::Sends, None, |app, _| Ok(press(app)))
     }
 
     /// What the last work gave.
@@ -134,17 +149,36 @@ impl<A: App> Shell<A> {
         self.app.found()
     }
 
+    /// Answers an operation that only reads what an area that is open knows, such as `login.read`. When none of them does,
+    /// nothing goes on there, and the reply with nothing in it says that.
+    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        self.app.answer(request, self.now, give)
+    }
+
     fn begin_for_program(
         &mut self,
         effect: Effect,
+        yes: Option<(u32, Yes)>,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
-        self.admit(0)?;
-        if self.is_covered() || self.app.nature().goes_on() {
-            return Err(ProblemCode::Busy);
+        let is_free = !self.is_covered() && !self.nature().goes_on();
+        if let Err(code) = self.admit(0).and(if is_free { Ok(()) } else { Err(ProblemCode::Busy) }) {
+            self.keep_yes(yes);
+            return Err(code);
         }
         let before = self.before();
-        let change = self.with(begin)?;
+        self.turns = None;
+        let change = match self.with(begin) {
+            Ok(change) => change,
+            Err(code) => {
+                self.waits_for_program(code, yes);
+                return Err(code);
+            }
+        };
+        (self.asked_for, self.awaited) = (None, None);
+        if let Some((beside, is_on)) = self.turns.take() {
+            self.turn(beside, is_on, Does { sends: effect >= Effect::Sends, ..Does::default() }, By::Agent);
+        }
         // It comes again when the program is done.
         self.guests.step_aside();
         self.acts();
@@ -164,7 +198,8 @@ impl<A: App> Shell<A> {
             return Err(ProblemCode::Locked);
         }
         let says = self.nature().says;
-        if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical {
+        let is_awaited = self.is_opening() && !self.opens_for_program();
+        if self.scene.is_some() || self.fingers.is_any_down() || says == Says::Critical || is_awaited {
             return Err(ProblemCode::Busy);
         }
         if says == Says::Asking && !self.is_covered() || self.is_ringing() {

@@ -54,6 +54,8 @@ pub struct Image {
     pub stack: Layers,
     /// How much stack there is.
     pub room: u64,
+    /// How much there is for what comes and goes.
+    pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
     pub future: u64,
 }
@@ -195,11 +197,13 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
     if !has_start(program) {
         return Err(format!("the firmware has no {START}, so nobody can say what is over when the tasks run").into());
     }
+    let arena = program.arena.as_ref().ok_or("the firmware does not say where its arena is")?;
     Ok(Image {
         flash: program.flash,
         memory: free(program)?.start.saturating_sub(MEMORY),
         stack: Stacks::of(program)?.layers(program),
         room: room(program)?,
+        arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
     })
 }

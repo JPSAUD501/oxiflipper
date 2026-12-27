@@ -6,13 +6,14 @@
 #![forbid(unsafe_code)]
 
 mod beat;
+mod icon;
 mod settings;
 
 use oxiflipper_design::{
     Action, Align, Area, Canvas, Content, Detail, Ink, Key, Line, List, NUMERAL_HEIGHT, Row, Touch, View, Weight,
     numerals_width, step,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, Origin, Rgb, Scene, Step, With};
 use oxiflipper_tones::Foot;
 
 use beat::Beats;
@@ -63,6 +64,11 @@ const WORDS: Both<Words> = Both {
     },
 };
 
+/// How long the light shows a beat, in milliseconds, and how long the first one of a bar and the others are felt.
+const FLASH: u16 = 50;
+const STRONG: u16 = 50;
+const WEAK: u16 = 25;
+
 #[derive(Clone, Copy)]
 enum Setting {
     Beats,
@@ -83,10 +89,15 @@ pub struct Metronome {
 }
 
 impl Metronome {
-    /// It is heard and seen here, and a vibration is all there is to feel it with. The light of the device belongs in
-    /// the same place: red for the first beat of a bar and green for the others.
-    fn struck(&self) -> Change {
-        if self.settings.signal == Signal::Vibration { Change::Felt } else { Change::Progress }
+    /// A beat began. The first one of a bar stands out for whoever looks and for whoever feels it.
+    fn struck(&self, with: &mut With<'_>) -> Change {
+        let is_first = self.beats.as_ref().is_some_and(|beats| beats.now == Some(0));
+        let (color, long) = if is_first { (Rgb::RED, STRONG) } else { (Rgb::GREEN, WEAK) };
+        with.device.blink(color, FLASH);
+        if self.settings.signal == Signal::Vibration {
+            with.device.vibrate(&[long]);
+        }
+        Change::Progress
     }
 
     fn change(&mut self, setting: Setting, is_back: bool, with: &mut With<'_>) {
@@ -175,6 +186,7 @@ impl App for Metronome {
             authors: "panki27, xMasterX",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -253,7 +265,7 @@ impl App for Metronome {
             }
             Touch::Press(Key::Ok) => {
                 self.beats = Some(Beats::new(with.now, &self.settings, with.sound));
-                self.struck()
+                self.struck(with)
             }
             Touch::Press(Key::Down) => {
                 self.options = Some(0);
@@ -284,7 +296,7 @@ impl App for Metronome {
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
         let Some(beats) = &mut self.beats else { return Change::Stay };
-        if beats.go_on(with.now, &self.settings, with.sound) { self.struck() } else { Change::Stay }
+        if beats.go_on(with.now, &self.settings, with.sound) { self.struck(with) } else { Change::Stay }
     }
 
     /// The beat goes on under the panel, and is heard again after it.

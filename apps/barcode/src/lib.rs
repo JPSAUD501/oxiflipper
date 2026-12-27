@@ -7,19 +7,22 @@
 
 mod draw;
 mod file;
+mod icon;
 mod words;
 
 pub mod bars;
+pub mod table;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Touch,
     View, step,
 };
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
-use oxiflipper_kit::{Fault, License, Over, Trouble, file_named, name_of};
+use oxiflipper_kit::{Fault, Files, License, Over, Right, Rights, Trouble, file_named, name_of};
 
 use bars::{Bars, Kind, ROOM, Wrong};
 use file::ENDS;
+use table::Table;
 use words::{WORDS, Words};
 
 pub struct Barcode {
@@ -134,14 +137,15 @@ impl Draft {
 }
 
 impl Shown {
-    fn new(name: Line, kind: Kind, data: &str) -> Result<Self, Problem> {
-        let data = match kind.complete(data) {
+    fn new(name: Line, kind: Kind, data: &str, files: &mut dyn Files) -> Result<Self, Problem> {
+        let table = Table::on_card(kind, files);
+        let data = match kind.complete(data, &table) {
             // As in Momentum, a file with another last digit shows the one that is right.
-            Err(Wrong::CheckDigit(_)) => kind.complete(&data[..data.len() - 1]),
+            Err(Wrong::CheckDigit(_)) => kind.complete(&data[..data.len() - 1], &table),
             data => data,
         };
         let data = data.map_err(|wrong| Problem::Data(kind, wrong))?;
-        let bars = Bars::new(kind, data.as_str());
+        let bars = Bars::new(kind, data.as_str(), &table);
         if bars.width() > ROOM { Err(Problem::TooWide) } else { Ok(Self { name, kind, data, bars }) }
     }
 }
@@ -159,7 +163,8 @@ impl Barcode {
     fn load(&mut self, file: &str, with: &mut With<'_>) -> Change {
         let saved = file::read(with.files, file).map_err(Problem::File);
         let shown = saved.and_then(|saved| {
-            Shown::new(line(name_of(file, ENDS)), saved.kind.ok_or(Problem::OtherKind)?, saved.data.as_str())
+            let kind = saved.kind.ok_or(Problem::OtherKind)?;
+            Shown::new(line(name_of(file, ENDS)), kind, saved.data.as_str(), with.files)
         });
         self.show_code(shown, false)
     }
@@ -199,7 +204,8 @@ impl Barcode {
         if draft.name.as_str().is_empty() {
             return ask_name(draft, words);
         }
-        if let Err(wrong) = draft.kind.complete(draft.data.as_str()) {
+        let table = Table::on_card(draft.kind, with.files);
+        if let Err(wrong) = draft.kind.complete(draft.data.as_str(), &table) {
             self.screen = Screen::Problem { problem: Problem::Data(draft.kind, wrong), is_editing: true };
             return Change::Opened;
         }
@@ -207,7 +213,7 @@ impl Barcode {
             self.screen = Screen::Problem { problem: Problem::File(Fault::Card(trouble)), is_editing: true };
             return Change::Opened;
         }
-        let shown = Shown::new(draft.name.clone(), draft.kind, draft.data.as_str());
+        let shown = Shown::new(draft.name.clone(), draft.kind, draft.data.as_str(), with.files);
         self.show_code(shown, true)
     }
 
@@ -346,6 +352,10 @@ impl App for Barcode {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
+
+    /// The tables of Momentum's app are in the folder where it unpacks its own files.
+    const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: EXAMPLES, steps: &[] },

@@ -2,7 +2,7 @@
 
 //! Makes a whole update: the part that stays, the updater, the firmware behind it, and the files for the card.
 //!
-//!     cargo bundle                    what is in the flash
+//!     cargo bundle                    what is in the flash, and what is in `assets/card`
 //!     cargo bundle --files FOLDER     also these, for the root of the card
 //!
 //! The package ends up in `target/bundle/oxiflipper-VERSION`. Its folder goes to `update` on the card, and its
@@ -30,11 +30,12 @@ type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/bundle")?;
-    let resources = match &env::args().skip(1).collect::<Vec<_>>()[..] {
-        [] => None,
-        [flag, folder] if flag == "--files" => Some(read_folder(Path::new(folder))?),
+    let mut resources = read_folder(&root.join("assets/card"))?;
+    match &env::args().skip(1).collect::<Vec<_>>()[..] {
+        [] => {}
+        [flag, folder] if flag == "--files" => resources.extend(read_folder(Path::new(folder))?),
         _ => return Err("cargo bundle [--files FOLDER]".into()),
-    };
+    }
 
     // Not where `cargo firmware` puts its own, which starts at the start of the flash.
     let target = root.join("target/bundle/build");
@@ -42,6 +43,8 @@ fn main() -> Result<()> {
         let status = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()))
             .current_dir(root)
             .env("OXIFLIPPER_BEHIND_RESIDENT", "1")
+            // What is built on the way is the same as for `cargo firmware`, so it is there already.
+            .env("CARGO_BUILD_BUILD_DIR", root.join("target"))
             .args(["build", "--locked", "--target", TARGET, "--target-dir"])
             .arg(&target)
             .args(arguments)
@@ -64,7 +67,7 @@ fn main() -> Result<()> {
         info: format!("Oxiflipper {version}"),
         image: Some(image(&resident.bytes, &firmware.bytes)),
         updater: updater(&loader.bytes),
-        resources,
+        resources: Some(resources),
         time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
     let folder = root.join(format!("target/bundle/oxiflipper-{version}"));

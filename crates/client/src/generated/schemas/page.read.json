@@ -1,0 +1,67 @@
+{
+  "name": "page.read",
+  "description": "Reads one page of an NTAG or a MIFARE Ultralight on the back. For one that has a password there is `nfc.open`.",
+  "effect": "LISTENS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "page": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "end": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "DONE",
+          "SAME",
+          "NO_CARD_THERE",
+          "OTHER_CARD",
+          "OTHER_KIND",
+          "NO_CHANGE"
+        ],
+        "description": "NONE: It did not come to an end. DONE: It was read, or written and read back. SAME: It had these bytes already, and nothing was written. NO_CARD_THERE: Nothing answered. OTHER_CARD: It is not the one that `over` says. OTHER_KIND: It is no NTAG or MIFARE Ultralight. NO_CHANGE: `why` says what was in the way."
+      },
+      "why": {
+        "type": "string",
+        "enum": [
+          "NOT_SAID",
+          "PASSWORD",
+          "LOCKED",
+          "NOT_TAKEN",
+          "NO_SUCH_PAGE",
+          "HIDDEN",
+          "FOR_GOOD"
+        ],
+        "description": "PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and `contents` has what is there now. HIDDEN: The tag never shows this one, which has its password or its key. FOR_GOOD: It needs `for_good`. Nothing was written."
+      },
+      "uid": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 24
+      },
+      "contents": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8,
+        "description": "What is on the page now. Empty when nobody knows."
+      }
+    },
+    "required": [
+      "end",
+      "why",
+      "uid",
+      "contents"
+    ]
+  }
+}

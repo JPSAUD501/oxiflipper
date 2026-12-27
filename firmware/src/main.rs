@@ -9,7 +9,7 @@ use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
 
-#[expect(dead_code, reason = "no module and no app is opened yet")]
+#[allow(dead_code, reason = "the loader uses the rest of it")]
 mod arena;
 mod bench;
 #[expect(dead_code, reason = "no screen and no setting for it yet")]
@@ -32,6 +32,7 @@ mod header;
 mod held;
 mod interface;
 mod interrupts;
+mod kept;
 mod keys;
 mod light;
 mod log;
@@ -46,6 +47,7 @@ mod radios;
 #[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
+mod rooms;
 #[expect(dead_code, reason = "nobody writes the flash or keeps the pairings yet")]
 mod second_core;
 #[expect(dead_code, reason = "nobody opens a file with these keys yet")]
@@ -160,7 +162,8 @@ async fn begin(parts: Parts) {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
     tasks.spawn(defmt::unwrap!(bluetooth::run(mailbox, &shared.second_core, &shared.random, shared.bluetooth)));
-    tasks.spawn(defmt::unwrap!(interface::run(display, identity.panel, &shared.display_and_card, keys)));
+    let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 }
 
 /// Apart from the first task, which would need the room for a second one on the stack, also under what it calls.

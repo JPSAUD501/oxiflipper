@@ -66,6 +66,8 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -92,6 +94,8 @@ mod random;
 mod report;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -127,6 +131,7 @@ use display::Display;
 use platform::app::{Around, Host, Likes};
 use ports::files::{Desks, OwnDesk};
 use report::Findings;
+use rooms::Rooms;
 use shared::{DisplayAndCard, Shared};
 use turns::Turns;
 
@@ -203,7 +208,7 @@ async fn begin(parts: Parts) {
     let shelves = platform::app::start(tasks, host, guest, &Ticks, [7; 32]);
     let display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
     let stage = Stage {
-        shell: shell(host),
+        shell: shell(host, arena),
         game: Game::default(),
         host,
         display,
@@ -216,13 +221,13 @@ async fn begin(parts: Parts) {
 
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "it is not made of the other")]
-fn shell(host: &'static Host) -> &'static mut Shell<Beside<System, &'static Host>> {
+fn shell(host: &'static Host, arena: &'static Arena) -> &'static mut Shell<Beside<System<Rooms>, &'static Host>> {
     let mut settings = Settings { sound: Some(true), ..Settings::default() };
     settings.lock.after = LockAfter::Never;
     let place = defmt::unwrap!(cortex_m::singleton!(
-        : MaybeUninit<Shell<Beside<System, &'static Host>>> = MaybeUninit::uninit()
+        : MaybeUninit<Shell<Beside<System<Rooms>, &'static Host>>> = MaybeUninit::uninit()
     ));
-    Shell::new_in(place, || Beside::new(System::default(), host), settings)
+    Shell::new_in(place, || Beside::new(System::new(Rooms(arena)), host), settings)
 }
 
 /// How long a person looks at a new screen before a key counts, and a little more.
@@ -264,7 +269,7 @@ async fn look_at_the_time() {
 
 /// The person, and what they have in their hand.
 struct Stage {
-    shell: &'static mut Shell<Beside<System, &'static Host>>,
+    shell: &'static mut Shell<Beside<System<Rooms>, &'static Host>>,
     game: Game,
     host: &'static Host,
     display: Display,

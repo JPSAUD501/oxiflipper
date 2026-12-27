@@ -180,7 +180,8 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
             say_lines([Name(text).into(), words.taken.into()], each);
         }
         Content::Typewriter { typewriter, words } => {
-            say_lines([typewriter.told(words).as_str().into()], each);
+            let told = typewriter.told(words);
+            typewriter.action(&told).into_iter().for_each(|action| each(Said::Ok(action)));
         }
         Content::Drawing(_) => {}
     }
@@ -638,10 +639,11 @@ impl Eye for Finder {
             }
         });
         self.way = match selected {
-            _ if !is_there || is_carried => None,
+            _ if !is_there => None,
             None if is_pad => Key::ALL.get(wanted).copied().map(Way::Press),
             None => None,
             Some(selected) if selected == wanted => Some(Way::Ok),
+            Some(_) if is_carried => None,
             Some(selected) => {
                 let key = if selected < wanted { Key::Down } else { Key::Up };
                 Some(Way::Step { key, left: selected.abs_diff(wanted) })

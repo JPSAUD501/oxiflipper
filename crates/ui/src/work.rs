@@ -3,6 +3,11 @@
 //! What a screen wants done and cannot do itself, because it knows no hardware, and what lets it be done.
 
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_stays::Stays;
+
+use oxiflipper_app::Needs;
+
+use crate::beside::Beside;
 
 /// What a screen wants done, as a value that says all of it: which file, which button. Whoever runs it needs nothing
 /// else from the screen. Two that are equal are the same work, so a change that should start it again is a part of it.
@@ -11,11 +16,28 @@ pub trait Work: Clone + PartialEq {
     fn effect(&self) -> Effect;
 
     /// What it is called while it goes on, for whoever asks the device what it does: "infrared.send".
-    fn name(&self) -> &'static str;
+    fn name(&self) -> &str;
+
+    /// The parts of the device that it uses while it goes on. The jobs of the device take turns by this, so each area says it
+    /// in a `match` with an arm for every work, and a new one cannot be forgotten.
+    fn needs(&self) -> Needs;
+
+    /// Whether the work that goes on as this one can become `next` without beginning again: another speed, another
+    /// frequency, an answer that it waits for, a pause. Whoever does it gets the new value with
+    /// [`Shell::change`](crate::Shell::change). What `next` says that happens once has a number in it, so that the same
+    /// answer twice is two.
+    fn becomes(&self, _next: &Self) -> bool {
+        false
+    }
+}
+
+/// Whether what is wanted now is what goes on. It may be another value of the same work, and is never a stronger one.
+pub(crate) fn is_same<W: Work>(goes_on: &W, now: &W) -> bool {
+    goes_on == now || now.effect() <= goes_on.effect() && goes_on.becomes(now)
 }
 
 /// For an area that never needs any.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum NoWork {}
 
 impl Work for NoWork {
@@ -24,6 +46,10 @@ impl Work for NoWork {
     }
 
     fn name(&self) -> &'static str {
+        match *self {}
+    }
+
+    fn needs(&self) -> Needs {
         match *self {}
     }
 }
@@ -65,6 +91,8 @@ impl Permit {
     }
 }
 
+impl oxiflipper_ports::Permit for Permit {}
+
 pub(crate) fn needs_permit(work: &impl Work) -> bool {
     work.effect() > Effect::Listens
 }
@@ -80,8 +108,11 @@ pub struct Order<W> {
     pub by: By,
     /// There is none for what only reads or listens.
     pub permit: Option<Permit>,
-    /// Whose it is, for [`Rooms::of`].
+    /// Whose it is, for [`System::lend`](crate::System::lend). What is of no open area has no room: see [`Beside::lasts`] and
+    /// [`Beside::Asked`].
     pub place: Place,
+    /// It goes on beside the one in front, as this. There is none for the work of the screen.
+    pub beside: Option<Beside>,
 }
 
 /// Where an open area is, and which time that something opened there it is.
@@ -95,26 +126,10 @@ pub struct Place {
 impl Place {
     /// How many there can be at once, with the first screen.
     pub const MOST: usize = 4;
-}
 
-/// What the works of the open areas keep, one room for each area. Whoever does the work has it, because a screen never
-/// sees what is in there.
-pub struct Rooms<H, const OPEN: usize>([(u32, H); OPEN]);
-
-impl<H: Default, const OPEN: usize> Default for Rooms<H, OPEN> {
-    fn default() -> Self {
-        Self(core::array::from_fn(|_| (0, H::default())))
-    }
-}
-
-impl<H: Default, const OPEN: usize> Rooms<H, OPEN> {
-    /// The room of this area. It is empty when another one had it before.
-    pub fn of(&mut self, place: Place) -> &mut H {
-        let (opening, held) = &mut self.0[place.at.min(OPEN - 1)];
-        if *opening != place.opening {
-            (*opening, *held) = (place.opening, H::default());
-        }
-        held
+    /// Where it is in a list with one thing for each of them, the first screen first.
+    pub(crate) const fn index(self) -> usize {
+        if self.opening == 0 { 0 } else { self.at + 1 }
     }
 }
 
@@ -132,7 +147,7 @@ pub enum Told<F> {
     Over(Ending),
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Ending {
     Done,
     /// Nobody wanted it any more.

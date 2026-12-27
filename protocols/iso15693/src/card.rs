@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use core::ops::{Deref, DerefMut, Range};
 
 /// The most bytes that a block can have.
@@ -13,7 +15,7 @@ const LOCKED: u8 = 0x01;
 /// All that is known of a tag. `M` is its memory, of which each block takes its size and two bytes more.
 ///
 /// A tag of 28 blocks with 4 bytes takes 168 bytes, and one of 256 blocks with 32 bytes takes 8704.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Card<M: ?Sized = [u8]> {
     /// As it is written. The first byte is always `E0`, and the second one is the maker of the chip.
     pub uid: [u8; 8],

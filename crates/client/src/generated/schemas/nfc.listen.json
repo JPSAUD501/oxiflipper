@@ -1,0 +1,40 @@
+{
+  "name": "nfc.listen",
+  "description": "Is a saved tag for its own reader, until that says the password of the tag. Nothing is opened by it: `nfc.open` takes what it found.",
+  "effect": "SENDS",
+  "longestMs": 600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "seconds": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "0 is until somebody stops it. After it, the answer is NOT_FOUND."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "password": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 8
+      }
+    },
+    "required": [
+      "password"
+    ]
+  }
+}

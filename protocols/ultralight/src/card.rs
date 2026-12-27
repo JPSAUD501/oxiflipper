@@ -3,6 +3,7 @@
 use core::ops::Range;
 
 use oxiflipper_nfc::{Seen, a};
+use oxiflipper_stays::Stays;
 
 use crate::{Counters, Model, Secret};
 
@@ -15,7 +16,7 @@ pub type Page = [u8; 4];
 ///
 /// It is large, because an NTAG I2C is. So whoever has it lends it to the reader, the writer, the file and the emulated tag,
 /// and it is never there twice.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Card {
     pub identity: a::Identity,
     pub(crate) model: Model,
@@ -84,6 +85,12 @@ impl Card {
             pages: [[0; 4]; MOST_PAGES as usize],
             seen: Seen::new(0),
         }
+    }
+
+    /// Whether a card that says this about itself can be one of the family. Other cards say it too, so it is worth a
+    /// question and no more.
+    pub fn may_be(identity: &a::Identity) -> bool {
+        identity.atqa == NOBODY.atqa && identity.sak == NOBODY.sak
     }
 
     /// Forgets everything, in the memory that it has.

@@ -62,8 +62,11 @@ fn package(made: Made<'_>) -> Vec<u8> {
     to.put(None::<u8>);
     to.put(made.rights.bits());
     to.put(None::<u8>);
+    to.put(0_u16);
+    to.put(None::<u8>);
+    to.put(false);
     let length = to.finish().expect("it is short");
-    let mut head = Head { calls: VERSION, card: length as u16, sizes: SIZES, hash: [0; 32] };
+    let mut head = Head { calls: VERSION, card: length as u16, sizes: SIZES, list: 0, hash: [0; 32] };
     let body = [&bytes[..length], &[0x11; 48]].concat();
     head.hash = sha256(&[&head.write()[..Head::HASHED], &body]);
     [&head.write()[..], &body].concat()
@@ -145,7 +148,7 @@ impl Machine for Fake<'_> {
         let end = run(&mut guest, &visit, &world, None, 0).await;
         self.visit.borrow_mut().take();
         self.log.borrow_mut().push("closed".into());
-        end.map_err(|_| Trouble::Refused(Refusal::Broke))
+        end.map(drop).map_err(|_| Trouble::Refused(Refusal::Broke))
     }
 }
 

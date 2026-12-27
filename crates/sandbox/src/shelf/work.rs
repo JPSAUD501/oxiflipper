@@ -3,7 +3,7 @@
 use embassy_futures::select::{Either, select};
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_kit::Rights as KitRights;
+use oxiflipper_kit::{Right as KitRight, Rights as KitRights};
 use oxiflipper_ports::{
     Files, Slot, Stop,
     mods::{About, Answer, Delete, Installed, Key, Listed, Refusal, Right, Rights, Trouble, Trust, Wiring},
@@ -73,7 +73,6 @@ impl<M: Machine> Keeper<'_, M> {
                 self.allow(&key, right, is_allowed).await.map(|()| Answer::Done)
             }
             // No script waits here. Whoever runs them has their end.
-            Question::EndScript => Ok(Answer::Done),
             Question::Open(_) | Question::Install { .. } | Question::Delete { .. } => Err(Trouble::Failed),
         }
     }
@@ -128,6 +127,8 @@ impl<M: Machine> Keeper<'_, M> {
             file_bytes,
             rights,
             wiring: Wiring::default(),
+            // Its file has no word of its own for that yet. What sends also hears, but for an infrared remote.
+            transmits: [KitRight::Radio, KitRight::Card].into_iter().any(|right| card.rights.has(right)),
             made_for: Text::of(card.made_for),
             here: Text::of(env!("CARGO_PKG_VERSION")),
             license: Text::of(license(card.license)),
@@ -382,6 +383,7 @@ fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
         file_bytes: None,
         rights: Rights::default(),
         wiring: Wiring::default(),
+        transmits: false,
         made_for: Text::default(),
         here: Text::of(env!("CARGO_PKG_VERSION")),
         license: Text::default(),

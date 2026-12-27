@@ -15,6 +15,7 @@ oxiflipper-kept.workspace = true
 oxiflipper-packs.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-rescue.workspace = true
+oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
 
 [dev-dependencies]

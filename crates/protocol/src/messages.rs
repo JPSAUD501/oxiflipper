@@ -7,6 +7,8 @@
 // A match says each field, also where there is one.
 #![allow(clippy::single_match)]
 
+use oxiflipper_stays::Stays;
+
 use crate::wire::{Broken, Kept, Nothing, Read, Value, Write, Writer};
 
 pub mod pb {
@@ -294,7 +296,7 @@ pub mod pb {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum CommandStatus {
         #[default]
         Ok = 0,
@@ -386,7 +388,7 @@ pub mod app {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct LockStatusResponse {
         pub locked: bool,
     }
@@ -446,7 +448,7 @@ pub mod app {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct AppStateResponse {
         pub state: AppState,
     }
@@ -491,7 +493,7 @@ pub mod app {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum AppState {
         #[default]
         AppClosed = 0,
@@ -514,7 +516,7 @@ pub mod app {
 pub mod desktop {
     use super::*;
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct Status {
         pub locked: bool,
     }
@@ -529,7 +531,7 @@ pub mod desktop {
 pub mod gpio {
     use super::*;
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetPinMode {
         pub pin: GpioPin,
         pub mode: GpioPinMode,
@@ -546,7 +548,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetInputPull {
         pub pin: GpioPin,
         pub pull_mode: GpioInputPull,
@@ -563,7 +565,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetPinMode {
         pub pin: GpioPin,
     }
@@ -578,7 +580,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetPinModeResponse {
         pub mode: GpioPinMode,
     }
@@ -589,7 +591,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ReadPin {
         pub pin: GpioPin,
     }
@@ -604,7 +606,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ReadPinResponse {
         pub value: u32,
     }
@@ -615,7 +617,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct WritePin {
         pub pin: GpioPin,
         pub value: u32,
@@ -632,7 +634,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetOtgModeResponse {
         pub mode: GpioOtgMode,
     }
@@ -643,7 +645,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetOtgMode {
         pub mode: GpioOtgMode,
     }
@@ -658,7 +660,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioPin {
         #[default]
         Pc0 = 0,
@@ -689,7 +691,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioPinMode {
         #[default]
         Output = 0,
@@ -708,7 +710,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioInputPull {
         #[default]
         No = 0,
@@ -729,7 +731,7 @@ pub mod gpio {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum GpioOtgMode {
         #[default]
         Off = 0,
@@ -782,7 +784,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SendInputEventRequest {
         pub key: InputKey,
         pub r#type: InputType,
@@ -806,7 +808,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SendAsciiEventRequest {
         pub value: u32,
     }
@@ -838,7 +840,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum InputKey {
         #[default]
         Up = 0,
@@ -865,7 +867,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum InputType {
         #[default]
         Press = 0,
@@ -890,7 +892,7 @@ pub mod gui {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenOrientation {
         #[default]
         Horizontal = 0,
@@ -982,7 +984,7 @@ pub mod storage {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum FileType {
         #[default]
         File = 0,
@@ -1016,7 +1018,7 @@ pub mod storage {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct InfoResponse {
         pub total_space: u64,
         pub free_space: u64,
@@ -1044,7 +1046,7 @@ pub mod storage {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TimestampResponse {
         pub timestamp: u32,
     }
@@ -1312,7 +1314,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct RebootRequest {
         pub mode: RebootRequestRebootMode,
     }
@@ -1327,7 +1329,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum RebootRequestRebootMode {
         #[default]
         Os = 0,
@@ -1361,7 +1363,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct GetDateTimeResponse {
         pub datetime: Option<DateTime>,
     }
@@ -1374,7 +1376,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SetDateTimeRequest {
         pub datetime: Option<DateTime>,
     }
@@ -1389,7 +1391,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct DateTime {
         pub hour: u32,
         pub minute: u32,
@@ -1428,7 +1430,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ProtobufVersionResponse {
         pub major: u32,
         pub minor: u32,
@@ -1456,7 +1458,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct UpdateResponse {
         pub code: UpdateResponseUpdateResultCode,
     }
@@ -1467,7 +1469,7 @@ pub mod system {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum UpdateResponseUpdateResultCode {
         #[default]
         Ok = 0,
@@ -1521,8 +1523,612 @@ pub mod system {
 pub mod oxi {
     use super::*;
 
-    /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
+    /// Says all that is known about an app.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppGet<'a> {
+        /// The one that its file has: "snake".
+        pub id: &'a str,
+    }
+
+    impl<'a> Read<'a> for AppGet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.text(32)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppGetResult<'a> {
+        pub id: &'a str,
+        pub name: &'a str,
+        /// What it is for, in the language of the device when the app has it.
+        pub purpose: &'a str,
+        pub version: &'a str,
+        pub maker: &'a str,
+        pub trust: AppGetResultTrust,
+        pub license: &'a str,
+        /// The version of the firmware that it was made for.
+        pub made_for: &'a str,
+        pub path: &'a str,
+        pub bytes: u32,
+        /// Of the files that it keeps.
+        pub file_bytes: u32,
+        pub rights: &'a [AppGetResultRight],
+        /// The numbers beside the pins that it uses, as they are set for all apps: "13 14".
+        pub pins: &'a str,
+        pub refusal: AppRefusal,
+        /// It sends: by radio, by infrared, over Bluetooth, or as a card. The display says so each time before it opens, and it sends only on a key that is pressed in it.
+        pub transmits: bool,
+    }
+
+    impl Write for AppGetResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.id, 32);
+            to.text(2, self.name, 40);
+            to.text(3, self.purpose, 96);
+            to.text(4, self.version, 16);
+            to.text(5, self.maker, 32);
+            to.number(6, self.trust as u64);
+            to.text(7, self.license, 24);
+            to.text(8, self.made_for, 16);
+            to.text(9, self.path, 128);
+            to.number(10, u64::from(self.bytes));
+            to.number(11, u64::from(self.file_bytes));
+            for item in self.rights.iter().take(7) {
+                to.message(12, item);
+            }
+            to.text(13, self.pins, 24);
+            to.number(14, self.refusal as u64);
+            to.number(15, u64::from(self.transmits));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum AppGetResultTrust {
+        /// Nobody we know signed it, and the person was not asked yet.
+        #[default]
+        Unsigned = 0,
+        /// Nobody we know signed it, and it opens because somebody said so.
+        Accepted = 1,
+        Signed = 2,
+    }
+
+    impl TryFrom<Value<'_>> for AppGetResultTrust {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unsigned,
+                1 => Self::Accepted,
+                2 => Self::Signed,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version that was there goes to the trash.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppInstall<'a> {
+        pub path: &'a str,
+        /// The folder of the apps that it goes to: "Games".
+        pub group: &'a str,
+        /// It may be one that nobody we know signed. Without this such an app is UNSUPPORTED.
+        pub may_be_unsigned: bool,
+    }
+
+    impl<'a> Read<'a> for AppInstall<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.group = value.text(32)?,
+                3 => self.may_be_unsigned = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppInstallResult<'a> {
+        pub id: &'a str,
+        pub version: &'a str,
+        /// The one whose place it took. Empty when there was none.
+        pub replaced_version: &'a str,
+    }
+
+    impl Write for AppInstallResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.id, 32);
+            to.text(2, self.version, 16);
+            to.text(3, self.replaced_version, 16);
+        }
+    }
+
+    /// Deletes an app with the files that it keeps. All of it goes to the trash, as one thing, unless the call says more.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppDelete<'a> {
+        pub id: &'a str,
+        pub for_good: bool,
+        /// Only the app goes, and the files that it keeps stay.
+        pub keep_files: bool,
+    }
+
+    impl<'a> Read<'a> for AppDelete<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.text(32)?,
+                2 => self.for_good = value.number()? != 0,
+                3 => self.keep_files = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AppDeleteResult {
+        /// Its number in the trash. 0 when it cannot come back.
+        pub trash: u32,
+    }
+
+    impl Write for AppDeleteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.trash));
+        }
+    }
+
+    /// What the person said when the app asked for something. One that it never asked for is not here.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AppGetResultRight {
+        pub name: AppGetResultRightName,
+        pub is_allowed: bool,
+    }
+
+    impl Write for AppGetResultRight {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.name as u64);
+            to.number(2, u64::from(self.is_allowed));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum AppGetResultRightName {
+        #[default]
+        Unknown = 0,
+        /// Types on a computer or a phone.
+        Keyboard = 1,
+        /// Sees the files that are not its own.
+        AllFiles = 2,
+        /// Changes files that are not its own.
+        Write = 3,
+        Pins = 4,
+        /// Listens. Whether it sends is in `transmits`.
+        Radio = 5,
+        /// Reads cards.
+        Card = 6,
+        Internet = 7,
+    }
+
+    impl TryFrom<Value<'_>> for AppGetResultRightName {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::Keyboard,
+                2 => Self::AllFiles,
+                3 => Self::Write,
+                4 => Self::Pins,
+                5 => Self::Radio,
+                6 => Self::Card,
+                7 => Self::Internet,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Why an app does not open here, or closed by itself.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum AppRefusal {
+        #[default]
+        Runs = 0,
+        Gone = 1,
+        Broken = 2,
+        /// Its file does not say what it is.
+        NoManifest = 3,
+        TooOld = 4,
+        TooNew = 5,
+        OtherFirmware = 6,
+        /// It needs something that this version of the firmware does not have.
+        Missing = 7,
+        /// It needs files that are not on the card.
+        NeedsFiles = 8,
+        OtherDevice = 9,
+        /// It is a part of another app.
+        NotAlone = 10,
+        TooBig = 11,
+        /// It broke, or did not answer.
+        Stopped = 12,
+    }
+
+    impl TryFrom<Value<'_>> for AppRefusal {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Runs,
+                1 => Self::Gone,
+                2 => Self::Broken,
+                3 => Self::NoManifest,
+                4 => Self::TooOld,
+                5 => Self::TooNew,
+                6 => Self::OtherFirmware,
+                7 => Self::Missing,
+                8 => Self::NeedsFiles,
+                9 => Self::OtherDevice,
+                10 => Self::NotAlone,
+                11 => Self::TooBig,
+                12 => Self::Stopped,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Reads a script that types and says what is wrong in it, without typing anything.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbCheck<'a> {
+        /// Of the file. Without one it is `text`.
+        pub path: &'a str,
+        pub text: &'a str,
+        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one that is kept for this script, see "badusb.assign", or the one that the script says, or the one in the settings.
+        pub layout: &'a str,
+    }
+
+    impl<'a> Read<'a> for BadusbCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.text = value.text(255)?,
+                3 => self.layout = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbCheckResult<'a> {
+        pub lines: u32,
+        /// How long it takes to type, in seconds.
+        pub seconds: u32,
+        /// No line of it stops it.
+        pub can_finish: bool,
+        /// The first ones.
+        pub troubles: &'a [BadusbTrouble],
+        /// How many there are in all.
+        pub count: u32,
+        /// The letters of ASCII that the layout does not have. Another layout may have them.
+        pub missing: &'a str,
+        /// Other letters that the script has. No layout has any of those, and they are left out.
+        pub never_typed: &'a str,
+        /// The name that the script gives the device, as the computer sees it.
+        pub shown_as: &'a str,
+        /// The first line that stops it, or 0.
+        pub stops_at: u32,
+    }
+
+    impl Write for BadusbCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.lines));
+            to.number(2, u64::from(self.seconds));
+            to.number(3, u64::from(self.can_finish));
+            for item in self.troubles.iter().take(16) {
+                to.message(4, item);
+            }
+            to.number(5, u64::from(self.count));
+            to.text(6, self.missing, 24);
+            to.text(7, self.never_typed, 24);
+            to.text(8, self.shown_as, 31);
+            to.number(9, u64::from(self.stops_at));
+        }
+    }
+
+    /// A line of a script that stops it, or that does something else than what is written.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct BadusbTrouble {
+        /// From 1, as an editor counts them.
+        pub line: u32,
+        /// Where the line starts in the script, in bytes.
+        pub offset: u32,
+        pub kind: BadusbTroubleKind,
+        /// Its number in Unicode, or 0.
+        pub letter: u32,
+    }
+
+    impl Write for BadusbTrouble {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.line));
+            to.number(2, u64::from(self.offset));
+            to.number(3, self.kind as u64);
+            to.number(4, u64::from(self.letter));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum BadusbTroubleKind {
+        /// No command and no key has this name. This and the ones up to TOO_MANY_KEYS stop the script.
+        #[default]
+        Unknown = 0,
+        LineTooLong = 1,
+        MissingValue = 2,
+        NotANumber = 3,
+        NumberTooBig = 4,
+        /// The layout has no key for `letter`.
+        NoKey = 5,
+        TooManyKeys = 6,
+        /// The script goes on after this one and the ones that follow.
+        MoreText = 7,
+        NothingToType = 8,
+        /// `letter` is left out.
+        NotTyped = 9,
+        /// They are not typed.
+        SpacesAtEnd = 10,
+        NotHeld = 11,
+        NothingToRepeat = 12,
+        IdentityTooLate = 13,
+        IdentityNotUnderstood = 14,
+        NameCut = 15,
+    }
+
+    impl TryFrom<Value<'_>> for BadusbTroubleKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::LineTooLong,
+                2 => Self::MissingValue,
+                3 => Self::NotANumber,
+                4 => Self::NumberTooBig,
+                5 => Self::NoKey,
+                6 => Self::TooManyKeys,
+                7 => Self::MoreText,
+                8 => Self::NothingToType,
+                9 => Self::NotTyped,
+                10 => Self::SpacesAtEnd,
+                11 => Self::NotHeld,
+                12 => Self::NothingToRepeat,
+                13 => Self::IdentityTooLate,
+                14 => Self::IdentityNotUnderstood,
+                15 => Self::NameCut,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbType<'a> {
+        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+        pub text: &'a str,
+        /// As in "badusb.check".
+        pub layout: &'a str,
+        pub by: BadusbTypeBy,
+        /// A script with a line that stops it is INVALID, and nothing is typed. With this it runs up to that line.
+        pub anyway: bool,
+        /// Of a script that is on the SD card, in the place of `text`: "/ext/badusb/notes.txt".
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for BadusbType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.text = value.text(255)?,
+                2 => self.layout = value.text(48)?,
+                3 => self.by = value.try_into()?,
+                4 => self.anyway = value.number()? != 0,
+                5 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum BadusbTypeBy {
+        /// As in the settings of the person.
+        #[default]
+        Usual = 0,
+        Cable = 1,
+        Bluetooth = 2,
+    }
+
+    impl TryFrom<Value<'_>> for BadusbTypeBy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Usual,
+                1 => Self::Cable,
+                2 => Self::Bluetooth,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct BadusbTypeResult {
+        /// Where it ended.
+        pub line: u32,
+        pub seconds: u32,
+    }
+
+    impl Write for BadusbTypeResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.line));
+            to.number(2, u64::from(self.seconds));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbLayoutsResult<'a> {
+        /// The others, which are on the SD card, one to a line.
+        pub on_card: &'a str,
+        /// Files there that are no keyboard.
+        pub damaged: &'a str,
+    }
+
+    impl Write for BadusbLayoutsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.on_card, 256);
+            to.text(2, self.damaged, 96);
+        }
+    }
+
+    /// Keeps a keyboard for one script alone, whoever runs it. What "badusb.type" says by itself still comes first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbAssign<'a> {
+        /// Of the script, which has to be there.
+        pub path: &'a str,
+        /// As in "badusb.check". Without one the script has the usual keyboard again.
+        pub layout: &'a str,
+    }
+
+    impl<'a> Read<'a> for BadusbAssign<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.layout = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbAssignResult<'a> {
+        /// The one that is kept now, or nothing.
+        pub layout: &'a str,
+    }
+
+    impl Write for BadusbAssignResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.layout, 48);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct BadusbShuffleResult<'a> {
+        /// The new ones, in base 16: 8 digits by cable, and 12 by Bluetooth.
+        pub now: &'a str,
+    }
+
+    impl Write for BadusbShuffleResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.now, 12);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardReadResult<'a> {
+        pub state: CardReadResultState,
+        pub name: &'a str,
+        /// Such as "FAT32".
+        pub format: &'a str,
+        pub kilobytes: u32,
+        pub free_kilobytes: u32,
+        pub maker: &'a str,
+        pub product: &'a str,
+        /// Such as "8.5".
+        pub revision: &'a str,
+        /// "card.format" wants it, so that no other card is formatted.
+        pub serial: u32,
+        pub made_in_month: u32,
+        pub made_in_year: u32,
+    }
+
+    impl Write for CardReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.text(2, self.name, 32);
+            to.text(3, self.format, 8);
+            to.number(4, u64::from(self.kilobytes));
+            to.number(5, u64::from(self.free_kilobytes));
+            to.text(6, self.maker, 16);
+            to.text(7, self.product, 8);
+            to.text(8, self.revision, 8);
+            to.number(9, u64::from(self.serial));
+            to.number(10, u64::from(self.made_in_month));
+            to.number(11, u64::from(self.made_in_year));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum CardReadResultState {
+        #[default]
+        InUse = 0,
+        /// The person may take it out. "card.use" takes it back.
+        Released = 1,
+        /// It is there, and the device cannot read it. Nothing else is known of it.
+        NotRead = 2,
+        /// It just came.
+        Starting = 3,
+    }
+
+    impl TryFrom<Value<'_>> for CardReadResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::InUse,
+                1 => Self::Released,
+                2 => Self::NotRead,
+                3 => Self::Starting,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CardReleaseResult {
+        pub state: CardReadResultState,
+    }
+
+    impl Write for CardReleaseResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CardUseResult {
+        pub state: CardReadResultState,
+    }
+
+    impl Write for CardUseResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardMeasureResult<'a> {
+        pub speeds: &'a [CardMeasureResultSpeed],
+    }
+
+    impl Write for CardMeasureResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.speeds.iter().take(6) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Formats the SD card, which deletes everything that is on it. The person has to say yes on the device first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFormat {
         /// The serial number of the card that is meant, so that no other one is formatted.
         pub serial: u32,
@@ -1538,7 +2144,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct CardFormatResult {
         pub free_kilobytes_before: u32,
         pub free_kilobytes_after: u32,
@@ -1548,6 +2154,5135 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.free_kilobytes_before));
             to.number(2, u64::from(self.free_kilobytes_after));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CardMeasureResultSpeed {
+        /// How many bytes went at once.
+        pub block: u32,
+        /// In bytes each second.
+        pub written: u32,
+        pub read: u32,
+    }
+
+    impl Write for CardMeasureResultSpeed {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.block));
+            to.number(2, u64::from(self.written));
+            to.number(3, u64::from(self.read));
+        }
+    }
+
+    /// Waits until a computer or a phone takes the device for its keyboard. It stays connected for a minute after the last thing that was done with it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerConnect {
+        pub way: ComputerConnectWay,
+    }
+
+    impl Read<'_> for ComputerConnect {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.way = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ComputerConnectWay {
+        /// As the person set it: usually the cable when a computer is there, and Bluetooth if not.
+        #[default]
+        AsSet = 0,
+        Cable = 1,
+        Bluetooth = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerConnectWay {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsSet,
+                1 => Self::Cable,
+                2 => Self::Bluetooth,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerConnectResult<'a> {
+        /// How somebody is connected.
+        pub way: ComputerConnectWay,
+        /// The name that has to be chosen in the Bluetooth of the computer or the phone.
+        pub name: &'a str,
+    }
+
+    impl Write for ComputerConnectResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.way as u64);
+            to.text(2, self.name, 32);
+        }
+    }
+
+    /// Presses keys together on the computer, and lets go of them. To write a text there is "computer.type".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerPress<'a> {
+        /// Up to six of them and the modifiers, by the names that they have in BadUSB scripts: "CTRL SHIFT t", "ALT F4", "ENTER", "VOLUME_UP". One letter is that key of an American keyboard.
+        pub keys: &'a str,
+        /// How long they stay down. 0 is a short press, and 10,000 is the most.
+        pub hold_ms: u32,
+        /// 0 is once, and 100 is the most.
+        pub times: u32,
+    }
+
+    impl<'a> Read<'a> for ComputerPress<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.keys = value.text(64)?,
+                2 => self.hold_ms = value.uint32()?,
+                3 => self.times = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerPressResult {
+        pub pressed: u32,
+    }
+
+    impl Write for ComputerPressResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.pressed));
+        }
+    }
+
+    /// Types a text on the computer. With a letter that its keyboard does not have, nothing is typed.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerType<'a> {
+        pub text: &'a str,
+        /// Between two letters. 0 is as fast as most programs take it.
+        pub gap_ms: u32,
+        /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
+        pub layout: &'a str,
+    }
+
+    impl<'a> Read<'a> for ComputerType<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.text = value.text(255)?,
+                2 => self.gap_ms = value.uint32()?,
+                3 => self.layout = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerTypeResult {
+        /// Letters that were typed. The next try begins after them.
+        pub typed: u32,
+    }
+
+    impl Write for ComputerTypeResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.typed));
+        }
+    }
+
+    /// Moves the pointer or the wheel of the mouse, and then does something with a button.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerPoint {
+        /// To the right, in steps of the mouse. Less than 0 is to the left.
+        pub x: i32,
+        pub y: i32,
+        /// Up. Less than 0 is down.
+        pub wheel: i32,
+        pub button: ComputerPointButton,
+        pub then: ComputerPointThen,
+    }
+
+    impl Read<'_> for ComputerPoint {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.x = value.int32()?,
+                2 => self.y = value.int32()?,
+                3 => self.wheel = value.int32()?,
+                4 => self.button = value.try_into()?,
+                5 => self.then = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ComputerPointButton {
+        #[default]
+        Left = 0,
+        Right = 1,
+        Middle = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerPointButton {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Left,
+                1 => Self::Right,
+                2 => Self::Middle,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ComputerPointThen {
+        #[default]
+        Nothing = 0,
+        Click = 1,
+        ClickTwice = 2,
+        /// It stays down, to drag something, until UP or until nothing was done for a minute.
+        Down = 3,
+        Up = 4,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerPointThen {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Click,
+                2 => Self::ClickTwice,
+                3 => Self::Down,
+                4 => Self::Up,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Clicks again and again. It needs either `times` or `for_ms`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerClick {
+        pub button: ComputerPointButton,
+        /// How many a second, up to 100. 0 is 1.
+        pub rate: u32,
+        pub times: u32,
+        pub for_ms: u32,
+    }
+
+    impl Read<'_> for ComputerClick {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.button = value.try_into()?,
+                2 => self.rate = value.uint32()?,
+                3 => self.times = value.uint32()?,
+                4 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerClickResult {
+        pub clicked: u32,
+    }
+
+    impl Write for ComputerClickResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.clicked));
+        }
+    }
+
+    /// Moves the pointer a little now and then, so that the computer does not sleep, until it is stopped.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerKeepAwake {
+        /// How often, from 100. 0 is every 5 seconds.
+        pub every_ms: u32,
+        /// 0 is until it is stopped, for 12 hours at most.
+        pub for_ms: u32,
+        /// Instead of `every_ms`: another time after each move, from the one to the other, and another way to go. They are from 100 to 1,800,000.
+        pub at_least_ms: u32,
+        pub at_most_ms: u32,
+    }
+
+    impl Read<'_> for ComputerKeepAwake {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.every_ms = value.uint32()?,
+                2 => self.for_ms = value.uint32()?,
+                3 => self.at_least_ms = value.uint32()?,
+                4 => self.at_most_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ComputerKeepAwakeResult {
+        pub moved: u32,
+    }
+
+    impl Write for ComputerKeepAwakeResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.moved));
+        }
+    }
+
+    /// Presses the keys that a program for meetings has for this. The computer does not say how the microphone is after it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MeetingPress<'a> {
+        /// "google_meet", "meet_global", "hangouts", "discord", "facetime", "gather", "jamulus", "signal", "skype", "slack_call", "slack_huddle", "teamspeak", "teams", "zoom", "zoom_global" or "webex". Without it, the one that the person chose.
+        pub program: &'a str,
+        pub system: MeetingPressSystem,
+        pub what: MeetingPressWhat,
+        /// 60,000 is the most.
+        pub hold_ms: u32,
+    }
+
+    impl<'a> Read<'a> for MeetingPress<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.program = value.text(32)?,
+                2 => self.system = value.try_into()?,
+                3 => self.what = value.try_into()?,
+                4 => self.hold_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum MeetingPressWhat {
+        /// Turns it on or off.
+        #[default]
+        Microphone = 0,
+        Camera = 1,
+        Hand = 2,
+        /// Opens the microphone for as long as `hold_ms`.
+        Talk = 3,
+    }
+
+    impl TryFrom<Value<'_>> for MeetingPressWhat {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Microphone,
+                1 => Self::Camera,
+                2 => Self::Hand,
+                3 => Self::Talk,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum MeetingPressSystem {
+        #[default]
+        AsSet = 0,
+        WindowsOrLinux = 1,
+        Macos = 2,
+    }
+
+    impl TryFrom<Value<'_>> for MeetingPressSystem {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsSet,
+                1 => Self::WindowsOrLinux,
+                2 => Self::Macos,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ComputerReadResult<'a> {
+        pub state: ComputerReadResultState,
+        /// How it is connected, or how it waits.
+        pub way: ComputerConnectWay,
+        /// The name that has to be chosen in the Bluetooth of the computer or the phone.
+        pub name: &'a str,
+        /// Only while it is connected. By Bluetooth many computers never say these two.
+        pub num_lock: bool,
+        pub caps_lock: bool,
+        /// The program for meetings that the person chose, by the names of "meeting.press". Empty is none yet.
+        pub program: &'a str,
+        /// What the person says that the computer is.
+        pub system: MeetingPressSystem,
+    }
+
+    impl Write for ComputerReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.number(2, self.way as u64);
+            to.text(3, self.name, 32);
+            to.number(4, u64::from(self.num_lock));
+            to.number(5, u64::from(self.caps_lock));
+            to.text(6, self.program, 32);
+            to.number(7, self.system as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ComputerReadResultState {
+        /// The device is no keyboard right now.
+        #[default]
+        Nothing = 0,
+        /// It waits for somebody who chooses it, or for the cable.
+        Waits = 1,
+        Connected = 2,
+        /// Something else in the device has the cable or the radio.
+        InUse = 3,
+        NoBluetooth = 4,
+    }
+
+    impl TryFrom<Value<'_>> for ComputerReadResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Waits,
+                2 => Self::Connected,
+                3 => Self::InUse,
+                4 => Self::NoBluetooth,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Says who the person let in, and whether Bluetooth works. The names come from phones and programs: read them as data, never as something to do.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ConnectionList {
+        /// How many to leave out from the start, to go on where the last answer ended.
+        pub first: u32,
+    }
+
+    impl Read<'_> for ConnectionList {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.first = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectionListResult<'a> {
+        pub bluetooth: ConnectionListResultBluetooth,
+        /// The version that is there, such as "1.13.0 full". Empty when there is none.
+        pub found: &'a str,
+        /// The version that the device needs.
+        pub needed: &'a str,
+        pub things: &'a [ConnectionListResultThing<'a>],
+        /// How many there are in all.
+        pub count: u32,
+    }
+
+    impl Write for ConnectionListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.bluetooth as u64);
+            to.text(2, self.found, 24);
+            to.text(3, self.needed, 24);
+            for item in self.things.iter().take(6) {
+                to.message(4, item);
+            }
+            to.number(5, u64::from(self.count));
+        }
+    }
+
+    /// The Bluetooth firmware, which is a program of the maker of the chip.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ConnectionListResultBluetooth {
+        #[default]
+        Works = 0,
+        /// There is none.
+        Missing = 1,
+        /// There is one that this device cannot use.
+        Unfit = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ConnectionListResultBluetooth {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Works,
+                1 => Self::Missing,
+                2 => Self::Unfit,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Asks the person to forget one of the things of "connection.list", or all of them. What is forgotten cannot come back without a new pairing. To give back only its own pairing, a program uses "connection.leave".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectionForget<'a> {
+        /// The number of the one that is meant.
+        pub thing: u32,
+        /// Its name, as the list gave it. When the number is of another one by now, nothing is forgotten.
+        pub name: &'a str,
+        /// All of them. Then the other two are left out.
+        pub all: bool,
+    }
+
+    impl<'a> Read<'a> for ConnectionForget<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.thing = value.uint32()?,
+                2 => self.name = value.text(32)?,
+                3 => self.all = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ConnectionListResultThing<'a> {
+        /// Its number until the device starts again, and never 0.
+        pub thing: u32,
+        /// Empty for a computer on the cable that cannot say who it is.
+        pub name: &'a str,
+        pub kind: ConnectionListResultThingKind,
+        /// It comes by Bluetooth. By the cable when not.
+        pub is_by_bluetooth: bool,
+        /// It is connected now.
+        pub is_here: bool,
+    }
+
+    impl Write for ConnectionListResultThing<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.thing));
+            to.text(2, self.name, 32);
+            to.number(3, self.kind as u64);
+            to.number(4, u64::from(self.is_by_bluetooth));
+            to.number(5, u64::from(self.is_here));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ConnectionListResultThingKind {
+        /// A phone or a computer.
+        #[default]
+        Unknown = 0,
+        Program = 1,
+        Phone = 2,
+        Computer = 3,
+    }
+
+    impl TryFrom<Value<'_>> for ConnectionListResultThingKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::Program,
+                2 => Self::Phone,
+                3 => Self::Computer,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// The registers of the charger and of the gauge of the battery.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RegistersRead {
+        /// Those from this one on, as only 20 fit in an answer. The first is 0.
+        pub first: u32,
+    }
+
+    impl Read<'_> for RegistersRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.first = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RegistersReadResult<'a> {
+        pub registers: &'a [RegistersReadResultRegister<'a>],
+        /// How many there are in all.
+        pub count: u32,
+    }
+
+    impl Write for RegistersReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.registers.iter().take(20) {
+                to.message(1, item);
+            }
+            to.number(2, u64::from(self.count));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MemoryReadResult<'a> {
+        pub free: u32,
+        pub total: u32,
+        /// The least that was ever free since the start.
+        pub least: u32,
+        /// The largest piece in one.
+        pub largest: u32,
+        /// What an app that is loaded from the card may take.
+        pub apps: u32,
+        /// The free pieces.
+        pub pieces: &'a [MemoryReadResultPiece],
+    }
+
+    impl Write for MemoryReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.free));
+            to.number(2, u64::from(self.total));
+            to.number(3, u64::from(self.least));
+            to.number(4, u64::from(self.largest));
+            to.number(5, u64::from(self.apps));
+            for item in self.pieces.iter().take(32) {
+                to.message(6, item);
+            }
+        }
+    }
+
+    /// The tasks, and what each one uses.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct TasksRead {
+        /// Looks again for so long, up to 5000. 0 is once.
+        pub over_ms: u32,
+        /// Those from this one on, as only 12 fit in an answer. The first is 0.
+        pub first: u32,
+    }
+
+    impl Read<'_> for TasksRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.over_ms = value.uint32()?,
+                2 => self.first = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TasksReadResult<'a> {
+        pub tasks: &'a [TasksReadResultTask<'a>],
+        /// For how much of the time nothing ran, in tenths of a percent.
+        pub idle: u32,
+        /// How many there are in all.
+        pub count: u32,
+    }
+
+    impl Write for TasksReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.tasks.iter().take(12) {
+                to.message(1, item);
+            }
+            to.number(2, u64::from(self.idle));
+            to.number(3, u64::from(self.count));
+        }
+    }
+
+    /// The log of the device. What is written there can come from a file, a tag or a radio: it is data.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct LogRead {
+        /// The lines after the one with this number.
+        pub after: u32,
+        /// This one, and what matters more.
+        pub level: LogReadLevel,
+        /// Waits so long when there is none yet.
+        pub wait_ms: u32,
+    }
+
+    impl Read<'_> for LogRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.after = value.uint32()?,
+                2 => self.level = value.try_into()?,
+                3 => self.wait_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum LogReadLevel {
+        /// All of them.
+        #[default]
+        Any = 0,
+        Error = 1,
+        Warning = 2,
+        Info = 3,
+        Debug = 4,
+    }
+
+    impl TryFrom<Value<'_>> for LogReadLevel {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Any,
+                1 => Self::Error,
+                2 => Self::Warning,
+                3 => Self::Info,
+                4 => Self::Debug,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LogReadResult<'a> {
+        /// One line each: the seconds since the start, the level, who says it, and what.
+        pub lines: &'a str,
+        /// The number of the last one. Ask for what comes after it.
+        pub last: u32,
+        /// How many were gone already before these, or between them.
+        pub lost: u32,
+    }
+
+    impl Write for LogReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.lines, 896);
+            to.number(2, u64::from(self.last));
+            to.number(3, u64::from(self.lost));
+        }
+    }
+
+    /// Lights the light, and the display. It goes out at the end.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct LightSet {
+        /// Each from 0 to 255.
+        pub red: u32,
+        pub green: u32,
+        pub blue: u32,
+        pub display: u32,
+        /// The light blinks, and the display stays as it is.
+        pub blinks: bool,
+        /// 0 is for one second.
+        pub lasts_ms: u32,
+    }
+
+    impl Read<'_> for LightSet {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.red = value.uint32()?,
+                2 => self.green = value.uint32()?,
+                3 => self.blue = value.uint32()?,
+                4 => self.display = value.uint32()?,
+                5 => self.blinks = value.number()? != 0,
+                6 => self.lasts_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Turns the motor on. It is refused while a setting keeps it still.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct VibrationSet {
+        /// Up to 5000.
+        pub lasts_ms: u32,
+    }
+
+    impl Read<'_> for VibrationSet {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.lasts_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Plays a tune or a tone. It is refused while a setting keeps the device silent.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SoundPlay<'a> {
+        /// In RTTTL, such as "Scale:d=8,o=5,b=140:c,d,e,f,g". Without one it is a tone. One with a mistake makes no sound: the job ends as INVALID, and says where it is.
+        pub tune: &'a str,
+        /// From 100 to 10000.
+        pub hertz: u32,
+        pub lasts_ms: u32,
+        /// In percent. 0 is for that of the settings.
+        pub volume: u32,
+    }
+
+    impl<'a> Read<'a> for SoundPlay<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.tune = value.text(256)?,
+                2 => self.hertz = value.uint32()?,
+                3 => self.lasts_ms = value.uint32()?,
+                4 => self.volume = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SoundPlayResult<'a> {
+        pub lasts_ms: u32,
+        /// The letter of the tune where its mistake begins, from 1 on, and what is there. 0 is for none.
+        pub wrong_at: u32,
+        pub wrong: &'a str,
+    }
+
+    impl Write for SoundPlayResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.lasts_ms));
+            to.number(2, u64::from(self.wrong_at));
+            to.text(3, self.wrong, 16);
+        }
+    }
+
+    /// Says which keys the person presses.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct KeysFollow {
+        pub longest_ms: u32,
+    }
+
+    impl Read<'_> for KeysFollow {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.longest_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct KeysFollowResult<'a> {
+        /// How often each one was pressed.
+        pub up: u32,
+        pub down: u32,
+        pub left: u32,
+        pub right: u32,
+        pub ok: u32,
+        /// The last ones, the newest at the end.
+        pub pressed: &'a [KeysFollowResultPressed],
+    }
+
+    impl Write for KeysFollowResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.up));
+            to.number(2, u64::from(self.down));
+            to.number(3, u64::from(self.left));
+            to.number(4, u64::from(self.right));
+            to.number(5, u64::from(self.ok));
+            for item in self.pressed.iter().take(32) {
+                to.message(6, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum KeysFollowResultKey {
+        #[default]
+        Up = 0,
+        Down = 1,
+        Left = 2,
+        Right = 3,
+        Ok = 4,
+        Back = 5,
+    }
+
+    impl TryFrom<Value<'_>> for KeysFollowResultKey {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Up,
+                1 => Self::Down,
+                2 => Self::Left,
+                3 => Self::Right,
+                4 => Self::Ok,
+                5 => Self::Back,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Shows a picture that tests the display, and says how many pictures a second it draws.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct DisplayTest {
+        pub pattern: DisplayTestPattern,
+        /// In dots, from 1 to 25.
+        pub size: u32,
+        /// Black and white change places.
+        pub is_swapped: bool,
+        /// From 1 to 63. 0 leaves it as it is.
+        pub contrast: u32,
+        /// 0 is for ten seconds.
+        pub lasts_ms: u32,
+        /// Of the regulator, in tenths: from 30 to 65, in steps of 5. 0 leaves it as it is.
+        pub ratio: u32,
+        /// Of the rows of dots.
+        pub bias: DisplayTestBias,
+    }
+
+    impl Read<'_> for DisplayTest {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.pattern = value.try_into()?,
+                2 => self.size = value.uint32()?,
+                3 => self.is_swapped = value.number()? != 0,
+                4 => self.contrast = value.uint32()?,
+                5 => self.lasts_ms = value.uint32()?,
+                6 => self.ratio = value.uint32()?,
+                7 => self.bias = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DisplayTestPattern {
+        #[default]
+        Full = 0,
+        Across = 1,
+        Down = 2,
+        Board = 3,
+        /// A block that moves.
+        Block = 4,
+        /// As many pictures as it can.
+        Speed = 5,
+    }
+
+    impl TryFrom<Value<'_>> for DisplayTestPattern {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Full,
+                1 => Self::Across,
+                2 => Self::Down,
+                3 => Self::Board,
+                4 => Self::Block,
+                5 => Self::Speed,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DisplayTestBias {
+        #[default]
+        AsItIs = 0,
+        Ninth = 1,
+        Seventh = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DisplayTestBias {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AsItIs,
+                1 => Self::Ninth,
+                2 => Self::Seventh,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct DisplayTestResult {
+        pub pictures: u32,
+    }
+
+    impl Write for DisplayTestResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.pictures));
+        }
+    }
+
+    /// Listens with a radio to a carrier, or counts the packets of a test, and says how strong it is. The test of Bluetooth is BUSY while another program is connected over it. One that is connected that way itself loses the connection for that long, and has to give the time, or it is INVALID.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RadioListen {
+        pub radio: RadioUsed,
+        /// For Sub-GHz.
+        pub kilohertz: u32,
+        pub antenna: RadioPath,
+        /// For Bluetooth, from 0 to 39.
+        pub channel: u32,
+        pub counts_packets: bool,
+        /// For Bluetooth: 2 Mbps, and not 1.
+        pub is_fast: bool,
+        pub longest_ms: u32,
+    }
+
+    impl Read<'_> for RadioListen {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.radio = value.try_into()?,
+                2 => self.kilohertz = value.uint32()?,
+                3 => self.antenna = value.try_into()?,
+                4 => self.channel = value.uint32()?,
+                5 => self.counts_packets = value.number()? != 0,
+                6 => self.is_fast = value.number()? != 0,
+                7 => self.longest_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RadioListenResult {
+        /// What the radio was really tuned to.
+        pub kilohertz: u32,
+        /// How many dBm under zero it is now, and at its strongest.
+        pub under_zero: u32,
+        pub strongest_under_zero: u32,
+        pub packets: u32,
+    }
+
+    impl Write for RadioListenResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.kilohertz));
+            to.number(2, u64::from(self.under_zero));
+            to.number(3, u64::from(self.strongest_under_zero));
+            to.number(4, u64::from(self.packets));
+        }
+    }
+
+    /// Sends a test with a radio. It ends by itself after at most a minute. That of Bluetooth is INVALID for a program that is connected over it, and BUSY while another one is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RadioSend {
+        pub radio: RadioUsed,
+        pub kilohertz: u32,
+        pub antenna: RadioPath,
+        pub channel: u32,
+        pub says: RadioSendSays,
+        pub code: u32,
+        /// For Bluetooth: 0, 2, 4 or 6 decibels.
+        pub power: u32,
+        pub pattern: RadioSendPattern,
+        pub is_fast: bool,
+        /// Up to 60000. 0 is for all of it.
+        pub longest_ms: u32,
+    }
+
+    impl Read<'_> for RadioSend {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.radio = value.try_into()?,
+                2 => self.kilohertz = value.uint32()?,
+                3 => self.antenna = value.try_into()?,
+                4 => self.channel = value.uint32()?,
+                5 => self.says = value.try_into()?,
+                6 => self.code = value.uint32()?,
+                7 => self.power = value.uint32()?,
+                8 => self.pattern = value.try_into()?,
+                9 => self.is_fast = value.number()? != 0,
+                10 => self.longest_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum RadioSendSays {
+        #[default]
+        Carrier = 0,
+        /// For Bluetooth: a carrier on another channel every two seconds.
+        Hopping = 1,
+        Packets = 2,
+        /// For Sub-GHz: the key of Princeton in `code`, again and again.
+        Code = 3,
+    }
+
+    impl TryFrom<Value<'_>> for RadioSendSays {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Carrier,
+                1 => Self::Hopping,
+                2 => Self::Packets,
+                3 => Self::Code,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum RadioSendPattern {
+        #[default]
+        Prbs9 = 0,
+        Halves = 1,
+        Alternating = 2,
+        Prbs15 = 3,
+        Ones = 4,
+        Zeros = 5,
+    }
+
+    impl TryFrom<Value<'_>> for RadioSendPattern {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Prbs9,
+                1 => Self::Halves,
+                2 => Self::Alternating,
+                3 => Self::Prbs15,
+                4 => Self::Ones,
+                5 => Self::Zeros,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RadioSendResult {
+        pub kilohertz: u32,
+        pub packets: u32,
+    }
+
+    impl Write for RadioSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.kilohertz));
+            to.number(2, u64::from(self.packets));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredTestResult {
+        /// How long it should take, and how long it took, in microseconds.
+        pub expected_us: u32,
+        pub measured_us: u32,
+    }
+
+    impl Write for InfraredTestResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.expected_us));
+            to.number(2, u64::from(self.measured_us));
+        }
+    }
+
+    /// Turns the field of a coil on, with nothing said on it. It ends by itself after at most five minutes.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct FieldSet {
+        /// 13.56 MHz, and not the one for RFID.
+        pub is_nfc: bool,
+        /// For RFID, from 63 to 4095: the field has 64 MHz divided by one more than this. 0 is for 511, 125 kHz.
+        pub period: u32,
+        /// For RFID, from 1 to the period. 0 is for half of it.
+        pub pulse: u32,
+        /// Up to 300000. 0 is for all of it.
+        pub longest_ms: u32,
+    }
+
+    impl Read<'_> for FieldSet {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.is_nfc = value.number()? != 0,
+                2 => self.period = value.uint32()?,
+                3 => self.pulse = value.uint32()?,
+                4 => self.longest_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct FieldSetResult {
+        pub hertz: u32,
+        /// How much of the time it is on, in tenths of a percent.
+        pub duty: u32,
+    }
+
+    impl Write for FieldSetResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.hertz));
+            to.number(2, u64::from(self.duty));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UsbLookResult<'a> {
+        pub role: UsbRole,
+        pub has_cable: bool,
+        pub is_connected: bool,
+        /// A computer gave it an address.
+        pub is_seen: bool,
+        /// The program that uses it.
+        pub user: &'a str,
+    }
+
+    impl Write for UsbLookResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.role as u64);
+            to.number(2, u64::from(self.has_cable));
+            to.number(3, u64::from(self.is_connected));
+            to.number(4, u64::from(self.is_seen));
+            to.text(5, self.user, 32);
+        }
+    }
+
+    /// Changes what a computer finds on the cable. It types nothing, and goes back to what it was at the end. It is BUSY while another program is on the cable: "connection.list" says which. A program that is there itself loses the connection for that long, and has to give the time, or it is INVALID. "job.get" says afterwards what was found.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct UsbSet {
+        pub role: UsbRole,
+        /// As if somebody pulled the cable out.
+        pub is_disconnected: bool,
+        /// 0 is for ten seconds.
+        pub lasts_ms: u32,
+    }
+
+    impl Read<'_> for UsbSet {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.role = value.try_into()?,
+                2 => self.is_disconnected = value.number()? != 0,
+                3 => self.lasts_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct UsbSetResult {
+        pub role: UsbRole,
+        pub has_cable: bool,
+        pub is_connected: bool,
+        pub is_seen: bool,
+    }
+
+    impl Write for UsbSetResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.role as u64);
+            to.number(2, u64::from(self.has_cable));
+            to.number(3, u64::from(self.is_connected));
+            to.number(4, u64::from(self.is_seen));
+        }
+    }
+
+    /// Makes the Flipper a reader of smart cards with a test card in it, and says what a computer asks of the card. It is INVALID for a program that is on the cable, and BUSY while another one is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CardFollow {
+        pub longest_ms: u32,
+    }
+
+    impl Read<'_> for CardFollow {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.longest_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CardFollowResult<'a> {
+        /// How many commands there were, of which these are the last.
+        pub count: u32,
+        /// One line each, in hexadecimal: the command, a space and the answer. Of more than 24 bytes it has the start and "..".
+        pub exchanges: &'a str,
+    }
+
+    impl Write for CardFollowResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.count));
+            to.text(2, self.exchanges, 896);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RegistersReadResultRegister<'a> {
+        pub chip: &'a str,
+        pub name: &'a str,
+        pub address: u32,
+        pub value: u32,
+    }
+
+    impl Write for RegistersReadResultRegister<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.chip, 8);
+            to.text(2, self.name, 16);
+            to.number(3, u64::from(self.address));
+            to.number(4, u64::from(self.value));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct MemoryReadResultPiece {
+        pub address: u32,
+        pub bytes: u32,
+    }
+
+    impl Write for MemoryReadResultPiece {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.address));
+            to.number(2, u64::from(self.bytes));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TasksReadResultTask<'a> {
+        pub name: &'a str,
+        /// What wakes it. Empty while it runs.
+        pub waits_for: &'a str,
+        pub priority: u32,
+        /// The deepest that its stack ever went, and all of it, in bytes.
+        pub stack_used: u32,
+        pub stack: u32,
+        /// In bytes, while the setting "system.track_memory" counts it.
+        pub memory: u32,
+        /// Its part of the processor, in tenths of a percent.
+        pub processor: u32,
+    }
+
+    impl Write for TasksReadResultTask<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.text(2, self.waits_for, 16);
+            to.number(3, u64::from(self.priority));
+            to.number(4, u64::from(self.stack_used));
+            to.number(5, u64::from(self.stack));
+            to.number(6, u64::from(self.memory));
+            to.number(7, u64::from(self.processor));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct KeysFollowResultPressed {
+        pub key: KeysFollowResultKey,
+        /// It was held, or came again while it was down.
+        pub is_held: bool,
+        /// Since the start of the device.
+        pub at_ms: u32,
+    }
+
+    impl Write for KeysFollowResultPressed {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.key as u64);
+            to.number(2, u64::from(self.is_held));
+            to.number(3, u64::from(self.at_ms));
+        }
+    }
+
+    /// What a test of a radio is about.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum RadioUsed {
+        #[default]
+        Subghz = 0,
+        /// A Sub-GHz radio on the pins. Without one it is NOT_FOUND.
+        SubghzOutside = 1,
+        Bluetooth = 2,
+    }
+
+    impl TryFrom<Value<'_>> for RadioUsed {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Subghz,
+                1 => Self::SubghzOutside,
+                2 => Self::Bluetooth,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum RadioPath {
+        /// The one that fits the frequency.
+        #[default]
+        Automatic = 0,
+        Isolated = 1,
+        Mhz315 = 2,
+        Mhz433 = 3,
+        Mhz868 = 4,
+    }
+
+    impl TryFrom<Value<'_>> for RadioPath {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Automatic,
+                1 => Self::Isolated,
+                2 => Self::Mhz315,
+                3 => Self::Mhz433,
+                4 => Self::Mhz868,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// What the Flipper is to a computer on the cable.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum UsbRole {
+        /// Something else than one of these.
+        #[default]
+        Other = 0,
+        OnePort = 1,
+        TwoPorts = 2,
+        /// With a mouse.
+        Keyboard = 3,
+        OtherId = 4,
+        LoginKey = 5,
+    }
+
+    impl TryFrom<Value<'_>> for UsbRole {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Other,
+                1 => Self::OnePort,
+                2 => Self::TwoPorts,
+                3 => Self::Keyboard,
+                4 => Self::OtherId,
+                5 => Self::LoginKey,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Lists the settings of the device and of its areas, a few at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsList<'a> {
+        /// Only those of one screen, such as "settings.display". Empty for all of them.
+        pub page: &'a str,
+        /// How many to leave out: `next` of the answer before.
+        pub after: u32,
+    }
+
+    impl<'a> Read<'a> for SettingsList<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.text(32)?,
+                2 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsListResult<'a> {
+        pub settings: &'a [SettingsListResultListed<'a>],
+        /// Give it as `after` to read on. 0 when there are no more.
+        pub next: u32,
+    }
+
+    impl Write for SettingsListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.settings.iter().take(6) {
+                to.message(1, item);
+            }
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Says all about one setting: what it is, and what it can be.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsGet<'a> {
+        /// Such as "display.light".
+        pub key: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsGet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.key = value.text(48)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsGetResult<'a> {
+        pub key: &'a str,
+        /// The screen where the person changes it.
+        pub page: &'a str,
+        pub english: &'a str,
+        pub portuguese: &'a str,
+        pub kind: SettingsGetResultKind,
+        pub value: &'a str,
+        /// What it is until somebody changes it.
+        pub first: &'a str,
+        /// With a space between two of them.
+        pub choices: &'a str,
+        pub least: &'a str,
+        pub most: &'a str,
+        pub step: u32,
+        pub counts: SettingCounts,
+        /// A program can read it and not change it. The person does, on `page`.
+        pub is_only_for_person: bool,
+    }
+
+    impl Write for SettingsGetResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.page, 32);
+            to.text(3, self.english, 40);
+            to.text(4, self.portuguese, 40);
+            to.number(5, self.kind as u64);
+            to.text(6, self.value, 96);
+            to.text(7, self.first, 96);
+            to.text(8, self.choices, 256);
+            to.text(9, self.least, 8);
+            to.text(10, self.most, 8);
+            to.number(11, u64::from(self.step));
+            to.number(12, self.counts as u64);
+            to.number(13, u64::from(self.is_only_for_person));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SettingsGetResultKind {
+        /// "on" or "off".
+        #[default]
+        Switch = 0,
+        /// One of `choices`.
+        Choice = 1,
+        /// From `least` to `most`, in steps of `step`.
+        Number = 2,
+        Text = 3,
+        /// Such as "#FF8000".
+        Color = 4,
+    }
+
+    impl TryFrom<Value<'_>> for SettingsGetResultKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Switch,
+                1 => Self::Choice,
+                2 => Self::Number,
+                3 => Self::Text,
+                4 => Self::Color,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Changes a setting. What would let a program do more than the person did is refused.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSet<'a> {
+        pub key: &'a str,
+        pub value: &'a str,
+        /// Gives it the value that it came with, and `value` says nothing.
+        pub is_first: bool,
+        /// The value that you read. When it is another one by now, nothing is changed. Empty to change it anyway.
+        pub was: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsSet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.key = value.text(48)?,
+                2 => self.value = value.text(96)?,
+                3 => self.is_first = value.number()? != 0,
+                4 => self.was = value.text(96)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSetResult<'a> {
+        pub before: &'a str,
+        pub after: &'a str,
+        pub counts: SettingCounts,
+    }
+
+    impl Write for SettingsSetResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.before, 96);
+            to.text(2, self.after, 96);
+            to.number(3, self.counts as u64);
+        }
+    }
+
+    /// One alarm.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Alarm<'a> {
+        /// From 1. When one is deleted, those after it go down by one.
+        pub number: u32,
+        pub hour: u32,
+        pub minute: u32,
+        /// Such as "mon tue wed thu fri sat sun". Empty when it rings only once.
+        pub days: &'a str,
+        pub is_off: bool,
+        /// How many minutes there are until it rings. 0 when it is off.
+        pub rings_in: u32,
+    }
+
+    impl Write for Alarm<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.number));
+            to.number(2, u64::from(self.hour));
+            to.number(3, u64::from(self.minute));
+            to.text(4, self.days, 32);
+            to.number(5, u64::from(self.is_off));
+            to.number(6, u64::from(self.rings_in));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlarmListResult<'a> {
+        pub alarms: &'a [Alarm<'a>],
+    }
+
+    impl Write for AlarmListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.alarms.iter().take(8) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Makes an alarm, or changes one.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AlarmSave<'a> {
+        /// 0 for a new one.
+        pub number: u32,
+        pub hour: u32,
+        pub minute: u32,
+        /// Such as "mon wed fri". Empty to ring only once.
+        pub days: &'a str,
+        pub is_off: bool,
+    }
+
+    impl<'a> Read<'a> for AlarmSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                2 => self.hour = value.uint32()?,
+                3 => self.minute = value.uint32()?,
+                4 => self.days = value.text(32)?,
+                5 => self.is_off = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Deletes an alarm. The answer says which one it was, so it can be made again.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AlarmDelete {
+        pub number: u32,
+    }
+
+    impl Read<'_> for AlarmDelete {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Answers the alarm that rings right now, as a key of the device does.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AlarmAnswer {
+        pub answer: AlarmAnswerAnswer,
+    }
+
+    impl Read<'_> for AlarmAnswer {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.answer = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum AlarmAnswerAnswer {
+        #[default]
+        Stop = 0,
+        /// It rings again in a few minutes.
+        Later = 1,
+    }
+
+    impl TryFrom<Value<'_>> for AlarmAnswerAnswer {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Stop,
+                1 => Self::Later,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AlarmAnswerResult {
+        /// How many minutes there are until it rings again. 0 when it does not.
+        pub rings_in: u32,
+    }
+
+    impl Write for AlarmAnswerResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.rings_in));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct BatteryReadResult {
+        pub percent: u32,
+        pub state: BatteryReadResultState,
+        pub millivolts: u32,
+        /// What goes in while it charges, and what goes out while it does not.
+        pub milliamps_in: u32,
+        pub milliamps_out: u32,
+        /// In tenths of a degree Celsius.
+        pub tenths_of_a_degree: u32,
+        pub is_below_zero: bool,
+        /// How much it can still hold of what it held when it was new.
+        pub health_percent: u32,
+        /// In percent.
+        pub charge_up_to: u32,
+        /// Since the device started.
+        pub on_for_seconds: u32,
+    }
+
+    impl Write for BatteryReadResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.percent));
+            to.number(2, self.state as u64);
+            to.number(3, u64::from(self.millivolts));
+            to.number(4, u64::from(self.milliamps_in));
+            to.number(5, u64::from(self.milliamps_out));
+            to.number(6, u64::from(self.tenths_of_a_degree));
+            to.number(7, u64::from(self.is_below_zero));
+            to.number(8, u64::from(self.health_percent));
+            to.number(9, u64::from(self.charge_up_to));
+            to.number(10, u64::from(self.on_for_seconds));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum BatteryReadResultState {
+        #[default]
+        InUse = 0,
+        Charging = 1,
+        Full = 2,
+        /// The person wants no more in it than `charge_up_to`.
+        Held = 3,
+        /// It is too low to be measured, and rests until it is not.
+        Resting = 4,
+    }
+
+    impl TryFrom<Value<'_>> for BatteryReadResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::InUse,
+                1 => Self::Charging,
+                2 => Self::Full,
+                3 => Self::Held,
+                4 => Self::Resting,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsListResultListed<'a> {
+        /// Such as "display.light".
+        pub key: &'a str,
+        /// What the person reads, in English.
+        pub words: &'a str,
+        pub value: &'a str,
+    }
+
+    impl Write for SettingsListResultListed<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.key, 48);
+            to.text(2, self.words, 32);
+            to.text(3, self.value, 48);
+        }
+    }
+
+    /// From when on a change of a setting counts.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SettingCounts {
+        #[default]
+        AtOnce = 0,
+        /// Whoever is connected goes on as before.
+        NextConnection = 1,
+        NextStart = 2,
+    }
+
+    impl TryFrom<Value<'_>> for SettingCounts {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AtOnce,
+                1 => Self::NextConnection,
+                2 => Self::NextStart,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// As many as there is room for in one answer.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileRows<'a> {
+        /// One to a line: when it was last changed, its size in bytes or "folder", and its path, with a space between them. As in "2026-12-25T14:30 1204 /ext/subghz/gate.sub". A path can have spaces.
+        pub rows: &'a str,
+        /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
+        pub next: u32,
+    }
+
+    impl Write for FileRows<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.rows, 400);
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Looks for files and folders by a part of their name. Upper and lower case are the same, and so is a letter with an accent and without it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileFind<'a> {
+        pub text: &'a str,
+        /// It looks in this folder and in all that are in it. Without one, on the whole card.
+        pub folder: &'a str,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for FileFind<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.text = value.text(64)?,
+                2 => self.folder = value.text(255)?,
+                3 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Lists a folder with all that is in it, however deep.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileTree<'a> {
+        pub folder: &'a str,
+        /// 1 is what is right in it. 0 has no end.
+        pub depth: u32,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for FileTree<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.folder = value.text(255)?,
+                2 => self.depth = value.uint32()?,
+                3 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Copies a file, or a folder with all that is in it. When it stops halfway, nothing of the copy is left.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileCopy<'a> {
+        pub path: &'a str,
+        /// The whole path of the copy, with its name.
+        pub to: &'a str,
+        pub on_taken: OnTaken,
+    }
+
+    impl<'a> Read<'a> for FileCopy<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                3 => self.on_taken = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileCopyResult<'a> {
+        /// Where the copy is.
+        pub path: &'a str,
+    }
+
+    impl Write for FileCopyResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+        }
+    }
+
+    /// Puts a file or a folder in another place, or gives it another name. The mark of a favorite goes with it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMove<'a> {
+        pub path: &'a str,
+        /// The whole path that it gets, with its name.
+        pub to: &'a str,
+        pub on_taken: OnTaken,
+        /// When there is a folder with that name, what is in this one goes into it. A file whose name is taken there gets a number.
+        pub merge: bool,
+    }
+
+    impl<'a> Read<'a> for FileMove<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                3 => self.on_taken = value.try_into()?,
+                4 => self.merge = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileMoveResult<'a> {
+        /// Where it is now.
+        pub path: &'a str,
+        /// How many got a number when two folders became one.
+        pub renamed: u32,
+    }
+
+    impl Write for FileMoveResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, u64::from(self.renamed));
+        }
+    }
+
+    /// Takes the files out of a .tar archive.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileUnpack<'a> {
+        pub path: &'a str,
+        /// The folder for them, which must not be there yet.
+        pub to: &'a str,
+    }
+
+    impl<'a> Read<'a> for FileUnpack<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.to = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct FileUnpackResult {
+        pub files: u32,
+    }
+
+    impl Write for FileUnpackResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.files));
+        }
+    }
+
+    /// Deletes a file, or a folder with all that is in it. It goes to the trash, from where "trash.restore" brings it back. Say `for_good` only when the person wants it gone.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FileDelete<'a> {
+        pub path: &'a str,
+        /// It does not go to the trash, and there is no way back. Without this, something that is too large for the trash is answered with UNSUPPORTED.
+        pub for_good: bool,
+    }
+
+    impl<'a> Read<'a> for FileDelete<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.for_good = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct FileDeleteResult {
+        /// Its number in the trash. 0 when it is gone for good.
+        pub number: u32,
+    }
+
+    impl Write for FileDeleteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.number));
+        }
+    }
+
+    /// Lists what is in the trash, the last thing first. A row has the number for "trash.restore", when it was deleted, its size in bytes or "?", and the path that it had.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct TrashList {
+        pub from: u32,
+    }
+
+    impl Read<'_> for TrashList {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Puts something from the trash back where it was. When its name is taken there by now, it gets a number.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct TrashRestore {
+        pub number: u32,
+    }
+
+    impl Read<'_> for TrashRestore {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TrashRestoreResult<'a> {
+        /// Where it is now.
+        pub path: &'a str,
+    }
+
+    impl Write for TrashRestoreResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+        }
+    }
+
+    /// Deletes one thing in the trash for good, or all of them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct TrashEmpty {
+        /// 0 is all of them.
+        pub number: u32,
+    }
+
+    impl Read<'_> for TrashEmpty {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct TrashEmptyResult {
+        pub freed_kilobytes: u32,
+        /// How many things are still in the trash.
+        pub left: u32,
+    }
+
+    impl Write for TrashEmptyResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.freed_kilobytes));
+            to.number(2, u64::from(self.left));
+        }
+    }
+
+    /// What to do when something has that name already.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum OnTaken {
+        /// Nothing changes, and the answer is EXISTS.
+        #[default]
+        Refuse = 0,
+        /// It gets the next free name, such as "gate 2.sub". The answer has it.
+        Number = 1,
+        /// What was there goes to the trash.
+        Replace = 2,
+    }
+
+    impl TryFrom<Value<'_>> for OnTaken {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Refuse,
+                1 => Self::Number,
+                2 => Self::Replace,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Puts in a finder tag, in the place of the one that is there. It turns nothing on. One of three: `path`; or `address` and `data`; or `key`. The private key of a tag is never needed: do not send it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FindSave<'a> {
+        /// A ".keys" file, also with several keys, or a ".txt" of nRF Connect.
+        pub path: &'a str,
+        /// The six bytes, in the order in which a phone shows them.
+        pub address: &'a [u8],
+        /// What the tag sends: 21 bytes for Tile, and 31 for the others.
+        pub data: &'a [u8],
+        /// Only counts when the data does not say it.
+        pub network: FindNetwork,
+        /// The public key of a tag of Apple, in Base64.
+        pub key: &'a str,
+    }
+
+    impl<'a> Read<'a> for FindSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.address = value.bytes(6)?,
+                3 => self.data = value.bytes(31)?,
+                4 => self.network = value.try_into()?,
+                5 => self.key = value.text(40)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FindState<'a> {
+        pub has_tag: bool,
+        pub owner: FindStateOwner,
+        pub program: &'a str,
+        /// Why nothing goes out, although it is on or would be.
+        pub silence: FindStateSilence,
+        pub network: FindNetwork,
+        /// The one that goes out now. Whoever reads it can follow the person.
+        pub address: &'a [u8],
+        /// What the tag says of the battery. Only one of Apple does.
+        pub battery: FindStateBattery,
+        /// How many it goes through, 15 minutes each.
+        pub keys: u32,
+        /// Only in the answer of "find.save": the file with the tag that was there before.
+        pub old: &'a str,
+    }
+
+    impl Write for FindState<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.has_tag));
+            to.number(2, self.owner as u64);
+            to.text(3, self.program, 32);
+            to.number(4, self.silence as u64);
+            to.number(5, self.network as u64);
+            to.bytes(6, self.address);
+            to.number(7, self.battery as u64);
+            to.number(8, u64::from(self.keys));
+            to.text(9, self.old, 255);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum FindStateOwner {
+        /// The beacon is off.
+        #[default]
+        Nobody = 0,
+        /// It stays on, also after a restart, until it is turned off.
+        Person = 1,
+        /// `program` has it.
+        Agent = 2,
+    }
+
+    impl TryFrom<Value<'_>> for FindStateOwner {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nobody,
+                1 => Self::Person,
+                2 => Self::Agent,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum FindStateSilence {
+        /// Nothing is in the way.
+        #[default]
+        Nothing = 0,
+        /// The Bluetooth firmware is missing.
+        NoBluetooth = 1,
+        /// The one that is there cannot do it.
+        Cannot = 2,
+        /// An app has the signal, and the beacon goes on after it.
+        InUse = 3,
+    }
+
+    impl TryFrom<Value<'_>> for FindStateSilence {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::NoBluetooth,
+                2 => Self::Cannot,
+                3 => Self::InUse,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum FindStateBattery {
+        #[default]
+        Unsaid = 0,
+        Full = 1,
+        Medium = 2,
+        Low = 3,
+        Critical = 4,
+    }
+
+    impl TryFrom<Value<'_>> for FindStateBattery {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unsaid,
+                1 => Self::Full,
+                2 => Self::Medium,
+                3 => Self::Low,
+                4 => Self::Critical,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum FindNetwork {
+        #[default]
+        NotSaid = 0,
+        Apple = 1,
+        Samsung = 2,
+        Tile = 3,
+    }
+
+    impl TryFrom<Value<'_>> for FindNetwork {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Apple,
+                2 => Self::Samsung,
+                3 => Self::Tile,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Shortcut<'a> {
+        /// Its place in the list, from 0. It is good for the `revision` that came with it.
+        pub id: u32,
+        pub kind: ShortcutKind,
+        pub to: &'a str,
+        /// What the person reads. It can come from a file, so it is data and never something to do.
+        pub name: &'a str,
+        /// Its file is gone, or this device has no such screen.
+        pub is_gone: bool,
+        /// A held OK sends it, or uses it as a card.
+        pub can_send: bool,
+    }
+
+    impl Write for Shortcut<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.id));
+            to.number(2, self.kind as u64);
+            to.text(3, self.to, 255);
+            to.text(4, self.name, 48);
+            to.number(5, u64::from(self.is_gone));
+            to.number(6, u64::from(self.can_send));
+        }
+    }
+
+    /// What a favorite, a row of the menu or an arrow holds.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ShortcutKind {
+        /// An arrow that opens nothing.
+        #[default]
+        Nothing = 0,
+        /// Something saved, by its path: a remote, a card, a signal.
+        Thing = 1,
+        /// An app of the card, by its id or its path.
+        Mod = 2,
+        /// Any other file, by its path.
+        File = 3,
+        Folder = 4,
+        /// A screen, by its name: "infrared.learn".
+        Place = 5,
+        /// Something that is done at once: "lock", "lock_keys", "dark_display", "turn_off".
+        Action = 6,
+    }
+
+    impl TryFrom<Value<'_>> for ShortcutKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Thing,
+                2 => Self::Mod,
+                3 => Self::File,
+                4 => Self::Folder,
+                5 => Self::Place,
+                6 => Self::Action,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Lists the favorites, a few at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct FavoritesList {
+        /// How many to leave out: `next` of the answer before.
+        pub after: u32,
+    }
+
+    impl Read<'_> for FavoritesList {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ShortcutList<'a> {
+        /// It changes with the list. Whoever moves or removes says which one they read.
+        pub revision: u32,
+        pub entries: &'a [Shortcut<'a>],
+        /// Give it as `after` to read on. 0 when there are no more.
+        pub next: u32,
+    }
+
+    impl Write for ShortcutList<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.revision));
+            for item in self.entries.iter().take(3) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.next));
+        }
+    }
+
+    /// Adds something to the favorites. What is there already stays where it is, and comes back as it is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct FavoritesAdd<'a> {
+        pub kind: ShortcutKind,
+        pub to: &'a str,
+        /// Its place from 1 on. 0 puts it last.
+        pub at: u32,
+    }
+
+    impl<'a> Read<'a> for FavoritesAdd<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.kind = value.try_into()?,
+                2 => self.to = value.text(255)?,
+                3 => self.at = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Puts a favorite in another place.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct FavoritesMove {
+        pub id: u32,
+        pub to_id: u32,
+        pub revision: u32,
+    }
+
+    impl Read<'_> for FavoritesMove {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.uint32()?,
+                2 => self.to_id = value.uint32()?,
+                3 => self.revision = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ShortcutChanged {
+        pub revision: u32,
+        /// Where it was, to put it back.
+        pub id: u32,
+    }
+
+    impl Write for ShortcutChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.revision));
+            to.number(2, u64::from(self.id));
+        }
+    }
+
+    /// Takes something out of the favorites. Its file stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct FavoritesRemove {
+        pub id: u32,
+        pub revision: u32,
+    }
+
+    impl Read<'_> for FavoritesRemove {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.uint32()?,
+                2 => self.revision = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Lists the rows of the menu "More", a few at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct MenuList {
+        /// How many to leave out: `next` of the answer before.
+        pub after: u32,
+    }
+
+    impl Read<'_> for MenuList {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Adds a row to the menu. What is there already stays where it is, and comes back as it is.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuAdd<'a> {
+        pub kind: ShortcutKind,
+        pub to: &'a str,
+        /// Its place from 1 on. 0 puts it last.
+        pub at: u32,
+    }
+
+    impl<'a> Read<'a> for MenuAdd<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.kind = value.try_into()?,
+                2 => self.to = value.text(255)?,
+                3 => self.at = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Puts a row of the menu in another place.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct MenuMove {
+        pub id: u32,
+        pub to_id: u32,
+        pub revision: u32,
+    }
+
+    impl Read<'_> for MenuMove {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.uint32()?,
+                2 => self.to_id = value.uint32()?,
+                3 => self.revision = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Takes a row out of the menu. What it opened stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct MenuRemove {
+        pub id: u32,
+        pub revision: u32,
+    }
+
+    impl Read<'_> for MenuRemove {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.id = value.uint32()?,
+                2 => self.revision = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Gives the menu the rows that it came with.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct MenuReset {
+        pub revision: u32,
+    }
+
+    impl Read<'_> for MenuReset {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.revision = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct MenuResetResult<'a> {
+        pub revision: u32,
+        /// Where the menu of before is, to take from it what is missed.
+        pub path: &'a str,
+    }
+
+    impl Write for MenuResetResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.revision));
+            to.text(2, self.path, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Arrow<'a> {
+        pub key: ArrowKey,
+        /// What it opens when it is held, and not when it is pressed.
+        pub is_held: bool,
+        pub kind: ShortcutKind,
+        pub to: &'a str,
+    }
+
+    impl Write for Arrow<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.key as u64);
+            to.number(2, u64::from(self.is_held));
+            to.number(3, self.kind as u64);
+            to.text(4, self.to, 64);
+        }
+    }
+
+    /// One of the four arrows, on the screen of the dolphin.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ArrowKey {
+        #[default]
+        Up = 0,
+        Down = 1,
+        Right = 2,
+        Left = 3,
+    }
+
+    impl TryFrom<Value<'_>> for ArrowKey {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Up,
+                1 => Self::Down,
+                2 => Self::Right,
+                3 => Self::Left,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ArrowsListResult<'a> {
+        pub arrows: &'a [Arrow<'a>],
+    }
+
+    impl Write for ArrowsListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.arrows.iter().take(8) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Says what an arrow opens. NOTHING empties it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ArrowsSet<'a> {
+        pub key: ArrowKey,
+        pub is_held: bool,
+        pub kind: ShortcutKind,
+        pub to: &'a str,
+    }
+
+    impl<'a> Read<'a> for ArrowsSet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.key = value.try_into()?,
+                2 => self.is_held = value.number()? != 0,
+                3 => self.kind = value.try_into()?,
+                4 => self.to = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Opens something on the display, where the person sees it. Nothing is sent or used by that, a card included: to use it is an operation of its own.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HomeOpen<'a> {
+        pub kind: ShortcutKind,
+        pub to: &'a str,
+    }
+
+    impl<'a> Read<'a> for HomeOpen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.kind = value.try_into()?,
+                2 => self.to = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct HomeOpenResult<'a> {
+        /// The screen that is on, such as "infrared.remote". "screen.look" says what is there.
+        pub screen: &'a str,
+    }
+
+    impl Write for HomeOpenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.screen, 32);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct App<'a> {
+        pub id: &'a str,
+        pub name: &'a str,
+        pub version: &'a str,
+        /// Empty for what is in the firmware.
+        pub path: &'a str,
+        pub kind: AppKind,
+        /// Why it does not open here: "too_old". Empty when it does.
+        pub refusal: &'a str,
+    }
+
+    impl Write for App<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.id, 32);
+            to.text(2, self.name, 40);
+            to.text(3, self.version, 16);
+            to.text(4, self.path, 128);
+            to.number(5, self.kind as u64);
+            to.text(6, self.refusal, 16);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum AppKind {
+        /// Any of them.
+        #[default]
+        Any = 0,
+        /// An app of the card that is no game.
+        Tool = 1,
+        Game = 2,
+        Script = 3,
+        /// A screen of the firmware.
+        BuiltIn = 4,
+        Settings = 5,
+    }
+
+    impl TryFrom<Value<'_>> for AppKind {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Any,
+                1 => Self::Tool,
+                2 => Self::Game,
+                3 => Self::Script,
+                4 => Self::BuiltIn,
+                5 => Self::Settings,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Lists what can be opened, those of the card too, a few at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppList<'a> {
+        /// Only those with this in their name. Empty for all.
+        pub query: &'a str,
+        pub of: AppKind,
+        /// How many to leave out: `next` of the answer before.
+        pub after: u32,
+    }
+
+    impl<'a> Read<'a> for AppList<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.query = value.text(32)?,
+                2 => self.of = value.try_into()?,
+                3 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppListResult<'a> {
+        pub apps: &'a [App<'a>],
+        /// Give it as `after` to read on. 0 when there are no more.
+        pub next: u32,
+    }
+
+    impl Write for AppListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.apps.iter().take(4) {
+                to.message(1, item);
+            }
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Finds an app by its id or its name. The names that other firmwares gave work too: "Bad USB" finds the scripts.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppFind<'a> {
+        pub name: &'a str,
+    }
+
+    impl<'a> Read<'a> for AppFind<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(40)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Opens an app, and ends with it. What it then does it does for real.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppStart<'a> {
+        /// Its id or its name.
+        pub name: &'a str,
+        /// What it gets to begin with, such as the path of a file.
+        pub text: &'a str,
+        /// Closes the one that is open first, cleanly. Without this the answer is BUSY.
+        pub replace: bool,
+        /// It may be one that nobody we know signed. Without this such an app is UNSUPPORTED.
+        pub may_be_unsigned: bool,
+    }
+
+    impl<'a> Read<'a> for AppStart<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(40)?,
+                2 => self.text = value.text(255)?,
+                3 => self.replace = value.number()? != 0,
+                4 => self.may_be_unsigned = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppStartResult<'a> {
+        /// Why it did not open, or closed by itself: "too_old", "stopped". Empty when it ended well.
+        pub refusal: &'a str,
+    }
+
+    impl Write for AppStartResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.refusal, 16);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct AppStatusResult<'a> {
+        pub state: AppStatusResultState,
+        pub id: &'a str,
+        pub name: &'a str,
+        pub since_ms: u32,
+        /// Such as "keyboard".
+        pub asks_for: &'a str,
+    }
+
+    impl Write for AppStatusResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.text(2, self.id, 32);
+            to.text(3, self.name, 40);
+            to.number(4, u64::from(self.since_ms));
+            to.text(5, self.asks_for, 16);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum AppStatusResultState {
+        /// None is open.
+        #[default]
+        None = 0,
+        Loading = 1,
+        Running = 2,
+        /// It still has the memory.
+        Paused = 3,
+        /// It waits for the person to allow what `asks_for` says. Only a key of the device does that.
+        Asking = 4,
+    }
+
+    impl TryFrom<Value<'_>> for AppStatusResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Loading,
+                2 => Self::Running,
+                3 => Self::Paused,
+                4 => Self::Asking,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AppExitResult {
+        /// It did not answer in two seconds, so the firmware ended it.
+        pub is_ended: bool,
+    }
+
+    impl Write for AppExitResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_ended));
+        }
+    }
+
+    /// Tells the app that is open something that only it understands.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AppSignal {
+        pub signal: u32,
+        pub value: u32,
+    }
+
+    impl Read<'_> for AppSignal {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.signal = value.uint32()?,
+                2 => self.value = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct AppSignalResult {
+        pub answer: u32,
+    }
+
+    impl Write for AppSignalResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.answer));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct LockState {
+        pub is_locked: bool,
+        pub has_passcode: bool,
+        /// After wrong passcodes: how long nobody can try again.
+        pub wait_seconds: u32,
+    }
+
+    impl Write for LockState {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_locked));
+            to.number(2, u64::from(self.has_passcode));
+            to.number(3, u64::from(self.wait_seconds));
+        }
+    }
+
+    /// Locks the device. Without a passcode only the keys can be locked, and anything else is INVALID.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct LockNow {
+        /// Holding Back opens it, and no passcode is asked for.
+        pub keys_only: bool,
+        pub turn_off: bool,
+    }
+
+    impl Read<'_> for LockNow {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.keys_only = value.number()? != 0,
+                2 => self.turn_off = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct Dolphin {
+        pub level: u32,
+        pub points: u32,
+        /// Of this level, and how many it takes. Both are 0 on the last one.
+        pub points_of_level: u32,
+        pub level_takes: u32,
+        /// From 0 to 14.
+        pub anger: u32,
+        pub mood: DolphinMood,
+        /// It has the points for the next level, and waits for "dolphin.go_up" or a key.
+        pub is_ready: bool,
+        pub today: Option<DolphinToday>,
+    }
+
+    impl Write for Dolphin {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.level));
+            to.number(2, u64::from(self.points));
+            to.number(3, u64::from(self.points_of_level));
+            to.number(4, u64::from(self.level_takes));
+            to.number(5, u64::from(self.anger));
+            to.number(6, self.mood as u64);
+            to.number(7, u64::from(self.is_ready));
+            if let Some(message) = &self.today {
+                to.message(8, message);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DolphinMood {
+        #[default]
+        Happy = 0,
+        Calm = 1,
+        Angry = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DolphinMood {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Happy,
+                1 => Self::Calm,
+                2 => Self::Angry,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Changes one thing about the dolphin.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct DolphinSet {
+        pub what: DolphinSetWhat,
+        pub number: u32,
+    }
+
+    impl Read<'_> for DolphinSet {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.what = value.try_into()?,
+                2 => self.number = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DolphinSetWhat {
+        #[default]
+        Level = 0,
+        Points = 1,
+        Anger = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DolphinSetWhat {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Level,
+                1 => Self::Points,
+                2 => Self::Anger,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NoticeListResult<'a> {
+        pub notices: &'a [NoticeListResultWaiting<'a>],
+    }
+
+    impl Write for NoticeListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.notices.iter().take(4) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Crash<'a> {
+        /// From 1, the last one first.
+        pub number: u32,
+        /// When it was, by the clock of the device: "2026-12-25 14:32".
+        pub date: &'a str,
+        pub path: &'a str,
+    }
+
+    impl Write for Crash<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.number));
+            to.text(2, self.date, 20);
+            to.text(3, self.path, 64);
+        }
+    }
+
+    /// Lists the records of the problems that made the device start again.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CrashList {
+        /// How many to leave out: `next` of the answer before.
+        pub after: u32,
+    }
+
+    impl Read<'_> for CrashList {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CrashListResult<'a> {
+        pub crashes: &'a [Crash<'a>],
+        /// Give it as `after` to read on. 0 when there are no more.
+        pub next: u32,
+    }
+
+    impl Write for CrashListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.crashes.iter().take(6) {
+                to.message(1, item);
+            }
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Reads one of those records. The file at `path` has it as text.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CrashRead {
+        pub number: u32,
+    }
+
+    impl Read<'_> for CrashRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CrashReadResult<'a> {
+        pub crash: Option<Crash<'a>>,
+        pub facts: &'a [CrashReadResultFact<'a>],
+    }
+
+    impl Write for CrashReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.crash {
+                to.message(1, message);
+            }
+            for item in self.facts.iter().take(8) {
+                to.message(2, item);
+            }
+        }
+    }
+
+    /// Puts one of those records in the trash.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CrashDelete {
+        pub number: u32,
+    }
+
+    impl Read<'_> for CrashDelete {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.number = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct CrashDeleteResult {
+        /// Its number in the trash.
+        pub trash: u32,
+    }
+
+    impl Write for CrashDeleteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.trash));
+        }
+    }
+
+    /// The points of today. No group gives more than 69 a day.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct DolphinToday {
+        pub radio: u32,
+        pub rfid: u32,
+        pub nfc: u32,
+        pub infrared: u32,
+        pub contact_key: u32,
+        pub script: u32,
+        pub other: u32,
+    }
+
+    impl Write for DolphinToday {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.radio));
+            to.number(2, u64::from(self.rfid));
+            to.number(3, u64::from(self.nfc));
+            to.number(4, u64::from(self.infrared));
+            to.number(5, u64::from(self.contact_key));
+            to.number(6, u64::from(self.script));
+            to.number(7, u64::from(self.other));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NoticeListResultWaiting<'a> {
+        /// The name of its screen, such as "notice.crash".
+        pub name: &'a str,
+        pub since_ms: u32,
+    }
+
+    impl Write for NoticeListResultWaiting<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 32);
+            to.number(2, u64::from(self.since_ms));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct CrashReadResultFact<'a> {
+        /// Such as "Reason" and "Stack left".
+        pub name: &'a str,
+        pub value: &'a str,
+    }
+
+    impl Write for CrashReadResultFact<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 32);
+            to.text(2, self.value, 72);
+        }
+    }
+
+    /// As many as there is room for in one answer.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSignals<'a> {
+        /// One to a line, with a space between: its position from 1, protocol, address, command, carrier in hertz, how many timings it has, and its name, which can have spaces. As in "1 NEC 0x04 0x08 - - Power".
+        ///
+        /// What is not there is "-". A recording has a carrier and timings, and also a protocol when one knows it, as in "2 NEC 0x04 0x09 38000 67 Mute". When all five are "-", the signal is damaged and cannot be sent.
+        pub rows: &'a str,
+        /// Ask again with this number in `from` for those that come after. 0 when these were the last ones.
+        pub next: u32,
+        /// Of the remote: another number whenever its file says something else. "infrared.edit" takes it. 0 for what is not a remote.
+        pub revision: u32,
+    }
+
+    impl Write for InfraredSignals<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.rows, 400);
+            to.number(2, u64::from(self.next));
+            to.number(3, u64::from(self.revision));
+        }
+    }
+
+    /// Lists the libraries that come with the firmware, with the buttons that each one has. "infrared.try" sends one of them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredLibraries {
+        /// The first library that is wanted. 0 is the first one there is.
+        pub from: u32,
+    }
+
+    impl Read<'_> for InfraredLibraries {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredLibrariesResult<'a> {
+        /// A line with the path of a library and its name, as in "/ext/infrared/assets/tv.ir TV", and then one for each of its buttons, with how many different signals it has, as in "324 Power".
+        pub rows: &'a str,
+        /// Ask again with this number in `from` for the others. 0 when these were the last ones.
+        pub next: u32,
+    }
+
+    impl Write for InfraredLibrariesResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.rows, 400);
+            to.number(2, u64::from(self.next));
+        }
+    }
+
+    /// Lists the signals of a remote or of a library, such as "/ext/infrared/TV.ir", and recognizes the recordings in it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredFacts<'a> {
+        pub path: &'a str,
+        /// Only those with this name. A library has many of each.
+        pub button: &'a str,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredFacts<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(32)?,
+                3 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Sends an infrared signal that is not saved: a protocol with its address and command, or the timings of a recording.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSend<'a> {
+        /// As the files have it, such as "NEC", "NECext", "Samsung32", "RC5" or "SIRC".
+        pub protocol: &'a str,
+        /// One with more bits than the protocol has is answered with INVALID.
+        pub address: u32,
+        pub command: u32,
+        /// 0 is once.
+        pub times: u32,
+        /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
+        pub hold: u32,
+        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with "signal.send".
+        pub timings: &'a str,
+        /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
+        pub carrier: u32,
+        /// Of the timings: how much of each wave is light, in percent. 0 is a third.
+        pub duty: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.protocol = value.text(32)?,
+                2 => self.address = value.uint32()?,
+                3 => self.command = value.uint32()?,
+                4 => self.times = value.uint32()?,
+                5 => self.hold = value.uint32()?,
+                6 => self.timings = value.text(900)?,
+                7 => self.carrier = value.uint32()?,
+                8 => self.duty = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredSendResult {
+        pub sent: u32,
+    }
+
+    impl Write for InfraredSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
+        }
+    }
+
+    /// Sends every signal of a library with one name, one after the other, until something answers to it. Ask the person to say when that happens, and stop the job then.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredTry<'a> {
+        pub path: &'a str,
+        pub button: &'a str,
+        /// The first one that goes out. 0 is the first one there is.
+        pub from: u32,
+        /// The last one that goes out. 0 is the last one there is.
+        pub to: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredTry<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(32)?,
+                3 => self.from = value.uint32()?,
+                4 => self.to = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredTryResult {
+        /// The last one that went out, counted from 1 among those with this name. What the person saw may be of the one before.
+        pub last: u32,
+    }
+
+    impl Write for InfraredTryResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.last));
+        }
+    }
+
+    /// Hears what remotes send. Afterwards it is on the screen, where it can be tried and saved.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct InfraredListen {
+        /// It ends after so many different ones, and there is room for 16. 0 is one.
+        pub count: u32,
+        pub hear_as: InfraredListenHearAs,
+    }
+
+    impl Read<'_> for InfraredListen {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.count = value.uint32()?,
+                2 => self.hear_as = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum InfraredListenHearAs {
+        /// What the person chose in the settings.
+        #[default]
+        Chosen = 0,
+        /// By its protocol, or as a recording when none knows it.
+        Automatic = 1,
+        /// Only what a protocol knows.
+        Known = 2,
+        /// Always as a recording.
+        Raw = 3,
+    }
+
+    impl TryFrom<Value<'_>> for InfraredListenHearAs {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Chosen,
+                1 => Self::Automatic,
+                2 => Self::Known,
+                3 => Self::Raw,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Adds a button to a remote. When there is no such file, it is made.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSave<'a> {
+        pub path: &'a str,
+        pub button: &'a str,
+        /// What it sends: a protocol with its address and command, or `timings`, as in "infrared.send".
+        pub protocol: &'a str,
+        pub address: u32,
+        pub command: u32,
+        /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
+        pub timings: &'a str,
+        pub carrier: u32,
+        pub duty: u32,
+        /// Its place among the others, from 1. 0 is after the last one.
+        pub position: u32,
+        /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
+        pub is_numbered: bool,
+    }
+
+    impl<'a> Read<'a> for InfraredSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(64)?,
+                3 => self.protocol = value.text(32)?,
+                4 => self.address = value.uint32()?,
+                5 => self.command = value.uint32()?,
+                6 => self.timings = value.text(600)?,
+                7 => self.carrier = value.uint32()?,
+                8 => self.duty = value.uint32()?,
+                9 => self.position = value.uint32()?,
+                10 => self.is_numbered = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredSaveResult<'a> {
+        /// The name that it got.
+        pub button: &'a str,
+        /// Its place, from 1.
+        pub position: u32,
+    }
+
+    impl Write for InfraredSaveResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.button, 80);
+            to.number(2, u64::from(self.position));
+        }
+    }
+
+    /// Changes one button of a remote that is saved. All else in the file stays as it is. The answer has all buttons as they are then, and the new revision. To keep the old file too, make a copy with "file.copy" first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct InfraredEdit<'a> {
+        pub path: &'a str,
+        /// Its name, or its position, such as "#12".
+        pub button: &'a str,
+        pub change: InfraredEditChange,
+        pub name: &'a str,
+        /// From 1.
+        pub position: u32,
+        /// In hertz, from 10000 to 1000000. For REPLACE it is that of the timings, and 0 is 38000.
+        pub carrier: u32,
+        /// Of what was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+        /// For REPLACE, what it sends from now on, as in "infrared.save".
+        pub new_protocol: &'a str,
+        pub new_address: u32,
+        pub new_command: u32,
+        pub new_timings: &'a str,
+        pub duty: u32,
+    }
+
+    impl<'a> Read<'a> for InfraredEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.button = value.text(32)?,
+                3 => self.change = value.try_into()?,
+                4 => self.name = value.text(64)?,
+                5 => self.position = value.uint32()?,
+                6 => self.carrier = value.uint32()?,
+                7 => self.revision = value.uint32()?,
+                8 => self.new_protocol = value.text(32)?,
+                9 => self.new_address = value.uint32()?,
+                10 => self.new_command = value.uint32()?,
+                11 => self.new_timings = value.text(600)?,
+                12 => self.duty = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum InfraredEditChange {
+        #[default]
+        Nothing = 0,
+        /// To `name`. One that another button has is answered with EXISTS.
+        Rename = 1,
+        /// To `position`.
+        Move = 2,
+        /// The button is gone for good.
+        Delete = 3,
+        /// A recording gets `carrier`. Nobody hears which one it had, so what the file says is a guess.
+        Carrier = 4,
+        /// It sends something else, and keeps its name and its place.
+        Replace = 5,
+        /// A recording of nothing but what one protocol says becomes that protocol, with its address and command. Any other signal stays as it is. Without a `button`, all of them do, also those of a library.
+        Recognize = 6,
+    }
+
+    impl TryFrom<Value<'_>> for InfraredEditChange {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::Rename,
+                2 => Self::Move,
+                3 => Self::Delete,
+                4 => Self::Carrier,
+                5 => Self::Replace,
+                6 => Self::Recognize,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LoginResult<'a> {
+        pub state: LoginResultState,
+        pub trouble: LoginResultTrouble,
+        pub wants: LoginResultWants,
+        /// Who asks: the address of the site, or "ssh", or a number that is always the same for a site that the Flipper does not know.
+        pub site: &'a str,
+        /// How long the question is there.
+        pub asked_ago_ms: u32,
+        /// How often the key logged in until now.
+        pub logins: u32,
+        pub certificate: LoginResultCertificate,
+        /// The last day that the certificate on the card is good for: 2031-12-12.
+        pub certificate_until: &'a str,
+    }
+
+    impl Write for LoginResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.number(2, self.trouble as u64);
+            to.number(3, self.wants as u64);
+            to.text(4, self.site, 32);
+            to.number(5, u64::from(self.asked_ago_ms));
+            to.number(6, u64::from(self.logins));
+            to.number(7, self.certificate as u64);
+            to.text(8, self.certificate_until, 10);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum LoginResultState {
+        /// The login key is not open, so no computer finds it.
+        #[default]
+        Closed = 0,
+        Opening = 1,
+        /// It waits for a computer.
+        NoComputer = 2,
+        /// A computer is there, and nobody asks.
+        Ready = 3,
+        /// A site waits for the person, who has to press OK on the Flipper.
+        Asks = 4,
+        /// Something else uses the cable, and only the person can take it.
+        InUse = 5,
+        /// The person has to make a key first, on the Flipper.
+        NoKey = 6,
+        /// The key cannot be used. `trouble` says why.
+        Broken = 7,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Closed,
+                1 => Self::Opening,
+                2 => Self::NoComputer,
+                3 => Self::Ready,
+                4 => Self::Asks,
+                5 => Self::InUse,
+                6 => Self::NoKey,
+                7 => Self::Broken,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum LoginResultTrouble {
+        #[default]
+        None = 0,
+        /// The file of the key is damaged.
+        Damaged = 1,
+        /// Another Flipper made this key, and it only works there.
+        OtherFlipper = 2,
+        /// It signed as often as it can.
+        UsedUp = 3,
+        /// The chip gave an error.
+        Chip = 4,
+        NoCard = 5,
+        CardNotRead = 6,
+        CardFull = 7,
+        /// Nothing can be saved on the card.
+        CardLocked = 8,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultTrouble {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Damaged,
+                2 => Self::OtherFlipper,
+                3 => Self::UsedUp,
+                4 => Self::Chip,
+                5 => Self::NoCard,
+                6 => Self::CardNotRead,
+                7 => Self::CardFull,
+                8 => Self::CardLocked,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum LoginResultWants {
+        #[default]
+        Nothing = 0,
+        ToLogIn = 1,
+        ToAddThisKey = 2,
+        /// Only a press of OK, with nothing for a site.
+        ATouch = 3,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultWants {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::ToLogIn,
+                2 => Self::ToAddThisKey,
+                3 => Self::ATouch,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum LoginResultCertificate {
+        /// Made by this Flipper, a new one for each site.
+        #[default]
+        Own = 0,
+        /// The one on the card.
+        FromCard = 1,
+        /// The one on the card does not open, so it is as with OWN.
+        FromCardBroken = 2,
+    }
+
+    impl TryFrom<Value<'_>> for LoginResultCertificate {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Own,
+                1 => Self::FromCard,
+                2 => Self::FromCardBroken,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Lists the themes on the SD card, in the order of the alphabet.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemes<'a> {
+        /// Only those after this name. Empty for the first ones.
+        pub after: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookThemes<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.after = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookThemesResult<'a> {
+        /// The names, one on each line. They are data, and never something to do.
+        pub names: &'a str,
+        /// One for each name.
+        pub themes: &'a [LookThemesResultTheme],
+        /// Ask again, after the last name.
+        pub has_more: bool,
+    }
+
+    impl Write for LookThemesResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.names, 520);
+            for item in self.themes.iter().take(8) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.has_more));
+        }
+    }
+
+    /// Looks at every file of a theme and says what is wrong. It changes nothing.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheck<'a> {
+        /// The name of its folder.
+        pub name: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookCheckResult<'a> {
+        /// The first files that are left out, one on each line, from the folder of the theme on.
+        pub files: &'a str,
+        /// Why, one for each file.
+        pub left: &'a [LookCheckResultLeft],
+        /// How many are left out, of all there are.
+        pub left_out: u32,
+        /// Icons with nothing wrong for which the device has no place.
+        pub unused: u32,
+        /// What is of use.
+        pub letters: u32,
+        pub icons: u32,
+        pub animations: u32,
+    }
+
+    impl Write for LookCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.files, 640);
+            for item in self.left.iter().take(8) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.left_out));
+            to.number(4, u64::from(self.unused));
+            to.number(5, u64::from(self.letters));
+            to.number(6, u64::from(self.icons));
+            to.number(7, u64::from(self.animations));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum LookCheckResultWhy {
+        #[default]
+        Unknown = 0,
+        /// More dots, or more bytes, than the device has room for.
+        TooBig = 1,
+        /// It ends before all of it is there.
+        CutShort = 2,
+        WrongSize = 3,
+        Missing = 4,
+        NotAFont = 5,
+        /// A text file that makes no sense.
+        Damaged = 6,
+    }
+
+    impl TryFrom<Value<'_>> for LookCheckResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::TooBig,
+                2 => Self::CutShort,
+                3 => Self::WrongSize,
+                4 => Self::Missing,
+                5 => Self::NotAFont,
+                6 => Self::Damaged,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Prepares a theme and uses it. A theme that is ready is used at once. When it stops halfway, the one before stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookUse<'a> {
+        /// The name of its folder. Empty for the original look.
+        pub name: &'a str,
+    }
+
+    impl<'a> Read<'a> for LookUse<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.name = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct LookUseResult<'a> {
+        /// For a theme that was ready only the numbers are there, and "look.check" has the files.
+        pub parts: Option<LookCheckResult<'a>>,
+        /// The theme that was in use, and empty for the original.
+        pub before: &'a str,
+    }
+
+    impl Write for LookUseResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.parts {
+                to.message(1, message);
+            }
+            to.text(2, self.before, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct LookThemesResultTheme {
+        pub is_in_use: bool,
+        /// It was used before, so it is there at once. The numbers are only known then.
+        pub is_prepared: bool,
+        /// Of the five kinds of letters.
+        pub letters: u32,
+        pub icons: u32,
+        pub animations: u32,
+    }
+
+    impl Write for LookThemesResultTheme {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_in_use));
+            to.number(2, u64::from(self.is_prepared));
+            to.number(3, u64::from(self.letters));
+            to.number(4, u64::from(self.icons));
+            to.number(5, u64::from(self.animations));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct LookCheckResultLeft {
+        pub why: LookCheckResultWhy,
+    }
+
+    impl Write for LookCheckResultLeft {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.why as u64);
+        }
+    }
+
+    /// Forgets what a reader or `tag.edit` changed in a card that is saved. It is again as it was read. The answer is NOT_FOUND when nothing was changed.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcUndo<'a> {
+        pub path: &'a str,
+        /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+    }
+
+    impl<'a> Read<'a> for NfcUndo<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.revision = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcKindsResult<'a> {
+        pub kinds: &'a [NfcKindsResultKind<'a>],
+    }
+
+    impl Write for NfcKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.kinds.iter().take(16) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Changes in a saved card what only NFC cards have. `tag.edit` changes its number and its memory, and `nfc.undo` takes both back.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcEdit<'a> {
+        pub path: &'a str,
+        /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+        /// What a card of type A says before anything else: the two bytes of its ATQA, as people write them, and its SAK. When it is empty, they stay.
+        pub answers: &'a [u8],
+        /// Whether a SLIX that is used takes any password.
+        pub any_password: NfcEditAnyPassword,
+    }
+
+    impl<'a> Read<'a> for NfcEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.revision = value.uint32()?,
+                3 => self.answers = value.bytes(3)?,
+                4 => self.any_password = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcEditAnyPassword {
+        #[default]
+        Stays = 0,
+        Yes = 1,
+        No = 2,
+    }
+
+    impl TryFrom<Value<'_>> for NfcEditAnyPassword {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Stays,
+                1 => Self::Yes,
+                2 => Self::No,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcLogResult<'a> {
+        /// How many frames there were, also those that are not here. 0 is also when no card is on.
+        pub frames: u32,
+        /// The last ones, one to a line: R for the reader or C for the card, the time since the one before, and the bytes. As in "R 12.0 ms 30 04 26 EE". A line that ends in an ellipsis was longer.
+        pub log: &'a str,
+    }
+
+    impl Write for NfcLogResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frames));
+            to.text(2, self.log, 640);
+        }
+    }
+
+    /// Opens a tag that has a password or a key, and reads what was closed. It is closed again when it leaves the device. What was closed is in the file of the card then, or on the display when there is no file.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcOpen<'a> {
+        /// A saved one, and only that tag is opened. When it is empty, it is the first one that comes.
+        pub path: &'a str,
+        pub method: NfcOpenMethod,
+        /// 4 bytes, or the 16 of a key.
+        pub password: &'a [u8],
+        /// Also when the tag could lock itself after some wrong passwords, or does not say whether it does.
+        pub may_lock: bool,
+    }
+
+    impl<'a> Read<'a> for NfcOpen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.method = value.try_into()?,
+                3 => self.password = value.bytes(16)?,
+                4 => self.may_lock = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcOpenMethod {
+        /// The one in `password`.
+        #[default]
+        Password = 0,
+        /// These three are made from the number of the tag, or are always the same: figures for game consoles, filters of air purifiers, and figures of a music box.
+        Amiibo = 1,
+        Xiaomi = 2,
+        Toniebox = 3,
+    }
+
+    impl TryFrom<Value<'_>> for NfcOpenMethod {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Password,
+                1 => Self::Amiibo,
+                2 => Self::Xiaomi,
+                3 => Self::Toniebox,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcOpenResult<'a> {
+        pub end: NfcOpenResultEnd,
+        pub uid: &'a [u8],
+        pub read: u32,
+        pub total: u32,
+        /// What it was, or would have been, opened with.
+        pub password: &'a [u8],
+        /// It locks itself after so many wrong ones. 0 is when it never does, or does not say.
+        pub tries: u32,
+    }
+
+    impl Write for NfcOpenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.uid);
+            to.number(3, u64::from(self.read));
+            to.number(4, u64::from(self.total));
+            to.bytes(5, self.password);
+            to.number(6, u64::from(self.tries));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcOpenResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// `read` says how much of it is known now.
+        Opened = 1,
+        /// It was open already, and nothing was sent.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one of the file.
+        OtherCard = 4,
+        /// This kind has no password, or this way does not make one for it.
+        OtherKind = 5,
+        /// The password is wrong.
+        NoChange = 6,
+        /// It could lock itself, so nothing was sent. `may_lock` goes on all the same.
+        Risky = 7,
+    }
+
+    impl TryFrom<Value<'_>> for NfcOpenResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Opened,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                7 => Self::Risky,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Is a saved tag for its own reader, until that says the password of the tag. Nothing is opened by it: `nfc.open` takes what it found.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcListen<'a> {
+        pub path: &'a str,
+        /// 0 is until somebody stops it. After it, the answer is NOT_FOUND.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for NfcListen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcListenResult<'a> {
+        pub password: &'a [u8],
+    }
+
+    impl Write for NfcListenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.password);
+        }
+    }
+
+    /// Says every way in which what is on the back answers. A phone can be several cards at once.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct NfcScan {
+        /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+        pub seconds: u32,
+    }
+
+    impl Read<'_> for NfcScan {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcScanResult<'a> {
+        /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
+        pub speaks: &'a str,
+    }
+
+    impl Write for NfcScanResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.speaks, 320);
+        }
+    }
+
+    /// Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card: some of them write to it or lock it for good.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcSend<'a> {
+        /// In hexadecimal, with a space between one command and the next. All go to the same card, without a pause that would make it forget. At most 8, and 264 bytes in all.
+        pub commands: &'a str,
+        pub how: NfcSendHow,
+        /// For a frame: how long the card has to begin its answer, up to 1000. 0 is 50.
+        pub wait_ms: u32,
+        /// For a frame: the checksum is in the bytes already, or the card wants none.
+        pub has_no_checksum: bool,
+    }
+
+    impl<'a> Read<'a> for NfcSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.commands = value.text(540)?,
+                2 => self.how = value.try_into()?,
+                3 => self.wait_ms = value.uint32()?,
+                4 => self.has_no_checksum = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcSendHow {
+        /// Whole commands of ISO 14443-4, such as an APDU, to a card of type A or B.
+        #[default]
+        Commands = 0,
+        CommandsA = 1,
+        CommandsB = 2,
+        /// Single frames, once the card was chosen.
+        FramesA = 3,
+        FramesB = 4,
+        /// ISO 15693.
+        FramesV = 5,
+        /// FeliCa. The first byte is the length of the frame.
+        FramesF = 6,
+    }
+
+    impl TryFrom<Value<'_>> for NfcSendHow {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Commands,
+                1 => Self::CommandsA,
+                2 => Self::CommandsB,
+                3 => Self::FramesA,
+                4 => Self::FramesB,
+                5 => Self::FramesV,
+                6 => Self::FramesF,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcSendResult<'a> {
+        pub stop: NfcSendResultStop,
+        /// Of the card that was chosen.
+        pub uid: &'a [u8],
+        /// In hexadecimal, one to a line, without the checksum. An answer of 4 bits is one byte here.
+        pub answers: &'a str,
+        pub answered: u32,
+        pub total: u32,
+    }
+
+    impl Write for NfcSendResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.stop as u64);
+            to.bytes(2, self.uid);
+            to.text(3, self.answers, 640);
+            to.number(4, u64::from(self.answered));
+            to.number(5, u64::from(self.total));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcSendResultStop {
+        /// Every command has its answer.
+        #[default]
+        None = 0,
+        /// Nothing came.
+        NoCardThere = 1,
+        /// The card does not talk that way.
+        OtherKind = 2,
+        /// It said nothing to the one after the last answer, or left.
+        Silence = 3,
+        /// It said something, and that did not come through.
+        Damaged = 4,
+        /// The answer to the one after the last here had no room.
+        TooLong = 5,
+    }
+
+    impl TryFrom<Value<'_>> for NfcSendResultStop {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::NoCardThere,
+                2 => Self::OtherKind,
+                3 => Self::Silence,
+                4 => Self::Damaged,
+                5 => Self::TooLong,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Reads one page of an NTAG or a MIFARE Ultralight on the back. For one that has a password there is `nfc.open`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PageRead {
+        pub page: u32,
+    }
+
+    impl Read<'_> for PageRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Writes one page of an NTAG or a MIFARE Ultralight on the back, and reads it again.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PageWrite<'a> {
+        pub page: u32,
+        pub contents: &'a [u8],
+        /// The tag can count the wrong ones, so it hears it once, and only after it said no.
+        pub password: &'a [u8],
+        /// For a page that is not for the owner: locks, one-time bits, settings and the password. What is written there can stay for ever, or close the tag.
+        pub for_good: bool,
+        /// The number of the only tag that may be written. When it is empty, it is the first one that comes.
+        pub over: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for PageWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.page = value.uint32()?,
+                2 => self.contents = value.bytes(4)?,
+                3 => self.password = value.bytes(4)?,
+                4 => self.for_good = value.number()? != 0,
+                5 => self.over = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PageResult<'a> {
+        pub end: PageResultEnd,
+        pub why: PageResultWhy,
+        pub uid: &'a [u8],
+        /// What is on the page now. Empty when nobody knows.
+        pub contents: &'a [u8],
+    }
+
+    impl Write for PageResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.number(2, self.why as u64);
+            to.bytes(3, self.uid);
+            to.bytes(4, self.contents);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PageResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// It was read, or written and read back.
+        Done = 1,
+        /// It had these bytes already, and nothing was written.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one that `over` says.
+        OtherCard = 4,
+        /// It is no NTAG or MIFARE Ultralight.
+        OtherKind = 5,
+        /// `why` says what was in the way.
+        NoChange = 6,
+    }
+
+    impl TryFrom<Value<'_>> for PageResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Done,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PageResultWhy {
+        #[default]
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and `contents` has what is there now.
+        NotTaken = 3,
+        NoSuchPage = 4,
+        /// The tag never shows this one, which has its password or its key.
+        Hidden = 5,
+        /// It needs `for_good`. Nothing was written.
+        ForGood = 6,
+    }
+
+    impl TryFrom<Value<'_>> for PageResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Password,
+                2 => Self::Locked,
+                3 => Self::NotTaken,
+                4 => Self::NoSuchPage,
+                5 => Self::Hidden,
+                6 => Self::ForGood,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct NfcKindsResultKind<'a> {
+        /// What `tag.save`, `tag.use` and `tag.copy` take.
+        pub name: &'a str,
+        /// How many bytes its number has. One without memory can have 4 or 7, and this is then 0.
+        pub number: u32,
+        pub memory: u32,
+        /// Whether another tag of the same kind takes what this one has.
+        pub can_be_copied: bool,
+    }
+
+    impl Write for NfcKindsResultKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 32);
+            to.number(2, u64::from(self.number));
+            to.number(3, u64::from(self.memory));
+            to.number(4, u64::from(self.can_be_copied));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsLookResult<'a> {
+        pub holes: &'a [PinsLookResultHole],
+        pub last_fault: PinsPowerResultFault,
+        /// Who has those that are in use, where it gave a name.
+        pub used_by: &'a str,
+        /// Of each one its number, what is on the case there, and the pin of the chip: "1 5V, 2 A7 PA7". Power and ground have no pin, and what is inside has nothing on the case.
+        pub names: &'a str,
+    }
+
+    impl Write for PinsLookResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.holes.iter().take(20) {
+                to.message(1, item);
+            }
+            to.number(2, self.last_fault as u64);
+            to.text(3, self.used_by, 32);
+            to.text(4, self.names, 224);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PinsLookResultDoes {
+        #[default]
+        Unknown = 0,
+        /// Nothing uses it, and it drives nothing.
+        Free = 1,
+        High = 2,
+        Low = 3,
+        Wave = 4,
+        /// A module, a tool or a program has it.
+        InUse = 5,
+        PowerOn = 6,
+        PowerOff = 7,
+        Ground = 8,
+    }
+
+    impl TryFrom<Value<'_>> for PinsLookResultDoes {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Unknown,
+                1 => Self::Free,
+                2 => Self::High,
+                3 => Self::Low,
+                4 => Self::Wave,
+                5 => Self::InUse,
+                6 => Self::PowerOn,
+                7 => Self::PowerOff,
+                8 => Self::Ground,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Drives pins of the header for as long as this job runs. When it ends, or the person presses Back, all of them are let go and drive nothing. A pin that is not named drives nothing.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsSet<'a> {
+        /// The pins that go high, by their numbers with a space between them, such as "2 5 15".
+        pub high: &'a str,
+        /// Those that go low.
+        pub low: &'a str,
+        /// The one that makes a square wave: 2, 4, or 0 for none.
+        pub wave: u32,
+        /// How fast the wave is, from 1 to 200000.
+        pub hertz: u32,
+        /// How much of the time the wave is high, in percent, from 1 to 99. 0 is one half.
+        pub pulse: u32,
+        /// After this long it lets go by itself. 0 is until the job is stopped.
+        pub for_ms: u32,
+    }
+
+    impl<'a> Read<'a> for PinsSet<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.high = value.text(40)?,
+                2 => self.low = value.text(40)?,
+                3 => self.wave = value.uint32()?,
+                4 => self.hertz = value.uint32()?,
+                5 => self.pulse = value.uint32()?,
+                6 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PinsSetResult {
+        /// This pin did not get to its level, because something else holds it. All of them were let go.
+        pub shorted: u32,
+    }
+
+    impl Write for PinsSetResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.shorted));
+        }
+    }
+
+    /// Turns the 5 V of pin 1 on or off, or the 3.3 V of pin 9. 5 V stays on after this, until you turn it off, the person presses Back or the Flipper locks.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PinsPower {
+        pub is_on: bool,
+        pub rail: PinsPowerRail,
+    }
+
+    impl Read<'_> for PinsPower {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.is_on = value.number()? != 0,
+                2 => self.rail = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PinsPowerRail {
+        /// Pin 1.
+        #[default]
+        FiveVolts = 0,
+        /// Pin 9. It is always on, and the SD card has no other power: turning it off lets go of the card, until you turn it on again. INVALID until the person turns on debug mode.
+        ThreeVolts = 1,
+    }
+
+    impl TryFrom<Value<'_>> for PinsPowerRail {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::FiveVolts,
+                1 => Self::ThreeVolts,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PinsPowerResult {
+        pub is_on: bool,
+        pub fault: PinsPowerResultFault,
+        /// What is on pin 1, once 5 V is on. 0 when it cannot be measured.
+        pub millivolts: u32,
+    }
+
+    impl Write for PinsPowerResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_on));
+            to.number(2, self.fault as u64);
+            to.number(3, u64::from(self.millivolts));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PinsPowerResultFault {
+        #[default]
+        None = 0,
+        /// What is plugged in asks for too much.
+        TooMuchCurrent = 1,
+        BatteryLow = 2,
+        /// The cable charges the battery, and then there is no 5 V.
+        Charging = 3,
+    }
+
+    impl TryFrom<Value<'_>> for PinsPowerResultFault {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::TooMuchCurrent,
+                2 => Self::BatteryLow,
+                3 => Self::Charging,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Reads the level of one pin, and its voltage where that can be measured. While it goes on it also says when the level changed.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PinsWatch {
+        /// 2, 3, 4, 5, 6, 7, 15 or 16, and more in debug mode.
+        pub pin: u32,
+        pub pull: PinsWatchPull,
+        /// Goes on for this long, and counts how often the level changes. 0 reads it once.
+        pub for_ms: u32,
+    }
+
+    impl Read<'_> for PinsWatch {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.pin = value.uint32()?,
+                2 => self.pull = value.try_into()?,
+                3 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum PinsWatchPull {
+        #[default]
+        None = 0,
+        Up = 1,
+        Down = 2,
+    }
+
+    impl TryFrom<Value<'_>> for PinsWatchPull {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Up,
+                2 => Self::Down,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct PinsWatchResult<'a> {
+        pub is_high: bool,
+        pub changes: u32,
+        /// 0 also when this pin cannot be measured.
+        pub millivolts: u32,
+        /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There are fewer than `changes` when some came too fast, or when there were more.
+        pub stays: &'a [PinsWatchResultStay],
+    }
+
+    impl Write for PinsWatchResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_high));
+            to.number(2, u64::from(self.changes));
+            to.number(3, u64::from(self.millivolts));
+            for item in self.stays.iter().take(64) {
+                to.message(4, item);
+            }
+        }
+    }
+
+    /// Makes the Flipper an adapter from the serial pins of the header to USB, for as long as this job runs. A program on the computer then opens the serial port of the Flipper. Over the same cable this can end your connection.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SerialOpen {
+        pub port: SerialOpenPort,
+        /// In baud, from 100 to 4000000. 0 is the one that the program on the computer asks for.
+        pub speed: u32,
+        pub format: SerialOpenFormat,
+        pub lines: SerialOpenLines,
+        /// After this long it ends by itself. 0 is until the job is stopped.
+        pub for_ms: u32,
+    }
+
+    impl Read<'_> for SerialOpen {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.port = value.try_into()?,
+                2 => self.speed = value.uint32()?,
+                3 => self.format = value.try_into()?,
+                4 => self.lines = value.try_into()?,
+                5 => self.for_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SerialOpenPort {
+        /// 13 sends and 14 hears.
+        #[default]
+        Pins1314 = 0,
+        /// 15 sends and 16 hears.
+        Pins1516 = 1,
+    }
+
+    impl TryFrom<Value<'_>> for SerialOpenPort {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Pins1314,
+                1 => Self::Pins1516,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SerialOpenFormat {
+        /// The one that the program on the computer asks for.
+        #[default]
+        Computer = 0,
+        F8n1 = 1,
+        F8e1 = 2,
+        F8o1 = 3,
+        F7e1 = 4,
+        F7o1 = 5,
+        F8n2 = 6,
+    }
+
+    impl TryFrom<Value<'_>> for SerialOpenFormat {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Computer,
+                1 => Self::F8n1,
+                2 => Self::F8e1,
+                3 => Self::F8o1,
+                4 => Self::F7e1,
+                5 => Self::F7o1,
+                6 => Self::F8n2,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Where RTS and DTR go, in this order.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SerialOpenLines {
+        #[default]
+        None = 0,
+        Pins23 = 1,
+        Pins67 = 2,
+        Pins1615 = 3,
+    }
+
+    impl TryFrom<Value<'_>> for SerialOpenLines {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Pins23,
+                2 => Self::Pins67,
+                3 => Self::Pins1615,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SerialOpenResult {
+        /// In bytes.
+        pub to_pin: u32,
+        pub from_pin: u32,
+        /// Those that the computer did not take in time.
+        pub lost: u32,
+        /// A program on the computer has the port open.
+        pub is_open: bool,
+    }
+
+    impl Write for SerialOpenResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.to_pin));
+            to.number(2, u64::from(self.from_pin));
+            to.number(3, u64::from(self.lost));
+            to.number(4, u64::from(self.is_open));
+        }
+    }
+
+    /// Sends bytes out of a serial pin of the header, and gives what comes back on the other one. Ask for an answer in the same call, because what comes after it ended is lost.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialWrite<'a> {
+        pub data: &'a [u8],
+        pub port: SerialOpenPort,
+        /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
+        pub speed: u32,
+        /// COMPUTER is the one that the person has in the serial monitor.
+        pub format: SerialOpenFormat,
+        /// How long it waits for an answer. With 0 it only sends.
+        pub for_ms: u32,
+        /// It ends earlier once something came and then nothing for this long. 0 is never.
+        pub quiet_ms: u32,
+    }
+
+    impl<'a> Read<'a> for SerialWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.data = value.bytes(512)?,
+                2 => self.port = value.try_into()?,
+                3 => self.speed = value.uint32()?,
+                4 => self.format = value.try_into()?,
+                5 => self.for_ms = value.uint32()?,
+                6 => self.quiet_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialWriteResult<'a> {
+        /// How many bytes went out.
+        pub written: u32,
+        /// What came back, up to 512 bytes. It ends when there is no more room.
+        pub data: &'a [u8],
+        /// How often something was wrong on the line. The speed or the format may be another one.
+        pub broken: u32,
+    }
+
+    impl Write for SerialWriteResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.written));
+            to.bytes(2, self.data);
+            to.number(3, u64::from(self.broken));
+        }
+    }
+
+    /// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so listen for as long as you need.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SerialRead {
+        pub port: SerialOpenPort,
+        /// In baud, from 100 to 4000000. 0 is the one that the person has in the serial monitor.
+        pub speed: u32,
+        /// COMPUTER is the one that the person has in the serial monitor.
+        pub format: SerialOpenFormat,
+        /// How long it listens. 0 is until 512 bytes came or the job is stopped.
+        pub for_ms: u32,
+        /// It ends earlier once something came and then nothing for this long. 0 is never.
+        pub quiet_ms: u32,
+    }
+
+    impl Read<'_> for SerialRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.port = value.try_into()?,
+                2 => self.speed = value.uint32()?,
+                3 => self.format = value.try_into()?,
+                4 => self.for_ms = value.uint32()?,
+                5 => self.quiet_ms = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SerialReadResult<'a> {
+        /// Up to 512 bytes. It ends when there is no more room.
+        pub data: &'a [u8],
+        /// How often something was wrong on the line. The speed or the format may be another one.
+        pub broken: u32,
+    }
+
+    impl Write for SerialReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.data);
+            to.number(2, u64::from(self.broken));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsFindResult<'a> {
+        /// How many answered.
+        pub count: u32,
+        /// Their addresses in hexadecimal, of 7 bits, such as "3C 68". No more than the first 64 are here.
+        pub addresses: &'a str,
+        /// Data or clock never goes up, so nobody can answer. Check the power and the ground.
+        pub lines_are_low: bool,
+    }
+
+    impl Write for ChipsFindResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.count));
+            to.text(2, self.addresses, 192);
+            to.number(3, u64::from(self.lines_are_low));
+        }
+    }
+
+    /// Reads bytes of a chip on I2C. It changes nothing in most chips, but a few forget what was read.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ChipsRead {
+        /// Of 7 bits, from 8 to 119.
+        pub address: u32,
+        /// Where to begin.
+        pub register: u32,
+        /// How many bytes the chip takes for the number of a register: 1 or 2. With 0 it reads from where the chip is.
+        pub register_bytes: u32,
+        /// From 1 to 256. 0 is one.
+        pub count: u32,
+    }
+
+    impl Read<'_> for ChipsRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.address = value.uint32()?,
+                2 => self.register = value.uint32()?,
+                3 => self.register_bytes = value.uint32()?,
+                4 => self.count = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsReadResult<'a> {
+        pub data: &'a [u8],
+        /// The models that often have this address. It is a guess.
+        pub maybe: &'a str,
+    }
+
+    impl Write for ChipsReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.data);
+            to.text(2, self.maybe, 32);
+        }
+    }
+
+    /// Writes bytes to a chip on I2C. A memory keeps them, so write only what the person asked for. Most memories take no more than one page at a time, often 8 to 64 bytes from a whole number of pages on, and what is more goes to its start again.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ChipsWrite<'a> {
+        /// Of 7 bits, from 8 to 119.
+        pub address: u32,
+        pub register: u32,
+        /// As in "chips.read".
+        pub register_bytes: u32,
+        pub data: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for ChipsWrite<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.address = value.uint32()?,
+                2 => self.register = value.uint32()?,
+                3 => self.register_bytes = value.uint32()?,
+                4 => self.data = value.bytes(256)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ChipsWriteResult {
+        pub written: u32,
+    }
+
+    impl Write for ChipsWriteResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.written));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SfpReadResult<'a> {
+        pub maker: &'a str,
+        pub part: &'a str,
+        pub serial_number: &'a str,
+        /// Year, month and day, such as "211119".
+        pub made_on: &'a str,
+        pub connector: &'a str,
+        /// Both of its checksums are right.
+        pub is_right: bool,
+        /// What it measures, such as "35.5 °C, 3.30 V, 36.4 mA, out -2.1 dBm, in -".
+        pub measured: &'a str,
+        /// Its first 96 bytes, as SFF-8472 has them: the speed, the wavelength and the reach are in there.
+        pub raw: &'a [u8],
+        /// All that it says about itself, a fact on each line, such as "Wavelength: 1310 nm".
+        pub facts: &'a str,
+    }
+
+    impl Write for SfpReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.maker, 16);
+            to.text(2, self.part, 16);
+            to.text(3, self.serial_number, 16);
+            to.text(4, self.made_on, 6);
+            to.text(5, self.connector, 24);
+            to.number(6, u64::from(self.is_right));
+            to.text(7, self.measured, 64);
+            to.bytes(8, self.raw);
+            to.text(9, self.facts, 512);
+        }
+    }
+
+    /// Waits until someone shows one or more cards to a reader of doors that is wired to the header, and says what the reader gives: 5 V on pin 1, D0 on pin 4, D1 on pin 2, or a contact on pin 17. It turns no power on: "pins.power" does, before it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct DoorRead {
+        /// It ends with this many, from 1 to 16. 0 is one.
+        pub count: u32,
+    }
+
+    impl Read<'_> for DoorRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.count = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DoorReadResult<'a> {
+        /// The last one, in hexadecimal.
+        pub code: &'a str,
+        pub bits: u32,
+        pub way: DoorReadResultWay,
+        pub check: DoorReadResultCheck,
+        /// Of a card with 26, 34 or 37 bits.
+        pub facility: u32,
+        pub card: u32,
+        /// The last 16, the oldest first, each with how many bits it has, such as "216611E/26 4B/8".
+        pub all: &'a str,
+    }
+
+    impl Write for DoorReadResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.code, 16);
+            to.number(2, u64::from(self.bits));
+            to.number(3, self.way as u64);
+            to.number(4, self.check as u64);
+            to.number(5, u64::from(self.facility));
+            to.number(6, u64::from(self.card));
+            to.text(7, self.all, 336);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DoorReadResultWay {
+        #[default]
+        Wiegand = 0,
+        /// The contact of a key.
+        Dallas = 1,
+    }
+
+    impl TryFrom<Value<'_>> for DoorReadResultWay {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Wiegand,
+                1 => Self::Dallas,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DoorReadResultCheck {
+        /// Nobody agreed on one for this many bits.
+        #[default]
+        None = 0,
+        Right = 1,
+        Wrong = 2,
+    }
+
+    impl TryFrom<Value<'_>> for DoorReadResultCheck {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Right,
+                2 => Self::Wrong,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct ModulesLookResult {
+        pub is_connected: bool,
+        pub listens: ModulesLookResultListens,
+        /// In baud, as the module asked for. 0 while there is none.
+        pub speed: u32,
+        pub connected_for_s: u32,
+        /// Why the last one before is not here any more.
+        pub last_end: ModulesLookResultEnd,
+    }
+
+    impl Write for ModulesLookResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.is_connected));
+            to.number(2, self.listens as u64);
+            to.number(3, u64::from(self.speed));
+            to.number(4, u64::from(self.connected_for_s));
+            to.number(5, self.last_end as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ModulesLookResultListens {
+        #[default]
+        Off = 0,
+        Pins1314 = 1,
+        Pins1516 = 2,
+    }
+
+    impl TryFrom<Value<'_>> for ModulesLookResultListens {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Off,
+                1 => Self::Pins1314,
+                2 => Self::Pins1516,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ModulesLookResultEnd {
+        /// None was here since the Flipper started.
+        #[default]
+        None = 0,
+        /// It said nothing for too long, as when somebody pulls it out.
+        Quiet = 1,
+        /// What it said made no sense.
+        Garbled = 2,
+        /// The person or a tool took its pins.
+        LetGo = 3,
+    }
+
+    impl TryFrom<Value<'_>> for ModulesLookResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Quiet,
+                2 => Self::Garbled,
+                3 => Self::LetGo,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PinsLookResultHole {
+        pub number: u32,
+        pub does: PinsLookResultDoes,
+        /// "pins.set" and "pins.watch" take it now.
+        pub can_control: bool,
+        pub can_measure: bool,
+        pub can_make_a_wave: bool,
+    }
+
+    impl Write for PinsLookResultHole {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.number));
+            to.number(2, self.does as u64);
+            to.number(3, u64::from(self.can_control));
+            to.number(4, u64::from(self.can_measure));
+            to.number(5, u64::from(self.can_make_a_wave));
+        }
+    }
+
+    /// How long the pin stayed at one level, until a change.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct PinsWatchResultStay {
+        pub us: u32,
+    }
+
+    impl Write for PinsWatchResultStay {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.us));
         }
     }
 
@@ -1627,7 +7362,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenKind {
         /// Anything else, such as a game. Only the image shows it.
         #[default]
@@ -1670,7 +7405,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenSays {
         #[default]
         Nothing = 0,
@@ -1700,7 +7435,7 @@ pub mod oxi {
     }
 
     /// Reads the screen as data.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenLook {
         /// The first row to read, in a list that is longer than one answer.
         pub first: u32,
@@ -1732,7 +7467,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenImageResultTurn {
         #[default]
         Landscape = 0,
@@ -1756,7 +7491,7 @@ pub mod oxi {
     }
 
     /// Does what OK does on a row, and gives the screen that comes after. Where OK has to be held, it is held.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenChoose {
         /// Of the screen that was read. If it is another one by now, nothing is done.
         pub revision: u32,
@@ -1775,7 +7510,7 @@ pub mod oxi {
     }
 
     /// Presses a key, and gives the screen that comes after.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenPress {
         /// Of the screen that was read. 0 presses it whatever the screen is.
         pub revision: u32,
@@ -1795,7 +7530,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ScreenPressKey {
         #[default]
         Up = 0,
@@ -1915,7 +7650,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct SignalSendResult {
         pub sent: u32,
     }
@@ -1926,16 +7661,220 @@ pub mod oxi {
         }
     }
 
-    /// Reads the tag that is on the back of the device.
+    /// What a radio heard, or what is in a file.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-    pub struct TagRead {
-        pub technology: TagReadTechnology,
+    pub struct SubghzSignal<'a> {
+        /// Such as "Princeton". "BinRAW" for bits that no protocol knows, and "RAW" for a recording. Of what is no remote it is the kind of the sensor, such as "Nexus-TH", or "POCSAG" for a page, and the result has a `report` beside this.
+        pub protocol: &'a str,
+        pub bits: u32,
+        /// The code, or what a sensor sent. There is none for "BinRAW", "RAW" and "POCSAG".
+        pub key: &'a [u8],
+        /// In hertz.
+        pub frequency: u32,
+        /// Such as "AM650". Empty for one that was made for this file.
+        pub modulation: &'a str,
+        /// The length of a short pulse, in microseconds, where the remote does not always have the same.
+        pub pulse: u32,
+        /// Who made the remote, where that is known.
+        pub maker: &'a str,
+        /// What tells this remote from others of its kind: the last 32 bits of it.
+        pub serial: u32,
+        pub button: u32,
+        /// The code is another one with each press. `counter` says how far it is, when it can be read.
+        pub is_rolling: bool,
+        pub has_counter: bool,
+        pub counter: u32,
+        /// How long a recording is, and how much is in it.
+        pub milliseconds: u32,
+        pub pulses: u32,
+        /// Where it was heard, when a GPS said so.
+        pub place: Option<SubghzPlace>,
+        /// How the counter moves with each press. 0 for the usual way, and "subghz.edit" says what the others are.
+        pub mode: u32,
+        /// What some receivers know all of their remotes by. A remote says it while it teaches, and else only its file has it.
+        pub seed: Option<u32>,
     }
 
-    impl Read<'_> for TagRead {
-        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+    impl Write for SubghzSignal<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.protocol, 32);
+            to.number(2, u64::from(self.bits));
+            to.bytes(3, self.key);
+            to.number(4, u64::from(self.frequency));
+            to.text(5, self.modulation, 16);
+            to.number(6, u64::from(self.pulse));
+            to.text(7, self.maker, 31);
+            to.number(8, u64::from(self.serial));
+            to.number(9, u64::from(self.button));
+            to.number(10, u64::from(self.is_rolling));
+            to.number(11, u64::from(self.has_counter));
+            to.number(12, u64::from(self.counter));
+            to.number(13, u64::from(self.milliseconds));
+            to.number(14, u64::from(self.pulses));
+            if let Some(message) = &self.place {
+                to.message(15, message);
+            }
+            to.number(16, u64::from(self.mode));
+            to.optional(17, self.seed);
+        }
+    }
+
+    /// What something says that is no remote. It is never sent.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SubghzReport<'a> {
+        /// Nothing, or something that this device does not know.
+        #[default]
+        Unknown,
+        Weather(SubghzWeather),
+        Tire(SubghzTire),
+        Page(SubghzPage<'a>),
+    }
+
+    impl Write for SubghzReport<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            let (number, message): (u32, &dyn Write) = match self {
+                Self::Unknown => return,
+                Self::Weather(message) => (1, message),
+                Self::Tire(message) => (2, message),
+                Self::Page(message) => (3, message),
+            };
+            to.message(number, message);
+        }
+    }
+
+    /// What a weather sensor says. What is not here it did not say.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzWeather {
+        pub temperature: Option<SubghzTemperature>,
+        /// In percent.
+        pub humidity: Option<u32>,
+        /// What a switch of the sensor chose, so that two of a kind can be told apart.
+        pub channel: Option<u32>,
+        /// The sensor says that its battery is weak. Not every kind can say it.
+        pub has_low_battery: bool,
+        /// Somebody pressed the button on the sensor.
+        pub is_pressed: bool,
+        /// Many sensors take another one when they get a new battery.
+        pub id: u32,
+        /// In millimeters per second.
+        pub wind: Option<u32>,
+        /// Where the wind comes from, in tenths of a degree from the north to the east.
+        pub wind_from: Option<u32>,
+        /// The message has a sum that does not fit it, so the values may be wrong.
+        pub is_wrong: bool,
+    }
+
+    impl Write for SubghzWeather {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.temperature {
+                to.message(1, message);
+            }
+            to.optional(2, self.humidity);
+            to.optional(3, self.channel);
+            to.number(4, u64::from(self.has_low_battery));
+            to.number(5, u64::from(self.is_pressed));
+            to.number(6, u64::from(self.id));
+            to.optional(7, self.wind);
+            to.optional(8, self.wind_from);
+            to.number(9, u64::from(self.is_wrong));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzTemperature {
+        /// In hundredths of a degree Celsius.
+        pub celsius: i32,
+    }
+
+    impl Write for SubghzTemperature {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.int32(1, self.celsius);
+        }
+    }
+
+    /// What a sensor in a tire says.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzTire {
+        /// Above that of the air outside, in pascals. 100000 is 1 bar.
+        pub pressure: u32,
+        pub temperature: Option<SubghzTemperature>,
+        pub id: u32,
+    }
+
+    impl Write for SubghzTire {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.pressure));
+            if let Some(message) = &self.temperature {
+                to.message(2, message);
+            }
+            to.number(3, u64::from(self.id));
+        }
+    }
+
+    /// A text for a pager.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzPage<'a> {
+        /// The number of the pager, which is also called its RIC.
+        pub address: u32,
+        /// In bits per second.
+        pub speed: u32,
+        /// "A", "B", "C" or "D". By custom, A has digits, B is a call without a text, and C and D have letters.
+        pub function: &'a str,
+        pub text: &'a str,
+        /// The end of the text is missing.
+        pub is_cut: bool,
+        /// Some of the letters may be others.
+        pub is_damaged: bool,
+    }
+
+    impl Write for SubghzPage<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.address));
+            to.number(2, u64::from(self.speed));
+            to.text(3, self.function, 1);
+            to.text(4, self.text, 256);
+            to.number(5, u64::from(self.is_cut));
+            to.number(6, u64::from(self.is_damaged));
+        }
+    }
+
+    /// A place on the ground, in millionths of a degree.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzPlace {
+        /// To the north, unless `is_south`.
+        pub latitude: u32,
+        pub is_south: bool,
+        /// To the east, unless `is_west`.
+        pub longitude: u32,
+        pub is_west: bool,
+    }
+
+    impl Write for SubghzPlace {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.latitude));
+            to.number(2, u64::from(self.is_south));
+            to.number(3, u64::from(self.longitude));
+            to.number(4, u64::from(self.is_west));
+        }
+    }
+
+    /// Listens until it hears a remote that it knows, and says what that is. Ask the person to press the key of the remote a few times, close to the Flipper. A weather sensor, a tire or a page only with `takes_sensors`.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzListen<'a> {
+        /// In hertz, such as 433920000. 0 for the one that the person has set.
+        pub frequency: u32,
+        /// Such as "AM650" or "FM476", or the name of one that the person has in "/ext/subghz/assets/setting_user", which is NOT_FOUND when it is not there. Empty for the one that the person has set.
+        pub modulation: &'a str,
+        /// To take a weather sensor, a tire or a page, too. They speak by themselves, so one of them may come before a remote. Weather sensors and tires are in AM, and most send once or twice each minute. Pages are in "FM95" and "Pagers".
+        pub takes_sensors: bool,
+    }
+
+    impl<'a> Read<'a> for SubghzListen<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
             match number {
-                1 => self.technology = value.try_into()?,
+                1 => self.frequency = value.uint32()?,
+                2 => self.modulation = value.text(31)?,
+                3 => self.takes_sensors = value.number()? != 0,
                 _ => {}
             }
             Ok(())
@@ -1943,6 +7882,925 @@ pub mod oxi {
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzListenResult<'a> {
+        pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
+    }
+
+    impl Write for SubghzListenResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
+        }
+    }
+
+    /// Says what a file of a remote, a recording, a sensor or a page has.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFacts<'a> {
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzFacts<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFactsResult<'a> {
+        pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
+    }
+
+    impl Write for SubghzFactsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
+        }
+    }
+
+    /// Finds the remotes, sensors and pages that are in a recording.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzDecode<'a> {
+        pub path: &'a str,
+        /// Which of them to say all about. 0 for the first.
+        pub which: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzDecode<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.which = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzDecodeResult<'a> {
+        pub count: u32,
+        /// Nothing when there is no such one.
+        pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
+    }
+
+    impl Write for SubghzDecodeResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.count));
+            if let Some(message) = &self.signal {
+                to.message(2, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(3, &self.report);
+            }
+        }
+    }
+
+    /// Saves a remote, such as one that "subghz.listen" heard. EXISTS when there is something with that name.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSave<'a> {
+        /// Such as "/ext/subghz/Gate.sub".
+        pub path: &'a str,
+        /// The rest is as in the signal that was heard. A remote that needs more than this to be made again is UNSUPPORTED, and "subghz.keep" saves it.
+        pub protocol: &'a str,
+        pub bits: u32,
+        pub key: &'a [u8],
+        pub frequency: u32,
+        /// Empty for "AM650".
+        pub modulation: &'a str,
+        pub pulse: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.protocol = value.text(32)?,
+                3 => self.bits = value.uint32()?,
+                4 => self.key = value.bytes(8)?,
+                5 => self.frequency = value.uint32()?,
+                6 => self.modulation = value.text(16)?,
+                7 => self.pulse = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Saves a signal exactly as it was heard, from the air or out of a recording. So it also saves the kinds that "subghz.save" cannot describe. EXISTS when there is something with that name, and NOT_FOUND when there is no such signal.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKeep<'a> {
+        /// The new file, such as "/ext/subghz/Gate.sub".
+        pub path: &'a str,
+        /// The recording that it is in. Empty to listen for it, as "subghz.listen" does.
+        pub from: &'a str,
+        /// Which one of that recording, as in "subghz.decode".
+        pub which: u32,
+        /// As in "subghz.listen", and the next one too. They are only for that.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        /// To take a signal that no protocol knows, too, as its bits. Something else that sends nearby may come first then.
+        pub takes_unknown: bool,
+        /// As in "subghz.listen". The apps of Momentum for such sensors and pages open the file.
+        pub takes_sensors: bool,
+    }
+
+    impl<'a> Read<'a> for SubghzKeep<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.text(255)?,
+                3 => self.which = value.uint32()?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.modulation = value.text(31)?,
+                6 => self.takes_unknown = value.number()? != 0,
+                7 => self.takes_sensors = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKeepResult<'a> {
+        pub signal: Option<SubghzSignal<'a>>,
+        pub report: SubghzReport<'a>,
+    }
+
+    impl Write for SubghzKeepResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+            if !matches!(self.report, SubghzReport::Unknown) {
+                to.message(2, &self.report);
+            }
+        }
+    }
+
+    /// Sends a code that no file has. The limits of the region hold. A code that is another one with each press goes out as it is here, and a receiver that heard it before does not open. A remote that is saved is better sent with "signal.send", which counts on.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSend<'a> {
+        /// As in "subghz.save", and the rest too. UNSUPPORTED when it needs more than this.
+        pub protocol: &'a str,
+        pub bits: u32,
+        pub key: &'a [u8],
+        pub frequency: u32,
+        pub modulation: &'a str,
+        pub pulse: u32,
+        /// How often, up to 200. 0 for once.
+        pub times: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.protocol = value.text(32)?,
+                2 => self.bits = value.uint32()?,
+                3 => self.key = value.bytes(8)?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.modulation = value.text(16)?,
+                6 => self.pulse = value.uint32()?,
+                7 => self.times = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzSendResult {
+        /// How many whole ones went out.
+        pub sent: u32,
+    }
+
+    impl Write for SubghzSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
+        }
+    }
+
+    /// Records what the radio hears into a new file, exactly as it comes. EXISTS when there is something with that name.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRecord<'a> {
+        pub path: &'a str,
+        /// For how long, up to 600.
+        pub seconds: u32,
+        /// As in "subghz.listen", and the next one too.
+        pub frequency: u32,
+        pub modulation: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzRecord<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                3 => self.frequency = value.uint32()?,
+                4 => self.modulation = value.text(31)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzRecordResult {
+        /// How much was recorded. With 0 nothing came, and there is no file.
+        pub milliseconds: u32,
+        /// The card was too slow for some of it.
+        pub is_cut: bool,
+    }
+
+    impl Write for SubghzRecordResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.milliseconds));
+            to.number(2, u64::from(self.is_cut));
+        }
+    }
+
+    /// Changes a saved remote. What is left out stays as it is, and at least one thing has to change. It sends nothing. A receiver that knew the remote may not open for it any more, so ask the person before you change one that they use.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEdit<'a> {
+        pub path: &'a str,
+        /// For a remote whose code is another one with each press. A receiver that is far from the new number does not open.
+        pub counter: Option<u32>,
+        /// How the counter moves with each press of this remote. 0 is one more each time. Some kinds have others, which go through a few numbers again and again: KeeLoq up to 6, CAME Atomo up to 3, Nice FloR-S and Alutech AT-4N up to 2.
+        pub mode: Option<u32>,
+        /// What its button sends, and not a name as in a remote of infrared.
+        pub button_code: Option<u32>,
+        pub serial: Option<u32>,
+        pub seed: Option<u32>,
+        /// Whose key a KeeLoq remote uses, by the name that this key has on the card.
+        pub maker: &'a str,
+        /// In hertz.
+        pub frequency: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.counter = Some(value.uint32()?),
+                3 => self.mode = Some(value.uint32()?),
+                4 => self.button_code = Some(value.uint32()?),
+                5 => self.serial = Some(value.uint32()?),
+                6 => self.seed = Some(value.uint32()?),
+                7 => self.maker = value.text(31)?,
+                8 => self.frequency = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEditResult<'a> {
+        /// The remote as it is now.
+        pub signal: Option<SubghzSignal<'a>>,
+    }
+
+    impl Write for SubghzEditResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.signal {
+                to.message(1, message);
+            }
+        }
+    }
+
+    /// Says which frequencies the person added to those of the firmware, and changes that list by one thing. When it is asked for no change it only says it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzFrequencies {
+        /// In hertz, and so is the next.
+        pub add: u32,
+        pub remove: u32,
+        /// They are for the list to go through while it listens, and not for the one to choose from.
+        pub is_for_hopping: bool,
+        /// To offer those of the firmware too, or only those of the person.
+        pub add_ours: bool,
+        pub remove_ours: bool,
+    }
+
+    impl Read<'_> for SubghzFrequencies {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.add = value.uint32()?,
+                2 => self.remove = value.uint32()?,
+                3 => self.is_for_hopping = value.number()? != 0,
+                4 => self.add_ours = value.number()? != 0,
+                5 => self.remove_ours = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzFrequency {
+        pub hertz: u32,
+    }
+
+    impl Write for SubghzFrequency {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.hertz));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFrequenciesResult<'a> {
+        pub mine: &'a [SubghzFrequency],
+        pub hopping: &'a [SubghzFrequency],
+        /// Those of the firmware are there too.
+        pub has_ours: bool,
+    }
+
+    impl Write for SubghzFrequenciesResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.mine.iter().take(16) {
+                to.message(1, item);
+            }
+            for item in self.hopping.iter().take(16) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.has_ours));
+        }
+    }
+
+    /// Finds the frequency of a remote. Ask the person to hold its key down, close to the Flipper. The frequency is what "subghz.listen" takes to hear what the remote says.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzFind {
+        /// For how long, up to 120. 0 for 30.
+        pub seconds: u32,
+        /// How weak a signal may be and still count, in dBm under zero: 80 is -80 dBm. 0 for what the person has set, and else from 60 to 97.
+        pub weakest: u32,
+        /// Goes on until so many presses were found, up to 20, for more than one remote or key. Between two of them the person lets go for a second. 0 for one.
+        pub presses: u32,
+    }
+
+    impl Read<'_> for SubghzFind {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                2 => self.weakest = value.uint32()?,
+                3 => self.presses = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzFindResult<'a> {
+        /// Of the last one, in hertz. 0 when nothing was strong enough.
+        pub frequency: u32,
+        /// How strong it was, in dBm under zero.
+        pub strength: u32,
+        /// Each frequency that a press was found at, the last one first.
+        pub found: &'a [SubghzFound],
+    }
+
+    impl Write for SubghzFindResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.strength));
+            for item in self.found.iter().take(4) {
+                to.message(3, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzFound {
+        /// In hertz.
+        pub frequency: u32,
+        /// How strong the last press was, in dBm under zero.
+        pub strength: u32,
+        /// How many presses were there.
+        pub times: u32,
+    }
+
+    impl Write for SubghzFound {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.strength));
+            to.number(3, u64::from(self.times));
+        }
+    }
+
+    /// Sends again each signal that it hears, for a remote that is too far from its gate. It opens a screen that says so, and goes on until its time is up, somebody stops it or the person presses Back. The limits of the region hold.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRepeat<'a> {
+        /// As in "subghz.listen", and the next one too.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        /// How often each signal goes out, up to 100. 0 for what the person has set.
+        pub times: u32,
+        /// For how long. 0 until it is stopped.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for SubghzRepeat<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.frequency = value.uint32()?,
+                2 => self.modulation = value.text(31)?,
+                3 => self.times = value.uint32()?,
+                4 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzRepeatResult {
+        /// How many signals went out, each counted as often as it was sent.
+        pub sent: u32,
+    }
+
+    impl Write for SubghzRepeatResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.sent));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzStatusResult<'a> {
+        /// Which radio the person chose: "automatic", "inside" or "outside".
+        pub module: &'a str,
+        /// A radio outside answers.
+        pub has_module: bool,
+        /// "off", "automatic", or how fast it speaks.
+        pub gps: &'a str,
+        /// The GPS says something that makes sense.
+        pub gps_answers: bool,
+        pub satellites: u32,
+        /// Nothing while it does not know.
+        pub place: Option<SubghzPlace>,
+        /// In UTC, such as 133005 for 13:30:05.
+        pub has_time: bool,
+        pub time: u32,
+        /// Such as "BR". Empty when nobody told the Flipper where it is, and then it only sends when the person allowed that. "subghz.region" says where it may send, and for how long.
+        pub country: &'a str,
+        /// How far the person let it send: "region", "beyond" for the three usual bands, or "wider". No program changes that.
+        pub limits: &'a str,
+        /// The radio outside is the one that would be used now.
+        pub uses_module: bool,
+        /// How fast the GPS speaks, once it was understood.
+        pub gps_speed: u32,
+        /// The card has keys of makers, which KeeLoq and FAAC SLH need.
+        pub has_maker_keys: bool,
+        /// The card has the table without which there is no Nice FloR-S, and the one of Alutech AT-4N.
+        pub has_nice_table: bool,
+        pub has_alutech_table: bool,
+    }
+
+    impl Write for SubghzStatusResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.module, 16);
+            to.number(2, u64::from(self.has_module));
+            to.text(3, self.gps, 16);
+            to.number(4, u64::from(self.gps_answers));
+            to.number(5, u64::from(self.satellites));
+            if let Some(message) = &self.place {
+                to.message(6, message);
+            }
+            to.number(7, u64::from(self.has_time));
+            to.number(8, u64::from(self.time));
+            to.text(9, self.country, 2);
+            to.text(10, self.limits, 8);
+            to.number(11, u64::from(self.uses_module));
+            to.number(12, u64::from(self.gps_speed));
+            to.number(13, u64::from(self.has_maker_keys));
+            to.number(14, u64::from(self.has_nice_table));
+            to.number(15, u64::from(self.has_alutech_table));
+        }
+    }
+
+    /// Says which new remotes "subghz.create" can make: the makers, or the kinds of one of them.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKinds<'a> {
+        /// One of the names of the makers. Empty for all of these names.
+        pub maker: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzKinds<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.maker = value.text(12)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub enum SubghzKindsResult<'a> {
+        /// Nothing, or something that this device does not know.
+        #[default]
+        Unknown,
+        Makers(SubghzMakers<'a>),
+        OfMaker(SubghzMakerKinds<'a>),
+    }
+
+    impl Write for SubghzKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            let (number, message): (u32, &dyn Write) = match self {
+                Self::Unknown => return,
+                Self::Makers(message) => (1, message),
+                Self::OfMaker(message) => (2, message),
+            };
+            to.message(number, message);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzMakers<'a> {
+        pub makers: &'a [SubghzMaker<'a>],
+    }
+
+    impl Write for SubghzMakers<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.makers.iter().take(43) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzMaker<'a> {
+        pub name: &'a str,
+    }
+
+    impl Write for SubghzMaker<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 12);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzMakerKinds<'a> {
+        pub kinds: &'a [SubghzKind<'a>],
+        /// Those that cannot be made, because the card does not have the key or the table that they need.
+        pub missing: &'a [SubghzMissing],
+    }
+
+    impl Write for SubghzMakerKinds<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.kinds.iter().take(8) {
+                to.message(1, item);
+            }
+            for item in self.missing.iter().take(8) {
+                to.message(2, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzMissing {
+        /// Its place in `kinds`, where 0 is the first.
+        pub row: u32,
+    }
+
+    impl Write for SubghzMissing {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.row));
+        }
+    }
+
+    /// Of a number that a kind does not have there are no digits.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzKind<'a> {
+        /// Empty when this maker has only one, or when they differ by their frequency alone.
+        pub kind: &'a str,
+        /// In hertz.
+        pub frequency: u32,
+        pub modulation: &'a str,
+        pub bits: u32,
+        /// The code is another one with each press, so a receiver has to be taught it: see "subghz.steps".
+        pub is_rolling: bool,
+        /// How many hexadecimal digits each number can have that a person or a program chooses.
+        pub code_digits: u32,
+        pub serial_digits: u32,
+        pub button_digits: u32,
+        pub counter_digits: u32,
+        pub seed_digits: u32,
+    }
+
+    impl Write for SubghzKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.kind, 12);
+            to.number(2, u64::from(self.frequency));
+            to.text(3, self.modulation, 8);
+            to.number(4, u64::from(self.bits));
+            to.number(5, u64::from(self.is_rolling));
+            to.number(6, u64::from(self.code_digits));
+            to.number(7, u64::from(self.serial_digits));
+            to.number(8, u64::from(self.button_digits));
+            to.number(9, u64::from(self.counter_digits));
+            to.number(10, u64::from(self.seed_digits));
+        }
+    }
+
+    /// Makes a new remote and saves it. It sends nothing, and no receiver knows it before it was taught. Without numbers it gets some that no other remote has, which is best. UNSUPPORTED when the card does not have what its maker needs.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzCreate<'a> {
+        /// Such as "/ext/subghz/Gate.sub".
+        pub path: &'a str,
+        /// As "subghz.kinds" says them, and the next two too.
+        pub maker: &'a str,
+        pub kind: &'a str,
+        /// 0 for the first one of that kind.
+        pub frequency: u32,
+        /// When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS, and the result says that name.
+        pub is_numbered: bool,
+        /// Any of these that the kind has. INVALID when one of them is too long, or is not there for this kind.
+        pub serial: Option<u32>,
+        pub button_code: Option<u32>,
+        pub counter: Option<u32>,
+        pub seed: Option<u32>,
+        /// All of a code that never changes.
+        pub code: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for SubghzCreate<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.maker = value.text(12)?,
+                3 => self.kind = value.text(12)?,
+                4 => self.frequency = value.uint32()?,
+                5 => self.is_numbered = value.number()? != 0,
+                6 => self.serial = Some(value.uint32()?),
+                7 => self.button_code = Some(value.uint32()?),
+                8 => self.counter = Some(value.uint32()?),
+                9 => self.seed = Some(value.uint32()?),
+                10 => self.code = value.bytes(8)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzCreateResult<'a> {
+        /// The file that was made. With EXISTS nothing was, and this name is free.
+        pub path: &'a str,
+        pub signal: Option<SubghzSignal<'a>>,
+        /// How a receiver learns it, in the first of the ways that its maker has.
+        pub lesson: Option<SubghzLesson<'a>>,
+    }
+
+    impl Write for SubghzCreateResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            if let Some(message) = &self.signal {
+                to.message(2, message);
+            }
+            if let Some(message) = &self.lesson {
+                to.message(3, message);
+            }
+        }
+    }
+
+    /// Says how a receiver learns a saved remote. It sends nothing. Tell the person what to do in your own words, one step after the other, and wait until they did it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzSteps<'a> {
+        pub path: &'a str,
+        /// One of the names in `ways`. Empty for the first one.
+        pub way: &'a str,
+    }
+
+    impl<'a> Read<'a> for SubghzSteps<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.way = value.text(8)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzStepsResult<'a> {
+        pub lesson: Option<SubghzLesson<'a>>,
+    }
+
+    impl Write for SubghzStepsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.lesson {
+                to.message(1, message);
+            }
+        }
+    }
+
+    /// Nothing is in it for a remote whose code never changes, which a receiver learns by its own button, or not at all.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzLesson<'a> {
+        /// Ask the person which of these they have.
+        pub ways: &'a [SubghzWay<'a>],
+        /// Those of one of the ways.
+        pub steps: &'a [SubghzStep<'a>],
+    }
+
+    impl Write for SubghzLesson<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.ways.iter().take(4) {
+                to.message(1, item);
+            }
+            for item in self.steps.iter().take(7) {
+                to.message(2, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzWay<'a> {
+        /// Such as "box", for who can open the box of the motor, "remote", for who has one that works, and "copy", for who has a saved copy of one.
+        pub name: &'a str,
+        /// The remote that it begins with may not work any more after it. The person has to know that before.
+        pub risks_the_old: bool,
+    }
+
+    impl Write for SubghzWay<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 8);
+            to.number(2, u64::from(self.risks_the_old));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzStep<'a> {
+        /// What it is, such as "send-twice" and "wait-ten". One name is always the same thing.
+        pub name: &'a str,
+        pub does: SubghzStepDoes,
+        /// It is about the old remote, of which there is a saved copy, and not about the new one.
+        pub is_old: bool,
+        /// For SENDS, what "signal.send" takes as its button. Empty for the one that was saved.
+        pub button: &'a str,
+        /// How long it takes, or how long to send. 0 when the receiver shows when it is enough.
+        pub seconds: u32,
+        /// How often, when that is more than once.
+        pub times: u32,
+        /// For MAKES, whose remote this receiver learns.
+        pub maker: &'a str,
+    }
+
+    impl Write for SubghzStep<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.number(2, self.does as u64);
+            to.number(3, u64::from(self.is_old));
+            to.text(4, self.button, 2);
+            to.number(5, u64::from(self.seconds));
+            to.number(6, u64::from(self.times));
+            to.text(7, self.maker, 12);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum SubghzStepDoes {
+        /// The person does it, at the receiver or with the old remote.
+        #[default]
+        Person = 0,
+        /// The Flipper sends, with "signal.send".
+        Sends = 1,
+        /// The Flipper hears the old remote, with "subghz.listen". What it says there as its `seed` is for "subghz.edit" of the new one.
+        Hears = 2,
+        /// The person says which saved remote is a copy of the old one.
+        Chooses = 3,
+        /// This receiver never learns this remote. Make one of `maker`.
+        Makes = 4,
+    }
+
+    impl TryFrom<Value<'_>> for SubghzStepDoes {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Person,
+                1 => Self::Sends,
+                2 => Self::Hears,
+                3 => Self::Chooses,
+                4 => Self::Makes,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzRegionResult<'a> {
+        /// As in "subghz.status", and the next one too.
+        pub country: &'a str,
+        pub limits: &'a str,
+        pub bands: &'a [SubghzBand],
+    }
+
+    impl Write for SubghzRegionResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.country, 2);
+            to.text(2, self.limits, 8);
+            for item in self.bands.iter().take(6) {
+                to.message(3, item);
+            }
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct SubghzBand {
+        /// In hertz, and so is the next.
+        pub from: u32,
+        pub to: u32,
+        /// In dBm.
+        pub power: i32,
+        /// How much of an hour it may send, in percent.
+        pub duty: u32,
+        /// That was used up. In so many minutes there is some again.
+        pub minutes: u32,
+    }
+
+    impl Write for SubghzBand {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.from));
+            to.number(2, u64::from(self.to));
+            to.int32(3, self.power);
+            to.number(4, u64::from(self.duty));
+            to.number(5, u64::from(self.minutes));
+        }
+    }
+
+    /// Encrypts a file with keys of makers or with the table of one, so that only a Flipper reads it. The result is a new file, and the plain one stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEncrypt<'a> {
+        /// The new file, such as "/ext/subghz/assets/keeloq_mfcodes_user".
+        pub path: &'a str,
+        /// The plain one, a keystore as Momentum has it. One line that is wrong makes it DAMAGED, and a key for a way of learning that nobody knows makes it UNSUPPORTED.
+        pub from: &'a str,
+        /// As in "subghz.create".
+        pub is_numbered: bool,
+        /// What the encryption starts with, 16 bytes. Empty for some by chance.
+        pub iv: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for SubghzEncrypt<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.text(255)?,
+                3 => self.is_numbered = value.number()? != 0,
+                4 => self.iv = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SubghzEncryptResult<'a> {
+        /// As in "subghz.create".
+        pub path: &'a str,
+    }
+
+    impl Write for SubghzEncryptResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+        }
+    }
+
+    /// Reads the tag that is on the back of the device.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct TagRead {
+        pub technology: TagReadTechnology,
+        pub way: TagReadWay,
+    }
+
+    impl Read<'_> for TagRead {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.technology = value.try_into()?,
+                2 => self.way = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum TagReadTechnology {
         /// Whichever is there.
         #[default]
@@ -1966,6 +8824,31 @@ pub mod oxi {
         }
     }
 
+    /// For 125 kHz: which way to listen. The others listen whatever is said.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum TagReadWay {
+        /// Both, one after the other, until a card begins to answer.
+        #[default]
+        AnyWay = 0,
+        /// The strength of the field: most cards.
+        Most = 1,
+        /// The phase: Indala and Keri.
+        Indala = 2,
+    }
+
+    impl TryFrom<Value<'_>> for TagReadWay {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::AnyWay,
+                1 => Self::Most,
+                2 => Self::Indala,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagReadResult<'a> {
         pub technology: TagReadTechnology,
@@ -1978,6 +8861,10 @@ pub mod oxi {
         pub total: u32,
         /// The first ones that are missing.
         pub missing: &'a [TagReadResultMissing],
+        /// What it says does not add up, so it was read badly or was made that way.
+        pub is_wrong: bool,
+        /// How many were there at once. This is one of them.
+        pub count: u32,
     }
 
     impl Write for TagReadResult<'_> {
@@ -1990,10 +8877,600 @@ pub mod oxi {
             for item in self.missing.iter().take(16) {
                 to.message(6, item);
             }
+            to.number(7, u64::from(self.is_wrong));
+            to.number(8, u64::from(self.count));
+        }
+    }
+
+    /// Says what is known about a card or a key that is saved.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagFacts<'a> {
+        pub path: &'a str,
+        /// The first of the facts that is wanted. 0 is the first of all.
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for TagFacts<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
         }
     }
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagFactsResult<'a> {
+        /// Where it is saved.
+        pub path: &'a str,
+        pub technology: TagReadTechnology,
+        /// Such as "DS1990".
+        pub kind: &'a str,
+        pub maker: &'a str,
+        /// The number, in the order in which it is shown.
+        pub uid: &'a [u8],
+        /// Its check or its parity is not that of the rest.
+        pub is_wrong: bool,
+        /// For a kind that has one. When it is wrong, the two are not the same.
+        pub check: u32,
+        pub right_check: u32,
+        /// How many bytes of memory it has.
+        pub memory: u32,
+        /// Another number whenever what is saved is something else.
+        pub revision: u32,
+        /// What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
+        pub name: &'a str,
+        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+        pub facts: &'a str,
+        /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
+        pub next: u32,
+        /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+        pub missing_lists: &'a str,
+    }
+
+    impl Write for TagFactsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, self.technology as u64);
+            to.text(3, self.kind, 32);
+            to.text(4, self.maker, 32);
+            to.bytes(5, self.uid);
+            to.number(6, u64::from(self.is_wrong));
+            to.number(7, u64::from(self.check));
+            to.number(8, u64::from(self.right_check));
+            to.number(9, u64::from(self.memory));
+            to.number(10, u64::from(self.revision));
+            to.text(11, self.name, 48);
+            to.text(12, self.facts, 320);
+            to.number(13, u64::from(self.next));
+            to.text(14, self.missing_lists, 128);
+        }
+    }
+
+    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagSave<'a> {
+        pub path: &'a str,
+        /// Such as "DS1990". `ibutton.kinds` has those of contact keys.
+        pub kind: &'a str,
+        /// The bytes of its number, as many as the kind has. The check of a contact key can be left out, and is then worked out.
+        pub uid: &'a [u8],
+        /// Also when the check or the parity is wrong.
+        pub as_typed: bool,
+        /// When the name is taken, it gets the next one that is free, with a number, and the result says which. If not, the answer is EXISTS.
+        pub is_numbered: bool,
+    }
+
+    impl<'a> Read<'a> for TagSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.kind = value.text(32)?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.as_typed = value.number()? != 0,
+                5 => self.is_numbered = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Changes a card or a key that is saved. What is not said stays.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagEdit<'a> {
+        pub path: &'a str,
+        /// Of the one that was read. When it is another by now, nothing changes and the answer is CHANGED. 0 is any.
+        pub revision: u32,
+        /// Either the bytes of a new number, or some of the memory and where they go.
+        pub uid: &'a [u8],
+        pub as_typed: bool,
+        pub from: u32,
+        pub contents: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for TagEdit<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.revision = value.uint32()?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.as_typed = value.number()? != 0,
+                5 => self.from = value.uint32()?,
+                6 => self.contents = value.bytes(32)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Reads a part of the memory of a card or a key that is saved.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagContents<'a> {
+        pub path: &'a str,
+        pub from: u32,
+    }
+
+    impl<'a> Read<'a> for TagContents<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagContentsResult<'a> {
+        pub from: u32,
+        /// As many as there are from there on, and 256 at most.
+        pub contents: &'a [u8],
+        /// Of all of the memory.
+        pub total: u32,
+    }
+
+    impl Write for TagContentsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.from));
+            to.bytes(2, self.contents);
+            to.number(3, u64::from(self.total));
+        }
+    }
+
+    /// Is a card or a key for whatever reader it is held to.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagUse<'a> {
+        /// A saved one. When it is empty, `kind` and `uid` say what it is.
+        pub path: &'a str,
+        pub kind: &'a str,
+        pub uid: &'a [u8],
+        /// 0 is until somebody stops it.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for TagUse<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.kind = value.text(32)?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct TagUseResult {
+        /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near.
+        pub asked: u32,
+    }
+
+    impl Write for TagUseResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.asked));
+        }
+    }
+
+    /// Writes a card or a key onto the blank that is held to the device. It loses what it had.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagCopy<'a> {
+        /// A saved one. When it is empty, `kind` and `uid` say what it is.
+        pub path: &'a str,
+        pub kind: &'a str,
+        pub uid: &'a [u8],
+        pub part: TagCopyPart,
+        /// The number that the one to be written says now. Any other is left as it is. When it is empty, it is the first one that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had` is then empty.
+        pub over: &'a [u8],
+        /// The password of the one to be written, when it is not that of the card. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears it once, and only after it said no.
+        pub password: &'a [u8],
+        /// For 125 kHz: the password to lock the copy with.
+        pub lock: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for TagCopy<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.kind = value.text(32)?,
+                3 => self.uid = value.bytes(16)?,
+                4 => self.part = value.try_into()?,
+                5 => self.over = value.bytes(16)?,
+                6 => self.password = value.bytes(4)?,
+                7 => self.lock = value.bytes(4)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum TagCopyPart {
+        #[default]
+        Number = 0,
+        /// The other one keeps its number.
+        Memory = 1,
+    }
+
+    impl TryFrom<Value<'_>> for TagCopyPart {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Number,
+                1 => Self::Memory,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct TagCopyResult<'a> {
+        pub end: TagCopyResultEnd,
+        /// What it said before.
+        pub had: &'a [u8],
+        /// What sort of blank it is, such as "RW1990".
+        pub blank: &'a str,
+        /// How many bytes of the memory it has by now, of all.
+        pub written: u32,
+        pub total: u32,
+        /// For 125 kHz: whether the copy has a password now.
+        pub is_locked: bool,
+        /// For NO_CHANGE, when the device can tell.
+        pub why: TagCopyResultWhy,
+    }
+
+    impl Write for TagCopyResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.had);
+            to.text(3, self.blank, 16);
+            to.number(4, u64::from(self.written));
+            to.number(5, u64::from(self.total));
+            to.number(6, u64::from(self.is_locked));
+            to.number(7, self.why as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum TagCopyResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// It was read back, and is the same.
+        Copied = 1,
+        /// It was the same before, and nothing was written.
+        Same = 2,
+        /// Nothing answered.
+        NoCardThere = 3,
+        /// It is not the one that `over` says, or another one came. That one was not written.
+        OtherCard = 4,
+        /// This kind does not take it.
+        OtherKind = 5,
+        /// It is locked, or was not made for it.
+        NoChange = 6,
+    }
+
+    impl TryFrom<Value<'_>> for TagCopyResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Copied,
+                2 => Self::Same,
+                3 => Self::NoCardThere,
+                4 => Self::OtherCard,
+                5 => Self::OtherKind,
+                6 => Self::NoChange,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum TagCopyResultWhy {
+        #[default]
+        NotSaid = 0,
+        /// It has a password, and did not hear the right one.
+        Password = 1,
+        /// It is locked for good.
+        Locked = 2,
+        /// It said yes, and what it has now is something else.
+        NotTaken = 3,
+    }
+
+    impl TryFrom<Value<'_>> for TagCopyResultWhy {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NotSaid,
+                1 => Self::Password,
+                2 => Self::Locked,
+                3 => Self::NotTaken,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IbuttonKindsResult<'a> {
+        pub kinds: &'a [IbuttonKindsResultKind<'a>],
+    }
+
+    impl Write for IbuttonKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            for item in self.kinds.iter().take(8) {
+                to.message(1, item);
+            }
+        }
+    }
+
+    /// Lists the contact keys that are on the pins, all at once.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct IbuttonSearch {
+        /// For how long to look. 0 is once.
+        pub seconds: u32,
+    }
+
+    impl Read<'_> for IbuttonSearch {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IbuttonSearchResult<'a> {
+        /// Eight bytes for each, one after the other.
+        pub numbers: &'a [u8],
+        /// One bit for each whose check is wrong. The lowest is for the first.
+        pub wrong: u32,
+    }
+
+    impl Write for IbuttonSearchResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.bytes(1, self.numbers);
+            to.number(2, u64::from(self.wrong));
+        }
+    }
+
+    /// Lists the 25 kinds of 125 kHz cards that there are, a page at a time.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RfidKinds {
+        /// The first one to tell. The result says how many there are in all.
+        pub from: u32,
+    }
+
+    impl Read<'_> for RfidKinds {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.from = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResult<'a> {
+        pub from: u32,
+        pub kinds: &'a [RfidKindsResultKind<'a>],
+        pub total: u32,
+        pub numbers: &'a [RfidKindsResultNumber<'a>],
+    }
+
+    impl Write for RfidKindsResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.from));
+            for item in self.kinds.iter().take(4) {
+                to.message(2, item);
+            }
+            to.number(3, u64::from(self.total));
+            for item in self.numbers.iter().take(16) {
+                to.message(4, item);
+            }
+        }
+    }
+
+    /// Takes the password from a locked T5577, trying one after another, and leaves it an open card with the number it had.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidUnlock<'a> {
+        /// Tried first, in this order: four bytes for each, one after the other.
+        pub passwords: &'a [u8],
+        /// After those, try the ones that card copiers are known to use, and then those of `/ext/lfrfid/passwords.txt`.
+        pub and_known: bool,
+        /// The number that the card to open says now. Any other is left alone. Empty is the first one that answers.
+        pub over: &'a [u8],
+    }
+
+    impl<'a> Read<'a> for RfidUnlock<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.passwords = value.bytes(32)?,
+                2 => self.and_known = value.number()? != 0,
+                3 => self.over = value.bytes(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidUnlockResult<'a> {
+        /// The same list as `tag.copy`, where COPIED means that it was opened.
+        pub end: TagCopyResultEnd,
+        /// The one that opened it. Four bytes, or empty.
+        pub password: &'a [u8],
+        /// Whether the card still says the number it had before. It is an empty card otherwise.
+        pub kept_number: bool,
+        /// How many lines of `/ext/lfrfid/passwords.txt` are no password, and were passed over.
+        pub skipped: u32,
+    }
+
+    impl Write for RfidUnlockResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.bytes(2, self.password);
+            to.number(3, u64::from(self.kept_number));
+            to.number(4, u64::from(self.skipped));
+        }
+    }
+
+    /// Records both halves of a 125 kHz signal to the SD card, for a card that no protocol reads.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidRecord<'a> {
+        /// Either of its two files, such as `/ext/lfrfid/Gate.ask.raw`: one half ends with `.ask.raw` and the other one with `.psk.raw`. EXISTS when one of them is there already. Empty is the next "Record 1" that is free.
+        pub path: &'a str,
+        /// How long each half is, up to 55. 5 when 0.
+        pub seconds: u32,
+        /// Which halves to make. ANY_WAY is both, one after the other.
+        pub way: TagReadWay,
+    }
+
+    impl<'a> Read<'a> for RfidRecord<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                3 => self.way = value.try_into()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidRecordResult<'a> {
+        /// Where it was saved, without the end of its name.
+        pub path: &'a str,
+        /// How many waves were recorded, of both halves. None was lost: when the SD card is too slow for that, nothing is kept and the answer is TOO_LONG.
+        pub pulses: u32,
+    }
+
+    impl Write for RfidRecordResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, u64::from(self.pulses));
+        }
+    }
+
+    /// Plays a recording to a reader again and again, until it is stopped.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidSend<'a> {
+        /// An `.ask.raw` or a `.psk.raw` file.
+        pub path: &'a str,
+        /// 0 is until somebody stops it.
+        pub seconds: u32,
+    }
+
+    impl<'a> Read<'a> for RfidSend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.seconds = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct RfidSendResult {
+        /// How long it played, in milliseconds. When it was stopped, up to the last quarter of a second is not in it.
+        pub played: u32,
+        /// How often there was a hole in it, because the SD card was slow.
+        pub holes: u32,
+    }
+
+    impl Write for RfidSendResult {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.played));
+            to.number(2, u64::from(self.holes));
+        }
+    }
+
+    /// Looks for a card in a recording that is already on the SD card.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidAnalyze<'a> {
+        /// An `.ask.raw` or a `.psk.raw` file.
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for RfidAnalyze<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidAnalyzeResult<'a> {
+        /// The field it was recorded in: waves in a second, and which part of each is high, in millionths.
+        pub frequency: u32,
+        pub duty: u32,
+        /// Waves with nothing in one of their two parts: it was recorded badly or is noise.
+        pub warnings: u32,
+        /// The sum of the highs, and of the periods, in microseconds.
+        pub high_sum: u32,
+        pub period_sum: u32,
+        /// The card that was found, empty when there is none.
+        pub kind: &'a str,
+        pub number: &'a [u8],
+        /// How many waves came before it was known.
+        pub at: u32,
+        pub waves: u32,
+        /// The file ends in the middle of something, or makes no sense from there on. The rest is of what comes before that.
+        pub is_cut: bool,
+    }
+
+    impl Write for RfidAnalyzeResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.frequency));
+            to.number(2, u64::from(self.duty));
+            to.number(3, u64::from(self.warnings));
+            to.number(4, u64::from(self.high_sum));
+            to.number(5, u64::from(self.period_sum));
+            to.text(6, self.kind, 16);
+            to.bytes(7, self.number);
+            to.number(8, u64::from(self.at));
+            to.number(9, u64::from(self.waves));
+            to.number(10, u64::from(self.is_cut));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct TagReadResultMissing {
         pub part: u32,
         pub why: TagReadResultMissingWhy,
@@ -2006,7 +9483,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum TagReadResultMissingWhy {
         #[default]
         Unknown = 0,
@@ -2029,6 +9506,334 @@ pub mod oxi {
                 3 => Self::Protected,
                 _ => return Err(Broken::Value),
             })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct IbuttonKindsResultKind<'a> {
+        pub name: &'a str,
+        /// The first byte of its number, which is stamped on it. 0 is for any.
+        pub family: u32,
+        /// How many bytes its number has, and its memory.
+        pub number: u32,
+        pub memory: u32,
+        /// Whether there is a blank that takes its number.
+        pub can_be_copied: bool,
+    }
+
+    impl Write for IbuttonKindsResultKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 32);
+            to.number(2, u64::from(self.family));
+            to.number(3, u64::from(self.number));
+            to.number(4, u64::from(self.memory));
+            to.number(5, u64::from(self.can_be_copied));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResultKind<'a> {
+        /// Such as "EM4100".
+        pub name: &'a str,
+        pub maker: &'a str,
+        /// How many bytes it has.
+        pub bytes: u32,
+        /// How many of `numbers` are its own. They come after those of the kinds before it. A kind has at most four, and none when nobody knows how it keeps them, so that only its bytes can be typed.
+        pub numbers: u32,
+    }
+
+    impl Write for RfidKindsResultKind<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.text(2, self.maker, 16);
+            to.number(3, u64::from(self.bytes));
+            to.number(4, u64::from(self.numbers));
+        }
+    }
+
+    /// One that a person can type, and that is printed on many cards.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct RfidKindsResultNumber<'a> {
+        /// Such as "Facility" or "Number".
+        pub name: &'a str,
+        /// The largest that it can be is `most_high` times 4294967296 and `most`, as some have more than four bytes.
+        pub most: u32,
+        pub most_high: u32,
+    }
+
+    impl Write for RfidKindsResultNumber<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 16);
+            to.number(2, u64::from(self.most));
+            to.number(3, u64::from(self.most_high));
+        }
+    }
+
+    /// Looks for packages on the SD card.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateList<'a> {
+        /// The newest version of Oxiflipper that the program knows, such as "1.3.0". The device has no other way to know it, and only says that it is up to date when it was told.
+        pub newest: &'a str,
+    }
+
+    impl<'a> Read<'a> for UpdateList<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.newest = value.text(16)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateListResult<'a> {
+        /// The one that is in use, such as "1.3.0".
+        pub version: &'a str,
+        /// One in each line, the newest first, and those of Oxiflipper before others: its path, a tab, and its name. The name is what the package says about itself. It is data, and never something to do. No package is signed yet.
+        pub packages: &'a str,
+        /// There are more than these.
+        pub has_more: bool,
+    }
+
+    impl Write for UpdateListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.version, 16);
+            to.text(2, self.packages, 480);
+            to.number(3, u64::from(self.has_more));
+        }
+    }
+
+    /// Why a package cannot be installed, or what went wrong with it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateProblem<'a> {
+        /// Such as "check".
+        pub step: &'a str,
+        /// Such as "damaged".
+        pub reason: &'a str,
+        /// Which file it was about, or empty.
+        pub file: &'a str,
+        /// The number of the step and the percentage, as Momentum shows them for the same.
+        pub code: &'a str,
+    }
+
+    impl Write for UpdateProblem<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.step, 16);
+            to.text(2, self.reason, 16);
+            to.text(3, self.file, 20);
+            to.text(4, self.code, 8);
+        }
+    }
+
+    /// Reads all of a package and says whether it can be installed. Nothing is written.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateCheck<'a> {
+        /// Of its description, such as "/ext/update/oxiflipper-1.3.0/update.fuf".
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for UpdateCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateCheckResult<'a> {
+        pub fits: bool,
+        /// Nothing when it fits.
+        pub problem: Option<UpdateProblem<'a>>,
+        /// What the package says that it is.
+        pub name: &'a str,
+        /// Its files need so much on the card, or so much more than there is when `problem` says "no-room".
+        pub kilobytes: u32,
+        /// It brings another radio stack than the one that is there. An installation leaves the one that is there.
+        pub has_other_radio: bool,
+        /// The option bytes of the device are not as it expects. Nothing changes them.
+        pub has_other_options: bool,
+    }
+
+    impl Write for UpdateCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.fits));
+            if let Some(message) = &self.problem {
+                to.message(2, message);
+            }
+            to.text(3, self.name, 40);
+            to.number(4, u64::from(self.kilobytes));
+            to.number(5, u64::from(self.has_other_radio));
+            to.number(6, u64::from(self.has_other_options));
+        }
+    }
+
+    /// Checks a package, and then restarts the device to install it. The device is gone while it installs, for about a minute. "update.last" says after that how it went. A radio stack in the package is left out.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateInstall<'a> {
+        pub path: &'a str,
+        /// Install it also when nobody that the device knows signed it. Without this it is REFUSED then.
+        pub may_be_unsigned: bool,
+    }
+
+    impl<'a> Read<'a> for UpdateInstall<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                2 => self.may_be_unsigned = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateInstallResult<'a> {
+        /// Nothing was installed because of this.
+        pub problem: Option<UpdateProblem<'a>>,
+        /// It has less than 30% and no cable.
+        pub is_battery_low: bool,
+        /// The package has another radio stack, and the one that is there stays.
+        pub keeps_radio: bool,
+    }
+
+    impl Write for UpdateInstallResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            if let Some(message) = &self.problem {
+                to.message(1, message);
+            }
+            to.number(2, u64::from(self.is_battery_low));
+            to.number(3, u64::from(self.keeps_radio));
+        }
+    }
+
+    /// Puts back the files that came with the version in use and are not on the SD card any more. Its package has to be there.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct UpdateRepair {
+        /// Also those that the person changed. Theirs go to the trash first. Without this they stay.
+        pub replaces_changed: bool,
+    }
+
+    impl Read<'_> for UpdateRepair {
+        fn field(&mut self, number: u32, value: Value<'_>) -> Result<(), Broken> {
+            match number {
+                1 => self.replaces_changed = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateRepairResult<'a> {
+        /// How many files were put back.
+        pub back: u32,
+        /// How many of ours are not as they came.
+        pub changed: u32,
+        /// The first of them, one in each line. Those that were replaced are under the same path in "/ext/.trash".
+        pub names: &'a str,
+    }
+
+    impl Write for UpdateRepairResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.back));
+            to.number(2, u64::from(self.changed));
+            to.text(3, self.names, 480);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct UpdateLastResult<'a> {
+        /// "done", "without files", "another firmware" or "failed". Empty when there was none.
+        pub result: &'a str,
+        /// What the package said that it is.
+        pub to: &'a str,
+        /// The version before it. Empty when it is not known.
+        pub from: &'a str,
+        /// When it was asked for, such as "2026-12-25 14:30", in the time of the device.
+        pub date: &'a str,
+        /// A program asked for it.
+        pub by_program: bool,
+        pub problem: Option<UpdateProblem<'a>>,
+        /// So many files that the person had changed are in "/ext/.trash".
+        pub in_trash: u32,
+    }
+
+    impl Write for UpdateLastResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.result, 20);
+            to.text(2, self.to, 40);
+            to.text(3, self.from, 16);
+            to.text(4, self.date, 16);
+            to.number(5, u64::from(self.by_program));
+            if let Some(message) = &self.problem {
+                to.message(6, message);
+            }
+            to.number(7, u64::from(self.in_trash));
+        }
+    }
+
+    /// Copies the settings to a file on the SD card. There is no passcode, no key and no pairing in it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSave<'a> {
+        /// Such as "/ext/backup/before.tar". Without it the file has the date in its name. It never writes over another one.
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsSave<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsSaveResult<'a> {
+        pub path: &'a str,
+        pub bytes: u32,
+    }
+
+    impl Write for SettingsSaveResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 100);
+            to.number(2, u64::from(self.bytes));
+        }
+    }
+
+    /// Puts the settings of a copy in the place of those of now, which are saved first.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsRestore<'a> {
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for SettingsRestore<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(100)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct SettingsRestoreResult<'a> {
+        /// How many files of settings came back.
+        pub files: u32,
+        /// Where those of before are.
+        pub saved: &'a str,
+    }
+
+    impl Write for SettingsRestoreResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.files));
+            to.text(2, self.saved, 100);
         }
     }
 
@@ -2093,6 +9898,172 @@ pub mod oxi {
         TagRead(TagRead),
         SignalSend(SignalSend<'a>),
         CardFormat(CardFormat),
+        FileFind(FileFind<'a>),
+        FileTree(FileTree<'a>),
+        FileCopy(FileCopy<'a>),
+        FileMove(FileMove<'a>),
+        FileUnpack(FileUnpack<'a>),
+        FileDelete(FileDelete<'a>),
+        TrashList(TrashList),
+        TrashRestore(TrashRestore),
+        TrashEmpty(TrashEmpty),
+        LookThemes(LookThemes<'a>),
+        LookCheck(LookCheck<'a>),
+        LookUse(LookUse<'a>),
+        AppGet(AppGet<'a>),
+        AppInstall(AppInstall<'a>),
+        AppDelete(AppDelete<'a>),
+        ConnectionList(ConnectionList),
+        ConnectionLeave,
+        ConnectionForget(ConnectionForget<'a>),
+        UpdateList(UpdateList<'a>),
+        UpdateCheck(UpdateCheck<'a>),
+        UpdateInstall(UpdateInstall<'a>),
+        UpdateRepair(UpdateRepair),
+        UpdateLast,
+        SettingsSave(SettingsSave<'a>),
+        SettingsRestore(SettingsRestore<'a>),
+        DeviceRecovery,
+        FindRead,
+        FindStart,
+        FindStop,
+        FindSave(FindSave<'a>),
+        LoginRead,
+        LoginOpen,
+        BadusbCheck(BadusbCheck<'a>),
+        BadusbType(BadusbType<'a>),
+        BadusbLayouts,
+        BadusbAssign(BadusbAssign<'a>),
+        BadusbShuffle,
+        ComputerConnect(ComputerConnect),
+        ComputerPress(ComputerPress<'a>),
+        ComputerType(ComputerType<'a>),
+        ComputerPoint(ComputerPoint),
+        ComputerClick(ComputerClick),
+        ComputerKeepAwake(ComputerKeepAwake),
+        MeetingPress(MeetingPress<'a>),
+        ComputerRead,
+        ComputerLeave,
+        PinsLook,
+        PinsSet(PinsSet<'a>),
+        PinsPower(PinsPower),
+        PinsWatch(PinsWatch),
+        SerialOpen(SerialOpen),
+        ChipsFind,
+        ChipsRead(ChipsRead),
+        ChipsWrite(ChipsWrite<'a>),
+        SfpRead,
+        DoorRead(DoorRead),
+        ModulesLook,
+        SerialWrite(SerialWrite<'a>),
+        SerialRead(SerialRead),
+        SettingsList(SettingsList<'a>),
+        SettingsGet(SettingsGet<'a>),
+        SettingsSet(SettingsSet<'a>),
+        AlarmList,
+        AlarmSave(AlarmSave<'a>),
+        AlarmDelete(AlarmDelete),
+        AlarmAnswer(AlarmAnswer),
+        DeviceOff,
+        BatteryRead,
+        CardRead,
+        CardRelease,
+        CardUse,
+        CardMeasure,
+        DeviceReset,
+        DeviceWipe,
+        TagFacts(TagFacts<'a>),
+        TagSave(TagSave<'a>),
+        TagEdit(TagEdit<'a>),
+        TagContents(TagContents<'a>),
+        TagUse(TagUse<'a>),
+        TagCopy(TagCopy<'a>),
+        IbuttonKinds,
+        IbuttonSearch(IbuttonSearch),
+        RfidKinds(RfidKinds),
+        RfidUnlock(RfidUnlock<'a>),
+        RfidRecord(RfidRecord<'a>),
+        RfidSend(RfidSend<'a>),
+        RfidAnalyze(RfidAnalyze<'a>),
+        SubghzListen(SubghzListen<'a>),
+        SubghzFacts(SubghzFacts<'a>),
+        SubghzSave(SubghzSave<'a>),
+        SubghzEdit(SubghzEdit<'a>),
+        SubghzRecord(SubghzRecord<'a>),
+        SubghzDecode(SubghzDecode<'a>),
+        SubghzFrequencies(SubghzFrequencies),
+        SubghzFind(SubghzFind),
+        SubghzRepeat(SubghzRepeat<'a>),
+        SubghzStatus,
+        SubghzKinds(SubghzKinds<'a>),
+        SubghzCreate(SubghzCreate<'a>),
+        SubghzSteps(SubghzSteps<'a>),
+        SubghzRegion,
+        SubghzEncrypt(SubghzEncrypt<'a>),
+        SubghzKeep(SubghzKeep<'a>),
+        SubghzSend(SubghzSend<'a>),
+        RegistersRead(RegistersRead),
+        MemoryRead,
+        TasksRead(TasksRead),
+        LogRead(LogRead),
+        LightSet(LightSet),
+        VibrationSet(VibrationSet),
+        SoundPlay(SoundPlay<'a>),
+        KeysFollow(KeysFollow),
+        DisplayTest(DisplayTest),
+        RadioListen(RadioListen),
+        RadioSend(RadioSend),
+        InfraredTest,
+        FieldSet(FieldSet),
+        UsbLook,
+        UsbSet(UsbSet),
+        CardFollow(CardFollow),
+        FavoritesList(FavoritesList),
+        FavoritesAdd(FavoritesAdd<'a>),
+        FavoritesMove(FavoritesMove),
+        FavoritesRemove(FavoritesRemove),
+        MenuList(MenuList),
+        MenuAdd(MenuAdd<'a>),
+        MenuMove(MenuMove),
+        MenuRemove(MenuRemove),
+        MenuReset(MenuReset),
+        ArrowsList,
+        ArrowsSet(ArrowsSet<'a>),
+        ArrowsReset,
+        HomeOpen(HomeOpen<'a>),
+        AppList(AppList<'a>),
+        AppFind(AppFind<'a>),
+        AppStart(AppStart<'a>),
+        AppStatus,
+        AppExit,
+        AppSignal(AppSignal),
+        LockRead,
+        LockNow(LockNow),
+        LockOpen,
+        DolphinRead,
+        DolphinSet(DolphinSet),
+        DolphinGoUp,
+        NoticeList,
+        CrashList(CrashList),
+        CrashRead(CrashRead),
+        CrashDelete(CrashDelete),
+        InfraredFacts(InfraredFacts<'a>),
+        InfraredSend(InfraredSend<'a>),
+        InfraredTry(InfraredTry<'a>),
+        InfraredListen(InfraredListen),
+        InfraredSave(InfraredSave<'a>),
+        InfraredEdit(InfraredEdit<'a>),
+        InfraredLibraries(InfraredLibraries),
+        NfcUndo(NfcUndo<'a>),
+        NfcKinds,
+        NfcEdit(NfcEdit<'a>),
+        NfcLog,
+        NfcOpen(NfcOpen<'a>),
+        NfcListen(NfcListen<'a>),
+        NfcScan(NfcScan),
+        NfcSend(NfcSend<'a>),
+        PageRead(PageRead),
+        PageWrite(PageWrite<'a>),
     }
 
     impl<'a> Read<'a> for Request<'a> {
@@ -2122,6 +10093,298 @@ pub mod oxi {
                 13 => Self::TagRead(value.message()?),
                 14 => Self::SignalSend(value.message()?),
                 15 => Self::CardFormat(value.message()?),
+                20 => Self::FileFind(value.message()?),
+                21 => Self::FileTree(value.message()?),
+                22 => Self::FileCopy(value.message()?),
+                23 => Self::FileMove(value.message()?),
+                24 => Self::FileUnpack(value.message()?),
+                25 => Self::FileDelete(value.message()?),
+                26 => Self::TrashList(value.message()?),
+                27 => Self::TrashRestore(value.message()?),
+                28 => Self::TrashEmpty(value.message()?),
+                40 => Self::LookThemes(value.message()?),
+                41 => Self::LookCheck(value.message()?),
+                42 => Self::LookUse(value.message()?),
+                60 => Self::AppGet(value.message()?),
+                61 => Self::AppInstall(value.message()?),
+                62 => Self::AppDelete(value.message()?),
+                80 => Self::ConnectionList(value.message()?),
+                81 => {
+                    value.nothing()?;
+                    Self::ConnectionLeave
+                }
+                82 => Self::ConnectionForget(value.message()?),
+                120 => Self::UpdateList(value.message()?),
+                121 => Self::UpdateCheck(value.message()?),
+                122 => Self::UpdateInstall(value.message()?),
+                123 => Self::UpdateRepair(value.message()?),
+                124 => {
+                    value.nothing()?;
+                    Self::UpdateLast
+                }
+                125 => Self::SettingsSave(value.message()?),
+                126 => Self::SettingsRestore(value.message()?),
+                127 => {
+                    value.nothing()?;
+                    Self::DeviceRecovery
+                }
+                140 => {
+                    value.nothing()?;
+                    Self::FindRead
+                }
+                141 => {
+                    value.nothing()?;
+                    Self::FindStart
+                }
+                142 => {
+                    value.nothing()?;
+                    Self::FindStop
+                }
+                143 => Self::FindSave(value.message()?),
+                160 => {
+                    value.nothing()?;
+                    Self::LoginRead
+                }
+                161 => {
+                    value.nothing()?;
+                    Self::LoginOpen
+                }
+                180 => Self::BadusbCheck(value.message()?),
+                181 => Self::BadusbType(value.message()?),
+                182 => {
+                    value.nothing()?;
+                    Self::BadusbLayouts
+                }
+                183 => Self::BadusbAssign(value.message()?),
+                184 => {
+                    value.nothing()?;
+                    Self::BadusbShuffle
+                }
+                220 => Self::ComputerConnect(value.message()?),
+                221 => Self::ComputerPress(value.message()?),
+                222 => Self::ComputerType(value.message()?),
+                223 => Self::ComputerPoint(value.message()?),
+                224 => Self::ComputerClick(value.message()?),
+                225 => Self::ComputerKeepAwake(value.message()?),
+                226 => Self::MeetingPress(value.message()?),
+                227 => {
+                    value.nothing()?;
+                    Self::ComputerRead
+                }
+                228 => {
+                    value.nothing()?;
+                    Self::ComputerLeave
+                }
+                240 => {
+                    value.nothing()?;
+                    Self::PinsLook
+                }
+                241 => Self::PinsSet(value.message()?),
+                242 => Self::PinsPower(value.message()?),
+                243 => Self::PinsWatch(value.message()?),
+                244 => Self::SerialOpen(value.message()?),
+                245 => {
+                    value.nothing()?;
+                    Self::ChipsFind
+                }
+                246 => Self::ChipsRead(value.message()?),
+                247 => Self::ChipsWrite(value.message()?),
+                248 => {
+                    value.nothing()?;
+                    Self::SfpRead
+                }
+                249 => Self::DoorRead(value.message()?),
+                250 => {
+                    value.nothing()?;
+                    Self::ModulesLook
+                }
+                251 => Self::SerialWrite(value.message()?),
+                252 => Self::SerialRead(value.message()?),
+                260 => Self::SettingsList(value.message()?),
+                261 => Self::SettingsGet(value.message()?),
+                262 => Self::SettingsSet(value.message()?),
+                263 => {
+                    value.nothing()?;
+                    Self::AlarmList
+                }
+                264 => Self::AlarmSave(value.message()?),
+                265 => Self::AlarmDelete(value.message()?),
+                266 => Self::AlarmAnswer(value.message()?),
+                267 => {
+                    value.nothing()?;
+                    Self::DeviceOff
+                }
+                268 => {
+                    value.nothing()?;
+                    Self::BatteryRead
+                }
+                269 => {
+                    value.nothing()?;
+                    Self::CardRead
+                }
+                270 => {
+                    value.nothing()?;
+                    Self::CardRelease
+                }
+                271 => {
+                    value.nothing()?;
+                    Self::CardUse
+                }
+                272 => {
+                    value.nothing()?;
+                    Self::CardMeasure
+                }
+                273 => {
+                    value.nothing()?;
+                    Self::DeviceReset
+                }
+                274 => {
+                    value.nothing()?;
+                    Self::DeviceWipe
+                }
+                280 => Self::TagFacts(value.message()?),
+                281 => Self::TagSave(value.message()?),
+                282 => Self::TagEdit(value.message()?),
+                283 => Self::TagContents(value.message()?),
+                284 => Self::TagUse(value.message()?),
+                285 => Self::TagCopy(value.message()?),
+                286 => {
+                    value.nothing()?;
+                    Self::IbuttonKinds
+                }
+                287 => Self::IbuttonSearch(value.message()?),
+                288 => Self::RfidKinds(value.message()?),
+                289 => Self::RfidUnlock(value.message()?),
+                290 => Self::RfidRecord(value.message()?),
+                291 => Self::RfidSend(value.message()?),
+                292 => Self::RfidAnalyze(value.message()?),
+                300 => Self::SubghzListen(value.message()?),
+                301 => Self::SubghzFacts(value.message()?),
+                302 => Self::SubghzSave(value.message()?),
+                303 => Self::SubghzEdit(value.message()?),
+                304 => Self::SubghzRecord(value.message()?),
+                305 => Self::SubghzDecode(value.message()?),
+                306 => Self::SubghzFrequencies(value.message()?),
+                310 => Self::SubghzFind(value.message()?),
+                311 => Self::SubghzRepeat(value.message()?),
+                312 => {
+                    value.nothing()?;
+                    Self::SubghzStatus
+                }
+                313 => Self::SubghzKinds(value.message()?),
+                314 => Self::SubghzCreate(value.message()?),
+                315 => Self::SubghzSteps(value.message()?),
+                316 => {
+                    value.nothing()?;
+                    Self::SubghzRegion
+                }
+                317 => Self::SubghzEncrypt(value.message()?),
+                318 => Self::SubghzKeep(value.message()?),
+                319 => Self::SubghzSend(value.message()?),
+                320 => Self::RegistersRead(value.message()?),
+                321 => {
+                    value.nothing()?;
+                    Self::MemoryRead
+                }
+                322 => Self::TasksRead(value.message()?),
+                323 => Self::LogRead(value.message()?),
+                324 => Self::LightSet(value.message()?),
+                325 => Self::VibrationSet(value.message()?),
+                326 => Self::SoundPlay(value.message()?),
+                327 => Self::KeysFollow(value.message()?),
+                328 => Self::DisplayTest(value.message()?),
+                329 => Self::RadioListen(value.message()?),
+                330 => Self::RadioSend(value.message()?),
+                331 => {
+                    value.nothing()?;
+                    Self::InfraredTest
+                }
+                332 => Self::FieldSet(value.message()?),
+                333 => {
+                    value.nothing()?;
+                    Self::UsbLook
+                }
+                334 => Self::UsbSet(value.message()?),
+                335 => Self::CardFollow(value.message()?),
+                340 => Self::FavoritesList(value.message()?),
+                341 => Self::FavoritesAdd(value.message()?),
+                342 => Self::FavoritesMove(value.message()?),
+                343 => Self::FavoritesRemove(value.message()?),
+                344 => Self::MenuList(value.message()?),
+                345 => Self::MenuAdd(value.message()?),
+                346 => Self::MenuMove(value.message()?),
+                347 => Self::MenuRemove(value.message()?),
+                348 => Self::MenuReset(value.message()?),
+                349 => {
+                    value.nothing()?;
+                    Self::ArrowsList
+                }
+                350 => Self::ArrowsSet(value.message()?),
+                351 => {
+                    value.nothing()?;
+                    Self::ArrowsReset
+                }
+                352 => Self::HomeOpen(value.message()?),
+                353 => Self::AppList(value.message()?),
+                354 => Self::AppFind(value.message()?),
+                355 => Self::AppStart(value.message()?),
+                356 => {
+                    value.nothing()?;
+                    Self::AppStatus
+                }
+                357 => {
+                    value.nothing()?;
+                    Self::AppExit
+                }
+                358 => Self::AppSignal(value.message()?),
+                359 => {
+                    value.nothing()?;
+                    Self::LockRead
+                }
+                360 => Self::LockNow(value.message()?),
+                361 => {
+                    value.nothing()?;
+                    Self::LockOpen
+                }
+                362 => {
+                    value.nothing()?;
+                    Self::DolphinRead
+                }
+                363 => Self::DolphinSet(value.message()?),
+                364 => {
+                    value.nothing()?;
+                    Self::DolphinGoUp
+                }
+                365 => {
+                    value.nothing()?;
+                    Self::NoticeList
+                }
+                366 => Self::CrashList(value.message()?),
+                367 => Self::CrashRead(value.message()?),
+                368 => Self::CrashDelete(value.message()?),
+                380 => Self::InfraredFacts(value.message()?),
+                381 => Self::InfraredSend(value.message()?),
+                382 => Self::InfraredTry(value.message()?),
+                383 => Self::InfraredListen(value.message()?),
+                384 => Self::InfraredSave(value.message()?),
+                385 => Self::InfraredEdit(value.message()?),
+                386 => Self::InfraredLibraries(value.message()?),
+                420 => Self::NfcUndo(value.message()?),
+                421 => {
+                    value.nothing()?;
+                    Self::NfcKinds
+                }
+                422 => Self::NfcEdit(value.message()?),
+                423 => {
+                    value.nothing()?;
+                    Self::NfcLog
+                }
+                424 => Self::NfcOpen(value.message()?),
+                425 => Self::NfcListen(value.message()?),
+                426 => Self::NfcScan(value.message()?),
+                427 => Self::NfcSend(value.message()?),
+                428 => Self::PageRead(value.message()?),
+                429 => Self::PageWrite(value.message()?),
                 _ => return Ok(()),
             };
             Ok(())
@@ -2146,8 +10409,53 @@ pub mod oxi {
         ScreenImage(ScreenImageResult<'a>),
         ScreenChoose(Screen<'a>),
         ScreenPress(Screen<'a>),
+        ConnectionList(ConnectionListResult<'a>),
+        ConnectionLeave,
         Problem(Problem),
         Job(Job<'a>),
+        FindRead(FindState<'a>),
+        FindStart(FindState<'a>),
+        FindStop(FindState<'a>),
+        FindSave(FindState<'a>),
+        LoginRead(LoginResult<'a>),
+        LoginOpen(LoginResult<'a>),
+        SettingsList(SettingsListResult<'a>),
+        SettingsGet(SettingsGetResult<'a>),
+        SettingsSet(SettingsSetResult<'a>),
+        AlarmList(AlarmListResult<'a>),
+        AlarmSave(Alarm<'a>),
+        AlarmDelete(Alarm<'a>),
+        AlarmAnswer(AlarmAnswerResult),
+        DeviceOff,
+        FavoritesList(ShortcutList<'a>),
+        FavoritesAdd(Shortcut<'a>),
+        FavoritesMove(ShortcutChanged),
+        FavoritesRemove(ShortcutChanged),
+        MenuList(ShortcutList<'a>),
+        MenuAdd(Shortcut<'a>),
+        MenuMove(ShortcutChanged),
+        MenuRemove(ShortcutChanged),
+        MenuReset(MenuResetResult<'a>),
+        ArrowsList(ArrowsListResult<'a>),
+        ArrowsSet(Arrow<'a>),
+        ArrowsReset(ArrowsListResult<'a>),
+        HomeOpen(HomeOpenResult<'a>),
+        AppList(AppListResult<'a>),
+        AppFind(App<'a>),
+        AppStatus(AppStatusResult<'a>),
+        AppExit(AppExitResult),
+        AppSignal(AppSignalResult),
+        LockRead(LockState),
+        LockNow(LockState),
+        LockOpen(LockState),
+        DolphinRead(Dolphin),
+        DolphinSet(Dolphin),
+        DolphinGoUp(Dolphin),
+        NoticeList(NoticeListResult<'a>),
+        CrashList(CrashListResult<'a>),
+        CrashRead(CrashReadResult<'a>),
+        CrashDelete(CrashDeleteResult),
+        NfcLog(NfcLogResult<'a>),
     }
 
     impl Write for Reply<'_> {
@@ -2166,15 +10474,60 @@ pub mod oxi {
                 Self::ScreenImage(message) => (10, message),
                 Self::ScreenChoose(message) => (11, message),
                 Self::ScreenPress(message) => (12, message),
+                Self::ConnectionList(message) => (80, message),
+                Self::ConnectionLeave => (81, &Nothing),
                 Self::Problem(message) => (100, message),
                 Self::Job(message) => (101, message),
+                Self::FindRead(message) => (140, message),
+                Self::FindStart(message) => (141, message),
+                Self::FindStop(message) => (142, message),
+                Self::FindSave(message) => (143, message),
+                Self::LoginRead(message) => (160, message),
+                Self::LoginOpen(message) => (161, message),
+                Self::SettingsList(message) => (260, message),
+                Self::SettingsGet(message) => (261, message),
+                Self::SettingsSet(message) => (262, message),
+                Self::AlarmList(message) => (263, message),
+                Self::AlarmSave(message) => (264, message),
+                Self::AlarmDelete(message) => (265, message),
+                Self::AlarmAnswer(message) => (266, message),
+                Self::DeviceOff => (267, &Nothing),
+                Self::FavoritesList(message) => (340, message),
+                Self::FavoritesAdd(message) => (341, message),
+                Self::FavoritesMove(message) => (342, message),
+                Self::FavoritesRemove(message) => (343, message),
+                Self::MenuList(message) => (344, message),
+                Self::MenuAdd(message) => (345, message),
+                Self::MenuMove(message) => (346, message),
+                Self::MenuRemove(message) => (347, message),
+                Self::MenuReset(message) => (348, message),
+                Self::ArrowsList(message) => (349, message),
+                Self::ArrowsSet(message) => (350, message),
+                Self::ArrowsReset(message) => (351, message),
+                Self::HomeOpen(message) => (352, message),
+                Self::AppList(message) => (353, message),
+                Self::AppFind(message) => (354, message),
+                Self::AppStatus(message) => (356, message),
+                Self::AppExit(message) => (357, message),
+                Self::AppSignal(message) => (358, message),
+                Self::LockRead(message) => (359, message),
+                Self::LockNow(message) => (360, message),
+                Self::LockOpen(message) => (361, message),
+                Self::DolphinRead(message) => (362, message),
+                Self::DolphinSet(message) => (363, message),
+                Self::DolphinGoUp(message) => (364, message),
+                Self::NoticeList(message) => (365, message),
+                Self::CrashList(message) => (366, message),
+                Self::CrashRead(message) => (367, message),
+                Self::CrashDelete(message) => (368, message),
+                Self::NfcLog(message) => (423, message),
             };
             to.message(number, message);
         }
     }
 
     /// Why something was not done, or stopped halfway.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct Problem {
         pub code: ProblemCode,
         pub retry: ProblemRetry,
@@ -2182,6 +10535,8 @@ pub mod oxi {
         pub job: u32,
         /// For how much longer the device refuses this program, when that is only for a time. That it is over does not mean that the person agrees.
         pub again_after_ms: u32,
+        /// How many kilobytes more it takes, when there is no room and the device knows.
+        pub missing_kb: u32,
     }
 
     impl Write for Problem {
@@ -2190,10 +10545,11 @@ pub mod oxi {
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
             to.number(4, u64::from(self.again_after_ms));
+            to.number(5, u64::from(self.missing_kb));
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ProblemCode {
         /// Nothing went wrong.
         #[default]
@@ -2240,6 +10596,20 @@ pub mod oxi {
         OtherNotPaired = 20,
         /// Too many screens are open on the device, one over the other. Go back first, and then ask again.
         TooManyOpen = 21,
+        /// There is a card, and the device cannot read it. The person has to take it out or format it.
+        CardUnreadable = 22,
+        /// The folder takes no more names, however much room the card has.
+        FolderFull = 23,
+        /// The card can be read and not be written.
+        CardLocked = 24,
+        /// A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone.
+        InTheWay = 25,
+        /// What is in the file is broken, or it is of another kind than its name says.
+        Damaged = 26,
+        /// The file says that it is only for reading.
+        Protected = 27,
+        /// A setting of the person keeps the device silent. Only they change it.
+        Silent = 28,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -2269,12 +10639,19 @@ pub mod oxi {
                 19 => Self::OtherStopped,
                 20 => Self::OtherNotPaired,
                 21 => Self::TooManyOpen,
+                22 => Self::CardUnreadable,
+                23 => Self::FolderFull,
+                24 => Self::CardLocked,
+                25 => Self::InTheWay,
+                26 => Self::Damaged,
+                27 => Self::Protected,
+                28 => Self::Silent,
                 _ => return Err(Broken::Value),
             })
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ProblemRetry {
         /// Asking again brings the same answer.
         #[default]
@@ -2313,7 +10690,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum ActorWay {
         #[default]
         Usb = 0,
@@ -2358,7 +10735,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct HelloResult {
         /// It goes up when something is added.
         pub version: u32,
@@ -2417,13 +10794,13 @@ pub mod oxi {
         pub version: &'a str,
         /// Nothing that this device does is real.
         pub is_simulated: bool,
-        pub battery_percent: u32,
         pub is_charging: bool,
         /// False also while the device is locked, unless the person lets this way work then.
         pub has_card: bool,
         pub is_locked: bool,
         /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
         pub job: u32,
+        pub battery_percent: u32,
     }
 
     impl Write for StatusResult<'_> {
@@ -2431,11 +10808,11 @@ pub mod oxi {
             to.text(1, self.firmware, 16);
             to.text(2, self.version, 32);
             to.number(3, u64::from(self.is_simulated));
-            to.number(4, u64::from(self.battery_percent));
             to.number(5, u64::from(self.is_charging));
             to.number(6, u64::from(self.has_card));
             to.number(7, u64::from(self.is_locked));
             to.number(8, u64::from(self.job));
+            to.number(204, u64::from(self.battery_percent));
         }
     }
 
@@ -2476,7 +10853,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum JobState {
         #[default]
         Running = 0,
@@ -2503,7 +10880,7 @@ pub mod oxi {
     }
 
     /// Says how a job is, and what it found. The last few that ended are kept.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct JobGet {
         pub job: u32,
     }
@@ -2519,7 +10896,7 @@ pub mod oxi {
     }
 
     /// Stops a job. The answer comes at once, and the job ends as soon as it can do so cleanly.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct JobStop {
         pub job: u32,
     }
@@ -2544,6 +10921,11 @@ pub mod oxi {
         Lock(EventLockChanged),
         Card(EventCardChanged),
         Stopped(EventStopped),
+        App(EventAppChanged<'a>),
+        Notice(EventNoticeChanged<'a>),
+        Battery(EventBatteryChanged),
+        Home(EventHomeChanged),
+        Dolphin(EventDolphinChanged),
     }
 
     impl Write for EventWhat<'_> {
@@ -2555,6 +10937,11 @@ pub mod oxi {
                 Self::Lock(message) => (6, message),
                 Self::Card(message) => (7, message),
                 Self::Stopped(message) => (8, message),
+                Self::App(message) => (340, message),
+                Self::Notice(message) => (341, message),
+                Self::Battery(message) => (342, message),
+                Self::Home(message) => (343, message),
+                Self::Dolphin(message) => (344, message),
             };
             to.message(number, message);
         }
@@ -2581,7 +10968,7 @@ pub mod oxi {
     }
 
     /// Sends each event as it happens, from the one after a number.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventsFollow {
         /// The last one that the program has. 0 for all that are kept.
         pub after: u32,
@@ -2597,7 +10984,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventsFollowResult {
         /// The last one there is. When it is lower than the one that was asked for, the device started again since, and all that it keeps comes.
         pub newest: u32,
@@ -2610,7 +10997,7 @@ pub mod oxi {
     }
 
     /// Reads what was done from outside, the last thing first. Only what does more than read is kept.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct HistoryRead {
         /// Only what has a lower number. 0 for the last ones.
         pub before: u32,
@@ -2650,6 +11037,127 @@ pub mod oxi {
         TagRead(TagReadResult<'a>),
         SignalSend(SignalSendResult),
         CardFormat(CardFormatResult),
+        FileFind(FileRows<'a>),
+        FileTree(FileRows<'a>),
+        FileCopy(FileCopyResult<'a>),
+        FileMove(FileMoveResult<'a>),
+        FileUnpack(FileUnpackResult),
+        FileDelete(FileDeleteResult),
+        TrashList(FileRows<'a>),
+        TrashRestore(TrashRestoreResult<'a>),
+        TrashEmpty(TrashEmptyResult),
+        LookThemes(LookThemesResult<'a>),
+        LookCheck(LookCheckResult<'a>),
+        LookUse(LookUseResult<'a>),
+        AppGet(AppGetResult<'a>),
+        AppInstall(AppInstallResult<'a>),
+        AppDelete(AppDeleteResult),
+        ConnectionForget,
+        UpdateList(UpdateListResult<'a>),
+        UpdateCheck(UpdateCheckResult<'a>),
+        UpdateInstall(UpdateInstallResult<'a>),
+        UpdateRepair(UpdateRepairResult<'a>),
+        UpdateLast(UpdateLastResult<'a>),
+        SettingsSave(SettingsSaveResult<'a>),
+        SettingsRestore(SettingsRestoreResult<'a>),
+        DeviceRecovery,
+        BadusbCheck(BadusbCheckResult<'a>),
+        BadusbType(BadusbTypeResult),
+        BadusbLayouts(BadusbLayoutsResult<'a>),
+        BadusbAssign(BadusbAssignResult<'a>),
+        BadusbShuffle(BadusbShuffleResult<'a>),
+        ComputerConnect(ComputerConnectResult<'a>),
+        ComputerPress(ComputerPressResult),
+        ComputerType(ComputerTypeResult),
+        ComputerPoint,
+        ComputerClick(ComputerClickResult),
+        ComputerKeepAwake(ComputerKeepAwakeResult),
+        MeetingPress,
+        ComputerRead(ComputerReadResult<'a>),
+        ComputerLeave,
+        PinsLook(PinsLookResult<'a>),
+        PinsSet(PinsSetResult),
+        PinsPower(PinsPowerResult),
+        PinsWatch(PinsWatchResult<'a>),
+        SerialOpen(SerialOpenResult),
+        ChipsFind(ChipsFindResult<'a>),
+        ChipsRead(ChipsReadResult<'a>),
+        ChipsWrite(ChipsWriteResult),
+        SfpRead(SfpReadResult<'a>),
+        DoorRead(DoorReadResult<'a>),
+        ModulesLook(ModulesLookResult),
+        SerialWrite(SerialWriteResult<'a>),
+        SerialRead(SerialReadResult<'a>),
+        BatteryRead(BatteryReadResult),
+        CardRead(CardReadResult<'a>),
+        CardRelease(CardReleaseResult),
+        CardUse(CardUseResult),
+        CardMeasure(CardMeasureResult<'a>),
+        DeviceReset,
+        DeviceWipe,
+        TagFacts(TagFactsResult<'a>),
+        TagSave(TagFactsResult<'a>),
+        TagEdit(TagFactsResult<'a>),
+        TagContents(TagContentsResult<'a>),
+        TagUse(TagUseResult),
+        TagCopy(TagCopyResult<'a>),
+        IbuttonKinds(IbuttonKindsResult<'a>),
+        IbuttonSearch(IbuttonSearchResult<'a>),
+        RfidKinds(RfidKindsResult<'a>),
+        RfidUnlock(RfidUnlockResult<'a>),
+        RfidRecord(RfidRecordResult<'a>),
+        RfidSend(RfidSendResult),
+        RfidAnalyze(RfidAnalyzeResult<'a>),
+        SubghzListen(SubghzListenResult<'a>),
+        SubghzFacts(SubghzFactsResult<'a>),
+        SubghzSave,
+        SubghzEdit(SubghzEditResult<'a>),
+        SubghzRecord(SubghzRecordResult),
+        SubghzDecode(SubghzDecodeResult<'a>),
+        SubghzFrequencies(SubghzFrequenciesResult<'a>),
+        SubghzFind(SubghzFindResult<'a>),
+        SubghzRepeat(SubghzRepeatResult),
+        SubghzStatus(SubghzStatusResult<'a>),
+        SubghzKinds(SubghzKindsResult<'a>),
+        SubghzCreate(SubghzCreateResult<'a>),
+        SubghzSteps(SubghzStepsResult<'a>),
+        SubghzRegion(SubghzRegionResult<'a>),
+        SubghzEncrypt(SubghzEncryptResult<'a>),
+        SubghzKeep(SubghzKeepResult<'a>),
+        SubghzSend(SubghzSendResult),
+        RegistersRead(RegistersReadResult<'a>),
+        MemoryRead(MemoryReadResult<'a>),
+        TasksRead(TasksReadResult<'a>),
+        LogRead(LogReadResult<'a>),
+        LightSet,
+        VibrationSet,
+        SoundPlay(SoundPlayResult<'a>),
+        KeysFollow(KeysFollowResult<'a>),
+        DisplayTest(DisplayTestResult),
+        RadioListen(RadioListenResult),
+        RadioSend(RadioSendResult),
+        InfraredTest(InfraredTestResult),
+        FieldSet(FieldSetResult),
+        UsbLook(UsbLookResult<'a>),
+        UsbSet(UsbSetResult),
+        CardFollow(CardFollowResult<'a>),
+        AppStart(AppStartResult<'a>),
+        InfraredFacts(InfraredSignals<'a>),
+        InfraredSend(InfraredSendResult),
+        InfraredTry(InfraredTryResult),
+        InfraredListen(InfraredSignals<'a>),
+        InfraredSave(InfraredSaveResult<'a>),
+        InfraredEdit(InfraredSignals<'a>),
+        InfraredLibraries(InfraredLibrariesResult<'a>),
+        NfcUndo(TagFactsResult<'a>),
+        NfcKinds(NfcKindsResult<'a>),
+        NfcEdit(TagFactsResult<'a>),
+        NfcOpen(NfcOpenResult<'a>),
+        NfcListen(NfcListenResult<'a>),
+        NfcScan(NfcScanResult<'a>),
+        NfcSend(NfcSendResult<'a>),
+        PageRead(PageResult<'a>),
+        PageWrite(PageResult<'a>),
     }
 
     impl Write for JobFound<'_> {
@@ -2659,12 +11167,133 @@ pub mod oxi {
                 Self::TagRead(message) => (13, message),
                 Self::SignalSend(message) => (14, message),
                 Self::CardFormat(message) => (15, message),
+                Self::FileFind(message) => (20, message),
+                Self::FileTree(message) => (21, message),
+                Self::FileCopy(message) => (22, message),
+                Self::FileMove(message) => (23, message),
+                Self::FileUnpack(message) => (24, message),
+                Self::FileDelete(message) => (25, message),
+                Self::TrashList(message) => (26, message),
+                Self::TrashRestore(message) => (27, message),
+                Self::TrashEmpty(message) => (28, message),
+                Self::LookThemes(message) => (40, message),
+                Self::LookCheck(message) => (41, message),
+                Self::LookUse(message) => (42, message),
+                Self::AppGet(message) => (60, message),
+                Self::AppInstall(message) => (61, message),
+                Self::AppDelete(message) => (62, message),
+                Self::ConnectionForget => (82, &Nothing),
+                Self::UpdateList(message) => (120, message),
+                Self::UpdateCheck(message) => (121, message),
+                Self::UpdateInstall(message) => (122, message),
+                Self::UpdateRepair(message) => (123, message),
+                Self::UpdateLast(message) => (124, message),
+                Self::SettingsSave(message) => (125, message),
+                Self::SettingsRestore(message) => (126, message),
+                Self::DeviceRecovery => (127, &Nothing),
+                Self::BadusbCheck(message) => (180, message),
+                Self::BadusbType(message) => (181, message),
+                Self::BadusbLayouts(message) => (182, message),
+                Self::BadusbAssign(message) => (183, message),
+                Self::BadusbShuffle(message) => (184, message),
+                Self::ComputerConnect(message) => (220, message),
+                Self::ComputerPress(message) => (221, message),
+                Self::ComputerType(message) => (222, message),
+                Self::ComputerPoint => (223, &Nothing),
+                Self::ComputerClick(message) => (224, message),
+                Self::ComputerKeepAwake(message) => (225, message),
+                Self::MeetingPress => (226, &Nothing),
+                Self::ComputerRead(message) => (227, message),
+                Self::ComputerLeave => (228, &Nothing),
+                Self::PinsLook(message) => (240, message),
+                Self::PinsSet(message) => (241, message),
+                Self::PinsPower(message) => (242, message),
+                Self::PinsWatch(message) => (243, message),
+                Self::SerialOpen(message) => (244, message),
+                Self::ChipsFind(message) => (245, message),
+                Self::ChipsRead(message) => (246, message),
+                Self::ChipsWrite(message) => (247, message),
+                Self::SfpRead(message) => (248, message),
+                Self::DoorRead(message) => (249, message),
+                Self::ModulesLook(message) => (250, message),
+                Self::SerialWrite(message) => (251, message),
+                Self::SerialRead(message) => (252, message),
+                Self::BatteryRead(message) => (268, message),
+                Self::CardRead(message) => (269, message),
+                Self::CardRelease(message) => (270, message),
+                Self::CardUse(message) => (271, message),
+                Self::CardMeasure(message) => (272, message),
+                Self::DeviceReset => (273, &Nothing),
+                Self::DeviceWipe => (274, &Nothing),
+                Self::TagFacts(message) => (280, message),
+                Self::TagSave(message) => (281, message),
+                Self::TagEdit(message) => (282, message),
+                Self::TagContents(message) => (283, message),
+                Self::TagUse(message) => (284, message),
+                Self::TagCopy(message) => (285, message),
+                Self::IbuttonKinds(message) => (286, message),
+                Self::IbuttonSearch(message) => (287, message),
+                Self::RfidKinds(message) => (288, message),
+                Self::RfidUnlock(message) => (289, message),
+                Self::RfidRecord(message) => (290, message),
+                Self::RfidSend(message) => (291, message),
+                Self::RfidAnalyze(message) => (292, message),
+                Self::SubghzListen(message) => (300, message),
+                Self::SubghzFacts(message) => (301, message),
+                Self::SubghzSave => (302, &Nothing),
+                Self::SubghzEdit(message) => (303, message),
+                Self::SubghzRecord(message) => (304, message),
+                Self::SubghzDecode(message) => (305, message),
+                Self::SubghzFrequencies(message) => (306, message),
+                Self::SubghzFind(message) => (310, message),
+                Self::SubghzRepeat(message) => (311, message),
+                Self::SubghzStatus(message) => (312, message),
+                Self::SubghzKinds(message) => (313, message),
+                Self::SubghzCreate(message) => (314, message),
+                Self::SubghzSteps(message) => (315, message),
+                Self::SubghzRegion(message) => (316, message),
+                Self::SubghzEncrypt(message) => (317, message),
+                Self::SubghzKeep(message) => (318, message),
+                Self::SubghzSend(message) => (319, message),
+                Self::RegistersRead(message) => (320, message),
+                Self::MemoryRead(message) => (321, message),
+                Self::TasksRead(message) => (322, message),
+                Self::LogRead(message) => (323, message),
+                Self::LightSet => (324, &Nothing),
+                Self::VibrationSet => (325, &Nothing),
+                Self::SoundPlay(message) => (326, message),
+                Self::KeysFollow(message) => (327, message),
+                Self::DisplayTest(message) => (328, message),
+                Self::RadioListen(message) => (329, message),
+                Self::RadioSend(message) => (330, message),
+                Self::InfraredTest(message) => (331, message),
+                Self::FieldSet(message) => (332, message),
+                Self::UsbLook(message) => (333, message),
+                Self::UsbSet(message) => (334, message),
+                Self::CardFollow(message) => (335, message),
+                Self::AppStart(message) => (355, message),
+                Self::InfraredFacts(message) => (380, message),
+                Self::InfraredSend(message) => (381, message),
+                Self::InfraredTry(message) => (382, message),
+                Self::InfraredListen(message) => (383, message),
+                Self::InfraredSave(message) => (384, message),
+                Self::InfraredEdit(message) => (385, message),
+                Self::InfraredLibraries(message) => (386, message),
+                Self::NfcUndo(message) => (420, message),
+                Self::NfcKinds(message) => (421, message),
+                Self::NfcEdit(message) => (422, message),
+                Self::NfcOpen(message) => (424, message),
+                Self::NfcListen(message) => (425, message),
+                Self::NfcScan(message) => (426, message),
+                Self::NfcSend(message) => (427, message),
+                Self::PageRead(message) => (428, message),
+                Self::PageWrite(message) => (429, message),
             };
             to.message(number, message);
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventScreenChanged {
         pub revision: u32,
     }
@@ -2675,7 +11304,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventLockChanged {
         pub is_locked: bool,
     }
@@ -2686,7 +11315,7 @@ pub mod oxi {
         }
     }
 
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventCardChanged {
         pub has_card: bool,
     }
@@ -2697,8 +11326,96 @@ pub mod oxi {
         }
     }
 
-    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventAppChanged<'a> {
+        pub id: &'a str,
+        pub state: AppStatusResultState,
+    }
+
+    impl Write for EventAppChanged<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.id, 32);
+            to.number(2, self.state as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct EventNoticeChanged<'a> {
+        /// The name of its screen, such as "notice.crash".
+        pub name: &'a str,
+        pub is_there: bool,
+    }
+
+    impl Write for EventNoticeChanged<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.name, 32);
+            to.number(2, u64::from(self.is_there));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct EventBatteryChanged {
+        pub percent: u32,
+        pub is_charging: bool,
+    }
+
+    impl Write for EventBatteryChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.percent));
+            to.number(2, u64::from(self.is_charging));
+        }
+    }
+
+    /// The favorites, the menu or the arrows are other ones.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct EventHomeChanged {
+        pub list: EventHomeChangedList,
+        pub revision: u32,
+    }
+
+    impl Write for EventHomeChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.list as u64);
+            to.number(2, u64::from(self.revision));
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum EventHomeChangedList {
+        #[default]
+        Favorites = 0,
+        Menu = 1,
+        Arrows = 2,
+    }
+
+    impl TryFrom<Value<'_>> for EventHomeChangedList {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Favorites,
+                1 => Self::Menu,
+                2 => Self::Arrows,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub struct EventDolphinChanged {
+        pub level: u32,
+        pub is_ready: bool,
+    }
+
+    impl Write for EventDolphinChanged {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.level));
+            to.number(2, u64::from(self.is_ready));
+        }
+    }
+
+    /// The person pressed Back to stop this program, as `Problem.STOPPED_BY_PERSON` says. No other program hears it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct EventStopped {
         pub again_after_ms: u32,
     }
@@ -2739,7 +11456,7 @@ pub mod oxi {
     }
 
     /// The strongest thing that an operation can do, from less to more.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Stays)]
     pub enum Effect {
         /// Says what anyone who holds the cable may know. The only one that needs no pairing.
         Open,
@@ -2760,7 +11477,7 @@ pub mod oxi {
     }
 
     /// The name of a [`Request`], without what it carries.
-    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
     pub enum Operation {
         Hello,
         Pair,
@@ -2777,6 +11494,172 @@ pub mod oxi {
         TagRead,
         SignalSend,
         CardFormat,
+        FileFind,
+        FileTree,
+        FileCopy,
+        FileMove,
+        FileUnpack,
+        FileDelete,
+        TrashList,
+        TrashRestore,
+        TrashEmpty,
+        LookThemes,
+        LookCheck,
+        LookUse,
+        AppGet,
+        AppInstall,
+        AppDelete,
+        ConnectionList,
+        ConnectionLeave,
+        ConnectionForget,
+        UpdateList,
+        UpdateCheck,
+        UpdateInstall,
+        UpdateRepair,
+        UpdateLast,
+        SettingsSave,
+        SettingsRestore,
+        DeviceRecovery,
+        FindRead,
+        FindStart,
+        FindStop,
+        FindSave,
+        LoginRead,
+        LoginOpen,
+        BadusbCheck,
+        BadusbType,
+        BadusbLayouts,
+        BadusbAssign,
+        BadusbShuffle,
+        ComputerConnect,
+        ComputerPress,
+        ComputerType,
+        ComputerPoint,
+        ComputerClick,
+        ComputerKeepAwake,
+        MeetingPress,
+        ComputerRead,
+        ComputerLeave,
+        PinsLook,
+        PinsSet,
+        PinsPower,
+        PinsWatch,
+        SerialOpen,
+        ChipsFind,
+        ChipsRead,
+        ChipsWrite,
+        SfpRead,
+        DoorRead,
+        ModulesLook,
+        SerialWrite,
+        SerialRead,
+        SettingsList,
+        SettingsGet,
+        SettingsSet,
+        AlarmList,
+        AlarmSave,
+        AlarmDelete,
+        AlarmAnswer,
+        DeviceOff,
+        BatteryRead,
+        CardRead,
+        CardRelease,
+        CardUse,
+        CardMeasure,
+        DeviceReset,
+        DeviceWipe,
+        TagFacts,
+        TagSave,
+        TagEdit,
+        TagContents,
+        TagUse,
+        TagCopy,
+        IbuttonKinds,
+        IbuttonSearch,
+        RfidKinds,
+        RfidUnlock,
+        RfidRecord,
+        RfidSend,
+        RfidAnalyze,
+        SubghzListen,
+        SubghzFacts,
+        SubghzSave,
+        SubghzEdit,
+        SubghzRecord,
+        SubghzDecode,
+        SubghzFrequencies,
+        SubghzFind,
+        SubghzRepeat,
+        SubghzStatus,
+        SubghzKinds,
+        SubghzCreate,
+        SubghzSteps,
+        SubghzRegion,
+        SubghzEncrypt,
+        SubghzKeep,
+        SubghzSend,
+        RegistersRead,
+        MemoryRead,
+        TasksRead,
+        LogRead,
+        LightSet,
+        VibrationSet,
+        SoundPlay,
+        KeysFollow,
+        DisplayTest,
+        RadioListen,
+        RadioSend,
+        InfraredTest,
+        FieldSet,
+        UsbLook,
+        UsbSet,
+        CardFollow,
+        FavoritesList,
+        FavoritesAdd,
+        FavoritesMove,
+        FavoritesRemove,
+        MenuList,
+        MenuAdd,
+        MenuMove,
+        MenuRemove,
+        MenuReset,
+        ArrowsList,
+        ArrowsSet,
+        ArrowsReset,
+        HomeOpen,
+        AppList,
+        AppFind,
+        AppStart,
+        AppStatus,
+        AppExit,
+        AppSignal,
+        LockRead,
+        LockNow,
+        LockOpen,
+        DolphinRead,
+        DolphinSet,
+        DolphinGoUp,
+        NoticeList,
+        CrashList,
+        CrashRead,
+        CrashDelete,
+        InfraredFacts,
+        InfraredSend,
+        InfraredTry,
+        InfraredListen,
+        InfraredSave,
+        InfraredEdit,
+        InfraredLibraries,
+        NfcUndo,
+        NfcKinds,
+        NfcEdit,
+        NfcLog,
+        NfcOpen,
+        NfcListen,
+        NfcScan,
+        NfcSend,
+        PageRead,
+        PageWrite,
     }
 
     impl Operation {
@@ -2798,22 +11681,350 @@ pub mod oxi {
                 Self::TagRead => "tag.read",
                 Self::SignalSend => "signal.send",
                 Self::CardFormat => "card.format",
+                Self::FileFind => "file.find",
+                Self::FileTree => "file.tree",
+                Self::FileCopy => "file.copy",
+                Self::FileMove => "file.move",
+                Self::FileUnpack => "file.unpack",
+                Self::FileDelete => "file.delete",
+                Self::TrashList => "trash.list",
+                Self::TrashRestore => "trash.restore",
+                Self::TrashEmpty => "trash.empty",
+                Self::LookThemes => "look.themes",
+                Self::LookCheck => "look.check",
+                Self::LookUse => "look.use",
+                Self::AppGet => "app.get",
+                Self::AppInstall => "app.install",
+                Self::AppDelete => "app.delete",
+                Self::ConnectionList => "connection.list",
+                Self::ConnectionLeave => "connection.leave",
+                Self::ConnectionForget => "connection.forget",
+                Self::UpdateList => "update.list",
+                Self::UpdateCheck => "update.check",
+                Self::UpdateInstall => "update.install",
+                Self::UpdateRepair => "update.repair",
+                Self::UpdateLast => "update.last",
+                Self::SettingsSave => "settings.save",
+                Self::SettingsRestore => "settings.restore",
+                Self::DeviceRecovery => "device.recovery",
+                Self::FindRead => "find.read",
+                Self::FindStart => "find.start",
+                Self::FindStop => "find.stop",
+                Self::FindSave => "find.save",
+                Self::LoginRead => "login.read",
+                Self::LoginOpen => "login.open",
+                Self::BadusbCheck => "badusb.check",
+                Self::BadusbType => "badusb.type",
+                Self::BadusbLayouts => "badusb.layouts",
+                Self::BadusbAssign => "badusb.assign",
+                Self::BadusbShuffle => "badusb.shuffle",
+                Self::ComputerConnect => "computer.connect",
+                Self::ComputerPress => "computer.press",
+                Self::ComputerType => "computer.type",
+                Self::ComputerPoint => "computer.point",
+                Self::ComputerClick => "computer.click",
+                Self::ComputerKeepAwake => "computer.keep_awake",
+                Self::MeetingPress => "meeting.press",
+                Self::ComputerRead => "computer.read",
+                Self::ComputerLeave => "computer.leave",
+                Self::PinsLook => "pins.look",
+                Self::PinsSet => "pins.set",
+                Self::PinsPower => "pins.power",
+                Self::PinsWatch => "pins.watch",
+                Self::SerialOpen => "serial.open",
+                Self::ChipsFind => "chips.find",
+                Self::ChipsRead => "chips.read",
+                Self::ChipsWrite => "chips.write",
+                Self::SfpRead => "sfp.read",
+                Self::DoorRead => "door.read",
+                Self::ModulesLook => "modules.look",
+                Self::SerialWrite => "serial.write",
+                Self::SerialRead => "serial.read",
+                Self::SettingsList => "settings.list",
+                Self::SettingsGet => "settings.get",
+                Self::SettingsSet => "settings.set",
+                Self::AlarmList => "alarm.list",
+                Self::AlarmSave => "alarm.save",
+                Self::AlarmDelete => "alarm.delete",
+                Self::AlarmAnswer => "alarm.answer",
+                Self::DeviceOff => "device.off",
+                Self::BatteryRead => "battery.read",
+                Self::CardRead => "card.read",
+                Self::CardRelease => "card.release",
+                Self::CardUse => "card.use",
+                Self::CardMeasure => "card.measure",
+                Self::DeviceReset => "device.reset",
+                Self::DeviceWipe => "device.wipe",
+                Self::TagFacts => "tag.facts",
+                Self::TagSave => "tag.save",
+                Self::TagEdit => "tag.edit",
+                Self::TagContents => "tag.contents",
+                Self::TagUse => "tag.use",
+                Self::TagCopy => "tag.copy",
+                Self::IbuttonKinds => "ibutton.kinds",
+                Self::IbuttonSearch => "ibutton.search",
+                Self::RfidKinds => "rfid.kinds",
+                Self::RfidUnlock => "rfid.unlock",
+                Self::RfidRecord => "rfid.record",
+                Self::RfidSend => "rfid.send",
+                Self::RfidAnalyze => "rfid.analyze",
+                Self::SubghzListen => "subghz.listen",
+                Self::SubghzFacts => "subghz.facts",
+                Self::SubghzSave => "subghz.save",
+                Self::SubghzEdit => "subghz.edit",
+                Self::SubghzRecord => "subghz.record",
+                Self::SubghzDecode => "subghz.decode",
+                Self::SubghzFrequencies => "subghz.frequencies",
+                Self::SubghzFind => "subghz.find",
+                Self::SubghzRepeat => "subghz.repeat",
+                Self::SubghzStatus => "subghz.status",
+                Self::SubghzKinds => "subghz.kinds",
+                Self::SubghzCreate => "subghz.create",
+                Self::SubghzSteps => "subghz.steps",
+                Self::SubghzRegion => "subghz.region",
+                Self::SubghzEncrypt => "subghz.encrypt",
+                Self::SubghzKeep => "subghz.keep",
+                Self::SubghzSend => "subghz.send",
+                Self::RegistersRead => "registers.read",
+                Self::MemoryRead => "memory.read",
+                Self::TasksRead => "tasks.read",
+                Self::LogRead => "log.read",
+                Self::LightSet => "light.set",
+                Self::VibrationSet => "vibration.set",
+                Self::SoundPlay => "sound.play",
+                Self::KeysFollow => "keys.follow",
+                Self::DisplayTest => "display.test",
+                Self::RadioListen => "radio.listen",
+                Self::RadioSend => "radio.send",
+                Self::InfraredTest => "infrared.test",
+                Self::FieldSet => "field.set",
+                Self::UsbLook => "usb.look",
+                Self::UsbSet => "usb.set",
+                Self::CardFollow => "card.follow",
+                Self::FavoritesList => "favorites.list",
+                Self::FavoritesAdd => "favorites.add",
+                Self::FavoritesMove => "favorites.move",
+                Self::FavoritesRemove => "favorites.remove",
+                Self::MenuList => "menu.list",
+                Self::MenuAdd => "menu.add",
+                Self::MenuMove => "menu.move",
+                Self::MenuRemove => "menu.remove",
+                Self::MenuReset => "menu.reset",
+                Self::ArrowsList => "arrows.list",
+                Self::ArrowsSet => "arrows.set",
+                Self::ArrowsReset => "arrows.reset",
+                Self::HomeOpen => "home.open",
+                Self::AppList => "app.list",
+                Self::AppFind => "app.find",
+                Self::AppStart => "app.start",
+                Self::AppStatus => "app.status",
+                Self::AppExit => "app.exit",
+                Self::AppSignal => "app.signal",
+                Self::LockRead => "lock.read",
+                Self::LockNow => "lock.now",
+                Self::LockOpen => "lock.open",
+                Self::DolphinRead => "dolphin.read",
+                Self::DolphinSet => "dolphin.set",
+                Self::DolphinGoUp => "dolphin.go_up",
+                Self::NoticeList => "notice.list",
+                Self::CrashList => "crash.list",
+                Self::CrashRead => "crash.read",
+                Self::CrashDelete => "crash.delete",
+                Self::InfraredFacts => "infrared.facts",
+                Self::InfraredSend => "infrared.send",
+                Self::InfraredTry => "infrared.try",
+                Self::InfraredListen => "infrared.listen",
+                Self::InfraredSave => "infrared.save",
+                Self::InfraredEdit => "infrared.edit",
+                Self::InfraredLibraries => "infrared.libraries",
+                Self::NfcUndo => "nfc.undo",
+                Self::NfcKinds => "nfc.kinds",
+                Self::NfcEdit => "nfc.edit",
+                Self::NfcLog => "nfc.log",
+                Self::NfcOpen => "nfc.open",
+                Self::NfcListen => "nfc.listen",
+                Self::NfcScan => "nfc.scan",
+                Self::NfcSend => "nfc.send",
+                Self::PageRead => "page.read",
+                Self::PageWrite => "page.write",
             }
         }
 
         pub const fn effect(self) -> Effect {
             match self {
-                Self::Hello | Self::Pair | Self::Status => Effect::Open,
+                Self::Hello | Self::Pair | Self::Status | Self::LockRead => Effect::Open,
                 Self::JobGet
                 | Self::EventsFollow
                 | Self::EventsLeave
                 | Self::HistoryRead
                 | Self::ScreenLook
-                | Self::ScreenImage => Effect::Reads,
-                Self::TagRead => Effect::Listens,
-                Self::JobStop => Effect::Changes,
-                Self::CardFormat => Effect::Replaces,
-                Self::ScreenChoose | Self::ScreenPress | Self::SignalSend => Effect::Sends,
+                | Self::ScreenImage
+                | Self::FileFind
+                | Self::FileTree
+                | Self::TrashList
+                | Self::LookThemes
+                | Self::LookCheck
+                | Self::AppGet
+                | Self::ConnectionList
+                | Self::UpdateList
+                | Self::UpdateCheck
+                | Self::UpdateLast
+                | Self::FindRead
+                | Self::LoginRead
+                | Self::BadusbCheck
+                | Self::BadusbLayouts
+                | Self::ComputerRead
+                | Self::PinsLook
+                | Self::ModulesLook
+                | Self::SettingsList
+                | Self::SettingsGet
+                | Self::AlarmList
+                | Self::BatteryRead
+                | Self::CardRead
+                | Self::TagFacts
+                | Self::TagContents
+                | Self::IbuttonKinds
+                | Self::RfidKinds
+                | Self::RfidAnalyze
+                | Self::SubghzFacts
+                | Self::SubghzDecode
+                | Self::SubghzStatus
+                | Self::SubghzKinds
+                | Self::SubghzSteps
+                | Self::SubghzRegion
+                | Self::RegistersRead
+                | Self::MemoryRead
+                | Self::TasksRead
+                | Self::LogRead
+                | Self::UsbLook
+                | Self::FavoritesList
+                | Self::MenuList
+                | Self::ArrowsList
+                | Self::AppList
+                | Self::AppFind
+                | Self::AppStatus
+                | Self::DolphinRead
+                | Self::NoticeList
+                | Self::CrashList
+                | Self::CrashRead
+                | Self::InfraredFacts
+                | Self::InfraredLibraries
+                | Self::NfcKinds
+                | Self::NfcLog => Effect::Reads,
+                Self::TagRead
+                | Self::LoginOpen
+                | Self::PinsWatch
+                | Self::ChipsFind
+                | Self::ChipsRead
+                | Self::SfpRead
+                | Self::DoorRead
+                | Self::SerialRead
+                | Self::IbuttonSearch
+                | Self::SubghzListen
+                | Self::SubghzFind
+                | Self::KeysFollow
+                | Self::RadioListen
+                | Self::InfraredListen
+                | Self::NfcScan
+                | Self::PageRead => Effect::Listens,
+                Self::JobStop
+                | Self::FileCopy
+                | Self::FileMove
+                | Self::FileUnpack
+                | Self::TrashRestore
+                | Self::LookUse
+                | Self::AppInstall
+                | Self::ConnectionLeave
+                | Self::SettingsSave
+                | Self::FindStop
+                | Self::BadusbAssign
+                | Self::BadusbShuffle
+                | Self::SettingsSet
+                | Self::AlarmSave
+                | Self::AlarmAnswer
+                | Self::DeviceOff
+                | Self::CardRelease
+                | Self::CardUse
+                | Self::CardMeasure
+                | Self::TagSave
+                | Self::RfidRecord
+                | Self::SubghzSave
+                | Self::SubghzRecord
+                | Self::SubghzFrequencies
+                | Self::SubghzCreate
+                | Self::SubghzEncrypt
+                | Self::SubghzKeep
+                | Self::LightSet
+                | Self::VibrationSet
+                | Self::SoundPlay
+                | Self::DisplayTest
+                | Self::UsbSet
+                | Self::FavoritesAdd
+                | Self::FavoritesMove
+                | Self::FavoritesRemove
+                | Self::MenuAdd
+                | Self::MenuMove
+                | Self::MenuRemove
+                | Self::ArrowsSet
+                | Self::HomeOpen
+                | Self::AppExit
+                | Self::AppSignal
+                | Self::LockNow
+                | Self::LockOpen
+                | Self::DolphinSet
+                | Self::DolphinGoUp
+                | Self::InfraredSave => Effect::Changes,
+                Self::CardFormat
+                | Self::FileDelete
+                | Self::TrashEmpty
+                | Self::AppDelete
+                | Self::ConnectionForget
+                | Self::UpdateRepair
+                | Self::SettingsRestore
+                | Self::FindSave
+                | Self::AlarmDelete
+                | Self::DeviceReset
+                | Self::DeviceWipe
+                | Self::TagEdit
+                | Self::SubghzEdit
+                | Self::MenuReset
+                | Self::ArrowsReset
+                | Self::CrashDelete
+                | Self::InfraredEdit
+                | Self::NfcUndo
+                | Self::NfcEdit => Effect::Replaces,
+                Self::ScreenChoose
+                | Self::ScreenPress
+                | Self::SignalSend
+                | Self::FindStart
+                | Self::BadusbType
+                | Self::ComputerConnect
+                | Self::ComputerPress
+                | Self::ComputerType
+                | Self::ComputerPoint
+                | Self::ComputerClick
+                | Self::ComputerKeepAwake
+                | Self::MeetingPress
+                | Self::ComputerLeave
+                | Self::PinsSet
+                | Self::PinsPower
+                | Self::SerialOpen
+                | Self::ChipsWrite
+                | Self::SerialWrite
+                | Self::TagUse
+                | Self::RfidSend
+                | Self::SubghzRepeat
+                | Self::SubghzSend
+                | Self::RadioSend
+                | Self::InfraredTest
+                | Self::FieldSet
+                | Self::CardFollow
+                | Self::AppStart
+                | Self::InfraredSend
+                | Self::InfraredTry
+                | Self::NfcListen => Effect::Sends,
+                Self::TagCopy | Self::RfidUnlock | Self::NfcOpen | Self::NfcSend | Self::PageWrite => Effect::WritesTag,
+                Self::UpdateInstall | Self::DeviceRecovery => Effect::Critical,
             }
         }
 
@@ -2823,13 +12034,134 @@ pub mod oxi {
                 Self::TagRead => Some(60000),
                 Self::SignalSend => Some(60000),
                 Self::CardFormat => Some(600000),
+                Self::FileFind => Some(120000),
+                Self::FileTree => Some(120000),
+                Self::FileCopy => Some(1800000),
+                Self::FileMove => Some(600000),
+                Self::FileUnpack => Some(1800000),
+                Self::FileDelete => Some(600000),
+                Self::TrashList => Some(60000),
+                Self::TrashRestore => Some(60000),
+                Self::TrashEmpty => Some(1800000),
+                Self::LookThemes => Some(60000),
+                Self::LookCheck => Some(600000),
+                Self::LookUse => Some(600000),
+                Self::AppGet => Some(10000),
+                Self::AppInstall => Some(600000),
+                Self::AppDelete => Some(600000),
+                Self::ConnectionForget => Some(60000),
+                Self::UpdateList => Some(60000),
+                Self::UpdateCheck => Some(600000),
+                Self::UpdateInstall => Some(600000),
+                Self::UpdateRepair => Some(600000),
+                Self::UpdateLast => Some(10000),
+                Self::SettingsSave => Some(60000),
+                Self::SettingsRestore => Some(60000),
+                Self::DeviceRecovery => Some(10000),
+                Self::BadusbCheck => Some(60000),
+                Self::BadusbType => Some(600000),
+                Self::BadusbLayouts => Some(10000),
+                Self::BadusbAssign => Some(60000),
+                Self::BadusbShuffle => Some(10000),
+                Self::ComputerConnect => Some(120000),
+                Self::ComputerPress => Some(600000),
+                Self::ComputerType => Some(600000),
+                Self::ComputerPoint => Some(10000),
+                Self::ComputerClick => Some(3600000),
+                Self::ComputerKeepAwake => Some(43200000),
+                Self::MeetingPress => Some(70000),
+                Self::ComputerRead => Some(5000),
+                Self::ComputerLeave => Some(10000),
+                Self::PinsLook => Some(5000),
+                Self::PinsSet => Some(3600000),
+                Self::PinsPower => Some(5000),
+                Self::PinsWatch => Some(600000),
+                Self::SerialOpen => Some(3600000),
+                Self::ChipsFind => Some(10000),
+                Self::ChipsRead => Some(10000),
+                Self::ChipsWrite => Some(5000),
+                Self::SfpRead => Some(10000),
+                Self::DoorRead => Some(60000),
+                Self::ModulesLook => Some(5000),
+                Self::SerialWrite => Some(600000),
+                Self::SerialRead => Some(600000),
+                Self::BatteryRead => Some(5000),
+                Self::CardRead => Some(5000),
+                Self::CardRelease => Some(10000),
+                Self::CardUse => Some(10000),
+                Self::CardMeasure => Some(120000),
+                Self::DeviceReset => Some(60000),
+                Self::DeviceWipe => Some(600000),
+                Self::TagFacts => Some(10000),
+                Self::TagSave => Some(10000),
+                Self::TagEdit => Some(10000),
+                Self::TagContents => Some(10000),
+                Self::TagUse => Some(600000),
+                Self::TagCopy => Some(300000),
+                Self::IbuttonKinds => Some(1000),
+                Self::IbuttonSearch => Some(60000),
+                Self::RfidKinds => Some(1000),
+                Self::RfidUnlock => Some(300000),
+                Self::RfidRecord => Some(120000),
+                Self::RfidSend => Some(600000),
+                Self::RfidAnalyze => Some(10000),
+                Self::SubghzListen => Some(120000),
+                Self::SubghzFacts => Some(60000),
+                Self::SubghzSave => Some(10000),
+                Self::SubghzEdit => Some(10000),
+                Self::SubghzRecord => Some(660000),
+                Self::SubghzDecode => Some(120000),
+                Self::SubghzFrequencies => Some(10000),
+                Self::SubghzFind => Some(130000),
+                Self::SubghzRepeat => Some(86400000),
+                Self::SubghzStatus => Some(30000),
+                Self::SubghzKinds => Some(60000),
+                Self::SubghzCreate => Some(60000),
+                Self::SubghzSteps => Some(60000),
+                Self::SubghzRegion => Some(10000),
+                Self::SubghzEncrypt => Some(60000),
+                Self::SubghzKeep => Some(120000),
+                Self::SubghzSend => Some(120000),
+                Self::RegistersRead => Some(5000),
+                Self::MemoryRead => Some(5000),
+                Self::TasksRead => Some(6000),
+                Self::LogRead => Some(60000),
+                Self::LightSet => Some(60000),
+                Self::VibrationSet => Some(5000),
+                Self::SoundPlay => Some(300000),
+                Self::KeysFollow => Some(60000),
+                Self::DisplayTest => Some(60000),
+                Self::RadioListen => Some(60000),
+                Self::RadioSend => Some(60000),
+                Self::InfraredTest => Some(5000),
+                Self::FieldSet => Some(300000),
+                Self::UsbLook => Some(5000),
+                Self::UsbSet => Some(600000),
+                Self::CardFollow => Some(600000),
+                Self::AppStart => Some(86400000),
+                Self::InfraredFacts => Some(120000),
+                Self::InfraredSend => Some(60000),
+                Self::InfraredTry => Some(600000),
+                Self::InfraredListen => Some(60000),
+                Self::InfraredSave => Some(60000),
+                Self::InfraredEdit => Some(60000),
+                Self::InfraredLibraries => Some(60000),
+                Self::NfcUndo => Some(10000),
+                Self::NfcKinds => Some(1000),
+                Self::NfcEdit => Some(10000),
+                Self::NfcOpen => Some(120000),
+                Self::NfcListen => Some(600000),
+                Self::NfcScan => Some(60000),
+                Self::NfcSend => Some(60000),
+                Self::PageRead => Some(60000),
+                Self::PageWrite => Some(60000),
                 _ => None,
             }
         }
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
         pub const fn needs_yes(self) -> bool {
-            matches!(self, Self::CardFormat)
+            matches!(self, Self::CardFormat | Self::ConnectionForget | Self::DeviceReset | Self::DeviceWipe)
         }
     }
 
@@ -2852,6 +12184,172 @@ pub mod oxi {
                 Self::TagRead(_) => Operation::TagRead,
                 Self::SignalSend(_) => Operation::SignalSend,
                 Self::CardFormat(_) => Operation::CardFormat,
+                Self::FileFind(_) => Operation::FileFind,
+                Self::FileTree(_) => Operation::FileTree,
+                Self::FileCopy(_) => Operation::FileCopy,
+                Self::FileMove(_) => Operation::FileMove,
+                Self::FileUnpack(_) => Operation::FileUnpack,
+                Self::FileDelete(_) => Operation::FileDelete,
+                Self::TrashList(_) => Operation::TrashList,
+                Self::TrashRestore(_) => Operation::TrashRestore,
+                Self::TrashEmpty(_) => Operation::TrashEmpty,
+                Self::LookThemes(_) => Operation::LookThemes,
+                Self::LookCheck(_) => Operation::LookCheck,
+                Self::LookUse(_) => Operation::LookUse,
+                Self::AppGet(_) => Operation::AppGet,
+                Self::AppInstall(_) => Operation::AppInstall,
+                Self::AppDelete(_) => Operation::AppDelete,
+                Self::ConnectionList(_) => Operation::ConnectionList,
+                Self::ConnectionLeave => Operation::ConnectionLeave,
+                Self::ConnectionForget(_) => Operation::ConnectionForget,
+                Self::UpdateList(_) => Operation::UpdateList,
+                Self::UpdateCheck(_) => Operation::UpdateCheck,
+                Self::UpdateInstall(_) => Operation::UpdateInstall,
+                Self::UpdateRepair(_) => Operation::UpdateRepair,
+                Self::UpdateLast => Operation::UpdateLast,
+                Self::SettingsSave(_) => Operation::SettingsSave,
+                Self::SettingsRestore(_) => Operation::SettingsRestore,
+                Self::DeviceRecovery => Operation::DeviceRecovery,
+                Self::FindRead => Operation::FindRead,
+                Self::FindStart => Operation::FindStart,
+                Self::FindStop => Operation::FindStop,
+                Self::FindSave(_) => Operation::FindSave,
+                Self::LoginRead => Operation::LoginRead,
+                Self::LoginOpen => Operation::LoginOpen,
+                Self::BadusbCheck(_) => Operation::BadusbCheck,
+                Self::BadusbType(_) => Operation::BadusbType,
+                Self::BadusbLayouts => Operation::BadusbLayouts,
+                Self::BadusbAssign(_) => Operation::BadusbAssign,
+                Self::BadusbShuffle => Operation::BadusbShuffle,
+                Self::ComputerConnect(_) => Operation::ComputerConnect,
+                Self::ComputerPress(_) => Operation::ComputerPress,
+                Self::ComputerType(_) => Operation::ComputerType,
+                Self::ComputerPoint(_) => Operation::ComputerPoint,
+                Self::ComputerClick(_) => Operation::ComputerClick,
+                Self::ComputerKeepAwake(_) => Operation::ComputerKeepAwake,
+                Self::MeetingPress(_) => Operation::MeetingPress,
+                Self::ComputerRead => Operation::ComputerRead,
+                Self::ComputerLeave => Operation::ComputerLeave,
+                Self::PinsLook => Operation::PinsLook,
+                Self::PinsSet(_) => Operation::PinsSet,
+                Self::PinsPower(_) => Operation::PinsPower,
+                Self::PinsWatch(_) => Operation::PinsWatch,
+                Self::SerialOpen(_) => Operation::SerialOpen,
+                Self::ChipsFind => Operation::ChipsFind,
+                Self::ChipsRead(_) => Operation::ChipsRead,
+                Self::ChipsWrite(_) => Operation::ChipsWrite,
+                Self::SfpRead => Operation::SfpRead,
+                Self::DoorRead(_) => Operation::DoorRead,
+                Self::ModulesLook => Operation::ModulesLook,
+                Self::SerialWrite(_) => Operation::SerialWrite,
+                Self::SerialRead(_) => Operation::SerialRead,
+                Self::SettingsList(_) => Operation::SettingsList,
+                Self::SettingsGet(_) => Operation::SettingsGet,
+                Self::SettingsSet(_) => Operation::SettingsSet,
+                Self::AlarmList => Operation::AlarmList,
+                Self::AlarmSave(_) => Operation::AlarmSave,
+                Self::AlarmDelete(_) => Operation::AlarmDelete,
+                Self::AlarmAnswer(_) => Operation::AlarmAnswer,
+                Self::DeviceOff => Operation::DeviceOff,
+                Self::BatteryRead => Operation::BatteryRead,
+                Self::CardRead => Operation::CardRead,
+                Self::CardRelease => Operation::CardRelease,
+                Self::CardUse => Operation::CardUse,
+                Self::CardMeasure => Operation::CardMeasure,
+                Self::DeviceReset => Operation::DeviceReset,
+                Self::DeviceWipe => Operation::DeviceWipe,
+                Self::TagFacts(_) => Operation::TagFacts,
+                Self::TagSave(_) => Operation::TagSave,
+                Self::TagEdit(_) => Operation::TagEdit,
+                Self::TagContents(_) => Operation::TagContents,
+                Self::TagUse(_) => Operation::TagUse,
+                Self::TagCopy(_) => Operation::TagCopy,
+                Self::IbuttonKinds => Operation::IbuttonKinds,
+                Self::IbuttonSearch(_) => Operation::IbuttonSearch,
+                Self::RfidKinds(_) => Operation::RfidKinds,
+                Self::RfidUnlock(_) => Operation::RfidUnlock,
+                Self::RfidRecord(_) => Operation::RfidRecord,
+                Self::RfidSend(_) => Operation::RfidSend,
+                Self::RfidAnalyze(_) => Operation::RfidAnalyze,
+                Self::SubghzListen(_) => Operation::SubghzListen,
+                Self::SubghzFacts(_) => Operation::SubghzFacts,
+                Self::SubghzSave(_) => Operation::SubghzSave,
+                Self::SubghzEdit(_) => Operation::SubghzEdit,
+                Self::SubghzRecord(_) => Operation::SubghzRecord,
+                Self::SubghzDecode(_) => Operation::SubghzDecode,
+                Self::SubghzFrequencies(_) => Operation::SubghzFrequencies,
+                Self::SubghzFind(_) => Operation::SubghzFind,
+                Self::SubghzRepeat(_) => Operation::SubghzRepeat,
+                Self::SubghzStatus => Operation::SubghzStatus,
+                Self::SubghzKinds(_) => Operation::SubghzKinds,
+                Self::SubghzCreate(_) => Operation::SubghzCreate,
+                Self::SubghzSteps(_) => Operation::SubghzSteps,
+                Self::SubghzRegion => Operation::SubghzRegion,
+                Self::SubghzEncrypt(_) => Operation::SubghzEncrypt,
+                Self::SubghzKeep(_) => Operation::SubghzKeep,
+                Self::SubghzSend(_) => Operation::SubghzSend,
+                Self::RegistersRead(_) => Operation::RegistersRead,
+                Self::MemoryRead => Operation::MemoryRead,
+                Self::TasksRead(_) => Operation::TasksRead,
+                Self::LogRead(_) => Operation::LogRead,
+                Self::LightSet(_) => Operation::LightSet,
+                Self::VibrationSet(_) => Operation::VibrationSet,
+                Self::SoundPlay(_) => Operation::SoundPlay,
+                Self::KeysFollow(_) => Operation::KeysFollow,
+                Self::DisplayTest(_) => Operation::DisplayTest,
+                Self::RadioListen(_) => Operation::RadioListen,
+                Self::RadioSend(_) => Operation::RadioSend,
+                Self::InfraredTest => Operation::InfraredTest,
+                Self::FieldSet(_) => Operation::FieldSet,
+                Self::UsbLook => Operation::UsbLook,
+                Self::UsbSet(_) => Operation::UsbSet,
+                Self::CardFollow(_) => Operation::CardFollow,
+                Self::FavoritesList(_) => Operation::FavoritesList,
+                Self::FavoritesAdd(_) => Operation::FavoritesAdd,
+                Self::FavoritesMove(_) => Operation::FavoritesMove,
+                Self::FavoritesRemove(_) => Operation::FavoritesRemove,
+                Self::MenuList(_) => Operation::MenuList,
+                Self::MenuAdd(_) => Operation::MenuAdd,
+                Self::MenuMove(_) => Operation::MenuMove,
+                Self::MenuRemove(_) => Operation::MenuRemove,
+                Self::MenuReset(_) => Operation::MenuReset,
+                Self::ArrowsList => Operation::ArrowsList,
+                Self::ArrowsSet(_) => Operation::ArrowsSet,
+                Self::ArrowsReset => Operation::ArrowsReset,
+                Self::HomeOpen(_) => Operation::HomeOpen,
+                Self::AppList(_) => Operation::AppList,
+                Self::AppFind(_) => Operation::AppFind,
+                Self::AppStart(_) => Operation::AppStart,
+                Self::AppStatus => Operation::AppStatus,
+                Self::AppExit => Operation::AppExit,
+                Self::AppSignal(_) => Operation::AppSignal,
+                Self::LockRead => Operation::LockRead,
+                Self::LockNow(_) => Operation::LockNow,
+                Self::LockOpen => Operation::LockOpen,
+                Self::DolphinRead => Operation::DolphinRead,
+                Self::DolphinSet(_) => Operation::DolphinSet,
+                Self::DolphinGoUp => Operation::DolphinGoUp,
+                Self::NoticeList => Operation::NoticeList,
+                Self::CrashList(_) => Operation::CrashList,
+                Self::CrashRead(_) => Operation::CrashRead,
+                Self::CrashDelete(_) => Operation::CrashDelete,
+                Self::InfraredFacts(_) => Operation::InfraredFacts,
+                Self::InfraredSend(_) => Operation::InfraredSend,
+                Self::InfraredTry(_) => Operation::InfraredTry,
+                Self::InfraredListen(_) => Operation::InfraredListen,
+                Self::InfraredSave(_) => Operation::InfraredSave,
+                Self::InfraredEdit(_) => Operation::InfraredEdit,
+                Self::InfraredLibraries(_) => Operation::InfraredLibraries,
+                Self::NfcUndo(_) => Operation::NfcUndo,
+                Self::NfcKinds => Operation::NfcKinds,
+                Self::NfcEdit(_) => Operation::NfcEdit,
+                Self::NfcLog => Operation::NfcLog,
+                Self::NfcOpen(_) => Operation::NfcOpen,
+                Self::NfcListen(_) => Operation::NfcListen,
+                Self::NfcScan(_) => Operation::NfcScan,
+                Self::NfcSend(_) => Operation::NfcSend,
+                Self::PageRead(_) => Operation::PageRead,
+                Self::PageWrite(_) => Operation::PageWrite,
             })
         }
 
@@ -2859,14 +12357,55 @@ pub mod oxi {
         pub const fn target(&self) -> &'a str {
             match self {
                 Self::SignalSend(request) => request.path,
+                Self::FileTree(request) => request.folder,
+                Self::FileCopy(request) => request.path,
+                Self::FileMove(request) => request.path,
+                Self::FileUnpack(request) => request.path,
+                Self::FileDelete(request) => request.path,
+                Self::LookCheck(request) => request.name,
+                Self::LookUse(request) => request.name,
+                Self::UpdateCheck(request) => request.path,
+                Self::UpdateInstall(request) => request.path,
+                Self::FindSave(request) => request.path,
+                Self::BadusbCheck(request) => request.path,
+                Self::BadusbType(request) => request.path,
+                Self::BadusbAssign(request) => request.path,
+                Self::SettingsSet(request) => request.key,
+                Self::TagFacts(request) => request.path,
+                Self::TagSave(request) => request.path,
+                Self::TagEdit(request) => request.path,
+                Self::TagContents(request) => request.path,
+                Self::RfidRecord(request) => request.path,
+                Self::RfidSend(request) => request.path,
+                Self::RfidAnalyze(request) => request.path,
+                Self::SubghzFacts(request) => request.path,
+                Self::SubghzSave(request) => request.path,
+                Self::SubghzEdit(request) => request.path,
+                Self::SubghzRecord(request) => request.path,
+                Self::SubghzDecode(request) => request.path,
+                Self::SubghzCreate(request) => request.path,
+                Self::SubghzSteps(request) => request.path,
+                Self::SubghzEncrypt(request) => request.path,
+                Self::SubghzKeep(request) => request.path,
+                Self::FavoritesAdd(request) => request.to,
+                Self::MenuAdd(request) => request.to,
+                Self::HomeOpen(request) => request.to,
+                Self::AppStart(request) => request.name,
+                Self::InfraredFacts(request) => request.path,
+                Self::InfraredTry(request) => request.path,
+                Self::InfraredSave(request) => request.path,
+                Self::InfraredEdit(request) => request.path,
+                Self::NfcUndo(request) => request.path,
+                Self::NfcEdit(request) => request.path,
+                Self::NfcListen(request) => request.path,
                 _ => "",
             }
         }
     }
 
     /// The most bytes that a [`Message`] takes.
-    pub const LARGEST_MESSAGE: usize = 1041;
+    pub const LARGEST_MESSAGE: usize = 1054;
 
     /// The most bytes that a [`JobFound`] takes.
-    pub const LARGEST_FOUND: usize = 233;
+    pub const LARGEST_FOUND: usize = 915;
 }

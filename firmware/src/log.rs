@@ -47,8 +47,14 @@ pub fn take_up_to(level: u8) {
     MOST.store(if level == 0 { Level::Info as u8 } else { level }, Relaxed);
 }
 
+/// Whether a line that matters this much gets in.
+#[allow(dead_code, reason = "only the apps ask")]
+pub fn takes(level: Level) -> bool {
+    level as u8 <= MOST.load(Relaxed)
+}
+
 pub fn push(level: Level, tag: &str, text: Arguments<'_>) {
-    if level as u8 > MOST.load(Relaxed) {
+    if !takes(level) {
         return;
     }
     let text = Text::<LONGEST>::from_format(text);

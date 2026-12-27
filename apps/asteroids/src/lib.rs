@@ -8,6 +8,7 @@
 mod best;
 mod draw;
 mod game;
+mod icon;
 mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step};
@@ -179,6 +180,7 @@ impl App for Asteroids {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> =
         Some(OldFile { from: "apps/Games/game_asteroids.save", to: "game_asteroids.save" });

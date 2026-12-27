@@ -4,7 +4,7 @@ use oxiflipper_signal::{Level, Pulse};
 
 use super::rolling::{LongBits, crc8, is_short_first, other_button};
 use super::{Kind, Listener};
-use crate::remote::{around, next};
+use crate::count::{around, next};
 use crate::sender::Find;
 use crate::{Code, Extra, Fact, Key, Press, Protocol, Refused, Remote, Secret, Step};
 
@@ -164,13 +164,9 @@ impl Kind for AlutechAt4n {
     type Listener = Ears;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Some(Remote { serial, button, counter }) = Self::remote(code, secret) {
-            tell(Fact::Serial(serial));
+            tell(Fact::serial(serial));
             tell(Fact::Button(button, None));
             counter.map(Fact::Counter).into_iter().for_each(&mut *tell);
         }
@@ -219,7 +215,7 @@ impl Kind for AlutechAt4n {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then(|| Code::heard(Protocol::AlutechAt4n, bits, 0).with(Extra::Checksum(0)))
+        Some(Code::new(Protocol::AlutechAt4n, bits, 0)?.with(Extra::Checksum(0)))
     }
 
     fn frame(code: &Code, secret: &Secret) -> Result<Code, Refused> {

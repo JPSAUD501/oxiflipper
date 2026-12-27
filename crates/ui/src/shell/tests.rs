@@ -5,7 +5,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
 use crate::{
-    Code, Language,
+    Code, Language, Needs,
     app::Nature,
     settings::LockAfter,
     work::{Ending, NoWork},
@@ -20,8 +20,12 @@ impl Work for Sending {
         Effect::Sends
     }
 
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "test.send"
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::NOTHING
     }
 }
 
@@ -77,7 +81,7 @@ impl App for Screen {
             Self::Layer => (Says::Nothing, Some(End::Mark(200))),
             _ => (Says::Nothing, None),
         };
-        Nature { says, end, is_awaited: *self == Self::Script, is_only_for_person: false }
+        Nature { says, end, is_awaited: *self == Self::Script, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
@@ -518,12 +522,7 @@ impl App for Ticking {
     }
 
     fn nature(&self) -> Nature {
-        Nature {
-            says: Says::Signal(Signal::Working),
-            end: None,
-            is_awaited: self.is_awaited,
-            is_only_for_person: false,
-        }
+        Nature { says: Says::Signal(Signal::Working), is_awaited: self.is_awaited, ..Nature::STILL }
     }
 
     fn show(&self, to: &mut Shown<'_>, _: &Settings, _: &Favorites) {
@@ -1193,8 +1192,12 @@ impl Work for Writing {
         Effect::WritesTag
     }
 
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         "test.write"
+    }
+
+    fn needs(&self) -> Needs {
+        Needs::NOTHING
     }
 }
 

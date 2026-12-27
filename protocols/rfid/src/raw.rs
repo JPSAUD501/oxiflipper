@@ -4,6 +4,7 @@ use oxiflipper_signal::{
     Carrier, Pulse,
     varint::{self, TooLarge},
 };
+use oxiflipper_stays::Stays;
 
 use crate::Demodulation;
 
@@ -19,7 +20,7 @@ pub struct RawHeader {
 }
 
 /// A time at the high level and then one at the low level, in microseconds.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Wave {
     pub high: u32,
     /// Both together.

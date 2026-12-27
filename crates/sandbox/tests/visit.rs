@@ -12,7 +12,7 @@ use std::{
 
 use oxiflipper_calls::{Answer, Did, Ends, Event, Request, Wish};
 use oxiflipper_design::{DELAY, HOLD, Key, REPEAT, Signal, Touch, Turn};
-use oxiflipper_kit::{self as kit, End as Typing, Rights, Through, Typed};
+use oxiflipper_kit::{self as kit, End as Typing, Next, Rights, Through, Typed};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Clock as Hand, Device, Tasks};
 use oxiflipper_sandbox::{Bell, Beside, Door, End, Game, Guest, Home, Visit, catch_up, run};
@@ -69,6 +69,8 @@ struct Play<'a> {
     game: Game,
     clock: Hand,
     end: &'a Cell<Option<Result<(), End>>>,
+    /// What the app wants to have opened after it.
+    opens: &'a RefCell<Option<Next>>,
     is_lent: &'a Cell<bool>,
 }
 
@@ -132,17 +134,18 @@ fn with_app(
     let home = Home::new(Files::new(&desk), "mine", Rights::NONE, None).expect("the name is short");
     let mut tasks = Tasks::new();
     tasks.add(serve(async || storage.borrow_mut(), &desks, &device.clock));
-    let (visit, ends) = (&visit, &end);
+    let (visit, ends, opens) = (&visit, &end, &RefCell::new(None));
     tasks.add(async move {
         Slot::new(desks[1]).mount().await.expect("a card");
         let mut guest = Guest::new(puppet, home, Mute, Mute, visit.screen());
-        ends.set(Some(run(&mut guest, visit, &world, None, 0).await));
+        let end = run(&mut guest, visit, &world, None, 0).await;
+        ends.set(Some(end.map(|end| *opens.borrow_mut() = end)));
     });
     let mut settings = Settings::new(Language::English, Turn::Landscape);
     settings.lock.after = LockAfter::Never;
     let shell = Shell::new(Beside::new(Menu, Way { visit, end: ends }), settings);
     let mut play =
-        Play { tasks, shell, game: Game::default(), clock: device.clock.clone(), end: ends, is_lent: &is_lent };
+        Play { tasks, shell, game: Game::default(), clock: device.clock.clone(), end: ends, opens, is_lent: &is_lent };
     play.wait(700);
     heard.borrow_mut().clear();
     test(&mut play, &heard);
@@ -406,6 +409,61 @@ fn a_name_that_is_taken_is_not_saved_over() {
         play.press(Key::Ok);
         assert_eq!(heard.take()[..1], [format!("Answered({:?})", Answer::Name("gate 3"))]);
     });
+}
+
+#[test]
+fn a_person_corrects_the_answer_that_an_app_does_not_take() {
+    let act = |event: &Event<'_>| match event {
+        Event::Touch { touch: Touch::Press(Key::Right), .. } => {
+            says(Did::Ask(Wish::Date { title: "Day", date: [2026, 2, 28] }))
+        }
+        Event::Answered(Answer::Date([2026, 2, 28])) => says(Did::Refused("It is over")),
+        _ => says(Did::Moved),
+    };
+    with_app(
+        |_| (),
+        act,
+        |play, heard| {
+            play.press(Key::Right);
+            heard.take();
+            play.press(Key::Ok);
+            let day = |day| format!("Answered({:?})", Answer::Date([2026, 2, day]));
+            assert_eq!(heard.take(), [day(28)]);
+            // The day comes first, and its tens are selected. There is no 38th, and nothing is asked about it.
+            play.press(Key::Up);
+            play.press(Key::Ok);
+            assert_eq!(heard.take(), [""; 0]);
+            [Key::Down, Key::Down, Key::Ok].into_iter().for_each(|key| play.press(key));
+            assert_eq!(heard.take(), [day(18)]);
+            play.press(Key::Left);
+            assert_eq!(heard.take().len(), 1, "the app has the keys again");
+        },
+    );
+}
+
+#[test]
+fn what_an_app_may_not_read_does_not_open_after_it() {
+    let act = |event: &Event<'_>| match event {
+        Event::Touch { touch: Touch::Press(Key::Right), .. } => {
+            says(Did::Open { file: "made/Gate.sub", comes_back: true })
+        }
+        Event::Touch { .. } => says(Did::Open { file: "/ext/nfc/Casa.nfc", comes_back: false }),
+        // Nobody pressed a key.
+        Event::Wake => says(Did::Open { file: "made/Gate.sub", comes_back: false }),
+        Event::Back => Does::Wakes(0),
+        _ => says(Did::Moved),
+    };
+    for (key, file) in [(Key::Right, Some("/ext/apps_data/mine/made/Gate.sub")), (Key::Down, None), (Key::Back, None)] {
+        with_app(
+            |_| (),
+            act,
+            |play, _| {
+                play.press(key);
+                assert_eq!(play.end.get(), Some(Ok(())));
+                assert_eq!(play.opens.borrow().as_ref().map(|next| next.file.as_str()), file);
+            },
+        );
+    }
 }
 
 /// It may ask again each time that it hears no.

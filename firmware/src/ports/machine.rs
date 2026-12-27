@@ -188,12 +188,12 @@ impl Machine {
         let product = identity.product();
         Ok(Told::Card(CardIs::InUse(CardFacts {
             name,
-            format: match system {
+            format: Text::of(match system {
                 System::Fat12 => "FAT12",
                 System::Fat16 => "FAT16",
                 System::Fat32 => "FAT32",
                 System::ExFat => "exFAT",
-            },
+            }),
             kilobytes: space.total / 1024,
             free_kilobytes: space.free / 1024,
             maker: maker(&identity),

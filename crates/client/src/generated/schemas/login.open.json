@@ -1,0 +1,97 @@
+{
+  "name": "login.open",
+  "description": "Opens the login key on the Flipper, so that a computer at its cable finds it. It does not take the cable from a program that uses it, and says yes to no site: tell the person to look at the Flipper when a site asks.",
+  "effect": "LISTENS",
+  "isPlanned": true,
+  "tool": "listen",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "state": {
+        "type": "string",
+        "enum": [
+          "CLOSED",
+          "OPENING",
+          "NO_COMPUTER",
+          "READY",
+          "ASKS",
+          "IN_USE",
+          "NO_KEY",
+          "BROKEN"
+        ],
+        "description": "CLOSED: The login key is not open, so no computer finds it. NO_COMPUTER: It waits for a computer. READY: A computer is there, and nobody asks. ASKS: A site waits for the person, who has to press OK on the Flipper. IN_USE: Something else uses the cable, and only the person can take it. NO_KEY: The person has to make a key first, on the Flipper. BROKEN: The key cannot be used. `trouble` says why."
+      },
+      "trouble": {
+        "type": "string",
+        "enum": [
+          "NONE",
+          "DAMAGED",
+          "OTHER_FLIPPER",
+          "USED_UP",
+          "CHIP",
+          "NO_CARD",
+          "CARD_NOT_READ",
+          "CARD_FULL",
+          "CARD_LOCKED"
+        ],
+        "description": "DAMAGED: The file of the key is damaged. OTHER_FLIPPER: Another Flipper made this key, and it only works there. USED_UP: It signed as often as it can. CHIP: The chip gave an error. CARD_LOCKED: Nothing can be saved on the card."
+      },
+      "wants": {
+        "type": "string",
+        "enum": [
+          "NOTHING",
+          "TO_LOG_IN",
+          "TO_ADD_THIS_KEY",
+          "A_TOUCH"
+        ],
+        "description": "A_TOUCH: Only a press of OK, with nothing for a site."
+      },
+      "site": {
+        "type": "string",
+        "maxLength": 32,
+        "description": "Who asks: the address of the site, or \"ssh\", or a number that is always the same for a site that the Flipper does not know."
+      },
+      "asked_ago_ms": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How long the question is there."
+      },
+      "logins": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "How often the key logged in until now."
+      },
+      "certificate": {
+        "type": "string",
+        "enum": [
+          "OWN",
+          "FROM_CARD",
+          "FROM_CARD_BROKEN"
+        ],
+        "description": "OWN: Made by this Flipper, a new one for each site. FROM_CARD: The one on the card. FROM_CARD_BROKEN: The one on the card does not open, so it is as with OWN."
+      },
+      "certificate_until": {
+        "type": "string",
+        "maxLength": 10,
+        "description": "The last day that the certificate on the card is good for: 2031-12-12."
+      }
+    },
+    "required": [
+      "state",
+      "trouble",
+      "wants",
+      "site",
+      "asked_ago_ms",
+      "logins",
+      "certificate",
+      "certificate_until"
+    ]
+  }
+}

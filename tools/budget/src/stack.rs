@@ -298,7 +298,7 @@ mod tests {
             // sub sp, #8
             function(0x0800_9b84, &[0xb082]),
         ];
-        let program = Program { flash: 0, free: None, functions, largest_future: 0, handlers: Vec::new() };
+        let program = Program { flash: 0, free: None, arena: None, functions, largest_future: 0, handlers: Vec::new() };
         let stack = Stack::of(&program, |_| false);
         assert_eq!(stack.from(0x0800_0bcc), Depth { bytes: 16, is_open: true });
         assert_eq!(stack.from(0x0800_8fe4), Depth { bytes: 16, is_open: true });

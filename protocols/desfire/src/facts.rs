@@ -3,6 +3,7 @@
 //! What the bytes of a card mean. Nothing here is kept: each of these looks into the [`Memory`].
 
 use oxiflipper_nfc::Bytes;
+use oxiflipper_stays::Stays;
 
 use crate::memory::{Command, Entries, Kind, Memory, Reason};
 
@@ -10,7 +11,7 @@ use crate::memory::{Command, Entries, Kind, Memory, Reason};
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Version<'a>(pub(crate) &'a [u8; Version::SIZE]);
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Generation {
     /// The first of all, the MF3ICD40. It has no number.
     First,
@@ -181,6 +182,11 @@ impl<'a> Version<'a> {
     /// The number of the card, even when it answers to a random one. Zeros are what it says in that case.
     pub fn uid(&self) -> &'a [u8] {
         &self.0[14..21]
+    }
+
+    /// The editions of the chip and of its program, each with the part after the point.
+    pub fn editions(&self) -> [(u8, u8); 2] {
+        [(self.0[3], self.0[4]), (self.0[10], self.0[11])]
     }
 
     pub fn batch(&self) -> &'a [u8] {
@@ -542,11 +548,15 @@ impl Who {
 
 const VALUE: u8 = 2;
 
+/// The most bytes of rights that a file can have, from a card or from a saved one: 16 sets. Momentum has room for 14.
+pub(crate) const MOST_RIGHTS: usize = 32;
+
 /// The settings of a file as they are kept: number, kind, sharing, how many bytes of rights and those, and then what each
 /// kind has, with numbers of four bytes.
 pub(crate) type Settings = Bytes<64>;
 
-/// Turns the numbers of a card into those that are kept. None is an answer that says less than it has to.
+/// Turns the numbers of a card into those that are kept. None is an answer that says less than it has to,
+/// or has more rights than there can be.
 pub(crate) fn settings(id: u8, answer: &[u8]) -> Option<Settings> {
     let ([kind, sharing, rights @ ..], mut rest) = answer.split_first_chunk::<4>()?;
     let mut fields = Bytes::<16>::new();
@@ -582,6 +592,9 @@ pub(crate) fn settings(id: u8, answer: &[u8]) -> Option<Settings> {
     let has_more = *kind <= 5 && sharing & 0x80 != 0;
     let count = if has_more { take(1)?[0] } else { 0 };
     let more = take(2 * usize::from(count))?;
+    if rights.len() + more.len() > MOST_RIGHTS {
+        return None;
+    }
     let mut kept = Settings::new();
     kept.extend(&[id, *kind, sharing & 0x03, (2 + more.len()) as u8]);
     kept.extend(rights);

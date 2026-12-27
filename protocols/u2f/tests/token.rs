@@ -5,14 +5,18 @@
 mod support;
 
 use oxiflipper_u2f::{
-    Certificate, CertificateFault, ChipFault, File, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply, Site,
-    Slot, Start, Token, Trouble,
+    Certificate, CertificateFault, ChipFault, File, Known, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply,
+    Site, Slot, Start, Token, Trouble, about,
 };
 use p256::ecdsa::signature::hazmat::PrehashVerifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
 use support::{Files, Gone, Software, run};
+
+fn web(domain: &str) -> Site {
+    Site::Web(Known::new(domain).expect("a site in the list"))
+}
 
 /// 14 November 2023.
 const DATE: u32 = 1_700_000_000;
@@ -196,7 +200,7 @@ fn a_person_agrees_to_one_request_and_no_other() {
     assert_eq!(device.status(&check), NOBODY_AGREED);
     assert_eq!(device.question(), None, "whoever only checks shows nothing");
     assert_eq!(device.status(&login), NOBODY_AGREED);
-    let question = Question { purpose: Purpose::SignIn, site: Site::Web("github.com") };
+    let question = Question { purpose: Purpose::SignIn, site: web("github.com") };
     assert_eq!(device.question(), Some(question));
     assert_eq!(device.status(&other), NOBODY_AGREED);
     assert_eq!(device.question(), Some(question), "the second program waits for the first");
@@ -245,7 +249,7 @@ fn whoever_is_refused_does_not_ask_again() {
         device.now += 250;
     }
     device.status(&second);
-    assert_eq!(device.question().map(|question| question.site), Some(Site::Web("google.com")));
+    assert_eq!(device.question().map(|question| question.site), Some(web("google.com")));
 }
 
 #[test]
@@ -446,6 +450,8 @@ fn example_certificate() -> (Vec<u8>, String) {
 #[test]
 fn a_certificate_on_the_card_goes_with_each_new_key() {
     let (certificate, key_file) = example_certificate();
+    let about = about(&certificate).expect("it says who it is of");
+    assert_eq!((about.name, about.until), ("PilotGnubby-0.4.1-47901280001155957352", (2013, 8, 14)));
     let mut card =
         Files::default().with(File::Certificate, &certificate).with(File::CertificateKey, key_file.as_bytes());
     let mut chip = Software::default();

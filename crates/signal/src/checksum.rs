@@ -68,3 +68,43 @@ impl Crc {
         rest
     }
 }
+
+/// A sum where each bit has a key, and the keys of the bits that are 1 are combined. Weather sensors use it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Digest {
+    /// 8 or 16, or anything between them.
+    pub width: u32,
+    /// What goes into the key when a 1 falls out of it, on the way from one bit to the next.
+    pub generator: u16,
+    /// That of the first bit.
+    pub key: u16,
+    /// Whether it goes from the last bit to the first one, with a key that moves left and not right.
+    pub is_reflected: bool,
+}
+
+impl Digest {
+    pub const fn of(&self, bytes: &[u8]) -> u16 {
+        let top = 1 << (self.width - 1);
+        let mask = top | (top - 1);
+        let (mut sum, mut key) = (0, self.key & mask);
+        let mut at = 0;
+        while at < bytes.len() {
+            let mut byte = if self.is_reflected { bytes[bytes.len() - 1 - at].reverse_bits() } else { bytes[at] };
+            let mut bit = 0;
+            while bit < 8 {
+                if byte & 0x80 != 0 {
+                    sum ^= key;
+                }
+                let is_out = key & if self.is_reflected { top } else { 1 } != 0;
+                key = if self.is_reflected { key << 1 & mask } else { key >> 1 };
+                if is_out {
+                    key ^= self.generator & mask;
+                }
+                byte <<= 1;
+                bit += 1;
+            }
+            at += 1;
+        }
+        sum
+    }
+}

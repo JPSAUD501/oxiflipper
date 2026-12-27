@@ -2,6 +2,7 @@
 
 use core::fmt::Write as _;
 use core::ops::ControlFlow;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Data, Line as Written, Place as TextPlace, header};
@@ -19,7 +20,7 @@ pub const MOST: u32 = 200;
 const PARTS: usize = 8;
 
 /// Who deleted it.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Who {
     Person,
     /// An agent, a script or the update, by its name. It is empty when nobody said it.
@@ -43,7 +44,7 @@ pub struct Put<'a> {
 }
 
 /// What is in the trash.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Kept {
     pub name: Line,
     pub is_folder: bool,

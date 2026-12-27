@@ -1,0 +1,264 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What a program asks for, and what it gets.
+
+use oxiflipper_design::{Line, Text};
+use oxiflipper_ibutton::{Key, Protocol, Rom};
+use oxiflipper_protocol::oxi::{
+    IbuttonKindsResult, IbuttonKindsResultKind, IbuttonSearchResult, JobFound, Operation, ProblemCode, Request,
+    TagContentsResult, TagFactsResult, TagReadResult, TagReadTechnology, TagUseResult,
+};
+use oxiflipper_ui::Area as _;
+use oxiflipper_ui::Stays;
+
+use crate::{
+    Began, By, Edit, End, Ibutton, Keep, LINE, New, Piece, Screen, Subject, Then, WINDOW,
+    subject::{DRAFT, kind_of, make},
+    words::{digits, memory_of},
+};
+
+/// The keys that were on the pins at once, in the order in which they were found.
+#[derive(Stays)]
+pub(crate) struct Devices {
+    roms: [[u8; 8]; Self::MOST],
+    count: usize,
+    /// One bit for each.
+    here: u16,
+}
+
+impl Devices {
+    const MOST: usize = 16;
+    pub(crate) const NONE: Self = Self { roms: [[0; 8]; Self::MOST], count: 0, here: 0 };
+
+    pub(crate) const fn count(&self) -> usize {
+        self.count
+    }
+
+    /// The number of this one, and whether it is there now.
+    pub(crate) fn get(&self, at: usize) -> Option<(Rom, bool)> {
+        self.roms[..self.count].get(at).map(|rom| (Rom(*rom), self.here >> at & 1 == 1))
+    }
+
+    /// Where this key is in the list.
+    pub(crate) fn chosen(&self, key: Option<Key>) -> usize {
+        let Some(Key::Dallas(key)) = key else { return 0 };
+        self.place(key.rom).unwrap_or(0)
+    }
+
+    fn place(&self, rom: Rom) -> Option<usize> {
+        self.roms[..self.count].iter().position(|other| *other == rom.0)
+    }
+
+    pub(crate) fn see(&mut self, rom: Rom, is_there: bool) {
+        let at = self.place(rom).unwrap_or(self.count);
+        // More than that have no room on the pins either.
+        let Some(place) = self.roms.get_mut(at) else { return };
+        *place = rom.0;
+        self.count = self.count.max(at + 1);
+        self.here = self.here & !(1 << at) | u16::from(is_there) << at;
+    }
+
+    pub(crate) const fn nobody_is_there(&mut self) {
+        self.here = 0;
+    }
+
+    fn wrong(&self) -> u32 {
+        let roms = self.roms[..self.count].iter().enumerate();
+        roms.fold(0, |all, (at, rom)| all | u32::from(!Rom(*rom).is_right()) << at)
+    }
+}
+
+/// What became of the key that is written, or was last.
+#[derive(Clone, Copy, Stays)]
+pub(crate) struct Copied {
+    /// The one that was named. Any other stays as it is.
+    pub(crate) over: Option<Rom>,
+    /// What it said before.
+    pub(crate) had: Option<Rom>,
+    pub(crate) end: Option<End>,
+    /// Bytes of its memory.
+    pub(crate) written: u32,
+    pub(crate) total: u32,
+}
+
+impl Copied {
+    pub(crate) const fn over(over: Option<Rom>) -> Self {
+        Self { over, had: None, end: None, written: 0, total: 0 }
+    }
+}
+
+/// All kinds of keys, as a program gets them.
+static KINDS: [IbuttonKindsResultKind<'static>; Protocol::ALL.len()] = {
+    let nothing = IbuttonKindsResultKind { name: "", family: 0, number: 0, memory: 0, can_be_copied: false };
+    let mut kinds = [nothing; Protocol::ALL.len()];
+    let mut at = 0;
+    while at < kinds.len() {
+        let kind = Protocol::ALL[at];
+        let family = match kind {
+            Protocol::Dallas(model) => model.family(),
+            Protocol::Cyfral | Protocol::Metakom => None,
+        };
+        kinds[at] = IbuttonKindsResultKind {
+            name: kind.name(),
+            family: match family {
+                Some(family) => family as u32,
+                None => 0,
+            },
+            number: kind.size() as u32,
+            memory: memory_of(kind) as u32,
+            can_be_copied: matches!(kind, Protocol::Dallas(_)),
+        };
+        at += 1;
+    }
+    kinds
+};
+
+/// The key that a program says, by its kind and its number.
+fn said(kind: &str, number: &[u8], as_typed: bool) -> Result<Key, ProblemCode> {
+    let kind = kind_of(kind, number).ok_or(ProblemCode::Unsupported)?;
+    make(kind, number, as_typed).ok_or(ProblemCode::Invalid)
+}
+
+fn path(path: &str) -> Result<Line, ProblemCode> {
+    let path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+    // What it is a file of says another area.
+    if Ibutton::CARD.opens(path.as_str()) { Ok(path) } else { Err(ProblemCode::Unsupported) }
+}
+
+/// A saved key by its path, or one that is nowhere by what it is.
+pub(crate) fn subject(at: &str, kind: &str, number: &[u8]) -> Result<Subject, ProblemCode> {
+    match at {
+        // Whoever sends it or writes it somewhere has what they said.
+        "" => said(kind, number, true).map(|key| Subject::New(New::Bare(key))),
+        _ => path(at).map(Subject::saved),
+    }
+}
+
+impl Ibutton {
+    pub(crate) fn begin_asked(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        match request {
+            Request::TagRead(request) if request.technology == TagReadTechnology::Ibutton => {}
+            Request::TagFacts(request) => {
+                self.begin_with(Subject::saved(path(request.path)?), Screen::Opening { then: Then::Details });
+            }
+            Request::TagSave(request) => {
+                let subject = match (request.kind, request.uid) {
+                    ("", []) => Subject::saved(Line::of(DRAFT)),
+                    (kind, number) => Subject::New(New::Bare(said(kind, number, request.as_typed)?)),
+                };
+                let by = By::Program { is_numbered: request.is_numbered };
+                let keep = Keep::New { path: path(request.path)?, by };
+                self.begin_with(subject, Self::keeping(keep));
+            }
+            Request::TagEdit(request) => {
+                let edit = match (request.uid, request.contents) {
+                    ([], []) => return Err(ProblemCode::Invalid),
+                    ([], contents) => {
+                        Edit::Memory { at: request.from, piece: Piece::new(contents).ok_or(ProblemCode::Invalid)? }
+                    }
+                    (number, []) => {
+                        let bytes = Piece::new(number).ok_or(ProblemCode::Invalid)?;
+                        Edit::Number { bytes, as_typed: request.as_typed }
+                    }
+                    _ => return Err(ProblemCode::Invalid),
+                };
+                let subject = Subject::Saved { path: path(request.path)?, key: None, revision: request.revision };
+                self.begin_with(subject, Self::keeping(Keep::Edit { edit, line: None }));
+            }
+            Request::TagContents(request) => {
+                let line = request.from as usize / LINE * LINE;
+                let screen = Screen::Data { line, window: None, from: Some(request.from) };
+                self.begin_with(Subject::saved(path(request.path)?), screen);
+            }
+            Request::TagUse(request) => {
+                let screen = Screen::Using { seconds: request.seconds, is_all: true };
+                self.begin_with(subject(request.path, request.kind, request.uid)?, screen);
+            }
+            Request::IbuttonKinds => self.begin(Began::Add, Screen::Types { selected: 0, is_asked: true }),
+            Request::IbuttonSearch(request) => {
+                self.begin(Began::Pins, Screen::Search { selected: 0, going: Some(Some(request.seconds)) });
+            }
+            _ => return Err(ProblemCode::Unsupported),
+        }
+        self.asked = request.operation();
+        Ok(())
+    }
+
+    pub(crate) fn gives(&self) -> JobFound<'_> {
+        match self.asked {
+            Some(Operation::TagRead) => self.key_ref().map_or(JobFound::Unknown, |key| {
+                let memory = memory_of(key.protocol()) as u32;
+                JobFound::TagRead(TagReadResult {
+                    technology: TagReadTechnology::Ibutton,
+                    kind: key.protocol().name(),
+                    id: self.id.as_str(),
+                    read: memory / PAGE,
+                    total: memory / PAGE,
+                    missing: &[],
+                    is_wrong: !key.is_right(),
+                    count: self.place.1.into(),
+                })
+            }),
+            Some(Operation::TagFacts) => self.facts().map_or(JobFound::Unknown, JobFound::TagFacts),
+            Some(Operation::TagSave) => self.facts().map_or(JobFound::Unknown, JobFound::TagSave),
+            Some(Operation::TagEdit) => self.facts().map_or(JobFound::Unknown, JobFound::TagEdit),
+            Some(Operation::TagContents) => {
+                let Screen::Data { window: Some(window), .. } = &self.screen else { return JobFound::Unknown };
+                let count = self.memory().saturating_sub(window.from).min(WINDOW);
+                JobFound::TagContents(TagContentsResult {
+                    from: window.from as u32,
+                    contents: window.bytes.get(..count).unwrap_or_default(),
+                    total: self.memory() as u32,
+                })
+            }
+            Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),
+            Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
+            Some(Operation::IbuttonSearch) => {
+                let numbers = self.devices.roms[..self.devices.count].as_flattened();
+                JobFound::IbuttonSearch(IbuttonSearchResult { numbers, wrong: self.devices.wrong() })
+            }
+            _ => JobFound::Unknown,
+        }
+    }
+
+    fn key_ref(&self) -> Option<&Key> {
+        match self.subject.as_ref()? {
+            Subject::Saved { key, .. } => key.as_ref(),
+            Subject::New(New::Read(key) | New::Bare(key)) => Some(key),
+        }
+    }
+
+    fn facts(&self) -> Option<TagFactsResult<'_>> {
+        let (Some(Subject::Saved { path, revision, .. }), Some(key)) = (&self.subject, self.key_ref()) else {
+            return None;
+        };
+        let (check, right_check) = match key {
+            Key::Dallas(key) => (key.rom.check().into(), key.rom.right_check().into()),
+            Key::Cyfral(_) | Key::Metakom(_) => (0, 0),
+        };
+        Some(TagFactsResult {
+            name: "",
+            facts: "",
+            next: 0,
+            missing_lists: "",
+            path: path.as_str(),
+            technology: TagReadTechnology::Ibutton,
+            kind: key.protocol().name(),
+            maker: key.protocol().manufacturer(),
+            uid: key.bytes(),
+            is_wrong: !key.is_right(),
+            check,
+            right_check,
+            memory: memory_of(key.protocol()) as u32,
+            revision: *revision,
+        })
+    }
+}
+
+/// How the number of a key goes to a program that reads one.
+pub(crate) fn id_of(key: &Key) -> Text<16> {
+    Text::of(digits(key.bytes()).as_str())
+}
+
+/// The memory of a key is read in pages of this many bytes.
+const PAGE: u32 = 32;

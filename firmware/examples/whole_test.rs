@@ -347,7 +347,7 @@ async fn card(whole: &Whole<'_>) -> Option<CardFacts> {
 async fn look_around(report: &mut Report, machine: &Machine, whole: &Whole<'_>) {
     let nothing = &mut |_, _| {};
     let Some(card) = card(whole).await else { return report.check("the card is there", false) };
-    report.say(format_args!("   {:?} {} by {:?}, {} KB", card.name, card.format, card.maker, card.kilobytes));
+    report.say(format_args!("   {:?} {} by {:?}, {} KB", card.name, card.format.as_str(), card.maker, card.kilobytes));
     report.check("the card has room", card.kilobytes > 0 && card.free_kilobytes <= card.kilobytes);
     // The gauge has to learn its battery first, and the second core has to start.
     for _ in 0..200 {

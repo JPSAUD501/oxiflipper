@@ -5,11 +5,13 @@
 //! The file is a [`Header`], and then blocks, each with a [`Block`] before what it has. Icons have the name of
 //! their file, so a firmware with other icons reads the same one.
 
+use oxiflipper_stays::Stays;
+
 /// The prepared file, in the folder of the theme. Its name keeps it out of the lists of a person.
 pub const PREPARED: &str = ".oxi.theme";
 
 /// How much of a theme is of use here.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Summary {
     pub letters: u8,
     pub icons: u8,

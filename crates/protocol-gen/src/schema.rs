@@ -41,7 +41,7 @@ pub fn all(definitions: &Definitions) -> Result<Vec<(String, String)>, Box<dyn E
 enum Side {
     /// A field that is left out has the value that is empty.
     Input,
-    /// Every field is there, except a message that is absent and what was not chosen.
+    /// Every field is there, except a message or an optional number that is absent and what was not chosen.
     Output,
 }
 
@@ -57,7 +57,7 @@ fn object(definitions: &Definitions, message: &MessageDescriptor, side: Side) ->
         }
         let is_there = match side {
             Side::Input => definitions.size(&field).is_required,
-            Side::Output => field.is_list() || !matches!(field.kind(), Kind::Message(_)),
+            Side::Output => !field.supports_presence(),
         };
         if is_there {
             required.push(json!(field.name()));
@@ -95,6 +95,7 @@ fn property(definitions: &Definitions, field: &FieldDescriptor, side: Side) -> V
             schema
         }
         Kind::Message(message) => object(definitions, &message, side),
+        Kind::Int32 => json!({ "type": "integer", "minimum": i32::MIN, "maximum": i32::MAX }),
         _ => json!({ "type": "integer", "minimum": 0, "maximum": u32::MAX }),
     };
     if field.is_list() { json!({ "type": "array", "maxItems": size.items, "items": one }) } else { one }

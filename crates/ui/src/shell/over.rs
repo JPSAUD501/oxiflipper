@@ -9,6 +9,7 @@ use super::{Call, Does, Scene, Shell};
 use crate::{
     app::{App, Change, Nature, Says},
     area::Spot,
+    guards::key_of,
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
     shown::{Eye, Shown},
@@ -25,20 +26,14 @@ pub enum Lets {
     NotYet,
 }
 
-/// The answer to it, until the work asks for it.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Given {
-    Once,
-    /// Until that work is over, the device locks or Back stops what it sends.
-    ForAll,
-    No,
-}
-
 /// The work that the person answered.
 #[derive(Clone, Copy)]
 pub(super) struct Answered {
     number: u32,
-    given: Option<Given>,
+    /// A yes or a no to the last question, until the work asks for it.
+    given: Option<bool>,
+    /// It may send what comes next too, until it is over, the device locks or Back stops what it sends.
+    may_go_on: bool,
     /// It got a yes, so what its screen says that it sends is what the person allowed.
     is_let: bool,
 }
@@ -114,7 +109,7 @@ impl<A: App> Shell<A> {
                     !self.is_covered() && !is_down && !is_busy && nature.says != Says::Asking
                 }
             }
-            && (rank != Rank::Notice || !self.is_acting() && !self.app.keeps_notices());
+            && (rank != Rank::Notice || !self.is_acting() && !nature.keeps_notices);
         if may_come {
             return self.let_in(number);
         }
@@ -143,6 +138,7 @@ impl<A: App> Shell<A> {
             self.with(A::end);
         }
         (self.allowed, self.pending) = (None, None);
+        self.takes_leave_from_what_opens();
         self.guests.open(number, self.now);
         self.lit = Some(self.now);
         self.follow(Change::Opened);
@@ -160,6 +156,7 @@ impl<A: App> Shell<A> {
             Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
                 Ok(change) => {
                     self.guests.opened();
+                    self.awaits(by, does, key_of(touch), false);
                     self.asked(by, &before, change);
                     self.follow_touch(change, does.sends);
                     self.begin(does, false, false, by);
@@ -192,11 +189,11 @@ impl<A: App> Shell<A> {
         change
     }
 
-    /// Stops what goes on in the app, also behind what came over it. That stays, and shows what is there once it leaves.
+    /// Stops what goes on in the area that is on, also when something came over it.
     pub(super) fn stop_here(&mut self) {
         let change = self.with(A::stop);
         if self.guests.is_on() {
-            self.has_news |= change != Change::Stay;
+            self.has_news |= self.end_what_nobody_asks_for() || change != Change::Stay;
         } else {
             self.follow(change);
         }
@@ -204,7 +201,7 @@ impl<A: App> Shell<A> {
 
     /// What a work says goes to its screen, and the one that is over it stays.
     pub(super) fn go_on_behind(&mut self, change: Change) {
-        self.has_news |= change.is_new();
+        self.has_news |= self.end_what_nobody_asks_for() || change.is_new();
         if self.app.nature().is_sending() && !self.is_let() {
             self.with(A::stop);
         }
@@ -226,20 +223,15 @@ impl<A: App> Shell<A> {
         let Some(answered) = self.answered.as_mut().filter(|answered| answered.number == number) else {
             return Lets::NotYet;
         };
-        let is_for_all = answered.given == Some(Given::ForAll);
-        match answered.given {
-            // What erases or writes is asked for each time.
-            Some(Given::ForAll) if effect != Effect::Sends => return Lets::NotYet,
-            None => return Lets::NotYet,
-            Some(Given::No) => {
-                answered.given = None;
-                return Lets::No;
+        // What erases or writes is asked for each time.
+        match answered.given.take().or((answered.may_go_on && effect == Effect::Sends).then_some(true)) {
+            None => Lets::NotYet,
+            Some(false) => Lets::No,
+            Some(true) => {
+                answered.is_let = true;
+                Lets::Yes(Permit::new(By::Person, effect))
             }
-            Some(Given::Once | Given::ForAll) => {}
         }
-        answered.given = answered.given.filter(|_| is_for_all);
-        answered.is_let = true;
-        Lets::Yes(Permit::new(By::Person, effect))
     }
 
     /// Whether what goes on is a work that the person let send by itself.
@@ -252,35 +244,45 @@ impl<A: App> Shell<A> {
     pub(super) fn answer_work(&mut self, is_yes: bool, does: Does, by: By) {
         let Some(number) = self.given.as_ref().map(|given| given.number) else { return };
         debug_assert!(!is_yes || does.commits || does.sends, "nothing on the picture says that this is a yes");
-        let is_for_all = self.settings.mods.send == ModsSend::Once;
-        let given = match is_yes && (does.commits || does.sends) && by == By::Person {
-            true if is_for_all => Given::ForAll,
-            true => Given::Once,
-            false => Given::No,
-        };
-        self.answered = Some(Answered { number, given: Some(given), is_let: false });
+        let is_yes = is_yes && (does.commits || does.sends) && by == By::Person;
+        let may_go_on = is_yes && does.sends && self.settings.mods.send == ModsSend::Once;
+        self.answered = Some(Answered { number, given: Some(is_yes), may_go_on, is_let: false });
+    }
+
+    /// The screen has a question now, so an answer that the work did not take was to the one before.
+    pub(super) fn forget_answer(&mut self) {
+        if self.app.nature().says == Says::Asking
+            && let Some(answered) = &mut self.answered
+        {
+            answered.given = None;
+        }
     }
 
     pub(super) fn show_guest(&self, eye: &mut dyn Eye) {
-        self.guests.show(&mut Shown::to(eye), self.settings.language);
+        self.guests.show(&mut Shown::to(eye, self.known()), self.settings.language);
     }
 
     /// Turns it off, if it can. Nothing comes back from this.
     pub(super) fn turn_off(&mut self) {
         if self.has.turn_off {
             self.quiet();
+            // Whatever has no screen is not of the one that was there, so only this ends it.
+            self.take_sides_from_program();
             self.scene = Some((Scene::Off, self.now));
         }
     }
 
     /// A place of the device over what is there, for a row of the quick panel.
-    pub(super) fn go_from_panel(&mut self, screen: &'static str) {
+    pub(super) fn go_from_panel(&mut self, screen: &'static str, by: By) {
+        let before = self.before();
         let spot = Spot::new(screen);
         match self.with(|app, device| app.go(&spot, device)) {
             Ok(change) => {
                 // What came behind the panel is still there on the way back.
                 self.is_unseen = false;
                 self.uncover();
+                self.awaits(by, Does::default(), Key::Ok, false);
+                self.asked(by, &before, change);
                 self.follow(change);
             }
             Err(_) => self.is_full = true,

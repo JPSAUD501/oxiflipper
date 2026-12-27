@@ -4,6 +4,7 @@
 //! same definition: what a setting is called, what can be said for it, when it counts, and who may change it.
 
 use oxiflipper_design::Text;
+use oxiflipper_stays::Stays;
 
 use crate::{words::Both, work::By};
 
@@ -48,8 +49,8 @@ pub enum Kind {
         /// From `least` on.
         step: i32,
     },
-    /// At most so many bytes, all of which can be seen.
-    Text { most: usize },
+    /// From `least` to `most` bytes, all of which can be seen.
+    Text { least: usize, most: usize },
     /// "#FF8000".
     Color,
 }
@@ -105,7 +106,7 @@ impl Value for bool {
 }
 
 /// A number from `LEAST` to `MOST`, in steps.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Number<const LEAST: i32, const MOST: i32, const STEP: i32 = 1>(i32);
 
 impl<const LEAST: i32, const MOST: i32, const STEP: i32> Number<LEAST, MOST, STEP> {
@@ -148,7 +149,7 @@ pub const LONGEST: usize = 96;
 impl<const MOST: usize> Value for Text<MOST> {
     const KIND: Kind = {
         assert!(MOST <= LONGEST, "a line of the file has no room for it");
-        Kind::Text { most: MOST }
+        Kind::Text { least: 0, most: MOST }
     };
 
     fn say(&self, give: &mut dyn FnMut(&str)) {
@@ -161,7 +162,7 @@ impl<const MOST: usize> Value for Text<MOST> {
 }
 
 /// A color: red, green and blue.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Rgb(pub [u8; 3]);
 
 impl Value for Rgb {
@@ -193,14 +194,17 @@ pub enum Unset {
 
 /// All the settings of an area. [`options!`](crate::options) makes one.
 pub trait Options {
-    /// What is known of them before there are any, without a value. They are in the order of [`Options::each`].
-    const ALL: &'static [Setting<'static>];
-
     fn each(&self, give: &mut dyn FnMut(&Setting<'_>));
 
     /// Changes one by its key, or gives it its first value back when `to` says nothing. Whoever kept the settings brings
     /// them back as the person, who chose them.
     fn set(&mut self, key: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
+}
+
+/// What is known of the settings of an area before there are any. It is not in [`Options`], which is used as a `dyn`.
+pub trait Described {
+    /// Without a value, in the order of [`Options::each`].
+    const ALL: &'static [Setting<'static>];
 }
 
 /// The settings of several groups, each with a name of its own: those of an area have the name of the area.
@@ -213,7 +217,7 @@ pub trait Groups {
     fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset>;
 }
 
-/// The settings of a group, as [`Options::ALL`] has them.
+/// The settings of a group, as [`Described::ALL`] has them.
 #[derive(Clone, Copy, Debug)]
 pub struct Group {
     pub name: &'static str,
@@ -225,9 +229,9 @@ pub trait Listed {
     const GROUPS: &'static [Group];
 }
 
-/// [`Options::ALL`] of a field, whose type a macro does not know.
+/// [`Described::ALL`] of a field, whose type a macro does not know.
 #[doc(hidden)]
-pub const fn all_of<S, O: Options>(_: fn(&S) -> &O) -> &'static [Setting<'static>] {
+pub const fn all_of<S, O: Described>(_: fn(&S) -> &O) -> &'static [Setting<'static>] {
     O::ALL
 }
 
@@ -263,12 +267,14 @@ macro_rules! groups {
 }
 
 /// For an area without settings.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct NoOptions;
 
-impl Options for NoOptions {
+impl Described for NoOptions {
     const ALL: &'static [Setting<'static>] = &[];
+}
 
+impl Options for NoOptions {
     fn each(&self, _: &mut dyn FnMut(&Setting<'_>)) {}
 
     fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
@@ -331,6 +337,8 @@ macro_rules! options {
         $($(#[$about:meta])* $seen:vis $field:ident: $kind:ty = $first:expr => $(@$mark:ident)* $words:expr),* $(,)?
     }) => {
         $(#[$note])*
+        #[derive($crate::Stays)]
+        #[stays($crate::Stays)]
         $sight struct $name {
             $($(#[$about])* $seen $field: $kind,)*
         }
@@ -346,7 +354,7 @@ macro_rules! options {
             }
         }
 
-        impl $crate::Options for $name {
+        impl $crate::options::Described for $name {
             const ALL: &'static [$crate::options::Setting<'static>] = &[$($crate::options::Setting {
                 key: stringify!($field),
                 words: $words,
@@ -357,9 +365,11 @@ macro_rules! options {
                 now: "",
                 first: "",
             }),*];
+        }
 
+        impl $crate::Options for $name {
             fn each(&self, give: &mut dyn FnMut(&$crate::options::Setting<'_>)) {
-                let mut all = <Self as $crate::Options>::ALL.iter();
+                let mut all = <Self as $crate::options::Described>::ALL.iter();
                 $(if let Some(setting) = all.next() {
                     $crate::options::give::<$kind>(setting, &self.$field, &$first, give);
                 })*

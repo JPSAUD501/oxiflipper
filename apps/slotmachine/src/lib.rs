@@ -7,6 +7,7 @@
 
 mod draw;
 mod game;
+mod icon;
 mod saved;
 mod words;
 
@@ -256,6 +257,7 @@ impl App for SlotMachine {
             authors: "Daniel-dev-s",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/slotmachine.save", to: "slotmachine.save" });
 

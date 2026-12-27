@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_nfc::{Checksum, Choice, Cycles, Frame, Heard, Listen, Receive, Session, Technology, Trouble};
+use oxiflipper_stays::Stays;
 
 use crate::{Model, command};
 
@@ -15,7 +16,7 @@ const TURNS: u8 = 16;
 const MOST_OTHERS: u8 = 16;
 
 /// The number of a card, from its first byte to the last as it is written. On the field it comes the other way around.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Identity {
     pub uid: [u8; 8],
 }

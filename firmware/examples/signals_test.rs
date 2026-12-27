@@ -51,12 +51,12 @@ use oxiflipper_ibutton::{self as touch, Dallas, Host, Job, LARGEST, Memory, Mode
 use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{
-    self as port, Answering, Blanking, Contact as _, Late, Listening, Loading, Permit, Reading, Sender, Stop, Unsent,
-    contact::Pull,
+    self as port, Blanking, Contact as _, Late, Listening, Loading, Permit, Reading, Sender, Stop, Unsent,
+    codes::SILENCE as BETWEEN_CODES, contact::Pull,
 };
 use oxiflipper_rfid::{Card, Demodulation, Progress, Protocol, Reader, Writing};
 use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
-use oxiflipper_subghz::{Receiver, SILENCE as BETWEEN_CODES, Selection};
+use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
@@ -189,7 +189,7 @@ impl Deref for InTheArena {
         unsafe extern "C" {
             static _arena_start: Report;
         }
-        // SAFETY: the arena has 136 KB at an address that suits any number, nothing else is in it, and whatever it starts
+        // SAFETY: the arena has 112 KB at an address that suits any number, nothing else is in it, and whatever it starts
         // with is a value of these.
         unsafe { &_arena_start }
     }
@@ -622,18 +622,19 @@ async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     let pin = bench.subghz_data.reborrow();
     let mut air =
         subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), subghz::Pin::Inside(pin), BETWEEN_CODES);
-    let mut receiver = Receiver::new(Selection::ALL);
+    let mut codes = Engine::default();
+    codes.listen(Selection::ALL);
     let mut pulses = [Pulse::low(0); 1];
     loop {
         let Either::First(heard) = select(air.hear(&mut pulses), OK.wait()).await else {
-            receiver = Receiver::new(Selection::ALL);
+            codes.listen(Selection::ALL);
             REPORT.done.fetch_add(1, Relaxed);
             continue;
         };
         note_all(heard, &pulses);
         let found = match heard {
-            port::Heard::Pulses(_) => receiver.feed(pulses[0]),
-            port::Heard::Silence => receiver.silence(),
+            port::Heard::Pulses(_) => codes.hear(pulses[0]),
+            port::Heard::Silence => codes.silence(),
             port::Heard::Lost => None,
         };
         if let Some(code) = found {
@@ -769,28 +770,11 @@ async fn say_when_they_are_off() {
     say(format_args!("5 V: {:?} after {} ms\n", five_volts::state(), before.elapsed().as_millis()));
 }
 
-/// A key as the port wants it.
-struct Emulated<'a>(Slave<'a>);
-
-impl Answering for Emulated<'_> {
-    fn answer(&self) -> Option<u32> {
-        oxiflipper_edges::Key::answer(&self.0)
-    }
-
-    fn rose(&mut self, low: u32) -> Option<(u32, u32)> {
-        oxiflipper_edges::Key::rose(&mut self.0, low).map(|hold| (hold.after, hold.low))
-    }
-
-    fn is_fast(&self) -> bool {
-        oxiflipper_edges::Key::is_fast(&self.0)
-    }
-}
-
 /// The one that knows overdrive speed.
-fn a_ds1996(memory: &mut Memory) -> Emulated<'_> {
+fn a_ds1996(memory: &mut Memory) -> Slave<'_> {
     (0_u8..).zip(memory.iter_mut().take(256)).for_each(|(at, place)| *place = at.wrapping_mul(7));
     let key = Dallas::of(Rom([0x0C, 0x12, 0x34, 0x56, 0x78, 0x9A, 0xBC, 0x05]));
-    Emulated(defmt::unwrap!(Slave::new(key, memory)))
+    defmt::unwrap!(Slave::new(key, memory))
 }
 
 async fn be_a_key(bench: &mut Bench, rings: &mut Rings<'static>, memory: &mut Memory) {
@@ -984,7 +968,7 @@ async fn write_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
     write_gaps(&mut coil, &pressed().await, Pulses::new(400, 56, 400)).await;
     let gaps = defmt::unwrap!(card.t5577().and_then(|image| image.write(None, None)));
     write_gaps(&mut coil, &pressed().await, gaps).await;
-    let gaps = defmt::unwrap!(card.em4305()).write();
+    let gaps = defmt::unwrap!(card.em4305()).write(None);
     write_gaps(&mut coil, &pressed().await, gaps).await;
 }
 
@@ -1118,7 +1102,7 @@ async fn write(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) -> Option
             Timer::after_millis(Writing::PAUSE.into()).await;
         }
         if let Some(image) = card.em4305() {
-            if is_written(write_and_read(coil, permit, image.write(), demodulation).await) {
+            if is_written(write_and_read(coil, permit, image.write(None), demodulation).await) {
                 return Some("EM4305");
             }
             Timer::after_millis(Writing::PAUSE.into()).await;

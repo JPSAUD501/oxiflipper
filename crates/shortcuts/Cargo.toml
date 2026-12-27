@@ -13,6 +13,7 @@ oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-services.workspace = true
+oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
 

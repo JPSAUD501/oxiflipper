@@ -3,7 +3,7 @@
 //! What Momentum has no answer for: checking a script, files of any length, and what the person and the computer do.
 
 use crate::player::{Event, STARTED, Seen, Setup, play};
-use oxiflipper_badusb::{Check, Doing, Doubt, End, Fault, Layout, Problem, Run, Step, Summary, Trouble};
+use oxiflipper_badusb::{BuiltIn, Check, Doing, Doubt, End, Fault, Layout, Problem, Run, Step, Summary, Trouble};
 use oxiflipper_hid::Lamps;
 use proptest::prelude::*;
 
@@ -103,6 +103,13 @@ fn num_lock_is_lit_for_the_keypad_and_put_out_again() {
     assert_eq!(with(None), format!("{codes} {codes} {after}"));
     assert_eq!(with(Some(Lamps { num_lock: true, ..DARK })), format!("{codes} {codes} {after}"));
     assert_eq!(with(Some(DARK)), format!("{tap} {codes} {codes} {after} {tap}"));
+
+    // It is as the person had it for as long as they may type themselves.
+    let events = [(100, Event::Pause), (300, Event::Pause)];
+    let paused =
+        play(b"ALTCHAR 72\nDELAY 200\nALTCHAR 72", &Setup { lamps: Some(DARK), events: &events, ..Setup::default() });
+    let code = "0104 0104005F 0104 0104005A 0104 01";
+    assert_eq!(paused.typed, format!("{tap} {code} +100 {tap} +200 {tap} +100 {code} {tap}"));
 }
 
 #[test]
@@ -112,6 +119,24 @@ fn a_text_of_any_length_is_typed_and_repeated_from_the_file() {
     let once = typed(&format!("STRING x{}", text.trim_end()));
     assert_eq!(once.split(' ').count(), (1 + text.trim_end().len()) * 2);
     assert_eq!(typed(&script), format!("{once} {once} {once} 01000028 01"));
+}
+
+/// Those in `assets/card`, which go to the card of the person.
+#[test]
+fn the_examples_run_to_their_end_on_every_keyboard() {
+    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../assets/card/badusb/Demos");
+    let files = std::fs::read_dir(folder).expect("they are there");
+    for file in files.map(|file| file.expect("it is there").path()) {
+        let script = std::fs::read(&file).expect("it can be read");
+        for keyboard in BuiltIn::ALL {
+            let layout = keyboard.layout();
+            let mut check = Check::new(&layout);
+            let name = file.display();
+            check.read(&script, |problem| panic!("{name} with {}: {problem:?}", keyboard.name));
+            let Summary { can_finish, .. } = check.finish(|problem| panic!("{name}: {problem:?}"));
+            assert!(can_finish, "{name}");
+        }
+    }
 }
 
 #[test]
@@ -181,7 +206,11 @@ proptest! {
             Trouble::Doubt(_) => None,
         });
         prop_assert_eq!(summary.can_finish, fault.is_none());
-        prop_assert_eq!(play(script.as_bytes(), &Setup::default()).end, Some(fault.unwrap_or(End::Done)));
+        let seen = play(script.as_bytes(), &Setup::default());
+        prop_assert_eq!(seen.end, Some(fault.unwrap_or(End::Done)));
+        if summary.can_finish {
+            prop_assert_eq!(seen.elapsed, summary.length.waits_ms);
+        }
     }
 
     #[test]

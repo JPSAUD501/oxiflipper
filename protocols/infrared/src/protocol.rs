@@ -1,9 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_signal::Carrier;
+use oxiflipper_stays::Stays;
 
 /// A protocol, or a variant of one that has other sizes.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Protocol {
     Nec,
     NecExt,
@@ -22,7 +23,7 @@ pub enum Protocol {
 }
 
 /// What a key of a remote says.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Message {
     protocol: Protocol,
     address: u32,

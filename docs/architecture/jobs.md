@@ -6,7 +6,7 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 ## How a job lives
 
-**One is in front, and it ends in one way.** However a job ends, everything it had was given back before anybody hears that it is over. So the next one never finds a radio still in use, and no screen shows "stopped" while something is still sent. Each port rests when what holds it is dropped, so this needs no care from who writes a job, and it holds for one that is dropped halfway.
+**One is in front, and it ends in one way.** However a job ends, everything it had was given back before anybody hears that it is over. So the next one never finds a radio still in use, and no screen shows "stopped" while something is still sent. Each port rests when what holds it is dropped, but for [a link that lasts](#the-shape-of-a-port), so this needs no care from who writes a job, and it holds for one that is dropped halfway.
 
 **What is wanted is decided in one place, and that is the shell.** It gives each work once, and says after every key and every piece of news whether that is still wanted, by the screen that is on and the key that is held. So a way out of a screen that somebody adds later cannot forget to stop a job. The runner starts and stops what it is told and compares nothing. If it did, a held key would send a signal that has an end over and over, and a job that fails at once would start again without end. The two are not joined yet.
 
@@ -14,7 +14,9 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **One number for each job, whoever started it.** The link counts them, for a person with `Link::begin`. So a program that asks what goes on sees the person's job too, and is told `BUSY` with its number. It may also stop it, as it may do whatever a person can. When the link stops a job it says why, and that reason goes with the job to its end. So the screen and the program hear the same one. The lock and the end of a connection do not stop a person's job through the link, since only the shell knows whether they should.
 
-**What fits together is counted, not listed.** A job names the parts of the chip that it needs, by the table of [who takes turns](hardware.md#who-takes-turns), and two fit when they share none. So Sub-GHz runs beside a GPS on the header, and not beside another radio. In the firmware the drivers borrow the parts themselves, and two that want the same do not compile together. This is the same rule for who has to say "in use" before it comes to that.
+**What fits together is counted, not listed.** A job names the parts of the chip that it needs, by the table of [who takes turns](hardware.md#who-takes-turns), and two fit when they share none. So Sub-GHz runs beside a GPS on the header, and not beside another radio. [`Runners`](../../crates/app/src/runners.rs) has the one in front and a place for each that goes on beside it. When the one in front needs a part that another has, what only listens gives way, with `Why::GaveWay`, and what does more, such as 5 V on a pin, keeps it: then the one in front is told who has it. In the firmware the drivers borrow the parts themselves, and two that want the same do not compile together. This is the same rule for who has to say "in use" before it comes to that.
+
+**A job can go on with another value.** `Runner::change` leaves it with the job, which takes it with `Running::changes` where that is safe: between two codes, or between two frequencies. Only the last one counts, so whoever turns a frequency quickly does not wait for each step. What it is for is said [where areas are](areas.md#a-work-that-changes).
 
 ## The end of the device
 
@@ -59,6 +61,10 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 **Nothing in that interrupt waits for a port.** Random numbers come the other way: the task that waits asks the port for the next one before the card needs it, and it is in a queue when a reader chooses the card or its field goes. A card that is chosen more often than that goes on from the last one until the next is there.
 
 What a card does keeps the drivers waiting too, for as long as [measured](hardware.md#the-nfc-chip). So it answers from memory, and leaves the log, the picture and the file to the task.
+
+**A link can last longer than a job.** With [`Computer`](../../crates/ports/src/computer.rs) there is a new job for nearly every key of the person, and a computer needs seconds to accept a keyboard. So this port does not rest at once when what holds it is dropped. What is down comes up after 50 ms, which leaves time for the next job to keep it down, and the cable and the radio are given back after 5 seconds. Both times are starting points. A job that ends lets go of what it pressed itself. What the person holds on purpose, such as Shift or a drag, comes up with those 50 ms when no other job asks for it.
+
+**Whoever asks for the cable or the radio says for whom.** When the person opens a remote, the driver ends what else has them, and nobody is asked what to close. Only what would break waits for its end, such as a card that a computer writes to, and then the remote goes on by itself. A program takes nothing away, and hears BUSY.
 
 ## The card
 

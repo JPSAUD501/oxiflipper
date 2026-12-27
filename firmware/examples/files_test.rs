@@ -16,7 +16,7 @@ use core::{
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::{InterruptExecutor, Spawner};
+use embassy_executor::{InterruptExecutor, SendSpawner, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
@@ -25,6 +25,9 @@ use oxiflipper_ports::{Card, Files, Folder, Path};
 use oxiflipper_storage::{Error, Place};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[allow(dead_code)]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -90,6 +93,8 @@ mod random;
 #[path = "../src/restart.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 #[allow(dead_code, reason = "it has no job here")]
 mod second_core;
@@ -189,7 +194,8 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    start();
+    let (tasks, parts) = start();
+    tasks.spawn(defmt::unwrap!(begin(parts)));
     loop {
         asm::wfi();
     }
@@ -205,7 +211,7 @@ struct Parts {
 
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
-fn start() {
+fn start() -> (SendSpawner, Parts) {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
@@ -213,7 +219,7 @@ fn start() {
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, keys: board.keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+    (EXECUTOR.start(interrupt::LCD), parts)
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -228,7 +234,8 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, listening, asked, beacon, settings, guest, device } =
         platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    tasks.spawn(defmt::unwrap!(interface::run(display, panel, &shared.display_and_card, keys)));
+    let wires = interface::Wires { display, panel, bus: &shared.display_and_card, keys };
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 
     for heard in &REPORT.heard {
         tasks.spawn(defmt::unwrap!(listen(keeper, heard)));

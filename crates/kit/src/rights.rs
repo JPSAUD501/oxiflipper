@@ -20,8 +20,12 @@ pub enum Right {
     Internet,
     /// Is something else than a keyboard to a computer or a phone: a disk, a serial port, an accessory of its own.
     Accessory,
-    /// Answers commands in the terminal while it is open.
+    /// Answers commands in the terminal.
     Terminal,
+    /// Reads which device this is, out of all that there are.
+    Identity,
+    /// Lets a program control the device over a wire or a radio of the app. The person is asked for each program besides.
+    Remote,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
@@ -29,7 +33,7 @@ pub struct Rights(u16);
 
 impl Right {
     /// In the order in which a person reads them.
-    pub const ALL: [Self; 9] = [
+    pub const ALL: [Self; 11] = [
         Self::Keyboard,
         Self::AllFiles,
         Self::Write,
@@ -39,6 +43,8 @@ impl Right {
         Self::Internet,
         Self::Accessory,
         Self::Terminal,
+        Self::Identity,
+        Self::Remote,
     ];
 
     /// Packages have these numbers, so they never change.
@@ -53,6 +59,8 @@ impl Right {
             Self::Internet => 1 << 6,
             Self::Accessory => 1 << 7,
             Self::Terminal => 1 << 8,
+            Self::Identity => 1 << 9,
+            Self::Remote => 1 << 10,
         }
     }
 }

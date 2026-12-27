@@ -22,6 +22,8 @@ use core::{
     ptr::{addr_of_mut, read_volatile},
 };
 
+use arena::Arena;
+use cage::{Cage, Seat};
 use cortex_m::{asm, peripheral::MPU};
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
@@ -39,14 +41,16 @@ use oxiflipper_calls::{Answer, Did, Event, LONGEST_CARD};
 use oxiflipper_counter::Counter;
 use oxiflipper_design::{Canvas, Frame, Key, Line, Moment, Touch, Turn, View};
 use oxiflipper_kit::{
-    self as kit, Answer as Known, App, Battery, Clock, DateTime, Deed, Entry, Files, Glow, Hours, Language, Naming,
-    NoHardware, NoRandom, Note, Order, Over, Random, Rgb, Sound, Space, Trouble, Units, With, bluetooth::Name,
+    self as kit, Answer as Known, App, Battery, Block, Clock, Crypt, DateTime, Deed, Entry, Files, Glow, Hours,
+    Language, LogLevel, Naming, NoHardware, NoKey, NoRandom, Note, Order, Over, Random, Rgb, Sound, Space, Trouble,
+    Units, With, bluetooth::Name,
 };
 use oxiflipper_modules::Bytes;
 use oxiflipper_qrcode::QrCode;
-use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, load};
+use oxiflipper_sandbox::{Checked, End, Fault, Guest, Now, Piece, Pieces, Refusal, Screen, Slots, load};
 use oxiflipper_services::record::{self, Cause, Last};
 use oxiflipper_tetris::Tetris;
+use report::Findings;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -88,10 +92,6 @@ mod calendar {
         at(0)
     }
 }
-
-use arena::Arena;
-use cage::{Cage, Seat};
-use report::Findings;
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/packages.rs"));
@@ -482,7 +482,22 @@ fn with<'a>(
     hardware: &'a mut NoHardware,
 ) -> With<'a> {
     let Now { language, units, turn, clock, battery, naming, .. } = at(now);
-    With { now, language, units, name: NAME, turn, clock, battery, naming, random, files, sound, device, hardware }
+    With {
+        now,
+        language,
+        units,
+        name: NAME,
+        turn,
+        clock,
+        battery,
+        naming,
+        random,
+        files,
+        sound,
+        device,
+        hardware,
+        room: &mut [],
+    }
 }
 
 fn picture(screen: &Screen) -> Frame {
@@ -669,6 +684,22 @@ impl kit::Device for Mute {
     }
 
     fn did(&mut self, _: Deed) {}
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        None
+    }
+
+    fn log(&mut self, _: LogLevel, _: &str) {}
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
+}
+
+impl Slots for Mute {
+    async fn work(&mut self, _: u8, _: Crypt, _: &Block, _: &mut [Block]) -> Result<(), NoKey> {
+        Err(NoKey::Empty)
+    }
 }
 
 /// A folder with one file, that takes whatever is saved and keeps none of it.

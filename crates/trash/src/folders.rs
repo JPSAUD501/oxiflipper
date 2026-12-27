@@ -2,6 +2,7 @@
 
 use core::cell::Cell;
 use core::ops::ControlFlow;
+use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Line, free_name};
 use oxiflipper_ports::{Files, Path};
@@ -197,7 +198,7 @@ impl Walk {
 }
 
 /// How much something is, with all that is in it. A folder does not count itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Measured {
     pub bytes: u64,
     pub files: u32,

@@ -1,9 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_subghz::Added;
-
 use crate::word::Content;
 use crate::{Call, Page};
+
+/// What became of a page.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Added {
+    /// It is the last one in the list.
+    New,
+    /// The last one was sent once more.
+    Held,
+    Full,
+}
 
 /// The pages that were heard, the oldest first. `T` is what else is worth to know of each, such as the frequency.
 ///

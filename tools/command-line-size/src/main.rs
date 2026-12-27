@@ -15,6 +15,9 @@
 #![no_std]
 #![no_main]
 
+#[macro_use]
+mod doors;
+
 use core::{
     cell::{RefCell, RefMut},
     future::Future,
@@ -31,10 +34,15 @@ use oxiflipper_console::{Greeting, Shell, Trust, Work};
 #[cfg(feature = "messages")]
 use oxiflipper_device::Messages;
 use oxiflipper_device::{
-    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task,
+    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task, Unpacked,
 };
 #[cfg(feature = "shell")]
-use oxiflipper_device::{DeviceCommands, FileCommands};
+use oxiflipper_device::{
+    AboutCommands, DeviceCommands, FileCommands, apps::AppCommands, bluetooth::BluetoothCommands,
+    buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, nfc::NfcCommands, pins::PinCommands,
+    rfid::RfidCommands, scripts::ScriptCommands, secrets::SecretCommands, subghz::SubGhzCommands,
+    updates::UpdateCommands,
+};
 use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order, Room};
 #[cfg(feature = "messages")]
 use oxiflipper_link::{Asked, Ticket};
@@ -115,6 +123,12 @@ impl Card for Files<'_> {
 
     async fn go_on_formatting(&mut self, format: &mut Format) -> Result<bool, oxiflipper_storage::Error> {
         Ok(self.storage().await?.go_on_formatting(format).await?.1.is_some())
+    }
+
+    calls! {
+        async fn unpack(&mut self, archive: &str, folder: &str) -> bool;
+        async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
+        async fn stop_unpacking(&mut self);
     }
 }
 
@@ -275,7 +289,7 @@ async fn work(files: Files<'_>) {
     #[cfg(feature = "messages")]
     let mut messages = Messages::<2>::new();
     #[cfg(feature = "shell")]
-    let (mut shell, mut commands) = (Shell::new(), (FileCommands::new(files), DeviceCommands::new(Chip)));
+    let (mut shell, mut commands) = (Shell::new(), commands(files));
     #[cfg(feature = "shell")]
     shell.open(some(Greeting { drawing: "", firmware: "" }), some(Trust::Asks), some(0));
     let mut packet = [0; 64];
@@ -322,9 +336,41 @@ async fn work(files: Files<'_>) {
 /// while it waits, which is not here, and the link.
 #[cfg(feature = "shell")]
 #[unsafe(no_mangle)]
-static SHELL_BYTES: usize = size_of::<(Shell<Commands>, Commands)>();
+static SHELL_BYTES: usize = size_of::<(Shell<Commands<'static>>, Commands<'static>)>();
 #[cfg(feature = "shell")]
-type Commands = (FileCommands<Files<'static>>, DeviceCommands<Chip>);
+type Commands<'f> = (
+    ((FileCommands<Files<'f>>, DeviceCommands<Chip>), (AboutCommands<Chip, Files<'f>>, ScriptCommands<Chip>)),
+    (
+        ((AppCommands<Chip>, UpdateCommands<Chip>), (SecretCommands<Chip>, BuzzerCommands<Chip>)),
+        (
+            ((PinCommands<Chip>, ContactCommands<Chip>), (RfidCommands<Chip>, InfraredCommands<Chip>)),
+            (BluetoothCommands<Chip>, (SubGhzCommands<Chip>, NfcCommands<Chip>)),
+        ),
+    ),
+);
+
+#[cfg(feature = "shell")]
+fn commands(files: Files<'_>) -> Commands<'_> {
+    (
+        (
+            (FileCommands::new(files), DeviceCommands::new(Chip)),
+            (AboutCommands::new(Chip, files), ScriptCommands::new(Chip)),
+        ),
+        (
+            (
+                (AppCommands::new(Chip), UpdateCommands::new(Chip)),
+                (SecretCommands::new(Chip), BuzzerCommands::new(Chip)),
+            ),
+            (
+                (
+                    (PinCommands::new(Chip), ContactCommands::new(Chip)),
+                    (RfidCommands::new(Chip), InfraredCommands::new(Chip)),
+                ),
+                (BluetoothCommands::new(Chip), (SubGhzCommands::new(Chip), NfcCommands::new(Chip))),
+            ),
+        ),
+    )
+}
 #[cfg(feature = "messages")]
 #[unsafe(no_mangle)]
 static MESSAGES_BYTES: usize = size_of::<Messages<2>>();
@@ -333,7 +379,7 @@ static MESSAGES_BYTES: usize = size_of::<Messages<2>>();
 #[cfg(feature = "shell")]
 #[unsafe(no_mangle)]
 static SHELL_WAIT_BYTES: usize =
-    size_of_result(&|(shell, commands): (&'static mut Shell<Commands>, &'static mut Commands)| {
+    size_of_result(&|(shell, commands): (&'static mut Shell<Commands<'static>>, &'static mut Commands<'static>)| {
         shell.close(commands, 0)
     });
 #[cfg(feature = "messages")]

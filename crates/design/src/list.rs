@@ -134,7 +134,7 @@ impl<'a> Row<'a> {
         Self { icon: Some(icon), ..self }
     }
 
-    /// A picture that is not ours, from a mod, a script or a theme, in the place of the icon. One of another size is in
+    /// A picture that is not one of ours, from an app, a mod, a script or a theme, in the place of the icon. One of another size is in
     /// the middle of that place, and what goes past its edges is left out, so it never covers a word.
     pub const fn picture(self, picture: &'a Drawing<'a>) -> Self {
         Self { picture: Some(picture), animation: None, ..self }
@@ -359,7 +359,7 @@ impl Detail<'_> {
             Self::Choice(text) if !portrait => text.width(Weight::Regular) + ARROWS,
             Self::Text(text) | Self::News(text) | Self::Choice(text) => text.width(Weight::Regular) + 4,
             Self::Switch(_) => ON.width() + 4,
-            Self::Chosen(true) => CHOSEN.width() + 4,
+            Self::Chosen(true) => CHOSEN.width() + 2,
             Self::More => TO_RIGHT.width() + 3,
             Self::Carried => TO_UP.width() + 4,
             Self::Strength(_) => STRENGTH + 4,

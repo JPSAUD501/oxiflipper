@@ -7,13 +7,9 @@
 //! drops what the app had, however it ended.
 
 use core::{
-    alloc::Layout,
     cell::Cell,
     convert::Infallible,
     future::Future,
-    mem::MaybeUninit,
-    ops::{Deref, DerefMut},
-    pin::Pin,
     ptr::NonNull,
     sync::atomic::{AtomicU16, Ordering::Relaxed},
 };
@@ -25,22 +21,24 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_calls::LONGEST_NAME;
 use oxiflipper_design::Turn;
 use oxiflipper_kit::{
-    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, Naming, NoRandom, Order, Rgb, Units, bluetooth::Name,
+    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, LogLevel, Naming, NoRandom, Order, Rgb, Units,
+    bluetooth::Name,
 };
 use oxiflipper_ports::{
     Clock,
     mods::{Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Sorter, Visit, World, apart, run,
+    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Slots, Sorter, Visit, World, apart, run,
 };
 use oxiflipper_services::{glow, log::Level};
 
 use crate::{
-    arena::{Arena, Block},
+    arena::Arena,
     cage::{Cage, Seat},
     calendar, feedback,
     held::Held,
+    kept::Kept,
     light::{self, NO_GUEST},
     log,
     ports::{
@@ -157,7 +155,7 @@ struct Opened(&'static Host);
 impl Opened {
     fn new(host: &'static Host, visit: &Kept<Visit<'static>>) -> Self {
         host.shared.has_open_app.store(true, Relaxed);
-        host.visit.set(Some(visit.place));
+        host.visit.set(Some(visit.place()));
         Self(host)
     }
 }
@@ -168,52 +166,6 @@ impl Drop for Opened {
         self.0.bell.ring();
         self.0.shared.has_open_app.store(false, Relaxed);
         light::lend(NO_GUEST);
-    }
-}
-
-/// Something in a block of the arena. It is made there, because the stack has no room for it, and never moves.
-pub struct Kept<T> {
-    place: NonNull<T>,
-    _block: Block<'static>,
-}
-
-impl<T> Kept<T> {
-    /// In a call of its own, so what it takes of the stack meanwhile is free again after it.
-    #[inline(never)]
-    fn new(arena: &'static Arena, make: impl FnOnce() -> T) -> Option<Self> {
-        let block = arena.block(Layout::new::<T>())?;
-        let mut place = block.start().cast::<MaybeUninit<T>>();
-        // SAFETY: the block has the size of one, begins where one can, and is only ours.
-        unsafe { place.as_mut() }.write(make());
-        Some(Self { place: place.cast(), _block: block })
-    }
-
-    fn pinned(&mut self) -> Pin<&mut T> {
-        // SAFETY: it stays where it is until the drop, and nobody else gets it: `DerefMut` is for what may be moved.
-        unsafe { Pin::new_unchecked(self.place.as_mut()) }
-    }
-}
-
-impl<T> Deref for Kept<T> {
-    type Target = T;
-
-    fn deref(&self) -> &T {
-        // SAFETY: `new` made it there, and it stays until the drop.
-        unsafe { self.place.as_ref() }
-    }
-}
-
-impl<T: Unpin> DerefMut for Kept<T> {
-    fn deref_mut(&mut self) -> &mut T {
-        // SAFETY: as above, and only this has it.
-        unsafe { self.place.as_mut() }
-    }
-}
-
-impl<T> Drop for Kept<T> {
-    fn drop(&mut self) {
-        // SAFETY: as above, and the block is only given back after this.
-        unsafe { self.place.drop_in_place() };
     }
 }
 
@@ -260,7 +212,7 @@ impl Machine for &'static Host {
                 .ok_or(TOO_BIG)?;
         let Sounds { voice, samples } = &*sounds;
         let body = Body::new(host);
-        let hands = Hands { body: &body, numbers };
+        let hands = Hands { body: &body, numbers, folder: opening.folder() };
         let home = opening.home()?;
         let mut guest =
             Kept::new(host.arena, || Guest::new(cage, home, voice, hands, visit.screen())).ok_or(TOO_BIG)?;
@@ -268,7 +220,8 @@ impl Machine for &'static Host {
         let world = Outside { around: &host.around, voice, body: &body };
         let app = apart(|| run(&mut guest, &visit, &world, None, u32::from_le_bytes(start)));
         match select4(app, voice.run(&host.shared.speaker, samples), body.blink(), body.vibrate()).await {
-            Either4::First(Ok(())) => Ok(()),
+            // Nobody opens yet what the app asks for as it closes.
+            Either4::First(Ok(_)) => Ok(()),
             Either4::First(Err(end)) => {
                 log::say!(Level::Warning, "mods", "one ended by itself: {end:?}");
                 Err(Trouble::Refused(Refusal::Broke))
@@ -444,7 +397,11 @@ struct Hands<'a> {
     body: &'a Body,
     /// None when the chip gave none.
     numbers: Option<Numbers>,
+    /// Who says what it writes in the log.
+    folder: &'a str,
 }
+
+impl Slots for Hands<'_> {}
 
 impl Device for Hands<'_> {
     fn light(&mut self, glow: Option<Glow>) {
@@ -476,5 +433,29 @@ impl Device for Hands<'_> {
 
     fn did(&mut self, deed: Deed) {
         (self.body.did)(deed);
+    }
+
+    fn log_level(&mut self) -> Option<LogLevel> {
+        const ALL: [LogLevel; 5] =
+            [LogLevel::Trace, LogLevel::Debug, LogLevel::Info, LogLevel::Warning, LogLevel::Error];
+        ALL.into_iter().find(|most| log::takes(level(*most)))
+    }
+
+    fn log(&mut self, most: LogLevel, text: &str) {
+        log::push(level(most), self.folder, format_args!("{text}"));
+    }
+
+    fn micros(&mut self) -> u32 {
+        Instant::now().as_micros() as u32
+    }
+}
+
+fn level(level: LogLevel) -> Level {
+    match level {
+        LogLevel::Error => Level::Error,
+        LogLevel::Warning => Level::Warning,
+        LogLevel::Info => Level::Info,
+        LogLevel::Debug => Level::Debug,
+        LogLevel::Trace => Level::Trace,
     }
 }

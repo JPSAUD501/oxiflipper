@@ -60,10 +60,6 @@ impl Kind for CameTwee {
     type Listener = Ears;
     type Frame = u32;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS.into()
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         if let Some(plain) = open(code) {
             tell(Fact::Button((plain >> 6 & 0xF) as u8, None));
@@ -81,7 +77,7 @@ impl Kind for CameTwee {
     }
 
     fn blank(bits: u16) -> Option<Code> {
-        Self::fits(bits).then(|| code(0))
+        (bits == BITS.into()).then(|| code(0))
     }
 
     fn of_press(code: &Code) -> Code {

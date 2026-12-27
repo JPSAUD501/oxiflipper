@@ -17,8 +17,10 @@ pub mod ravkav;
 mod reading;
 mod tree;
 
-pub use file::{Key, Loading, lines};
+pub use file::{Key, Loading, lines, records};
 pub use reading::Reading;
+
+use oxiflipper_stays::Stays;
 
 use crate::Date;
 use crate::bits::{bits, u32_at};
@@ -97,7 +99,7 @@ impl Place {
 }
 
 /// The records of a card that were read.
-#[derive(Clone, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Memory {
     records: [Option<Record>; PLACES],
 }

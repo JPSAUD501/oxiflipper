@@ -36,6 +36,18 @@ One idea is behind all of them: **a key is for the picture that was there as it 
 - **When a press changes what the keys do,** as on a remote with more than one layer, the key has to be pressed again. A key that only brings up other keys does it at once. After one that sends, the layer goes back when the key is up and its mark is gone.
 - **A screen never leaves by itself while a key is down.**
 
+## What opens
+
+Most of the code is on the SD card, so a screen may take a moment to come.
+
+- **What was there stays for 150 ms, and then "Opening" says so.** Most screens are there by then, and a picture that only flashes makes a device look slow.
+- **No key does anything meanwhile but Back,** which ends it as it goes down. The screen before is there again as it was.
+- **OK that is still down sends as soon as it can,** however long that took, and stops when it is up. The person is there and waits for it.
+- **OK that is up again sends once,** as a short press does, when the screen is there within a second of the press. After that the person may have put the device down, so the screen opens and waits for a key.
+- **Back, the panel and the lock take that permission away.** What opens is there when they are gone, and has sent nothing.
+- **What does not come says why,** and OK tries again. That key only opens it, because the picture does not say that it sends. Without a card it goes on by itself when there is one.
+- **An agent waits as well,** and the picture says that it acts. Back stops it. A key of the person comes first while the last picture is still there: they press what they see.
+
 ## Work, and stopping it
 
 - **Only the person starts what acts on something else.** No event starts to send, a gate stops when OK is up whatever is on the screen by then, and a gate or a script that a question interrupted does not go on after the answer. Listening and reading do. Apart from a paired agent, nothing else lets a signal out. What lets it is a `Permit`, which the shell makes for one work and gives once. The next key, or an event that changes the screen, takes it back when nobody took it. How the job before it ends does not.
@@ -57,7 +69,22 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 - **Nobody answers a question on a locked device.** One that was there as it locks is answered with `Locked`, and one that comes later at once. A notice waits, and the lock says that something does.
 - **An alarm rings over the lock, also in silent mode, and opens nothing.** Its vibration and its notes come again with each round, and the display blinks with them. Any key ends it, because who reaches for it in the dark does not look. Back is for a little later. A held Back opens the quick panel as always, and on a locked device nothing more.
 - **A question stands for a minute.** Whoever asked may also not wait that long. In both cases the display says "Expired", so nobody thinks that their yes came in time.
+- **After a yes the display says so for a moment,** unless whoever asked still has something to do for it: a phone that is pairing decides too, so what is said then is how that ended. A guest says which of the two it is.
 - **The key that says yes is the key for what it opens.** When a yes leads to a screen that begins something, its permit goes there with it.
+
+## Beside the screen
+
+- **What goes on has a mark on every screen,** in the panel and on the lock: 5 V, "Find Flipper", a radio that listens, a GPS. Where the title has no room for it the title comes first, and the panel still has all of them.
+- **A switch has a row in the panel, right after the lock,** while it is on. The row stays until the panel closes, so a second press turns it on again and nothing else moves under the thumb.
+- **5 V and "Find Flipper" go on behind the panel and the lock,** because the person turned them on for something that is not on the display. What listens for a screen pauses there with the screen.
+- **What an agent turned on ends with Back and with the lock,** as all that it does. What the person turned on, Back never ends.
+
+## The SD card
+
+- **It says what it needs once, over the screen that needs it,** and goes by itself when the card is there. A card that goes in while nothing waits for it is one sound, and no screen.
+- **Nothing is written because a card came back.** The person does it again.
+- **Back does without the card:** it stops what waited for it, and the screen under it is there again.
+- **It waits for what is critical.** Nothing about the card comes over that.
 
 ## A work that asks
 
@@ -69,11 +96,16 @@ A script that the person started may want to send while it runs. It is still the
 
 ## Behind the panel and the lock
 
-- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock.
+- **Back, held, gets to the quick panel from anywhere,** even as a job ends. It stops the work: nothing is sent, typed, read or asked behind the panel or the lock, but for [the switches](#beside-the-screen).
 - **What comes up behind the panel waits until it closes.** A key that began over the panel does nothing under it that `commits`.
 - **The lock says once, with light and vibration, that something came,** also when that was behind the panel before it. It has "Something is waiting" until the person opens it, but never what it is. What comes again and again does not call again for five minutes, or until Back is pressed, unless the first was only news and this one wants an answer.
 - **When the device locks by itself, a question is not answered:** it waits. What comes by itself gives the person the time before the lock once more, and only once.
-- **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update.
+- **Turning the device off and on opens nothing.** With a passcode it starts locked, also after an update, unless the person turned that off and it was open when it went off.
+- **A wrong passcode is kept before the screen says that it was wrong.** Until then the steps stay on the display as they are, and none is taken. So whoever pulls the battery out when they see it has lost the try. What is left to them is the few milliseconds between the last step and the end of the write: a cut there takes the try back.
+- **The right one opens at once,** and that the count is back at zero is kept behind it. A cut in between leaves the device locked, with the count from before.
+- **What cannot be kept is not a free try.** The lock says that the memory failed, stays closed and takes nothing for 30 seconds. The count goes on in memory, and is offered again after that time. When the flash is broken for good, a restart takes these tries back, and nothing here can help that.
+- **After a restart a wait begins again, whole.** The device cannot know how long it was off: without a battery its clock loses the time, and somebody can set it. It only knows how many were wrong. So a count that ends in a wait gives all of that wait, also to a person who had waited already, for four minutes at most.
+- **Deleting after ten wrong ones begins once that is kept, and only ends when all is gone.** A restart goes on with it, whatever the settings say by then, because they may be gone. Neither the passcode nor Up at the start opens the device before that. When it fails, the lock says so and OK tries again.
 
 ## The quick panel
 
@@ -96,7 +128,7 @@ What it can do and what it is refused is in [Agents](../architecture/agents.md#t
 - **Each thing that goes on belongs to who asked for it, and has that with it.** A command that waits and a job say so themselves. What goes on by itself, such as listening or reading a folder, belongs to who opened that screen or began it there. When something of an agent was over it and it begins again, it is still the person's, and the other way round. Nothing goes by who acted last.
 - **Back stops it at once, and takes all that it has in one step** as the key goes down: the command that nobody took yet, its job, and what would go on by itself on each screen that it opened. So whatever ends in that moment, nothing of it begins after. What the screen says about itself is not asked for that, as a screen that only reads does not say that it is at work. What the person does on the screen that it used stops too.
 - **That one Back does not leave the screen, too.** It counts for an agent that acts, and for two seconds after: who sees the device do something by itself reaches for Back, and may be a moment late. Held, it still opens the panel. After it nothing of the agent is left that could take another Back, so the next one is the person's and leads on. For ten seconds nothing that the agent asks for is done.
-- **What an agent began does not go on after the lock,** as only Back opens it.
+- **What an agent began does not go on after the lock,** as only Back opens it. Turning the device off ends it as well, also on a cable, where the chip stays on.
 
 ## In the dark
 

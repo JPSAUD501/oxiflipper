@@ -472,7 +472,7 @@ fn what_only_the_person_may_change_waits_for_a_yes() {
         let room = Room::new();
         card_of_momentum(&room);
         room.read(Why::Card);
-        assert_eq!(room.asks().len(), 6, "{:?}", room.asks());
+        assert_eq!(room.asks().len(), 7, "{:?}", room.asks());
         assert_eq!((room.is("lock.usb"), room.is("subghz.beyond")), ("off".to_owned(), "off".to_owned()));
         room.wait(1000);
         keys.iter().for_each(|key| room.press(*key, 50));

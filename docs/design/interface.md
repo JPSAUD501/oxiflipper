@@ -127,7 +127,7 @@ Pick by what the person is doing.
 | Reading what is known | `Details` | A long value goes under its name, line by line. On this and on a `Page` the arrows only read: Up and Down go line by line, and Left and Right page by page. The last line of a page is the first one of the next, so nobody goes over a line that was not there. The names are ours, and a value can come from anywhere. Where OK writes or sends them, no two values look the same, as in a `Page` that OK runs. A name that takes more than one line breaks the picture, wherever the person is in it |
 | Reading a text, a file, or what a script prints | `Page` | `Reading::Words` is for our words and for a text that OK runs. `Reading::Columns` has letters that are all as wide, and `Reading::Bytes` has the bytes themselves, so a screen offers one from the other on OK, and the place stays. A file can be of any size: the page gets the part around `Scroll::place`. With `Scroll::end` it stays at what comes last until the person goes up. `notes` are what we say about the text, over a line that the text cannot draw, `mark` is where a script stopped, and `state` says what is out of sight. When OK runs it, no two texts look the same: a line that goes on from the one over it starts with an arrow, spaces that could be missed are drawn, and a letter we do not have has its number. Its arrows only read, as those of `Details` do |
 | Watching something live | `Graph`, which can have `more` and `right` as a `Message` does, and marks of time that go with it, or a `List` with `Strength` or `News` | What changes several times a second is `News`: a held key gets to its end while it does. A number that OK sends has to rest first, so stop the work and then offer to use what was found. New rows go to the end, and the selection stays on its row |
-| Typing | `Keyboard` | Offer names first: most of the time nobody has to type. What only has some lengths says so with `with_lengths`, and is not saved with another. The `Alphabet` says which letters there are: a place whose letter cannot be used is empty, and the others stay where they always are. A file that gets a new name has the cursor before its ending, by `with_cursor` |
+| Typing | `Keyboard` | Offer names first: most of the time nobody has to type. What only has some lengths says so with `with_lengths`, and is not saved with another. What may be left out can be saved empty, by `or_nothing`. The `Alphabet` says which letters there are: a place whose letter cannot be used is empty, and the others stay where they always are. A file that gets a new name has the cursor before its ending, by `with_cursor` |
 | Working a computer from here | `Typewriter` | Its letters are where those of `Keyboard` are, but each OK is a key that goes down there and comes up with the finger, so nothing is saved and nothing is at the end. Shift, Ctrl, Alt and Cmd go with the next key, or stay down after a second OK, and a third one lets go. They are in sight on every page, so no line says which are down. A sign that the layout of the computer does not have is not there. `Typewriter::numbers` is its number pad |
 | Opening a thing from the main menu, in the style that they chose | `Launcher` | The one place where things are looked at for fun, so nothing else uses it: everywhere else it is a `List`. Every style moves with the four arrows, goes round, and shows the whole name of the one that is selected, over its neighbors if it has to. Those are hidden whole, never cut in half. `short` is for a name of ours that a tile has no room for. In portrait the tiles are pictures, with one name under all of them |
 | Using buttons that a script or an app from elsewhere placed | `Panel` | It is always upright, because it was made for 64 by 128 dots, and the keys turn with it. While the device lies down, a mark in a free corner says to turn it. A remote of ours is a `Pad` |
@@ -171,6 +171,7 @@ A name is never taken for another one:
 
 - A taken name gets a number, before the type of a file: "Garage 2", "gate 2.sub". A number that was there never changes, because "Casa 13" may be another house: the second "Casa 12" is "Casa 12 2".
 - When the name was typed, Save puts the number in the field, the keyboard says "Name in use" until the next key, and the next OK saves it. That is a `Change::Corrected`.
+- A text that cannot be saved as it is stays in the field, and `Keyboard::refuse` puts the reason in the place of the letters until the next key: what is wanted, and not that it is wrong. "Only A to Z and 2 to 7".
 - What was only heard can be sent too, so its name has the last four digits of its code: "Princeton 3F01". The same remote heard again is the same row, with its strength brought up to date.
 
 **The picture knows when this fails.** Every [`Frame`](../../crates/design/src/frame.rs) says how its words fit, and `cargo screens` and `cargo gallery` refuse one where our words are missing, split in the middle, in letters we do not have, or over something else. When a new piece can hold more than it shows, give it a place among the [extremes](../../crates/gallery/src/poses.rs). No other text moves: the person should not have to wait to read, and this display smears.
@@ -245,7 +246,7 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at twice the size, smoothed by the code.
 
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
-- What a mod, a script or a theme brings goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
+- Each external app has a picture of its own, drawn by the rules of [app icons](app-icons.md). It, and what a mod, a script or a theme brings, goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
 
 ## Themes
@@ -323,6 +324,7 @@ The same few signals everywhere, so that a person can use the device without loo
 | | Light | Vibration | Sound |
 | --- | --- | --- | --- |
 | **Done** | Green, once | One short | Two notes, going up |
+| **Done, with less**, where the person chose it for one kind of news | Green, once | One short, or none | None |
 | **Failed** | Red, twice | Two short | Two notes, going down |
 | **Working** | Blue, slow, while it lasts | None | None |
 | **Waiting**: it works, and something that it needs has not come | Blue, two short, while it lasts | None | None |
@@ -374,15 +376,20 @@ An app moves a picture with an [`Animation`](../../crates/design/src/animation.r
 A mod can draw a picture of anything, so what protects the person is not how a screen looks. It is what a mod cannot get:
 
 - **Back always ends what is sent, and held it always opens the quick panel.** Neither reaches a mod. A short Back goes to it only while nothing is sent, and then it goes one step back in the mod, or closes it when there is none.
-- **The passcode is only asked after Back.** The real lock takes no other key, and asks for it with the display of the firmware. A mod can draw a false lock and hear a short Back on it, so whoever is not sure holds Back: over a mod that is the quick panel, and never a lock. After three wrong ones in a row, none is taken for 30 seconds, and for twice as long each time after that, up to four minutes. One that was begun and left for 10 seconds has to begin again.
+- **The passcode is only asked after Back.** The real lock takes no other key, and asks for it with the display of the firmware. A mod can draw a false lock and hear a short Back on it, so whoever is not sure holds Back: over a mod that is the quick panel, and never a lock. One that was begun and left for 10 seconds has to begin again.
+- **A wrong passcode costs a try, whatever is done to the device.** After three in a row none is taken for 30 seconds, and after each three more for twice as long, up to four minutes. There is one count, for the lock and for the settings, which ask for the passcode before it is changed. [The shell](shell.md#behind-the-panel-and-the-lock) says how it outlives a battery that is pulled out.
 - **A permission is given by the firmware,** on a screen of its own, with the mod stopped. It takes a held key pressed after the question came up, or a press for what is asked again each time, such as a login. Back is always no. The firmware writes the sentence, which says "always" when it is for good, and says who asks, with a picture of its own for each: the name of the mod, or the address of the site. So a mod called "github.com" still looks like a mod. While either cannot be read whole, or has letters or spaces that could be taken for others, there is no way to say yes. So a mod has a name of at most 30 letters, and such a sentence is at most 40.
 - **A mod asks for a signal to be sent, and the person sends it,** with OK on the firmware's screen.
 
-The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was.
+The device locks itself after a minute without a key, or as the person sets it, but not while something goes on. Only Back wakes it: a press asks for the passcode and, when there is none, Back has to be held. That is what protects it in a pocket. The person finds the screen as it was. While the passcode is typed, Back takes one step of it away, and leaves when none is left. With a passcode, Back held on the lock opens a small panel, for turning the device off and for silence.
+
+If the person chose it, ten wrong passcodes in a row delete everything. The lock says so before the tenth, shows how far it is, and says at the end what is gone, until somebody reads it.
 
 ## The dolphin
 
 It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
+
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far.
 
 ## Words
 

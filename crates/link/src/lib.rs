@@ -19,7 +19,7 @@ use oxiflipper_protocol::{
     gui::{InputKey, InputType, ScreenFrame, SendInputEventRequest},
     oxi::{
         ActorWay, Effect, EventsFollowResult, HeardMessage, HelloResult, HistoryReadResult, HistoryReadResultEntry,
-        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, Reply, Request, SaidMessage,
+        JobFound, JobState, PairResult, Problem, ProblemCode, ProblemRetry, RadioUsed, Reply, Request, SaidMessage,
     },
     pb::{CommandStatus, HeardMain, HeardMainContent, OXI, STORAGE_WRITE_REQUEST, SaidMainContent},
     read, system,
@@ -268,6 +268,7 @@ impl Actor {
 }
 
 /// What comes of hearing a session.
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum Heard {
     /// There is nothing to hear, or it cannot be done yet.
     Waits,
@@ -286,6 +287,7 @@ enum Step {
     Other(Order<'static>),
 }
 
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the order in")]
 enum May {
     Go,
     /// Not before the person answered.
@@ -573,6 +575,11 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
     }
 
+    /// So many bytes more are needed for what this job saves. It is said before its end, which is [`ProblemCode::Full`].
+    pub fn lacks(&mut self, job: u32, bytes: u64) {
+        self.state.jobs.lacks(job, u32::try_from(bytes.div_ceil(1000)).unwrap_or(u32::MAX));
+    }
+
     /// A job ended, with what it found until then.
     pub fn end(&mut self, job: u32, end: End, found: JobFound<'_>) {
         if self.state.jobs.end(job, end, found) {
@@ -622,6 +629,12 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     /// The programs that are paired, to show them and to keep them.
     pub const fn pairings(&self) -> &[Option<Pairing>; MOST_PAIRINGS] {
         self.state.pairings.list()
+    }
+
+    /// Whether this one is paired and connected now.
+    pub fn is_here(&self, program: &Program) -> bool {
+        let is_it = |paired| self.state.pairings.get(paired).is_some_and(|pairing| pairing.program == *program);
+        self.state.sessions.iter().any(|session| session.is_open && session.paired.is_some_and(is_it))
     }
 
     /// The person took a pairing back. What that program does stops now, and it sees nothing more.
@@ -1094,7 +1107,7 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 session.writing.take_if(|_| !main.has_next);
                 return Ok(Heard::Done);
             }
-            Some(_) if matches!(meaning.area, Area::Storage | Area::Backup) => {
+            Some(_) if matches!(meaning.area, Area::Storage | Area::Files | Area::Backup) => {
                 self.interrupt_file(index)?;
                 return Ok(Heard::Again);
             }
@@ -1236,6 +1249,27 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         Ok(Heard::Done)
     }
 
+    /// Why a test that takes the cable or the Bluetooth radio may not begin: whoever asks is there and would not come back
+    /// to it, or another program is.
+    fn cuts_off(&self, index: usize, request: &Request<'_>) -> Option<ProblemCode> {
+        // What sends ends with the connection of who asked for it, so nobody can wait for the rest of that.
+        let (way, comes_back) = match request {
+            Request::UsbSet(asked) => (ActorWay::Usb, asked.lasts_ms > 0),
+            Request::CardFollow(_) => (ActorWay::Usb, false),
+            Request::RadioListen(asked) if asked.radio == RadioUsed::Bluetooth => {
+                (ActorWay::Bluetooth, asked.longest_ms > 0)
+            }
+            Request::RadioSend(asked) if asked.radio == RadioUsed::Bluetooth => (ActorWay::Bluetooth, false),
+            _ => return None,
+        };
+        let is_there = |session: &Session| session.is_open && !session.is_ending && session.way == way;
+        if is_there(self.sessions[index]) && !comes_back {
+            return Some(ProblemCode::Invalid);
+        }
+        let mut others = self.sessions.iter().enumerate().filter(|(at, _)| *at != index);
+        others.any(|(_, session)| is_there(session)).then_some(ProblemCode::Busy)
+    }
+
     fn hear_ours(&mut self, index: usize, command_id: u32, request: Request<'_>) -> Result<Heard, Full> {
         let (Some(meaning), Some(operation)) = (catalog::of_ours(&request), request.operation()) else {
             return self.refuse(index, command_id, ProblemCode::Unsupported);
@@ -1249,6 +1283,9 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             May::Go => {}
             May::Later(heard) => return Ok(heard),
             May::No(code) => return self.refuse(index, command_id, code),
+        }
+        if let Some(code) = self.cuts_off(index, &request) {
+            return self.refuse(index, command_id, code);
         }
         if operation.longest_ms().is_some() {
             if let Some(job) = self.jobs.running() {
@@ -1334,6 +1371,14 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
                 session.reply(command_id, Reply::EventsLeave)?;
                 session.follows = None;
             }
+            Request::ConnectionLeave => {
+                let paired = self.sessions[index].paired.and_then(|paired| self.pairings.get(paired));
+                let Some(pairing) = paired else { return self.refuse(index, command_id, ProblemCode::NotPaired) };
+                self.write_down(index, &meaning);
+                // Before the pairing goes, as all that waits for an answer goes with it.
+                self.sessions[index].reply(command_id, Reply::ConnectionLeave)?;
+                self.forget(&pairing.program);
+            }
             Request::HistoryRead(asked) => {
                 let mut entries = [HistoryReadResultEntry::default(); PAGE];
                 let mut older = self.history.before(asked.before);
@@ -1353,7 +1398,172 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             | Request::ScreenPress(_)
             | Request::TagRead(_)
             | Request::SignalSend(_)
-            | Request::CardFormat(_) => {
+            | Request::CardFormat(_)
+            | Request::AppGet(_)
+            | Request::AppInstall(_)
+            | Request::AppDelete(_)
+            | Request::ConnectionList(_)
+            | Request::ConnectionForget(_)
+            | Request::LoginRead
+            | Request::LoginOpen
+            | Request::SettingsList(_)
+            | Request::SettingsGet(_)
+            | Request::SettingsSet(_)
+            | Request::AlarmList
+            | Request::AlarmSave(_)
+            | Request::AlarmDelete(_)
+            | Request::AlarmAnswer(_)
+            | Request::DeviceOff
+            | Request::BatteryRead
+            | Request::CardRead
+            | Request::CardRelease
+            | Request::CardUse
+            | Request::CardMeasure
+            | Request::DeviceReset
+            | Request::DeviceWipe
+            | Request::UpdateList(_)
+            | Request::UpdateCheck(_)
+            | Request::UpdateInstall(_)
+            | Request::UpdateRepair(_)
+            | Request::UpdateLast
+            | Request::SettingsSave(_)
+            | Request::SettingsRestore(_)
+            | Request::DeviceRecovery
+            | Request::FindRead
+            | Request::FindStart
+            | Request::FindStop
+            | Request::FindSave(_)
+            | Request::PinsLook
+            | Request::PinsSet(_)
+            | Request::PinsPower(_)
+            | Request::PinsWatch(_)
+            | Request::SerialOpen(_)
+            | Request::ChipsFind
+            | Request::ChipsRead(_)
+            | Request::ChipsWrite(_)
+            | Request::SfpRead
+            | Request::DoorRead(_)
+            | Request::ModulesLook
+            | Request::SerialWrite(_)
+            | Request::SerialRead(_)
+            | Request::BadusbCheck(_)
+            | Request::BadusbType(_)
+            | Request::BadusbLayouts
+            | Request::BadusbAssign(_)
+            | Request::BadusbShuffle
+            | Request::RegistersRead(_)
+            | Request::MemoryRead
+            | Request::TasksRead(_)
+            | Request::LogRead(_)
+            | Request::LightSet(_)
+            | Request::VibrationSet(_)
+            | Request::SoundPlay(_)
+            | Request::KeysFollow(_)
+            | Request::DisplayTest(_)
+            | Request::RadioListen(_)
+            | Request::RadioSend(_)
+            | Request::InfraredTest
+            | Request::FieldSet(_)
+            | Request::UsbLook
+            | Request::UsbSet(_)
+            | Request::CardFollow(_)
+            | Request::FileFind(_)
+            | Request::FileTree(_)
+            | Request::FileCopy(_)
+            | Request::FileMove(_)
+            | Request::FileUnpack(_)
+            | Request::FileDelete(_)
+            | Request::TrashList(_)
+            | Request::TrashRestore(_)
+            | Request::TrashEmpty(_)
+            | Request::LookThemes(_)
+            | Request::LookCheck(_)
+            | Request::LookUse(_)
+            | Request::FavoritesList(_)
+            | Request::FavoritesAdd(_)
+            | Request::FavoritesMove(_)
+            | Request::FavoritesRemove(_)
+            | Request::MenuList(_)
+            | Request::MenuAdd(_)
+            | Request::MenuMove(_)
+            | Request::MenuRemove(_)
+            | Request::MenuReset(_)
+            | Request::ArrowsList
+            | Request::ArrowsSet(_)
+            | Request::ArrowsReset
+            | Request::HomeOpen(_)
+            | Request::AppList(_)
+            | Request::AppFind(_)
+            | Request::AppStart(_)
+            | Request::AppStatus
+            | Request::AppExit
+            | Request::AppSignal(_)
+            | Request::LockRead
+            | Request::LockNow(_)
+            | Request::LockOpen
+            | Request::DolphinRead
+            | Request::DolphinSet(_)
+            | Request::DolphinGoUp
+            | Request::NoticeList
+            | Request::CrashList(_)
+            | Request::CrashRead(_)
+            | Request::CrashDelete(_)
+            | Request::ComputerConnect(_)
+            | Request::ComputerPress(_)
+            | Request::ComputerType(_)
+            | Request::ComputerPoint(_)
+            | Request::ComputerClick(_)
+            | Request::ComputerKeepAwake(_)
+            | Request::MeetingPress(_)
+            | Request::ComputerRead
+            | Request::ComputerLeave
+            | Request::TagFacts(_)
+            | Request::TagSave(_)
+            | Request::TagEdit(_)
+            | Request::TagContents(_)
+            | Request::TagUse(_)
+            | Request::TagCopy(_)
+            | Request::IbuttonKinds
+            | Request::IbuttonSearch(_)
+            | Request::RfidKinds(_)
+            | Request::RfidUnlock(_)
+            | Request::RfidRecord(_)
+            | Request::RfidSend(_)
+            | Request::RfidAnalyze(_)
+            | Request::NfcUndo(_)
+            | Request::NfcKinds
+            | Request::NfcEdit(_)
+            | Request::NfcLog
+            | Request::NfcOpen(_)
+            | Request::NfcListen(_)
+            | Request::NfcScan(_)
+            | Request::NfcSend(_)
+            | Request::PageRead(_)
+            | Request::PageWrite(_)
+            | Request::SubghzListen(_)
+            | Request::SubghzFacts(_)
+            | Request::SubghzSave(_)
+            | Request::SubghzEdit(_)
+            | Request::SubghzRecord(_)
+            | Request::SubghzDecode(_)
+            | Request::SubghzFrequencies(_)
+            | Request::InfraredFacts(_)
+            | Request::InfraredSend(_)
+            | Request::InfraredTry(_)
+            | Request::InfraredListen(_)
+            | Request::InfraredSave(_)
+            | Request::InfraredEdit(_)
+            | Request::InfraredLibraries(_)
+            | Request::SubghzFind(_)
+            | Request::SubghzRepeat(_)
+            | Request::SubghzStatus
+            | Request::SubghzKinds(_)
+            | Request::SubghzCreate(_)
+            | Request::SubghzSteps(_)
+            | Request::SubghzRegion
+            | Request::SubghzEncrypt(_)
+            | Request::SubghzKeep(_)
+            | Request::SubghzSend(_) => {
                 let Some(place) = self.sessions[index].pending.iter().position(Option::is_none) else {
                     return self.refuse(index, command_id, ProblemCode::Busy);
                 };
@@ -1541,7 +1751,14 @@ pub(crate) const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::TooManyOpen
         | ProblemCode::Changed
         | ProblemCode::NoCard
-        | ProblemCode::Full => ProblemRetry::AfterChange,
+        | ProblemCode::CardUnreadable
+        | ProblemCode::Full
+        | ProblemCode::FolderFull
+        | ProblemCode::Protected
+        | ProblemCode::CardLocked
+        | ProblemCode::InTheWay
+        | ProblemCode::Damaged
+        | ProblemCode::Silent => ProblemRetry::AfterChange,
     };
-    Problem { code, retry, job: 0, again_after_ms: 0 }
+    Problem { code, retry, job: 0, again_after_ms: 0, missing_kb: 0 }
 }
