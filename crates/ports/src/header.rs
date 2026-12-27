@@ -95,6 +95,9 @@ impl Pin {
         1 << self as u8
     }
 
+    /// In hundredths of a volt. The converter compares a pin with 2.5 V, so a higher voltage reads as that.
+    pub const MOST_VOLTS: u16 = 250;
+
     /// Whether its voltage can be measured.
     pub const fn measures(self) -> bool {
         matches!(self, Self::A7 | Self::A6 | Self::A4 | Self::C3 | Self::C1 | Self::C0)
@@ -171,8 +174,12 @@ pub trait Pins {
     /// a pin with no interrupt cannot tell, is only counted in [`Pins::changes`].
     fn stays(&mut self, pin: Pin, into: &mut [u32]) -> usize;
 
-    /// In hundredths of a volt. Only a pin that [measures](Pin::measures) has any.
+    /// In hundredths of a volt, and no more than [`Pin::MOST_VOLTS`]. Only a pin that [measures](Pin::measures) has any.
     fn poll_volts(&mut self, cx: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>>;
+
+    /// Who took them away since [`Pins::take`]. From then on nothing is driven here and nothing is heard, until they are
+    /// taken again. The name can be empty.
+    fn lost(&self) -> Option<Taken>;
 
     /// Lets go of all that were taken: each is free again, with nothing on it.
     fn rest(&mut self);
@@ -213,6 +220,11 @@ impl<'p> HeldPins<'p> {
     pub async fn volts(&mut self, pin: Pin) -> Option<u16> {
         poll_fn(|cx| self.pins.poll_volts(cx, pin)).await
     }
+
+    /// Who has them now, when somebody took them away. A job looks here before it believes what a pin reads.
+    pub fn lost(&self) -> Option<Taken> {
+        self.pins.lost()
+    }
 }
 
 impl Drop for HeldPins<'_> {
@@ -226,6 +238,9 @@ impl Drop for HeldPins<'_> {
 pub enum Supply {
     #[default]
     Off,
+    /// Somebody wants it, and it is not there yet. It is so for a moment too when the cable leaves, until the battery gives
+    /// it instead.
+    Comes,
     On,
     Failed(Fault),
 }
@@ -251,8 +266,14 @@ pub trait Power {
     /// What is on pin 1 right now, in hundredths of a volt, where it can be measured.
     fn poll_volts(&mut self, cx: &mut Context<'_>) -> Poll<Option<u16>>;
 
-    /// Turns 3.3 V on or off. The SD card has no other power, so whoever turns it off lets go of the card before.
-    fn set_low_rail(&mut self, is_on: bool);
+    /// Whether something that the device knows of lives from the 3.3 V, such as a module, a GPS or a radio outside. It keeps
+    /// them on, so a card that hangs is not woken by turning them off and on. Nobody can tell of what only draws from the pin.
+    fn needs_low_rail(&self) -> bool;
+
+    /// Turns 3.3 V on or off, and says whether they are so now: they stay on while something [needs](Power::needs_low_rail)
+    /// them. The SD card has no other power, so whoever turns it off lets go of the card before.
+    #[must_use]
+    fn set_low_rail(&mut self, is_on: bool) -> bool;
 }
 
 impl dyn Power + '_ {
@@ -264,8 +285,9 @@ impl dyn Power + '_ {
         poll_fn(|cx| self.poll_volts(cx)).await
     }
 
-    pub fn turn_low_rail(&mut self, is_on: bool, _permit: &dyn Permit) {
-        self.set_low_rail(is_on);
+    #[must_use]
+    pub fn turn_low_rail(&mut self, is_on: bool, _permit: &dyn Permit) -> bool {
+        self.set_low_rail(is_on)
     }
 }
 
@@ -294,4 +316,6 @@ pub enum ModuleEnd {
     Garbled,
     /// The person or a tool took its pins.
     LetGo,
+    /// It asked for the 5 V, and they failed.
+    NoPower(Fault),
 }

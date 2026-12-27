@@ -20,7 +20,7 @@ use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
-use embassy_time::Timer;
+use embassy_time::{Instant, Timer};
 use heapless::String;
 use oxiflipper_cc1101::{
     Airtime, Direct, Failed, Frequency, LONGEST_PACKET, Payload, Place, Preset, Range, Rules, Sending, Trouble,
@@ -106,7 +106,7 @@ use board::Board;
 use keys::Keys;
 use radios::{
     spi::{Inside, Wires},
-    subghz::{Data, airtime, inside},
+    subghz::{Data, inside},
 };
 use report::Findings;
 use shared::Shared;
@@ -283,7 +283,7 @@ fn step<'b, T>(step: impl FnOnce() -> Result<T, Failed<Inside<'b>>>) -> Result<T
 async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires) {
     let mut findings = Findings;
     let mut keys = Keys::new(wires);
-    let airtime = airtime();
+    let airtime = Airtime::new(|| Instant::now().as_millis());
     let memory: Option<&'static mut _> = cortex_m::singleton!(
         : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
     );

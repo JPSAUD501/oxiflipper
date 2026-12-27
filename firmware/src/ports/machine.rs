@@ -33,6 +33,7 @@ use crate::{
     card::Keeper,
     platform::ending::{self, Working},
     power,
+    shared::Shared,
 };
 
 /// It is for one job at a time, as [`Deeds`] says.
@@ -43,6 +44,7 @@ pub struct Machine {
     keeper: &'static Keeper,
     bluetooth: &'static Bluetooth,
     arena: &'static Arena,
+    shared: &'static Shared,
 }
 
 impl machine::Machine for Machine {
@@ -88,8 +90,9 @@ impl Machine {
         keeper: &'static Keeper,
         bluetooth: &'static Bluetooth,
         arena: &'static Arena,
+        shared: &'static Shared,
     ) -> Self {
-        Self { deeds: Deeds::new(), identity, store, keeper, bluetooth, arena }
+        Self { deeds: Deeds::new(), identity, store, keeper, bluetooth, arena, shared }
     }
 
     async fn act(&self, what: Deed, progress: &dyn Fn(u32, u32)) -> Result<Told, Trouble> {
@@ -100,7 +103,8 @@ impl Machine {
             Deed::SetDate(stamp) => calendar::set(stamp).then_some(Told::Done).ok_or(Trouble::Failed),
             Deed::Release => {
                 self.has_a_turn().await?;
-                self.keeper.release().await.map(|()| Told::Done).map_err(trouble)
+                self.keeper.release().await.map_err(trouble)?;
+                self.card().await
             }
             Deed::TakeBack => match self.keeper.use_again().await {
                 Err(Error::Gone) => Err(Trouble::NoCard),
@@ -176,7 +180,7 @@ impl Machine {
         let State::Ready { system, identity } = self.keeper.state() else {
             return Ok(Told::Card(match self.keeper.state() {
                 State::Empty => CardIs::None,
-                State::Released => CardIs::Released,
+                State::Released => CardIs::Released { is_power_needed: self.shared.needs_low_rail() },
                 State::Unread { .. } => CardIs::NotRead,
                 State::Starting | State::Formatting | State::Ready { .. } => CardIs::Starting,
             }));

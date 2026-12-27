@@ -2,6 +2,9 @@
 
 use core::cell::Cell;
 use core::fmt::Write as _;
+use core::future::{Future as _, pending, poll_fn};
+use core::pin::pin;
+use core::task::Poll;
 
 use oxiflipper_app::Needs;
 use oxiflipper_area_subghz::{
@@ -9,23 +12,19 @@ use oxiflipper_area_subghz::{
     Tools, Watching, What, Which, Work, Wrong, facts, work,
 };
 use oxiflipper_cc1101::Frequency;
+use oxiflipper_chat::Trouble;
 use oxiflipper_design::Line;
 use oxiflipper_device::subghz::{
-    Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, Run, SimpleKey, SubGhz,
-    SubGhzCommands,
+    ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, Run,
+    SimpleKey, SubGhz, SubGhzCommands,
 };
 use oxiflipper_ports::codes::{Code, Extra, Fact, Key, Pace, Protocol};
-use oxiflipper_ports::{Antenna, Clock};
+use oxiflipper_ports::{Antenna, Barred, Clock};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
 use oxiflipper_ui::{Ending, Language, Permit};
 
-use crate::{
-    Doing, Found, Paper, Station, Takes,
-    chat::{Chat, Talk},
-    keep,
-    station::Came,
-};
+use crate::{Doing, Found, Paper, Station, Takes, chat::Talk, keep, station::Came};
 
 /// The radio for remotes, as the commands ask for it.
 pub struct SubGhzDoor<'s> {
@@ -197,8 +196,8 @@ impl SubGhz for SubGhzDoor<'_> {
 
     async fn stop(&mut self) {
         // What was said last still goes out, as long as nobody stopped the radio.
-        while self.station.texts.has_any() && self.station.goes_on() {
-            self.station.news().await;
+        if self.station.goes_on() {
+            self.station.chat.leave().await;
         }
         self.station.finish().await;
         *self = Self::new(self.station, self.name);
@@ -360,39 +359,42 @@ impl SubGhz for SubGhzDoor<'_> {
     async fn start_chat(&mut self, radio: Radio, frequency: u32) -> Result<(), NoChat> {
         self.station.finish().await;
         let limits = self.station.settings().limits;
-        self.station.start(Chat { hertz: frequency, from: antenna(radio), limits });
-        loop {
-            match self.station.news().await {
-                Came::Fact(Found::Chat(Talk::Begins)) => return Ok(()),
-                Came::Fact(Found::Chat(Talk::Barred)) => return Err(NoChat::Barred),
-                Came::Over(_) => return Err(NoChat::NoRadio),
-                Came::Fact(_) | Came::Progress(_) => {}
+        self.station.chat.renew();
+        self.station.start(Talk { hertz: frequency, from: antenna(radio), limits });
+        let mut starts = pin!(async {
+            if !self.station.chat.starts().await {
+                // How the job ended says why.
+                pending::<()>().await;
             }
-        }
+        });
+        let mut over = pin!(self.station.over());
+        poll_fn(|cx| {
+            if starts.as_mut().poll(cx).is_ready() {
+                return Poll::Ready(Ok(()));
+            }
+            over.as_mut().poll(cx).map(|ending| {
+                Err(if ending == Ending::Failed(ProblemCode::Region) { NoChat::Barred } else { NoChat::NoRadio })
+            })
+        })
+        .await
     }
 
     fn say(&mut self, text: &[u8]) -> bool {
-        // Nobody takes it any more when the radio is gone, and the command ends for that.
-        self.station.texts.put(text) || !self.station.goes_on()
+        self.station.chat.say(text)
     }
 
     fn hear(&mut self, into: &mut [u8]) -> usize {
-        loop {
-            match self.station.look() {
-                Some(Came::Fact(Found::Chat(Talk::Heard(heard)))) => {
-                    if heard.is_new {
-                        self.station.notice();
-                    }
-                    let bytes = heard.bytes();
-                    let count = bytes.len().min(into.len());
-                    into[..count].copy_from_slice(&bytes[..count]);
-                    return count;
-                }
-                Some(Came::Over(ending)) => self.station.failed(ending),
-                Some(Came::Fact(_) | Came::Progress(_)) => {}
-                None => return 0,
-            }
-        }
+        self.station.pass_over();
+        self.station.chat.hear(into)
+    }
+
+    fn chat_trouble(&mut self) -> Option<ChatTrouble> {
+        self.station.chat.trouble().map(|trouble| match trouble {
+            Trouble::Barred(Barred::TimeUp { minutes }) => ChatTrouble::TimeUp { minutes },
+            Trouble::Barred(_) => ChatTrouble::Restricted,
+            Trouble::Lost => ChatTrouble::Lost,
+            Trouble::Gone => ChatTrouble::Gone,
+        })
     }
 
     async fn encrypt(&mut self, what: Plain, from: &str, to: &str, iv: &[u8; 16]) -> Result<(), NotEncrypted> {

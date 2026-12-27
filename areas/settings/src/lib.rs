@@ -147,7 +147,7 @@ enum Lack {
     Missing,
     Gone,
     NotRead,
-    Released,
+    Released { is_power_needed: bool },
 }
 
 /// Back from these goes to where the person came from. From any other page it goes up in Settings.
@@ -303,7 +303,7 @@ impl Settings {
                 CardIs::None if self.is_gone => Some(Lack::Gone),
                 CardIs::None => Some(Lack::Missing),
                 CardIs::NotRead if !matches!(self.screen, Screen::Asks(..)) => Some(Lack::NotRead),
-                CardIs::Released => Some(Lack::Released),
+                &CardIs::Released { is_power_needed } => Some(Lack::Released { is_power_needed }),
                 CardIs::NotRead | CardIs::Starting | CardIs::InUse(_) => None,
             },
             (Screen::Out, CardIs::NotRead) => Some(Lack::NotRead),
@@ -750,9 +750,11 @@ impl Settings {
         let before = kind(&self.known.card);
         let is_out = card == CardIs::None;
         self.is_gone = is_out && (self.is_gone || matches!(self.known.card, Some(CardIs::InUse(_))));
+        let is_other = matches!(card, CardIs::Released { .. }) && self.known.card.as_ref() != Some(&card);
         self.known.card = Some(card);
         if before == kind(&self.known.card) || self.doing.is_some() {
-            return Change::Stay.into();
+            // What lives from the power of the card came or went.
+            return if is_other { Change::Progress } else { Change::Stay }.into();
         }
         if matches!((&self.screen, &self.known.card), (Screen::Out, Some(CardIs::InUse(_)))) {
             // Whoever puts a card in wants to use it.
@@ -774,11 +776,7 @@ impl Settings {
         let is_done = ending == Ending::Done;
         match work {
             Work::Watch(..) | Work::Read(_) | Work::SetTime { .. } | Work::SetDate { .. } => Change::Stay.into(),
-            Work::Release if is_done => {
-                let step = self.show_next(Screen::Out);
-                self.known.card = Some(CardIs::Released);
-                step
-            }
+            Work::Release if is_done => self.show_next(Screen::Out),
             Work::TakeBack if is_done => {
                 self.go(Screen::List(Page::Card, Item::FreeSpace));
                 Change::Returned.into()
@@ -933,7 +931,7 @@ impl Area for Settings {
                     self.entered = None;
                     self.open_page(Page::Card, around.settings())
                 }
-                Lack::Released if is_ok => {
+                Lack::Released { .. } if is_ok => {
                     self.doing = Some(Work::TakeBack);
                     Change::Moved.into()
                 }
@@ -1093,7 +1091,8 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", known(list(Page::Card)));
     give("names", known(on(Page::Card, Item::NewNames)));
     give("reading", list(Page::Card));
-    for (words, card) in [("no-card", CardIs::None), ("not-read", CardIs::NotRead), ("released", CardIs::Released)] {
+    let released = |is_power_needed| CardIs::Released { is_power_needed };
+    for (words, card) in [("no-card", CardIs::None), ("not-read", CardIs::NotRead), ("released", released(false))] {
         give(words, with_card(card, list(Page::Card)));
     }
     give("", known(Settings::new(Screen::Card(top()))));
@@ -1101,7 +1100,8 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", with_card(CardIs::None, Settings::new(Screen::Card(top()))));
     give("", Settings { is_gone: true, ..with_card(CardIs::None, Settings::new(Screen::Card(top()))) });
     give("", with_card(CardIs::NotRead, Settings::new(Screen::Card(top()))));
-    give("", with_card(CardIs::Released, Settings::new(Screen::Out)));
+    give("", with_card(released(false), Settings::new(Screen::Out)));
+    give("needed", with_card(released(true), Settings::new(Screen::Out)));
     give("", known(Settings::new(Screen::Speed(None))));
     give("", Settings { doing: Some(Work::Measure), ..known(Settings::new(Screen::Speed(Some(40)))) });
     let speeds = |each: u32| {

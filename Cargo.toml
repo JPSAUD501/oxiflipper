@@ -25,10 +25,12 @@ oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-archive = { path = "crates/archive" }
+oxiflipper-bridge = { path = "crates/bridge" }
 oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
+oxiflipper-chat = { path = "crates/chat" }
 oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-codes = { path = "crates/codes" }

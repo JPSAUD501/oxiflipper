@@ -2311,6 +2311,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-bridge"
+version = "0.1.0"
+dependencies = [
+ "critical-section",
+ "embassy-futures",
+ "embassy-sync",
+ "embassy-time",
+ "embassy-usb",
+ "oxiflipper-header",
+ "oxiflipper-ports",
+ "oxiflipper-usb",
+]
+
+[[package]]
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
@@ -2485,6 +2499,17 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-chat"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-console",
+ "oxiflipper-design",
+ "oxiflipper-device",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
 ]
 
 [[package]]
@@ -2797,10 +2822,12 @@ dependencies = [
  "heapless",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
+ "oxiflipper-bridge",
  "oxiflipper-calls",
  "oxiflipper-card",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
+ "oxiflipper-chat",
  "oxiflipper-choices",
  "oxiflipper-console",
  "oxiflipper-counter",
@@ -3481,6 +3508,7 @@ dependencies = [
  "oxiflipper-area-subghz",
  "oxiflipper-catalog",
  "oxiflipper-cc1101",
+ "oxiflipper-chat",
  "oxiflipper-console",
  "oxiflipper-design",
  "oxiflipper-device",

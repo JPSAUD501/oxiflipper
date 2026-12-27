@@ -30,6 +30,7 @@ embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
+oxiflipper-bridge.workspace = true
 oxiflipper-calls.workspace = true
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
@@ -76,6 +77,7 @@ ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embedded-hal = "1.0.0"
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
+oxiflipper-chat.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }

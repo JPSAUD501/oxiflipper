@@ -12,7 +12,7 @@ use oxiflipper_protocol::oxi::{
     ModulesLookResultListens, Operation, PinsLookResult, PinsLookResultDoes, PinsLookResultHole, PinsPowerRail,
     PinsPowerResult, PinsPowerResultFault, PinsSet, PinsSetResult, PinsWatch, PinsWatchPull, PinsWatchResult,
     ProblemCode, Request, SerialOpen, SerialOpenFormat, SerialOpenLines, SerialOpenPort, SerialOpenResult,
-    SerialReadResult, SerialWriteResult, SfpReadResult,
+    SerialReadResult, SerialWriteDirection, SerialWriteResult, SfpReadResult,
 };
 
 use crate::{
@@ -24,13 +24,13 @@ use crate::{
     home::Home,
     list::{Header, places},
     modules::Modules,
-    monitor::Monitor,
+    monitor::{Answer, Monitor},
     options::{Format, Lines, Listen, Options, Port, Speed},
     serial::Serial,
     sfp::Sfp,
     work::{
-        ChipPart, Computer, Drive, Fault, Input, Many, ModuleEnd, Pin, PinSet, Pull, Register, SerialLine, Supply,
-        Talk, Until, Use, Wave,
+        ChipPart, Computer, Drive, Fault, Input, Many, ModuleEnd, Pin, PinSet, Pull, Raised, Register, SerialLine,
+        Supply, Talk, Until, Use, Wave,
     },
 };
 
@@ -113,16 +113,30 @@ pub(crate) fn open(request: &Request<'_>, options: &Options, is_debug: bool) -> 
         Request::ModulesLook => (Current::Modules(Modules::new()), Until::Once),
         Request::SerialWrite(write) => {
             let (says, count) = Many::new(write.data);
-            if count == 0 || count != write.data.len() {
+            let steps = steps(write.steps).ok_or(ProblemCode::Invalid)?;
+            let lines = lines(write.lines, port(write.port))?;
+            // Nobody would see what the lines do when they go nowhere.
+            if count != write.data.len() || lines == Lines::None && !write.steps.is_empty() {
                 return Err(ProblemCode::Invalid);
             }
+            let sends_high = match write.direction {
+                SerialWriteDirection::None => None,
+                SerialWriteDirection::SendsLow => Some(false),
+                SerialWriteDirection::SendsHigh => Some(true),
+            };
             let line = line(write.port, write.speed, write.format, options)?;
-            let talk = Talk { line, says, waits: Some(write.for_ms), quiet: some(write.quiet_ms) };
+            let line = SerialLine { sends_high, lines: lines.pins(), inverts: write.is_inverted, ..line };
+            let talk = Talk { line, steps, says, waits: Some(write.for_ms), quiet: some(write.quiet_ms) };
+            if !talk.is_sending() {
+                return Err(ProblemCode::Invalid);
+            }
             (Current::Monitor(Monitor::talking(&talk)), Until::Stopped)
         }
         Request::SerialRead(read) => {
             let line = line(read.port, read.speed, read.format, options)?;
-            let talk = Talk { line, says: Many::new(&[]).0, waits: some(read.for_ms), quiet: some(read.quiet_ms) };
+            let (says, _) = Many::new(&[]);
+            let (waits, quiet) = (some(read.for_ms), some(read.quiet_ms));
+            let talk = Talk { line, steps: Default::default(), says, waits, quiet };
             (Current::Monitor(Monitor::talking(&talk)), Until::Stopped)
         }
         _ => return Err(ProblemCode::Unsupported),
@@ -201,7 +215,36 @@ fn line(
     let theirs = options.line();
     let format = self::format(format).bytes().unwrap_or(theirs.format);
     let speed = if speed == 0 { theirs.speed } else { self::speed(speed)?.get().unsigned_abs() };
-    Ok(SerialLine { uart: self::port(port).into(), speed, format })
+    Ok(SerialLine { uart: self::port(port).into(), speed, format, ..theirs })
+}
+
+fn lines(lines: SerialOpenLines, port: Port) -> Result<Lines, ProblemCode> {
+    let lines = match lines {
+        SerialOpenLines::None => Lines::None,
+        SerialOpenLines::Pins23 => Lines::A7A6,
+        SerialOpenLines::Pins67 => Lines::B2C3,
+        SerialOpenLines::Pins1615 => Lines::C0C1,
+    };
+    (lines.beside(port) == lines).then_some(lines).ok_or(ProblemCode::Invalid)
+}
+
+/// `R100 D50 -0`.
+fn steps(words: &str) -> Option<[Option<Raised>; Talk::STEPS]> {
+    let mut steps = [None; Talk::STEPS];
+    let mut places = steps.iter_mut();
+    for word in words.split_ascii_whitespace() {
+        let (raised, ms) = word.split_at_checked(word.find(|letter: char| letter.is_ascii_digit())?)?;
+        let (rts, dtr) = match raised {
+            "-" => (false, false),
+            "R" => (true, false),
+            "D" => (false, true),
+            "RD" | "DR" => (true, true),
+            _ => return None,
+        };
+        let ms = ms.parse().ok().filter(|ms| *ms <= 10_000)?;
+        *places.next()? = Some(Raised { rts, dtr, ms });
+    }
+    Some(steps)
 }
 
 /// What the program leaves out is as the person has it.
@@ -213,14 +256,8 @@ fn adapter(open: &SerialOpen, options: &Options) -> Result<Options, ProblemCode>
     }
     options.serial_pins = port(open.port);
     options.serial_format = format(open.format);
-    let lines = match open.lines {
-        SerialOpenLines::None => Lines::None,
-        SerialOpenLines::Pins23 => Lines::A7A6,
-        SerialOpenLines::Pins67 => Lines::B2C3,
-        SerialOpenLines::Pins1615 => Lines::C0C1,
-    };
-    options.serial_lines = lines;
-    (lines.beside(options.serial_pins) == lines).then_some(options).ok_or(ProblemCode::Invalid)
+    options.serial_lines = lines(open.lines, options.serial_pins)?;
+    Ok(options)
 }
 
 /// The others are kept for what is no chip.
@@ -342,12 +379,12 @@ impl Asked {
                 JobFound::SerialOpen(SerialOpenResult { to_pin, from_pin, lost, is_open })
             }
             (Operation::SerialWrite, Current::Monitor(monitor)) => {
-                let ((data, broken), written) = (monitor.answer(), monitor.said() as u32);
-                JobFound::SerialWrite(SerialWriteResult { written, data, broken })
+                let (Answer { data, broken, lost }, written) = (monitor.answer(), monitor.said() as u32);
+                JobFound::SerialWrite(SerialWriteResult { written, data, broken, lost })
             }
             (Operation::SerialRead, Current::Monitor(monitor)) => {
-                let (data, broken) = monitor.answer();
-                JobFound::SerialRead(SerialReadResult { data, broken })
+                let Answer { data, broken, lost } = monitor.answer();
+                JobFound::SerialRead(SerialReadResult { data, broken, lost })
             }
             (Operation::ChipsFind, Current::Chips(chips)) => {
                 let count = chips.addresses().count() as u32;
@@ -404,6 +441,11 @@ impl Asked {
                         Some(ModuleEnd::Quiet) => ModulesLookResultEnd::Quiet,
                         Some(ModuleEnd::Garbled) => ModulesLookResultEnd::Garbled,
                         Some(ModuleEnd::LetGo) => ModulesLookResultEnd::LetGo,
+                        Some(ModuleEnd::NoPower(_)) => ModulesLookResultEnd::NoPower,
+                    },
+                    last_fault: match now.last_end {
+                        Some(ModuleEnd::NoPower(why)) => fault(Supply::Failed(why)),
+                        _ => PinsPowerResultFault::None,
                     },
                 })
             }
@@ -428,7 +470,7 @@ const fn does(now: Use) -> PinsLookResultDoes {
 
 const fn fault(supply: Supply) -> PinsPowerResultFault {
     match supply {
-        Supply::Off | Supply::On => PinsPowerResultFault::None,
+        Supply::Off | Supply::Comes | Supply::On => PinsPowerResultFault::None,
         Supply::Failed(Fault::TooMuchCurrent) => PinsPowerResultFault::TooMuchCurrent,
         Supply::Failed(Fault::BatteryLow) => PinsPowerResultFault::BatteryLow,
         Supply::Failed(Fault::Charging) => PinsPowerResultFault::Charging,

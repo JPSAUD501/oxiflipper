@@ -468,6 +468,10 @@ def ports(trial: Console) -> None:
         came, wire.came = wire.came, b""
         trial.judge("all of it is out", str(came == (b"dropped " if before else b"") + alphabet), "True")
 
+    released = r'\["free", "free"\]'
+    trial.expect("port turns", rf'low high low {released} \["low", "high"\] free {released}')
+    wire.forget()
+
     trial.expect("port lose", "listens")
     wire.say(b"1")
     trial.judge("another one asks", trial.usart.until(b"\n").decode().strip(), '1, taken by "UART"')

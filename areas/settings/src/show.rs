@@ -126,9 +126,16 @@ impl Lack {
                 Icon::Warning,
                 Notice::new("card.bad", card::TITLE, card::NOT_READ, card::TRY_ANOTHER).ok(card::TITLE, false),
             ),
-            Self::Released => {
+            Self::Released { is_power_needed } => {
                 let heading = Both("Take it out now", "Pode tirar");
-                let body = Both("The device let go of it", "O aparelho soltou o cartão");
+                let body = if is_power_needed {
+                    Both(
+                        "If it does not come back, unplug what is on pin 9",
+                        "Se não voltar, solte o que está no pino 9",
+                    )
+                } else {
+                    Both("Using it again turns pin 9 off for a moment", "Usar de novo desliga o pino 9 por um instante")
+                };
                 (Icon::SdCard, Notice::new("card.out", card::TITLE, heading, body).ok(USE_IT, true))
             }
         }
@@ -477,7 +484,8 @@ impl Settings {
             Screen::Card(scroll) => show_card(&self.known, scroll, to, sight),
             Screen::About(scroll) => show_about(&self.known, scroll, to, sight),
             Screen::Out => {
-                let (icon, notice) = Lack::Released.notice();
+                let is_power_needed = self.known.card == Some(CardIs::Released { is_power_needed: true });
+                let (icon, notice) = Lack::Released { is_power_needed }.notice();
                 notice.show(icon, None, to, language);
             }
             Screen::Speed(None) => {

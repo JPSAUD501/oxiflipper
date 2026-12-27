@@ -243,7 +243,7 @@ async fn begin(parts: Parts) {
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let machine: &Machine = defmt::unwrap!(
-        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena))
+        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared))
     );
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
@@ -382,8 +382,9 @@ async fn look_around(report: &mut Report, machine: &Machine, whole: &Whole<'_>) 
 
 async fn take_out_and_format(report: &mut Report, whole: &Whole<'_>) {
     let nothing = &mut |_, _| {};
-    report.same("the card is let go", whole.ask(Ask::Release, nothing).await, Ok(Told::Done));
-    report.same("and it says so", whole.ask(Ask::Card, nothing).await, Ok(Told::Card(CardIs::Released)));
+    let released = Ok(Told::Card(CardIs::Released { is_power_needed: false }));
+    report.same("the card is let go", whole.ask(Ask::Release, nothing).await, released.clone());
+    report.same("and it says so", whole.ask(Ask::Card, nothing).await, released);
     let Ok(Told::Card(CardIs::InUse(card))) = whole.ask(Ask::TakeBack, nothing).await else {
         return report.check("the same card again", false);
     };
