@@ -1,0 +1,5 @@
+# A line with a mistake in it ends the console too.
+script modules/interactive.js
+answer doesSdkSupport 0 false
+event 100 dialog0.input "center"
+event 200 text_input0.input "let a = 5; a + zork"

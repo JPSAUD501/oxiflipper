@@ -8,10 +8,15 @@
 
 #![forbid(unsafe_code)]
 
+pub mod app;
+mod ask;
 pub mod cli;
+mod console;
 mod find;
 mod log;
 pub mod mcp;
 pub mod picture;
+mod script;
 pub mod simulate;
 mod text;
+pub mod update;

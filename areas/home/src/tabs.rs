@@ -430,6 +430,8 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     give("an-action", filled(Tab::Favorites, 2, &mut favorites()));
     give("a-file-is-gone", filled(Tab::Favorites, 3, &mut favorites()));
     give("held", filled(Tab::Favorites, 4, &mut favorites()));
+    let scripts = ["/ext/apps/Scripts/Medidor.js", "/ext/badusb/Abrir site.txt"].map(thing);
+    give("a-script", filled(Tab::Favorites, 3, &mut favorites().skip(5).chain(scripts)));
     give("", filled(Tab::Remotes, 2, &mut remotes.iter().map(|name| path("infrared/", name, ".ir"))));
     give("", filled(Tab::Cards, 1, &mut cards.iter().map(|name| path("", name, ""))));
     give("", Home::at(Tab::More, 0));

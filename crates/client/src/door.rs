@@ -68,22 +68,28 @@ pub struct Stream {
 impl Address {
     /// Opens the way, up to where messages start.
     pub fn open(&self) -> Result<Stream, Error> {
+        if let Self::Simulator(port) = self {
+            return socket(*port).map_err(|why| self.not_there(why));
+        }
+        let mut stream = self.terminal()?;
+        shell::start(&mut stream)?;
+        Ok(stream)
+    }
+
+    /// Opens the way where the device has its line for commands, for a person or a script to type there.
+    pub fn terminal(&self) -> Result<Stream, Error> {
         match self {
-            Self::Usb(port) => {
-                let mut stream = serial(port).map_err(|error| match error.kind {
-                    serialport::ErrorKind::NoDevice if Path::new(port).exists() => Error::PortTaken(self.clone()),
-                    serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) if cfg!(windows) => {
-                        Error::PortTaken(self.clone())
-                    }
-                    serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) => {
-                        self.not_there("you may not open the port, and `oxi udev` prints the rule that lets you")
-                    }
-                    _ => self.not_there(error),
-                })?;
-                shell::start(&mut stream)?;
-                Ok(stream)
-            }
-            Self::Simulator(port) => socket(*port).map_err(|why| self.not_there(why)),
+            Self::Usb(port) => serial(port).map_err(|error| match error.kind {
+                serialport::ErrorKind::NoDevice if Path::new(port).exists() => Error::PortTaken(self.clone()),
+                serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) if cfg!(windows) => {
+                    Error::PortTaken(self.clone())
+                }
+                serialport::ErrorKind::Io(io::ErrorKind::PermissionDenied) => {
+                    self.not_there("you may not open the port, and `oxi udev` prints the rule that lets you")
+                }
+                _ => self.not_there(error),
+            }),
+            Self::Simulator(_) => Err(self.not_there("a simulated Flipper has no line for commands")),
             Self::Bluetooth(_) => Err(Error::NoBluetooth),
         }
     }

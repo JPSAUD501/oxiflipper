@@ -12,7 +12,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 | [`crates/kit`](../../crates/kit/src/lib.rs) | All that an app may use, besides the design system and the text format of the files |
 | [`crates/stage`](../../crates/stage/src/lib.rs) | Runs an app in the real shell, with a card in memory, a speaker, a light, a computer and radios that write down what they are given, and a clock that a test moves. It is in the place of the sandbox |
 | [`crates/apps`](../../crates/apps/src/lib.rs) | The list of all apps, for whatever goes through them |
-| [`firmware/apps`](../../firmware/apps/src/lib.rs) | Makes a program of each, for its package |
+| [`firmware/apps`](../../firmware/apps/src/bin) | Makes a program of each with [`firmware/program`](../../firmware/program/src/lib.rs), for its package |
 
 **An app depends on `kit`, `design`, `files`, and libraries that need no hardware either.** Never on `ui`, `firmware`, `storage`, `stage` or another app. What two apps need is a library of its own, or a crate in `protocols`. [`crates/qr`](../../crates/qr/src/lib.rs) and [`crates/cards`](../../crates/cards/src/lib.rs) are such libraries, and so are [`crates/arcade`](../../crates/arcade/src/lib.rs), with the pause, the end, the best, the fingers on the arrows and the tilt of our small games, [`crates/sketch`](../../crates/sketch/src/lib.rs), with the pencil and the pictures of our apps to draw with, [`crates/scenery`](../../crates/scenery/src/lib.rs), with the options of our apps to watch, [`crates/tunes`](../../crates/tunes/src/lib.rs), which reads songs, [`crates/voice`](../../crates/voice/src/lib.rs), which reads a text aloud, [`crates/player`](../../crates/player/src/lib.rs), with what our players of sound and of video share, [`crates/viewer`](../../crates/viewer/src/lib.rs), which goes through a file of any size, [`crates/archive`](../../crates/archive/src/lib.rs), which reads and makes what is packed, [`crates/hash`](../../crates/hash/src/lib.rs), with the sums of a file, [`crates/tones`](../../crates/tones/src/lib.rs), with a pure tone and the names of notes, and [`crates/timepiece`](../../crates/timepiece/src/lib.rs), with the large digits, the time that goes by and the alarm of what counts time. What sensors, tires and pagers say is in [`protocols/weather`](../../protocols/weather/src/lib.rs) and [`protocols/pocsag`](../../protocols/pocsag/src/lib.rs): an app gives them the pulses of `News`, gets numbers, and writes those in the units of `With::units`. An app is `no_std`, has no heap and no `unsafe`, and `cargo device-lint` goes through it with the others.
 
@@ -411,4 +411,46 @@ A picture, a font, a sound or a list of words has a license of its own. One that
 
 ## A new one
 
-Begin with a copy of [`apps/counter`](../../apps/counter/src/lib.rs), which is the least there is. [`apps/tetris`](../../apps/tetris/src/lib.rs) is a game, [`apps/barcode`](../../apps/barcode/src/lib.rs) a tool with an editor and files, and [`apps/qrcode`](../../apps/qrcode/src/lib.rs) one that leans on a library. Its [icon](../design/app-icons.md) is drawn first, because `crates/apps` takes no app without one. Then it takes two lines there, and the pictures, the lint for the chip and the tests find it. A file in `firmware/apps/src/bin` makes its package. It says how much stack the app gets, and too little ends the app the first time that it goes that deep. So open its deepest screen in a package, as [`app_test`](../../firmware/examples/app_test.rs) does.
+Begin with a copy of [`apps/counter`](../../apps/counter/src/lib.rs), which is the least there is. [`apps/tetris`](../../apps/tetris/src/lib.rs) is a game, [`apps/barcode`](../../apps/barcode/src/lib.rs) a tool with an editor and files, and [`apps/qrcode`](../../apps/qrcode/src/lib.rs) one that leans on a library. Then it takes two lines in `crates/apps`, and the pictures, the lint for the chip and the tests find it. A file in `firmware/apps/src/bin` makes its package. It says how much stack the app gets, and too little ends the app the first time that it goes that deep. So open its deepest screen in a package, as [`app_test`](../../firmware/examples/app_test.rs) does.
+
+## One of your own
+
+An app needs no place in this repository, and no copy of it:
+
+```sh
+oxi app new "Lap timer"     # makes the folder lap_timer
+cd lap_timer
+cargo test                  # its keys, on the computer
+cargo run                   # draws its screens again, in the folder pictures
+oxi app run                 # builds it, puts it on the Flipper and opens it
+```
+
+**What `oxi app new` makes is [`tools/starter`](../../tools/starter),** which is built and tested here with the rest: a manifest, one screen, its test and its pictures. It has another name and nothing else changes, so what somebody begins with always compiles.
+
+**It takes our crates from git, at one revision.** `Cargo.toml` names it, so the same source gives the same app next year. A newer Oxiflipper opens it all the same, as long as [the calls](sandbox.md#the-calls) are of the same version. To go to a newer revision is to change that name in `Cargo.toml`. `--crates FOLDER` takes them from a copy of this repository instead, for whoever changes both.
+
+**`oxi app build` makes the `.oxi` file,** and says how much memory the app takes. It is what others get. `oxi app put FILE` copies one to the card and `oxi app run FILE` also opens it, with `--with` for a file on the card. The new version comes beside the old one and takes its place when it is whole. An app that is open is closed first.
+
+**An app that a program opened closes when that program leaves,** so `oxi app run` stays until the app closes, and says how it ended. Meanwhile the cable is taken.
+
+The firmware does not open an app that way yet. The simulated Flipper does everything but run it: `oxi simulate --planned`.
+
+## If you know Momentum's examples
+
+Each of them shows one thing that an app there has to know. Most of that is not needed here, or is somewhere else:
+
+| Example there | Here |
+| --- | --- |
+| `example_apps_assets`: files inside of the app, unpacked at the first start | A file that comes with an app is a part of its code: `include_str!` for a list of words, as [`apps/flipbip`](../../apps/flipbip/src/phrase.rs) has, and `include_bytes!` for anything else. Nothing is unpacked, so nothing takes room twice, is out of date or has a checksum beside it |
+| `example_apps_data`: files of its own | [Files](#files). A name without a folder is in the app's own, as `/data` is there |
+| `example_images`: a picture | `drawing!`, whose dots are written in the source, as in [`apps/4inrow`](../../apps/4inrow/src/draw.rs). No program turns a PNG into code |
+| `example_custom_font`: letters of its own | A drawing for each letter, as the [large digits](../../crates/timepiece/src/lib.rs) of our clocks. An app takes no file of u8g2 |
+| `example_view_dispatcher`, `example_view_holder`: pages, and the way between them | A field of the app says which screen it is on. `App::show` gives that one, and `App::back` goes back. An action that does nothing is not shown |
+| `example_number_input` | `Ask::Number`, with its limits and a sign. One outside of them is no answer, so an app has nothing to check |
+| `example_date_time_input` | Not there yet: no app asks for a date. The clock comes with `With::clock`, and writes the time in 12 or 24 hours as the person chose |
+| `example_event_loop_*`: threads, locks, queues, streams, flags and timers | None of them. One app is one value, called for one thing at a time. A timer is `App::wakes`, and work that takes long goes [in pieces](#time) |
+| `example_plugins`, `example_plugins_advanced`: parts that are loaded from the card, a list of functions for them, and the checks of whose they are | [Libraries](#the-shape) that are built into each app that uses them. So a part is always there, and always the right one |
+| `example_adc`, `example_thermo`, `example_ble_beacon` | Not there yet: [no request of an app](sandbox.md#what-an-app-may-do) reaches a pin or a radio so far |
+| `cli_hello_world`: a command of its own | An app has none. An area of the firmware does, and [`crates/console`](../../crates/console/src/lib.rs) begins with a whole one. A command that wants more to be typed reads it itself, so there is no second prompt |
+
+Our own programs for the chip alone, the ones that Momentum calls debug apps, are the [examples of the firmware](../../firmware/examples). None is in what a person installs.

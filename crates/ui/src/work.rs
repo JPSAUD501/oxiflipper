@@ -29,6 +29,13 @@ pub trait Work: Clone + PartialEq {
     fn becomes(&self, _next: &Self) -> bool {
         false
     }
+
+    /// Whether the yes to it is for all that it sends until it is over, whatever its screens show in the meantime. Only for
+    /// a work whose page said all of that before it began, as the one of a script does. Back, the lock and whatever comes
+    /// over it end it as they end any other.
+    fn has_one_yes(&self) -> bool {
+        false
+    }
 }
 
 /// Whether what is wanted now is what goes on. It may be another value of the same work, and is never a stronger one.

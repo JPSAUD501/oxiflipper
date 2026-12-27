@@ -1,0 +1,7 @@
+# There is no image yet. It is made, and goes when the computer is done.
+script modules/usbdisk.js
+answer doesSdkSupport 0 true
+answer usbdisk.createImage 2300 undefined
+answer usbdisk.wasEjected 0 false
+answer usbdisk.wasEjected 0 false
+answer usbdisk.wasEjected 0 true

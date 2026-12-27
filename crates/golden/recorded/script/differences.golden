@@ -13,7 +13,7 @@ output: "= invalid operand for ++\nat s.js:1\n"
 [Texts have an order.]
 output: "false false false false false false false\n= undefined\n"
 
-[There is one zero.]
+[Zero keeps its sign, and is the same number with it.]
 output: "false false -0 -0\n= undefined\n"
 
 [A number too large for any other one is infinite, and larger than all of them.]
@@ -22,10 +22,10 @@ output: "-9223372036854775808 -9223372036854775808 -2147483648 \ntrue false -9.2
 [A number that 32 bits do not hold has its own text.]
 output: "-2147483648 -2147483648 -2147483648 1.00000023200000e-1 -2147483648 \n= undefined\n"
 
-[`toString` gives 15 digits of a number, and all of them are right.]
+[A number is written with the fewest digits that give it back.]
 output: "1.23456731000000e+06 0.333333333 0.3 -1.23456705000000e+08 1.50000094800000e-07 \n= undefined\n"
 
-[A number that 64 bits do not hold has a text with a power of ten.]
+[Only a very large number is written with a power of ten.]
 output: "-9223372036854775808 -9223372036854775808 -9223372036854775808 \n= undefined\n"
 
 [`print` writes a large number with a fraction whole.]
@@ -39,9 +39,6 @@ output: "{\"-9223372036854775808\": 1} 1 1\n= undefined\n"
 
 [`true` and `"true"` are the same key.]
 output: "{\"true\": 2} {\"true\": 2} true\n= undefined\n"
-
-[What has no text is no key.]
-output: "= 1\n"
 
 [A number can start with its point.]
 output: "= parse error: [.5, .25e1)]\nat s.js:1\n"
@@ -61,7 +58,7 @@ output: "0 1073741824\n= undefined\n"
 [A letter by its number takes as many bytes as UTF-8 needs.]
 output: "\"\\xe9\\xac=\\x00\"\n= undefined\n"
 
-[`~` wants a number, like every other operation.]
+[`~` takes a text for the number that it is, like every other operation.]
 output: "9.2233720368547758e+18\n= undefined\n"
 
 [A line that ends is enough to end a statement.]
@@ -88,23 +85,14 @@ output: "= parse error: [if: 1, new]\nat s.js:1\n"
 [`void` gives nothing.]
 output: "= parse error: [void 5; sh]\nat s.js:1\n"
 
-[A word that is not implemented is named wherever it stands.]
-output: "= parse error: [new Foo();]\nat s.js:2\n"
-
-[So are `finally`, `debugger` and `default`.]
-output: "= parse error: [debugger;\n]\nat s.js:1\n"
-
 [A text has to end.]
 output: "= \"abc\\x0a\"\n"
 
 [The number of a letter has all its digits.]
 output: "\"\\x004g\"\n= undefined\n"
 
-[`\c` with a letter is the key pressed together with Ctrl.]
+[A backslash before `c` changes nothing.]
 output: "\"\\x03\" \"\\x03\" \"\\x03\"\n= undefined\n"
-
-[A number ends where it ends.]
-output: "= [b11] is not defined\nat s.js:1\n"
 
 [Two arguments have a comma between them.]
 output: "= undefined\n"
@@ -130,7 +118,7 @@ output: "foreign_ptr\n= undefined\n"
 [An argument that is `undefined` can be left out as well.]
 output: "= BAD_ARGUMENTS\nat s.js:1\n"
 
-[An error says what is wrong with an argument.]
+[An argument of another kind is turned into the one that is needed.]
 output: "= BAD_ARGUMENTS\nat s.js:1\n"
 
 [A call through `apply` is one line of the way to an error, and not two.]
@@ -148,9 +136,6 @@ output: "= TYPE_ERROR\nat s.js:1\n"
 [Nothing is before the first element of a typed array.]
 output: "2\n= undefined\n"
 
-[Writing there is an error.]
-output: "= 5\n"
-
 [A size below zero is an error, and does not stop the device.]
 output: "= (crash)\n"
 
@@ -160,7 +145,7 @@ output: "view:buffer(000000)\n= Buffer len is not a multiple of element size\nat
 [A buffer is something, and so it is true.]
 output: "true\n= undefined\n"
 
-[What has no text is written as what it is.]
+[Every value has a text.]
 output: "TODO_typed_array TODO_typed_array TODO_foreign \n= undefined\n"
 
 [A text is written to its end, also after a byte that is 0.]
@@ -205,17 +190,17 @@ output: "= (too long)\n"
 [A script that ends with a `for ... in` has no value.]
 output: "= \"k\"\n"
 
-[The fields that a list has by name come before its elements, whenever they were added.]
+[The fields that a list has by name come after its elements, whenever they were added.]
 output: "\"4\" 2\n\"x\" 1\n\"1\" 6\n\"0\" 5\n= \"k\"\n"
 
-[The elements of a list are walked over from the last to the first one, also after `splice`.]
+[The elements of a list are walked over from the first to the last one, also after `splice`.]
 output: "\"2\" 8\n\"1\" 7\n\"3\" 2\n\"4\" 3\n\"0\" 1\n= \"k\"\n"
 
 [A list keeps its length when only its last elements are taken out, also when nothing is left in it.]
 output: "[]\n= undefined\n"
 
-[The parent comes after the other fields.]
-output: "{\"__p\": {\"b\": 2}, \"a\": 1}\n= undefined\n"
+[`__p` is a field like any other one.]
+output: "{\"__p\": {\"b\": 2}, \"a\": 1} 2\n= undefined\n"
 
 [The functions that the device gives take no memory of the script, and are not among its fields.]
 output: "2 \"foreign_ptr\"\n= undefined\n"
@@ -226,9 +211,6 @@ output: "= 1\n"
 [An error in the head of a `for` is in the line where it is.]
 output: "= [zork] is not defined\nat s.js:3\n"
 
-[A text that goes on in the next line is one line more.]
-output: "= [zork] is not defined\nat s.js:1\n"
-
 [A text is found also when memory is cleaned up in the middle of the search.]
 output: "143\n= undefined\n"
 
@@ -238,50 +220,131 @@ output: "= bad ffi signature: \"void furi_hal_vibro_on(bool)\": resolver is not 
 [Nor does it get the address of anything in memory.]
 output: "= (crash)\n"
 
-[`case` is named with its line.]
-output: "= [case] is not implemented\n"
-
-[`default` is named with its line.]
-output: "= parse error: [default: s]\nat s.js:1\n"
-
-[`delete` is named with its line.]
-output: "= [delete] is not implemented\n"
-
-[`do` is named with its line.]
-output: "= [do] is not implemented\n"
-
-[`instanceof` is named with its line.]
-output: "= [instanceof] is not implemented\n"
-
-[`new` is named with its line.]
-output: "= [new] is not implemented\n"
-
-[`switch` is named with its line.]
-output: "= [switch] is not implemented\n"
-
-[`throw` is named with its line.]
-output: "= [throw] is not implemented\n"
-
-[`try` is named with its line.]
-output: "= [try] is not implemented\n"
-
-[`catch` is named with its line.]
-output: "= [catch] is not implemented\n"
-
-[`finally` is named with its line.]
-output: "= parse error: [finally { ]\nat s.js:1\n"
-
 [`with` is named with its line.]
 output: "= [with] is not implemented\n"
 
 [A whole number has no `n` after it.]
 output: "= [n] is not defined\nat s.js:1\n"
 
-[The word that is not there is named also in the middle of an `import`.]
-output: "= [with] is not implemented\n"
+[A name is declared once in a place.]
+output: "= 2\n"
 
-[So it is in `new.target`.]
-output: "= parse error: [new.target]\nat s.js:1\n"
+[A function does not see the names of the one that calls it.]
+output: "7 \n= undefined\n"
 
-[`\u` has four digits.]
-output: "\"\\x00{41}\"\n= undefined\n"
+[Nor does it see them through two calls.]
+output: "9 \n= undefined\n"
+
+[A `let` needs a block of its own, or the end of the loop would be the end of it.]
+output: "5 \n= undefined\n"
+
+[So does a function.]
+output: "1 \n= undefined\n"
+
+[Two statements in one line have a semicolon between them.]
+output: "1 \n2 \n= undefined\n"
+
+[Two values, too.]
+output: "= 3\n"
+
+[A text ends in the line where it starts.]
+output: "a\nb \n= undefined\n"
+
+[An arrow makes a function.]
+output: "= parse error: [> a;\n]\nat s.js:1\n"
+
+[A line that ends behind a backslash is no part of the text.]
+output: "\"\\x0a\"\n= undefined\n"
+
+[A file does not see the names of the function that loads it.]
+output: "h 5 \n= undefined\n"
+
+[Nor does one whose names go to an object.]
+output: "h 5 \n= undefined\n"
+
+[A function of a file finds the names of its file after that has ended.]
+output: "= [n] is not defined\nat mod.js:1\nat s.js:1\n"
+
+[Each parameter has a name of its own.]
+output: "2\n= undefined\n"
+
+[`arguments` is the list of what a function was given.]
+output: "= [arguments] is not defined\nat s.js:1\nat s.js:1\n"
+
+[A function that is handed on keeps the names of where it was written.]
+output: "3 \n= undefined\n"
+
+[The name of a loop is not the one in its block.]
+output: "10 \n= undefined\n"
+
+[A `let` without a value starts as `undefined` in each turn of a loop.]
+output: "undefined \n0 \n= undefined\n"
+
+[A name has no value before its own line, also when one around it has.]
+output: "undefined\n= undefined\n"
+
+[So it is in a function.]
+output: "5\n= undefined\n"
+
+[`\0` is the byte zero.]
+output: "a\\0b c \n= undefined\n"
+
+[A `let` cannot have the name of a parameter.]
+output: "1\n5\n= undefined\n"
+
+[An `else` has a semicolon or a bracket before it.]
+output: "= undefined\n"
+
+[Each turn of a loop has a name of its own, and a function keeps the one of its turn.]
+output: "9 9\n= undefined\n"
+
+[A number does not start with a zero, or it would be an octal one.]
+output: "10 9 5\n= undefined\n"
+
+[The names of one `let` have a comma between them.]
+output: "1 2 \n= undefined\n"
+
+[A `return` ends with its line.]
+output: "undefined\nundefined\nundefined\n5\n= undefined\n"
+
+[A function is there before its line.]
+output: "= [f] is not defined\nat s.js:1\n"
+
+[A function keeps the names around it.]
+output: "= [z] is not defined\nat s.js:1\nat s.js:1\n"
+
+[A comment has an end.]
+output: "1 \n= undefined\n"
+
+[`undefined` is a name like any other.]
+output: "= parse error: [undefined ]\nat s.js:1\n"
+
+[A backslash before a slash is not in the text.]
+output: "\"\\x08\\x09\\x0a\\x0b\\x0c\\x0d\\x5c\\x22'\\x5c/\"\n= undefined\n"
+
+[A backslash before a digit makes no sense, but for `\0`.]
+output: "\"\\x5ca\\x5cd\\x5cq\\x5c0\\x5c1\"\n= undefined\n"
+
+[A parameter can have a value for when it is not given.]
+output: "= parse error: [= 1) { };\n]\nat s.js:1\n"
+
+[Nor are there two zeros at the start of a number.]
+output: "55 0.5 100 0 1\n= undefined\n"
+
+[A `const` is not written.]
+output: "2\n= undefined\n"
+
+[A `var` is there for its whole function.]
+output: "1\n= [a] is not defined\nat s.js:1\n"
+
+[A name after a name makes no sense.]
+output: "= [using] is not defined\nat s.js:1\n"
+
+[`typeof` of a name that nothing has is no error. A file with an object for its names leaves none behind.]
+output: "h 6 \n= [set] is not defined\nat s.js:1\n"
+
+[Such a file writes to the names of its object first.]
+output: "h 7 \n{\"set\": 1, \"hidden\": 8} 6\n= [set] is not defined\nat s.js:1\n"
+
+[`typeof` gives the kinds that the standard has, and `undefined` for what is not there.]
+output: "= [zork] is not defined\nat s.js:1\n"

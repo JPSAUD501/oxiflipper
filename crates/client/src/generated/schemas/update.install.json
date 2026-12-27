@@ -4,6 +4,7 @@
   "effect": "CRITICAL",
   "longestMs": 600000,
   "isPlanned": true,
+  "needsYes": true,
   "tool": "install",
   "inputSchema": {
     "type": "object",

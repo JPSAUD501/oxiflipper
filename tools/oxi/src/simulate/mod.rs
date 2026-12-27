@@ -3,9 +3,11 @@
 //! A device on a socket of this computer, for whoever has no Flipper at hand and for the tests of all the rest. A program
 //! talks to it as to a real one. Its keys are not on the socket: only who started it has them.
 
+mod apps;
 mod card;
 mod device;
 mod people;
+mod update;
 
 use std::{
     collections::HashMap,
@@ -145,8 +147,7 @@ impl Board {
                 Ok(Input::Left(number)) => self.leave(number),
                 Ok(Input::Act(act)) => {
                     if matches!(act, Act::Unplug | Act::Restart) {
-                        let numbers: Vec<_> = self.programs.keys().copied().collect();
-                        numbers.into_iter().for_each(|number| self.leave(number));
+                        self.leave_all();
                     }
                     self.flipper.act(act);
                 }
@@ -163,8 +164,7 @@ impl Board {
             };
             self.go_on(now);
         }
-        let numbers: Vec<_> = self.programs.keys().copied().collect();
-        numbers.into_iter().for_each(|number| self.leave(number));
+        self.leave_all();
     }
 
     fn connect(&mut self, stream: TcpStream) {
@@ -184,6 +184,11 @@ impl Board {
             }
             let _ = own.send(Input::Left(number));
         });
+    }
+
+    fn leave_all(&mut self) {
+        let numbers: Vec<_> = self.programs.keys().copied().collect();
+        numbers.into_iter().for_each(|number| self.leave(number));
     }
 
     fn leave(&mut self, number: usize) {
@@ -219,7 +224,10 @@ impl Board {
             for notice in self.flipper.notices() {
                 let _ = self.notice.send(notice);
             }
-            if !went_on {
+            if self.flipper.restarts() {
+                self.leave_all();
+                self.flipper.act(Act::Restart);
+            } else if !went_on {
                 break;
             }
         }
@@ -284,6 +292,9 @@ impl fmt::Display for Notice {
             }
             Self::Asks { program, code: None } => {
                 write!(to, "A program that calls itself \"{program}\" asks to use this device. yes or no")
+            }
+            Self::AsksToInstall { program, name } => {
+                write!(to, "\"{program}\" asks to install {name}, and restarts the device for it. yes or no")
             }
             Self::AsksNoMore => to.write_str("Nobody asks any more."),
             Self::Acts(program) if program.is_empty() => to.write_str("Nobody acts any more."),

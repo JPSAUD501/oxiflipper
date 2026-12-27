@@ -13,7 +13,7 @@ use crate::{
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
     shown::{Eye, Shown},
-    work::{By, Permit},
+    work::{By, Permit, Work as _, is_same},
 };
 
 /// What the person says to a work that goes on and wants to send, erase or write something of its own, as a script does.
@@ -230,10 +230,12 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// Whether what goes on is a work that the person let send by itself.
+    /// Whether what goes on is a work that the person let send by itself, or whose one yes was for all of it.
     pub(super) fn is_let(&self) -> bool {
-        let number = self.given.as_ref().filter(|given| given.is_wanted).map(|given| given.number);
-        self.answered.is_some_and(|answered| answered.is_let && Some(answered.number) == number)
+        let Some(given) = self.given.as_ref().filter(|given| given.is_wanted) else { return false };
+        let is_it = || self.app.work().is_some_and(|now| is_same(&given.work, &now));
+        self.answered.is_some_and(|answered| answered.is_let && answered.number == given.number)
+            || given.work.has_one_yes() && is_it()
     }
 
     /// The person answered the work that is on, with a key whose picture said what it does.

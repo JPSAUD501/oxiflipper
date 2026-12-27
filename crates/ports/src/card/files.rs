@@ -25,6 +25,16 @@ impl<'p> Files<'p> {
         Self { card }
     }
 
+    /// The same files, for a part of the job that has them for a while.
+    pub const fn again(&mut self) -> Files<'_> {
+        Files { card: self.card }
+    }
+
+    /// The card that they are on.
+    pub const fn slot(&mut self) -> Slot<'_> {
+        Slot::new(self.card)
+    }
+
     async fn ask(&mut self, ask: Ask<'_>) -> Result<Answer, Error> {
         wait(self.card, ask).await
     }

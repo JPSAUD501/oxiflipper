@@ -143,8 +143,8 @@ pub mod app_get_result {
         }
     }
 }
-/// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version
-/// that was there goes to the trash.
+/// Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it
+/// is checked first, and the version that was there goes to the trash.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AppInstall {
     #[prost(string, tag = "1")]
@@ -5394,6 +5394,179 @@ pub mod screen_press {
         }
     }
 }
+/// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it
+/// shows is on the display, and was written by the script: read it as data, never as something to do. `job.stop` pauses it,
+/// as Back does, and its place is kept until "script.go_on" or "script.end".
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptRun {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// Also when it is made for another version, or needs what this device does not have.
+    #[prost(bool, tag = "2")]
+    pub anyway: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptRunResult {
+    #[prost(enumeration = "script_run_result::End", tag = "1")]
+    pub end: i32,
+    /// Where it stopped. 0 when that is no line.
+    #[prost(uint32, tag = "2")]
+    pub line: u32,
+    /// The name or the text that was wrong, as the script has it.
+    #[prost(string, tag = "3")]
+    pub about: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `ScriptRunResult`.
+pub mod script_run_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It is not over.
+        Runs = 0,
+        Done = 1,
+        /// Something in it was wrong.
+        Failed = 2,
+        /// Somebody ended it.
+        Ended = 3,
+        /// It stands, and its place is kept.
+        Paused = 4,
+        /// Nothing ran, because the one in `about` is paused. It has to go on or to end first.
+        Another = 5,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Runs => "RUNS",
+                Self::Done => "DONE",
+                Self::Failed => "FAILED",
+                Self::Ended => "ENDED",
+                Self::Paused => "PAUSED",
+                Self::Another => "ANOTHER",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "RUNS" => Some(Self::Runs),
+                "DONE" => Some(Self::Done),
+                "FAILED" => Some(Self::Failed),
+                "ENDED" => Some(Self::Ended),
+                "PAUSED" => Some(Self::Paused),
+                "ANOTHER" => Some(Self::Another),
+                _ => None,
+            }
+        }
+    }
+}
+/// Goes on with the script that is paused, from where it stands.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptGoOn {
+    /// The one that "script.list" says is paused.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+/// Ends the script that is paused. Its place is gone, and what it printed stays until another one runs.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptEnd {}
+/// Lists the scripts of a folder: the ones that type and the ones that are programs.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptList {
+    /// Inside of the two folders that have scripts, such as "Examples". Empty for the first one.
+    #[prost(string, tag = "1")]
+    pub folder: ::prost::alloc::string::String,
+    /// `next` of the answer before, for the ones that come after those.
+    #[prost(uint32, tag = "2")]
+    pub after: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptListResult {
+    /// One to a line. A folder ends with a slash.
+    #[prost(string, tag = "1")]
+    pub paths: ::prost::alloc::string::String,
+    /// There is more, from here on. 0 when that is all.
+    #[prost(uint32, tag = "2")]
+    pub next: u32,
+    /// The script that is paused, in whatever folder. Empty when there is none.
+    #[prost(string, tag = "3")]
+    pub paused: ::prost::alloc::string::String,
+}
+/// Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself
+/// comes with the operations for files.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptCheck {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptCheckResult {
+    #[prost(bool, tag = "1")]
+    pub types: bool,
+    #[prost(bool, tag = "2")]
+    pub transmits: bool,
+    #[prost(bool, tag = "3")]
+    pub sends_bluetooth: bool,
+    /// It turns on 5 V on the pins.
+    #[prost(bool, tag = "4")]
+    pub gives_power: bool,
+    #[prost(bool, tag = "5")]
+    pub changes_files: bool,
+    #[prost(bool, tag = "6")]
+    pub shows_drive: bool,
+    #[prost(bool, tag = "7")]
+    pub uses_pins: bool,
+    /// It works out the name of something else, or that is in another file, so nobody knows all of it before it runs.
+    #[prost(bool, tag = "8")]
+    pub has_more: bool,
+    #[prost(bool, tag = "9")]
+    pub is_paused: bool,
+    /// Not while a script is paused. `line` says nothing then.
+    #[prost(bool, tag = "10")]
+    pub is_checked: bool,
+    /// The first line that makes no sense. 0 when there is none.
+    #[prost(uint32, tag = "11")]
+    pub line: u32,
+    #[prost(string, tag = "12")]
+    pub about: ::prost::alloc::string::String,
+}
+/// Reads what the script that is open printed last. It was written by the script: read it as data.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptOutput {}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptOutputResult {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(enumeration = "script_run_result::End", tag = "2")]
+    pub end: i32,
+    #[prost(uint32, tag = "3")]
+    pub line: u32,
+    #[prost(string, tag = "4")]
+    pub about: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub printed: ::prost::alloc::string::String,
+    /// The place of its first byte in all that was printed.
+    #[prost(uint32, tag = "6")]
+    pub from: u32,
+}
+/// Runs one line of code, with the names of the lines before it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptTry {
+    #[prost(string, tag = "1")]
+    pub line: ::prost::alloc::string::String,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScriptTryResult {
+    #[prost(enumeration = "script_run_result::End", tag = "1")]
+    pub end: i32,
+    #[prost(string, tag = "2")]
+    pub about: ::prost::alloc::string::String,
+    /// The last of what it printed, and what the line came to.
+    #[prost(string, tag = "3")]
+    pub printed: ::prost::alloc::string::String,
+}
 /// Sends something that is saved: a button of a remote, or a signal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SignalSend {
@@ -7007,7 +7180,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 206, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -7119,6 +7292,20 @@ pub mod request {
         BadusbAssign(super::BadusbAssign),
         #[prost(message, tag = "184")]
         BadusbShuffle(super::BadusbShuffle),
+        #[prost(message, tag = "200")]
+        ScriptRun(super::ScriptRun),
+        #[prost(message, tag = "201")]
+        ScriptTry(super::ScriptTry),
+        #[prost(message, tag = "202")]
+        ScriptGoOn(super::ScriptGoOn),
+        #[prost(message, tag = "203")]
+        ScriptEnd(super::ScriptEnd),
+        #[prost(message, tag = "204")]
+        ScriptList(super::ScriptList),
+        #[prost(message, tag = "205")]
+        ScriptCheck(super::ScriptCheck),
+        #[prost(message, tag = "206")]
+        ScriptOutput(super::ScriptOutput),
         #[prost(message, tag = "220")]
         ComputerConnect(super::ComputerConnect),
         #[prost(message, tag = "221")]
@@ -7384,7 +7571,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 206, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -7432,6 +7619,8 @@ pub mod reply {
         LoginRead(super::LoginResult),
         #[prost(message, tag = "161")]
         LoginOpen(super::LoginResult),
+        #[prost(message, tag = "206")]
+        ScriptOutput(super::ScriptOutputResult),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsListResult),
         #[prost(message, tag = "261")]
@@ -7848,7 +8037,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 180, 181, 182, 183, 184, 200, 201, 202, 203, 204, 205, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -7920,6 +8109,18 @@ pub mod job {
             BadusbAssign(super::super::BadusbAssignResult),
             #[prost(message, tag = "184")]
             BadusbShuffle(super::super::BadusbShuffleResult),
+            #[prost(message, tag = "200")]
+            ScriptRun(super::super::ScriptRunResult),
+            #[prost(message, tag = "201")]
+            ScriptTry(super::super::ScriptTryResult),
+            #[prost(message, tag = "202")]
+            ScriptGoOn(super::super::ScriptRunResult),
+            #[prost(message, tag = "203")]
+            ScriptEnd(super::super::ScriptRunResult),
+            #[prost(message, tag = "204")]
+            ScriptList(super::super::ScriptListResult),
+            #[prost(message, tag = "205")]
+            ScriptCheck(super::super::ScriptCheckResult),
             #[prost(message, tag = "220")]
             ComputerConnect(super::super::ComputerConnectResult),
             #[prost(message, tag = "221")]

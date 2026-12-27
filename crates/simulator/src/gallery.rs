@@ -8,7 +8,7 @@ use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
 use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PIECES, Pose, SCREENS, SHAPES};
 use oxiflipper_ui::Language;
 
-use crate::sheet::Sheet;
+use oxiflipper_pictures::Sheet;
 
 /// How many pictures there are of each thing that moves.
 const MOMENTS: usize = 10;

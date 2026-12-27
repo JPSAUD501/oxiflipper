@@ -1280,6 +1280,224 @@
               "now"
             ]
           },
+          "script_run": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "RUNS",
+                  "DONE",
+                  "FAILED",
+                  "ENDED",
+                  "PAUSED",
+                  "ANOTHER"
+                ],
+                "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it. PAUSED: It stands, and its place is kept. ANOTHER: Nothing ran, because the one in `about` is paused. It has to go on or to end first."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where it stopped. 0 when that is no line."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The name or the text that was wrong, as the script has it."
+              }
+            },
+            "required": [
+              "end",
+              "line",
+              "about"
+            ]
+          },
+          "script_try": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "RUNS",
+                  "DONE",
+                  "FAILED",
+                  "ENDED",
+                  "PAUSED",
+                  "ANOTHER"
+                ],
+                "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it. PAUSED: It stands, and its place is kept. ANOTHER: Nothing ran, because the one in `about` is paused. It has to go on or to end first."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 64
+              },
+              "printed": {
+                "type": "string",
+                "maxLength": 512,
+                "description": "The last of what it printed, and what the line came to."
+              }
+            },
+            "required": [
+              "end",
+              "about",
+              "printed"
+            ]
+          },
+          "script_go_on": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "RUNS",
+                  "DONE",
+                  "FAILED",
+                  "ENDED",
+                  "PAUSED",
+                  "ANOTHER"
+                ],
+                "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it. PAUSED: It stands, and its place is kept. ANOTHER: Nothing ran, because the one in `about` is paused. It has to go on or to end first."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where it stopped. 0 when that is no line."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The name or the text that was wrong, as the script has it."
+              }
+            },
+            "required": [
+              "end",
+              "line",
+              "about"
+            ]
+          },
+          "script_end": {
+            "type": "object",
+            "properties": {
+              "end": {
+                "type": "string",
+                "enum": [
+                  "RUNS",
+                  "DONE",
+                  "FAILED",
+                  "ENDED",
+                  "PAUSED",
+                  "ANOTHER"
+                ],
+                "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it. PAUSED: It stands, and its place is kept. ANOTHER: Nothing ran, because the one in `about` is paused. It has to go on or to end first."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where it stopped. 0 when that is no line."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 64,
+                "description": "The name or the text that was wrong, as the script has it."
+              }
+            },
+            "required": [
+              "end",
+              "line",
+              "about"
+            ]
+          },
+          "script_list": {
+            "type": "object",
+            "properties": {
+              "paths": {
+                "type": "string",
+                "maxLength": 400,
+                "description": "One to a line. A folder ends with a slash."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "There is more, from here on. 0 when that is all."
+              },
+              "paused": {
+                "type": "string",
+                "maxLength": 96,
+                "description": "The script that is paused, in whatever folder. Empty when there is none."
+              }
+            },
+            "required": [
+              "paths",
+              "next",
+              "paused"
+            ]
+          },
+          "script_check": {
+            "type": "object",
+            "properties": {
+              "types": {
+                "type": "boolean"
+              },
+              "transmits": {
+                "type": "boolean"
+              },
+              "sends_bluetooth": {
+                "type": "boolean"
+              },
+              "gives_power": {
+                "type": "boolean",
+                "description": "It turns on 5 V on the pins."
+              },
+              "changes_files": {
+                "type": "boolean"
+              },
+              "shows_drive": {
+                "type": "boolean"
+              },
+              "uses_pins": {
+                "type": "boolean"
+              },
+              "has_more": {
+                "type": "boolean",
+                "description": "It works out the name of something else, or that is in another file, so nobody knows all of it before it runs."
+              },
+              "is_paused": {
+                "type": "boolean"
+              },
+              "is_checked": {
+                "type": "boolean",
+                "description": "Not while a script is paused. `line` says nothing then."
+              },
+              "line": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "The first line that makes no sense. 0 when there is none."
+              },
+              "about": {
+                "type": "string",
+                "maxLength": 64
+              }
+            },
+            "required": [
+              "types",
+              "transmits",
+              "sends_bluetooth",
+              "gives_power",
+              "changes_files",
+              "shows_drive",
+              "uses_pins",
+              "has_more",
+              "is_paused",
+              "is_checked",
+              "line",
+              "about"
+            ]
+          },
           "computer_connect": {
             "type": "object",
             "properties": {

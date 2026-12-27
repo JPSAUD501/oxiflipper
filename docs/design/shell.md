@@ -88,11 +88,13 @@ A `Guest` comes over the screens, and all of them are where they were when it go
 
 ## A work that asks
 
-A script that the person started may want to send while it runs. It is still the same work: its screen asks, and what the person says goes back to it with `Shell::lets`.
+A script says on its page all that it sends, and OK there is the yes for the whole run, whatever its screens show meanwhile. It is gone when the run ends, and when anything stops or covers it.
+
+A work that only finds out on its way what it wants to send, as a login key does, is still the same work: its screen asks, and what the person says goes back to it with `Shell::lets`.
 
 - **A yes is for one signal,** or for all of them until the end when "Mods send" is "Ask once". What writes a tag or deletes something is asked for each time.
-- **The shell keeps that yes, and not the script.** It is gone with the end of the work, when the device locks, when the quick panel opens, and when Back stops a signal.
-- **A no is for one signal.** The script goes on, and hears of it.
+- **The shell keeps that yes, and not the work.** It is gone with the end of the work, when the device locks, when the quick panel opens, and when Back stops a signal.
+- **A no is for one signal.** The work goes on, and hears of it.
 
 ## Behind the panel and the lock
 

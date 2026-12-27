@@ -55,6 +55,15 @@ impl Card {
         Ok(self.files.values().filter(is_inside).map(Node::entry).collect())
     }
 
+    /// What is right in this folder, with the names as they are.
+    pub fn files_in<'c>(&'c self, folder: &str) -> impl Iterator<Item = (&'c str, &'c [u8])> {
+        let inside = format!("{}/", folder.to_lowercase());
+        self.files.iter().filter_map(move |(path, node)| {
+            path.strip_prefix(&inside).filter(|name| !name.contains('/'))?;
+            Some((&node.path[inside.len()..], node.content.as_deref()?))
+        })
+    }
+
     pub fn stat(&self, path: &str) -> Result<Entry, Status> {
         self.find(path).map(Node::entry)
     }

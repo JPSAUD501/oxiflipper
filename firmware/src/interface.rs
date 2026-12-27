@@ -99,6 +99,7 @@ pub async fn run(wires: Wires) {
         match touch {
             Some((key, true)) => {
                 power::used();
+                light::wake();
                 if calendar::ringing().is_some() {
                     if key == Key::Back {
                         calendar::snooze()

@@ -6,6 +6,7 @@
 use std::collections::VecDeque;
 
 use oxiflipper_area_connection as connection;
+use oxiflipper_area_update::INSTALLS;
 use oxiflipper_catalog::Work;
 use oxiflipper_design::{Key, Text, Turn};
 use oxiflipper_link::{
@@ -17,18 +18,23 @@ use oxiflipper_pretend::Heap;
 
 use oxiflipper_protocol::{
     oxi::{
-        ActorWay, ConnectionForget, JobFound, Problem, ProblemCode, ProblemRetry, Reply, Request, ScreenImageResult,
-        ScreenImageResultTurn, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
+        ActorWay, App, AppDeleteResult, AppExitResult, AppInstallResult, AppKind, AppListResult, AppStartResult,
+        AppStatusResult, AppStatusResultState, ConnectionForget, JobFound, Problem, ProblemCode, ProblemRetry, Reply,
+        Request, ScreenImageResult, ScreenImageResultTurn, ScriptListResult, ScriptOutputResult, ScriptRunResult,
+        ScriptRunResultEnd as ScriptEnd, SignalSendResult, StatusResult, TagReadResult, TagReadTechnology,
+        UpdateInstallResult, UpdateLastResult, UpdateProblem,
     },
     pb::{CommandStatus as Status, HeardMainContent as Heard, SaidMainContent as Said},
     storage::{File, FileType, InfoResponse, ListResponse, Md5sumResponse, ReadResponse, StatResponse},
     system::DeviceInfoResponse,
 };
-use oxiflipper_ui::{Condition, Ending, Reply as Answered, Settings, Shell, Told, settings::LockAfter};
+use oxiflipper_ui::{Arrival, Condition, Ending, Reply as Answered, Settings, Shell, Told, settings::LockAfter};
 
 use super::{
+    apps::{self, Listed},
     card::{Card, Entry},
     people::People,
+    update::{self, Last, Refused},
 };
 use crate::picture::Picture;
 
@@ -47,13 +53,16 @@ const HELD: u64 = 700;
 /// What the tag that is not there has, and how long each part of a job takes, in milliseconds.
 const PARTS: u32 = 16;
 const PART_TAKES: u64 = 100;
+/// The most apps in one answer. The definitions say the same.
+const APPS: usize = 4;
+/// Before that nobody read a question, and the keys do nothing on it. In milliseconds.
+const READS: u64 = 1_000;
 
 /// What it says of itself. The first one, by which a program knows it, comes from `crates/link`.
-const INFO: [(&str, &str); 6] = [
+const INFO: [(&str, &str); 5] = [
     ("hardware_model", "Flipper Zero"),
     ("hardware_name", "Simulated"),
     ("firmware_origin_fork", FIRMWARE),
-    ("firmware_version", VERSION),
     ("protobuf_version_major", "0"),
     ("protobuf_version_minor", "25"),
 ];
@@ -89,6 +98,11 @@ pub enum Notice {
         code: Option<u32>,
     },
     AsksNoMore,
+    /// A program wants to install this, and the display asks.
+    AsksToInstall {
+        program: String,
+        name: String,
+    },
     /// The display says who acts, and nobody when it is empty.
     Acts(String),
     /// Back stopped this one.
@@ -109,13 +123,21 @@ pub struct Flipper {
     /// The number of it. A program keeps the secret of a pairing by that.
     chip: String,
     is_planned: bool,
+    version: String,
+    last_update: Option<Last>,
+    /// It installs something, and is gone until it starts again.
+    restarts: bool,
     question: Option<u32>,
     /// What still has to go out, in its order.
     answers: VecDeque<(Ticket, Answer)>,
     /// The file that a program is sending.
     writing: Option<(Ticket, String, Vec<u8>)>,
     job: Option<Job>,
+    /// A program closes the app that is open.
+    closes: bool,
     asks: Option<Asks>,
+    /// The script that ran last, and how it ended. Only one that is paused is still there.
+    script: Option<(String, ScriptEnd)>,
     held: Option<(Key, u64)>,
     picture: Picture,
     revision: u32,
@@ -132,10 +154,42 @@ struct Job {
     parts: u32,
 }
 
-#[derive(Clone, Copy)]
 enum Kind {
     Tag,
     Signal,
+    Install {
+        path: String,
+        group: String,
+        may_be_unsigned: bool,
+    },
+    Delete {
+        id: String,
+        for_good: bool,
+        keep_files: bool,
+    },
+    /// It goes on until somebody closes it.
+    App {
+        id: String,
+        name: String,
+        refusal: &'static str,
+    },
+    /// The person has to answer the question with this number, and may have said what to answer.
+    Update {
+        path: String,
+        name: String,
+        question: u32,
+        answer: Option<bool>,
+        presses_at: u64,
+    },
+    LastUpdate,
+    /// As an app, it is only a name here, and it ends by itself.
+    Script,
+    /// Another one is paused.
+    ScriptWaits,
+    EndScript,
+    Scripts,
+    /// It ends at once, because of this.
+    Not(ProblemCode),
 }
 
 /// A program wants some of those forgotten that the person let in, and waits for their answer on the display.
@@ -170,7 +224,16 @@ enum Content {
     },
     Status {
         has_card: bool,
+        version: String,
     },
+    Apps {
+        apps: Vec<Listed>,
+        next: u32,
+    },
+    /// Its id, its name and since when.
+    Open(Option<(String, String, u32)>),
+    Closed,
+    Script(Option<(String, ScriptEnd)>),
     Image {
         revision: u32,
         picture: Picture,
@@ -189,11 +252,16 @@ impl Flipper {
             card: Card::new(),
             chip,
             is_planned,
+            version: VERSION.into(),
+            last_update: None,
+            restarts: false,
             question: None,
             answers: VecDeque::new(),
             writing: None,
             job: None,
+            closes: false,
             asks: None,
+            script: None,
             held: None,
             picture: Picture::default(),
             revision: 0,
@@ -233,6 +301,10 @@ impl Flipper {
         let now = self.now as u32;
         match act {
             Act::Yes | Act::No => {
+                if let Some(Job { kind: Kind::Update { answer, .. }, .. }) = &mut self.job {
+                    *answer = Some(act == Act::Yes);
+                    return;
+                }
                 let Some(question) = self.question.take() else { return };
                 let decision = if act == Act::Yes { Decision::Yes(token()) } else { Decision::No };
                 self.link.decide(question, decision);
@@ -240,10 +312,7 @@ impl Flipper {
             // One press of Back does one thing: it stops a program, or it is a key of the screen. For what a program asks
             // it is a no.
             Act::Press(Key::Back) if self.asks.is_none() && self.stops() => {}
-            Act::Press(key) => {
-                self.shell.down(key, now);
-                self.shell.up(key, now);
-            }
+            Act::Press(key) => tap(&mut self.shell, key, now),
             Act::Hold(key) => {
                 self.shell.down(key, now);
                 self.held = Some((key, self.now + HELD));
@@ -266,7 +335,9 @@ impl Flipper {
                 let chip = std::mem::take(&mut self.chip);
                 let notices = self.notices();
                 let link = Link::new(areas(self.is_planned), pairings, number());
-                *self = Self { link, card, notices, now: self.now, ..Self::new(chip, self.is_planned) };
+                let (version, last_update) = (std::mem::take(&mut self.version), self.last_update.take());
+                let new = Self::new(chip, self.is_planned);
+                *self = Self { link, card, version, last_update, notices, now: self.now, ..new };
             }
         }
     }
@@ -278,6 +349,11 @@ impl Flipper {
             self.notices.push(Notice::Stopped(who.program.as_str().into()));
         }
         has_stopped
+    }
+
+    /// Whether it installs something now, and has to start again. It says so once.
+    pub fn restarts(&mut self) -> bool {
+        std::mem::take(&mut self.restarts)
     }
 
     /// Does all that there is to do by now. `now` is in milliseconds, and only goes up. Gives the sessions that are over.
@@ -319,7 +395,7 @@ impl Flipper {
     fn obey(&mut self) -> Vec<SessionId> {
         let mut over = Vec::new();
         loop {
-            let Self { link, card, chip, .. } = self;
+            let Self { link, card, chip, shell, script, job: running, .. } = self;
             let Some(order) = link.next(self.now) else { return over };
             match order {
                 Order::Do { ticket, asked: Asked::Old(asked), has_more, .. } => {
@@ -327,13 +403,32 @@ impl Flipper {
                         let (path, data) = (part.path.to_owned(), part.file.unwrap_or_default().data.to_owned());
                         self.write(ticket, path, &data, has_more);
                     } else {
-                        let answers = answers(card, chip, &asked);
+                        let answers = answers(card, chip, &self.version, &asked);
                         self.answers.extend(answers.into_iter().map(|answer| (ticket, answer)));
                     }
                 }
                 Order::Do { ticket, asked: Asked::Ours(asked), .. } => {
                     let content = match asked {
-                        Request::Status => Content::Status { has_card: card.is_there },
+                        Request::Status => Content::Status { has_card: card.is_there, version: self.version.clone() },
+                        Request::AppList(asked) => {
+                            let after = asked.after as usize;
+                            let mut apps = apps::list(card, asked.query);
+                            let next = if apps.len() > after + APPS { asked.after + APPS as u32 } else { 0 };
+                            Content::Apps { apps: apps.drain(..).skip(after).take(APPS).collect(), next }
+                        }
+                        Request::AppStatus => Content::Open(match running {
+                            Some(Job { kind: Kind::App { id, name, .. }, began, .. }) => {
+                                Some((id.clone(), name.clone(), (self.now - *began) as u32))
+                            }
+                            _ => None,
+                        }),
+                        Request::AppExit => {
+                            if matches!(running, Some(Job { kind: Kind::App { .. }, .. })) {
+                                self.closes = true;
+                            }
+                            Content::Closed
+                        }
+                        Request::ScriptOutput => Content::Script(script.clone()),
                         Request::ScreenImage => {
                             Content::Image { revision: self.revision, picture: self.picture.clone() }
                         }
@@ -347,10 +442,56 @@ impl Flipper {
                     let (who, name) = (who.program, name.to_owned());
                     self.ask(job, who.as_str(), Asks { job, guest: 0, thing, name, all });
                 }
-                Order::Start { job, asked, .. } => {
+                Order::Start { job, asked, who } => {
                     let (kind, parts) = match asked {
                         Request::SignalSend(asked) => (Kind::Signal, asked.times.max(1)),
-                        _ => (Kind::Tag, PARTS),
+                        Request::AppInstall(asked) => {
+                            let (path, group) = (asked.path.into(), asked.group.into());
+                            (Kind::Install { path, group, may_be_unsigned: asked.may_be_unsigned }, 0)
+                        }
+                        Request::AppDelete(asked) => {
+                            let (for_good, keep_files) = (asked.for_good, asked.keep_files);
+                            (Kind::Delete { id: asked.id.into(), for_good, keep_files }, 0)
+                        }
+                        Request::AppStart(asked) => {
+                            let mut apps = apps::list(card, "").into_iter();
+                            let is_it = |app: &Listed| [&app.id, &app.name].contains(&&asked.name.to_owned());
+                            let kind = match apps.find(is_it) {
+                                Some(_) if !asked.may_be_unsigned => Kind::Not(ProblemCode::Unsupported),
+                                Some(Listed { id, name, refusal, .. }) => Kind::App { id, name, refusal },
+                                None => Kind::Not(ProblemCode::NotFound),
+                            };
+                            (kind, 0)
+                        }
+                        Request::UpdateInstall(asked) => {
+                            let program = who.program.as_str();
+                            let question = update::name(card, asked.path).and_then(|name| {
+                                let arrival = Arrival::new(&INSTALLS).from(program).and_then(|it| it.about(&name));
+                                Ok((name, shell.come(arrival.ok_or(ProblemCode::Invalid)?)?))
+                            });
+                            let kind = match question {
+                                Ok((name, question)) => {
+                                    let (program, path) = (program.into(), asked.path.into());
+                                    self.notices.push(Notice::AsksToInstall { program, name: name.clone() });
+                                    Kind::Update { path, name, question, answer: None, presses_at: self.now + READS }
+                                }
+                                Err(code) => Kind::Not(code),
+                            };
+                            (kind, 0)
+                        }
+                        Request::UpdateLast => (Kind::LastUpdate, 0),
+                        Request::ScriptRun(asked) => match script {
+                            Some((_, ScriptEnd::Paused)) => (Kind::ScriptWaits, 0),
+                            _ if card.read(asked.path).is_err() => (Kind::Not(ProblemCode::NotFound), 0),
+                            _ => {
+                                *script = Some((asked.path.into(), ScriptEnd::Runs));
+                                (Kind::Script, PARTS)
+                            }
+                        },
+                        Request::ScriptEnd => (Kind::EndScript, 0),
+                        Request::ScriptList(_) => (Kind::Scripts, 0),
+                        Request::TagRead(_) => (Kind::Tag, PARTS),
+                        _ => (Kind::Not(ProblemCode::Unsupported), 0),
                     };
                     let operation = asked.operation().map_or("", |operation| operation.name());
                     self.notices.push(Notice::Started { job, operation });
@@ -457,6 +598,12 @@ impl Flipper {
     /// Goes on with a job that is only made up.
     fn work(&mut self) {
         let Some(job) = &mut self.job else { return };
+        match &job.kind {
+            Kind::App { refusal: "", .. } if std::mem::take(&mut self.closes) => return self.end_job(End::Done),
+            Kind::App { refusal: "", .. } => return,
+            Kind::Update { .. } => return self.ask_to_install(),
+            _ => {}
+        }
         let done = u32::try_from((self.now - job.began) / PART_TAKES).unwrap_or(u32::MAX).min(job.parts);
         if done > job.told {
             job.told = done;
@@ -467,9 +614,100 @@ impl Flipper {
         }
     }
 
+    /// Waits for the person, and then installs what they said yes to.
+    fn ask_to_install(&mut self) {
+        let Some(Job { kind: Kind::Update { path, name, question, answer, presses_at }, .. }) = &mut self.job else {
+            return;
+        };
+        let now = self.now as u32;
+        if let Some(is_yes) = *answer
+            && self.now >= *presses_at
+        {
+            // One key at a time, as the shell takes no yes from who taps in a hurry.
+            *presses_at = self.now + READS;
+            let frame = self.shell.draw();
+            let key = match is_yes {
+                false => Some(Key::Back),
+                true if !frame.commits(Key::Ok) => Some(Key::Down),
+                // A long name goes by first, and until then OK does nothing.
+                true => frame.meaning(Key::Ok).map(|_| Key::Ok),
+            };
+            if let Some(key) = key {
+                tap(&mut self.shell, key, now);
+            }
+        }
+        let end = match self.shell.reply(|number| number == *question) {
+            None => return,
+            Some((_, Answered::Yes(_))) => match update::install(&self.card, path) {
+                Ok(version) => {
+                    let from = std::mem::replace(&mut self.version, version);
+                    self.last_update = Some(Last { to: name.clone(), from });
+                    // Its job is gone with it.
+                    self.restarts = true;
+                    return;
+                }
+                Err(Refused::Problem(problem)) => {
+                    let file = problem.part.map_or("", |part| part.name());
+                    let (step, reason) = (problem.step.name(), problem.reason.name());
+                    let problem = Some(UpdateProblem { step, reason, file, code: "" });
+                    let Some(job) = self.job.take() else { return };
+                    let found =
+                        JobFound::UpdateInstall(UpdateInstallResult { problem, ..UpdateInstallResult::default() });
+                    self.link.end(job.number, End::Done, found);
+                    return self.notices.push(Notice::Ended { job: job.number });
+                }
+                Err(Refused::OtherFirmware) => End::Failed(ProblemCode::Unsupported),
+            },
+            Some((_, Answered::No)) => End::Failed(ProblemCode::Refused),
+            Some((_, Answered::NotAnswered)) => End::Failed(ProblemCode::NotAnswered),
+            Some((_, Answered::Locked)) => End::Failed(ProblemCode::Locked),
+            Some((_, Answered::NotDone(code))) => End::Failed(code),
+        };
+        self.end_job(end);
+    }
+
     fn end_job(&mut self, end: End) {
         let Some(job) = self.job.take() else { return };
+        let number = job.number;
+        self.notices.push(Notice::Ended { job: number });
+        let link = &mut self.link;
+        let mut over = |end, found: JobFound<'_>| {
+            link.end(number, end, found);
+        };
         let found = match job.kind {
+            Kind::Install { path, group, may_be_unsigned } if end == End::Done => {
+                return match apps::install(&mut self.card, &path, &group, may_be_unsigned) {
+                    Ok(apps::Installed { id, version, replaced }) => {
+                        let found = AppInstallResult { id: &id, version: &version, replaced_version: &replaced };
+                        over(end, JobFound::AppInstall(found));
+                    }
+                    Err(code) => over(End::Failed(code), JobFound::Unknown),
+                };
+            }
+            Kind::Delete { id, for_good, keep_files } if end == End::Done => {
+                return match apps::delete(&mut self.card, &id, for_good, keep_files) {
+                    Ok(trash) => over(end, JobFound::AppDelete(AppDeleteResult { trash })),
+                    Err(code) => over(End::Failed(code), JobFound::Unknown),
+                };
+            }
+            Kind::App { refusal, .. } => JobFound::AppStart(AppStartResult { refusal }),
+            Kind::LastUpdate => {
+                let last = self.last_update.as_ref();
+                let last = last.map(|Last { to, from }| UpdateLastResult {
+                    result: "done",
+                    to,
+                    from,
+                    by_program: true,
+                    ..UpdateLastResult::default()
+                });
+                return over(end, JobFound::UpdateLast(last.unwrap_or_default()));
+            }
+            Kind::Update { question, .. } => {
+                self.shell.withdraw(question);
+                JobFound::Unknown
+            }
+            Kind::Not(code) => return over(End::Failed(code), JobFound::Unknown),
+            Kind::Install { .. } | Kind::Delete { .. } => JobFound::Unknown,
             Kind::Tag => JobFound::TagRead(TagReadResult {
                 technology: TagReadTechnology::Nfc,
                 kind: "mifare_classic_1k",
@@ -480,16 +718,34 @@ impl Flipper {
                 is_wrong: false,
                 count: 1,
             }),
+            Kind::Script => {
+                let is = if end == End::Done { ScriptEnd::Done } else { ScriptEnd::Paused };
+                self.script = self.script.take().map(|(path, _)| (path, is));
+                JobFound::ScriptRun(ScriptRunResult { end: is, ..ScriptRunResult::default() })
+            }
+            Kind::ScriptWaits => {
+                let about = self.script.as_ref().map_or("", |(path, _)| path);
+                return over(end, JobFound::ScriptRun(ScriptRunResult { end: ScriptEnd::Another, line: 0, about }));
+            }
+            Kind::EndScript => {
+                self.script = self.script.take().map(|(path, _)| (path, ScriptEnd::Ended));
+                JobFound::ScriptEnd(ScriptRunResult { end: ScriptEnd::Ended, ..ScriptRunResult::default() })
+            }
+            Kind::Scripts => {
+                let paused = self.script.as_ref().filter(|(_, is)| *is == ScriptEnd::Paused);
+                let paused = paused.map_or("", |(path, _)| path);
+                return over(end, JobFound::ScriptList(ScriptListResult { paused, ..ScriptListResult::default() }));
+            }
             Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
         };
-        self.link.end(job.number, end, found);
-        self.notices.push(Notice::Ended { job: job.number });
+        over(end, found);
     }
 
     fn look(&mut self) {
-        let frame = self.shell.draw();
-        let dots = frame.strips().flatten().copied().collect();
-        let picture = Picture { dots, turn: self.shell.settings.turn };
+        let turn = self.shell.settings.turn;
+        // This also tells the shell what the person sees, by which it knows what a key is for.
+        let Some(frame) = self.shell.picture() else { return };
+        let picture = Picture { dots: frame.strips().flatten().copied().collect(), turn };
         if picture != self.picture {
             self.picture = picture;
             self.revision += 1;
@@ -500,7 +756,16 @@ impl Flipper {
 
 fn areas(is_planned: bool) -> Areas {
     let areas = Areas::NONE.with(Area::Device).with(Area::Storage).with(Area::Screen);
-    if is_planned { areas.with(Area::Tags).with(Area::Signals).with(Area::Connection) } else { areas }
+    if is_planned {
+        [Area::Tags, Area::Signals, Area::Connection, Area::Apps, Area::Update].into_iter().fold(areas, Areas::with)
+    } else {
+        areas
+    }
+}
+
+fn tap(shell: &mut Shell<System>, key: Key, now: u32) {
+    shell.down(key, now);
+    shell.up(key, now);
 }
 
 fn shell() -> Shell<System> {
@@ -511,12 +776,12 @@ fn shell() -> Shell<System> {
     shell
 }
 
-fn answers(card: &mut Card, chip: &str, asked: &Heard<'_>) -> Vec<Answer> {
+fn answers(card: &mut Card, chip: &str, version: &str, asked: &Heard<'_>) -> Vec<Answer> {
     let done = |done: Result<(), Status>| vec![Answer::of(done.err().unwrap_or(Status::Ok))];
     let one = |content: Result<Content, Status>| vec![content.map_or_else(Answer::of, Answer::with)];
     match asked {
         Heard::SystemDeviceInfoRequest => {
-            let info = [("hardware_uid", chip)].into_iter().chain(INFO);
+            let info = [("hardware_uid", chip), ("firmware_version", version)].into_iter().chain(INFO);
             in_parts(info.map(|(key, value)| Content::Info(key, value.into())).collect())
         }
         Heard::StorageInfoRequest(_) => one(card.space().map(|(total, free)| Content::Space { total, free })),
@@ -588,10 +853,10 @@ impl Answer {
             Content::Space { total, free } => {
                 Said::StorageInfoResponse(InfoResponse { total_space: *total, free_space: *free })
             }
-            Content::Status { has_card } => {
+            Content::Status { has_card, version } => {
                 let status = StatusResult {
                     firmware: FIRMWARE,
-                    version: VERSION,
+                    version,
                     is_simulated: true,
                     battery_percent: 87,
                     has_card: *has_card,
@@ -599,6 +864,30 @@ impl Answer {
                 };
                 return link.reply(ticket, Reply::Status(status));
             }
+            Content::Apps { apps, next } => {
+                fn app(app: &Listed) -> App<'_> {
+                    let Listed { id, name, version, path, is_game, refusal } = app;
+                    let kind = if *is_game { AppKind::Game } else { AppKind::Tool };
+                    App { id, name, version, path, kind, refusal }
+                }
+                let apps: Vec<_> = apps.iter().map(app).collect();
+                return link.reply(ticket, Reply::AppList(AppListResult { apps: &apps, next: *next }));
+            }
+            Content::Open(open) => {
+                let status = open.as_ref().map(|(id, name, since_ms)| {
+                    let state = AppStatusResultState::Running;
+                    AppStatusResult { state, id, name, since_ms: *since_ms, asks_for: "" }
+                });
+                return link.reply(ticket, Reply::AppStatus(status.unwrap_or_default()));
+            }
+            Content::Script(script) => {
+                let output = script.as_ref().map(|(path, end)| {
+                    let printed = "Nothing runs in a simulated Flipper.\n";
+                    ScriptOutputResult { path, end: *end, printed, ..ScriptOutputResult::default() }
+                });
+                return link.reply(ticket, Reply::ScriptOutput(output.unwrap_or_default()));
+            }
+            Content::Closed => return link.reply(ticket, Reply::AppExit(AppExitResult { is_ended: false })),
             Content::Image { revision, picture } => {
                 let turn = match picture.turn {
                     Turn::Landscape => ScreenImageResultTurn::Landscape,

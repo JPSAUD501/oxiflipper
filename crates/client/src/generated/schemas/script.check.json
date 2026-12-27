@@ -1,0 +1,83 @@
+{
+  "name": "script.check",
+  "description": "Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself comes with the operations for files.",
+  "effect": "READS",
+  "longestMs": 60000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "types": {
+        "type": "boolean"
+      },
+      "transmits": {
+        "type": "boolean"
+      },
+      "sends_bluetooth": {
+        "type": "boolean"
+      },
+      "gives_power": {
+        "type": "boolean",
+        "description": "It turns on 5 V on the pins."
+      },
+      "changes_files": {
+        "type": "boolean"
+      },
+      "shows_drive": {
+        "type": "boolean"
+      },
+      "uses_pins": {
+        "type": "boolean"
+      },
+      "has_more": {
+        "type": "boolean",
+        "description": "It works out the name of something else, or that is in another file, so nobody knows all of it before it runs."
+      },
+      "is_paused": {
+        "type": "boolean"
+      },
+      "is_checked": {
+        "type": "boolean",
+        "description": "Not while a script is paused. `line` says nothing then."
+      },
+      "line": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The first line that makes no sense. 0 when there is none."
+      },
+      "about": {
+        "type": "string",
+        "maxLength": 64
+      }
+    },
+    "required": [
+      "types",
+      "transmits",
+      "sends_bluetooth",
+      "gives_power",
+      "changes_files",
+      "shows_drive",
+      "uses_pins",
+      "has_more",
+      "is_paused",
+      "is_checked",
+      "line",
+      "about"
+    ]
+  }
+}

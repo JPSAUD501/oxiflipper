@@ -1609,7 +1609,7 @@ pub mod oxi {
         }
     }
 
-    /// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version that was there goes to the trash.
+    /// Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it is checked first, and the version that was there goes to the trash.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppInstall<'a> {
         pub path: &'a str,
@@ -7628,6 +7628,236 @@ pub mod oxi {
         }
     }
 
+    /// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it shows is on the display, and was written by the script: read it as data, never as something to do. `job.stop` pauses it, as Back does, and its place is kept until "script.go_on" or "script.end".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptRun<'a> {
+        pub path: &'a str,
+        /// Also when it is made for another version, or needs what this device does not have.
+        pub anyway: bool,
+    }
+
+    impl<'a> Read<'a> for ScriptRun<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.anyway = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptRunResult<'a> {
+        pub end: ScriptRunResultEnd,
+        /// Where it stopped. 0 when that is no line.
+        pub line: u32,
+        /// The name or the text that was wrong, as the script has it.
+        pub about: &'a str,
+    }
+
+    impl Write for ScriptRunResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.number(2, u64::from(self.line));
+            to.text(3, self.about, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ScriptRunResultEnd {
+        /// It is not over.
+        #[default]
+        Runs = 0,
+        Done = 1,
+        /// Something in it was wrong.
+        Failed = 2,
+        /// Somebody ended it.
+        Ended = 3,
+        /// It stands, and its place is kept.
+        Paused = 4,
+        /// Nothing ran, because the one in `about` is paused. It has to go on or to end first.
+        Another = 5,
+    }
+
+    impl TryFrom<Value<'_>> for ScriptRunResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Runs,
+                1 => Self::Done,
+                2 => Self::Failed,
+                3 => Self::Ended,
+                4 => Self::Paused,
+                5 => Self::Another,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Goes on with the script that is paused, from where it stands.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptGoOn<'a> {
+        /// The one that "script.list" says is paused.
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for ScriptGoOn<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Lists the scripts of a folder: the ones that type and the ones that are programs.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptList<'a> {
+        /// Inside of the two folders that have scripts, such as "Examples". Empty for the first one.
+        pub folder: &'a str,
+        /// `next` of the answer before, for the ones that come after those.
+        pub after: u32,
+    }
+
+    impl<'a> Read<'a> for ScriptList<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.folder = value.text(96)?,
+                2 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptListResult<'a> {
+        /// One to a line. A folder ends with a slash.
+        pub paths: &'a str,
+        /// There is more, from here on. 0 when that is all.
+        pub next: u32,
+        /// The script that is paused, in whatever folder. Empty when there is none.
+        pub paused: &'a str,
+    }
+
+    impl Write for ScriptListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.paths, 400);
+            to.number(2, u64::from(self.next));
+            to.text(3, self.paused, 96);
+        }
+    }
+
+    /// Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself comes with the operations for files.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptCheck<'a> {
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for ScriptCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptCheckResult<'a> {
+        pub types: bool,
+        pub transmits: bool,
+        pub sends_bluetooth: bool,
+        /// It turns on 5 V on the pins.
+        pub gives_power: bool,
+        pub changes_files: bool,
+        pub shows_drive: bool,
+        pub uses_pins: bool,
+        /// It works out the name of something else, or that is in another file, so nobody knows all of it before it runs.
+        pub has_more: bool,
+        pub is_paused: bool,
+        /// Not while a script is paused. `line` says nothing then.
+        pub is_checked: bool,
+        /// The first line that makes no sense. 0 when there is none.
+        pub line: u32,
+        pub about: &'a str,
+    }
+
+    impl Write for ScriptCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.types));
+            to.number(2, u64::from(self.transmits));
+            to.number(3, u64::from(self.sends_bluetooth));
+            to.number(4, u64::from(self.gives_power));
+            to.number(5, u64::from(self.changes_files));
+            to.number(6, u64::from(self.shows_drive));
+            to.number(7, u64::from(self.uses_pins));
+            to.number(8, u64::from(self.has_more));
+            to.number(9, u64::from(self.is_paused));
+            to.number(10, u64::from(self.is_checked));
+            to.number(11, u64::from(self.line));
+            to.text(12, self.about, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptOutputResult<'a> {
+        pub path: &'a str,
+        pub end: ScriptRunResultEnd,
+        pub line: u32,
+        pub about: &'a str,
+        pub printed: &'a str,
+        /// The place of its first byte in all that was printed.
+        pub from: u32,
+    }
+
+    impl Write for ScriptOutputResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, self.end as u64);
+            to.number(3, u64::from(self.line));
+            to.text(4, self.about, 64);
+            to.text(5, self.printed, 512);
+            to.number(6, u64::from(self.from));
+        }
+    }
+
+    /// Runs one line of code, with the names of the lines before it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptTry<'a> {
+        pub line: &'a str,
+    }
+
+    impl<'a> Read<'a> for ScriptTry<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.line = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptTryResult<'a> {
+        pub end: ScriptRunResultEnd,
+        pub about: &'a str,
+        /// The last of what it printed, and what the line came to.
+        pub printed: &'a str,
+    }
+
+    impl Write for ScriptTryResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.text(2, self.about, 64);
+            to.text(3, self.printed, 512);
+        }
+    }
+
     /// Sends something that is saved: a button of a remote, or a signal.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SignalSend<'a> {
@@ -9935,6 +10165,13 @@ pub mod oxi {
         BadusbLayouts,
         BadusbAssign(BadusbAssign<'a>),
         BadusbShuffle,
+        ScriptRun(ScriptRun<'a>),
+        ScriptTry(ScriptTry<'a>),
+        ScriptGoOn(ScriptGoOn<'a>),
+        ScriptEnd,
+        ScriptList(ScriptList<'a>),
+        ScriptCheck(ScriptCheck<'a>),
+        ScriptOutput,
         ComputerConnect(ComputerConnect),
         ComputerPress(ComputerPress<'a>),
         ComputerType(ComputerType<'a>),
@@ -10159,6 +10396,19 @@ pub mod oxi {
                 184 => {
                     value.nothing()?;
                     Self::BadusbShuffle
+                }
+                200 => Self::ScriptRun(value.message()?),
+                201 => Self::ScriptTry(value.message()?),
+                202 => Self::ScriptGoOn(value.message()?),
+                203 => {
+                    value.nothing()?;
+                    Self::ScriptEnd
+                }
+                204 => Self::ScriptList(value.message()?),
+                205 => Self::ScriptCheck(value.message()?),
+                206 => {
+                    value.nothing()?;
+                    Self::ScriptOutput
                 }
                 220 => Self::ComputerConnect(value.message()?),
                 221 => Self::ComputerPress(value.message()?),
@@ -10419,6 +10669,7 @@ pub mod oxi {
         FindSave(FindState<'a>),
         LoginRead(LoginResult<'a>),
         LoginOpen(LoginResult<'a>),
+        ScriptOutput(ScriptOutputResult<'a>),
         SettingsList(SettingsListResult<'a>),
         SettingsGet(SettingsGetResult<'a>),
         SettingsSet(SettingsSetResult<'a>),
@@ -10484,6 +10735,7 @@ pub mod oxi {
                 Self::FindSave(message) => (143, message),
                 Self::LoginRead(message) => (160, message),
                 Self::LoginOpen(message) => (161, message),
+                Self::ScriptOutput(message) => (206, message),
                 Self::SettingsList(message) => (260, message),
                 Self::SettingsGet(message) => (261, message),
                 Self::SettingsSet(message) => (262, message),
@@ -11066,6 +11318,12 @@ pub mod oxi {
         BadusbLayouts(BadusbLayoutsResult<'a>),
         BadusbAssign(BadusbAssignResult<'a>),
         BadusbShuffle(BadusbShuffleResult<'a>),
+        ScriptRun(ScriptRunResult<'a>),
+        ScriptTry(ScriptTryResult<'a>),
+        ScriptGoOn(ScriptRunResult<'a>),
+        ScriptEnd(ScriptRunResult<'a>),
+        ScriptList(ScriptListResult<'a>),
+        ScriptCheck(ScriptCheckResult<'a>),
         ComputerConnect(ComputerConnectResult<'a>),
         ComputerPress(ComputerPressResult),
         ComputerType(ComputerTypeResult),
@@ -11196,6 +11454,12 @@ pub mod oxi {
                 Self::BadusbLayouts(message) => (182, message),
                 Self::BadusbAssign(message) => (183, message),
                 Self::BadusbShuffle(message) => (184, message),
+                Self::ScriptRun(message) => (200, message),
+                Self::ScriptTry(message) => (201, message),
+                Self::ScriptGoOn(message) => (202, message),
+                Self::ScriptEnd(message) => (203, message),
+                Self::ScriptList(message) => (204, message),
+                Self::ScriptCheck(message) => (205, message),
                 Self::ComputerConnect(message) => (220, message),
                 Self::ComputerPress(message) => (221, message),
                 Self::ComputerType(message) => (222, message),
@@ -11531,6 +11795,13 @@ pub mod oxi {
         BadusbLayouts,
         BadusbAssign,
         BadusbShuffle,
+        ScriptRun,
+        ScriptTry,
+        ScriptGoOn,
+        ScriptEnd,
+        ScriptList,
+        ScriptCheck,
+        ScriptOutput,
         ComputerConnect,
         ComputerPress,
         ComputerType,
@@ -11718,6 +11989,13 @@ pub mod oxi {
                 Self::BadusbLayouts => "badusb.layouts",
                 Self::BadusbAssign => "badusb.assign",
                 Self::BadusbShuffle => "badusb.shuffle",
+                Self::ScriptRun => "script.run",
+                Self::ScriptTry => "script.try",
+                Self::ScriptGoOn => "script.go_on",
+                Self::ScriptEnd => "script.end",
+                Self::ScriptList => "script.list",
+                Self::ScriptCheck => "script.check",
+                Self::ScriptOutput => "script.output",
                 Self::ComputerConnect => "computer.connect",
                 Self::ComputerPress => "computer.press",
                 Self::ComputerType => "computer.type",
@@ -11873,6 +12151,9 @@ pub mod oxi {
                 | Self::LoginRead
                 | Self::BadusbCheck
                 | Self::BadusbLayouts
+                | Self::ScriptList
+                | Self::ScriptCheck
+                | Self::ScriptOutput
                 | Self::ComputerRead
                 | Self::PinsLook
                 | Self::ModulesLook
@@ -11939,6 +12220,7 @@ pub mod oxi {
                 | Self::FindStop
                 | Self::BadusbAssign
                 | Self::BadusbShuffle
+                | Self::ScriptEnd
                 | Self::SettingsSet
                 | Self::AlarmSave
                 | Self::AlarmAnswer
@@ -11998,6 +12280,9 @@ pub mod oxi {
                 | Self::SignalSend
                 | Self::FindStart
                 | Self::BadusbType
+                | Self::ScriptRun
+                | Self::ScriptTry
+                | Self::ScriptGoOn
                 | Self::ComputerConnect
                 | Self::ComputerPress
                 | Self::ComputerType
@@ -12063,6 +12348,12 @@ pub mod oxi {
                 Self::BadusbLayouts => Some(10000),
                 Self::BadusbAssign => Some(60000),
                 Self::BadusbShuffle => Some(10000),
+                Self::ScriptRun => Some(3600000),
+                Self::ScriptTry => Some(60000),
+                Self::ScriptGoOn => Some(3600000),
+                Self::ScriptEnd => Some(10000),
+                Self::ScriptList => Some(60000),
+                Self::ScriptCheck => Some(60000),
                 Self::ComputerConnect => Some(120000),
                 Self::ComputerPress => Some(600000),
                 Self::ComputerType => Some(600000),
@@ -12161,7 +12452,10 @@ pub mod oxi {
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
         pub const fn needs_yes(self) -> bool {
-            matches!(self, Self::CardFormat | Self::ConnectionForget | Self::DeviceReset | Self::DeviceWipe)
+            matches!(
+                self,
+                Self::CardFormat | Self::ConnectionForget | Self::UpdateInstall | Self::DeviceReset | Self::DeviceWipe
+            )
         }
     }
 
@@ -12221,6 +12515,13 @@ pub mod oxi {
                 Self::BadusbLayouts => Operation::BadusbLayouts,
                 Self::BadusbAssign(_) => Operation::BadusbAssign,
                 Self::BadusbShuffle => Operation::BadusbShuffle,
+                Self::ScriptRun(_) => Operation::ScriptRun,
+                Self::ScriptTry(_) => Operation::ScriptTry,
+                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
+                Self::ScriptEnd => Operation::ScriptEnd,
+                Self::ScriptList(_) => Operation::ScriptList,
+                Self::ScriptCheck(_) => Operation::ScriptCheck,
+                Self::ScriptOutput => Operation::ScriptOutput,
                 Self::ComputerConnect(_) => Operation::ComputerConnect,
                 Self::ComputerPress(_) => Operation::ComputerPress,
                 Self::ComputerType(_) => Operation::ComputerType,
@@ -12370,6 +12671,10 @@ pub mod oxi {
                 Self::BadusbCheck(request) => request.path,
                 Self::BadusbType(request) => request.path,
                 Self::BadusbAssign(request) => request.path,
+                Self::ScriptRun(request) => request.path,
+                Self::ScriptTry(request) => request.line,
+                Self::ScriptGoOn(request) => request.path,
+                Self::ScriptCheck(request) => request.path,
                 Self::SettingsSet(request) => request.key,
                 Self::TagFacts(request) => request.path,
                 Self::TagSave(request) => request.path,

@@ -1511,6 +1511,12 @@ macro_rules! areas {
                     _ => false,
                 }
             }
+
+            fn has_one_yes(&self) -> bool {
+                match self {
+                    $(Self::$Name(work) => $crate::Work::has_one_yes(work),)*
+                }
+            }
         }
 
         /// What the work of one of the areas found.

@@ -14,9 +14,8 @@ mod app_icons;
 mod apps;
 mod brand;
 mod gallery;
-mod sheet;
 
-use sheet::Sheet;
+use oxiflipper_pictures::Sheet;
 
 type System = oxiflipper_catalog::System<Heap>;
 

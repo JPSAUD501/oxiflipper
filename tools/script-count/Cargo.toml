@@ -1,0 +1,20 @@
+[package]
+name = "script-count"
+description = "Counts the instructions that the script engine takes for a script"
+version = "0.0.0"
+edition = "2024"
+license = "GPL-3.0-only"
+publish = false
+
+[dependencies]
+linked_list_allocator = "0.10.6"
+oxiflipper-script = { path = "../../crates/script" }
+
+# As the modules of the engine are built.
+[profile.release]
+opt-level = "z"
+lto = "fat"
+codegen-units = 1
+
+# It builds only for the chip and is not part of the firmware, so it is no member of the workspace above.
+[workspace]

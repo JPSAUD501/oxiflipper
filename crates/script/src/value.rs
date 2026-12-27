@@ -7,12 +7,14 @@
 
 use core::num::NonZeroU32;
 
+use oxiflipper_stays::Stays;
+
 use crate::word::Word;
 
 /// A value of a script: a number, a text, an object. It is one word, and only the script it came from can read it.
 ///
 /// What takes memory lives for as long as the script can reach it. A host that holds a value for longer than up to the next
-/// [run](crate::Script::run) asks the script to [keep](crate::Script::keep) it.
+/// [run](crate::Script::run) asks the script to [keep](crate::Values::keep) it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Value(NonZeroU32);
 
@@ -55,6 +57,8 @@ pub(crate) enum Tag {
     Function(Spot),
     /// A number of the host that a script can only pass on.
     Handle(u32),
+    /// What the errors of a kind have in common.
+    Prototype(Word),
     /// A place in an array that was never written, the end of the fields of an object, or a mark of the machine.
     Empty,
 }
@@ -115,7 +119,11 @@ impl Value {
         Self::small(6, word as u32)
     }
 
-    /// A whole number that fits in 31 bits. [`Script::number`](crate::Script::number) takes any.
+    pub(crate) const fn prototype(error: Word) -> Self {
+        Self::small(9, error as u32)
+    }
+
+    /// A whole number that fits in 31 bits. [`Values::new_number`](crate::Values::new_number) takes any.
     pub(crate) const fn int(number: i32) -> Self {
         Self::from_bits((number as u32) << 1 | 1)
     }
@@ -158,6 +166,7 @@ impl Value {
                 let bits = self.to_bits() >> 7;
                 match self.to_bits() >> 3 & 0b1111 {
                     8 => Tag::Constant(Word::from_index(bits)),
+                    9 => Tag::Prototype(Word::from_index(bits)),
                     1 => Tag::Native(Word::from_index(bits)),
                     2 => Tag::Host((bits >> 8) as u8, bits as u8),
                     3 => Tag::Class(bits as u8),
@@ -194,7 +203,7 @@ impl Value {
 }
 
 /// What kind of value it is, as the check of an argument sees it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Kind {
     Undefined,
     Null,
@@ -210,4 +219,40 @@ pub enum Kind {
     View,
     /// Something of the host that a script can only pass on. Its functions are, too.
     Foreign,
+}
+
+impl Kind {
+    /// What a message for a programmer calls it.
+    pub(crate) fn name(self) -> &'static str {
+        match self {
+            Self::Undefined => "undefined",
+            Self::Null => "null",
+            Self::Boolean => "a boolean",
+            Self::Number => "a number",
+            Self::Text => "a string",
+            Self::Object => "an object",
+            Self::Array => "an array",
+            Self::Function => "a function",
+            Self::Buffer => "an ArrayBuffer",
+            Self::View => "a typed array",
+            Self::Foreign => "of the device",
+        }
+    }
+
+    pub(crate) fn from_index(index: u32) -> Self {
+        const KINDS: [Kind; 11] = [
+            Kind::Undefined,
+            Kind::Null,
+            Kind::Boolean,
+            Kind::Number,
+            Kind::Text,
+            Kind::Object,
+            Kind::Array,
+            Kind::Function,
+            Kind::Buffer,
+            Kind::View,
+            Kind::Foreign,
+        ];
+        KINDS.get(index as usize).copied().unwrap_or(Kind::Undefined)
+    }
 }

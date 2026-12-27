@@ -6,7 +6,7 @@ use std::rc::Rc;
 
 use oxiflipper_bluetooth::Beacon;
 use oxiflipper_design::Signal;
-use oxiflipper_ports::{self as ports, Charge, LastingYes, Silent, Tone, Unkept};
+use oxiflipper_ports::{self as ports, Charge, LastingYes, Sign, Silent, Tone, Unkept};
 
 /// The settings, for as long as the program runs.
 #[derive(Clone, Default)]
@@ -141,6 +141,7 @@ pub struct Person(Rc<RefCell<Vec<Said>>>);
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Said {
     Signal(Signal),
+    Own(Sign),
     Quiet,
 }
 
@@ -158,6 +159,10 @@ impl Person {
 impl ports::Person for Person {
     fn signal(&self, signal: Signal) {
         self.0.borrow_mut().push(Said::Signal(signal));
+    }
+
+    fn own(&self, sign: Sign) {
+        self.0.borrow_mut().push(Said::Own(sign));
     }
 
     fn quiet(&self) {

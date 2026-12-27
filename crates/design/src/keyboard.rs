@@ -92,8 +92,10 @@ pub struct Keyboard {
     longest: usize,
     /// How many letters it may have, a bit for each number of them. None is set when every number will do.
     lengths: u128,
-    /// Nothing is an answer too.
-    may_be_empty: bool,
+    /// It can be saved from so many letters on.
+    least: u16,
+    /// The next letter takes the place of all of the text.
+    is_replaced: bool,
     /// Where the next letter goes, counted in letters.
     cursor: usize,
     alphabet: Alphabet,
@@ -160,7 +162,8 @@ impl Keyboard {
             text: Line::default(),
             longest: longest.min(MOST),
             lengths: 0,
-            may_be_empty: false,
+            least: 1,
+            is_replaced: false,
             cursor: 0,
             alphabet,
             page: if alphabet.is_of_names() { Page::Capital } else { Page::Lower },
@@ -182,7 +185,20 @@ impl Keyboard {
 
     /// For what a person may leave out, such as the phone of a contact: it can be saved with nothing in it.
     pub fn or_nothing(self) -> Self {
-        Self { may_be_empty: true, ..self }
+        self.with_least(0)
+    }
+
+    /// For a text that has to have so many letters, or that may have none at all with 0.
+    pub fn with_least(self, least: usize) -> Self {
+        Self { least: least.min(self.longest) as u16, ..self }
+    }
+
+    /// The first letter takes the place of the text that is there, and erasing takes all of it. It is selected until
+    /// then. Whoever goes into it with the cursor changes it, as any other.
+    pub fn replaced(self) -> Self {
+        // A new one starts as any other does.
+        let page = if self.alphabet.is_of_names() { Page::Capital } else { self.page };
+        Self { is_replaced: !self.text().is_empty(), page, ..self }
     }
 
     /// To change a text that is already there. The cursor is at its end. One that is longer than what is typed here
@@ -237,7 +253,7 @@ impl Keyboard {
     /// Nothing of what was typed is in the memory after this. For a secret that somebody else has now.
     pub fn wipe(&mut self) {
         self.text.wipe();
-        self.cursor = 0;
+        (self.cursor, self.is_replaced) = (0, false);
     }
 
     fn is_full(&self) -> bool {
@@ -248,10 +264,17 @@ impl Keyboard {
         self.lengths == 0 || (letters < 128 && self.lengths >> letters & 1 == 1)
     }
 
+    /// How many letters there are when it is saved.
+    fn count_saved(&self) -> usize {
+        if !self.alphabet.is_tidied() {
+            return self.text.count();
+        }
+        let words = self.text().split_whitespace();
+        words.map(|word| word.chars().count() + 1).sum::<usize>().saturating_sub(1)
+    }
+
     fn can_save(&self) -> bool {
-        let has_any =
-            if self.alphabet == Alphabet::Exact { !self.text().is_empty() } else { !self.text().trim().is_empty() };
-        (has_any || self.may_be_empty) && self.may_have(self.text.count())
+        self.count_saved() >= usize::from(self.least) && self.may_have(self.text.count())
     }
 
     /// As it is saved: see [`Alphabet::is_tidied`].
@@ -285,6 +308,10 @@ impl Keyboard {
         // A name from elsewhere may have letters that are not here, and look like another one.
         if let Some(number) = self.number().filter(|_| self.is_on(Command::Save)) {
             return Some(number);
+        }
+        // What is missing until it can be saved. An empty field has the name in this place.
+        if (1..self.least.into()).contains(&count) {
+            return Some(Number::from_format(format_args!("{count}/{}", self.least)));
         }
         let next =
             (count..self.longest).find(|length| self.lengths != 0 && self.may_have(*length)).unwrap_or(self.longest);
@@ -360,6 +387,9 @@ impl Keyboard {
     }
 
     fn put(&mut self, letter: char, now: u32) {
+        if core::mem::take(&mut self.is_replaced) {
+            self.clear();
+        }
         if !self.is_full() && self.text.insert(self.cursor, letter) {
             self.cursor += 1;
             self.new_letter = Some(now);
@@ -367,6 +397,11 @@ impl Keyboard {
                 self.page = Page::Lower;
             }
         }
+    }
+
+    fn clear(&mut self) {
+        (self.text, self.cursor, self.is_replaced) = (Line::default(), 0, false);
+        self.begin_again();
     }
 
     /// `is_ok` is whether the touch does what the picture says OK does. Only then it saves, or clears everything.
@@ -381,10 +416,7 @@ impl Keyboard {
         }
         match (touch, self.place) {
             (Touch::Press(Key::Back), _) => return Typing::Left,
-            (Touch::Hold(Key::Ok), _) if is_ok && self.is_on(Command::Erase) => {
-                (self.text, self.cursor) = (Line::default(), 0);
-                self.begin_again();
-            }
+            (Touch::Hold(Key::Ok), _) if is_ok && self.is_on(Command::Erase) => self.clear(),
             (Touch::Press(Key::Ok) | Touch::Hold(Key::Ok), Place::Command(at))
                 if is_ok || !self.is_on(Command::Save) =>
             {
@@ -449,6 +481,7 @@ impl Keyboard {
                 return Typing::Saved;
             }
             Some(Command::Space) => self.put(' ', now),
+            Some(Command::Erase) if self.is_replaced => self.clear(),
             Some(Command::Erase) => {
                 if let Some(before) = self.cursor.checked_sub(1) {
                     self.text.remove(before);
@@ -493,6 +526,7 @@ impl Keyboard {
 
     fn step(&mut self, key: Key, portrait: bool) {
         if self.place == Place::Field {
+            self.is_replaced &= !matches!(key, Key::Left | Key::Right);
             match key {
                 Key::Left => self.cursor = self.cursor.saturating_sub(1),
                 Key::Right => self.cursor = (self.cursor + 1).min(self.text.count()),
@@ -680,7 +714,11 @@ impl Keyboard {
         if is_cut {
             line.write(MORE, x, 1, Align::Left, Weight::Regular);
         }
-        line.fill(Area::new(dots + before, 1, 1, 8), Ink::Dark);
+        if self.is_replaced && self.place != Place::Field {
+            line.select(Area::new(-1, 0, dots + before + 1, LINE));
+        } else {
+            line.fill(Area::new(dots + before, 1, 1, 8), Ink::Dark);
+        }
         if self.place == Place::Field {
             // Arrows on both sides of the cursor would cover the letters, so the whole field is selected.
             canvas.select(canvas.area().inset(1, 1));
@@ -933,6 +971,28 @@ mod tests {
             };
             assert_eq!(save(Alphabet::Exact), Some((String::from(text), Typing::Saved)));
         }
+    }
+
+    #[test]
+    fn the_first_letter_takes_the_place_of_a_text_that_is_only_there_to_begin_with() {
+        let after = |keys| {
+            let mut keyboard = Keyboard::new(Alphabet::Exact, 30).with_text("Gate").expect("it is short").replaced();
+            type_keys(&mut keyboard, keys, Turn::Landscape);
+            String::from(keyboard.text())
+        };
+        // Two letters. One after "Delete". One after the cursor went into the text.
+        assert_eq!(["..", "ldd.uur.", "uld."].map(after), ["Aa", "A", "GatAe"]);
+    }
+
+    #[test]
+    fn a_text_is_saved_from_as_many_letters_on_as_were_asked() {
+        let can_save = |alphabet, least, text| {
+            let keyboard = Keyboard::new(alphabet, 30).with_least(least).with_text(text).expect("it is short");
+            keyboard.can_save()
+        };
+        assert!(can_save(Alphabet::Exact, 0, "") && !can_save(Alphabet::Exact, 1, ""));
+        assert!(can_save(Alphabet::Exact, 3, "a  ") && !can_save(Alphabet::File, 3, "a  "));
+        assert!(can_save(Alphabet::File, 3, "a b") && !can_save(Alphabet::File, 1, "  "));
     }
 
     #[test]

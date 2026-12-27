@@ -88,8 +88,8 @@ message AppGetResult {
   bool transmits = 15;
 }
 
-// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version
-// that was there goes to the trash.
+// Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it
+// is checked first, and the version that was there goes to the trash.
 message AppInstall {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 600000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255}];

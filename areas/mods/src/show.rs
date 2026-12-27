@@ -261,7 +261,7 @@ enum Pictured<'a> {
 fn with_icon(listed: &Listed, show: impl FnOnce(Pictured<'_>)) {
     let drawing = listed.icon.as_ref().and_then(|dots| Drawing::of(9, 9, dots));
     match (&listed.key, &drawing) {
-        (Key::Script(_), _) => show(Pictured::Ours(Icon::Keyboard)),
+        (Key::Script(_), _) => show(Pictured::Ours(Icon::Program)),
         (_, Some(drawing)) => show(Pictured::Its(drawing)),
         (_, None) => show(Pictured::Ours(Icon::Mod)),
     }
