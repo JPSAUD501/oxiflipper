@@ -2,7 +2,12 @@
 
 //! What the display shows, turned the way that the person holds the device.
 
-use oxiflipper_client::oxi::{ScreenImageResult, screen_image_result::Turn as Held};
+use std::io::{self, Cursor};
+
+use oxiflipper_client::{
+    PICTURE,
+    oxi::{ScreenImageResult, screen_image_result::Turn as Held},
+};
 use oxiflipper_design::{HEIGHT, Turn, WIDTH};
 
 /// The dots of the display and the light behind them, as `docs/screens` has them.
@@ -74,4 +79,39 @@ impl Picture {
         };
         (0..height).step_by(2).map(line).collect()
     }
+}
+
+/// A PNG as a program sends it to a display that it has. A dot is there where the picture is darker than half, and not
+/// transparent.
+pub fn from_png(file: &[u8]) -> io::Result<[u8; PICTURE]> {
+    let mut decoder = png::Decoder::new(Cursor::new(file));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info()?;
+    let (width, height) = reader.info().size();
+    if (width as usize, height as usize) != (WIDTH, HEIGHT) {
+        return Err(io::Error::other(format!(
+            "it is {width} by {height}, and the display has {WIDTH} by {HEIGHT} dots"
+        )));
+    }
+    let mut pixels = vec![0; reader.output_buffer_size().unwrap_or_default()];
+    let found = reader.next_frame(&mut pixels)?;
+    let mut dots = [0; PICTURE];
+    for (at, pixel) in pixels.chunks_exact(found.color_type.samples()).take(WIDTH * HEIGHT).enumerate() {
+        let (light, solid) = match *pixel {
+            [light] => (light.into(), 255),
+            [light, solid] => (light.into(), solid),
+            [red, green, blue] => (luma(red, green, blue), 255),
+            [red, green, blue, solid] => (luma(red, green, blue), solid),
+            _ => continue,
+        };
+        if light < 128 && solid >= 128 {
+            dots[at / 8] |= 1 << (at % 8);
+        }
+    }
+    Ok(dots)
+}
+
+/// How light the eye sees a color, from 0 to 255.
+fn luma(red: u8, green: u8, blue: u8) -> u32 {
+    (299 * u32::from(red) + 587 * u32::from(green) + 114 * u32::from(blue)) / 1000
 }

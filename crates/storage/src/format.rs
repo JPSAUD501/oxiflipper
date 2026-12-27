@@ -346,7 +346,7 @@ impl<B: Blocks> Storage<B> {
 
     async fn format_step(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
         let Format { layout, serial, label, laid, .. } = *format;
-        if let Some((from, count)) = format.next(if self.in_pieces { PIECE } else { STRIDE }) {
+        if let Some((from, count)) = format.next(if self.is_in_pieces() { PIECE } else { STRIDE }) {
             if format.done == 0 {
                 // From here on nobody finds what was there before, and what makes the new one count comes last.
                 self.card.zero(0, 1).await?;

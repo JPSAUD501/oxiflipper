@@ -35,6 +35,13 @@ message CardReadResult {
   uint32 serial = 9;
   uint32 made_in_month = 10;
   uint32 made_in_year = 11;
+  // What was deleted and can come back.
+  uint32 trash_count = 12;
+  uint32 trash_kilobytes = 13;
+  // The card says that nothing may be written on it.
+  bool is_locked = 14;
+  // A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone.
+  bool is_blocked = 15;
 }
 
 // Lets go of the SD card, so that the person can take it out. Nothing is read or saved until "card.use".

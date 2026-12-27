@@ -15,13 +15,17 @@
       "button": {
         "type": "string",
         "maxLength": 32,
-        "description": "Which button, when the file has more than one."
+        "description": "Which button, when the file has more than one. Of a remote for infrared it is its name, or its position, such as \"#12\"."
       },
       "times": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
         "description": "0 is once."
+      },
+      "is_held": {
+        "type": "boolean",
+        "description": "It goes on until the job is stopped, as for a key that stays down, and is sent whole at least once. How many times says nothing then."
       }
     },
     "required": [

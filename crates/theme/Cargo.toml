@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 embassy-futures.workspace = true
 embassy-sync.workspace = true
-oxiflipper-design.workspace = true
+oxiflipper-design = { workspace = true, features = ["themes"] }
 oxiflipper-kept.workspace = true
 oxiflipper-packs.workspace = true
 oxiflipper-ports.workspace = true

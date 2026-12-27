@@ -1,12 +1,13 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Touch, View, step,
+    Action, Canvas, Content, Detail, Icon, Journey, Key, Line, List, Message, Picture, Row, Status, Touch, View, step,
     system::{Lock, Passcode},
 };
 use oxiflipper_stays::Stays;
 
 use crate::{
+    area::Backdrop,
     beside::Goes,
     condition::Condition,
     settings::Settings,
@@ -203,10 +204,10 @@ impl Tries {
         let left = self.wait().div_ceil(1000);
         match (self.stands, self.wrong) {
             (Stands::Waits { is_kept: true, .. }, _) => {
-                Line::from_format(format_args!("{} {left} s", say(words::WRONG_WAIT)))
+                Line::from_format(format_args!("{} {left}\u{a0}s", say(words::WRONG_WAIT)))
             }
             (Stands::Waits { is_kept: false, .. }, _) => {
-                Line::from_format(format_args!("{} {left} s", say(words::NOT_COUNTED)))
+                Line::from_format(format_args!("{} {left}\u{a0}s", say(words::NOT_COUNTED)))
             }
             (Stands::Checks, _) | (Stands::Takes, 0) => Line::of(say(words::ARROWS_AND_OK)),
             (_, wrong) if erases && wrong >= LAST - 1 => Line::of(say(words::LAST_TRY)),
@@ -308,6 +309,7 @@ pub(crate) struct State<'a> {
     pub down_for: u32,
     /// Whether this device can be turned off from here.
     pub turns_off: bool,
+    pub behind: Option<&'a dyn Backdrop>,
 }
 
 /// What a touch on the lock does.
@@ -410,6 +412,11 @@ impl Locked {
         !matches!(self.screen, Screen::Closed | Screen::Erases(_))
     }
 
+    /// Whether it only says how the device is and how to open it.
+    pub fn is_closed(&self) -> bool {
+        self.screen == Screen::Closed
+    }
+
     /// The passcode that was given was wrong, so the steps begin again.
     pub fn refuses(&mut self) {
         if let Screen::Asks(_) = self.screen {
@@ -503,6 +510,7 @@ impl Locked {
         let date = known.and_then(|known| known.date).filter(|_| shows.date).map(|date| date.say(settings.language));
         let (hint, down_for) =
             if self.code.is_some() { (words::PRESS_BACK, 0) } else { (words::HOLD_BACK, state.down_for) };
+        let draw = state.behind.map(|behind| move |canvas: &mut Canvas<'_>| behind.draw(canvas));
         let lock = Lock {
             time: time.as_ref().map_or("", Line::as_str),
             half: known.filter(|_| time.is_some()).map_or("", Condition::half),
@@ -510,7 +518,8 @@ impl Locked {
             note: if state.is_waiting { say(words::WAITING) } else { "" },
             hint: if shows.hint { say(hint) } else { "" },
             down_for,
-            ..Lock::default()
+            behind: draw.as_ref().map(|draw| draw as &dyn Fn(&mut Canvas<'_>)),
+            status: None,
         };
         with_status(state, shows.line, |status| to.see("", "lock", Seen::Lock(&Lock { status, ..lock })));
     }

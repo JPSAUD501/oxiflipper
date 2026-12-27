@@ -42,6 +42,7 @@ pub mod machine;
 pub mod mods;
 mod near;
 pub mod packets;
+pub mod parts;
 mod person;
 mod radio;
 mod random;

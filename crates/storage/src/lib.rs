@@ -39,7 +39,7 @@ pub use blocks::{BLOCK, Block, Blocks, Fault};
 pub use draft::{LONGEST_DRAFT, is_draft};
 pub use file::File;
 pub use format::{Blank, Format};
-pub use names::{LONGEST_NAME, Name};
+pub use names::{LONGEST_NAME, Name, split_path};
 pub use save::Save;
 pub use shape::System;
 pub use stamp::Stamp;

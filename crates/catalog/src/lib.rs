@@ -27,7 +27,14 @@ oxiflipper_ui::areas! {
     connection: Connection = oxiflipper_area_connection::Connection, begun;
     agents: Agents = oxiflipper_area_agents::Agents;
     update: Update = oxiflipper_area_update::Update, begun;
-    parts: Parts = oxiflipper_area_parts::Parts;
+    parts: Parts = oxiflipper_area_parts::Parts, begun;
     settings: Settings = oxiflipper_area_settings::Settings;
     diagnostics: Diagnostics = oxiflipper_area_diagnostics::Diagnostics, begun;
+}
+
+pub use oxiflipper_area_pins::TvColors;
+
+/// The colors that go out with each picture of the display, for the TV of a Video Game Module.
+pub fn tv_colors<M: oxiflipper_ui::Memory>(system: &System<M>, look: &oxiflipper_ui::settings::Look) -> TvColors {
+    oxiflipper_area_pins::ForTv::tv_colors(&system.options.pins, look)
 }

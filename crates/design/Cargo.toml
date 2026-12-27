@@ -15,3 +15,7 @@ oxiflipper-golden.workspace = true
 
 [lints]
 workspace = true
+
+[features]
+# Without it all is drawn in our letters and with our icons, and the program is smaller.
+themes = []

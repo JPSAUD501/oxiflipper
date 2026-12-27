@@ -17,6 +17,7 @@ use crate::{
     problem,
     room::fill,
     stops::{Place, Stops},
+    words::Words,
 };
 
 /// How many are kept, with the one that runs. An agent asks for the result after the job ended.
@@ -34,7 +35,7 @@ pub enum End {
 pub(crate) struct Job {
     pub number: u32,
     /// As [`Operation::name`] has it.
-    operation: &'static str,
+    operation: Words<32>,
     /// None is the person, with the keys.
     pub by: Option<Actor>,
     effect: Effect,
@@ -59,10 +60,10 @@ pub(crate) struct Job {
 }
 
 impl Job {
-    fn new(operation: &'static str, effect: Effect, now: u64) -> Self {
+    fn new(operation: &str, effect: Effect, now: u64) -> Self {
         Self {
             number: 0,
-            operation,
+            operation: Words::end_of(operation),
             by: None,
             effect,
             state: JobState::Running,
@@ -104,7 +105,7 @@ impl Job {
         };
         Message {
             job: self.number,
-            operation: self.operation,
+            operation: self.operation.as_str(),
             by: self.by.as_ref().map(|by| actor(&by.who)),
             state: self.state,
             done: self.done,
@@ -156,17 +157,24 @@ impl<'a> Jobs<'a> {
 
     /// Starts one for a program, when none runs. It takes the place of the oldest that is kept, whose last event is given
     /// back.
-    pub fn start(&mut self, operation: Operation, by: Actor, entry: u32, now: u64) -> (u32, u32) {
+    pub fn start(
+        &mut self,
+        operation: Operation,
+        by: Actor,
+        entry: u32,
+        longest_ms: Option<u32>,
+        now: u64,
+    ) -> (u32, u32) {
         self.put(Job {
             by: Some(by),
-            ends_at: Some(now + u64::from(operation.longest_ms().unwrap_or(0))),
+            ends_at: longest_ms.map(|longest| now + u64::from(longest)),
             entry,
             ..Job::new(operation.name(), operation.effect(), now)
         })
     }
 
     /// The same, for the person.
-    pub fn start_for_person(&mut self, operation: &'static str, effect: Effect, now: u64) -> (u32, u32) {
+    pub fn start_for_person(&mut self, operation: &str, effect: Effect, now: u64) -> (u32, u32) {
         self.put(Job::new(operation, effect, now))
     }
 

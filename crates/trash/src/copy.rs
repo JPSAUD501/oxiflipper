@@ -1,14 +1,17 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::ControlFlow;
+use core::{cell::Cell, ops::ControlFlow};
 
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Files, Path, Stop};
-use oxiflipper_storage::{Error, Info};
+use oxiflipper_ports::{Files, Path, ROOM, Stop};
+use oxiflipper_storage::{Error, File, Info};
+use oxiflipper_update::Workspace;
 
 use crate::{
+    archive::Archive,
     folders::{Seen, Walk, clear, family, find_free, first, join, make_way, split},
     tar,
+    trash::FOLDER,
 };
 
 /// Where a copy is until it is whole, so that no half of one is ever in the folder that the person chose. What was left
@@ -16,7 +19,7 @@ use crate::{
 const HALF: &str = "/ext/.copy";
 
 /// Between two looks at the stop, and two steps of the bar.
-const PIECE: u64 = 16 * 1024;
+pub(crate) const PIECE: u64 = 16 * 1024;
 
 /// How a long job ended when nothing went wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -26,38 +29,64 @@ pub enum End {
     Stopped,
 }
 
+/// Who looks after a long job.
+pub struct Watch<'a> {
+    pub stop: &'a Stop,
+    /// Hears how many bytes are done by now.
+    pub each: &'a mut dyn FnMut(u64),
+    /// Set once the job has its place on the card. When it is still set after [`Error::Gone`] or [`Error::Changed`], the
+    /// card was out, and the same job goes on with it when it is back: each file that was done is still there and is not
+    /// done twice. Another card ends it with [`Error::Changed`] and this not set.
+    pub has_begun: &'a Cell<bool>,
+}
+
+/// Where a thing comes from and where it goes.
+pub enum Between<'a, 'f> {
+    One(&'a mut Files<'f>),
+    /// The card, and a disk image that is on it.
+    Two {
+        from: &'a mut Files<'f>,
+        to: &'a mut Files<'f>,
+    },
+}
+
+impl<'f> Between<'_, 'f> {
+    fn from(&mut self) -> &mut Files<'f> {
+        match self {
+            Self::One(files) | Self::Two { from: files, .. } => files,
+        }
+    }
+
+    fn to(&mut self) -> &mut Files<'f> {
+        match self {
+            Self::One(files) | Self::Two { to: files, .. } => files,
+        }
+    }
+}
+
 /// Copies a file, or a folder with all that is in it, and what belongs to it. Nothing may have the new name yet. It is there
-/// whole, or not at all. `each` hears how many bytes were copied by now.
+/// whole, or not at all.
 pub async fn copy(
-    files: &mut Files<'_>,
+    mut files: Between<'_, '_>,
     from: &str,
     to: &str,
     parts: &[&str],
-    stop: &Stop,
-    each: &mut dyn FnMut(u64),
+    watch: Watch<'_>,
 ) -> Result<End, Error> {
-    sweep(files).await?;
+    let goes_on = begin(files.to(), watch.has_begun).await?;
     let half = join(HALF, split(from).1).ok_or(Error::BadName)?;
-    let mut end = copy_beside(files, from, parts, stop, each).await;
+    let mut end = copy_beside(&mut files, from, parts, Job { watch, goes_on, done: 0 }).await;
     if end == Ok(End::Whole) {
-        end = carry(files, half.as_str(), to, parts).await.map(|()| End::Whole);
+        end = carry(files.to(), half.as_str(), to, parts).await.map(|()| End::Whole);
     }
-    tidy(files, end).await
+    tidy(files.to(), end).await
 }
 
-async fn copy_beside(
-    files: &mut Files<'_>,
-    from: &str,
-    parts: &[&str],
-    stop: &Stop,
-    each: &mut dyn FnMut(u64),
-) -> Result<End, Error> {
-    files.make_folder(Path::named(HALF)?).await?;
+async fn copy_beside(files: &mut Between<'_, '_>, from: &str, parts: &[&str], mut job: Job<'_>) -> Result<End, Error> {
     let folder = split(from).0.len();
-    let mut job = Job { stop, each, done: 0 };
     for (at, part) in family(from, parts).enumerate() {
         let part = part.ok_or(Error::BadName)?;
-        let info = match files.stat(Path::named(part.as_str())?).await {
+        let info = match files.from().stat(Path::named(part.as_str())?).await {
             // Not every thing has all of its parts.
             Err(Error::NotFound) if at > 0 => continue,
             info => info?,
@@ -68,19 +97,19 @@ async fn copy_beside(
             }
             continue;
         }
-        files.make_folder(Path::named(half_of(part.as_str(), folder)?.as_str())?).await?;
+        make_way(files.to(), half_of(part.as_str(), folder)?.as_str()).await?;
         let mut walk = Walk::new(part);
-        while let Some(seen) = walk.next(files).await? {
+        while let Some(seen) = walk.next(files.from()).await? {
             let half = match seen {
                 Seen::Left => continue,
                 Seen::TooLong(_) => return Err(Error::BadName),
                 Seen::File(_) | Seen::Folder(_) => half_of(walk.path(), folder)?,
             };
-            if stop.is_stopped() {
+            if job.watch.stop.is_stopped() {
                 return Ok(End::Stopped);
             }
             if let Seen::Folder(_) = seen {
-                files.make_folder(Path::named(half.as_str())?).await?;
+                make_way(files.to(), half.as_str()).await?;
             } else if job.copy_file(files, walk.path(), &half).await? == End::Stopped {
                 return Ok(End::Stopped);
             }
@@ -94,39 +123,182 @@ fn half_of(path: &str, folder: usize) -> Result<Line, Error> {
     join(HALF, path.get(folder + 1..).unwrap_or_default()).ok_or(Error::BadName)
 }
 
+/// The size of a file that was made before the card was out.
+async fn size_before(files: &mut Files<'_>, path: Path<'_>, goes_on: bool) -> Result<Option<u64>, Error> {
+    if !goes_on {
+        return Ok(None);
+    }
+    match files.stat(path).await {
+        Ok(info) => Ok(Some(info.size)),
+        Err(Error::NotFound) => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
 struct Job<'a> {
-    stop: &'a Stop,
-    each: &'a mut dyn FnMut(u64),
+    watch: Watch<'a>,
+    goes_on: bool,
     done: u64,
 }
 
 impl Job<'_> {
-    async fn copy_file(&mut self, files: &mut Files<'_>, from: &str, to: &Line) -> Result<End, Error> {
-        let mut file = files.open(Path::named(from)?).await?;
-        let size = file.size();
-        self.copy_part(files, &mut file, 0..size, to).await
+    fn add(&mut self, bytes: u64) {
+        self.done += bytes;
+        (self.watch.each)(self.done);
     }
 
-    async fn copy_part(
+    async fn copy_file(&mut self, files: &mut Between<'_, '_>, from: &str, to: &Line) -> Result<End, Error> {
+        let to = Path::named(to.as_str())?;
+        let mut file = files.from().open(Path::named(from)?).await?;
+        let size = file.size();
+        let before = size_before(files.to(), to, self.goes_on).await?;
+        if before == Some(size) {
+            self.add(size);
+            return Ok(End::Whole);
+        }
+        let mut at = 0;
+        match files {
+            Between::One(files) => {
+                let mut saving = files.save(to).await?;
+                while at < size {
+                    if self.watch.stop.is_stopped() {
+                        return Ok(End::Stopped);
+                    }
+                    let next = size.min(at + PIECE);
+                    saving.copy(&mut file, at..next).await?;
+                    self.add(next - at);
+                    at = next;
+                }
+                saving.finish().await?;
+            }
+            // The blocks of the image are in a file of the card. Whoever saves has the card for itself until that is over,
+            // and the image would never answer.
+            Between::Two { from, to: other } => {
+                if before.is_some() {
+                    other.delete(to).await?;
+                }
+                let mut new = other.create(to).await?;
+                let mut bytes = [0; ROOM];
+                while at < size {
+                    if self.watch.stop.is_stopped() {
+                        return Ok(End::Stopped);
+                    }
+                    let count = from.read(&mut file, at, &mut bytes).await?;
+                    if count == 0 {
+                        return Err(Error::Corrupt);
+                    }
+                    other.write(&mut new, at, &bytes[..count]).await?;
+                    self.add(count as u64);
+                    at += count as u64;
+                }
+            }
+        }
+        Ok(End::Whole)
+    }
+
+    async fn pack_file(
         &mut self,
-        files: &mut Files<'_>,
-        file: &mut oxiflipper_storage::File,
-        range: core::ops::Range<u64>,
-        to: &Line,
+        files: &mut Between<'_, '_>,
+        path: &str,
+        folder: usize,
+        info: Info,
+        new: &mut New,
     ) -> Result<End, Error> {
-        let mut saving = files.save(Path::named(to.as_str())?).await?;
-        let mut at = range.start;
-        while at < range.end {
-            if self.stop.is_stopped() {
+        let mut file = files.from().open(Path::named(path)?).await?;
+        new.head(files.to(), &path[folder + 1..], Some(info.size)).await?;
+        let mut at = 0;
+        while at < info.size {
+            if self.watch.stop.is_stopped() {
                 return Ok(End::Stopped);
             }
-            let next = range.end.min(at + PIECE);
-            saving.copy(file, at..next).await?;
-            self.done += next - at;
-            (self.each)(self.done);
-            at = next;
+            // Zeros fill the last block.
+            let mut bytes = [0; ROOM];
+            let count = files.from().read(&mut file, at, &mut bytes).await? as u64;
+            if count < info.size.min(at + ROOM as u64) - at {
+                return Err(Error::Corrupt);
+            }
+            new.write(files.to(), &bytes).await?;
+            self.add(count);
+            at += count;
         }
-        saving.finish().await?;
+        Ok(End::Whole)
+    }
+}
+
+/// Puts a file, or a folder with all that is in it, into a new .tar archive, which is there whole or not at all.
+pub async fn pack(mut files: Between<'_, '_>, from: &str, to: &str, watch: Watch<'_>) -> Result<End, Error> {
+    let goes_on = begin(files.to(), watch.has_begun).await?;
+    let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
+    let mut end = pack_beside(&mut files, from, half.as_str(), Job { watch, goes_on, done: 0 }).await;
+    if end == Ok(End::Whole) {
+        end = carry(files.to(), half.as_str(), to, &[]).await.map(|()| End::Whole);
+    }
+    tidy(files.to(), end).await
+}
+
+async fn pack_beside(files: &mut Between<'_, '_>, from: &str, half: &str, mut job: Job<'_>) -> Result<End, Error> {
+    let half = Path::named(half)?;
+    // It is one file, so it begins again.
+    if size_before(files.to(), half, job.goes_on).await?.is_some() {
+        files.to().delete(half).await?;
+    }
+    let mut new = New { file: files.to().create(half).await?, at: 0 };
+    let folder = split(from).0.len();
+    let path = Path::named(from)?;
+    let info = if path.rest().is_empty() { None } else { Some(files.from().stat(path).await?) };
+    if let Some(info) = info.filter(|info| !info.is_folder) {
+        if job.pack_file(files, from, folder, info, &mut new).await? == End::Stopped {
+            return Ok(End::Stopped);
+        }
+        return new.finish(files.to()).await;
+    }
+    new.head(files.to(), &from[folder + 1..], None).await?;
+    let mut walk = Walk::new(Line::whole(from).ok_or(Error::BadName)?);
+    while let Some(seen) = walk.next(files.from()).await? {
+        if job.watch.stop.is_stopped() {
+            return Ok(End::Stopped);
+        }
+        match seen {
+            Seen::Left => {}
+            Seen::TooLong(_) => return Err(Error::BadName),
+            Seen::Folder(_) if [HALF, FOLDER].contains(&walk.path()) => walk.skip(),
+            Seen::Folder(_) => new.head(files.to(), &walk.path()[folder + 1..], None).await?,
+            Seen::File(info) => {
+                if job.pack_file(files, walk.path(), folder, info, &mut new).await? == End::Stopped {
+                    return Ok(End::Stopped);
+                }
+            }
+        }
+    }
+    new.finish(files.to()).await
+}
+
+/// An archive that is being written.
+struct New {
+    file: File,
+    at: u64,
+}
+
+impl New {
+    async fn write(&mut self, files: &mut Files<'_>, block: &tar::Block) -> Result<(), Error> {
+        files.write(&mut self.file, self.at, block).await?;
+        self.at += block.len() as u64;
+        Ok(())
+    }
+
+    async fn head(&mut self, files: &mut Files<'_>, name: &str, size: Option<u64>) -> Result<(), Error> {
+        let (long, head) = tar::heads(name, size)?;
+        for block in long.iter().flatten().chain([&head]) {
+            self.write(files, block).await?;
+        }
+        Ok(())
+    }
+
+    /// Two blocks of zeros say that it is over.
+    async fn finish(&mut self, files: &mut Files<'_>) -> Result<End, Error> {
+        for _ in 0..2 {
+            self.write(files, &[0; ROOM]).await?;
+        }
         Ok(End::Whole)
     }
 }
@@ -202,40 +374,41 @@ pub async fn merge(files: &mut Files<'_>, from: &str, to: &str) -> Result<u32, E
     }
 }
 
-/// Takes the files out of a .tar archive into a new folder, which is there whole or not at all, and gives how many they
-/// were. `each` hears how much of the archive is done, in bytes.
+/// Takes the files out of an archive into a new folder, which is there whole or not at all, and gives how many they were.
+/// It is a .tar, and [`archive_end`](crate::archive_end) says which ones can be packed as well. Those are unpacked in
+/// `space`. What `watch` hears is how much of the archive is done.
 ///
-/// [`Error::Corrupt`] is for what is no archive, and [`Error::BadName`] for one with a name that the card cannot have, or
-/// that leads out of the folder.
+/// [`Error::Corrupt`] is for what is no archive or is not whole, and [`Error::BadName`] for one with a name that the card
+/// cannot have, or that leads out of the folder.
 pub async fn unpack(
-    files: &mut Files<'_>,
+    mut files: Between<'_, '_>,
     archive: &str,
     to: &str,
-    stop: &Stop,
-    each: &mut dyn FnMut(u64),
+    space: &mut Workspace,
+    watch: Watch<'_>,
 ) -> Result<(End, u32), Error> {
-    sweep(files).await?;
+    let goes_on = begin(files.to(), watch.has_begun).await?;
     let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
     let mut count = 0;
-    let mut end = unpack_beside(files, archive, half.as_str(), stop, each, &mut count).await;
+    let mut end = unpack_beside(&mut files, archive, half.as_str(), space, (watch, goes_on), &mut count).await;
     if end == Ok(End::Whole) {
-        end = carry(files, half.as_str(), to, &[]).await.map(|()| End::Whole);
+        end = carry(files.to(), half.as_str(), to, &[]).await.map(|()| End::Whole);
     }
-    Ok((tidy(files, end).await?, count))
+    Ok((tidy(files.to(), end).await?, count))
 }
 
 async fn unpack_beside(
-    files: &mut Files<'_>,
+    files: &mut Between<'_, '_>,
     archive: &str,
     half: &str,
-    stop: &Stop,
-    each: &mut dyn FnMut(u64),
+    space: &mut Workspace,
+    (watch, goes_on): (Watch<'_>, bool),
     count: &mut u32,
 ) -> Result<End, Error> {
-    let mut file = files.open(Path::named(archive)?).await?;
-    make_way(files, half).await?;
+    let mut archive = Archive::open(files.from(), archive, space).await?;
+    make_way(files.to(), half).await?;
     let mut at = 0;
-    while let Some((member, next)) = tar::next(files, &mut file, at).await? {
+    while let Some((member, next)) = tar::next(files.from(), &mut archive, at).await? {
         if !member.is_safe() {
             return Err(Error::BadName);
         }
@@ -246,18 +419,71 @@ async fn unpack_beside(
         }
         let path = join(half, name).ok_or(Error::BadName)?;
         if member.is_folder {
-            make_way(files, path.as_str()).await?;
+            make_way(files.to(), path.as_str()).await?;
             continue;
         }
-        make_way(files, split(path.as_str()).0).await?;
-        let mut job = Job { stop, each: &mut |done| each(member.at + done), done: 0 };
-        let range = member.at..member.at + member.size;
-        if job.copy_part(files, &mut file, range, &path).await? == End::Stopped {
-            return Ok(End::Stopped);
-        }
+        make_way(files.to(), split(path.as_str()).0).await?;
         *count += 1;
+        let path = Path::named(path.as_str())?;
+        let before = size_before(files.to(), path, goes_on).await?;
+        if before == Some(member.size) {
+            continue;
+        }
+        let (mut from, end) = (member.at, member.at + member.size);
+        let files = match files {
+            Between::One(files) => files,
+            // As with a copy.
+            Between::Two { from: files, to } => {
+                if before.is_some() {
+                    to.delete(path).await?;
+                }
+                let mut new = to.create(path).await?;
+                while from < end {
+                    if watch.stop.is_stopped() {
+                        return Ok(End::Stopped);
+                    }
+                    let mut bytes = [0; ROOM];
+                    let room = bytes.len().min(usize::try_from(end - from).unwrap_or(ROOM));
+                    let count = archive.read(*files, from, &mut bytes[..room]).await?;
+                    if count == 0 {
+                        return Err(Error::Corrupt);
+                    }
+                    to.write(&mut new, from - member.at, &bytes[..count]).await?;
+                    from += count as u64;
+                    (watch.each)(archive.done(from));
+                }
+                continue;
+            }
+        };
+        let mut saving = files.save(path).await?;
+        while from < end {
+            if watch.stop.is_stopped() {
+                return Ok(End::Stopped);
+            }
+            from = archive.copy(&mut saving, from..end).await?;
+            (watch.each)(archive.done(from));
+        }
+        saving.finish().await?;
     }
-    if at == 0 { Err(Error::Corrupt) } else { Ok(End::Whole) }
+    if at == 0 { Err(Error::Corrupt) } else { archive.finish(files.from(), watch.stop).await }
+}
+
+/// Makes the place where the job is until it is whole, or finds the one that it has. It says whether it goes on there.
+async fn begin(files: &mut Files<'_>, has_begun: &Cell<bool>) -> Result<bool, Error> {
+    let half = Path::named(HALF)?;
+    if has_begun.get() {
+        return match files.stat(half).await {
+            Err(Error::NotFound) => {
+                has_begun.set(false);
+                Err(Error::Changed)
+            }
+            found => found.map(|_| true),
+        };
+    }
+    sweep(files).await?;
+    files.make_folder(half).await?;
+    has_begun.set(true);
+    Ok(false)
 }
 
 async fn sweep(files: &mut Files<'_>) -> Result<(), Error> {
@@ -267,9 +493,12 @@ async fn sweep(files: &mut Files<'_>) -> Result<(), Error> {
     }
 }
 
-/// Takes away what is left of it. How it ended matters more than whether that worked.
+/// Takes away what is left of it. How it ended matters more than whether that worked. What a card has that is out waits
+/// there for the job to go on.
 async fn tidy(files: &mut Files<'_>, end: Result<End, Error>) -> Result<End, Error> {
-    let _ = sweep(files).await;
+    if !matches!(end, Err(Error::Gone | Error::Changed)) {
+        let _ = sweep(files).await;
+    }
     end
 }
 

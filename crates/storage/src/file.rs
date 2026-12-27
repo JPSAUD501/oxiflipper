@@ -186,7 +186,7 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn create_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
-        let (folder, name) = names::split(path).ok_or(Error::IsAFolder)?;
+        let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;
         let mut folder = self.folder(shape, folder, None).await?;
         let (span, short) = self.make_room(shape, &mut folder, name, None).await?;
@@ -373,7 +373,7 @@ impl<B: Blocks> Storage<B> {
             self.cache.store(&mut self.card, slot, block).await?;
             return Ok(count);
         }
-        if self.in_pieces && at - file.valid > ZEROS {
+        if self.is_in_pieces() && at - file.valid > ZEROS {
             check_size(shape, at)?;
             let zeros = ZEROS - file.valid % ZEROS;
             self.add(shape, file, file.valid, Bytes::Zeros(zeros), 0).await?;

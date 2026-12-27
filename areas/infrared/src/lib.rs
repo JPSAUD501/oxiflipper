@@ -168,21 +168,12 @@ impl Infrared {
         }
     }
 
-    fn with(mut self, options: &Options) -> Self {
-        self.goes_by(options);
-        self
-    }
-
     const fn goes_by(&mut self, options: &Options) {
         (self.through, self.hear_as, self.layer) = (options.through(self.takes_over), options.hear_as, options.layer);
     }
 
     fn is_sending(&self) -> bool {
         matches!(self.nature().says, Says::SendingWhileHeld | Says::Signal(Signal::Sending))
-    }
-
-    fn of(path: Line, then: Goal) -> Self {
-        Self { path, ..Self::new(Screen::Opening { then }, Keys::Saved(Names::default())) }
     }
 }
 
@@ -326,8 +317,10 @@ impl Area for Infrared {
                 self.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
             }
-            Screen::Sending { .. } => {
-                self.screen = Screen::Sent { is_stopped: true };
+            Screen::Sending { how, .. } => {
+                // It is the only end that a held one has.
+                let is_stopped = *how != How::Held || self.gave.number == 0;
+                self.screen = Screen::Sent { is_stopped };
                 return Change::Opened.into();
             }
             _ => return self.cut_short(),
@@ -341,7 +334,7 @@ impl Area for Infrared {
             return Change::Stay.into();
         }
         self.gave.number = done;
-        if let Screen::Sent { is_stopped: true } = self.screen { Change::Progress } else { Change::Stay }.into()
+        if let Screen::Sent { .. } = self.screen { Change::Progress } else { Change::Stay }.into()
     }
 
     fn work(&self) -> Option<Work> {
@@ -407,7 +400,9 @@ impl Area for Infrared {
                 let from = self.from;
                 self.go(from)
             }
-            (Returned::Answer(Answer::Yes | Answer::Picked(_) | Answer::NotDone(_)), _) => Change::Returned.into(),
+            (Returned::Answer(Answer::Yes | Answer::Folder(_) | Answer::Picked(_) | Answer::NotDone(_)), _) => {
+                Change::Returned.into()
+            }
             (Returned::NotOpened(code), screen) => {
                 let (heading, before) = match screen {
                     Screen::Edit { selected } => (words::NOTHING_CHANGED, Goal::Edit(*selected)),
@@ -457,8 +452,7 @@ impl Area for Infrared {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        *self = Self::asked(request, around.options)?;
-        Ok(())
+        self.asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {

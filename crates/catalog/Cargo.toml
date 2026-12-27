@@ -36,10 +36,11 @@ oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
-aes = "0.9"
-ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
+oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
+aes = "0.9"
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
 # The tests go over what is only begun, too.
@@ -55,7 +56,10 @@ oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-known-cards = { path = "../../protocols/cards" }
 oxiflipper-libraries = { path = "../../tools/libraries" }
+oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-packages.workspace = true
+oxiflipper-packs = { path = "../packs" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
@@ -65,10 +69,12 @@ oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-trash = { path = "../trash" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 oxiflipper-update.workspace = true
 oxiflipper-weather = { path = "../../protocols/weather" }
+oxiflipper-whole.workspace = true
 p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]

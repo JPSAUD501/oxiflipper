@@ -26,10 +26,14 @@ impl Program {
     pub fn mark(self, body: &[u8]) -> [u8; Self::MARK] {
         let mut sum = Crc::new();
         sum.add(body);
+        self.mark_of(sum, body.len())
+    }
+
+    fn mark_of(self, mut sum: Crc, length: usize) -> [u8; Self::MARK] {
         let mut mark = [0; Self::MARK];
         mark[..4].copy_from_slice(Self::NAME);
         mark[4] = self.number();
-        mark[8..12].copy_from_slice(&(body.len() as u32).to_le_bytes());
+        mark[8..12].copy_from_slice(&(length as u32).to_le_bytes());
         sum.add(&mark[..12]);
         mark[12..].copy_from_slice(&sum.sum().to_le_bytes());
         mark
@@ -42,28 +46,17 @@ impl Program {
 
     /// Whether the resident part is at the start of the flash.
     pub fn is_resident_there(flash: &mut impl Flash) -> bool {
-        let mut sum = Crc::new();
+        let mut marked = Marked::default();
         let mut bytes = [0; 256];
-        let mut mark = [0; Self::MARK];
         for page in Page::span(0..Page::RESIDENT) {
             for from in (0..PAGE).step_by(bytes.len()) {
                 if flash.read(page, from, &mut bytes).is_err() {
                     return false;
                 }
-                let is_last = usize::from(page.number()) * PAGE + from + bytes.len() == Self::RESIDENT;
-                if is_last && let Some((body, end)) = bytes.split_last_chunk() {
-                    sum.add(body);
-                    mark = *end;
-                } else {
-                    sum.add(&bytes);
-                }
+                marked.add(&bytes);
             }
         }
-        sum.add(&mark[..12]);
-        mark.starts_with(Self::NAME)
-            && mark[4] == Self::Resident.number()
-            && mark[8..12] == ((Self::RESIDENT - Self::MARK) as u32).to_le_bytes()
-            && mark[12..] == sum.sum().to_le_bytes()
+        marked.is(Self::Resident)
     }
 
     const fn number(self) -> u8 {
@@ -71,5 +64,31 @@ impl Program {
             Self::Resident => 1,
             Self::Updater => 2,
         }
+    }
+}
+
+/// Looks for the mark of a program that comes in pieces, each at least as long as the mark.
+#[derive(Default)]
+pub struct Marked {
+    sum: Crc,
+    length: usize,
+    /// The last bytes that came. They are the mark, when nothing comes after them.
+    end: [u8; Program::MARK],
+}
+
+impl Marked {
+    pub fn add(&mut self, piece: &[u8]) {
+        if self.length > 0 {
+            self.sum.add(&self.end);
+        }
+        let Some((body, end)) = piece.split_last_chunk() else { return };
+        self.sum.add(body);
+        self.end = *end;
+        self.length += piece.len();
+    }
+
+    /// Whether what came is this program, whole.
+    pub fn is(&self, program: Program) -> bool {
+        self.length > 0 && self.end == program.mark_of(self.sum, self.length - Program::MARK)
     }
 }

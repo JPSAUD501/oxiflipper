@@ -1,0 +1,21 @@
+Frequências de Sub-GHz
+
+O que costuma estar em cada uma, em MHz.
+
+300     Portões (Linear)
+310     Garagens (Security+ 2.0), X10
+315     Carros e garagens na América do Norte
+318     Portões e garagens (MegaCode)
+390     Garagens na América do Norte
+430,5   Leitores de porta (ZKTeco)
+433,42  Persianas (Somfy)
+433,92  Portões, carros, alarmes e sensores em quase todo o mundo
+434,42  Portões (Sommer)
+868,35  Portões e alarmes na Europa
+868,8   Portões na Europa (Sommer)
+868,95  Medidores de água e de calor na Europa
+915     Sensores nas Américas
+
+O que se pode enviar, e onde, depende do país. Ouvir um sinal não quer dizer que você pode enviar ali.
+
+O chip de rádio é feito para 300 a 348, 387 a 464 e 779 a 928. Fora disso, enviar pode queimar o rádio e afetar aparelhos médicos.

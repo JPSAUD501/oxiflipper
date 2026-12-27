@@ -6,6 +6,8 @@
 use std::{env, error::Error, fs, path::Path};
 
 fn main() -> Result<(), Box<dyn Error>> {
+    // Functions that came out the same are one. The library of the compiler alone has a few of them twice.
+    println!("cargo::rustc-link-arg-bins=--icf=all");
     let folder = env::var("OUT_DIR")?;
     for program in ["resident", "updater"] {
         let script = format!("{program}.x");

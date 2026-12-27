@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::cell::Cell;
+
 use embassy_futures::select::{Either, select};
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_design::{Line, Text};
@@ -9,7 +11,9 @@ use oxiflipper_ports::{
     mods::{About, Answer, Delete, Installed, Key, Listed, Refusal, Right, Rights, Trouble, Trust, Wiring},
 };
 use oxiflipper_storage::Error;
-use oxiflipper_trash::{Put, Who, clear, copy, find_free, make_way, measure, put, restore, room, split};
+use oxiflipper_trash::{
+    Between, Put, Watch, Who, clear, copy, find_free, make_way, measure, put, restore, room, split,
+};
 
 use super::{
     APPS, DATA, Keeper, Machine, OWN,
@@ -227,7 +231,8 @@ impl<M: Machine> Keeper<'_, M> {
         self.throw_away().await.map_err(trouble)?;
         make_way(&mut files, OWN).await.map_err(trouble)?;
         let each = &mut |done: u64| counter.show(Item::Progress(u32::try_from(done).unwrap_or(total), total));
-        copy(&mut files, from, NEW, &[], &Stop::new(), each).await.map_err(trouble)?;
+        let watch = Watch { stop: &Stop::new(), each, has_begun: &Cell::new(false) };
+        copy(Between::One(&mut files), from, NEW, &[], watch).await.map_err(trouble)?;
         let mut file = Reader::open(self.card, path(NEW).map_err(trouble)?).await.map_err(trouble)?;
         let copied = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
         if !copied.package().is(&wanted) {

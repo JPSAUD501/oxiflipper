@@ -2,6 +2,8 @@
 
 //! What a program asks for by the name of an operation, what the display says meanwhile, and what the program gets.
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::{Content, Icon, Line, Message, Name, Picture, Progress, View};
 use oxiflipper_ports::Limits;
 use oxiflipper_ports::codes::{
@@ -72,7 +74,8 @@ const LOOKS: u32 = 10;
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Asked {
     Send {
-        times: u32,
+        /// None is for as long as the program holds the button.
+        times: Option<NonZeroU32>,
     },
     Listen,
     Facts,
@@ -123,7 +126,8 @@ impl Subghz {
         let (asked, path) = match request {
             Request::SignalSend(request) => {
                 self.which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
-                (Asked::Send { times: request.times.max(1) }, request.path)
+                let times = (!request.is_held).then(|| NonZeroU32::new(request.times).unwrap_or(NonZeroU32::MIN));
+                (Asked::Send { times }, request.path)
             }
             Request::SubghzListen(request) => {
                 self.listen_for_one(request.frequency, request.modulation, false, request.takes_sensors)?;
@@ -299,7 +303,10 @@ impl Subghz {
     pub(crate) fn asked_work(&self, asked: Asked) -> Option<Work> {
         let path = self.path.clone();
         Some(match asked {
-            Asked::Send { times } => Work::Send(self.sending(What::File(path), self.which, How::Times(times))),
+            Asked::Send { times } => {
+                let how = times.map_or(How::Held, |times| How::Times(times.get()));
+                Work::Send(self.sending(What::File(path), self.which, how))
+            }
             Asked::Listen => Work::Listen(self.radio.listening),
             Asked::Facts => Work::Open { what: What::File(path) },
             Asked::Decode { which } => Work::Decode { what: What::File(path), opens: Some(which) },
