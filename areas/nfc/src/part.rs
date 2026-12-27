@@ -145,6 +145,12 @@ impl Cards for Every {
     const CARDS: Families = Families::ALL;
 }
 
+impl Cut for Every {
+    /// Nobody goes by it: this one has whatever a screen needs.
+    const NUMBER: u8 = 0;
+    const HAS: Groups = Groups(u32::MAX);
+}
+
 /// Whether this part has it.
 pub(crate) const fn has<C: Cut>(group: Group) -> bool {
     C::HAS.has(group)
@@ -426,6 +432,8 @@ impl Nfc {
         !matches!(self.back(), Step::Leave)
     }
 }
+
+pub(crate) const WHOLE: &dyn Door<Nfc> = &DoorTo::<Every>(PhantomData);
 
 /// The door of a part.
 pub(crate) struct DoorTo<C>(PhantomData<C>);

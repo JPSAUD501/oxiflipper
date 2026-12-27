@@ -512,6 +512,12 @@ pub trait Area: Default + Stays + Sized {
         &Whole
     }
 
+    /// The code of all parts as one, for a program that has it in flash. What more than one part needs is there once then,
+    /// and with [`Area::code`] of each it is in there as often as there are parts. An area with none is taken by its parts.
+    fn whole_code() -> Option<&'static dyn Door<Self>> {
+        None
+    }
+
     /// Opens in its own room, or gives nothing when it does not have this, as when a file is not what its name says. It is
     /// as its [`Default`] then, so this only sets what is another than there. The room is gone when it gives nothing. Only
     /// the first screen of the device is as the person left it: it begins anew, or stays as it was when it gives nothing.

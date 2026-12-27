@@ -219,6 +219,21 @@ pub async fn work<N: Near>(
     }
 }
 
+/// The same with the code of all parts as one: see [`Area::whole_code`](oxiflipper_ui::Area::whole_code).
+pub async fn work_whole<N: Near>(
+    work: &Work,
+    permit: Option<&Permit>,
+    ports: Ports<'_, N>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    match parts::whole(work, permit, ports, held, stop, tell).await {
+        Ending::Done if stop.is_stopped() => Ending::Stopped,
+        ending => ending,
+    }
+}
+
 /// The same for a command of the cable, which can take more than one work and has a permit for all of them. The memory is
 /// lent to it, and nothing of the card that the screens have goes to the command. It opens the file that the work is about.
 pub async fn typed<N: Near>(

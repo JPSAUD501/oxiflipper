@@ -269,8 +269,7 @@ static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Where the shell is made, because it is too large to be moved there.
 type Room = MaybeUninit<Shell<System<Rooms>>>;
 /// A work, with the memory of its area.
-/// With the number of the part that does it.
-type Given = (Order<Work>, u8, Held<Rooms>);
+type Given = (Order<Work>, Held<Rooms>);
 type Jobs = Runner<Given, Found, 2>;
 
 /// What the last work had of its area, on the way back.
@@ -366,7 +365,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
     );
     let mut rings = Rings::new(defmt::unwrap!(memory));
     loop {
-        let (running, (Order { work, permit, place, .. }, part, mut held)) = jobs.next().await;
+        let (running, (Order { work, permit, place, .. }, mut held)) = jobs.next().await;
         DROP.reset();
         let (stop, clock) = (running.stop(), &Ticking);
         let ending = match (&work, &mut held) {
@@ -376,7 +375,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
                 let job = || {
                     let permit = permit.as_ref();
                     let lent = jobs::nfc::Lent { shared, rings: &mut rings, random, files, held };
-                    weighed(jobs::nfc::work(part, work, permit, lent, stop, &tell))
+                    weighed(jobs::nfc::work(work, permit, lent, stop, &tell))
                 };
                 match select(running.run(clock, job), DROP.wait()).await {
                     Either::First(ending) => ending,
@@ -604,7 +603,6 @@ fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waitin
         Some(order)
     });
     let Some(order) = order else { return };
-    let part = order.work.part.part;
     let Some(order) = shell.whole(order) else {
         // Its screen is gone by now.
         REPORT.over.fetch_add(1, Relaxed);
@@ -613,7 +611,7 @@ fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waitin
     let held = defmt::unwrap!(shell.lend(order.place), "somebody else has it");
     let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
     ENDING.reset();
-    if jobs.start(Job { number, effect, needs, work: (order, part, held) }).is_err() {
+    if jobs.start(Job { number, effect, needs, work: (order, held) }).is_err() {
         shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
     }
 }

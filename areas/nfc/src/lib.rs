@@ -40,7 +40,7 @@ use card::{Acts, Does, Felica, Find, Lacks, Second, Secrets, folder};
 pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unread};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
-pub use job::{Ports, converse, parts, typed, work};
+pub use job::{Ports, converse, parts, typed, work, work_whole};
 pub use part::Family;
 use part::{Cut, Deed, Group, has};
 
@@ -1617,6 +1617,10 @@ impl Area for Nfc {
 
     fn code(part: u8) -> &'static dyn Door<Self> {
         part::door(part)
+    }
+
+    fn whole_code() -> Option<&'static dyn Door<Self>> {
+        Some(part::WHOLE)
     }
 
     fn retreat(&mut self, _: &mut Around<'_, '_, NoOptions>) -> bool {

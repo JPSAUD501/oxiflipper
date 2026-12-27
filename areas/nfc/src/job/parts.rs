@@ -29,10 +29,7 @@ macro_rules! parts {
             stop: &Stop,
             tell: &Tell<'_, Found>,
         ) -> Result<(), ProblemCode> {
-            let permit = permit.filter(|permit| permit.effect() == work.effect());
-            if work.effect() > Effect::Listens && permit.is_none() {
-                return Err(ProblemCode::Refused);
-            }
+            let permit = allowed(work, permit)?;
             if held.give_back() && !matches!(work, Work::Open { .. }) {
                 tell.fact(Found::Gone).await;
                 return Ok(());
@@ -262,6 +259,32 @@ parts! { on:
     }
 }
 
+/// What this work may do. What does more than to listen goes on only with its own permit.
+fn allowed<'p>(work: &Work, permit: Option<&'p Permit>) -> Result<Option<&'p Permit>, ProblemCode> {
+    let permit = permit.filter(|permit| permit.effect() == work.effect());
+    if work.effect() > Effect::Listens && permit.is_none() { Err(ProblemCode::Refused) } else { Ok(permit) }
+}
+
+/// Any work of the screens, for a program that has the code of all parts as one.
+pub(super) async fn whole<N: Near>(
+    work: &Work,
+    permit: Option<&Permit>,
+    ports: Ports<'_, N>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    let permit = match allowed(work, permit) {
+        Ok(permit) => permit,
+        Err(code) => return Ending::Failed(code),
+    };
+    if held.give_back() && !matches!(work, Work::Open { .. }) {
+        tell.fact(Found::Gone).await;
+        return Ending::Done;
+    }
+    ending(all(work, Doing::new(ports, permit, held, stop, tell)).await, tell).await
+}
+
 /// A work for the cable, which has the code of every part at once.
 pub(super) async fn typed<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> Result<(), Trouble> {
     if let Some(Source::File(path)) = work.of()
@@ -280,6 +303,10 @@ pub(super) async fn typed<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> 
             return Ok(());
         }
     }
+    all(work, on).await
+}
+
+async fn all<N: Near>(work: &Work, mut on: Doing<'_, N, Every>) -> Result<(), Trouble> {
     match work {
         Work::Begin => Ok(()),
         Work::Open { path } => on.open(path).await,

@@ -60,7 +60,7 @@ impl Memory for Rooms {
     }
 
     fn code<A: Area>(&mut self, part: PartId) -> Result<&'static dyn Door<A>, NotHere> {
-        Ok(A::code(part.part))
+        Ok(A::whole_code().unwrap_or_else(|| A::code(part.part)))
     }
 
     fn put_away<T: Stays, U: Stays>(
