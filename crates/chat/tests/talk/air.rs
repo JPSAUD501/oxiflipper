@@ -115,7 +115,7 @@ impl Packets for Side {
             return Poll::Pending;
         }
         into[..packet.len()].copy_from_slice(&packet);
-        Poll::Ready(Ok(Packet { length: packet.len(), strength: -400 }))
+        Poll::Ready(Ok(Packet { length: packet.len(), strength: -400, quality: 0 }))
     }
 
     fn is_hearing(&mut self) -> bool {

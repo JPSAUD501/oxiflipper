@@ -198,7 +198,10 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
 
     fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>> {
         match self.packets.look(into) {
-            Ok(Some(packet)) => Poll::Ready(Ok(Packet { length: packet.length, strength: tenths(packet.strength) })),
+            Ok(Some(packet)) => {
+                let cc1101::Received { length, strength, quality } = packet;
+                Poll::Ready(Ok(Packet { length, strength: tenths(strength), quality }))
+            }
             Ok(None) => {
                 wake_after(cx, LOOK);
                 Poll::Pending

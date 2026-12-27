@@ -122,6 +122,7 @@ A test drives both chips over the monitor of the emulator, and is all that is ar
 | --- | --- | --- |
 | CC1101 | [`subghz_radio_test.rs`](../../firmware/examples/subghz_radio_test.rs) | [`subghz.py`](../../scripts/radios-test/subghz.py) |
 | The same, as a job of the firmware has it | [`subghz_test.rs`](../../firmware/examples/subghz_test.rs) | [`run.py`](../../scripts/subghz-test/run.py) |
+| Light and radio, for an app from the card | [`air_test.rs`](../../firmware/examples/air_test.rs) | [`run.py`](../../scripts/air-test/run.py) |
 | ST25R3916 | [`nfc_radio_test.rs`](../../firmware/examples/nfc_radio_test.rs) | [`nfc.py`](../../scripts/radios-test/nfc.py) |
 | The same, with cards of each family | [`nfc_test.rs`](../../firmware/examples/nfc_test.rs) | [`cards.py`](../../scripts/radios-test/cards.py) |
 

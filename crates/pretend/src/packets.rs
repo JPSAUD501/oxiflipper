@@ -58,7 +58,7 @@ impl ports::Packets for Radio {
             return Poll::Pending;
         };
         into[..bytes.len()].copy_from_slice(&bytes);
-        Poll::Ready(Ok(Packet { length: bytes.len(), strength: -500 }))
+        Poll::Ready(Ok(Packet { length: bytes.len(), strength: -500, quality: 0 }))
     }
 
     fn is_hearing(&mut self) -> bool {
