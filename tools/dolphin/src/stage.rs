@@ -97,8 +97,12 @@ impl Water {
         water
     }
 
+    pub const fn on_row(self, row: i32) -> Self {
+        Self { row, ..self }
+    }
+
     /// How often something that takes so many milliseconds went by. In all of the story that is a whole number.
-    fn turns(&self, each: u32) -> f32 {
+    pub fn turns(&self, each: u32) -> f32 {
         (self.seconds * 1000.0 / each as f32).round() * self.time / self.seconds
     }
 
@@ -138,7 +142,8 @@ impl Water {
         self.float(x)
     }
 
-    fn parts(&mut self, body: Option<Wading>) {
+    /// It goes around this body.
+    pub fn parts(&mut self, body: Option<Wading>) {
         if let Some(place) = self.wading.iter_mut().find(|place| place.is_none()) {
             *place = body;
         }
@@ -202,6 +207,17 @@ impl Water {
         self.sea().draw(&mut canvas);
         for (x, y) in on.places() {
             on.dot(x, y, if canvas.is_dark(x, y) { light.ink() } else { light.sky() });
+        }
+    }
+
+    /// Only the surface, over what is there, for a picture in which one sees what is under it as well. It ends at who is in
+    /// it, and is light on what is dark.
+    pub fn cut(&self, on: &mut Picture) {
+        let mut frame = Frame::new();
+        let mut canvas = Canvas::new(&mut frame, Turn::Portrait, Moment::default());
+        self.sea().draw_cut(&mut canvas);
+        for (x, y) in on.places().filter(|(x, y)| canvas.is_dark(*x, *y)) {
+            on.dot(x, y, if on.is_dark(x, y) { Ink::Light } else { Ink::Dark });
         }
     }
 

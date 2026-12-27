@@ -103,14 +103,19 @@ impl Dolphin {
 
     /// On whole dots and in steps of two degrees. In between, its edge would tremble instead of moving.
     pub fn settles(self) -> Self {
+        self.settles_by(&HOME)
+    }
+
+    /// The same, so that this pose stays as it is.
+    pub fn settles_by(self, rest: &Self) -> Self {
         let near = |value: f32, rest: f32| ((value - rest) / 2.0).round() * 2.0 + rest;
         Self {
             at: (self.at.0.round(), self.at.1.round()),
-            heading: near(self.heading, HOME.heading),
-            bend: near(self.bend, HOME.bend),
-            tail: near(self.tail, HOME.tail),
-            nod: near(self.nod, HOME.nod),
-            fin: near(self.fin, HOME.fin),
+            heading: near(self.heading, rest.heading),
+            bend: near(self.bend, rest.bend),
+            tail: near(self.tail, rest.tail),
+            nod: near(self.nod, rest.nod),
+            fin: near(self.fin, rest.fin),
             ..self
         }
     }

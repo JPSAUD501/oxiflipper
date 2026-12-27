@@ -18,22 +18,30 @@ mod stage;
 mod stories;
 mod theme;
 mod things;
+mod upright;
 
 use std::{fs, io, path::Path};
 
-use theme::Animation;
+use theme::{ACROSS, Animation, Film, Held};
 
 const THEME: &str = "themes/Oxi";
 
 fn main() -> io::Result<()> {
     let words: Vec<String> = std::env::args().skip(1).collect();
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
     match words[..] {
         [] => {
-            let animations = drawn(&[]);
-            animations.iter().try_for_each(Animation::check).map_err(io::Error::other)?;
-            theme::save(&animations, &root.join(THEME))
+            let (animations, upright) = drawn(&[]);
+            for (film, held) in animations
+                .iter()
+                .map(|one| (&one.film, &ACROSS))
+                .chain(upright.iter().map(|one| (&one.1, &upright::HELD)))
+            {
+                film.check(held).map_err(io::Error::other)?;
+            }
+            let theme = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..").join(THEME);
+            theme::save(&animations, &theme)?;
+            upright.iter().try_for_each(|(name, film)| film.save(&theme.join("Anims").join(name).join("upright")))
         }
         ["sheets", folder, ref names @ ..] => look(folder, names, sheet::save),
         ["films", folder, ref names @ ..] => look(folder, names, sheet::save_film),
@@ -45,19 +53,25 @@ fn main() -> io::Result<()> {
     }
 }
 
-fn look(folder: &str, names: &[&str], save: fn(&Animation, &Path) -> io::Result<()>) -> io::Result<()> {
+fn look(folder: &str, names: &[&str], save: fn(&str, &Film, &Path) -> io::Result<()>) -> io::Result<()> {
     fs::create_dir_all(folder)?;
-    drawn(names).iter().try_for_each(|animation| save(animation, Path::new(folder)))
+    let (animations, upright) = drawn(names);
+    animations.iter().try_for_each(|one| save(one.name, &one.film, Path::new(folder)))?;
+    upright.iter().try_for_each(|(name, film)| save(&format!("{name}.upright"), film, Path::new(folder)))
 }
 
 /// Those with these names, or all of them, and says how long each is and what is wrong with it.
-fn drawn(names: &[&str]) -> Vec<Animation> {
+fn drawn(names: &[&str]) -> (Vec<Animation>, Vec<(&'static str, Film)>) {
     let stories: Vec<_> = stories::all().filter(|story| names.is_empty() || names.contains(&story.name)).collect();
     let animations = stories::draw(&stories);
-    for animation in &animations {
-        let (pictures, order) = animation.pictures();
-        let wrong = animation.check().err().unwrap_or_default();
-        println!("{:12} {:3} steps {:3} pictures {wrong}", animation.name, order.len(), pictures.len());
-    }
-    animations
+    let upright = upright::draw(|name| stories.iter().any(|story| story.name == name));
+    animations.iter().for_each(|one| say(one.name, "", &one.film, &ACROSS));
+    upright.iter().for_each(|(name, film)| say(name, "upright", film, &upright::HELD));
+    (animations, upright)
+}
+
+fn say(name: &str, form: &str, film: &Film, held: &Held) {
+    let (pictures, order) = film.pictures();
+    let wrong = film.check(held).err().unwrap_or_default();
+    println!("{name:12} {form:8} {:3} steps {:3} pictures {wrong}", order.len(), pictures.len());
 }

@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 
 use oxiflipper_files::{Part, Place, Reader};
 use oxiflipper_packs::{
-    Animation, AnimationReader, BUILT_IN, Bubble, BubbleReader, Card, Conditions, Entry, Flaw, Font, Frame, Home,
+    Animation, AnimationReader, BUILT_IN, Bubble, BubbleReader, Card, Conditions, Entry, Flaw, Font, Form, Frame, Home,
     ManifestReader, Notices, Pace, Path, PictureReader, Playing, Size, Slides, Span, Spelling, Stay, Tally, Turn,
     slide_length,
 };
@@ -277,7 +277,7 @@ impl<'s> Screen<'s> {
 
     /// Only one that has all of its pictures, as in Momentum.
     fn open(&self, home: Home<'_>, name: &str) -> Option<(&'s [u8], Animation)> {
-        let meta = self.file(Path::Animation { home, name })?;
+        let meta = self.file(Path::Animation { home, name, form: Form::Wide })?;
         let animation = animation(meta).ok()?;
         let steps = usize::from(animation.passive()) + usize::from(animation.active());
         let has_all = (0..steps).all(|step| {

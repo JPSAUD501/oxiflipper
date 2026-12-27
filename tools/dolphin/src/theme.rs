@@ -13,6 +13,26 @@ use crate::{
 pub const WIDTH: i32 = 128;
 pub const HEIGHT: i32 = 64;
 
+/// The display as it is held, and what is at the same place in it whenever a story begins or ends.
+pub struct Held {
+    pub width: i32,
+    pub height: i32,
+    pub home: fn() -> Picture,
+    pub sea: i32,
+    /// Below this row it is only the water that moves.
+    pub acts: i32,
+}
+
+pub const ACROSS: Held = Held { width: WIDTH, height: HEIGHT, home, sea: SEA, acts: SEA };
+
+fn home() -> Picture {
+    let mut home = Picture::new(WIDTH, HEIGHT);
+    let mut water = Water::new(0.0, 1.0);
+    water.show(&mut home, HOME);
+    water.draw(&mut home, Light::Day);
+    home
+}
+
 pub struct Animation {
     pub name: &'static str,
     /// From 0, which is glad, to 14.
@@ -21,6 +41,11 @@ pub struct Animation {
     pub level: [u8; 2],
     /// How often it comes, next to the others.
     pub weight: u8,
+    pub film: Film,
+}
+
+/// The pictures of an animation for one way to hold the display, and how they play.
+pub struct Film {
     pub per_second: u8,
     /// It goes round by itself. A picture that is there twice is one file.
     pub passive: Vec<Picture>,
@@ -37,24 +62,24 @@ const RESTS: u16 = 4;
 const MOST_STEPS: usize = 254;
 
 /// So many seconds, each picture drawn from its time.
-pub fn film(seconds: u8, per_second: u8, draw: fn(&mut Picture, f32)) -> Vec<Picture> {
+pub fn film(held: &Held, seconds: u8, per_second: u8, draw: fn(&mut Picture, f32)) -> Vec<Picture> {
     let picture = |step| {
-        let mut picture = Picture::new(WIDTH, HEIGHT);
+        let mut picture = Picture::new(held.width, held.height);
         draw(&mut picture, step as f32 / f32::from(per_second));
         picture
     };
     let mut pictures: Vec<Picture> = (0..u16::from(seconds) * u16::from(per_second)).map(picture).collect();
-    let (mut held, last) = (0, pictures.len() - 1);
+    let (mut waited, last) = (0, pictures.len() - 1);
     // The last one is home, and is always shown.
     for step in 1..last {
         // Each picture costs battery, and room on the card. What is quick gets one for each step, what is slow does not.
-        let waits = match changes(&pictures[step], &pictures[step - 1]) {
+        let waits = match changes(&pictures[step], &pictures[step - 1], held.acts) {
             0 => 4,
             1..=SMALL => 1,
             _ => 0,
         };
-        held = if held < waits { held + 1 } else { 0 };
-        if held > 0 {
+        waited = if waited < waits { waited + 1 } else { 0 };
+        if waited > 0 {
             pictures[step] = pictures[step - 1].clone();
         }
     }
@@ -64,24 +89,25 @@ pub fn film(seconds: u8, per_second: u8, draw: fn(&mut Picture, f32)) -> Vec<Pic
 /// So many dots are a small change: the dolphin drifts by about one dot, or something small moves by a few.
 const SMALL: usize = 100;
 
-/// How many dots differ over the water.
-fn changes(one: &Picture, other: &Picture) -> usize {
-    let over_water = one.places().take_while(|(_, y)| *y < SEA);
-    over_water.filter(|(x, y)| one.is_dark(*x, *y) != other.is_dark(*x, *y)).count()
+/// How many dots differ over this row.
+fn changes(one: &Picture, other: &Picture, row: i32) -> usize {
+    let there = one.places().take_while(|(_, y)| *y < row);
+    there.filter(|(x, y)| one.is_dark(*x, *y) != other.is_dark(*x, *y)).count()
 }
 
-impl Animation {
+impl Film {
     /// What each firmware that reads these can play, and what makes one go over into the next.
-    pub fn check(&self) -> Result<(), String> {
+    pub fn check(&self, held: &Held) -> Result<(), String> {
         let steps = self.passive.len() + self.active.len();
         if steps > MOST_STEPS {
-            return Err(format!("{} has {steps} steps, and {MOST_STEPS} is the most", self.name));
+            return Err(format!("it has {steps} steps, and {MOST_STEPS} is the most"));
         }
-        let home = home();
+        let home = (held.home)();
         let ends = [self.passive.first(), self.passive.last(), self.active.first(), self.active.last()];
         let names = ["first", "last", "first after a key", "last after a key"];
-        match ends.iter().zip(names).find(|(picture, _)| picture.is_none_or(|picture| !is_home(picture, &home))) {
-            Some((_, name)) => Err(format!("the {name} picture of {} is not at home", self.name)),
+        let is_away = |picture: &Option<&Picture>| picture.is_none_or(|picture| !is_home(picture, &home, held.sea));
+        match ends.iter().zip(names).find(|(picture, _)| is_away(picture)) {
+            Some((_, name)) => Err(format!("its {name} picture is not at home")),
             None => Ok(()),
         }
     }
@@ -99,10 +125,10 @@ impl Animation {
         (pictures, order)
     }
 
-    fn text(&self, order: &[usize]) -> String {
+    fn text(&self, (width, height): (i32, i32), order: &[usize]) -> String {
         let order: Vec<String> = order.iter().map(usize::to_string).collect();
         format!(
-            "Filetype: Flipper Animation\nVersion: 1\n\nWidth: {WIDTH}\nHeight: {HEIGHT}\nPassive frames: {}\n\
+            "Filetype: Flipper Animation\nVersion: 1\n\nWidth: {width}\nHeight: {height}\nPassive frames: {}\n\
              Active frames: {}\nFrames order: {}\nActive cycles: 1\nFrame rate: {}\nDuration: {}\n\
              Active cooldown: {RESTS}\n\nBubble slots: 0\n",
             self.passive.len(),
@@ -113,28 +139,20 @@ impl Animation {
         )
     }
 
-    fn save(&self, folder: &Path) -> io::Result<()> {
+    /// A folder with the pictures and the text that says how they play.
+    pub fn save(&self, folder: &Path) -> io::Result<()> {
         fs::create_dir_all(folder)?;
         let (pictures, order) = self.pictures();
         for (number, picture) in pictures.iter().enumerate() {
             picture.save(&folder.join(format!("frame_{number}.png")))?;
         }
-        fs::write(folder.join("meta.txt"), self.text(&order))
+        fs::write(folder.join("meta.txt"), self.text((pictures[0].width, pictures[0].height), &order))
     }
 }
 
-/// The dolphin at rest in the water, as each story begins.
-fn home() -> Picture {
-    let mut home = Picture::new(WIDTH, HEIGHT);
-    let mut water = Water::new(0.0, 1.0);
-    water.show(&mut home, HOME);
-    water.draw(&mut home, Light::Day);
-    home
-}
-
-/// It is on its way with the waves, so it may be as far from there as it gets in one step.
-fn is_home(picture: &Picture, home: &Picture) -> bool {
-    changes(picture, home) < SMALL
+/// The dolphin is on its way with the waves, so it may be as far from home as it gets in one step.
+fn is_home(picture: &Picture, home: &Picture, sea: i32) -> bool {
+    changes(picture, home, sea) < SMALL
 }
 
 /// Writes all of them in the place of what is there.
@@ -151,7 +169,7 @@ pub fn save(animations: &[Animation], folder: &Path) -> io::Result<()> {
             "\nName: {name}\nMin butthurt: {}\nMax butthurt: {}\nMin level: {}\nMax level: {}\nWeight: {weight}\n",
             anger[0], anger[1], level[0], level[1]
         );
-        animation.save(&folder.join(name))?;
+        animation.film.save(&folder.join(name))?;
     }
     fs::write(folder.join("manifest.txt"), list)
 }

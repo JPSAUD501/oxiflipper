@@ -6,10 +6,10 @@
 //! A story is drawn from the time alone, so how many pictures it has in a second is only a number. All of them begin and
 //! end with the dolphin at home, as [`stage`](crate::stage) says. The upper right corner stays empty for the clock.
 
-mod deep;
-mod moods;
-mod night;
-mod surface;
+pub mod deep;
+pub mod moods;
+pub mod night;
+pub mod surface;
 
 use std::panic::resume_unwind;
 
@@ -18,7 +18,7 @@ use crate::{
     motion::{eased, thrown},
     picture::{Ink, Picture, Point},
     stage::{HOME, SEA},
-    theme::{Animation, film},
+    theme::{ACROSS, Animation, Film, film},
 };
 
 pub struct Story {
@@ -39,15 +39,13 @@ struct Part {
 
 impl Story {
     pub fn draw(&self) -> Animation {
-        let film = |part: &Part| film(part.seconds, self.per_second, part.draw);
+        let film = |part: &Part| film(&ACROSS, part.seconds, self.per_second, part.draw);
         Animation {
             name: self.name,
             anger: self.anger,
             level: self.level,
             weight: self.weight,
-            per_second: self.per_second,
-            passive: film(&self.passive),
-            active: film(&self.active),
+            film: Film { per_second: self.per_second, passive: film(&self.passive), active: film(&self.active) },
         }
     }
 }
@@ -90,17 +88,17 @@ fn forehead(dolphin: Dolphin) -> Point {
 }
 
 /// So many lines, one after the other.
-fn call(time: f32, from: f32, lines: usize) -> Vec<f32> {
+pub fn call(time: f32, from: f32, lines: usize) -> Vec<f32> {
     (0..lines).map(|line| (time - from - 0.22 * line as f32) / 0.9).collect()
 }
 
 /// Its fin, as it greets with that.
-fn greeting(time: f32) -> f32 {
+pub fn greeting(time: f32) -> f32 {
     66.0 + 28.0 * (time * 12.0).sin()
 }
 
 /// 1 in a moment, and less just before and after it.
-fn bump(time: f32, moment: f32, wide: f32) -> f32 {
+pub fn bump(time: f32, moment: f32, wide: f32) -> f32 {
     1.0 - eased(0.0, wide, (time - moment).abs())
 }
 

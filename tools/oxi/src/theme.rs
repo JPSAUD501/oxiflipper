@@ -39,7 +39,8 @@ pub fn command() -> Command {
                 .long_about(
                     "Makes a theme out of PNG pictures and letters, the same files that Momentum's packer makes. A theme is \
                      a folder with one or more of these in it:\n\n  \
-                     Anims  a manifest.txt, and a folder for each animation, with frame_0.png and a meta.txt\n  \
+                     Anims  a manifest.txt, and a folder for each animation, with frame_0.png and a meta.txt.\n         \
+                     A folder upright in there has the same for the display held upright, 64 by 128\n  \
                      Icons  folders with PNG pictures, or with a folder of them and a file `frame_rate` for one that moves\n  \
                      Fonts  letters of u8g2, as .c or .u8f\n\n\
                      Your files stay as they are. It takes the place of a theme that it made before, and of nothing else \

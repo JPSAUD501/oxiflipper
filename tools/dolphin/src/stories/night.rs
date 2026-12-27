@@ -63,7 +63,7 @@ pub const ALL: [Story; 5] = [
 const LIT: Dolphin = Dolphin { is_moonlit: true, ..HOME };
 
 /// One that falls, from its first place to its last.
-fn shooting_star(on: &mut Picture, from: Point, to: Point, age: f32) {
+pub fn shooting_star(on: &mut Picture, from: Point, to: Point, age: f32) {
     if !(0.0..0.9).contains(&age) {
         return;
     }
@@ -148,7 +148,7 @@ fn dozes(on: &mut Picture, time: f32) {
 }
 
 /// How the light of the tower goes round, by the part of its turn. It is seen while it shines to this side.
-fn turning(turn: f32) -> Option<(f32, f32)> {
+pub fn turning(turn: f32) -> Option<(f32, f32)> {
     let (sin, cos) = (turn * std::f32::consts::TAU).sin_cos();
     (sin > 0.0 && (0.0..1.0).contains(&turn)).then_some((8.0 - 60.0 * cos, 5.0 + 11.0 * sin))
 }
@@ -364,7 +364,7 @@ fn dotted(on: &mut Picture, from: Point, to: Point, part: f32) {
 }
 
 /// So many of its stars, and so many of the lines between them.
-fn figure(on: &mut Picture, dolphin: Dolphin, stars: f32, lines: f32, has_eye: bool) {
+pub fn figure(on: &mut Picture, dolphin: Dolphin, stars: f32, lines: f32, has_eye: bool) {
     let points = FIGURE.map(|(at, up)| dolphin.place(at, up)).map(|(x, y)| (x.round(), y.round()));
     for (one, from) in points.iter().enumerate() {
         dotted(on, *from, points[(one + 1) % points.len()], (lines - one as f32).clamp(0.0, 1.0));

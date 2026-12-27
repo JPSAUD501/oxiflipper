@@ -10,7 +10,7 @@ use std::{
 };
 
 use oxiflipper_animations::{Does, Hour, Ours, Says, Thing, World};
-use oxiflipper_design::{Canvas, Content, Frame, Journey, Key, Moment, Turn, View};
+use oxiflipper_design::{Canvas, Content, Frame, Journey, Key, Moment, Motion, Turn, View};
 use oxiflipper_gallery::ACTS;
 use oxiflipper_ui::Language;
 
@@ -104,7 +104,7 @@ pub fn save(folder: &Path, names: &[&str]) -> io::Result<()> {
             let pictures: Vec<Frame> = ages
                 .map(|age| {
                     let mut frame = Frame::new();
-                    let moment = Moment { now: age, age, ..Moment::default() };
+                    let moment = Moment { now: age, age, motion: Motion::Full, ..Moment::default() };
                     act(&mut Canvas::new(&mut frame, turn, moment), Language::English);
                     frame
                 })
@@ -132,7 +132,7 @@ fn draw(scene: &Scene, turn: Turn) -> Vec<Frame> {
                 ours.turns_to(*does, now);
             }
             let mut frame = Frame::new();
-            let moment = Moment { now, age, ..Moment::default() };
+            let moment = Moment { now, age, motion: Motion::Full, ..Moment::default() };
             ours.draw(&mut Canvas::new(&mut frame, turn, moment), scene.world, scene.says);
             frame
         })

@@ -236,27 +236,12 @@ impl<'a> Sea<'a> {
 
     /// The same in some of the columns.
     pub fn draw_in(&self, canvas: &mut Canvas<'_>, columns: Range<i32>) {
-        let width = canvas.width();
-        // It climbs onto what is just over it: there is no light between the two.
-        let climbs = |x: i32| {
-            let row = self.surface(x);
-            let is_near = !self.is_covered(x) && !canvas.is_dark(x, row - 1) && canvas.is_dark(x, row - 2);
-            if is_near { row - 1 } else { row }
-        };
-        let mut rows = [0i32; if WIDTH > HEIGHT { WIDTH } else { HEIGHT } + 2];
-        for (row, x) in rows.iter_mut().zip(-1..=width) {
-            *row = climbs(x);
-        }
-        for x in columns.start.max(0)..columns.end.min(width) {
-            let [before, row, after] = [0, 1, 2].map(|next| rows[x as usize + next]);
-            // No dot of it stands alone.
-            let row = if before == after { before } else { row };
-            rows[x as usize + 1] = row;
+        let rows = self.rows(canvas);
+        for x in columns.start.max(0)..columns.end.min(canvas.width()) {
+            let row = rows[x as usize + 1];
             let water = if x < self.dark_to { Ink::Dark } else { Ink::Clear };
             canvas.fill(Area::new(x, row, 1, canvas.height() - row), water);
-            // Where it is steep it has no gaps.
-            let (top, bottom) = (row.min(before + 1), row.max(before - 1));
-            canvas.fill(Area::new(x, top, 1, bottom - top + 1), Ink::Dark);
+            draw_line(canvas, x, &rows);
             // Under a large wave they are higher, too.
             let deep = self.row - nearest(0.7 * self.large.lifts(x as f32));
             for (mark, went) in Mark::ALL.iter().zip(self.tide.marks) {
@@ -266,6 +251,36 @@ impl<'a> Sea<'a> {
                 }
             }
         }
+    }
+
+    /// The surface alone, where one sees what is under it as well. It ends at what lies in the water.
+    pub fn draw_cut(&self, canvas: &mut Canvas<'_>) {
+        let rows = self.rows(canvas);
+        for x in (0..canvas.width()).filter(|x| !self.is_covered(*x)) {
+            draw_line(canvas, x, &rows);
+        }
+    }
+
+    /// The row of the surface in each column, from the one before the first of them to the one after the last.
+    fn rows(&self, canvas: &Canvas<'_>) -> Rows {
+        let width = canvas.width();
+        // It climbs onto what is just over it: there is no light between the two.
+        let climbs = |x: i32| {
+            let row = self.surface(x);
+            let is_near = !self.is_covered(x) && !canvas.is_dark(x, row - 1) && canvas.is_dark(x, row - 2);
+            if is_near { row - 1 } else { row }
+        };
+        let mut rows = [0; _];
+        for (row, x) in rows.iter_mut().zip(-1..=width) {
+            *row = climbs(x);
+        }
+        // No dot of it stands alone.
+        for x in 1..=width.max(0) as usize {
+            if rows[x - 1] == rows[x + 1] {
+                rows[x] = rows[x - 1];
+            }
+        }
+        rows
     }
 
     /// The drops, and the water around somebody who is drawn already, in some of the columns.
@@ -313,6 +328,15 @@ impl<'a> Sea<'a> {
         let long = if time > 0.12 { 2 } else { 1 };
         canvas.fill(Area::new(nearest(x), nearest(y + FALLS / 2.0 * time * time), 1, long), Ink::Dark);
     }
+}
+
+type Rows = [i32; if WIDTH > HEIGHT { WIDTH } else { HEIGHT } + 2];
+
+/// The surface in this column. Where it is steep it has no gaps.
+fn draw_line(canvas: &mut Canvas<'_>, x: i32, rows: &Rows) {
+    let (before, row) = (rows[x as usize], rows[x as usize + 1]);
+    let (top, bottom) = (row.min(before + 1), row.max(before - 1));
+    canvas.fill(Area::new(x, top, 1, bottom - top + 1), Ink::Dark);
 }
 
 /// Runs away from where it began, and gets lower as it does.

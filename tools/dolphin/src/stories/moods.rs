@@ -145,7 +145,7 @@ fn sun_helps(on: &mut Picture, time: f32) {
 }
 
 /// A flower that somebody holds by its stem.
-fn flower(on: &mut Picture, (x, y): Point) {
+pub fn flower(on: &mut Picture, (x, y): Point) {
     on.lines(&[(x, y), (x + 1.0, y + 5.0), (x, y + 10.0)], 1.0, DARK);
     for petal in 0..5 {
         let (sin, cos) = (petal as f32 * std::f32::consts::TAU / 5.0 - 0.3).sin_cos();

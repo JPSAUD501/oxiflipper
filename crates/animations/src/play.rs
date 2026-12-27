@@ -6,8 +6,8 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::Place;
 use oxiflipper_packs::{
-    AnimationReader, Bubble, BubbleReader, Entry, Frame, Home, ManifestReader, Path, PictureReader, Playing, Size,
-    Span, Spelling, Tally, Turn,
+    AnimationReader, Bubble, BubbleReader, Entry, Form, Frame, Home, ManifestReader, Path, PictureReader, Playing,
+    Size, Span, Spelling, Stood, Tally, Together, Turn,
 };
 use oxiflipper_ports::{Clock, Files, Path as OnCard, Random};
 use oxiflipper_storage::{Error, File};
@@ -66,7 +66,7 @@ pub async fn play<F: From<Piece>>(
             Some(picked) => {
                 stage.last = picked.name.clone();
                 let stood = resumed.filter(|paused| paused.name == picked.name).map(|paused| paused.stood);
-                stage.perform(&picked, stood).await?
+                stage.show(&picked, stood).await?
             }
             None => false,
         };
@@ -91,6 +91,23 @@ struct Picked {
     butthurt: Span,
     level: Span,
     from: Source,
+}
+
+/// Why an animation is not on the stage any more.
+enum End {
+    /// It is time for another one.
+    Over,
+    /// Not all of it could be read.
+    Unread,
+    /// The person holds the display another way, and it was here by then.
+    Turned(Stood),
+}
+
+/// Where the pictures of an animation are.
+enum Pictures {
+    /// In a file for each.
+    Each,
+    Together(File),
 }
 
 /// Whose list it is from.
@@ -232,22 +249,51 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         self.find(&mut file, takes).await
     }
 
-    /// Plays one until it is time for another. Says whether all of it could be read.
-    async fn perform(&mut self, picked: &Picked, stood: Option<oxiflipper_packs::Stood>) -> Result<bool, Error> {
+    /// Plays one until it is time for another, with the pictures for how the display is held when it has them. Says whether
+    /// all of it could be read.
+    async fn show(&mut self, picked: &Picked, mut stood: Option<Stood>) -> Result<bool, Error> {
+        'turned: loop {
+            let forms = match self.play.form {
+                Form::Wide => &[Form::Wide][..],
+                Form::Upright => &[Form::Upright, Form::Wide],
+            };
+            for form in forms {
+                match self.perform(picked, *form, stood).await? {
+                    End::Over => return Ok(true),
+                    End::Unread => {}
+                    End::Turned(at) => {
+                        // The steps are others there.
+                        stood = Some(Stood { step: 0, ..at });
+                        continue 'turned;
+                    }
+                }
+            }
+            return Ok(false);
+        }
+    }
+
+    async fn perform(&mut self, picked: &Picked, form: Form, stood: Option<Stood>) -> Result<End, Error> {
         let theme = self.play.theme.clone();
         let (home, name) = (picked.from.home(theme.as_str()), picked.name.as_str());
-        let Some(mut meta) = self.open(Path::Animation { home, name }).await? else { return Ok(false) };
-        let mut reader = AnimationReader::new();
+        let Some(mut meta) = self.open(Path::Animation { home, name, form }).await? else { return Ok(End::Unread) };
+        let mut reader = AnimationReader::of(form);
         let reading = self.tools.files.read_text(&mut meta, Place::START, |part| {
             // A bubble that is wrong is left out.
             let _ = reader.read(&part);
             ControlFlow::<()>::Continue(())
         });
         if let Err(error) = reading.await {
-            return none_of::<()>(error).map(|_| false);
+            return none_of::<()>(error).map(|_| End::Unread);
         }
-        let Ok(animation) = reader.finish() else { return Ok(false) };
+        let Ok(animation) = reader.finish() else { return Ok(End::Unread) };
         let size = animation.size;
+        let mut pictures = match form {
+            Form::Wide => Pictures::Each,
+            Form::Upright => match self.open(Path::Together { home, name }).await? {
+                Some(file) => Pictures::Together(file),
+                None => return Ok(End::Unread),
+            },
+        };
         let mut playing = Playing::new(animation, self.play.pace, self.chance()[0], self.now());
         if let Some(stood) = stood {
             playing.stand(stood, self.chance()[0], self.now());
@@ -262,8 +308,8 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             let number = Some(playing.picture());
             let is_other = shown != number;
             if is_other && next != number {
-                if !self.picture(home, name, playing.picture(), size).await? {
-                    return Ok(false);
+                if !self.picture(home, name, playing.picture(), size, &mut pictures).await? {
+                    return Ok(End::Unread);
                 }
                 next = number;
             }
@@ -274,8 +320,8 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             }
             let coming = playing.next_picture();
             if ![shown, next].contains(&Some(coming)) {
-                if !self.picture(home, name, coming, size).await? {
-                    return Ok(false);
+                if !self.picture(home, name, coming, size, &mut pictures).await? {
+                    return Ok(End::Unread);
                 }
                 next = Some(coming);
             }
@@ -285,10 +331,10 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
                 let end = playing.ends_at().filter(|end| (end.wrapping_sub(step) as i32) < 0);
                 let turn = match self.wait(end.unwrap_or(step)).await {
                     Some(play) => match self.follow(play, picked, &mut playing) {
-                        Some(turn) => turn,
-                        None => return Ok(true),
+                        ControlFlow::Continue(turn) => turn,
+                        ControlFlow::Break(end) => return Ok(end),
                     },
-                    None if playing.has_ended(self.now()) => return Ok(true),
+                    None if playing.has_ended(self.now()) => return Ok(End::Over),
                     None => playing.tick(self.now(), self.chance()[0]),
                 };
                 if turn != Turn::Nothing {
@@ -309,21 +355,25 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         }
     }
 
-    /// Goes on with another value. There is no turn when this one may not play any more.
-    fn follow(&mut self, play: Play, picked: &Picked, playing: &mut Playing) -> Option<Turn> {
+    /// Goes on with another value, or says why this one may not play any more.
+    fn follow(&mut self, play: Play, picked: &Picked, playing: &mut Playing) -> ControlFlow<End, Turn> {
         let before = mem::replace(&mut self.play, play);
         if before.theme != self.play.theme {
             self.last = Name::default();
-            return None;
+            return ControlFlow::Break(End::Over);
         }
         if before.others != self.play.others || !picked.may_stay(&self.play) {
-            return None;
+            return ControlFlow::Break(End::Over);
+        }
+        if before.form != self.play.form {
+            return ControlFlow::Break(End::Turned(playing.stood(self.now())));
         }
         if before.pace != self.play.pace {
             playing.set_pace(self.play.pace, self.now());
         }
         let is_pressed = before.pressed != self.play.pressed;
-        Some(if is_pressed { playing.press(self.now(), self.chance()[0]) } else { Turn::Nothing })
+        let turn = if is_pressed { playing.press(self.now(), self.chance()[0]) } else { Turn::Nothing };
+        ControlFlow::Continue(turn)
     }
 
     /// The first bubble from this place on.
@@ -340,18 +390,39 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
     }
 
     /// Reads a picture and gives it to the screen, as the next one. Says whether it is there and whole.
-    async fn picture(&mut self, home: Home<'_>, name: &str, number: u8, size: Size) -> Result<bool, Error> {
-        let path = |spelling| Path::AnimationPicture { home, name, frame: Frame { number, spelling } };
-        let mut opened = self.open(path(Spelling::Short)).await?;
-        if opened.is_none() {
-            opened = self.open(path(Spelling::TwoDigits)).await?;
-        }
-        let Some(mut file) = opened else { return Ok(false) };
+    async fn picture(
+        &mut self,
+        home: Home<'_>,
+        name: &str,
+        number: u8,
+        size: Size,
+        pictures: &mut Pictures,
+    ) -> Result<bool, Error> {
+        let mut own;
+        let (file, mut at, form) = match pictures {
+            Pictures::Each => {
+                let path = |spelling| Path::AnimationPicture { home, name, frame: Frame { number, spelling } };
+                own = self.open(path(Spelling::Short)).await?;
+                if own.is_none() {
+                    own = self.open(path(Spelling::TwoDigits)).await?;
+                }
+                let Some(file) = &mut own else { return Ok(false) };
+                (file, 0, Form::Wide)
+            }
+            Pictures::Together(file) => {
+                let mut place = [0; Together::PLACE];
+                let count = match self.tools.files.read(file, Together::at(number), &mut place).await {
+                    Ok(count) => count,
+                    Err(error) => return none_of::<()>(error).map(|_| false),
+                };
+                let Some(at) = Together::place(&place[..count]) else { return Ok(false) };
+                (file, at, Form::Upright)
+            }
+        };
         let Bench { picture, piece } = &mut *self.tools.bench;
         let Ok(mut reader) = PictureReader::new(size, picture) else { return Ok(false) };
-        let mut at = 0;
         loop {
-            let count = match self.tools.files.read(&mut file, at, piece).await {
+            let count = match self.tools.files.read(file, at, piece).await {
                 Ok(count) => count,
                 Err(error) => return none_of::<()>(error).map(|_| false),
             };
@@ -363,7 +434,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         if reader.finish().is_err() {
             return Ok(false);
         }
-        self.says(Piece::Size(size)).await;
+        self.says(Piece::Size(size, form)).await;
         for (rows, at) in self.tools.bench.picture[..size.bytes()].chunks(Piece::DOTS).zip(0..) {
             let mut dots = [0; Piece::DOTS];
             // The first dot is the highest bit in the picture, and the lowest where it is drawn.

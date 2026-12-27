@@ -11,6 +11,7 @@ What is written here was **read** in Momentum and compared with its own code on 
   Anims/manifest.txt           which animations there are, and for whom
   Anims/ANIMATION/meta.txt     how one plays, and what the dolphin says
   Anims/ANIMATION/frame_0.bm   its pictures
+  Anims/ANIMATION/upright/     meta.txt and frames.bms, for the display held upright. This one is ours
   Icons/GROUP/ICON.bmx         an icon
   Icons/GROUP/ICON/meta        an icon that moves
   Icons/GROUP/ICON/frame_00.bm its pictures
@@ -24,6 +25,16 @@ What is written here was **read** in Momentum and compared with its own code on 
 - **The pictures of an animation are `frame_0.bm`, and those of an icon `frame_00.bm`.** Momentum's document has the first for both, and its packer makes the right ones. So a pack made by hand can have the other, and [`Frame`](../../crates/packs/src/folder.rs) can name both.
 - **There is no file for an icon called `.icon`.** The nearest thing is the folder of an icon that moves, whose `meta` has the width, the height, the pictures in a second and how many there are.
 - **Slides** (`hdgr`) are several pictures in one file, for a person to go through. The firmware shows them after an update.
+
+## Held upright
+
+Every picture of Momentum is made for the display held across. Ours turns, so an animation can have a folder `upright` in its own, with a `meta.txt` and pictures of up to 64 by 128 dots. For who draws them it is an animation like any other, with its own steps, its own speed and its own bubbles, whose places are those of the display held upright. Its name, its level and its weight are in the list already.
+
+- **On the card all of them are in one file,** `frames.bms`, which `oxi theme pack` makes of the PNG pictures. It starts with the place of each of the 256 pictures that there can be, in four bytes, or 0 where there is none. What is there is a `.bm` as any other. The others need a file for each picture, because Momentum asks for that, and a card is slow with thousands of files: each one is written, listed and found by its name.
+- **The other pictures stay needed.** They show when the display lies, and on every other firmware.
+- **Another firmware does not mind.** It opens what the `meta.txt` of the animation names, and nothing else (**read** in Momentum). Its packer passes over a folder in an animation, so a pack made with it comes without these and still plays.
+- **When they are missing, or one of them is wrong,** the pictures for the display held across show instead. Half of one fits. It is not made smaller, because that takes the thin lines and the small letters away. A [camera](../../crates/animations/src/camera.rs) looks at the half where something happens, and goes to the rest from time to time. The picture stands on the lower edge, its sky goes on up to the clock, dark by night, and what the dolphin says is in there, in lines that fit. With less motion the camera stays where it is.
+- **When the person turns the display,** the same animation goes on with the other pictures from its first step, and leaves when it would have.
 
 ## Read in pieces
 
@@ -47,7 +58,7 @@ Animations are not in it, only how many can play. They are read from their own f
 - **What is too large is packed all the same,** because Momentum may show it, and the check says that this device will not.
 - **What would never be used is named.** An animation that is not in `manifest.txt` is one, and is left out.
 - **A folder that `oxi` did not make stays,** and so does one that was changed since, until the person says `--over`. A hidden file, `.oxi-packed`, has what was made. The old theme goes only when the new one is whole. The folder that is read is never written, whatever is asked.
-- **The preview is the home screen of our own shell,** with the pictures of each animation. Letters and icons stand below it by themselves, because no screen draws with them yet.
+- **The preview is the home screen of our own shell,** with the pictures of each animation, first held across and then upright. Letters and icons stand below it by themselves, because no screen draws with them yet.
 
 Where Momentum's packer goes wrong, ours does not follow:
 
@@ -67,7 +78,7 @@ A pack comes from anywhere. What is wrong hides nothing else, and always has an 
 
 | What | Limit | Beyond it |
 | --- | --- | --- |
-| Picture | 128 by 64 | `TooLarge`: ours stays, or the animation that says that something is wrong |
+| Picture | 128 by 64, and 64 by 128 in `upright` | `TooLarge`: ours stays, or the other pictures of the animation, or the animation that says that something is wrong |
 | Picture that ends early | | `CutShort`. Bytes after the last dot do not matter |
 | Pictures of one animation, icon or file | numbers from 0 to 255 | an error |
 | Steps of an animation, both parts | 255 | an error, and the animation does not play |

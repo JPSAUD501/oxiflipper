@@ -10,6 +10,7 @@
 
 mod moves;
 mod things;
+mod upright;
 
 use core::cell::Cell;
 
@@ -103,10 +104,9 @@ const FLOATS_NOD: f32 = 6.0;
 /// The surface is this far under the middle of its body. So one sees its back, its fin, its eye and its beak, and not its
 /// belly nor its tail.
 const FLOATS: i32 = 1;
-/// From the middle to its tail, to its beak and to the top of its fin.
+/// From the middle to its tail and to its beak.
 const BEHIND: i32 = 38;
 const AHEAD: i32 = 20;
-const OVER: i32 = 15;
 
 /// All of it since the last key, in milliseconds. It gets sleepy, and sooner at night, and the light of the display goes off
 /// 30 seconds after the key. By then it moves no more.
@@ -146,84 +146,11 @@ impl Ours {
         let moment = canvas.moment();
         let is_still = moment.motion == Motion::Less;
         let mut score = self.play(moment, world, says);
-        let layout = Layout::of(canvas, says.as_ref(), score.said);
-
-        // Where it floats, and how the water has it there.
-        let (from, time) = (score.from, score.time as f32);
-        let place = quick(time / GOES_TO);
-        let mix = |from: f32, to: f32, part: f32| from + (to - from) * part;
-        let row = from.map_or(layout.row, |from| mix(from.row, layout.row, place));
-        for splash in &mut score.splashes[1..] {
-            splash.x += nearest(layout.x) as i16;
-        }
-        let sea = Sea::new(nearest(row), score.clock, if is_still { &[] } else { &score.splashes });
-        let mut dolphin = score.dolphin(is_still);
-        let (ahead, up) = dolphin.at;
-        // Under the water and in the air the swell does nothing to it.
-        let floats = (1.0 - up.abs() / 14.0).max(0.0);
-        let x = layout.x + ahead * layout.reach;
-        // To get its head up it lets its tail down.
-        dolphin.heading += sea.slope(x) * floats + 1.4 * up.clamp(0.0, 8.0) * floats;
-        dolphin.at = (x, row - FLOATS as f32 - up + sea.sinks(x) * floats);
-        if let Some(from) = from {
-            // The first picture after the key has some of it already, and its eye all of it.
-            let part = quick((time + 50.0) / TURNS_TO);
-            let eye = Eye { lid: mix(from.dolphin.eye.lid, dolphin.eye.lid, part), ..dolphin.eye };
-            let at = (mix(from.dolphin.at.0, dolphin.at.0, place), mix(from.dolphin.at.1, dolphin.at.1, place));
-            dolphin = Dolphin { at, eye, ..from.dolphin.toward(&dolphin, part) };
-        }
-        if let Some(part) = score.flies {
-            dolphin = flight(&layout, part, dolphin);
-        }
-
-        let sky = Area::new(0, LINE, canvas.width(), sea.row - LINE);
-        if says.is_none() {
-            world.hour.draw(canvas, sky, score.clock);
-        }
-        let mut beside = None;
-        if world.is_charging && says.is_none() && !canvas.is_portrait() {
-            let y = sea.row - 7 + nearest(sea.sinks(114.0));
-            things::put(canvas, &things::BUOY, 108, y);
-            beside = Some(Wading::floats(114.0, 6.0));
-        }
-        if world.is_charging {
-            things::steam(canvas, sea.row, &layout.warm, score.clock);
-        }
-        match score.wonder {
-            Some((Wonder::Calf, part)) => calf(canvas, &layout, part),
-            Some((Wonder::Star, part)) => things::star(canvas, sky, part),
-            None => {}
-        }
-        dolphin.draw(canvas);
-        sea.draw_drops(canvas);
-        if let Some(part) = score.flies {
-            drips(canvas, &sea, &layout, part, dolphin);
-        }
-        let thing = says.and_then(|says| says.thing).map(|thing| thing.drawing(score.clock));
-        if let Some(thing) = thing.filter(|_| !canvas.is_portrait()) {
-            let left = nearest(layout.x) + AHEAD;
-            let x = left + (canvas.width() - left - thing.width()) / 2 + nearest(score.pushed);
-            let half = (thing.width() / 2) as f32;
-            let middle = x as f32 + half;
-            let sinks = sea.sinks(middle) + (1.0 - score.thing) * (thing.height() + 4) as f32;
-            things::put(canvas, thing, x, sea.row - thing.height() + 5 + nearest(sinks));
-            beside = (score.thing > 0.4).then_some(Wading::floats(middle, half));
-        }
-        let surface = row + 1.0 + sea.sinks(dolphin.at.0);
-        Sea { wading: &[dolphin.wades(surface), beside], ..sea }.draw(canvas);
-        if let Some(thing) = thing.filter(|_| canvas.is_portrait()) {
-            // It comes from the deep, and sinks there when that is over.
-            let (y, deep) = (sea.row + 13, canvas.height() - sea.row - 13);
-            let sinks = 1.4 * sine(turns(score.clock, 4_300)) + (1.0 - score.thing) * deep as f32;
-            things::put(canvas, thing, (canvas.width() - thing.width()) / 2, y + nearest(sinks));
-        }
-        if score.is_asleep {
-            let (x, y) = dolphin.at;
-            things::snores(canvas, (nearest(x) + AHEAD - 2, nearest(y) - 14), score.clock);
-        }
-        if let Some(says) = says.filter(|_| score.said >= 1.0) {
-            layout.say(canvas, says.words);
-        }
+        let (row, dolphin) = if canvas.is_portrait() {
+            upright::draw(canvas, &mut score, world, says)
+        } else {
+            across(canvas, &mut score, world, says)
+        };
         if !is_still {
             if score.time < STANDS {
                 canvas.moves(FRAME);
@@ -271,7 +198,7 @@ impl Ours {
             clock: now.wrapping_sub(stood),
             pose: rests(world),
             splashes: [Splash::NONE; 4],
-            flies: None,
+            leap: None,
             wonder: None,
             said: says.map_or(0.0, |_| 1.0),
             thing: 0.0,
@@ -325,11 +252,10 @@ impl Ours {
                 // One that was not there leaps out of the water at once.
                 let dives = if comes || from.is_none() { 0 } else { DIVES.long };
                 let (lands, up) = (dives + FLIES, dives + FLIES + UNDER);
+                score.leap = Some(lives as i32 - dives as i32);
                 if lives < dives {
                     score.add(&DIVES, lives);
-                } else if lives < lands {
-                    score.flies = Some((lives - dives) as f32 / FLIES as f32);
-                } else {
+                } else if lives >= lands {
                     score.add(&COMES_UP, lives.saturating_sub(up));
                 }
                 score.hit(lives, dives + 130, -24, 3);
@@ -385,6 +311,78 @@ impl Ours {
     }
 }
 
+/// On its side, where the display is wide: it floats, and what is under the water is not seen. Gives the row of the water and
+/// how the dolphin is, for the next picture.
+fn across(canvas: &mut Canvas<'_>, score: &mut Score, world: World, says: Option<Says<'_>>) -> (f32, Dolphin) {
+    let is_still = canvas.moment().motion == Motion::Less;
+    let layout = Layout::of(canvas, score.said);
+
+    // Where it floats, and how the water has it there.
+    let place = quick(score.time as f32 / GOES_TO);
+    let row = score.from.map_or(layout.row, |from| from.row + (layout.row - from.row) * place);
+    for splash in &mut score.splashes[1..] {
+        splash.x += nearest(layout.x) as i16;
+    }
+    let sea = Sea::new(nearest(row), score.clock, if is_still { &[] } else { &score.splashes });
+    let mut dolphin = score.dolphin(is_still);
+    let (ahead, up) = dolphin.at;
+    // Under the water and in the air the swell does nothing to it.
+    let floats = (1.0 - up.abs() / 14.0).max(0.0);
+    let x = layout.x + ahead * layout.reach;
+    // To get its head up it lets its tail down.
+    dolphin.heading += sea.slope(x) * floats + 1.4 * up.clamp(0.0, 8.0) * floats;
+    dolphin.at = (x, row - FLOATS as f32 - up + sea.sinks(x) * floats);
+    dolphin = score.turned(dolphin);
+    let flies = score.leap.filter(|time| (0..FLIES as i32).contains(time)).map(|time| time as f32 / FLIES as f32);
+    if let Some(part) = flies {
+        dolphin = flight(&layout, part, dolphin);
+    }
+
+    let sky = Area::new(0, LINE, canvas.width(), sea.row - LINE);
+    if says.is_none() {
+        world.hour.draw(canvas, sky, score.clock);
+    }
+    let mut beside = None;
+    if world.is_charging && says.is_none() {
+        let y = sea.row - 7 + nearest(sea.sinks(114.0));
+        things::put(canvas, &things::BUOY, 108, y);
+        beside = Some(Wading::floats(114.0, 6.0));
+    }
+    if world.is_charging {
+        things::steam(canvas, sea.row, &layout.warm, score.clock);
+    }
+    match score.wonder {
+        Some((Wonder::Calf, part)) => calf(canvas, &layout, part),
+        Some((Wonder::Star, part)) => things::star(canvas, sky, part),
+        None => {}
+    }
+    dolphin.draw(canvas);
+    sea.draw_drops(canvas);
+    if let Some(part) = flies {
+        drips(canvas, &sea, &layout, part, dolphin);
+    }
+    if let Some(thing) = says.and_then(|says| says.thing) {
+        let thing = thing.drawing(score.clock);
+        let left = nearest(layout.x) + AHEAD;
+        let x = left + (canvas.width() - left - thing.width()) / 2 + nearest(score.pushed);
+        let half = (thing.width() / 2) as f32;
+        let middle = x as f32 + half;
+        let sinks = sea.sinks(middle) + (1.0 - score.thing) * (thing.height() + 4) as f32;
+        things::put(canvas, thing, x, sea.row - thing.height() + 5 + nearest(sinks));
+        beside = (score.thing > 0.4).then_some(Wading::floats(middle, half));
+    }
+    let surface = row + 1.0 + sea.sinks(dolphin.at.0);
+    Sea { wading: &[dolphin.wades(surface), beside], ..sea }.draw(canvas);
+    if score.is_asleep {
+        let (x, y) = dolphin.at;
+        things::snores(canvas, (nearest(x) + AHEAD - 2, nearest(y) - 14), score.clock);
+    }
+    if let Some(says) = says.filter(|_| score.said >= 1.0) {
+        layout.say(canvas, says.words);
+    }
+    (row, dolphin)
+}
+
 /// What it does now, before anybody knows how large the display is.
 struct Score {
     from: Option<Seen>,
@@ -395,8 +393,8 @@ struct Score {
     pose: Pose,
     /// The first one is from before the key. The others are as far from where the dolphin floats as they say.
     splashes: [Splash; 4],
-    /// The part of its leap, while it is over the water.
-    flies: Option<f32>,
+    /// How long ago it left the water for its leap, in milliseconds. It is less than 0 before that.
+    leap: Option<i32>,
     wonder: Option<(Wonder, f32)>,
     /// How much of its place is that of a dolphin that says something, from 0 to 1.
     said: f32,
@@ -514,6 +512,18 @@ impl Score {
         }
     }
 
+    /// On its way there from how it was as the key went down.
+    fn turned(&self, dolphin: Dolphin) -> Dolphin {
+        let Some(Seen { dolphin: from, .. }) = self.from else { return dolphin };
+        let time = self.time as f32;
+        let mix = |from: f32, to: f32, part: f32| from + (to - from) * part;
+        // The first picture after the key has some of it already, and its eye all of it.
+        let (part, place) = (quick((time + 50.0) / TURNS_TO), quick(time / GOES_TO));
+        let eye = Eye { lid: mix(from.eye.lid, dolphin.eye.lid, part), ..dolphin.eye };
+        let at = (mix(from.at.0, dolphin.at.0, place), mix(from.at.1, dolphin.at.1, place));
+        Dolphin { at, eye, ..from.toward(&dolphin, part) }
+    }
+
     /// What there is to see of it when nothing moves.
     fn rest(&mut self, is_said: bool, is_glad: bool) {
         self.clock = 0;
@@ -577,7 +587,7 @@ const fn any(seed: u32) -> u32 {
     mixed ^ mixed >> 15
 }
 
-/// Where all of it is on this display.
+/// Where all of it is on a display that lies on its side.
 struct Layout {
     /// The middle of the dolphin, and the row of the water.
     x: f32,
@@ -590,31 +600,18 @@ struct Layout {
 
 impl Layout {
     /// `said` is how much it is where it says something, from 0 to 1.
-    fn of(canvas: &Canvas<'_>, says: Option<&Says<'_>>, said: f32) -> Self {
+    fn of(canvas: &Canvas<'_>, said: f32) -> Self {
         let (width, height) = (canvas.width(), canvas.height());
         let middle = (width - AHEAD + BEHIND) as f32 / 2.0;
-        if canvas.is_portrait() {
-            // What it says, the dolphin, and what is under water.
-            let words = says.map_or(0, |says| balloon_size(says.words).1 + 8) as f32 * said;
-            let under = if says.is_some_and(|says| says.thing.is_some()) { 12.0 + 22.0 * said } else { 12.0 };
-            let over = (OVER + FLOATS) as f32 + words;
-            let row = LINE as f32 + ((height - LINE) as f32 - over - under) / 2.0 + over;
-            return Self { x: middle, row, reach: 0.25, warm: [4, 24, 62] };
-        }
         let aside = (BEHIND + 1) as f32;
         let row = (height - 18) as f32 + 2.0 * said;
         Self { x: middle + (aside - middle) * said, row, reach: 1.0 - 0.6 * said, warm: [10, 24, 100] }
     }
 
     fn say(&self, canvas: &mut Canvas<'_>, words: &str) {
-        let (wide, tall) = balloon_size(words);
-        if canvas.is_portrait() {
-            let top = nearest(self.row) - FLOATS - OVER - 8 - tall;
-            balloon(canvas, (canvas.width() - wide) / 2, top, words, Some(Tail::CenterBottom));
-        } else {
-            let left = nearest(self.x) + AHEAD + 4;
-            balloon(canvas, left + (canvas.width() - left - wide).max(0) / 2, LINE + 2, words, Some(Tail::LeftBottom));
-        }
+        let (wide, _) = balloon_size(words);
+        let left = nearest(self.x) + AHEAD + 4;
+        balloon(canvas, left + (canvas.width() - left - wide).max(0) / 2, LINE + 2, words, Some(Tail::LeftBottom));
     }
 }
 

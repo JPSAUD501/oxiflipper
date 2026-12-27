@@ -299,7 +299,7 @@ fn gull_passes(on: &mut Picture, time: f32) {
 }
 
 /// How far one hiccup throws it up.
-fn hic(time: f32, moment: f32, high: f32) -> f32 {
+pub fn hic(time: f32, moment: f32, high: f32) -> f32 {
     let age = time - moment;
     if (0.0..0.16).contains(&age) {
         high * age / 0.16
@@ -671,7 +671,7 @@ fn hops(on: &mut Picture, time: f32) {
 }
 
 /// A note on its way: up, and to and fro.
-fn note(on: &mut Picture, (x, y): Point, age: f32, is_pair: bool) {
+pub fn note(on: &mut Picture, (x, y): Point, age: f32, is_pair: bool) {
     if (0.0..2.0).contains(&age) {
         let place = (x + 9.0 * age + (age * 5.0).sin() * 2.0, y - 15.0 * age);
         put(on, if is_pair { NOTES } else { NOTE }, place);

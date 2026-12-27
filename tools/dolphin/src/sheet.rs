@@ -6,7 +6,7 @@ use std::{fs::File, io, io::BufWriter, path::Path};
 
 use crate::{
     picture::{Ink, Picture},
-    theme::{Animation, HEIGHT, WIDTH},
+    theme::{Film, HEIGHT, WIDTH},
 };
 
 const COLUMNS: usize = 6;
@@ -32,16 +32,12 @@ fn shown(steps: &[Picture]) -> Vec<Shown<'_>> {
     all
 }
 
-/// As it is with the device on its side, and as it is upright. A picture that stays is there once, with its step under it
-/// and a dot for each step that it stays.
-pub fn save(animation: &Animation, folder: &Path) -> io::Result<()> {
-    for (part, steps) in [("", &animation.passive), (".key", &animation.active)] {
+/// A picture that stays is there once, with its step under it and a dot for each step that it stays.
+pub fn save(name: &str, film: &Film, folder: &Path) -> io::Result<()> {
+    for (part, steps) in [("", &film.passive), (".key", &film.active)] {
         for (page, shown) in shown(steps).chunks(COLUMNS * ROWS).enumerate() {
-            let name = |kind: &str| folder.join(format!("{}{part}.{page}{kind}.png", animation.name));
-            sheet(shown, COLUMNS).save(&name(""))?;
-            let upright: Vec<Picture> = shown.iter().map(|one| half(one.picture)).collect();
-            let upright: Vec<_> = shown.iter().zip(&upright).map(|(one, picture)| Shown { picture, ..*one }).collect();
-            sheet(&upright, 2 * COLUMNS).save(&name(".upright"))?;
+            let columns = COLUMNS * (WIDTH / shown[0].picture.width) as usize;
+            sheet(shown, columns).save(&folder.join(format!("{name}{part}.{page}.png")))?;
         }
     }
     Ok(())
@@ -97,35 +93,22 @@ fn number(on: &mut Picture, digit: u8, x: i32, y: i32) {
 }
 
 /// Goes round, and plays what a key does once in each round, as it is on the device.
-pub fn save_film(animation: &Animation, folder: &Path) -> io::Result<()> {
+pub fn save_film(name: &str, film: &Film, folder: &Path) -> io::Result<()> {
     const LARGE: i32 = 4;
-    let steps: Vec<Picture> = animation.passive.iter().chain(&animation.active).cloned().collect();
+    let steps: Vec<Picture> = film.passive.iter().chain(&film.active).cloned().collect();
     let shown = shown(&steps);
-    let file = File::create(folder.join(format!("{}.film.png", animation.name)))?;
-    let mut encoder = png::Encoder::new(BufWriter::new(file), (WIDTH * LARGE) as u32, (HEIGHT * LARGE) as u32);
+    let (width, height) = (steps[0].width * LARGE, steps[0].height * LARGE);
+    let file = File::create(folder.join(format!("{name}.film.png")))?;
+    let mut encoder = png::Encoder::new(BufWriter::new(file), width as u32, height as u32);
     encoder.set_color(png::ColorType::Grayscale);
     encoder.set_depth(png::BitDepth::One);
     encoder.set_animated(shown.len() as u32, 0)?;
     let mut writer = encoder.write_header()?;
     for one in &shown {
-        let mut picture = Picture::new(WIDTH * LARGE, HEIGHT * LARGE);
+        let mut picture = Picture::new(width, height);
         enlarge(&mut picture, one.picture, (0, 0), LARGE);
-        writer.set_frame_delay(one.stays as u16, u16::from(animation.per_second))?;
+        writer.set_frame_delay(one.stays as u16, u16::from(film.per_second))?;
         writer.write_image_data(&picture.bits())?;
     }
     Ok(writer.finish()?)
-}
-
-/// As the device shows it upright: see `half` in crates/animations.
-fn half(picture: &Picture) -> Picture {
-    let mut half = Picture::new(picture.width / 2, picture.height / 2);
-    let dark = picture.places().filter(|(x, y)| picture.is_dark(*x, *y)).count() as i32;
-    let least = if 2 * dark > picture.width * picture.height { 3 } else { 2 };
-    for (x, y) in half.places() {
-        let dots = [(0, 0), (1, 0), (0, 1), (1, 1)];
-        if dots.iter().filter(|(dx, dy)| picture.is_dark(2 * x + dx, 2 * y + dy)).count() >= least {
-            half.dot(x, y, Ink::Dark);
-        }
-    }
-    half
 }

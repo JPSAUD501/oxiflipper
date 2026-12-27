@@ -3,9 +3,9 @@
 //! The dolphin of the home screen: the animations of the card, what it has to say, and how it goes up a level.
 
 use oxiflipper_animations::{Act, Does, Hour, Ours, Piece, Play, Says, Thing, World};
-use oxiflipper_design::{Canvas, Content, Key, LevelUp, Name, Text, View, brand::MARK};
+use oxiflipper_design::{Canvas, Content, Key, LevelUp, Name, Text, Turn, View, brand::MARK};
 use oxiflipper_files::Place;
-use oxiflipper_packs::{Bubble, Conditions, Pace, Size, Stay, Stood, Tail};
+use oxiflipper_packs::{Bubble, Conditions, Form, Pace, Size, Stay, Stood, Tail};
 use oxiflipper_ui::{
     Around, Backdrop, Both, Condition, Mood, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne,
 };
@@ -87,7 +87,8 @@ impl Stage {
             has_card: true,
         };
         let pace = Pace { speed: 100, stay: Stay::AsItSays };
-        let play = Play { theme: Text::default(), pace, conditions, pressed: 0, others: 0, goes_on: None };
+        let play =
+            Play { theme: Text::default(), form: Form::Wide, pace, conditions, pressed: 0, others: 0, goes_on: None };
         Self {
             act: Act::new(),
             play,
@@ -104,6 +105,10 @@ impl Stage {
     /// Goes by the settings, the dolphin and the card of now.
     pub fn follow(&mut self, around: &mut Around<'_, '_, NoOptions>) {
         let dolphin = around.home().dolphin;
+        self.play.form = match around.settings().turn {
+            Turn::Portrait => Form::Upright,
+            Turn::Landscape | Turn::LeftHanded => Form::Wide,
+        };
         let look = &around.settings().look;
         if self.play.theme.as_str() != look.theme.as_str() {
             self.play.theme = look.theme.clone();
@@ -260,7 +265,7 @@ impl Stage {
     fn made_up(give: &mut dyn FnMut(Piece)) {
         const WIDTH: i32 = 128;
         let Ok(size) = Size::new(128, 64) else { return };
-        give(Piece::Size(size));
+        give(Piece::Size(size, Form::Wide));
         for at in 0..4 {
             let mut dots = [0; Piece::DOTS];
             for (place, dot) in (0..).map(|dot| i32::from(at) * 2048 + dot).zip(0..2048) {

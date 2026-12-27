@@ -647,7 +647,7 @@ fn plugs_in(on: &mut Picture, time: f32) {
     });
 }
 
-fn lamp(on: &mut Picture, (x, y): Point, is_lit: bool, time: f32) {
+pub fn lamp(on: &mut Picture, (x, y): Point, is_lit: bool, time: f32) {
     on.fill(x as i32 - 3, y as i32 - 3, 6, 4, DARK);
     on.disc((x, y - 7.0), 5.0, DARK);
     on.disc((x, y - 7.0), 3.9, Ink::Light);
