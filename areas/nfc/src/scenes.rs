@@ -88,9 +88,10 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     clipper.known.push(Fact { what: What::Balance, value: money(1250) });
     clipper.known.push(Fact { what: What::LastUse, value: day(24, 18, 5).into() });
     clipper.known.push(Fact { what: What::Serial, value: 1_205_516_743_u32.into() });
+    let style = Style::plain(oxiflipper_ui::Language::English);
+    clipper.known.write_title(style);
     let saved_clipper = InHand { path: Some(Line::of("/ext/nfc/Viagem.nfc")), ..clipper.clone() };
 
-    let style = Style::plain(oxiflipper_ui::Language::English);
     let nothing = |screen| Nfc::new(Hand::Nothing, screen, style);
     let of = |card: &InHand, screen| Nfc::new(Hand::Card(card.clone()), screen, style);
     let details = || Screen::Details { scroll: Scroll::default() };
