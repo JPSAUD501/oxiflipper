@@ -94,7 +94,7 @@ impl<'a> Read<'a> for Stated {
         match number {
             1 => band.from = value.uint32()?,
             2 => band.to = value.uint32()?,
-            3 => band.power = value.int32()?.clamp(0, u8::MAX.into()) as u8,
+            3 => band.power = value.int32()?.clamp(i8::MIN.into(), i8::MAX.into()) as i8,
             4 => band.duty = value.uint32()?.min(100) as u8,
             _ => {}
         }

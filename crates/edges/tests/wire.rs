@@ -2,7 +2,7 @@
 
 //! A key on the wire, with interrupts that come late or come once for two edges.
 
-use oxiflipper_edges::{Action, Contact, Hold, Key, PER_MICRO, Responder, Slot, Step};
+use oxiflipper_edges::{Action, Contact, Course, Hold, Key, PER_MICRO, Responder, Slot};
 
 /// Says that it is there after a reset, and then these bits.
 struct Bits {
@@ -72,18 +72,20 @@ fn two_edges_in_one_interrupt_are_still_two() {
 }
 
 #[test]
-fn no_slot_keeps_the_interrupts_out_for_long_and_the_exact_part_is_in() {
-    // A one, a zero, a bit that is read, and a reset, as upstream has them.
-    let one = Slot { low: 9, look: None, rest: 64 };
-    let zero = Slot { low: 64, look: None, rest: 14 };
-    let bit = Slot { low: 9, look: Some(9), rest: 55 };
-    let reset = Slot { low: 480, look: Some(70), rest: 410 };
-    assert_eq!([one, zero, bit, reset].map(|slot| slot.alone()), [Some(0), None, Some(0), Some(530)]);
-    assert!(bit.steps().eq([(0, Step::Pull), (9, Step::LetGo), (18, Step::Look)]));
-    for slot in [one, bit, reset] {
-        let end = slot.steps().last().map(|(at, _)| at);
-        assert!(end.zip(slot.alone()).is_some_and(|(end, start)| end - start <= Slot::ALONE));
-    }
+fn a_timer_does_every_slot_in_order() {
+    let course = |low, look, rest| {
+        let Course { let_go, look, end, left } = Slot { low, look, rest }.course();
+        (let_go, look, end, left)
+    };
+    // A bit that is read, at regular speed and at overdrive speed, and a reset.
+    assert_eq!(course(9, Some(9), 55), (9, 18, 73, 0));
+    assert_eq!(course(1, Some(1), 7), (1, 2, 9, 0));
+    assert_eq!(course(480, Some(70), 410), (480, 550, 960, 0));
+    // A one that is written, and the pause that a blank needs after it.
+    assert_eq!(course(9, None, 50_064), (9, 10, 20_010, 30_064));
+    // Only a look, and more than anybody asks for.
+    assert_eq!(course(0, Some(0), 2), (1, 2, 4, 0));
+    assert_eq!(course(u32::MAX, Some(u32::MAX), 0), (20_000, 40_000, 40_001, 0));
 }
 
 /// A reader that goes by the clock, and a wire on which each look takes the key some beats.

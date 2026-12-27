@@ -198,7 +198,7 @@ impl<'b> Recorder<'b> {
     }
 
     /// Starts again with nothing, and with both rings at the same edge.
-    fn lose(&mut self) {
+    pub(super) fn lose(&mut self) {
         self.listen(false);
         self.rose.clear();
         self.fell.clear();

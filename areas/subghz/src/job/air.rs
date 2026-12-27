@@ -40,6 +40,8 @@ pub struct There<'r> {
     meter: &'r mut dyn Meter,
     /// The last that the meter said.
     loudness: Strength,
+    /// What is wrong when the radio does not answer any more.
+    pub gone: Untuned,
     clock: &'r dyn Clock,
     /// When to ask how loud it is.
     next: u64,
@@ -54,17 +56,18 @@ pub enum News {
     Silence,
     Lost,
     Loud(Strength),
-    /// The radio outside does not answer any more.
+    /// The radio does not answer any more.
     Gone,
 }
 
 impl<'r> There<'r> {
-    pub fn new(radio: &'r mut dyn Radio, clock: &'r dyn Clock) -> Self {
+    pub fn new(radio: &'r mut dyn Radio, clock: &'r dyn Clock, used: Used) -> Self {
         let (ear, meter) = radio.listen();
         Self {
             ears: Ears::new(ear, SILENCE),
             meter,
             loudness: Strength(i16::MIN),
+            gone: if used == Used::Outside { Untuned::NoModule } else { Untuned::NoRadio },
             clock,
             // Not at once, because the radio has to settle, and one that hops would never wait for anything.
             next: clock.now().saturating_add(TENTH),
@@ -126,13 +129,14 @@ impl<'a> Tuner<'a> {
         Ok(Self { setting, preset, modulation, tell, is_outside: false })
     }
 
-    pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<(), Untuned> {
-        let is_outside = tune(radio, self.setting, &self.preset, hertz)? == Used::Outside;
+    pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<Used, Untuned> {
+        let used = tune(radio, self.setting, &self.preset, hertz)?;
+        let is_outside = used == Used::Outside;
         if is_outside != self.is_outside {
             self.is_outside = is_outside;
             self.tell.fact(if is_outside { Found::IsOutside } else { Found::IsInside }).await;
         }
-        Ok(())
+        Ok(used)
     }
 }
 
@@ -316,8 +320,8 @@ pub async fn listen(
     }
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, clock.now()));
     loop {
-        tuner.go(radio, catcher.frequency).await?;
-        let mut there = There::new(radio, clock);
+        let used = tuner.go(radio, catcher.frequency).await?;
+        let mut there = There::new(radio, clock, used);
         loop {
             let caught = catcher.next(codes, &mut there).await;
             let now = clock.now();
@@ -576,7 +580,7 @@ pub async fn record(
 ) -> Result<(), Trouble> {
     let Ok(tuner) = stop.race(|| Tuner::new(&how.setting, files, held, tell)).await else { return Ok(()) };
     let mut tuner = tuner?;
-    tuner.go(radio, how.setting.frequency).await?;
+    let used = tuner.go(radio, how.setting.frequency).await?;
     let (preset, modulation) = (tuner.preset, tuner.modulation);
     let begin = async || {
         if let Some(tenths) = how.after
@@ -589,7 +593,8 @@ pub async fn record(
     };
     let Ok(draft) = stop.race(begin).await else { return Ok(()) };
     let mut draft: Draft<'_> = draft?;
-    let recorded = stop.race(|| fill(&mut draft, how, modulation, files, clock, radio, codes, held, tell)).await;
+    let recorded =
+        stop.race(|| fill(&mut draft, how, modulation, files, There::new(radio, clock, used), codes, held, tell)).await;
     let ended = draft.end(files).await;
     recorded.unwrap_or(Ok(()))?;
     Ok(ended?)
@@ -601,14 +606,13 @@ async fn fill(
     how: &Recording,
     modulation: Option<Modulation>,
     files: &mut Files<'_>,
-    clock: &dyn Clock,
-    radio: &mut dyn Radio,
+    mut there: There<'_>,
     codes: &mut dyn Codes,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
+    let clock = there.clock;
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut there = There::new(radio, clock);
     let mut gate = Gate::new(how.above);
     // Without a threshold it takes what comes before anybody asks how loud that is.
     let mut is_open = how.above.is_none();
@@ -635,7 +639,7 @@ async fn fill(
                 None
             }
             // What it heard until then stays.
-            News::Gone => return Err(Untuned::NoModule.into()),
+            News::Gone => return Err(there.gone.into()),
             News::Loud(strength) => {
                 let was_open = is_open;
                 is_open = gate.is_open(strength);

@@ -8784,7 +8784,7 @@ pub mod oxi {
         pub from: u32,
         pub to: u32,
         /// In dBm.
-        pub power: u32,
+        pub power: i32,
         /// How much of an hour it may send, in percent.
         pub duty: u32,
         /// That was used up. In so many minutes there is some again.
@@ -8795,7 +8795,7 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.from));
             to.number(2, u64::from(self.to));
-            to.number(3, u64::from(self.power));
+            to.int32(3, self.power);
             to.number(4, u64::from(self.duty));
             to.number(5, u64::from(self.minutes));
         }

@@ -3,6 +3,7 @@
 //! The speaker, for whoever has its turn: [`Tones`], a [`Stream`] of samples, or what a radio [`Hears`].
 
 use core::{
+    cell::RefCell,
     convert::Infallible,
     sync::atomic::{AtomicU16, Ordering::Relaxed},
 };
@@ -196,8 +197,11 @@ impl<'s> Stream<'s> {
 
     /// For so many samples, or until it is time to look after the ring.
     async fn rest(&self, samples: u32) {
-        let samples = samples.min(self.memory.len() as u32 / 4);
-        Clock::after(Duration::from_micros(self.pace.micros(samples))).await;
+        Clock::after(self.time(samples)).await;
+    }
+
+    fn time(&self, samples: u32) -> Duration {
+        Duration::from_micros(self.pace.micros(samples.min(self.memory.len() as u32 / 4)))
     }
 
     fn follow(&mut self) {
@@ -221,14 +225,16 @@ impl Drop for Stream<'_> {
     }
 }
 
-/// Plays what a radio hears, as it hears it.
-#[expect(dead_code, reason = "no radio listens yet")]
-pub struct Hears<'s> {
+/// Plays what a radio hears, as it hears it. The ear has it as well as whoever runs [`Hears::tend`] beside the job.
+#[expect(dead_code, reason = "no job listens yet")]
+pub struct Hears<'s>(RefCell<Heard<'s>>);
+
+struct Heard<'s> {
     stream: Stream<'s>,
     pulses: Pulses,
 }
 
-#[expect(dead_code, reason = "no radio listens yet")]
+#[expect(dead_code, reason = "no job listens yet")]
 impl<'s> Hears<'s> {
     /// More than there is in any signal that a person can tell from another.
     const RATE: u32 = 32_000;
@@ -239,20 +245,29 @@ impl<'s> Hears<'s> {
 
     /// 512 places are 16 ms, and as late as anything is ever heard. While the radio is silent no current flows.
     pub fn new(parts: Parts<'s>, memory: &'s [AtomicU16]) -> Self {
-        Self { stream: Stream::new(parts, Self::PACE, memory, i16::MIN), pulses: Pulses::new(Self::RATE) }
+        let stream = Stream::new(parts, Self::PACE, memory, i16::MIN);
+        Self(RefCell::new(Heard { stream, pulses: Pulses::new(Self::RATE) }))
     }
 
     /// A pulse that is over. What there is no room for is left out, so the sound never falls behind the radio.
-    pub fn hear(&mut self, pulse: Pulse) {
-        self.stream.follow();
+    pub fn hear(&self, pulse: Pulse) {
+        let Heard { stream, pulses } = &mut *self.0.borrow_mut();
+        stream.follow();
         // A silence that was longer than all that waited was heard already.
-        if pulse.level() == Level::High || self.stream.ring.waiting() != 0 {
-            self.stream.write(self.pulses.feed(pulse));
+        if pulse.level() == Level::High || stream.ring.waiting() != 0 {
+            stream.write(pulses.feed(pulse));
         }
     }
 
-    /// Goes on for as long as somebody waits for the next pulse.
-    pub async fn tend(&mut self) -> Infallible {
-        self.stream.tend().await
+    /// Goes on for as long as somebody listens. Without it the last pulses come again and again.
+    pub async fn tend(&self) -> Infallible {
+        loop {
+            let rest = {
+                let Heard { stream, .. } = &mut *self.0.borrow_mut();
+                stream.follow();
+                stream.time(u32::MAX)
+            };
+            Clock::after(rest).await;
+        }
     }
 }

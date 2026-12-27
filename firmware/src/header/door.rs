@@ -19,13 +19,16 @@ use oxiflipper_ibutton::{Asked, Asking, Host, Rom, Slot};
 use oxiflipper_signal::Level;
 
 use super::{
-    Header, Refusal,
+    Header, Parts, Refusal,
     edges::{self, Change, Edges, Watch},
     one_wire::Asks,
 };
 
 const D0: Pin = Pin::A4;
 const D1: Pin = Pin::A7;
+
+/// What the two wires take. The contact is of the bench, so the job brings it.
+pub const WIRES: Parts = Parts::pins([D0, D1]).and(Parts::line(4)).and(Parts::line(7)).and(Parts::CHANGES);
 
 /// Beats of the core in a microsecond.
 const MICROSECOND: u32 = 64;
@@ -57,7 +60,7 @@ pub struct Door<'h> {
 }
 
 impl<'h> Door<'h> {
-    pub fn new(header: &'h Header<'h>) -> Result<Self, Refusal> {
+    pub fn new(header: &Header<'h>) -> Result<Self, Refusal> {
         let mut edges = Watch::new(header)?;
         for wire in [D0, D1] {
             // Many readers hold their wires at 5 V, and a pin of the chip only bears that without a pull (DS11929).
@@ -111,7 +114,7 @@ struct Contact<'h> {
 }
 
 impl<'h> Contact<'h> {
-    fn new(header: &'h Header<'_>) -> Result<Self, Refusal> {
+    fn new(header: &Header<'h>) -> Result<Self, Refusal> {
         let wire = Asks::new(header, Pin::OneWire)?;
         // The wire needs a moment to rise.
         Ok(Self { wire, host: Host::new(Asking::new()), last: DWT::cycle_count(), rest: LONG })

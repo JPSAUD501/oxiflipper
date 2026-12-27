@@ -1,19 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! SPI1 as each of the two chips inside wants it. They share the wires and nothing else: the CC1101 has to be looked at
-//! between being selected and the first bit, so its driver has the bus and selects by itself, and the ST25R3916 gets
-//! whole transactions.
+//! SPI1 as each of the two chips inside wants it, and a CC1101 on the header. Those inside share the wires and nothing
+//! else: the CC1101 has to be looked at between being selected and the first bit, so its driver has the bus and selects by
+//! itself, and the ST25R3916 gets whole transactions. The one on the header has wires of its own.
 
 use core::{convert::Infallible, marker::PhantomData};
 
 use cortex_m::asm;
 use embassy_stm32::{
     Peri,
-    gpio::Output,
+    gpio::{AfType, Flex, Output, Pull},
     mode::Blocking,
     pac,
-    peripherals::{PA5, PB4, PB5, SPI1},
-    spi::{self, Spi, mode::Master},
+    peripherals::{PA5, PA6, PA7, PB3, PB4, PB5, SPI1},
+    spi::{self, MosiPin, SckPin, Spi, mode::Master},
     time::Hertz,
 };
 use embassy_time::{Duration, Timer};
@@ -49,15 +49,69 @@ impl<'b> Wires<'b> {
     fn open(mut self, mode: spi::Mode, frequency: Hertz) -> Bus<'b> {
         // Whoever had it before may have left it on.
         reset(&mut self.spi);
-        let mut config = spi::Config::default();
-        config.mode = mode;
-        config.frequency = frequency;
-        Bus(Spi::new_blocking(self.spi, self.clock, self.output, self.input, config))
+        let config = config(mode, frequency);
+        Bus { spi: Spi::new_blocking(self.spi, self.clock, self.output, self.input, config), input: None }
+    }
+
+    /// For the CC1101 inside and one on the header, in this order. One job has both, and talks to one at a time.
+    #[expect(dead_code, reason = "no job uses the radio yet")]
+    pub fn for_both(mut self, header: HeaderWires<'b>) -> (Bus<'b>, Bus<'b>) {
+        let HeaderWires { clock, output, input } = header;
+        // As in `open`.
+        reset(&mut self.spi);
+        // SAFETY: both have the same settings, and each call of a bus ends what it began, so none finds the other at work.
+        let spi = unsafe { self.spi.clone_unchecked() };
+        let inside = Bus::shared(spi, self.clock, self.output, Flex::new(self.input), Pull::None);
+        // With nobody on it, it is high, which a CC1101 that is ready never has.
+        let outside = Bus::shared(self.spi, clock, output, Flex::new(input), Pull::Up);
+        (inside, outside)
     }
 }
 
+pub struct HeaderWires<'b> {
+    pub clock: Peri<'b, PB3>,
+    pub output: Peri<'b, PA7>,
+    pub input: Peri<'b, PA6>,
+}
+
+fn config(mode: spi::Mode, frequency: Hertz) -> spi::Config {
+    let mut config = spi::Config::default();
+    config.mode = mode;
+    config.frequency = frequency;
+    config
+}
+
 /// Embassy's, except that `flush` waits for the last edge of the clock, which a chip has to see before it is let go.
-pub struct Bus<'b>(Spi<'b, Blocking, Master>);
+pub struct Bus<'b> {
+    spi: Spi<'b, Blocking, Master>,
+    /// When another one shares SPI1. Two pins that lead into it at once would be mixed, so this one does only while its
+    /// chip is talked to.
+    input: Option<(Flex<'b>, Pull)>,
+}
+
+impl<'b> Bus<'b> {
+    fn shared(
+        spi: Peri<'b, SPI1>,
+        clock: Peri<'b, impl SckPin<SPI1>>,
+        output: Peri<'b, impl MosiPin<SPI1>>,
+        mut input: Flex<'b>,
+        pull: Pull,
+    ) -> Self {
+        input.set_as_input(pull);
+        let spi = Spi::new_blocking_txonly(spi, clock, output, config(spi::MODE_0, SUBGHZ));
+        Self { spi, input: Some((input, pull)) }
+    }
+
+    fn joined<T>(&mut self, job: impl FnOnce(&mut Spi<'b, Blocking, Master>) -> T) -> T {
+        /// The same for both pins.
+        const SPI_1: u8 = 5;
+        let Some((input, pull)) = &mut self.input else { return job(&mut self.spi) };
+        input.set_as_af_unchecked(SPI_1, AfType::input(*pull));
+        let done = job(&mut self.spi);
+        input.set_as_input(*pull);
+        done
+    }
+}
 
 impl ErrorType for Bus<'_> {
     type Error = spi::Error;
@@ -65,19 +119,19 @@ impl ErrorType for Bus<'_> {
 
 impl SpiBus for Bus<'_> {
     fn read(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
-        self.0.blocking_read(bytes)
+        self.joined(|spi| spi.blocking_read(bytes))
     }
 
     fn write(&mut self, bytes: &[u8]) -> Result<(), spi::Error> {
-        self.0.blocking_write(bytes)
+        self.joined(|spi| spi.blocking_write(bytes))
     }
 
     fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), spi::Error> {
-        self.0.blocking_transfer(read, write)
+        self.joined(|spi| spi.blocking_transfer(read, write))
     }
 
     fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
-        self.0.blocking_transfer_in_place(bytes)
+        self.joined(|spi| spi.blocking_transfer_in_place(bytes))
     }
 
     fn flush(&mut self) -> Result<(), spi::Error> {

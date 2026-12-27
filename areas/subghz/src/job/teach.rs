@@ -49,8 +49,8 @@ pub async fn learn(
     let mut catcher = Catcher::new(codes, frequency, Selection::ALL, Senses::default(), false, &mut []);
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     loop {
-        tuner.go(radio, frequency).await?;
-        let mut there = There::new(radio, clock);
+        let used = tuner.go(radio, frequency).await?;
+        let mut there = There::new(radio, clock, used);
         loop {
             let code = match catcher.next(codes, &mut there).await {
                 Caught::Code(code) => code,

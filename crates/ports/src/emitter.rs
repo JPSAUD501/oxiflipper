@@ -91,7 +91,7 @@ impl Piece {
     /// plays from its turn.
     pub const AHEAD: u32 = 40_000;
     /// In microseconds, and no other pulse is asked for after that.
-    const LENGTH: u32 = 8_000;
+    pub const LENGTH: u32 = 8_000;
 
     #[expect(clippy::new_without_default, reason = "there is no other place that would want one")]
     pub const fn new() -> Self {
@@ -115,6 +115,18 @@ impl Piece {
 
     pub fn pulses(&self) -> &[Pulse] {
         &self.pulses[..self.count]
+    }
+
+    /// The first of these for so many microseconds, with the one that goes beyond.
+    pub fn of(pulses: &[Pulse], micros: u32) -> &[Pulse] {
+        let mut length = 0_u32;
+        let fits = |pulse: &&Pulse| {
+            let is_wanted = length < micros;
+            length = length.saturating_add(pulse.length());
+            is_wanted
+        };
+        let count = pulses.iter().take_while(fits).count();
+        &pulses[..count]
     }
 }
 

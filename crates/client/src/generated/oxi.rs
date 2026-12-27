@@ -6190,8 +6190,8 @@ pub struct SubghzBand {
     #[prost(uint32, tag = "2")]
     pub to: u32,
     /// In dBm.
-    #[prost(uint32, tag = "3")]
-    pub power: u32,
+    #[prost(int32, tag = "3")]
+    pub power: i32,
     /// How much of an hour it may send, in percent.
     #[prost(uint32, tag = "4")]
     pub duty: u32,

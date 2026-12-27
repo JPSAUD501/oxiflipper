@@ -50,6 +50,8 @@ mod display;
 mod feedback;
 #[path = "../src/flash.rs"]
 mod flash;
+#[path = "../src/gauge.rs"]
+mod gauge;
 #[path = "../src/header/mod.rs"]
 mod header;
 #[path = "../src/held.rs"]
@@ -66,6 +68,8 @@ mod log;
 mod ports {
     pub mod near;
 }
+#[path = "../src/power.rs"]
+mod power;
 #[path = "../src/radios/mod.rs"]
 mod radios;
 #[path = "../src/random.rs"]
