@@ -615,6 +615,7 @@ impl Home {
                 files: Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
                 takes_folder: true,
                 folder: Line::of(CARD),
+                without: Text::default(),
             }),
         };
         if around.card() == Some(SdCard::Missing) {

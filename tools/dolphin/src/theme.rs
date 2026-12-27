@@ -125,12 +125,18 @@ impl Film {
         (pictures, order)
     }
 
+    /// It goes from day to night and back. Turned over, the night would be a day with black stars.
+    fn has_night(&self) -> bool {
+        self.passive.iter().chain(&self.active).any(Picture::is_night)
+    }
+
     fn text(&self, (width, height): (i32, i32), order: &[usize]) -> String {
         let order: Vec<String> = order.iter().map(usize::to_string).collect();
         format!(
-            "Filetype: Flipper Animation\nVersion: 1\n\nWidth: {width}\nHeight: {height}\nPassive frames: {}\n\
+            "Filetype: Flipper Animation\nVersion: 1\n\n{}Width: {width}\nHeight: {height}\nPassive frames: {}\n\
              Active frames: {}\nFrames order: {}\nActive cycles: 1\nFrame rate: {}\nDuration: {}\n\
              Active cooldown: {RESTS}\n\nBubble slots: 0\n",
+            if self.has_night() { "Dark: night\n" } else { "" },
             self.passive.len(),
             self.active.len(),
             order.join(" "),

@@ -680,6 +680,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             let mut frame = Frame::new();
             draw(&mut Canvas::new(&mut frame, turn, Moment { now, ..Moment::default() }));
             frame.strips().for_each(|strip| to.raw(strip));
+            to.raw(&frame.kept());
         }
         Content::Keyboard { .. } | Content::Typewriter { .. } => {}
     }
@@ -792,7 +793,8 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
         }
         14 => {
             let dots: &[u8; PICTURE] = from.raw(PICTURE)?.try_into().map_err(|_| Bad)?;
-            show(from, Content::Drawing(&|canvas| canvas.copy(dots)))
+            let kept = from.raw(4)?.try_into().map_err(|_| Bad)?;
+            show(from, Content::Drawing(&|canvas| canvas.copy(dots, kept)))
         }
         _ => Err(Bad),
     }

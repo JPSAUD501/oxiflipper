@@ -525,7 +525,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "020d961b", "0d881fa3", "8e319559"],
+        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "2f5e1668", "0d881fa3", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

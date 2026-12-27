@@ -129,7 +129,7 @@ fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &s
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 32] = [
+const POSES: [Pose; 37] = [
     ("at-rest", false, |hand| hand.leaves_dolphin(18_000)),
     ("asleep", false, |hand| hand.leaves_dolphin(31_000)),
     ("", true, |hand| {
@@ -247,6 +247,25 @@ const POSES: [Pose; 32] = [
             hand.wait(1000);
         }
     }),
+    ("at-rest-dark", false, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.leaves_dolphin(18_000);
+    }),
+    ("dark", false, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.press(Key::Left, TAP);
+        hand.wait(1000);
+    }),
+    ("dark", true, |hand| hand.is_dark_on("settings.display")),
+    ("dark", true, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.press(Key::Back, HOLD);
+    }),
+    ("dark", true, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.lock_with_code();
+        hand.press(Key::Back, TAP);
+    }),
 ];
 
 /// What a program may draw: dark, so that it is clear where its picture ends.
@@ -279,6 +298,13 @@ struct Hand {
 }
 
 impl Hand {
+    fn is_dark_on(&mut self, screen: &str) {
+        self.shell.settings.display.dark = true;
+        _ = self.shell.open(screen, None);
+        // Until nothing says that a program opened it.
+        self.wait(5000);
+    }
+
     /// As the person sees the key.
     fn press(&mut self, key: Key, milliseconds: u32) {
         let key = self.shell.settings.turn.pressed(key);

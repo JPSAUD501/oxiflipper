@@ -67,6 +67,7 @@ pub const fn card_code(error: Error) -> ProblemCode {
         Error::Changed => ProblemCode::Changed,
         Error::Protected => ProblemCode::Protected,
         Error::InUse => ProblemCode::Busy,
+        Error::Locked => ProblemCode::CardLocked,
         Error::NotEmpty | Error::Inside | Error::TooLarge => ProblemCode::Failed,
     }
 }

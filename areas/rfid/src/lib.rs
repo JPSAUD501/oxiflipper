@@ -581,7 +581,13 @@ impl Rfid {
 /// The person picks a card that is saved.
 fn pick_card() -> Step {
     let files = Kinds::of(&[".rfid"]);
-    let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: Line::of(FOLDER) };
+    let pick = Pick {
+        title: Title::ours(WHICH),
+        files,
+        takes_folder: false,
+        folder: Line::of(FOLDER),
+        without: Text::default(),
+    };
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
 

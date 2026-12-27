@@ -356,8 +356,9 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
     });
     let (flow, flows) = &written.flow;
     // The marks are those that the hardware was sold with, as Momentum shows them. One that is only a picture there is
-    // its name here, and one with an empty number there has none here either.
+    // its name here.
     let facts = [
+        Fact::new(say(Both("Debug mode", "Depuração")), say(Both("On", "Ligada"))),
         Fact::new(say(NAME), name(settings, known)),
         Fact::new(say(Both("Version", "Versão")), VERSION),
         Fact::new(say(BATTERY), written.charge.as_str()),
@@ -384,15 +385,17 @@ fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<
         Fact::new(say(Both("UK", "Reino Unido")), "UKCA"),
         Fact::new(say(Both("Australia", "Austrália")), "RCM"),
         Fact::new(say(Both("Eurasia", "Eurásia")), "EAC"),
-        Fact::new(say(Both("Japan", "Japão")), "MIC"),
-        Fact::new("China", "SRRC, 5.0 V, 1.0 A"),
+        Fact::new(say(Both("Japan", "Japão")), "MIC 210-175991"),
+        Fact::new("China", "SRRC, CMIIT ID 2023DJ16420, 5.0 V, 1.0 A"),
         Fact::new(say(Both("Mexico", "México")), "NOM, NYCE"),
-        Fact::new("Taiwan", "NCC"),
+        Fact::new("Taiwan", "NCC CCAJ23LP34D0T3"),
         Fact::new(say(Both("Address", "Endereço")), "Suite B #551, 2803 Philadelphia Pike, Claymont, DE, USA 19703"),
         Fact::new(say(Both("On the web", "Na web")), "www.flipp.dev/compliance"),
     ];
+    // Debug mode is told only while it is on, and before all else: it is what makes this device other than it should be.
+    let facts = &facts[usize::from(!settings.system.debug)..];
     let action = sight.has(INTRO).then(|| Action::press(say(Both("Intro", "Abertura"))));
-    let content = Content::Details(Details { facts: &facts, scroll });
+    let content = Content::Details(Details { facts, scroll });
     to.view("about", &View { action, ..View::new(say(ABOUT), content) });
 }
 

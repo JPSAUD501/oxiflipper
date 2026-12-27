@@ -6,8 +6,8 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::Place;
 use oxiflipper_packs::{
-    AnimationReader, Bubble, BubbleReader, Entry, Form, Frame, Home, ManifestReader, Path, PictureReader, Playing,
-    Size, Span, Spelling, Stood, Tally, Together, Turn,
+    AnimationReader, Bubble, BubbleReader, Dark, Entry, Form, Frame, Home, ManifestReader, Path, PictureReader,
+    Playing, Size, Span, Spelling, Stood, Tally, Together, Turn,
 };
 use oxiflipper_ports::{Clock, Files, Path as OnCard, Random};
 use oxiflipper_storage::{Error, File};
@@ -91,6 +91,8 @@ struct Picked {
     butthurt: Span,
     level: Span,
     from: Source,
+    /// What its theme says of all of its animations.
+    dark: Dark,
 }
 
 /// Why an animation is not on the stage any more.
@@ -130,11 +132,12 @@ impl Source {
 
 impl Picked {
     fn new(entry: &Entry<'_>, from: Source) -> Self {
-        Self { name: Name::of(entry.name), butthurt: entry.butthurt, level: entry.level, from }
+        Self { name: Name::of(entry.name), butthurt: entry.butthurt, level: entry.level, from, dark: entry.dark }
     }
 
     fn may_stay(&self, play: &Play) -> bool {
-        let entry = Entry { name: self.name.as_str(), butthurt: self.butthurt, level: self.level, weight: 0 };
+        let entry =
+            Entry { name: self.name.as_str(), butthurt: self.butthurt, level: self.level, weight: 0, dark: self.dark };
         play.conditions.allow(&entry)
     }
 }
@@ -287,6 +290,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         }
         let Ok(animation) = reader.finish() else { return Ok(End::Unread) };
         let size = animation.size;
+        let dark = if animation.dark == Dark::Turns { picked.dark } else { animation.dark };
         let mut pictures = match form {
             Form::Wide => Pictures::Each,
             Form::Upright => match self.open(Path::Together { home, name }).await? {
@@ -308,7 +312,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             let number = Some(playing.picture());
             let is_other = shown != number;
             if is_other && next != number {
-                if !self.picture(home, name, playing.picture(), size, &mut pictures).await? {
+                if !self.picture(home, name, playing.picture(), size, dark, &mut pictures).await? {
                     return Ok(End::Unread);
                 }
                 next = number;
@@ -320,7 +324,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
             }
             let coming = playing.next_picture();
             if ![shown, next].contains(&Some(coming)) {
-                if !self.picture(home, name, coming, size, &mut pictures).await? {
+                if !self.picture(home, name, coming, size, dark, &mut pictures).await? {
                     return Ok(End::Unread);
                 }
                 next = Some(coming);
@@ -396,6 +400,7 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         name: &str,
         number: u8,
         size: Size,
+        dark: Dark,
         pictures: &mut Pictures,
     ) -> Result<bool, Error> {
         let mut own;
@@ -434,7 +439,8 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         if reader.finish().is_err() {
             return Ok(false);
         }
-        self.says(Piece::Size(size, form)).await;
+        let stays = dark.stays(size, &self.tools.bench.picture[..size.bytes()]);
+        self.says(Piece::Size { size, form, stays }).await;
         for (rows, at) in self.tools.bench.picture[..size.bytes()].chunks(Piece::DOTS).zip(0..) {
             let mut dots = [0; Piece::DOTS];
             // The first dot is the highest bit in the picture, and the lowest where it is drawn.

@@ -15,6 +15,7 @@
 
 mod animation;
 mod choice;
+mod dark;
 mod flaw;
 mod folder;
 mod font;
@@ -27,6 +28,7 @@ mod text;
 
 pub use animation::{Animation, AnimationReader, Bubble, BubbleReader, Tail};
 pub use choice::{Conditions, Draw, Tally};
+pub use dark::Dark;
 pub use flaw::Flaw;
 pub use folder::{
     Frame, Home, LONGEST_PACK_NAME, OLD_FOLDER, PACKS, Path, Spelling, TOGETHER, UPRIGHT, is_name, order,

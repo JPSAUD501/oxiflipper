@@ -52,6 +52,17 @@ pub struct Frame {
     stage: Stage,
     time: Time,
     feel: Feel,
+    /// What stays as it was drawn on a dark display.
+    kept: Kept,
+    is_turned_over: bool,
+}
+
+/// The part of a picture that [`Frame::turn_over`] leaves as it is, as the display is built. Empty for most.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+struct Kept {
+    /// The first one, and the one after the last. The same goes for the rows.
+    columns: [u8; 2],
+    rows: [u8; 2],
 }
 
 /// What a picture says of the time. Two that look and do the same are the same picture, whenever they were drawn.
@@ -162,7 +173,40 @@ impl Frame {
             stage: Stage::NONE,
             time: Time { next_in: None, past: Past::NOTHING },
             feel: Feel { at: None, switch: None, typed: None, values: 0 },
+            kept: Kept { columns: [0; 2], rows: [0; 2] },
+            is_turned_over: false,
         }
+    }
+
+    /// Dark becomes clear and clear becomes dark, but for what [`Canvas::keep`](crate::Canvas::keep) said stays. It is the
+    /// last thing that is done to a picture, so nothing that is drawn on it ever knows of a dark display.
+    pub fn turn_over(&mut self) {
+        self.strips.iter_mut().for_each(|byte| *byte = !*byte);
+        let Kept { columns, rows } = self.kept;
+        let [columns, rows] = [columns, rows].map(|[start, end]| start.into()..end.into());
+        self.fill(columns, rows, Ink::Flip);
+        self.is_turned_over = !self.is_turned_over;
+    }
+
+    /// Whether it is as a dark display has it. What leads from one picture to the next has to look like both.
+    pub(crate) const fn is_turned_over(&self) -> bool {
+        self.is_turned_over
+    }
+
+    /// What stays, in four bytes, for a picture that is drawn in one place and shown in another.
+    pub const fn kept(&self) -> [u8; 4] {
+        let Kept { columns: [left, right], rows: [top, bottom] } = self.kept;
+        [left, right, top, bottom]
+    }
+
+    /// With what stays already, so that one rectangle has both. Nobody has two pictures far apart on one display.
+    pub(crate) fn keep(&mut self, columns: Range<usize>, rows: Range<usize>) {
+        let is_first = self.kept == Kept::default();
+        let more = |[start, end]: [u8; 2], more: Range<usize>, most: usize| {
+            let (from, to) = (more.start.min(most) as u8, more.end.min(most) as u8);
+            if is_first { [from, to] } else { [start.min(from), end.max(to)] }
+        };
+        self.kept = Kept { columns: more(self.kept.columns, columns, WIDTH), rows: more(self.kept.rows, rows, HEIGHT) };
     }
 
     /// When something on it looks different again, in milliseconds. Without one, nothing moves until something happens.
@@ -475,6 +519,9 @@ impl Frame {
             feel,
             stage,
             time,
+            // They are where it was drawn, and not what it says.
+            kept: _,
+            is_turned_over: _,
         } = *self;
         let marks = [is_name_cut, are_words_unclear, has_named_target, is_answered, are_arrows_held];
         let digests = [target, values, names, title];

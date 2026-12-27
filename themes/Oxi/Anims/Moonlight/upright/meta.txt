@@ -1,6 +1,7 @@
 Filetype: Flipper Animation
 Version: 1
 
+Dark: night
 Width: 64
 Height: 128
 Passive frames: 170

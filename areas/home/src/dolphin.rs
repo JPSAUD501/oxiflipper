@@ -265,7 +265,7 @@ impl Stage {
     fn made_up(give: &mut dyn FnMut(Piece)) {
         const WIDTH: i32 = 128;
         let Ok(size) = Size::new(128, 64) else { return };
-        give(Piece::Size(size, Form::Wide));
+        give(Piece::Size { size, form: Form::Wide, stays: false });
         for at in 0..4 {
             let mut dots = [0; Piece::DOTS];
             for (place, dot) in (0..).map(|dot| i32::from(at) * 2048 + dot).zip(0..2048) {

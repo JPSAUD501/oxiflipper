@@ -2,7 +2,7 @@
 
 //! What goes on beside a screen, what changes while it goes on, and a card that is not as the work needs it.
 
-use oxiflipper_design::Key;
+use oxiflipper_design::{Cue, Key};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSendResult, TagRead};
 use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
 
@@ -259,6 +259,23 @@ fn the_card_can_be_in_the_way_of_two_areas_at_once() {
     desk.device.press(Key::Back);
     assert_eq!(desk.screen(), "radio");
     assert!(desk.begins().iter().all(|(_, work)| *work != Does::Save));
+}
+
+/// Only what a person does with the card is said: nobody put in the one that was there when the device started.
+#[test]
+fn a_card_that_nothing_waits_for_is_said_once() {
+    let mut desk = Desk::new();
+    let mut says = |card| {
+        desk.device.shell.sd_card(card);
+        desk.device.shell.started()
+    };
+    let (put_in, taken_out) = (Cue::CardIn.pattern(), Cue::CardOut.pattern());
+    assert_eq!(says(SdCard::Missing), Some(taken_out));
+    assert_eq!(says(SdCard::Missing), None);
+    assert_eq!(says(SdCard::Reading), None);
+    assert_eq!(says(READY), Some(put_in));
+    assert_eq!(says(SdCard::Reading), None, "it is read again, and stayed where it was");
+    assert_eq!(says(READY), None);
 }
 
 #[test]

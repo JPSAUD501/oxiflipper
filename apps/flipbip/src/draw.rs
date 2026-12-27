@@ -27,6 +27,7 @@ pub fn address(code: &Code, place: &str, address: &str, canvas: &mut Canvas<'_>)
             }
         }
     }
+    canvas.part(half).keep();
 
     // What every address of Ethereum begins with is in the first line, where there is room for it.
     let (start, rest) = address.split_at(if address.starts_with("0x") { 2 } else { 0 });

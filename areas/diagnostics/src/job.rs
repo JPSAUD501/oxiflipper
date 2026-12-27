@@ -24,6 +24,7 @@ use crate::{
     Held, What, Work,
     body::TURNS,
     card,
+    health::Health,
     infrared::Hearing,
     tune::{self, Tune},
     work::{Bytes, Exchange, Found, Heard, Lamp, Melody, Strokes},
@@ -210,6 +211,10 @@ async fn look(
                 return Ok(());
             }
         },
+        What::Health => {
+            tell.fact(Found::Health(Health::of(inside))).await;
+            Ok(())
+        }
         What::Log { after, level } => {
             let mut after = *after;
             loop {

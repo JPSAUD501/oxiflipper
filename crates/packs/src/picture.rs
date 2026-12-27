@@ -126,6 +126,10 @@ impl Size {
         self.height
     }
 
+    pub(crate) const fn dots(self) -> u32 {
+        self.width as u32 * self.height as u32
+    }
+
     const fn stride(self) -> usize {
         self.width.div_ceil(8) as usize
     }

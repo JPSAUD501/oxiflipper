@@ -209,6 +209,7 @@ fn draw(code: &oxiflipper_qr::Code, canvas: &mut Canvas<'_>) {
             canvas.fill(Area::new(place.x + x * dot, place.y + y * dot, dot, dot), Ink::Dark);
         }
     }
+    canvas.keep();
 }
 
 fn read(name: &str, text: &mut Bytes, with: &mut With<'_>) -> Result<(), Problem> {

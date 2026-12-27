@@ -75,7 +75,7 @@ pub const TECHNICAL: [Place; 6] = [
 ];
 
 /// The pages of Settings. Each has its icon wherever it is put, so that "Sub-GHz" the page is not taken for the radio.
-pub const PAGES: [Place; 17] = [
+pub const PAGES: [Place; 20] = [
     place("settings.display", Both("Display", "Tela"), Icon::Settings),
     place("settings.sound", Both("Sound", "Som"), Icon::Settings),
     place("settings.lock", Both("Lock", "Bloqueio"), Icon::Settings),
@@ -86,6 +86,9 @@ pub const PAGES: [Place; 17] = [
     place("look.animations", Both("Animations", "Animações"), Icon::Settings),
     place("look.light", Both("Color light", "Cor da luz"), Icon::Settings),
     place("settings.card", Both("SD card", "Cartão SD"), Icon::Settings),
+    place("settings.card.details", Both("Free space", "Espaço livre"), Icon::SdCard),
+    place("settings.card.speed", Both("SD card speed", "Velocidade SD"), Icon::SdCard),
+    place("settings.card.format", Both("Format the card", "Formatar cartão"), Icon::SdCard),
     place("settings.clock", Both("Clock", "Relógio"), Icon::Settings),
     place("settings.battery", Both("Battery", "Bateria"), Icon::Settings),
     place("connection", Both("Connection", "Conexão"), Icon::Settings),

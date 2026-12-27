@@ -1211,6 +1211,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", Settings::new(Screen::About(None)));
     give("", known(Settings::new(Screen::About(Some(top())))));
     give("rest", known(Settings::new(Screen::About(Some(Scroll::down(24))))));
+    give("marks", known(Settings::new(Screen::About(Some(Scroll::down(29))))));
     give("unknown", Settings::new(Screen::About(Some(top()))));
 }
 

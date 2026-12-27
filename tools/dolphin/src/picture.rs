@@ -35,6 +35,11 @@ impl Picture {
         self.at(x, y).is_some_and(|at| self.dots[at])
     }
 
+    /// The sky is dark in it.
+    pub fn is_night(&self) -> bool {
+        2 * self.dots.iter().filter(|dot| **dot).count() > self.dots.len()
+    }
+
     /// All places of it, row by row.
     pub fn places(&self) -> impl Iterator<Item = (i32, i32)> + use<> {
         let width = self.width;

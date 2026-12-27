@@ -70,8 +70,9 @@ pub enum Piece {
     Begins(Name),
     /// None can be read, so the dolphin of the firmware shows.
     Stands,
-    /// How large the next picture is, and how one holds the display for it. Its dots come after this.
-    Size(Size, Form),
+    /// How large the next picture is, how one holds the display for it, and whether it stays as it is on a dark display.
+    /// Its dots come after this.
+    Size { size: Size, form: Form, stays: bool },
     /// A part of the next picture, as a [`Drawing`](oxiflipper_design::Drawing) has it. `at` is counted in parts.
     Dots { at: u8, dots: [u8; Self::DOTS] },
     /// What the dolphin says next.

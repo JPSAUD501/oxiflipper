@@ -8,8 +8,8 @@ use std::collections::BTreeMap;
 
 use oxiflipper_files::{Part, Place, Reader};
 use oxiflipper_packs::{
-    Animation, AnimationReader, BUILT_IN, Bubble, BubbleReader, Card, Conditions, Entry, Flaw, Font, Form, Frame, Home,
-    ManifestReader, Notices, Pace, Path, PictureReader, Playing, Size, Slides, Span, Spelling, Stay, Tally, Turn,
+    Animation, AnimationReader, BUILT_IN, Bubble, BubbleReader, Card, Conditions, Dark, Entry, Flaw, Font, Form, Frame,
+    Home, ManifestReader, Notices, Pace, Path, PictureReader, Playing, Size, Slides, Span, Spelling, Stay, Tally, Turn,
     slide_length,
 };
 
@@ -236,7 +236,8 @@ impl<'s> Screen<'s> {
     }
 
     fn may_stay(&self) -> bool {
-        let entry = Entry { name: &self.name, butthurt: self.butthurt, level: self.level, weight: 0 };
+        let entry =
+            Entry { name: &self.name, butthurt: self.butthurt, level: self.level, weight: 0, dark: Dark::Turns };
         self.name == Entry::BROKEN || self.settings.conditions.allow(&entry)
     }
 
@@ -397,14 +398,14 @@ fn for_each_entry(manifest: &[u8], mut each: impl FnMut(&Entry<'_>)) {
     let mut entries = Vec::new();
     let mut reader = ManifestReader::new();
     read_from(manifest, Place::START, |part| {
-        if let Ok(Some(Entry { name, butthurt, level, weight })) = reader.read(part) {
+        if let Ok(Some(Entry { name, butthurt, level, weight, .. })) = reader.read(part) {
             entries.push((name.to_owned(), butthurt, level, weight));
         }
         true
     });
     BUILT_IN.iter().rev().for_each(&mut each);
     for (name, butthurt, level, weight) in entries.iter().rev() {
-        each(&Entry { name, butthurt: *butthurt, level: *level, weight: *weight });
+        each(&Entry { name, butthurt: *butthurt, level: *level, weight: *weight, dark: Dark::Turns });
     }
 }
 

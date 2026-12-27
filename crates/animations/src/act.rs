@@ -12,7 +12,8 @@ use crate::{Paused, Piece, camera::Camera};
 #[derive(Clone, Stays)]
 pub struct Act {
     pictures: [[u8; Size::MOST_BYTES]; 2],
-    sizes: [Option<(Size, Form)>; 2],
+    /// With whether each stays as it is on a dark display.
+    sizes: [Option<(Size, Form, bool)>; 2],
     /// Which of the two shows.
     shown: usize,
     bubble: Option<Bubble>,
@@ -58,7 +59,7 @@ impl Act {
                 *self = Self::new();
                 return true;
             }
-            Piece::Size(size, form) => self.sizes[next] = Some((size, form)),
+            Piece::Size { size, form, stays } => self.sizes[next] = Some((size, form, stays)),
             Piece::Dots { at, dots } => {
                 let from = usize::from(at) * Piece::DOTS;
                 if let Some(place) = self.pictures[next].get_mut(from..from + Piece::DOTS) {
@@ -101,7 +102,7 @@ impl Act {
     }
 
     fn picture_in(&self, place: usize) -> Option<(Drawing<'_>, Form)> {
-        let (size, form) = self.sizes[place]?;
+        let (size, form, _) = self.sizes[place]?;
         Some((Drawing::of(size.width().into(), size.height().into(), &self.pictures[place])?, form))
     }
 
@@ -120,13 +121,18 @@ impl Act {
     /// The picture stands on the lower edge, where its author put it, and a bubble goes over it.
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some((picture, form)) = self.picture_in(self.shown) else { return };
+        let stays = self.sizes[self.shown].is_some_and(|(_, _, stays)| stays);
         match (form, canvas.is_portrait()) {
-            (Form::Wide, true) => return self.camera.draw(canvas, &picture, self.says()),
+            (Form::Wide, true) => return self.camera.draw(canvas, &picture, stays, self.says()),
             // The person turned the display just now, and the other pictures are on their way.
             (Form::Upright, false) => return,
             (Form::Wide, false) | (Form::Upright, true) => {}
         }
-        canvas.draw(&picture, 0, canvas.height() - picture.height());
+        let top = canvas.height() - picture.height();
+        canvas.draw(&picture, 0, top);
+        if stays {
+            canvas.part(Area::new(0, top, picture.width(), picture.height())).keep();
+        }
         if let Some(bubble) = self.bubble.as_ref().filter(|_| self.speaks) {
             balloon(canvas, bubble.x.into(), bubble.y.into(), bubble.text.as_str(), bubble.tail);
         }

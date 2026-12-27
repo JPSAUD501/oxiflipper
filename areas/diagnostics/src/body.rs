@@ -434,7 +434,8 @@ impl Page for Sound {
                 (self.playing, self.volume) = (None, Self::how_loud(around.settings()));
                 let title = Title::Ours(Both("Which tune", "Qual música").into());
                 let files = Kinds::new(&[".txt", ".rtttl"]).unwrap_or_default();
-                let pick = Pick { title, files, takes_folder: false, folder: Line::of("/ext") };
+                let pick =
+                    Pick { title, files, takes_folder: false, folder: Line::of("/ext"), without: Text::default() };
                 return Then::Go(Route::Errand(Errand::Pick(pick)));
             }
             _ => {

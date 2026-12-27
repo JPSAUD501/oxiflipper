@@ -87,7 +87,7 @@ impl Camera {
         home + (i32::from(end) - home) * gone * gone * (48 - 2 * gone) / 4096
     }
 
-    pub(crate) fn draw(self, canvas: &mut Canvas<'_>, picture: &Drawing<'_>, words: Option<&str>) {
+    pub(crate) fn draw(self, canvas: &mut Canvas<'_>, picture: &Drawing<'_>, stays: bool, words: Option<&str>) {
         let moment = canvas.moment();
         let is_still = moment.motion == Motion::Less || self.ends == [None; 2];
         let from = if is_still { self.home.into() } else { self.looks_at(moment.age) };
@@ -100,6 +100,10 @@ impl Camera {
             canvas.fill(Area::new(0, 0, canvas.width(), top), Ink::Dark);
         }
         canvas.draw(picture, -from, top);
+        if stays {
+            let sky = if is_night { 0 } else { top };
+            canvas.part(Area::new(0, sky, canvas.width(), canvas.height() - sky)).keep();
+        }
         if let Some(words) = words {
             say(canvas, words, top);
         }

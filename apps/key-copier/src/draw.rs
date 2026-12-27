@@ -68,6 +68,7 @@ pub fn video(words: &Words, canvas: &mut Canvas<'_>) {
             canvas.fill(Area::new(left + x as i32 * DOT, edge + y as i32 * DOT, DOT, DOT), Ink::Dark);
         }
     }
+    canvas.part(Area::new(left - edge, 0, side + 2 * edge, side + 2 * edge)).keep();
     let room = if canvas.is_portrait() {
         Area::new(1, side + 2 * edge, canvas.width() - 2, canvas.height() - side - 2 * edge)
     } else {

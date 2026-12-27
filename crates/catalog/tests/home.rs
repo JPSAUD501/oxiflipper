@@ -737,7 +737,8 @@ fn the_dolphin_moves_behind_the_lock_when_the_person_wants_it_and_sees_it() {
     device.shell.settings.lock_shows.motion = false;
     light(&mut device);
     assert!(begins(&mut device, 2) && device.shell.wants(2));
-    give(&mut device, 2, Piece::Size(Size::new(128, 64).expect("it is the whole display"), Form::Wide));
+    let size = Size::new(128, 64).expect("it is the whole display");
+    give(&mut device, 2, Piece::Size { size, form: Form::Wide, stays: false });
     give(&mut device, 2, shows());
     assert!(!device.shell.wants(2));
     device.shell.tell(2, Told::Over(Ending::Stopped));

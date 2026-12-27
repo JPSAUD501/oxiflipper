@@ -44,6 +44,7 @@ mod lent;
 mod locked;
 mod over;
 mod passing;
+mod shows;
 mod side;
 mod terminal;
 mod whose;
@@ -56,7 +57,8 @@ use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
 use passing::Passing;
-use side::Side;
+use shows::Felt;
+use side::{Moved, Side};
 use whose::Askers;
 
 /// The area that the quick panel opens.
@@ -266,7 +268,7 @@ pub struct Shell<A: App> {
     /// The areas do not know yet how it is.
     card_news: Option<SdCard>,
     /// Somebody put it in just now, and hears how it is.
-    is_put_in: bool,
+    moved: Option<Moved>,
     /// The screen that the quick panel was to open found no room.
     is_full: bool,
     starts_again: bool,
@@ -381,7 +383,7 @@ impl<A: App> Shell<A> {
             gave: None,
             card: None,
             card_news: None,
-            is_put_in: false,
+            moved: None,
             is_full: false,
             starts_again: false,
             changes: None,
@@ -1498,6 +1500,7 @@ impl<A: App> Shell<A> {
             self.trail.get_mut().press(key, self.now);
         }
         let before_key = self.before_key();
+        let felt = Felt::of(&self.settings);
         (self.is_stale, self.tapped, self.turns) = (true, None, None);
         self.settings.tries.tick(self.now);
         if !matches!(touch, Touch::Release(_)) {
@@ -1599,6 +1602,9 @@ impl<A: App> Shell<A> {
         }
         if let Some(wish) = self.wish.take() {
             self.grant(wish);
+        }
+        if let Some(pattern) = Felt::of(&self.settings).shows(felt).filter(|_| is_person) {
+            self.say_once(Some(pattern));
         }
         if is_person {
             self.feel(touch, &before_key, change);
@@ -1933,6 +1939,9 @@ impl<A: App> Shell<A> {
         if !marks.all().is_empty() && frame.fit() == Fit::Broken {
             *frame = Frame::new();
             self.paint(frame, moment, Marks::default(), trail);
+        }
+        if self.settings.display.dark {
+            frame.turn_over();
         }
     }
 

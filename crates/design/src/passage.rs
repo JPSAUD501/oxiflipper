@@ -518,8 +518,10 @@ impl Frame {
     }
 
     fn mix(&mut self, next: &Self, rows: &dyn Fn(usize) -> Rows) -> &Self {
+        let is_turned_over = next.is_turned_over();
         for x in 0..WIDTH {
             let Rows { next: rows, dark, clear } = rows(x);
+            let (dark, clear) = if is_turned_over { (clear, dark) } else { (dark, clear) };
             self.set_column(x, (self.column(x) & !rows | next.column(x) & rows) & !clear | dark);
         }
         self

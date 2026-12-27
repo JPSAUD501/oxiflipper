@@ -48,6 +48,9 @@ pub const OLD_FOLDER: &str = "/ext/badkb";
 
 /// The end of the name of a script, which any other text has too.
 const SCRIPT: &str = ".txt";
+/// The keyboards are in it, and no script.
+const ASSETS: &str = "/ext/badusb/assets";
+const OLD_ASSETS: &str = "/ext/badkb/assets";
 
 /// Puts back what is missing of the files that come with the firmware, the examples among them.
 const REPAIR: &str = "update.repair";
@@ -457,9 +460,10 @@ impl Badusb {
         }
     }
 
-    fn pick(folder: &str) -> Step {
+    fn pick(folder: &str, without: &str) -> Step {
         let files = Kinds::new(&[SCRIPT]).unwrap_or_default();
-        let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: Line::of(folder) };
+        let (folder, without) = (Line::of(folder), Text::of(without));
+        let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder, without };
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 
@@ -477,7 +481,7 @@ impl Badusb {
             First::Scripts if !self.folders.has_scripts => Screen::NoneYet,
             First::Scripts | First::Old => {
                 self.is_looked = false;
-                return Self::pick(if row == First::Old { OLD_FOLDER } else { FOLDER });
+                return if row == First::Old { Self::pick(OLD_FOLDER, OLD_ASSETS) } else { Self::pick(FOLDER, ASSETS) };
             }
         };
         Change::Opened.into()

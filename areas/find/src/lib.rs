@@ -386,6 +386,7 @@ impl Find {
             files,
             takes_folder: false,
             folder,
+            without: Text::default(),
         })))
     }
 

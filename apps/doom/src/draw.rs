@@ -39,12 +39,16 @@ pub fn draw(world: &World, words: &Words, canvas: &mut Canvas<'_>) {
     if canvas.is_portrait() {
         let view = 74;
         draw_view(world, words, (58, 62), &mut canvas.part(Area::new(0, 0, width, view)));
+        // Its walls are darker the further away they are.
+        canvas.part(Area::new(0, 0, width, view)).keep();
         draw_band(world, &mut canvas.part(Area::new(0, view, width, BAND)));
         let map = Area::new(0, view + BAND + 1, width, height - view - BAND - 1);
         draw_map(world, &mut canvas.part(map));
     } else {
         let view = height - BAND;
         draw_view(world, words, (97, 80), &mut canvas.part(Area::new(0, 0, width, view)));
+        // Its walls are darker the further away they are.
+        canvas.part(Area::new(0, 0, width, view)).keep();
         draw_band(world, &mut canvas.part(Area::new(0, view, width, BAND)));
     }
 }

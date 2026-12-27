@@ -400,7 +400,7 @@ pub(crate) fn trouble(error: Error) -> Trouble {
         Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Trouble::Full,
         Error::Exists => Trouble::Taken,
         Error::NotFound | Error::Changed => Trouble::Gone,
-        Error::Protected | Error::NotEmpty => Trouble::Protected,
+        Error::Protected | Error::Locked | Error::NotEmpty => Trouble::Protected,
         Error::BadName | Error::NotAFolder | Error::IsAFolder | Error::Inside => Trouble::BadName,
         // What the person reads is that the card did not do what was asked.
         Error::Damaged | Error::Corrupt | Error::InUse => Trouble::Damaged,
