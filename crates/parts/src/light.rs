@@ -29,6 +29,38 @@ pub const START: [Write; 7] = [
     [0x00, 0b1100_0000],
 ];
 
+/// The light goes by what [`color`] says, also when it was [`RECOVERY`] before.
+pub const STEADY: Write = [0x70, 0];
+
+/// White and blue, half a second each, for ever and without a program of ours: the part goes on with it by itself, while
+/// ST's bootloader has the chip too. It takes [`START`] before, and [`STEADY`] ends it. Blue stays on, and the first of
+/// the small programs turns red and green on and off (**Read** in `lp5562_execute_blink` of upstream's
+/// `lib/drivers/lp5562.c`). Between two of these the part wants 0.1 ms, which is less than one takes at 100 kHz.
+pub const RECOVERY: [Write; 17] = [
+    // The program is only taken while it does not run.
+    [0x01, 0b01_0000],
+    // On, and 31 steps of 15.6 ms.
+    [0x10, 0x40],
+    [0x11, 0xff],
+    [0x12, 0x5f],
+    [0x13, 0x00],
+    // Off, for as long.
+    [0x14, 0x40],
+    [0x15, 0x00],
+    [0x16, 0x5f],
+    [0x17, 0x00],
+    // From the start.
+    [0x18, 0x00],
+    [0x19, 0x00],
+    [0x01, 0b10_0000],
+    [0x04, 0],
+    [0x03, 0],
+    [0x02, 0xff],
+    // Red and green go by the program, and the others by their registers.
+    [0x70, 0b0001_0100],
+    [0x00, 0b1110_0000],
+];
+
 /// How much red, green and blue there is in each color.
 pub const fn mix(color: Color) -> [u8; 3] {
     match color {

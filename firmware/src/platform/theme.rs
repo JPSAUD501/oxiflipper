@@ -16,6 +16,7 @@ use core::future::Future;
 use embassy_futures::select::{Either, select};
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, mutex::Mutex};
 use oxiflipper_card::Seen;
+use oxiflipper_design::Color;
 use oxiflipper_kept::NotWritten;
 use oxiflipper_ports::Files;
 use oxiflipper_services::log::Level;
@@ -24,7 +25,7 @@ use oxiflipper_theme::{ThemeName, Workshop, move_old};
 use crate::{
     card::Keeper,
     flash::{Flash, ThemePages, ThemeWriter},
-    log,
+    light, log,
     ports::{files::OwnDesk, store::Store},
     second_core::SecondCore,
 };
@@ -77,8 +78,11 @@ pub async fn run(wardrobe: &'static Wardrobe, keeper: &'static Keeper, tools: To
             }
         }
         // Without a card it is taken when one comes.
-        if is_ready && let Err(why) = wardrobe.fetch(&tools).await {
-            log::say!(Level::Warning, "theme", "the chosen theme is not taken from this card: {why:?}");
+        if is_ready {
+            light::starts(Color::Purple);
+            if let Err(why) = wardrobe.fetch(&tools).await {
+                log::say!(Level::Warning, "theme", "the chosen theme is not taken from this card: {why:?}");
+            }
         }
     }
 }

@@ -31,6 +31,8 @@ pub struct Wish {
 
 struct State {
     layers: Layers,
+    /// How far the start is, until the screen says something.
+    start: Option<Color>,
     /// What a job says over the screen, since when.
     said: Option<(Pattern, Instant)>,
     /// What both of these have shown.
@@ -46,6 +48,8 @@ struct State {
 
 static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     layers: Layers { screen: None, is_display_lit: false, guest: NO_GUEST, battery: None, alarm: None, is_dark: false },
+    // The drivers go. Before that it was green, from the part that starts this firmware.
+    start: Some(Color::White),
     said: None,
     seen: Seen::NOTHING,
     comfort: Comfort::MOST,
@@ -67,8 +71,14 @@ fn change(act: impl FnOnce(&mut State)) {
     CHANGED.signal(());
 }
 
+/// The start came to its next step. It counts for nothing any more once the screen is there.
+pub fn starts(step: Color) {
+    change(|state| state.start = state.start.and(Some(step)));
+}
+
 pub fn wish(wish: Wish) {
     change(|state| {
+        state.start = None;
         state.layers.screen = wish.color;
         state.layers.is_display_lit = wish.is_display_lit;
     });
@@ -168,7 +178,7 @@ fn has_more_to_say(now: Instant) -> bool {
 /// What all of them show, and when to look again for a color that has to stay until then.
 fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
     let said = state.said.filter(|(pattern, since)| pattern.is_lit(age(now, *since)));
-    let wanted = said.map(|(pattern, _)| pattern.color).or(state.layers.screen);
+    let wanted = said.map(|(pattern, _)| pattern.color).or(state.layers.screen).or(state.start);
     let (screen, again) = state.seen.next(wanted, now.as_millis());
     (Layers { screen, ..state.layers }.shown(), again.map(Instant::from_millis))
 }

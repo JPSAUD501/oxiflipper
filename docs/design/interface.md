@@ -343,6 +343,19 @@ Every color stays for at least 100 ms, so that it is seen, also when what it say
 
 No signal is the only one to say something: the screen says it too. Silent mode turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
 
+### While the device starts
+
+There is no screen yet, so these colors are not those of the table. Each step has its own, and stays until the next one, so that a person who sees nothing but the light knows where it stopped.
+
+| Light | The step |
+| --- | --- |
+| Red, green and blue, one after the other, for 0.1 s | It has power, and the part that starts everything runs |
+| Green | It found the firmware, and starts it |
+| White | The firmware runs, and its drivers start. It ends with the first screen |
+| Purple | The theme is taken from the card, when that is so before the first screen |
+| Blue | It looks for an update |
+| White and blue, by turns | The [recovery](../architecture/update.md#the-recovery), ours or that of the chip. Nothing else has it |
+
 The light of the display goes off half a minute after the last key, also one that a computer sent, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 
 ## Motion

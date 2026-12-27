@@ -314,7 +314,14 @@ class Flipper:
         return int(line.split("R15=")[1].split()[0], 16)
 
     def is_in_recovery(self) -> bool:
-        return self.light() == BLUE and self.runs() - START < RESIDENT and self.flash()[:RESIDENT] == self.resident
+        """The emulator does not run the program that turns this blue into white and back. Each start is blue for a moment
+        too, and then goes on."""
+        end = time.monotonic() + 0.5
+        while time.monotonic() < end:
+            if self.light() != BLUE or self.runs() - START >= RESIDENT or self.flash()[:RESIDENT] != self.resident:
+                return False
+            time.sleep(0.02)
+        return True
 
     def notes(self) -> int:
         return int(self.command(f"xp /1wx {NOTES:#x}").split(":")[1].split()[0], 16)
@@ -406,7 +413,7 @@ class Flipper:
         return [color for color, _ in colors]
 
     def waits(self) -> None:
-        self.until("the blue light", lambda: self.light() == BLUE)
+        self.until("the light of the recovery", self.is_in_recovery)
 
 
 class Walk:
