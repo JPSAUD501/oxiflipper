@@ -467,7 +467,12 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
         let Some(stood) = self.stood_mut() else {
             let step = self.on_top(device, |top, around| top.returned(with, around));
-            return self.follow_here(step, device);
+            // What the person did for it is over, and may lead on: from what was deleted to the list that it was in.
+            return if let Returned::Answer(_) = with {
+                self.follow(step, device)
+            } else {
+                self.follow_here(step, device)
+            };
         };
         match with {
             Returned::NotOpened(code) => {

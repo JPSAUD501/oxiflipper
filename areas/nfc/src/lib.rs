@@ -317,7 +317,7 @@ impl Nfc {
     fn go_on_without(&mut self, then: Then) -> Step {
         match then {
             Then::Home(Home::Read) => self.read(As::Best),
-            Then::Home(Home::Saved) => pick_card(),
+            Then::Home(Home::Saved) => pick_card(Line::of(FOLDER)),
             Then::Home(Home::New) => self.go(Place::Add(0)),
             Then::Home(Home::Unlock) => self.go(Place::Unlocks(0)),
             Then::Home(Home::Waiting) => Change::Stay.into(),
@@ -356,11 +356,16 @@ impl Nfc {
         Place::Found(self.hand.card().map_or(0, InHand::first_find))
     }
 
-    /// The card is gone, and so are its screens.
+    /// The card is gone, and so are its screens. Who picked it from the list is there again, on what took its place.
     fn drop_thing(&mut self) -> Step {
+        let path = self.hand.path().cloned();
         self.way.cut(Place::is_of_thing);
         self.let_go();
-        self.back()
+        let step = self.back();
+        match (&self.screen, path) {
+            (Screen::At(Place::Home(Home::Saved)), Some(path)) if !matches!(step, Step::Leave) => pick_card(path),
+            _ => step,
+        }
     }
 
     fn fail(&mut self, broken: Broken) -> Step {
@@ -1296,10 +1301,10 @@ const fn has_key(kind: Kind) -> bool {
     matches!(kind, Kind::Ultralight { model: Model::UltralightC, .. } | Kind::Felica(Felica::Lite | Felica::LiteS))
 }
 
-/// The person picks a card that is saved.
-fn pick_card() -> Step {
+/// The person picks a card that is saved, from this folder on, or from where this file is or was.
+fn pick_card(from: Line) -> Step {
     let files = Kinds::new(&[".nfc"]).unwrap_or_default();
-    let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: Line::of(FOLDER) };
+    let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: from };
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
 

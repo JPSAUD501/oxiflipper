@@ -407,7 +407,7 @@ pub enum Step {
     /// The same, with what came of the [`Errand`] that it was opened for.
     Give(Answer),
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
-    /// It only comes of a touch, because nothing opens over what the person sees by itself.
+    /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
     /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
     /// the card is there again or the person leaves. See [`CardTrouble::of`].

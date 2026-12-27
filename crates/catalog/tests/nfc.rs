@@ -9,6 +9,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_area_files::{self as files, Worker};
 use oxiflipper_area_nfc::{self as nfc, Ports};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
@@ -17,7 +18,7 @@ use oxiflipper_known_cards::{calypso, lists::List};
 use oxiflipper_nfc::blocks::{Answering, Application, Ats, Message, Work as Answer};
 use oxiflipper_nfc::file::{HeadReader, Load as _};
 use oxiflipper_nfc::{Technology, a, b};
-use oxiflipper_ports::{Desk, Files, Near as _, Slot, serve};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Near as _, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan,
@@ -39,10 +40,29 @@ const FOX: &str = "/ext/nfc/Fox.nfc";
 /// Where a card that was read waits for its name.
 const DRAFT: &str = "nfc/.draft.nfc";
 
+/// What the works find out.
+#[allow(clippy::large_enum_variant, reason = "each of them is in a place of the runner")]
+enum Fact {
+    Nfc(nfc::Found),
+    Files(files::Found),
+}
+
+impl From<nfc::Found> for Fact {
+    fn from(found: nfc::Found) -> Self {
+        Self::Nfc(found)
+    }
+}
+
+impl From<files::Found> for Fact {
+    fn from(found: files::Found) -> Self {
+        Self::Files(found)
+    }
+}
+
 /// What lives in a `static` of the firmware.
 struct Room {
     device: pretend::Device,
-    jobs: Runner<Order<Work>, nfc::Found, 2>,
+    jobs: Runner<Order<Work>, Fact, 2>,
     desks: [Desk; 2],
     /// Of the last job that came to its end.
     result: Cell<Option<Ending>>,
@@ -109,11 +129,19 @@ fn pages(card: &Card) -> Vec<Option<[u8; 4]>> {
 async fn works(room: &Room) {
     loop {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
-        let Work::Nfc(work) = work else { panic!("nothing else has any work") };
-        let (stop, tell, permit) = (running.stop(), running.tell(), permit);
+        let stop = running.stop();
         let pretend::Device { clock, random, near, .. } = &room.device;
         let mut near = near.clone();
         let mut lent = room.held.take().expect("the shell lends it");
+        // The list that a card is chosen from.
+        if let (Work::Files(work), Held::Files(held)) = (&work, &mut lent.1) {
+            let worker = Worker { card: &room.desks[0], images: &ImageSlot::new(), clock, stop, tell: &running.tell() };
+            let ended = running.run(clock, || worker.run_errand(work, held, permit.as_ref())).await;
+            room.held.replace(Some(lent));
+            room.result.set(ended);
+            continue;
+        }
+        let Work::Nfc(work) = work else { panic!("nothing else has any work") };
         let Held::Nfc(held) = &mut lent.1 else { panic!("it is of another area") };
         if let Some(work) = room.typed.take() {
             let files = Files::new(&room.desks[0]);
@@ -124,6 +152,7 @@ async fn works(room: &Room) {
             assert_eq!(nfc::typed(&work, None, ports, held, stop, &typing.tell()).await, Ending::Done);
         }
         let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, ticks: clock.ticks(), random };
+        let tell = running.tell();
         let ended = running.run(clock, || nfc::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;
         room.held.replace(Some(lent));
         room.result.set(ended);
@@ -195,7 +224,8 @@ impl<'r> Stage<'r> {
             }
             self.press(Key::Down);
         }
-        panic!("{} has no row {words}", self.device.screen());
+        let there = self.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+        panic!("{} has no row {words}: {there}", self.device.screen());
     }
 
     /// A paired program asks for it, and waits.
@@ -292,7 +322,10 @@ fn turn(room: &Room, tasks: &mut Tasks<'_>, device: &mut Device, jobs: &mut u32)
         tasks.run_for(&room.device.clock, 1);
         while let Poll::Ready((number, news)) = room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
             let told = match news {
-                News::Fact(found) => Told::Found(Found::Nfc(found)),
+                News::Fact(found) => Told::Found(match found {
+                    Fact::Nfc(found) => Found::Nfc(found),
+                    Fact::Files(found) => Found::Files(found),
+                }),
                 News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
                 News::Ended(end) => Told::Over(match (end.why, room.result.take()) {
                     (None, ending) => ending.expect("it was not dropped where it was"),
@@ -482,6 +515,33 @@ fn a_card_that_nobody_saved_waits_and_nothing_takes_its_place_without_a_question
     stage.wait(3000);
     let [name] = &room.device.card.names("nfc")[..] else { panic!("one card was saved") };
     assert_eq!(room.saved(&format!("nfc/{name}")).map(|card| pages(&card)), Some(pages(&tag(3))));
+}
+
+#[test]
+fn after_a_card_is_deleted_the_list_that_it_was_in_is_there_again() {
+    let room = Room::new();
+    for name in ["Ant", "Bee", "Cat"] {
+        room.device.card.put(&format!("nfc/{name}.nfc"), &recorded("nfc/files", "Mifare DESFire"));
+    }
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.choose("Saved ones");
+    stage.choose("Bee.nfc");
+    // Its details, their menu, and the last row there.
+    for key in [Key::Down, Key::Ok, Key::Up, Key::Ok] {
+        stage.press(key);
+    }
+    stage.is_on("files.delete", "To trash");
+    stage.choose("To trash");
+    stage.wait(2000);
+    assert_eq!(room.device.card.names("nfc"), ["Ant.nfc", "Cat.nfc"]);
+    // On the one that took its place.
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    stage.is_on("nfc.ready", "");
+    let title = stage.device.shell.look(0).lend(|screen| format!("{:?}", screen.title));
+    assert!(title.contains("Cat"), "{title}");
+    stage.press(Key::Back);
+    stage.is_on("nfc.home", "");
 }
 
 #[test]
