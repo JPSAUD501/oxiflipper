@@ -26,7 +26,7 @@ use embassy_stm32::{
     gpio::{Level, Pull},
     interrupt,
     interrupt::InterruptExt,
-    pac, spi,
+    spi,
 };
 use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_header::{Divider, Line, Parity, Pin, Scale, Source, Stop};
@@ -135,7 +135,7 @@ use header::{
     converter::{Converter, Inside},
     edges::{Change, Edges, Watch},
     five_volts, modules,
-    one_wire::{Answerer, Answers, Asks, Presence},
+    one_wire::Asks,
     owner::{Ask, Brings, Loan, Parts},
     pulses::Beats,
     serial::{Came, Hears, Port, Speaks, Which},
@@ -584,16 +584,6 @@ async fn act(header: &Header<'_>, line: &str, speaks: &mut Speaks<'_>) -> Result
             }
             say!(speaks, "key {:016x}", number.swap_bytes());
         }
-        "be-a-key" => {
-            let key = cortex_m::singleton!(: Key = Key::new()).ok_or_else(|| why("only once"))?;
-            let _key = Answerer::new(header, key).map_err(why)?;
-            say!(speaks, "is a key");
-            loop {
-                // The emulator's reader waits until somebody looks at the pin, because upstream's key does nothing else.
-                _ = pac::GPIOB.idr().read();
-                yield_now().await;
-            }
-        }
         "five" => {
             match words.next() {
                 Some("on") => five_volts::switch(true),
@@ -889,48 +879,3 @@ async fn once(work: impl Future) {
 
 /// Asks for two of its registers that cannot be written, each with a byte in which it answers.
 const WHO: [u8; 4] = [0xf0, 0, 0xf1, 0];
-
-/// The least that is a key: it says that it is there, and its number when it is asked.
-struct Key {
-    /// The bits that came since the reset.
-    heard: u8,
-    asked: u8,
-    /// How many bits of the number are out.
-    said: u8,
-}
-
-impl Key {
-    const NUMBER: u64 = u64::from_le_bytes([0x01, 0xa1, 0xb2, 0xc3, 0xd4, 0xe5, 0xf6, 0x8f]);
-
-    const fn new() -> Self {
-        Self { heard: 0, asked: 0, said: 0 }
-    }
-}
-
-impl Answers for Key {
-    fn fell(&mut self) -> Option<u32> {
-        if self.heard < 8 || self.asked != 0x33 || self.said >= 64 {
-            return None;
-        }
-        let is_one = Self::NUMBER >> self.said & 1 == 1;
-        self.said += 1;
-        if is_one {
-            // Nobody holds it, so this changes nothing. The emulator's reader takes it for the one, as upstream writes it.
-            pac::GPIOB.bsrr().write(|w| w.set_bs(14, true));
-            return None;
-        }
-        Some(30)
-    }
-
-    fn rose(&mut self, low: u32) -> Option<Presence> {
-        if low > 400 {
-            *self = Self::new();
-            return Some(Presence { after: 30, low: 120 });
-        }
-        if self.heard < 8 {
-            self.asked |= u8::from(low < 30) << self.heard;
-            self.heard += 1;
-        }
-        None
-    }
-}

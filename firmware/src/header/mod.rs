@@ -26,6 +26,7 @@ use oxiflipper_header::{Parts, Pin};
 
 use crate::speaker;
 
+pub mod answer;
 pub mod clock_out;
 pub mod converter;
 pub mod door;
@@ -199,10 +200,15 @@ pub const fn place(pin: Pin) -> u8 {
 
 /// Right now, from an interrupt too. The pin already drives.
 fn set(pin: Pin, level: Level) {
-    let place = place(pin);
-    let port = [pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place / 16)];
+    let (port, number) = port(pin);
     let half = if level == Level::High { 0 } else { 16 };
-    port.bsrr().write_value(pac::gpio::regs::Bsrr(1 << (place % 16 + half)));
+    port.bsrr().write_value(pac::gpio::regs::Bsrr(1 << (number + half)));
+}
+
+/// The port of a pin, and its number there.
+fn port(pin: Pin) -> (pac::gpio::Gpio, u8) {
+    let place = place(pin);
+    ([pac::GPIOA, pac::GPIOB, pac::GPIOC][usize::from(place / 16)], place % 16)
 }
 
 /// A pin that rests again once this is dropped.

@@ -16,17 +16,16 @@
 use core::{cell::Cell, mem, sync::atomic::AtomicU32, task::Context};
 
 use embassy_stm32::{
-    Peri, PeripheralType,
+    Peri,
     dma::{Channel, Request, Transfer, TransferOptions, word::Word},
     gpio::{Flex, Level, Pin, Speed},
     pac::common::{RW, Reg},
     peripherals::{DMA2_CH1, DMA2_CH2, PA2},
-    rcc::{self, RccPeripheral},
 };
 use embassy_time::{Duration, Instant};
 use oxiflipper_ports::WakerSlot;
 
-use crate::turns::{hold, reset};
+use crate::turns::{Clocked, hold};
 
 mod carrier;
 mod comparator;
@@ -56,13 +55,21 @@ pub struct Rings<'b> {
 impl Rings<'static> {
     /// 8 bytes for each place.
     pub fn new<const LENGTH: usize>(memory: &'static mut [[AtomicU32; LENGTH]; 2]) -> Self {
-        const {
-            assert!(LENGTH.is_multiple_of(8), "DMA says when it is halfway, and an answer of NFC is made in eighths");
-            assert!(LENGTH >= 64, "a look takes 32 of them");
-            assert!(LENGTH <= u16::MAX as usize / 2, "DMA counts no further");
-        }
+        Self::again(memory)
+    }
+
+    /// For memory that somebody has for good, and that is lent again and again. Whoever does that sees to it that only one
+    /// of them is there at a time, or both hear nonsense.
+    pub fn again<const LENGTH: usize>(memory: &'static [[AtomicU32; LENGTH]; 2]) -> Self {
+        const { Self::fits(LENGTH) }
         let [first, second] = memory;
         Self { first, second }
+    }
+
+    const fn fits(length: usize) {
+        assert!(length.is_multiple_of(8), "DMA says when it is halfway, and an answer of NFC is made in eighths");
+        assert!(length >= 64, "a look takes 32 of them");
+        assert!(length <= u16::MAX as usize / 2, "DMA counts no further");
     }
 }
 
@@ -183,23 +190,6 @@ pub(crate) unsafe fn read<'b>(
     unsafe {
         let transfer = channel.read_raw(request, from.as_ptr(), to, options);
         mem::transmute::<Transfer<'_>, Transfer<'b>>(transfer)
-    }
-}
-
-/// A timer that starts from nothing, and is off again when this is dropped.
-struct Clocked<'b, T: PeripheralType + RccPeripheral>(Peri<'b, T>);
-
-impl<'b, T: PeripheralType + RccPeripheral> Clocked<'b, T> {
-    fn new(mut timer: Peri<'b, T>) -> Self {
-        reset(&mut timer);
-        rcc::enable_and_reset::<T>();
-        Self(timer)
-    }
-}
-
-impl<T: PeripheralType + RccPeripheral> Drop for Clocked<'_, T> {
-    fn drop(&mut self) {
-        reset(&mut self.0);
     }
 }
 

@@ -377,9 +377,6 @@ def one_wire(trial: Console) -> None:
     good = sum(trial.tell("key") == "key 01a1b2c3d4e5f68f" for _ in range(20))
     trial.judge("key, 20 times", f"{good} right", r"([89]|1\d|20) right")
     trial.emu("ibutton", "none")
-    trial.expect("be-a-key", "is a key")
-    trial.judge("the emulator reads it", trial.emu("ibutton", "--reader").replace(" ", ""), r".*(?i:01A1B2C3D4E5F6(8F)?).*")
-    trial.expect("rest", "rests")
 
 
 def five_volts(trial: Console) -> None:

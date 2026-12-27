@@ -32,6 +32,8 @@ const TIMER_2_CLOCK: u8 = 2;
 pub struct Field<'b> {
     _out: LentPin<'b, PB13>,
     beat: Beat,
+    /// What the pin does while nothing is said.
+    at_rest: Level,
     to: Registers,
     _timer: Clocked<'b, TIM1>,
     /// Low while a card talks. A field that writes has to have the whole antenna.
@@ -50,17 +52,41 @@ impl<'b> Field<'b> {
         carrier: Carrier,
     ) -> Option<Self> {
         let beat = Beat::new(carrier).filter(|beat| beat.off > 0)?;
+        Some(Self::with(timer, out, pull, contact, beat, Level::High))
+    }
+
+    /// No field: the coil is off, and only what [`gaps`](Self::gaps) takes turns it on, for a whole high pulse without a
+    /// wave. Whoever gives the pulses sees to it that the current ends.
+    pub fn bare(
+        timer: Peri<'b, TIM1>,
+        out: &'b mut Silent<PB13>,
+        pull: Peri<'b, PA2>,
+        contact: Peri<'b, PB14>,
+    ) -> Option<Self> {
+        /// Its waves are the step of the lengths, 4 us, and all of each is on.
+        const STEADY: Carrier = Carrier { frequency: 250_000, duty: 1_000_000 };
+        Some(Self::with(timer, out, pull, contact, Beat::new(STEADY)?, Level::Low))
+    }
+
+    fn with(
+        timer: Peri<'b, TIM1>,
+        out: &'b mut Silent<PB13>,
+        pull: Peri<'b, PA2>,
+        contact: Peri<'b, PB14>,
+        beat: Beat,
+        at_rest: Level,
+    ) -> Self {
         let contact = ground(contact);
         let pull = Pull::off(pull);
         let timer = Clocked::new(timer);
-        let to = carry(beat, carrier::Output::One, Level::High);
+        let to = carry(beat, carrier::Output::One, at_rest);
         let mut out = out.lend();
         let mut pin = Flex::new(out.pin());
         pin.set_as_af_unchecked(TIMER_1, AfType::output(OutputType::PushPull, Speed::Low));
         // It stays with the timer, and goes low with `out`.
         core::mem::forget(pin);
         to.timer.cr1().modify(|w| w.set_cen(true));
-        Some(Self { _out: out, beat, to, _timer: timer, pull, _contact: contact })
+        Self { _out: out, beat, at_rest, to, _timer: timer, pull, _contact: contact }
     }
 
     /// Whether it is to write, or a card is to be heard in it.
@@ -72,12 +98,12 @@ impl<'b> Field<'b> {
     pub fn gaps(&mut self, dma: Dma<'b>) -> Gaps<'b> {
         self.set_writing(true);
         let request = UpDma::<TIM1>::request(&*dma.first);
-        Gaps(Player::new(Feed { dma, request, to: self.to }, Bursts::new(self.beat, Level::High), || {}))
+        Gaps(Player::new(Feed { dma, request, to: self.to }, Bursts::new(self.beat, self.at_rest), || {}))
     }
 }
 
-/// Turns the field off where a pulse is low, and has it on again after the last one, and as soon as this is dropped. The
-/// lengths are whole waves, so what a card counts is what the pulses say.
+/// Turns the field off where a pulse is low, and has it as it was at first after the last one, and as soon as this is
+/// dropped. The lengths are whole waves, so what a card counts is what the pulses say.
 pub struct Gaps<'b>(Player<'b, Bursts, fn()>);
 
 impl Gaps<'_> {

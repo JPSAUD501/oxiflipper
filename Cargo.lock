@@ -1823,6 +1823,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-app-cards"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "oxiflipper-calls",
+ "oxiflipper-design",
+ "oxiflipper-edges",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-ibutton",
+ "oxiflipper-kit",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-rfid",
+ "oxiflipper-sandbox",
+ "oxiflipper-signal",
+ "oxiflipper-storage",
+]
+
+[[package]]
 name = "oxiflipper-apps"
 version = "0.1.0"
 dependencies = [

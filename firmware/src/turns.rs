@@ -42,6 +42,12 @@ impl<T: Rest> Turns<T> {
     pub fn try_take(&self) -> Option<Turn<'_, T>> {
         self.0.try_take().map(|part| Turn { part, _awake: sleep::stay_awake() })
     }
+
+    /// See [`oxiflipper_turns::Turns::wanted`].
+    #[allow(dead_code, reason = "most trials have nobody who gives way")]
+    pub async fn wanted(&self) {
+        self.0.wanted().await;
+    }
 }
 
 /// The part, and the clocks that it needs, until this is dropped.
@@ -71,6 +77,25 @@ pub fn reset<T: PeripheralType + RccPeripheral>(_: &mut Peri<'_, T>) {
     rcc::disable::<T>();
     rcc::enable_and_reset::<T>();
     rcc::disable::<T>();
+}
+
+/// A timer that starts from nothing, and is off again when this is dropped.
+#[allow(dead_code, reason = "an example takes only the drivers that it tries")]
+pub struct Clocked<'b, T: PeripheralType + RccPeripheral>(Peri<'b, T>);
+
+#[allow(dead_code, reason = "an example takes only the drivers that it tries")]
+impl<'b, T: PeripheralType + RccPeripheral> Clocked<'b, T> {
+    pub fn new(mut timer: Peri<'b, T>) -> Self {
+        reset(&mut timer);
+        rcc::enable_and_reset::<T>();
+        Self(timer)
+    }
+}
+
+impl<T: PeripheralType + RccPeripheral> Drop for Clocked<'_, T> {
+    fn drop(&mut self) {
+        reset(&mut self.0);
+    }
 }
 
 /// Stops these channels, counted from 0, wherever they are.

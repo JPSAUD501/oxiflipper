@@ -219,9 +219,9 @@ Each one is bound in the file of its driver, also when what it drives takes turn
 | 15 | The tasks |
 
 - **A radio that has microseconds runs its code in the interrupt itself.** It borrows that right with the part, and the code is gone when the job ends. What came before the code was there never runs it. Everybody else wakes a task, which can be 2 ms late while a frame is drawn.
-- **The lines of the header share one handler,** `Told` of [`edges.rs`](../../firmware/src/header/edges.rs), which runs the code that a job left for a line. Embassy's own can only be used by a driver that knows its pin when it is compiled, and a script does not.
+- **The lines of the header share one handler,** `Told` of [`edges.rs`](../../firmware/src/header/edges.rs), which runs the code that a job left for a line. Embassy's own can only be used by a driver that knows its pin when it is compiled, and a script does not. One line at a time can be the urgent one, which it looks at before all others: a chip on 1-Wire that we pretend to be. In the emulator that pulls within 5 µs on A4 and on pin 17, and after 1.4 µs at overdrive speed. No other pin was tried there, and none on a device.
 - **A key that we pretend to be answers in the interrupt.** Its presence takes about 150 µs there, once for each reset of the reader. Everything else that is as urgent is on the bench too, so no other radio waits for it. A serial port may, and its DMA goes on meanwhile.
-- **A line belongs to a number, whatever the port.** The keys have 3, 6 and 10 to 13. So A6, B3, C3, TX and the contact that says whether there is an SD card can have no interrupt, and somebody has to look at them. Upstream stops with an error when it is asked for one of these. A7 and RX share line 7, B2 and the NFC chip line 2, and SWC and the iButton line 14.
+- **A line belongs to a number, whatever the port.** The keys have 3, 6 and 10 to 13. So A6, B3, C3, TX and the contact that says whether there is an SD card can have no interrupt, and somebody has to look at them. Upstream stops with an error when it is asked for one of these. For the same reason none of these can be a chip on 1-Wire, and an app hears that it is not possible. A7 and RX share line 7, B2 and the NFC chip line 2, and SWC and the iButton line 14.
 
 ## The header
 

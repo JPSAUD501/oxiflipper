@@ -73,6 +73,7 @@ The ones from 20 on are about what the timers, the pins and the chips of the rad
 20. **A compare of a timer asks DMA too,** as a capture does. The model only raised a flag. ST describes the two in the same way, and upstream has nothing that does it. Ours asks an iButton key with it: one compare lets go of the wire, and the next one looks at it. **If the patch is wrong, no key of 1-Wire answers on a device.** To know, hold a DS1990 to one.
 21. **A CC1101 on the header is heard through a comparator, sends what TIM2 has written to B2, and can be pulled out.** The model only knew upstream's way, with TIM17. That B2 is input 1 of the first comparator is **Read** in ST's header, and our driver and this patch both have it from there. **If the number is another one, nothing is heard from a module on a device,** and it sends all the same. The charger can also be told that too much is drawn from the 5 V.
 22. **A pin can say when it moves.** With `OXIFLIPPER_PIN_TRACE` each change of one pin goes to a file, with its time. It says nothing about the chip.
+85. **The key or the reader of the model can be on any pin of the header.** The property `one-wire-pin` has its number, which is 17 until somebody changes it. Assumed is that a wire on another pin is as high as on the contact while nobody pulls. How fast the pull of the chip brings a real wire up is not there. **If it is slow, a chip on another pin is not heard,** and one resistor to 3.3 V on that pin says so.
 
 The numbers between are free.
 

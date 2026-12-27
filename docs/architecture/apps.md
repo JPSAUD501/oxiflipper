@@ -162,7 +162,7 @@ What the speaker can do, and what that asks of whoever writes its driver:
 
 ## Radios, cards, pins and cables
 
-**None of it works on a device yet.** All of it [crosses the wall](sandbox.md#what-an-app-may-do) from a package, and waits for the drivers. Bluetooth is the first with one behind it, [on trial](hardware.md#the-second-core) in the emulator, and nothing opens it for an app yet. `stage` has a pretend one of each.
+**None of it works on a device yet.** All of it [crosses the wall](sandbox.md#what-an-app-may-do) from a package, and waits for the drivers. Bluetooth has [one behind it](hardware.md#the-second-core), and so have the [cards of 125 kHz, the contact keys and 1-Wire](signals.md#cards-and-keys-for-an-app). Both are on trial in the emulator, and the firmware does not start them for an app yet. `stage` has a pretend one of each.
 
 **An app never owns a driver.** It asks `With::hardware` for a use of something, with one call that says all of it as a value. The answer is there at once: it goes on now, or a `Refusal` says why not. From then on the firmware has it, does the exact timing, and shows it. There is nothing to keep and nothing to give back: the app names the part again to stop it, with `Hardware::stop`, and whatever it forgets ends when it closes.
 

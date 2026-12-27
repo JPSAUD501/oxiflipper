@@ -6,6 +6,7 @@ device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
     "--package=oxiflipper-app",
     "--package=oxiflipper-app-bluetooth",
+    "--package=oxiflipper-app-cards",
     "--package=oxiflipper-apps",
     "--package=oxiflipper-arcade",
     "--package=oxiflipper-archive",

@@ -448,7 +448,8 @@ fn has_pairings(path: &str) -> bool {
     top.eq_ignore_ascii_case(".int") || begins(top, "int~") || begins(name, "bt") && is_keys
 }
 
-pub(crate) fn trouble(error: Error) -> Trouble {
+/// What an app hears when the card says this.
+pub fn trouble(error: Error) -> Trouble {
     match error {
         Error::Gone | Error::Unknown => Trouble::NoCard,
         Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Trouble::Full,

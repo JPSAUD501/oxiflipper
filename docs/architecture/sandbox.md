@@ -166,6 +166,8 @@ QEMU has the memory protection of this core, with its regions and their eighths,
 
 [`app_secrets_test`](../../firmware/examples/app_secrets_test.rs) has the key of an app: a package from the card locks a file and opens it, also after the power went. Another one that says the same of itself, down to its folder, gets another key, and the same one when the person says that it is newer. A key in slot 12 opens a block that OpenSSL locked, and no other slot does anything. After everything was deleted the app hears that its key is another one, and the old secret is nowhere in the store. The secret is never on the card.
 
+[`app-cards-test`](../../scripts/app-cards-test/run.py) opens two packages from a card there. [One](../../firmware/apps/examples/cards.rs) reads, writes a blank, is a card, asks a chip and is one, while the trial plays the other side. [The other](../../firmware/apps/examples/hostile_cards.rs) wants each of that without its key or its right, and then hangs, or floods the firmware with calls, while something is sent.
+
 What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e) where it says **Read**:
 
 - **Nobody without privileges reads the core's own registers,** wherever the regions are: these addresses never go through the memory protection, and give a bus error (**Read**, B3.2 and B3.5). There are two exceptions. The bits that would open the first, a register that starts an interrupt, are off, and nothing turns them on. The other is where a debug probe listens.
@@ -185,6 +187,7 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 | Flash, for the table of functions that apps call | None | 25,392 bytes |
 | RAM, always | 2.3 KB, of which 1,820 bytes are the questions of the two who can ask | 5 bytes |
 | RAM, while an app is open | 30 KB of the arena: 14,184 bytes for its screen and its questions, 7,640 for the task that waits for it, 5,736 for its sound, 2,776 for its messages | Not measured |
+| RAM, while cards and keys are there for it | 16 KB for pulses and the largest key, and 3,792 bytes | Not measured |
 | RAM, while the list is made | 33 KB of the arena, to put it in order | Not measured |
 
 | | File | Memory | Momentum's file | Momentum's memory, without what it takes from the heap |
@@ -197,5 +200,7 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 **An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 112 KB, so one app fits at a time, with room for a module beside most of them.
 
 **The stack of the tasks is what is short.** All of them share 14 KB, and the compiler puts what a future waits for into whoever waits, with the room of all kinds of work at once. [`apart`](../../crates/sandbox/src/apart.rs) keeps such work in calls of its own. The deepest way through an app takes 12.7 KB, read from the instructions. Whoever adds a kind of work that waits for the card puts it apart, too.
+
+**The stack of whoever opens an app has to be deep.** What waits for the app takes 7,904 bytes of it at a time with cards and keys, and drawing the screen up to 6,868 on top when it is the same task that draws. The app itself needs up to 4,512 bytes of its own while it hears 128 pulses at once, so one that listens declares 4,096, to which the packer adds the rest.
 
 **A hard screen keeps everything else waiting for up to 17 ms.** The firmware draws it in one go, in a task, and a text is laid out once for each picture. What each kind of screen takes, with ordinary texts and with the hardest that we found, is in [Interface](../design/interface.md#how-long-a-picture-takes). The trial has two of the hardest beside a task that wants its turn every 10 ms, and fails when that waits longer than 30 ms, with these 10 in it. This counts instructions too, and a real core waits for its flash as well.

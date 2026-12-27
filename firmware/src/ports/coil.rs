@@ -93,6 +93,10 @@ impl<'b> RfidCoil<'b> {
         self.rest();
         // SAFETY: nothing of the last time is left.
         let field = unsafe { self.parts.field(carrier) };
+        self.have(field);
+    }
+
+    fn have(&mut self, field: Option<Field<'b>>) {
         self.doing = field.map_or(Doing::Nothing, |field| Doing::Raised(Raised { work: None, field }));
     }
 
@@ -120,6 +124,15 @@ impl<'b> Parts<'b> {
         unsafe {
             let (pull, contact) = (self.pull.clone_unchecked(), self.contact.clone_unchecked());
             Field::new(self.timer_1.clone_unchecked(), &mut *out, pull, contact, carrier)
+        }
+    }
+
+    unsafe fn bare(&mut self) -> Option<Field<'b>> {
+        let out: *mut _ = self.out;
+        // SAFETY: the caller sees to it.
+        unsafe {
+            let (pull, contact) = (self.pull.clone_unchecked(), self.contact.clone_unchecked());
+            Field::bare(self.timer_1.clone_unchecked(), &mut *out, pull, contact)
         }
     }
 
@@ -196,6 +209,17 @@ impl Coil for RfidCoil<'_> {
         }
     }
 
+    fn start_bare(&mut self) -> bool {
+        self.rest();
+        // SAFETY: nothing of the last time is left.
+        let field = unsafe { self.parts.bare() };
+        self.have(field);
+        if let Doing::Raised(raised) = &mut self.doing {
+            raised.field.set_writing(true);
+        }
+        matches!(self.doing, Doing::Raised(_))
+    }
+
     fn poll_write(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
         let Doing::Raised(raised) = &mut self.doing else { return Poll::Ready(Err(Late)) };
         let Some(gaps) = raised.writing(self.lane) else { return Poll::Ready(Err(Late)) };
@@ -264,6 +288,13 @@ impl Coil for RfidCoil<'_> {
             Doing::Nothing | Doing::Raised(_) => false,
         };
         if is_there == known { Poll::Pending } else { Poll::Ready(is_there) }
+    }
+
+    fn frequency(&self) -> Option<u32> {
+        match &self.doing {
+            Doing::Loading { watch, .. } => watch.frequency(),
+            Doing::Nothing | Doing::Raised(_) => None,
+        }
     }
 
     fn rest(&mut self) {

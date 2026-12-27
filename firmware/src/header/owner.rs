@@ -33,7 +33,7 @@ use crate::{
     held::Held,
     shared::Speaker,
     sleep,
-    turns::{close, reset, stop},
+    turns::{Turn, close, reset, stop},
 };
 
 /// Two ports that wait for a module, and what one app has open at once.
@@ -295,5 +295,24 @@ impl<'b> Brings<'b> {
     #[must_use]
     pub const fn and(self, other: Self) -> Self {
         Self { parts: self.parts.and(other.parts), _bench: PhantomData }
+    }
+}
+
+/// The bench of a job that keeps what comes out of it right beside it, and so cannot borrow it.
+pub struct HeldBench {
+    parts: Parts,
+    _turn: Turn<'static, Bench>,
+}
+
+impl HeldBench {
+    /// # Safety
+    ///
+    /// All that the job makes with what this [`brings`](Self::brings) is dropped before this is.
+    pub unsafe fn new(mut turn: Turn<'static, Bench>) -> Self {
+        Self { parts: Brings::bench(&mut turn).parts, _turn: turn }
+    }
+
+    pub const fn brings(&self) -> Brings<'static> {
+        Brings { parts: self.parts, _bench: PhantomData }
     }
 }
