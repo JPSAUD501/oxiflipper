@@ -9,7 +9,8 @@ pressed, cards and readers are held to it, and a program asks it for what progra
 EMULATOR is a folder that scripts/emulator/setup.sh made. What a card has comes from the emulator, and so does the reader
 that says whether the device is that card. What the device has comes from its screens, from its SD card and from what was
 said on the air. All jobs of the area at once are more than the flash has for a firmware, so this one is made as small as
-it gets, and has the pages where a device keeps things. It needs mtools and dosfstools. It ends with 0 when all was right,
+it gets, and has the pages where a device keeps things. That is not enough any more, and it does not link until it loads
+the parts of the area from its card. It needs mtools and dosfstools. It ends with 0 when all was right,
 1 when it was not, and 4 when the emulator did not run.
 """
 

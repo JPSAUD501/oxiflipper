@@ -115,7 +115,7 @@ A test drives both chips over the monitor of the emulator, and is all that is ar
 | The same, with cards of each family | [`nfc_test.rs`](../../firmware/examples/nfc_test.rs) | [`cards.py`](../../scripts/radios-test/cards.py) |
 | The same, as a person and a program have it | [`nfc_area_test.rs`](../../firmware/examples/nfc_area_test.rs) | [`run.py`](../../scripts/nfc-area-test/run.py) |
 
-The area of NFC with everything that it needs is larger than the flash beside the radio stack, so its program is built without the store and for size: `OXIFLIPPER_NO_STORE=1 CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo firmware --example nfc_area_test`.
+The area of NFC with everything that it needs is larger than the flash beside the radio stack, so its program is built without the store and for size: `OXIFLIPPER_NO_STORE=1 CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo firmware --example nfc_area_test`. **Since the cards say what is on them, that is 47 KB too large as well, and it does not link.** It can run again once it loads the [parts](modules.md) of the area from its card.
 
 [`trial.py`](../../scripts/emulator/trial.py) starts the program and reads what it found. `trial.give(part, name, value)` sets a property and `trial.look_at(part, name)` reads one, where the part is `subghz` or `nfc`. `trial.found(what)` says whether the program has got that far. By hand it is `qom-set /machine/nfc fault mute` on the monitor, without quotes. A value of more than one line comes from a file, as `file:PATH`, and `give` does that by itself.
 
