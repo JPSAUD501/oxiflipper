@@ -25,6 +25,7 @@ oxiflipper-app = { path = "crates/app" }
 oxiflipper-app-air = { path = "crates/app-air" }
 oxiflipper-app-bluetooth = { path = "crates/app-bluetooth" }
 oxiflipper-app-cards = { path = "crates/app-cards" }
+oxiflipper-app-nfc = { path = "crates/app-nfc" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
 oxiflipper-archive = { path = "crates/archive" }

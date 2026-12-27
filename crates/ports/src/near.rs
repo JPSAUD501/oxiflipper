@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_nfc::{Card, Reader, a};
+use oxiflipper_nfc::{Card, Reader, Technology};
 use oxiflipper_stays::Stays;
 
 use crate::Permit;
+
+/// What a reader sees before the card says anything. The chip answers that part by itself.
+pub use oxiflipper_nfc::Front as Guise;
 
 /// The radio of cards that are held to the device, at 13.56 MHz.
 ///
@@ -28,19 +31,27 @@ pub trait Near {
     ) -> impl Future<Output = NearFault>;
 }
 
-/// What a reader sees before the card says anything. The chip answers that part by itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Guise {
-    A(a::Identity),
-    /// The numbers go over the air as they are here.
-    F {
-        system: [u8; 2],
-        /// The standard calls it IDm.
-        number: [u8; 8],
-        /// The standard calls it PMm.
-        abilities: [u8; 8],
-    },
-    V,
+/// The same radio, for who does not know beforehand all that will be said, or only looks whether a reader is there.
+pub trait Reach: Near {
+    type Field<'a>: Field
+    where
+        Self: 'a;
+
+    /// The field for one reader after the other. It is off until the first one says something, and again when this goes.
+    fn field(&mut self) -> Self::Field<'_>;
+
+    /// Says whether the field of another reader is there: at once, and each time that this changes. It sends nothing, and
+    /// goes on until somebody drops the wait or the chip fails.
+    fn watch(&mut self, hear: &mut dyn FnMut(bool)) -> impl Future<Output = NearFault>;
+}
+
+/// A field that stays on between two readers. Each wait can be dropped, and another reader goes on where it was.
+pub trait Field {
+    /// Turns it on, and says nothing in it.
+    fn on(&mut self, technology: Technology) -> impl Future<Output = Result<(), NearFault>>;
+
+    /// As [`Near::talk`].
+    fn talk(&mut self, reader: &mut dyn Reader) -> impl Future<Output = Result<(), NearFault>>;
 }
 
 /// Why the chip cannot go on. What goes wrong with a card is not here.

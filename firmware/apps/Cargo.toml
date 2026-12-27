@@ -59,6 +59,19 @@ test = false
 name = "greedy"
 test = false
 
+# These use the cards of 13.56 MHz, for the trial of that.
+[[example]]
+name = "nfc_hostile"
+test = false
+
+[[example]]
+name = "nfc_own_reader"
+test = false
+
+[[example]]
+name = "nfc_reads"
+test = false
+
 # It uses the light and the radio, well and badly, for the trial of their drivers.
 [[example]]
 name = "radios"

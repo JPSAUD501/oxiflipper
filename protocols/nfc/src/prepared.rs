@@ -20,12 +20,13 @@ const AFTER_V: Cycles = Cycles(4320);
 /// Flipper cannot be one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Front {
-    /// It lets itself be chosen, wakes and sleeps as the standard wants.
+    /// It lets itself be chosen, wakes and sleeps as the standard wants. The radio does that, and then says so with
+    /// [`Card::chosen`]. It cannot with a number of ten bytes: the card is told every question then.
     A(a::Identity),
-    /// The radio answers the search for this system. Once it did, all that a reader says is for the answers, also the
-    /// next search.
+    /// The radio answers the search for this system, and then says so in the same way. From then on all that a reader says
+    /// is for the card, also the next search.
     F {
-        /// With the high byte first.
+        /// As it goes over the air, with the high byte first.
         system: [u8; 2],
         /// The standard calls it IDm.
         number: [u8; 8],

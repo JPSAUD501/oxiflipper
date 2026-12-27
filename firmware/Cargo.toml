@@ -32,6 +32,7 @@ embedded-hal-async = "1.0.0"
 oxiflipper-app-air.workspace = true
 oxiflipper-app-bluetooth.workspace = true
 oxiflipper-app-cards.workspace = true
+oxiflipper-app-nfc.workspace = true
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
 oxiflipper-calls.workspace = true
