@@ -900,7 +900,7 @@ fn tell_apart(name: &str, weight: Weight, number: u32) -> Option<Text<MOST_BYTES
         let mut plain = 0;
         for letter in rest.chars() {
             let end = plain + letter.len_utf8();
-            if end > room || !weight.has_in_names(letter) {
+            if end > room || letter == ' ' || !weight.has_in_names(letter) {
                 break;
             }
             plain = end;
