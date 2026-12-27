@@ -41,6 +41,7 @@ mod packets;
 mod parts;
 mod radio;
 mod tasks;
+mod theme;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
@@ -61,6 +62,7 @@ pub use near::Near;
 pub use parts::Parts;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
+pub use theme::ThemePages;
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.

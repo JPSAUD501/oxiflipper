@@ -18,7 +18,7 @@ mod stage;
 use crate::{
     Icon,
     canvas::{Area, Canvas, Motion},
-    message::Progress,
+    message::{Progress, Scale},
     motion::{FRAME, STEP},
 };
 use stage::Stage;
@@ -286,7 +286,7 @@ pub(crate) fn play(canvas: &mut Canvas<'_>, place: Area, middle: i32, scene: Sce
 
 /// Draws how it ended. `of` is for a screen that says what ended there. Without it, it comes out of what the picture
 /// before showed.
-pub(crate) fn end(canvas: &mut Canvas<'_>, place: Area, middle: i32, ending: Ending, of: Option<Scene>) {
+pub(crate) fn end(canvas: &mut Canvas<'_>, scale: Scale, place: Area, middle: i32, ending: Ending, of: Option<Scene>) {
     let seen = canvas.show(Act::Ended(ending));
     canvas.hold_scene(place);
     let age = Time::since(canvas, seen);
@@ -295,7 +295,7 @@ pub(crate) fn end(canvas: &mut Canvas<'_>, place: Area, middle: i32, ending: End
     if age < ends::length(deed.is_some()) {
         canvas.moves(FRAME);
     }
-    ends::draw(&mut Stage::new(canvas, place, middle), age, ending, deed, of);
+    ends::draw(&mut Stage::new(canvas, place, middle), scale, age, ending, deed, of);
 }
 
 /// How far aside the digits of an alarm are that rings.
@@ -308,12 +308,12 @@ pub(crate) fn shake(canvas: &mut Canvas<'_>) -> i32 {
 }
 
 /// Something was found: it shines as it comes out of the search or the reading. The icon is drawn already.
-pub(crate) fn shine(canvas: &mut Canvas<'_>, place: Area, middle: i32) {
+pub(crate) fn shine(canvas: &mut Canvas<'_>, scale: Scale, place: Area, middle: i32) {
     let seen = canvas.show(Act::Found);
     let age = Time::since(canvas, seen);
     if seen.before.is_some() && age < ends::SHINE {
         canvas.moves(FRAME);
-        ends::shine(&mut Stage::new(canvas, place, middle), age);
+        ends::shine(&mut Stage::new(canvas, place, middle), scale, age);
     }
 }
 

@@ -2,7 +2,14 @@
 
 //! Large digits, for the one number a screen is about.
 
-use crate::{Drawing, canvas::Canvas, drawing, frame::Fit};
+use crate::{
+    Drawing,
+    canvas::Canvas,
+    drawing,
+    frame::Fit,
+    letters::Align,
+    theme::{Face, Room},
+};
 
 pub const NUMERAL_HEIGHT: i32 = 14;
 const GAP: i32 = 2;
@@ -340,6 +347,17 @@ pub(crate) enum Size {
 const PARTS: [char; 2] = [':', ' '];
 
 impl Size {
+    /// For a number that stays on one line.
+    pub fn on_a_line(text: &str, width: i32, height: i32) -> Self {
+        let (wide, tall) = Self::Double.of(text);
+        if wide <= width && tall <= height { Self::Double } else { Self::Plain }
+    }
+
+    /// How many times as large as [`Self::Plain`] a digit is.
+    pub const fn times(self) -> i32 {
+        if let Self::Plain = self { 1 } else { 2 }
+    }
+
     pub fn for_room(text: &str, width: i32, height: i32) -> Self {
         let fits = |size: &Self| {
             let (wide, tall) = size.of(text);
@@ -368,6 +386,9 @@ impl Canvas<'_> {
     /// Writes a number in this size, around the middle of a place as wide as this one.
     pub(crate) fn write_number(&mut self, text: &str, size: Size, width: i32, y: i32) {
         let large = |canvas: &mut Self, text: &str, y| {
+            if canvas.write_double_in_theme(text, width, y) {
+                return;
+            }
             let mut left = (width - 2 * numerals_width(text)) / 2;
             for drawing in text.chars().map(numeral) {
                 let Some(drawing) = drawing else {
@@ -381,7 +402,7 @@ impl Canvas<'_> {
             }
         };
         match size {
-            Size::Plain => self.write_numerals(text, (width - numerals_width(text)) / 2, y),
+            Size::Plain => self.write_numerals_within(text, (width - numerals_width(text)) / 2, y, width),
             Size::Double => large(self, text, y),
             Size::Stacked => {
                 for (part, row) in text.split(PARTS).zip(0..) {
@@ -393,6 +414,18 @@ impl Canvas<'_> {
 
     /// Writes the digits from this corner. A character with no large form is left out, and breaks the picture.
     pub fn write_numerals(&mut self, text: &str, x: i32, y: i32) {
+        self.write_numerals_within(text, x, y, 0);
+    }
+
+    /// The same for digits that are alone in the middle of a place, which has this much room for wider ones.
+    pub(crate) fn write_numerals_within(&mut self, text: &str, x: i32, y: i32, room: i32) {
+        if self.fits_in_theme(text.chars(), Face::Numerals, i32::MAX) {
+            let own = numerals_width(text);
+            let room = Room { x: x + own / 2, align: Align::Center, top: y, own, most: room.max(own) };
+            if self.write_in_theme(text.chars(), Face::Numerals, room) {
+                return;
+            }
+        }
         let mut left = x;
         let sight = self.columns_in_sight();
         for character in text.chars() {

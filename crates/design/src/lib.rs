@@ -43,6 +43,7 @@ mod signal;
 mod status;
 mod steps;
 pub mod system;
+pub mod theme;
 mod toward;
 mod typewriter;
 mod value;

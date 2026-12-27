@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Color, Fit};
+use oxiflipper_design::{
+    Canvas, Color, Fit, Frame,
+    theme::{Alphabet, Face, Theme},
+};
 
 use super::*;
 
@@ -1219,4 +1222,59 @@ fn the_quick_panel_changes_what_it_shows() {
     let settings = panel(5).press(&[Key::Ok]).after(400);
     assert!(matches!(screen(&settings), Some(Screen::Settings { .. })));
     assert!(matches!(screen(&settings.press(&[Key::Back])), Some(Screen::Thing(GATE))));
+}
+
+/// Letters of all widths that there can be, each as high as they may be, and icons that are all dark.
+fn odd_theme() -> Theme<'static> {
+    let icons = vec![0xFF; Icon::ALL.len() * Theme::ICON].leak();
+    Face::ALL.into_iter().fold(Theme::new(u64::MAX, icons), |theme, face| {
+        let mut bytes = u16::to_le_bytes((1 << (face.foot() + 1)) - 1).to_vec();
+        let widths = (0..Alphabet::CODES).map(|code| 1 + code * 7 % Alphabet::WIDEST);
+        let ends = widths.scan(0, |end, width| {
+            *end += width;
+            Some(*end)
+        });
+        let ends = [0].into_iter().chain(ends).collect::<Vec<_>>();
+        bytes.extend(ends.iter().flat_map(|end| (*end as u16).to_le_bytes()));
+        bytes.extend((0..ends[Alphabet::CODES]).flat_map(|_| u16::to_le_bytes((1 << (face.foot() + 1)) - 1)));
+        theme.with(face, Alphabet::of(bytes.leak()).expect("it has its head"))
+    })
+}
+
+#[test]
+fn a_theme_changes_how_a_picture_looks_and_nothing_else() {
+    let theme = odd_theme();
+    let mut changed = 0;
+    let mut compare = |name: &str, ours: Frame, theirs: Frame| {
+        assert_eq!(ours.fit(), theirs.fit(), "{name}");
+        assert!(ours.held() == theirs.held(), "{name}");
+        for key in [Key::Up, Key::Down, Key::Left, Key::Right, Key::Ok, Key::Back] {
+            assert!(ours.meaning(key) == theirs.meaning(key), "{name}, {key:?}");
+            assert_eq!(ours.commits(key), theirs.commits(key), "{name}, {key:?}");
+            for touch in [Touch::Press(key), Touch::Hold(key)] {
+                assert_eq!(ours.offers(touch), theirs.offers(touch), "{name}, {touch:?}");
+                assert_eq!(ours.sends(touch), theirs.sends(touch), "{name}, {touch:?}");
+            }
+        }
+        changed += usize::from(!ours.strips().eq(theirs.strips()));
+    };
+    for turn in [Turn::Landscape, Turn::Portrait] {
+        for language in [Language::English, Language::Portuguese] {
+            for (name, pose) in SCREENS {
+                let mut gallery = pose(Gallery::new(turn, language));
+                let ours = gallery.draw();
+                gallery.shell.wear(Some(theme));
+                compare(name, ours, gallery.draw());
+            }
+            for (name, moment, draw) in EXTREMES.iter().chain(PIECES) {
+                let [ours, theirs] = [None, Some(&theme)].map(|theme| {
+                    let mut frame = Frame::new();
+                    draw(&mut Canvas::new(&mut frame, turn, *moment).in_theme(theme), language);
+                    frame
+                });
+                compare(name, ours, theirs);
+            }
+        }
+    }
+    assert!(changed > 100, "only {changed} pictures are in the letters of the theme");
 }

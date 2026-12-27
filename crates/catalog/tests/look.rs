@@ -8,14 +8,14 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Progress, Runner, Why};
-use oxiflipper_area_look::{self as look, Bench, Block, Header, Kind, Loaded, PREPARED, Summary, Tools, Worn};
+use oxiflipper_area_look::{self as look, Bench, Tools};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Icon, Key, Text, Turn};
-use oxiflipper_packs::Letters;
+use oxiflipper_design::{Canvas, Frame, Icon, Key, Moment, Text, Turn, theme::Theme};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::Tasks;
+use oxiflipper_pretend::{Tasks, ThemePages};
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultWhy, LookThemes, LookUse, ProblemCode, Request};
 use oxiflipper_storage::Storage;
+use oxiflipper_theme::{Block, Header, Kind, PREPARED, Prepared, Summary, Unused, Worn};
 use oxiflipper_ui::{Ending, Language, Order, Permit, SdCard, Told, Work as _};
 
 mod device;
@@ -232,8 +232,7 @@ fn a_theme_is_prepared_once_and_without_what_is_wrong_in_it() {
     stage.press(&[Key::Ok]);
     let (Header { summary, .. }, _) = room.prepared().expect("it was prepared");
     assert_eq!(summary, Summary { icons: 2, unused: 2, ..Summary::default() });
-    let (_, theme) = worn::<4096>(&mut stage);
-    assert_eq!(theme.icon(Icon::Folder).map(|icon| icon.width()), Some(1));
+    assert_eq!(dots(Icon::Folder, worn(&mut stage).ok()), 1);
 }
 
 /// Does something after this many steps of a theme that is being prepared. Says whether it was still going on.
@@ -285,57 +284,52 @@ fn a_card_that_is_pulled_out_leaves_the_theme_before() {
     assert!(pulls.count() > 5, "it was never pulled out halfway");
 }
 
-/// Reads the prepared file of Rain as a start of the device does.
-fn worn<const ROOM: usize>(stage: &mut Stage<'_>) -> (Loaded, Worn<ROOM>) {
+/// Takes the prepared file of Rain to the flash, as the device does, and gives what the screens then have.
+fn worn(stage: &mut Stage<'_>) -> Result<Theme<'static>, Unused> {
     let read = Rc::new(RefCell::new(None));
     let (room, to) = (stage.world.room, read.clone());
     stage.world.tasks.add(async move {
-        let mut worn = Worn::new();
-        let loaded = worn.load(&mut Files::new(&room.desks[1]), &Text::of("Rain")).await;
-        to.replace(Some((loaded.expect("the card is fine"), worn)));
+        let taken = async {
+            let (mut files, mut pages, mut place) = (Files::new(&room.desks[1]), ThemePages::new(), None);
+            Prepared::open(&mut files, &Text::of("Rain"), &mut place).await?.write(&mut files, &mut pages).await?;
+            let worn = Worn::find(&pages).expect("it was written");
+            Ok(worn.theme(pages.bytes().to_vec().leak()))
+        };
+        to.replace(Some(taken.await));
     });
     stage.world.tasks.settle();
     read.take().expect("it was read")
 }
 
+/// How many dots an icon has, in this theme or in none.
+fn dots(icon: Icon, theme: Option<Theme<'static>>) -> usize {
+    let mut frame = Frame::new();
+    let canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default()).in_theme(theme.as_ref());
+    canvas.icon(icon).dots().count()
+}
+
 #[test]
 fn a_prepared_theme_is_read_back_for_the_drawing() {
     let room = Room::with_rain();
-    let letters = oxiflipper_golden::open("packs/letters");
-    let case =
-        letters.cases().iter().find(|case| case.get("path").ends_with("/Secondary.u8f")).expect("it was recorded");
-    room.device.card.put(&format!("{RAIN}/Fonts/Secondary.u8f"), &case.hex("font"));
     let mut stage = Stage::new(&room);
-    assert_eq!(worn::<4096>(&mut stage).0, Loaded::NotPrepared);
+    assert_eq!(worn(&mut stage).err(), Some(Unused::NotPrepared));
     stage.open("look.themes");
     stage.press(&[Key::Down, Key::Ok]);
 
-    let (loaded, theme) = worn::<4096>(&mut stage);
-    assert_eq!(loaded, Loaded::Worn { left_out: 0 });
-    let folder = theme.icon(Icon::Folder).expect("the theme has it");
-    assert_eq!((folder.width(), folder.height(), folder.dots().count()), (10, 10, 100));
-    assert!(theme.icon(Icon::Remote).is_none(), "it ended early");
-    let text = String::from_utf8(case.quoted("text")).expect("it is a text");
-    let font = theme.letters(Letters::Regular).expect("the theme has them");
-    assert_eq!(font.width(&text).to_string(), case.get("width"));
-    assert!(theme.letters(Letters::Bold).is_none());
-
-    // Too little room for the letters, and enough for the icon.
-    let (loaded, theme) = worn::<64>(&mut stage);
-    assert_eq!(loaded, Loaded::Worn { left_out: 1 });
-    assert!(theme.letters(Letters::Regular).is_none() && theme.icon(Icon::Folder).is_some());
+    let theme = worn(&mut stage).ok();
+    assert!(theme.is_some());
+    assert_eq!(dots(Icon::Folder, theme), 81);
+    assert_eq!(dots(Icon::Remote, theme), dots(Icon::Remote, None), "it ended early");
 
     // Somebody else cut it, so it is not used, and choosing the theme writes it again.
     let path = format!("{RAIN}/{PREPARED}");
     let whole = room.device.card.file(&path).expect("it was prepared");
     room.device.card.put(&path, &whole[..whole.len() - 1]);
     stage.world.mount();
-    let (loaded, theme) = worn::<4096>(&mut stage);
-    assert_eq!(loaded, Loaded::NotPrepared);
-    assert!(theme.icon(Icon::Folder).is_none() && theme.letters(Letters::Regular).is_none());
+    assert_eq!(worn(&mut stage).err(), Some(Unused::Damaged));
     stage.read();
     assert_eq!(stage.ask(&Request::LookUse(LookUse { name: "Rain" })), Ok(()));
-    assert_eq!(worn::<4096>(&mut stage).0, Loaded::Worn { left_out: 0 });
+    assert_eq!(dots(Icon::Folder, worn(&mut stage).ok()), 81);
 }
 
 #[test]

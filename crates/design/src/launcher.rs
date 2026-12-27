@@ -111,8 +111,11 @@ impl<'a> Launch<'a> {
         self.name
     }
 
-    fn drawing(&self) -> &Drawing<'a> {
-        self.picture.unwrap_or(self.icon.drawing())
+    fn drawing<'c>(&self, canvas: &Canvas<'c>) -> Drawing<'c>
+    where
+        'a: 'c,
+    {
+        self.picture.map_or_else(|| canvas.icon(self.icon), |picture| *picture)
     }
 }
 
@@ -153,6 +156,8 @@ const HOP: u32 = 400;
 const HOPS: u32 = 10;
 /// A large icon.
 const LARGE: i32 = 2 * Icon::SIZE;
+/// And one that has a part of the display for itself.
+const HUGE: i32 = 3 * Icon::SIZE;
 
 impl Launcher<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
@@ -174,6 +179,7 @@ impl Launcher<'_> {
             Style::List => self.list(canvas, selected, canvas.height() / 3, Weight::Bold),
             Style::Wii => self.tiles(canvas, selected),
             Style::Dsi => self.row_of_five(canvas, selected),
+            Style::Ps4 if canvas.is_portrait() => self.tall_tile(canvas, selected),
             Style::Ps4 => self.row_of_tiles(canvas, selected),
             Style::Vertical => self.list(canvas, selected, canvas.height() / 8, Weight::Regular),
             Style::C64 => self.old_computer(canvas, selected),
@@ -182,6 +188,7 @@ impl Launcher<'_> {
                 self.names(&mut canvas.part(area), selected, false);
             }
             Style::Mntm => self.beside_panel(canvas, selected),
+            Style::CoverFlow if canvas.is_portrait() => self.covers_upright(canvas, selected),
             Style::CoverFlow => self.covers(canvas, selected),
         }
         (self.launch)(selected, &mut |launch| {
@@ -299,7 +306,7 @@ impl Launcher<'_> {
             // Half of the display is less than most names need, so the one that is selected has its name under all.
             let place = cell.center(LARGE, LARGE);
             let lift = spot.lift(canvas);
-            large(canvas, place.x, place.y - lift, launch.drawing());
+            large(canvas, place.x, place.y - lift, &launch.drawing(canvas));
             if is_selected {
                 canvas.select_cursor(cell);
                 let top = LINES * height;
@@ -312,7 +319,8 @@ impl Launcher<'_> {
         let portrait = canvas.is_portrait();
         let area = canvas.area();
         let open = Weight::Regular.width(self.open);
-        let middle = Area { width: (open + 6).max(30), height: LARGE + LINE + 8, ..area };
+        let size = if portrait { HUGE } else { LARGE };
+        let middle = Area { width: (open + 6).max(if portrait { 36 } else { 30 }), height: size + LINE + 8, ..area };
         let middle = Area { x: (area.width - middle.width) / 2, y: area.height - middle.height - 1, ..middle };
         let middle = if portrait { Area { y: (area.height - middle.height) / 2, ..middle } } else { middle };
         let sides = if portrait { 1 } else { 2 };
@@ -322,15 +330,15 @@ impl Launcher<'_> {
             let cell = Area::new(x, middle.y, room, middle.height).center((room - 2).min(19), 19);
             self.at(at, &mut |launch| {
                 canvas.outline(cell);
-                centered(canvas, cell, launch.drawing());
+                centered(canvas, cell, &launch.drawing(canvas));
             });
         }
         self.at(selected as i32, &mut |launch| {
             name_under(canvas, Area { y: 0, height: middle.y - 1, ..area }, launch.name, true);
             canvas.outline(middle);
             canvas.outline(middle.inset(1, 1));
-            let lift = lift(canvas);
-            large(canvas, middle.x + (middle.width - LARGE) / 2, middle.y + 4 - lift, launch.drawing());
+            let place = Area { y: middle.y - lift(canvas), height: size + 8, ..middle };
+            in_the_middle(canvas, place, size, &launch.drawing(canvas));
             canvas.focus(middle);
             let y = middle.bottom() - LINE - 2;
             canvas.write(self.open, middle.x + middle.width / 2, y + 1, Align::Center, Weight::Regular);
@@ -344,11 +352,11 @@ impl Launcher<'_> {
         let row = Area { y: middle.y, height: middle.height, ..area };
         self.flow(canvas, row, selected, sides, &place, &|canvas, cell, _, launch| {
             canvas.outline(cell);
-            centered(canvas, cell, launch.drawing());
+            centered(canvas, cell, &launch.drawing(canvas));
         });
         self.flow_on(canvas, middle, selected, 1, &|canvas, far, launch| {
-            let x = middle.x + (middle.width - LARGE) / 2 + far * middle.width / 256;
-            large(canvas, x, middle.y + 4, launch.drawing());
+            let place = Area { x: middle.x + far * middle.width / 256, height: size + 8, ..middle };
+            in_the_middle(canvas, place, size, &launch.drawing(canvas));
         });
         if canvas.is_flowing(selected) {
             canvas.outline(middle);
@@ -362,69 +370,98 @@ impl Launcher<'_> {
 
     fn row_of_tiles(&self, canvas: &mut Canvas<'_>, selected: usize) {
         const WIDE: i32 = 28;
-        let portrait = canvas.is_portrait();
+        const SIZE: i32 = 20;
+        /// Where the selected one is: the one before it stays in sight.
+        const FIRST: i32 = SIZE + 1;
         let mut area = canvas.area();
         let bar = area.take_bottom(2);
         let About { name, level, .. } = self.about;
-        let mut head = area.take_top(if portrait { 2 * LINE } else { LINE }).inset(1, 0);
-        if portrait {
-            canvas.write_lines(Name(name), head.take_top(LINE), Align::Left, Weight::Bold);
-            canvas.write_lines(level, head, Align::Left, Weight::Regular);
-        } else {
-            let width = Weight::Regular.width(level);
-            canvas.write_lines(level, head.take_right(width), Align::Right, Weight::Regular);
-            head.take_right(4);
-            canvas.write_lines(Name(name), head, Align::Left, Weight::Bold);
-        }
-        area.take_top(if portrait { 8 } else { 1 });
+        let mut head = area.take_top(LINE).inset(1, 0);
+        let width = Weight::Regular.width(level);
+        canvas.write_lines(level, head.take_right(width), Align::Right, Weight::Regular);
+        head.take_right(4);
+        canvas.write_lines(Name(name), head, Align::Left, Weight::Bold);
+        area.take_top(1);
         let tiles = area.take_top(WIDE);
-        let size = if portrait { 16 } else { 20 };
-        let first = if portrait { 0 } else { size + 1 };
         let place = |at: i32| {
             let x = match at {
-                ..0 => first + at * (size + 1),
-                0 => first,
-                _ => first + WIDE + 1 + (at - 1) * (size + 1),
+                ..0 => FIRST + at * (SIZE + 1),
+                0 => FIRST,
+                _ => FIRST + WIDE + 1 + (at - 1) * (SIZE + 1),
             };
-            let size = if at == 0 { WIDE } else { size };
+            let size = if at == 0 { WIDE } else { SIZE };
             Area::new(x, tiles.y, size, WIDE).center(size, size)
         };
-        for at in -1..=5 {
+        self.row_of(canvas, selected, tiles, 5, &place);
+        area.take_top(1);
+        self.at(selected as i32, &mut |launch| {
+            let place = Area { x: FIRST, width: area.width - FIRST, ..area };
+            canvas.write_lines(launch.name, place, Align::Left, Weight::Bold);
+        });
+        self.place_among(&mut canvas.part(bar), selected);
+    }
+
+    /// The same upright, where the one that is selected has most of the display, and the next one looks in from the side.
+    fn tall_tile(&self, canvas: &mut Canvas<'_>, selected: usize) {
+        const WIDE: i32 = 44;
+        const SIZE: i32 = 18;
+        let mut area = canvas.area();
+        let bar = area.take_bottom(2);
+        let mut head = area.take_top(2 * LINE).inset(1, 0);
+        canvas.write_lines(Name(self.about.name), head.take_top(LINE), Align::Left, Weight::Bold);
+        canvas.write_lines(self.about.level, head, Align::Left, Weight::Regular);
+        area.take_top(12);
+        let tiles = area.take_top(WIDE);
+        let room = tiles.width - WIDE - 1;
+        let place = |at: i32| match at {
+            ..0 => Area { x: at * (WIDE + 1), width: WIDE, ..tiles }.center(SIZE, SIZE),
+            0 => Area { width: WIDE, ..tiles },
+            _ => Area { x: WIDE + 1 + (at - 1) * room, width: room, ..tiles }.center(SIZE, SIZE),
+        };
+        self.row_of(canvas, selected, tiles, 1, &place);
+        area.take_top(6);
+        self.at(selected as i32, &mut |launch| name_in(canvas, area.inset(1, 0), launch.name, Align::Left));
+        self.place_among(&mut canvas.part(bar), selected);
+    }
+
+    /// The tiles at rest, of which only the whole ones are there, and then on their way.
+    fn row_of(&self, canvas: &mut Canvas<'_>, selected: usize, row: Area, sides: i32, place: &dyn Fn(i32) -> Area) {
+        let size = if row.height > HUGE + 4 { HUGE } else { LARGE };
+        for at in -1..=sides {
             let cell = place(at);
-            if cell.x < 0 || cell.right() > area.width {
+            if cell.x < 0 || cell.right() > row.width {
                 continue;
             }
             self.at(selected as i32 + at, &mut |launch| {
                 canvas.outline(cell);
                 if at == 0 {
-                    let y = cell.y + (WIDE - LARGE) / 2 - lift(canvas);
-                    large(canvas, cell.x + (WIDE - LARGE) / 2, y, launch.drawing());
+                    let place = Area { y: cell.y - lift(canvas), ..cell };
+                    in_the_middle(canvas, place, size, &launch.drawing(canvas));
                     canvas.select(cell);
                 } else {
-                    centered(canvas, cell, launch.drawing());
+                    centered(canvas, cell, &launch.drawing(canvas));
                 }
             });
         }
         // The ones that are not whole in sight are not there at rest, so they come from the edge.
         let from = |at: i32| {
             let cell = place(at);
-            Area { x: if cell.right() > area.width { cell.x.max(area.width) } else { cell.x }, ..cell }
+            Area { x: if cell.right() > row.width { cell.x.max(row.width) } else { cell.x }, ..cell }
         };
-        self.flow(canvas, tiles, selected, 5, &from, &|canvas, cell, far, launch| {
+        self.flow(canvas, row, selected, sides, &from, &|canvas, cell, far, launch| {
             canvas.fill(cell, Ink::Clear);
             canvas.outline(cell);
-            draw_flowing(canvas, cell, far, launch);
+            draw_flowing(canvas, cell, far, size, launch);
         });
-        area.take_top(if portrait { 4 } else { 1 });
-        self.at(selected as i32, &mut |launch| {
-            let place = Area { x: first.min(area.width / 6), ..area };
-            canvas.write_lines(launch.name, Area { width: area.width - place.x, ..place }, Align::Left, Weight::Bold);
-        });
-        // Where it is among all of them.
+    }
+
+    /// Where it is among all of them, along the edge of the display.
+    fn place_among(&self, canvas: &mut Canvas<'_>, selected: usize) {
+        let bar = canvas.area();
         let length = (bar.width / self.count as i32).max(6);
         let x = (bar.width - length) * selected as i32 / (self.count as i32 - 1).max(1);
         let x = canvas.glide(Part::Thumb, x, SLIDES);
-        (0..bar.width).step_by(2).for_each(|x| canvas.dot(x, bar.y + 1, Ink::Dark));
+        (0..bar.width).step_by(2).for_each(|x| canvas.dot(x, 1, Ink::Dark));
         canvas.fill(Area { x, width: length, ..bar }, Ink::Dark);
     }
 
@@ -502,60 +539,47 @@ impl Launcher<'_> {
 
     fn covers(&self, canvas: &mut Canvas<'_>, selected: usize) {
         const MIDDLE: i32 = 36;
-        /// How wide the ones beside it are, and how much shorter than the one in the middle.
-        const SIDES: [(i32, i32); 3] = [(15, 4), (14, 8), (13, 12)];
-        let portrait = canvas.is_portrait();
         let area = canvas.area();
-        let size = if portrait { MIDDLE - 2 } else { MIDDLE };
-        let middle = Area::new((area.width - size) / 2, if portrait { 24 } else { 2 }, size, size);
-        let (mut left, mut right) = (middle.x, middle.right());
-        let count = if portrait { 1 } else { SIDES.len() };
-        for ((width, less), side) in SIDES.into_iter().take(count).zip(1..) {
-            let width = if portrait { 14 } else { width };
-            (left, right) = (left - width - 1, right + 1);
-            for (at, x) in [(selected as i32 - side, left), (selected as i32 + side, right)] {
-                let cover = Area { x, width, ..middle.inset(0, less / 2) };
-                self.at(at, &mut |launch| {
-                    slanted(canvas, cover, x > middle.x, 256);
-                    centered(canvas, cover, launch.drawing());
-                });
-            }
-            right += width;
+        let middle = Area::new((area.width - MIDDLE) / 2, 2, MIDDLE, MIDDLE);
+        let name = Area { y: middle.bottom() + 1, height: area.height - middle.bottom() - 1, ..area };
+        let row = Area { y: middle.y, height: middle.height, ..area };
+        let covers = Covers { row, middle, sides: &[(15, 4), (14, 8), (13, 12)], size: LARGE, is_pile: false };
+        self.flow_of_covers(canvas, selected, &covers, name);
+    }
+
+    /// The same upright, where the pile goes down and not across, so that as many of them are there.
+    fn covers_upright(&self, canvas: &mut Canvas<'_>, selected: usize) {
+        const MIDDLE: i32 = 42;
+        let mut row = canvas.area();
+        let name = row.take_bottom(2 * LINE + 3);
+        let middle = Area::new((row.width - MIDDLE) / 2, 31, MIDDLE, MIDDLE);
+        let covers = Covers { row, middle, sides: &[(15, 4), (12, 10)], size: HUGE, is_pile: true };
+        self.flow_of_covers(canvas, selected, &covers, name);
+    }
+
+    /// The one that is selected goes last, with its name under all of them.
+    fn flow_of_covers(&self, canvas: &mut Canvas<'_>, selected: usize, covers: &Covers, name: Area) {
+        let Covers { row, middle, sides, size, is_pile } = *covers;
+        let count = sides.len() as i32;
+        for side in (-count..=count).filter(|side| *side != 0) {
+            let cover = covers.place(side);
+            self.at(selected as i32 + side, &mut |launch| {
+                slanted(canvas, cover, side > 0, is_pile, 256);
+                centered(canvas, cover, &launch.drawing(canvas));
+            });
         }
         self.at(selected as i32, &mut |launch| {
-            let inside = (size - LARGE) / 2;
-            let lift = lift(canvas);
-            large(canvas, middle.x + inside, middle.y + inside - lift, launch.drawing());
+            let place = Area { y: middle.y - lift(canvas), ..middle };
+            in_the_middle(canvas, place, size, &launch.drawing(canvas));
             canvas.select(middle);
-            let top = middle.bottom() + 1;
-            name_under(canvas, Area { y: top, height: area.height - top, ..area }, launch.name, portrait);
+            name_under(canvas, name, launch.name, is_pile);
         });
-        let place = |side: i32| {
-            let far = side.unsigned_abs() as usize;
-            let width = |at: usize| if portrait { 14 } else { SIDES[at.min(SIDES.len() - 1)].0 };
-            let Some(last) = far.checked_sub(1) else { return middle };
-            let near = (0..last).map(|at| width(at) + 1).sum::<i32>();
-            let x = match () {
-                // Past the last one there is nothing at rest.
-                () if far > count => {
-                    if side < 0 {
-                        -width(last)
-                    } else {
-                        area.width
-                    }
-                }
-                () if side < 0 => middle.x - near - width(last) - 1,
-                () => middle.right() + 1 + near,
-            };
-            Area { x, width: width(last), ..middle.inset(0, 2 * far.min(SIDES.len()) as i32) }
-        };
-        let row = Area { y: middle.y, height: middle.height, ..area };
-        self.flow(canvas, row, selected, count as i32, &place, &|canvas, cell, far, launch| {
+        self.flow(canvas, row, selected, count, &|side| covers.place(side), &|canvas, cell, far, launch| {
             canvas.fill(cell, Ink::Clear);
             if far.abs() > 128 {
-                slanted(canvas, cell, far > 0, far.abs().min(256));
+                slanted(canvas, cell, far > 0, is_pile, far.abs().min(256));
             }
-            draw_flowing(canvas, cell, far, launch);
+            draw_flowing(canvas, cell, far, size, launch);
         });
     }
 
@@ -652,18 +676,60 @@ struct Shown {
     group: i32,
 }
 
+/// Covers, turned away more the farther they are from the middle.
+struct Covers {
+    row: Area,
+    middle: Area,
+    /// How long the ones beside it are, and how much less they are across than the one in the middle.
+    sides: &'static [(i32, i32)],
+    /// Of the picture in the middle.
+    size: i32,
+    /// Over each other, and not beside each other.
+    is_pile: bool,
+}
+
+impl Covers {
+    /// Where the one that is so many places from the middle is at rest. Past the last one they wait outside.
+    fn place(&self, side: i32) -> Area {
+        let Self { row, middle, sides, is_pile, .. } = *self;
+        let far = side.unsigned_abs() as usize;
+        let Some((length, less)) = far.checked_sub(1).and_then(|at| sides.get(at).or(sides.last())).copied() else {
+            return middle;
+        };
+        let near = sides.iter().take(far - 1).map(|(length, _)| length + 1).sum::<i32>();
+        let (from, to, start, end) = if is_pile {
+            (middle.y, middle.bottom(), row.y, row.bottom())
+        } else {
+            (middle.x, middle.right(), row.x, row.right())
+        };
+        let at = match (far > sides.len(), side < 0) {
+            (true, true) => start - length,
+            (true, false) => end,
+            (false, true) => from - near - length - 1,
+            (false, false) => to + 1 + near,
+        };
+        if is_pile {
+            Area { y: at, height: length, ..middle.inset(less / 2, 0) }
+        } else {
+            Area { x: at, width: length, ..middle.inset(0, less / 2) }
+        }
+    }
+}
+
 /// Gets the place among those in sight, and how far it still is from it.
 type Draw<'a> = dyn Fn(&mut Canvas<'_>, i32, (i32, i32), bool, &Launch<'_>) + 'a;
 
-/// What is in a cover or a tile on its way. The one that is nearest to the middle is black and has a large picture.
-fn draw_flowing(canvas: &mut Canvas<'_>, cell: Area, far: i32, launch: &Launch<'_>) {
+/// What is in a cover or a tile on its way. The one that is nearest to the middle is black, and its picture is as large
+/// as it has room for, and at most of this size.
+fn draw_flowing(canvas: &mut Canvas<'_>, cell: Area, far: i32, size: i32, launch: &Launch<'_>) {
+    let drawing = &launch.drawing(canvas);
     if far.abs() > 128 {
-        return centered(canvas, cell, launch.drawing());
+        return centered(canvas, cell, drawing);
     }
-    if cell.width.min(cell.height) >= LARGE {
-        large(canvas, cell.x + (cell.width - LARGE) / 2, cell.y + (cell.height - LARGE) / 2, launch.drawing());
-    } else {
-        centered(canvas, cell, launch.drawing());
+    let room = cell.width.min(cell.height);
+    match [HUGE, LARGE].into_iter().find(|one| *one <= size.min(room)) {
+        Some(size) => in_the_middle(canvas, cell, size, drawing),
+        None => centered(canvas, cell, drawing),
     }
     canvas.select(cell);
 }
@@ -674,21 +740,24 @@ fn first_of(selected: usize, count: usize, shown: i32) -> usize {
     selected.saturating_sub(shown / 2).min(count.saturating_sub(shown))
 }
 
-/// In our words when all of them fit in so many lines, else in fewer of them, and else as any name.
-fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weight) -> Label<'a> {
-    let has_wide_word = |text: &str| {
+/// Whether it fits in so many lines with every word whole.
+fn is_whole(label: &Label<'_>, room: i32, lines: i32, weight: Weight) -> bool {
+    let has_wide_word = || {
         let mut width = -1;
-        text.chars().any(|letter| {
+        label.text.chars().any(|letter| {
             width = if letter == ' ' { -1 } else { width + weight.width_of(letter) + 1 };
             width > room
         })
     };
     // Only a short one is worth a look at each of its words.
-    let is_whole =
-        |label: &Label<'_>| label.lines_up_to(lines + 1, room, weight) <= lines && !has_wide_word(label.text);
+    label.lines_up_to(lines + 1, room, weight) <= lines && !has_wide_word()
+}
+
+/// In our words when all of them fit in so many lines, else in fewer of them, and else as any name.
+fn fitted<'a>([name, short]: [Label<'a>; 2], room: i32, lines: i32, weight: Weight) -> Label<'a> {
     [name, short]
         .into_iter()
-        .find(is_whole)
+        .find(|label| is_whole(label, room, lines, weight))
         .unwrap_or(Name(if fits(name, room, lines, weight) { name } else { short }.text).into())
 }
 
@@ -762,31 +831,32 @@ impl Spot {
         let lift = self.lift(canvas);
         self.named(canvas, Icon::SIZE + 3, launch, &mut |canvas, place| {
             let place = place.center(Icon::SIZE, Icon::SIZE);
-            centered(canvas, Area { x: place.x - 1, y: place.y - lift, ..place }, launch.drawing());
+            centered(canvas, Area { x: place.x - 1, y: place.y - lift, ..place }, &launch.drawing(canvas));
         });
     }
 
     fn large_row(&self, canvas: &mut Canvas<'_>, launch: &Launch<'_>) {
         let lift = self.lift(canvas);
         self.named(canvas, LARGE + 6, launch, &mut |canvas, place| {
-            large(canvas, place.x + 1, place.y + (place.height - LARGE + 1) / 2 - lift, launch.drawing());
+            large(canvas, place.x + 1, place.y + (place.height - LARGE + 1) / 2 - lift, &launch.drawing(canvas));
         });
     }
 
     /// A picture with a name under it.
     fn tile(&self, canvas: &mut Canvas<'_>, launch: &Launch<'_>) {
-        const ABOVE: i32 = LARGE + 1;
-        let lines = |place: Area| (place.height - ABOVE) / LINE;
+        let size = if self.cell.height > HUGE + LINE + 2 { HUGE } else { LARGE };
+        let above = size + 1;
+        let lines = |place: Area| (place.height - above) / LINE;
         let label = fitted([launch.name, launch.short], self.cell.width - 4, lines(self.cell), self.weight);
-        let place = self.grown(label, ABOVE);
+        let place = self.grown(label, above);
         if self.is_selected {
             canvas.fill(place, Ink::Clear);
         }
         let height = label.lines_up_to(lines(place), place.width - 4, self.weight) * LINE;
-        let y = place.y + (place.height - ABOVE - height + 1) / 2;
-        let lift = self.lift(canvas);
-        large(canvas, place.x + (place.width - LARGE) / 2, y + 1 - lift, launch.drawing());
-        let words = Area::new(place.x + 2, y + ABOVE, place.width - 4, height);
+        let y = place.y + (place.height - above - height + 1) / 2;
+        let picture = Area { y: y + 1 - self.lift(canvas), height: size, ..place };
+        in_the_middle(canvas, picture, size, &launch.drawing(canvas));
+        let words = Area::new(place.x + 2, y + above, place.width - 4, height);
         canvas.write_lines(label, words, Align::Center, self.weight);
         if self.is_selected {
             canvas.select_cursor(place);
@@ -806,11 +876,26 @@ fn lift(canvas: &mut Canvas<'_>) -> i32 {
 
 /// The name of the selected one, on lines of its own in the middle of a place.
 fn name_under(canvas: &mut Canvas<'_>, place: Area, name: Label<'_>, is_centered: bool) {
-    let most = place.height / LINE;
-    let label = fitted([name, name], place.width - 2, most, Weight::Bold);
-    let height = label.lines_up_to(most, place.width - 2, Weight::Bold) * LINE;
+    let room = place.inset(1, 0);
+    let (label, weight) = whole_name(name, room);
+    let height = label.lines_up_to(place.height / LINE, room.width, weight) * LINE;
     let y = if is_centered { place.y + (place.height - height) / 2 } else { place.y + (place.height - height) / 3 };
-    canvas.write_lines(label, Area { y, height, ..place.inset(1, 0) }, Align::Center, Weight::Bold);
+    canvas.write_lines(label, Area { y, height, ..room }, Align::Center, weight);
+}
+
+/// The same from the top of its place on.
+fn name_in(canvas: &mut Canvas<'_>, place: Area, name: Label<'_>, align: Align) {
+    let (label, weight) = whole_name(name, place);
+    canvas.write_lines(label, place, align, weight);
+}
+
+/// Bold, unless only the regular letters leave its words whole.
+fn whole_name<'a>(name: Label<'a>, place: Area) -> (Label<'a>, Weight) {
+    let lines = place.height / LINE;
+    let weights = [Weight::Bold, Weight::Regular];
+    let weight = weights.into_iter().find(|weight| is_whole(&name, place.width, lines, *weight));
+    let weight = weight.unwrap_or(Weight::Bold);
+    (fitted([name, name], place.width, lines, weight), weight)
 }
 
 fn centered(canvas: &mut Canvas<'_>, place: Area, drawing: &Drawing<'_>) {
@@ -820,24 +905,39 @@ fn centered(canvas: &mut Canvas<'_>, place: Area, drawing: &Drawing<'_>) {
 
 /// At twice its size, in the place of a large icon.
 fn large(canvas: &mut Canvas<'_>, x: i32, y: i32, drawing: &Drawing<'_>) {
-    let place = Area::new(0, 0, LARGE, LARGE).center(2 * drawing.width(), 2 * drawing.height());
-    canvas.part(Area::new(x, y, LARGE, LARGE)).draw_large(drawing, place.x, place.y);
+    in_the_middle(canvas, Area::new(x, y, LARGE, LARGE), LARGE, drawing);
 }
 
-/// The line around a cover that is seen from the side: its far edge is shorter. `turned` is how far it is turned away,
-/// in 256 parts.
-fn slanted(canvas: &mut Canvas<'_>, cover: Area, is_right: bool, turned: i32) {
-    let less = |at: i32| at * turned / 1024;
-    let far = less(cover.width);
-    for at in 0..cover.width {
-        let x = cover.x + if is_right { at } else { cover.width - 1 - at };
-        let less = less(at);
-        if at == 0 || at == cover.width - 1 {
-            let less = if at == 0 { 0 } else { far };
-            canvas.fill(Area::new(x, cover.y + less, 1, cover.height - 2 * less), Ink::Dark);
-        } else {
-            canvas.dot(x, cover.y + less, Ink::Dark);
-            canvas.dot(x, cover.bottom() - 1 - less, Ink::Dark);
-        }
+/// In the middle of a place, as large as an icon of this size.
+fn in_the_middle(canvas: &mut Canvas<'_>, place: Area, size: i32, drawing: &Drawing<'_>) {
+    let times = size / Icon::SIZE;
+    let middle = Area::new(0, 0, size, size).center(times * drawing.width(), times * drawing.height());
+    let canvas = &mut canvas.part(place.center(size, size));
+    if size == HUGE {
+        canvas.draw_huge(drawing, middle.x, middle.y);
+    } else {
+        canvas.draw_large(drawing, middle.x, middle.y);
     }
+}
+
+/// The line around a cover that is seen from the side: its far edge is shorter. In a pile that is the upper or the lower
+/// one. `turned` is how far it is turned away, in 256 parts.
+fn slanted(canvas: &mut Canvas<'_>, cover: Area, is_after: bool, is_pile: bool, turned: i32) {
+    let (long, across) = if is_pile { (cover.height, cover.width) } else { (cover.width, cover.height) };
+    let mut fill = |at: i32, from: i32, length: i32| {
+        let at = if is_after { at } else { long - 1 - at };
+        let place = if is_pile {
+            Area::new(cover.x + from, cover.y + at, length, 1)
+        } else {
+            Area::new(cover.x + at, cover.y + from, 1, length)
+        };
+        canvas.fill(place, Ink::Dark);
+    };
+    let less = |at: i32| at * turned / 1024;
+    for at in 1..long - 1 {
+        fill(at, less(at), 1);
+        fill(at, across - 1 - less(at), 1);
+    }
+    fill(0, 0, across);
+    fill(long - 1, less(long), across - 2 * less(long));
 }

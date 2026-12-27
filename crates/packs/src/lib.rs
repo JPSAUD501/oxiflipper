@@ -31,7 +31,7 @@ pub use flaw::Flaw;
 pub use folder::{
     Frame, Home, LONGEST_PACK_NAME, OLD_FOLDER, PACKS, Path, Spelling, TOGETHER, UPRIGHT, is_name, order,
 };
-pub use font::{Font, Glyph};
+pub use font::{Font, FontStart, Glyph};
 pub use manifest::{BUILT_IN, Entry, ManifestReader, Span};
 pub use notice::{Card, Notice, Notices};
 pub use picture::{Form, Moving, Picture, PictureReader, Size, Slides, Together, slide_length};

@@ -2106,6 +2106,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-services",
  "oxiflipper-storage",
+ "oxiflipper-theme",
  "oxiflipper-trash",
  "oxiflipper-ui",
 ]
@@ -2499,6 +2500,7 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-theme",
  "oxiflipper-trash",
  "oxiflipper-u2f",
  "oxiflipper-ui",
@@ -2868,6 +2870,7 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-subghz",
  "oxiflipper-tetris",
+ "oxiflipper-theme",
  "oxiflipper-turns",
  "oxiflipper-type4",
  "oxiflipper-ui",
@@ -3733,6 +3736,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-kept",
  "oxiflipper-link",
  "oxiflipper-nfc",
  "oxiflipper-ports",
@@ -4307,6 +4311,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-theme"
+version = "0.1.0"
+dependencies = [
+ "embassy-futures",
+ "embassy-sync",
+ "oxiflipper-design",
+ "oxiflipper-kept",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-rescue",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
+]
+
+[[package]]
 name = "oxiflipper-themes"
 version = "0.1.0"
 dependencies = [
@@ -4323,6 +4343,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-theme",
  "oxiflipper-ui",
  "png",
 ]

@@ -10,13 +10,14 @@ use std::{
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner};
-use oxiflipper_area_look::{self as look, Bench, Found, Summary, ThemeName, Tools, Work, Worn};
-use oxiflipper_design::{Text, Turn};
+use oxiflipper_area_look::{self as look, Bench, Found, Tools, Work};
+use oxiflipper_design::{Text, Turn, theme::Theme};
 use oxiflipper_packs::{Font, Letters};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Card, Device, Heap, Tasks, run};
+use oxiflipper_pretend::{Card, Device, Heap, Tasks, ThemePages, run};
 use oxiflipper_protocol::oxi::{Effect, LookUse, Request};
 use oxiflipper_storage::{Error, Storage};
+use oxiflipper_theme::{Prepared, Summary, ThemeName, Unused, Worn};
 use oxiflipper_ui::{Condition, Language, Order, Permit, SdCard, Settings, Shell, settings::OpensOn};
 
 use crate::{
@@ -30,8 +31,6 @@ use crate::{
 pub const THEMES: &str = "asset_packs";
 /// Of 4 GB, which is more than any theme has, in blocks. Only those that are written take memory.
 const CARD: u32 = 8 << 20;
-/// What the letters and the icons of a theme have at most, all together.
-pub const WORN: usize = 32 * 1024;
 
 /// Our words of Portuguese need these, and the ones of a theme that was made for English most often has none of them.
 const PORTUGUESE: &str = "ÀÁÂÃÇÉÊÍÓÔÕÚÜàáâãçéêíóôõúü";
@@ -110,8 +109,9 @@ impl Room {
         }
     }
 
-    /// The letters and the icons as the device has them once the person chose this theme.
-    pub fn worn(&self) -> Worn<WORN> {
+    /// The letters and the icons as the device draws them once the person chose this theme, from what it keeps of it in its
+    /// own memory. Without them it draws ours.
+    pub fn worn<'a>(&self, pages: &'a mut ThemePages) -> Option<Theme<'a>> {
         // A program asks for it, as over the cable, so the shell gives what lets it be written.
         let mut shell = self.shell(Turn::Landscape);
         let asked = shell.ask(1, &Request::LookUse(LookUse { name: self.theme.as_str() }), None);
@@ -119,17 +119,17 @@ impl Room {
         if let Some(Order { work: AnyWork::Look(work), permit, .. }) = order {
             self.work(work, permit.as_ref(), |_| {});
         }
-        let worn = RefCell::new(Worn::new());
         let mut tasks = self.tasks();
         tasks.add(async {
-            let mut read = Worn::new();
+            let (mut files, mut place) = (Files::new(&self.desks[1]), None);
             // What cannot be read stays as ours is.
-            let _ = read.load(&mut Files::new(&self.desks[1]), &self.theme).await;
-            worn.replace(read);
+            let _: Result<(), Unused> =
+                async { Prepared::open(&mut files, &self.theme, &mut place).await?.write(&mut files, pages).await }
+                    .await;
         });
         settle(&mut tasks);
         drop(tasks);
-        worn.into_inner()
+        Some(Worn::find(pages)?.theme(pages.bytes()))
     }
 }
 

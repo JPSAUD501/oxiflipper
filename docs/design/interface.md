@@ -154,11 +154,13 @@ What does not fit depends on what the name is for:
 
 | Where | What happens |
 | --- | --- |
-| In a row that is not selected | The middle gives way to "…", at the end of a word when it can, because names that are alike differ at the end: "controle…201.sub" |
+| In a row that is not selected | In portrait it has two lines. What is still too long keeps its first words and its end, and the middle gives way to "…", because names that are alike differ at the end: "controle…201.sub" |
 | In the selected row | It takes the lines it needs, and so does a long value, under its name |
 | Where OK sends, runs, saves or deletes the thing | It is not bold, may break anywhere, and takes all the lines there are. Nearly every name of up to 64 letters, the most that can be typed here, is then whole at once |
 | The same, and still too long | It goes by one line each second and stays at its end. OK has the action from then on, and a line over dots shows how far it is. Who read it does not wait again on the next screens of the same thing |
 | On Save, on the keyboard | The whole text is in the place of the letters, when the field has no room for it |
+
+**What is read as one thing stays on one line,** in a name, in a value and in our words: a date, "25/12/2026" or "25 Dec 2026", and a number with its unit, "433.92 MHz". A line ends after a space first. When a word is wider than the line, it ends before the kind of a file, "firmware" and ".dfu", or after a "-", "/" or "_", and only then inside a word. A name or a value is bold unless only the regular letters keep all of that whole.
 
 A name is never taken for another one:
 
@@ -198,17 +200,17 @@ A picture is drawn in one go, and nothing else in the same task gets its turn be
 
 **A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
 
-[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places and in every way to hold the device: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
+[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 33 kinds of screen, with 25 texts in up to seven places, in every way to hold the device, in our letters and in those of a theme: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
 
 | | With what is mostly there | With the hardest texts |
 | --- | --- | --- |
-| Lists, menus and the launcher | 0.9 to 2.0 ms | 3.5 to 7.1 ms |
-| Messages, questions and what was found | 0.5 to 1.4 ms | 3.6 to 6.6 ms |
-| Pages and details to read | 1.1 to 2.1 ms | 4.6 to 7.5 ms |
-| Pages and details that OK runs or writes | 1.5 ms | 16.3 ms |
-| A number with facts, and a pad | 1.3 to 1.7 ms | 14.2 ms |
-| Words of several kinds in a bubble, and one along the edge | 2.3 ms | 16.1 ms |
-| Everything else | 0.1 to 2.9 ms | 0.1 to 7.9 ms |
+| Lists, menus and the launcher | 1.6 to 2.7 ms | 4.8 to 9.8 ms |
+| Messages, questions and what was found | 0.6 to 1.8 ms | 3.9 to 10.8 ms |
+| Pages and details to read | 1.2 to 2.2 ms | 4.7 to 12.7 ms |
+| Pages and details that OK runs or writes | 1.4 to 1.6 ms | 18.1 ms |
+| A number with facts, and a pad | 1.4 to 1.8 ms | 14.3 ms |
+| Words of several kinds in a bubble, and one along the edge | 2.7 ms | 17.9 ms |
+| Everything else | 0.1 to 2.9 ms | 0.1 to 13.6 ms |
 
 A shape as large as the picture takes from 0.4 ms for a box to 2.6 ms for a triangle, and ten of them together 11 ms.
 
@@ -233,12 +235,15 @@ The device has nothing that feels which way is up, so the person chooses, in the
 | --- | --- | --- |
 | Title | Top left, one line, or three over a thing that OK acts on | Top, up to two lines, or six over a thing that OK acts on |
 | Tabs | A column on the left | A row under the clock |
-| Rows in sight | 5, or 4 with a line under the title or with something on Back | 9, or 7 at home |
+| Rows in sight | 5, or 4 with a line under the title or with something on Back | Up to 9, or 7 at home. A name has two lines when it needs them |
 | What OK does | In the selected row, or bottom right | Always at the bottom, in the middle |
 | What Back does, when it does more than go back | Bottom left | Over what OK does |
 | What Down opens, or what Right does | Bottom left, after Back. When Back and Right do the same, both marks go before one word | Right over what OK does |
-| A picture and its text | Side by side | One over the other |
-| A name and its value | On one line | The value goes under, if it has to |
+| A picture and its text | Side by side. The picture has three times its size, or twice when the words need the room | One over the other, a little over the middle, in the same two sizes |
+| A name and its value | On one line | The value goes under when the two would be closer than a word and a half, at the right in a list and at the left in `Details`. It is there in every row, and not only in the selected one |
+| The number that a screen is about | 14 dots tall | Twice that when it fits in the width, and a pair of numbers, "048 213", one over the other |
+
+**Portrait is the way most people hold it, and it has a composition of its own.** It is narrow and tall, so what is short is the width: what stands beside something in landscape goes under it, the picture has the room that is left over, and nothing is moved in from the edge only to look apart. A blank part at the foot is better than words that are cut.
 
 Turning the picture keeps everything: the screen, the selection, what was typed, and the place in a text, which is a [`Scroll`](../../crates/design/src/value.rs) and not a number of lines.
 
@@ -249,17 +254,26 @@ Turning the picture keeps everything: the screen, the selection, what was typed,
 - One alphabet, drawn for this display, in two weights. **Bold** is for titles and for the one thing the screen is about. There is no smaller size.
 - Capitals are 7 dots tall, small letters 5, and tails 2. Accents have a place of their own, so a line is always 10 dots and nothing is ever cut.
 - Each letter is as wide as it needs. Digits are all the same, so a number does not move as it changes.
-- **Large digits,** 14 dots tall, are for the one number a screen is about: a temperature, a frequency, the time on the lock. As the picture of a `Message` they are twice that where there is room.
+- **Large digits,** 14 dots tall, are for the one number a screen is about: a temperature, a frequency, the time on the lock. They are twice that where there is room for it.
 - **Letters that are all as wide,** 6 dots with their gap, are for a file and for what a script prints, where columns have to stay columns. They are the regular ones, each in a cell of its own: `Weight::Even`.
 - A letter the alphabet does not have shows as an empty box. No two letters, and no two pairs of them, look the same, which a test checks.
 
 ## Icons
 
-They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at twice the size, smoothed by the code.
+They are 9 by 9 dots. Each stands for one thing everywhere, and a picture on a message is the same icon at two or three times its size, smoothed by the code.
 
 - An icon in a row is there to tell things and places apart. When all would have the same one, there is none. A setting has none either, because its value needs the room.
 - Each external app has a picture of its own, drawn by the rules of [app icons](app-icons.md). It, and what a mod, a script or a theme brings, goes in the same place with `Row::picture`. A larger one is cut at the edges of that place.
 - An icon never stands alone, except on a tab, and there the title says its name.
+
+## Themes
+
+A theme has letters and icons that a person chose for their Flipper, out of an [asset pack](../architecture/packs.md). It changes how a picture looks, and nothing else.
+
+- **Our words always fit.** Where a line breaks, what is shortened and what a key does are always measured in our letters. A text is then written in those of the theme when it has all of its letters and they have room, and all of that text is in ours when not. So Portuguese has its accents with any theme, and a screen can have both kinds of letters.
+- **A theme never decides what a person is told.** A question, a passcode, a pairing and a permission are always in our letters and with our icons, and so is a row or a screen where OK sends, saves or deletes. An icon of a theme could be a check where it should warn.
+- **What is read letter by letter is in ours:** a page, a script, and the text that is being typed.
+- **Nobody has to do anything for it.** Whoever draws takes an icon by its name, with `Canvas::icon`, and writes with `Canvas::write`. Only a screen that decides something says so, with `Canvas::plain`.
 
 ## Drawing
 
@@ -466,5 +480,5 @@ The voice is in [Brand](brand.md#voice). On the device, also:
 
 - **An action is a verb:** "Read", "Save", "Send". A place is a noun: "Files", "Settings".
 - **Capital only on the first word.**
-- **Short in both languages.** Portuguese is usually longer, so write it first. In portrait, a row with an icon has 50 dots for its words, about 11 letters.
+- **Short in both languages.** Portuguese is usually longer, so write it first. In portrait, a row with an icon has 50 dots for a line of its name, about 11 letters, and two lines. Two whole words say more than one that was cut short to fit.
 - **The same word for the same thing.** We "read", "save", "send" and "delete". We do not also "scan", "store", "transmit" or "erase" in the interface.

@@ -10,6 +10,7 @@ use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
     Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Text, Touch, Trail, Turn, View, leap,
     system::{self, CLOSING, COMMAND, START},
+    theme::Theme,
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
@@ -161,6 +162,8 @@ enum Scene {
 pub struct Shell<A: App> {
     app: A,
     pub settings: Settings,
+    /// See [`Shell::wear`].
+    theme: Option<Theme<'static>>,
     pub favorites: Favorites,
     pub home: AtHome,
     pub condition: Option<Condition>,
@@ -318,6 +321,7 @@ impl<A: App> Shell<A> {
             app,
             passing: Passing::new(settings.turn),
             settings,
+            theme: None,
             favorites: Favorites::default(),
             home: AtHome::default(),
             condition: None,
@@ -810,6 +814,13 @@ impl<A: App> Shell<A> {
         if self.scene.is_none() && nature.off_after.is_some_and(|after| now.wrapping_sub(self.used) >= after) {
             self.turn_off();
         }
+    }
+
+    /// From here on, in the letters and with the icons of this theme, or in ours. What a key does stays the same. Where
+    /// the theme lies may only change after the next call of this one.
+    pub fn wear(&mut self, theme: Option<Theme<'static>>) {
+        self.theme = theme;
+        self.is_stale = true;
     }
 
     /// Whether [`Shell::picture`] could have another one. Whoever has to wait for the display asks this before, and goes
@@ -1922,7 +1933,7 @@ impl<A: App> Shell<A> {
     }
 
     fn paint(&self, frame: &mut Frame, moment: Moment, marks: Marks, trail: Option<&mut Trail>) {
-        let mut canvas = Canvas::new(frame, self.settings.turn, moment);
+        let mut canvas = Canvas::new(frame, self.settings.turn, moment).in_theme(self.theme.as_ref());
         if let Some(trail) = trail {
             trail.begin(self.now, self.began, self.settings.turn);
             canvas = canvas.with_trail(trail);

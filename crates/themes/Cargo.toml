@@ -15,11 +15,12 @@ oxiflipper-area-look = { path = "../../areas/look" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-hash.workspace = true
-oxiflipper-packs = { path = "../packs" }
+oxiflipper-packs.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-theme.workspace = true
 oxiflipper-ui.workspace = true
 png = "0.18.1"
 

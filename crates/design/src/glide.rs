@@ -15,7 +15,8 @@ use crate::{
     frame::Ink,
     keys::{HOLD, Key, Turn},
     motion::FRAME,
-    numerals::{NUMERAL_HEIGHT, numerals_width},
+    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
+    theme::Face,
 };
 
 /// How long each thing is on its way, in milliseconds. All of them are assumed, until somebody sees them on a device.
@@ -132,12 +133,14 @@ pub(crate) struct Kept {
     pub title: u32,
     pub count: usize,
     pub selected: usize,
-    /// The first row in sight, and how many dots of the list are over the display.
+    /// The first row in sight, and where it begins.
     pub first: usize,
-    pub scroll: i32,
-    /// What the selected row takes more than the others.
+    pub top: i32,
+    /// What the selected row takes more than it would if it were not.
     pub more: i32,
     pub names: [u16; KNOWN],
+    /// How far it is from each row to the next one.
+    pub talls: [u8; KNOWN],
 }
 
 /// What became of a list since it was drawn last.
@@ -154,6 +157,11 @@ impl Kept {
     fn name(&self, at: usize) -> Option<u16> {
         let name = *self.names.get(at.checked_sub(self.first)?)?;
         (name != 0).then_some(name)
+    }
+
+    /// How tall a row is that is in sight.
+    fn tall(&self, at: usize) -> i32 {
+        at.checked_sub(self.first).and_then(|at| self.talls.get(at)).map_or(ROW, |tall| i32::from(*tall))
     }
 
     /// Goes by the names, and never guesses: a row that seems to go while another one went would be a lie.
@@ -183,31 +191,25 @@ impl Kept {
 
 /// Where the rows of a list are on their way, when they are not at rest.
 pub(crate) struct Rows {
-    pub scroll: i32,
-    pub opens: i32,
+    /// How far down all of them still are, because the list goes up.
+    down: i32,
+    /// What the selected row does not have yet of its place.
+    opens: i32,
     /// Which row closes, and what it still has more than a row at rest.
-    pub shuts: (usize, i32),
+    shuts: (usize, i32),
     /// All rows from this one on are this much further down. Under zero, this one is new and not all there yet.
-    pub gap: (usize, i32),
+    gap: (usize, i32),
 }
 
 impl Rows {
-    /// Where a row begins and how much of it there is.
-    pub fn place(&self, at: usize, selected: usize) -> (i32, i32) {
+    /// How far down a row is from its place, and how much taller it is than there.
+    pub fn shift(&self, at: usize, selected: usize) -> (i32, i32) {
         let ((shuts, closing), (gap, apart)) = (self.shuts, self.gap);
         let after = |other, dots| if at > other { dots } else { 0 };
         let here = |other, dots| if at == other { dots } else { 0 };
-        let y = at as i32 * ROW - self.scroll + after(selected, self.opens) + after(shuts, closing);
-        let tall = ROW + here(selected, self.opens) + here(shuts, closing);
-        let is_new = apart < 0;
-        let y = y + after(gap, apart) + if is_new { 0 } else { here(gap, apart) };
-        (y, tall + if is_new { here(gap, apart) } else { 0 })
-    }
-
-    /// The first row that can be in sight.
-    pub fn first(&self) -> usize {
-        let under = self.opens + self.shuts.1 + self.gap.1.max(0);
-        ((self.scroll - under) / ROW).max(0) as usize
+        let down = self.down + after(selected, self.opens) + after(shuts, closing) + after(gap, apart);
+        let taller = here(selected, self.opens) + here(shuts, closing);
+        if apart < 0 { (down, taller + here(gap, apart)) } else { (down + here(gap, apart), taller) }
     }
 }
 
@@ -350,15 +352,17 @@ impl Trail {
         (left != 0).then_some((before, left))
     }
 
-    fn rows(&mut self, list: Kept, height: i32) -> Option<Rows> {
+    /// `under` says how far the first row in sight is under this one, in rows that are not selected.
+    fn rows(&mut self, list: Kept, height: i32, under: &dyn Fn(usize) -> i32) -> Option<Rows> {
         let new = Kept { title: self.title, ..list };
         let known = self.lists.iter().position(|kept| kept.title == new.title && kept.count > 0);
         let old = known.map(|at| self.lists[at]);
         let last = known.unwrap_or(self.lists.len() - 1);
         self.lists[..=last].rotate_right(1);
         self.lists[0] = new;
-        let is_here = self.place(Part::Scroll).is_some_and(|glide| glide.of == OF_ROWS);
-        let scroll = new.scroll;
+        // Nobody knows how far down a list begins, because its rows are not alike. What counts is how far it went.
+        let here = self.place(Part::Scroll).filter(|glide| glide.of == OF_ROWS).map(|glide| glide.to);
+        let is_here = here.is_some();
         let became = old.map_or(Became::Another, |old| old.became(&new));
         let old = old.unwrap_or(new);
         let before = match became {
@@ -372,21 +376,24 @@ impl Trail {
             _ => {
                 self.forget(&[Part::Scroll, Part::Opens, Part::Shuts, Part::Gap]);
                 self.forget(&[Part::Left, Part::Top, Part::Right, Part::Bottom, Part::Thumb]);
-                self.follow(Part::Scroll, OF_ROWS, scroll, SCROLLS, height);
+                self.follow(Part::Scroll, OF_ROWS, 0, SCROLLS, height);
                 self.follow(Part::Opens, new.selected as u32, new.more, SCROLLS, height);
                 return None;
             }
         };
+        let scroll = here.unwrap_or(0).wrapping_add(under(old.first)) - (new.top - old.top);
         if !is_here {
-            self.start(Part::Scroll, OF_ROWS, old.scroll, old.scroll, SCROLLS);
+            self.start(Part::Scroll, OF_ROWS, 0, 0, SCROLLS);
             self.start(Part::Opens, old.selected as u32, old.more, old.more, SCROLLS);
         }
         match became {
             Became::Lost(at) => {
-                let tall = ROW + if at == old.selected { old.more } else { 0 };
-                self.start(Part::Gap, at as u32, tall, 0, CLOSES);
+                self.start(Part::Gap, at as u32, old.tall(at), 0, CLOSES);
             }
-            Became::Got(at) => _ = self.start(Part::Gap, at as u32, -ROW, 0, CLOSES),
+            Became::Got(at) => {
+                let tall = new.tall(at) - if at == new.selected { new.more } else { 0 };
+                self.start(Part::Gap, at as u32, -tall, 0, CLOSES);
+            }
             Became::Same | Became::Another => {}
         }
         if before != Some(new.selected) {
@@ -403,9 +410,9 @@ impl Trail {
             (of as usize, self.follow(part, of, 0, CLOSES, height))
         };
         let (shuts, gap) = (rest(Part::Shuts), rest(Part::Gap));
-        let rows = Rows { scroll: self.follow(Part::Scroll, OF_ROWS, scroll, SCROLLS, height), opens, shuts, gap };
-        let is_moving = rows.scroll != scroll || opens != new.more || shuts.1 != 0 || gap.1 != 0;
-        is_moving.then_some(rows)
+        let down = scroll - self.follow(Part::Scroll, OF_ROWS, scroll, SCROLLS, height);
+        let rows = Rows { down, opens: opens - new.more, shuts, gap };
+        (rows.down != 0 || rows.opens != 0 || shuts.1 != 0 || gap.1 != 0).then_some(rows)
     }
 }
 
@@ -472,9 +479,10 @@ impl Canvas<'_> {
         Some((self.in_part(rest), self.in_part(now)))
     }
 
-    /// Where the rows are, when one of them is not in its place.
-    pub(crate) fn move_rows(&mut self, list: Kept, height: i32) -> Option<Rows> {
-        self.trail()?.rows(list, height)
+    /// Where the rows are, when one of them is not in its place. `under` says how far the first row in sight is under
+    /// another one, over which it may be too, in rows that are not selected.
+    pub(crate) fn move_rows(&mut self, list: Kept, height: i32, under: &dyn Fn(usize) -> i32) -> Option<Rows> {
+        self.trail()?.rows(list, height, under)
     }
 
     /// How far a text still has to go up, for one whose first line in sight starts here. `down_to` says how far down a
@@ -534,31 +542,42 @@ impl Canvas<'_> {
         }
     }
 
-    /// Writes digits that roll: each one that changed goes, and the next one comes from the side of the key.
-    pub(crate) fn roll_numerals(&mut self, text: &str, x: i32, y: i32) {
-        const STEP: i32 = NUMERAL_HEIGHT + 2;
-        self.write_numerals(text, x, y);
+    /// Writes a number around the middle of this place, and its digits roll: each one that changed goes, and the next one
+    /// comes from the side of the key.
+    pub(crate) fn roll_number(&mut self, text: &str, size: Size, place: Area) {
+        self.part(place).write_number(text, size, place.width, 0);
         let Some((before, left)) = self.trail().and_then(|trail| trail.turn_over(Part::Number, 0, text)) else {
             return;
         };
-        let (now, then) = (numerals_width(text), numerals_width(before.as_str()));
-        // In the same place when they are as wide, and else about the same middle.
-        let from = x + (now - then) / 2;
-        let is_alike = now == then && text.len() == before.as_str().len();
-        let off = STEP * left / 100;
-        let gone = off - STEP * left.signum();
-        let window = Area::new(x.min(from), y, now.max(then), NUMERAL_HEIGHT);
+        let before = before.as_str();
+        let (tall, wide) = (size.times() * NUMERAL_HEIGHT, |text: &str| size.times() * numerals_width(text));
+        // Digit by digit when each has the place of the one before it, and else all of it about the same middle.
+        let is_ours = !self.fits_in_theme(text.chars(), Face::Numerals, place.width / size.times());
+        let is_alike = is_ours && wide(text) == wide(before) && text.len() == before.len();
+        let room = place.width.max(wide(before));
+        let window = Area { x: place.x + (place.width - room) / 2, width: room, height: tall, ..place };
+        let step = tall + 2;
+        let off = step * left / 100;
+        let gone = off - step * left.signum();
         self.again(window, |canvas| {
-            let mut start = 0;
-            while start < text.len() {
-                let letter = text[start..].chars().next().map_or(1, char::len_utf8);
-                let end = if is_alike { start + letter } else { text.len() };
-                let (new, old) = (&text[start..end], before.as_str().get(start..end));
-                let old = if is_alike { old.unwrap_or("") } else { before.as_str() };
-                let right = if start > 0 { numerals_width(&text[..end]) - numerals_width(new) } else { 0 };
-                canvas.write_numerals(new, x + right, y + if new == old { 0 } else { off });
-                canvas.write_numerals(if new == old { "" } else { old }, from + right, y + gone);
-                start = end;
+            let mut write = |text: &str, x: i32, width: i32, off: i32| {
+                let place = Area { x, y: window.y + off, width, height: tall };
+                canvas.part(place).write_number(text, size, width, 0);
+            };
+            if !is_alike {
+                write(text, window.x, room, off);
+                write(before, window.x, room, gone);
+                return;
+            }
+            let first = place.x + (place.width - wide(text)) / 2;
+            for (start, letter) in text.char_indices() {
+                let end = start + letter.len_utf8();
+                let (new, old) = (&text[start..end], before.get(start..end).unwrap_or(""));
+                let x = first + wide(&text[..end]) - wide(new);
+                write(new, x, wide(new), if new == old { 0 } else { off });
+                if new != old {
+                    write(old, x, wide(new), gone);
+                }
             }
         });
     }

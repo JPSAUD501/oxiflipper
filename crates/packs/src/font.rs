@@ -11,6 +11,11 @@ pub struct Font<'a> {
     bytes: &'a [u8],
 }
 
+/// The start of the same file, for whoever goes through the letters once, with only a piece of the file in memory. They come
+/// after it, one after the other, and those above U+00FF after all others.
+#[derive(Clone, Copy, Debug)]
+pub struct FontStart([u8; HEADER]);
+
 /// One letter. Its place is counted from where the letter before it ended, on the line that letters stand on.
 #[derive(Clone, Copy, Debug)]
 pub struct Glyph<'a> {
@@ -58,9 +63,7 @@ impl<'a> Font<'a> {
         if bytes.len() <= HEADER {
             return Err(Flaw::CutShort);
         }
-        if bytes[RUN_BITS..LINE - 1].iter().any(|bits| *bits > 8) {
-            return Err(Flaw::OtherKind);
-        }
+        check_numbers(bytes)?;
         let font = Self { bytes };
         let short = font.check(List { rest: &bytes[HEADER..], has_long_codes: false })?;
         // Where the capital and the small letters start has to be a letter, or else others would come out.
@@ -164,6 +167,33 @@ impl<'a> Font<'a> {
             glyph.try_runs(|_, _, _| {}).ok_or(Flaw::CutShort)?;
         }
     }
+}
+
+impl FontStart {
+    pub const BYTES: usize = HEADER;
+    /// What a letter can take in the file, at most.
+    pub const LONGEST_LETTER: usize = u8::MAX as usize;
+
+    /// Takes the first [`BYTES`](Self::BYTES) of the file.
+    pub fn new(start: &[u8]) -> Result<Self, Flaw> {
+        check_numbers(start.get(..HEADER).ok_or(Flaw::CutShort)?)?;
+        start.first_chunk().map(|start| Self(*start)).ok_or(Flaw::CutShort)
+    }
+
+    /// The letter that these bytes start with, its code, and how many of them it takes. None at the end of the letters up
+    /// to U+00FF. Nothing is wrong with one that this gives.
+    pub fn letter<'a>(&self, bytes: &'a [u8]) -> Result<Option<(u8, Glyph<'a>, usize)>, Flaw> {
+        let mut list = List { rest: bytes, has_long_codes: false };
+        let Some((code, data)) = list.next()? else { return Ok(None) };
+        let glyph = Glyph::read(&self.0, data).ok_or(Flaw::CutShort)?;
+        glyph.try_runs(|_, _, _| {}).ok_or(Flaw::CutShort)?;
+        Ok(Some((code as u8, glyph, bytes.len() - list.rest.len())))
+    }
+}
+
+/// Whether each number of a letter fits in what we have for it.
+fn check_numbers(start: &[u8]) -> Result<(), Flaw> {
+    if start[RUN_BITS..LINE - 1].iter().any(|bits| *bits > 8) { Err(Flaw::OtherKind) } else { Ok(()) }
 }
 
 /// Whether the places that the header has are places where a letter starts.

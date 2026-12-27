@@ -8,7 +8,6 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-oxiflipper-stays.workspace = true
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-codes.workspace = true
 oxiflipper-design.workspace = true
@@ -20,6 +19,7 @@ oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-pocsag = { path = "../../protocols/pocsag" }
 oxiflipper-services.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-weather = { path = "../../protocols/weather" }
 

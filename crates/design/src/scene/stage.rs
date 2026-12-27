@@ -4,6 +4,7 @@ use crate::{
     Drawing, Icon,
     canvas::{Area, Canvas},
     frame::Ink,
+    message::Scale,
 };
 
 /// The place of a scene. It is counted from its middle, so a scene looks alike in a narrow place and in a wide one.
@@ -90,7 +91,13 @@ impl<'a> Stage<'a> {
 
     /// At twice its size, with its middle there.
     pub fn icon(&mut self, icon: Icon, x: i32, y: i32) {
-        self.canvas.draw_large(icon.drawing(), self.x + x - Icon::SIZE, self.y + y - Icon::SIZE);
+        self.canvas.draw_large(&self.canvas.icon(icon), self.x + x - Icon::SIZE, self.y + y - Icon::SIZE);
+    }
+
+    /// The same with ours, whatever theme there is: what goes on is drawn around its shape.
+    pub fn own_icon(&mut self, icon: Icon, scale: Scale, x: i32, y: i32) {
+        let half = scale.icon() / 2;
+        scale.draw(&mut self.canvas, icon.drawing(), self.x + x - half, self.y + y - half);
     }
 
     pub fn disc(&mut self, x: i32, y: i32, radius: i32, ink: Ink) {

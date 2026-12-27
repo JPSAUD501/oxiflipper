@@ -8,15 +8,13 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Backlight, Files};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_theme::{Summary, ThemeName};
 use oxiflipper_ui::{Needs, Permit, Stays, options::Rgb};
 
 use crate::{
     prepare::{Bench, check, list, prepare},
-    theme::{Summary, Why},
+    theme::Why,
 };
-
-/// The name of the folder of a theme, and empty for the original. It is as long as the setting is.
-pub type ThemeName = Text<{ oxiflipper_packs::LONGEST_PACK_NAME }>;
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Work {

@@ -84,6 +84,7 @@ device-lint = [
     "--package=oxiflipper-synth",
     "--package=oxiflipper-tags",
     "--package=oxiflipper-terminal",
+    "--package=oxiflipper-theme",
     "--package=oxiflipper-timepiece",
     "--package=oxiflipper-tones",
     "--package=oxiflipper-trash",

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What is done with the themes on the card: to list them, to look at all the files of one, and to write the
-//! [prepared file](crate::Header) beside it. Each of these can be dropped at any time, and then nothing has changed.
+//! [prepared file](Header) beside it. Each of these can be dropped at any time, and then nothing has changed.
 
 use core::{array, ops::ControlFlow};
 
@@ -12,19 +12,14 @@ use oxiflipper_packs::{
     AnimationReader, BUILT_IN, Entry, Font, Form, Frame, Letters, ManifestReader, Moving, Picture, PictureReader, Size,
     Spelling, TOGETHER, Together, UPRIGHT, icon_names, is_name,
 };
-use oxiflipper_ports::{Files, Folder, Path};
+use oxiflipper_ports::{Files, Path};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File, Info, Place, Stamp};
+use oxiflipper_theme::{Block, Header, Kind, PREPARED, Summary, THEMES, ThemeName};
 use oxiflipper_trash::{Seen, Walk, join};
 use oxiflipper_ui::{Permit, card_code};
 
-use crate::{
-    Found, ThemeName,
-    theme::{Block, Header, Kind, PREPARED, Summary, Why},
-};
-
-pub(crate) const THEMES: Folder = Folder::new("asset_packs");
-const OLD_THEMES: Folder = Folder::new("dolphin_custom");
+use crate::{Found, theme::Why};
 
 /// How tall letters may be, in dots: a line of a screen has 10, and the large digits stand alone (Assumed, until a screen
 /// draws with them).
@@ -58,7 +53,7 @@ impl Default for Bench {
 struct Icons([Option<Kept>; Icon::ALL.len()]);
 
 #[derive(Clone, Copy)]
-pub(crate) struct Kept {
+struct Kept {
     /// One of [`icon_names`].
     name: &'static str,
     width: u8,
@@ -68,7 +63,7 @@ pub(crate) struct Kept {
 
 impl Kept {
     /// How much of a picture is kept, in dots each way. What is around that is cut, since our icons have 9.
-    pub(crate) const SIDE: u8 = 16;
+    const SIDE: u8 = 16;
     const BYTES: usize = Self::SIDE as usize * Self::SIDE as usize / 8;
 
     /// The middle of the picture.
@@ -670,38 +665,4 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         }
         Ok(())
     }
-}
-
-/// Themes were in another folder in the first versions of Momentum. Each comes to where they are now, unless there is one
-/// with that name. Whoever starts the card calls this, and the card has nothing half done if it is dropped.
-pub async fn move_old(files: &mut Files<'_>) -> Result<(), ProblemCode> {
-    let mut from = Some(Place::START);
-    while let Some(place) = from {
-        let mut name: Option<ThemeName> = None;
-        let listing = files.list(OLD_THEMES.itself(), place, |listed| {
-            if name.is_some() {
-                return ControlFlow::Break(());
-            }
-            if listed.info.is_folder && !listed.is_cut && is_name(listed.name) {
-                name = Text::whole(listed.name);
-            }
-            ControlFlow::Continue(())
-        });
-        from = match listing.await {
-            Ok(next) => next,
-            Err(Error::NotFound) => return Ok(()),
-            Err(error) => return Err(card_code(error)),
-        };
-        let Some(name) = name else { continue };
-        match files.make_folder(THEMES.itself()).await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(card_code(error)),
-        }
-        let moving = async { files.rename(OLD_THEMES.path(name.as_str())?, THEMES.path(name.as_str())?).await };
-        match moving.await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(card_code(error)),
-        }
-    }
-    Ok(())
 }

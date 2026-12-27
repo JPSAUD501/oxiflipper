@@ -7,6 +7,7 @@ use crate::{
     curve::{WHOLE, bow, fall, mix, part, settle, sway},
     drawing,
     frame::Ink,
+    message::Scale,
 };
 
 use super::{Time, air::REACH, stage::Stage};
@@ -74,7 +75,7 @@ fn folder(stage: &mut Stage<'_>, y: i32, at: u32, x: i32) {
     // Its front hides what is in it, the tab as well.
     stage.fill(x - 8, y - 6, 8, 4, Ink::Clear);
     stage.fill(x - 8, y - 4, 16, 10, Ink::Clear);
-    stage.icon(Icon::Folder, x, y);
+    stage.own_icon(Icon::Folder, Scale::Large, x, y);
 }
 
 /// The lid goes up, a page falls in, and the lid falls shut.
@@ -88,12 +89,12 @@ pub(super) fn deletes(stage: &mut Stage<'_>, time: Time) {
     let top = Y - Icon::SIZE + LID;
     // The lid makes way to the side before the page is there.
     let up = mix(0, 4, open);
-    stage.over(top - up).icon(Icon::Trash, mix(0, 13, open), Y - up);
+    stage.over(top - up).own_icon(Icon::Trash, Scale::Large, mix(0, 13, open), Y - up);
     if at < FALLS {
         page(stage, 0, mix(-13, 8, fall(part(at, 60, FALLS - 60))));
         stage.fill(-6, top + 1, 12, 14, Ink::Clear);
     }
-    stage.under(top).icon(Icon::Trash, 0, Y);
+    stage.under(top).own_icon(Icon::Trash, Scale::Large, 0, Y);
 }
 
 /// Things fly out of an open box, one after the other, each to its own side.
