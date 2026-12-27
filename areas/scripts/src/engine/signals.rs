@@ -165,7 +165,7 @@ impl Device for Signals {
     const CLASSES: &'static [Class] = CLASSES;
     type Held<'p> = Voice<'p>;
 
-    fn holds<'p>(ports: &Ports<'p>) -> Voice<'p> {
+    fn holds<'p>(ports: &mut Ports<'p>) -> Voice<'p> {
         Voice { person: ports.person, has_said: false }
     }
 

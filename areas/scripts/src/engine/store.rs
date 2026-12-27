@@ -262,7 +262,7 @@ impl Store {
         place.on == On::Image || is_known(place) || place.around().any(|folder| is_known(&folder))
     }
 
-    fn made(&mut self, place: &Where) {
+    pub fn made(&mut self, place: &Where) {
         self.unmade(place);
         if self.count == MADE {
             self.made.rotate_left(1);

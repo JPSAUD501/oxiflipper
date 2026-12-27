@@ -13,11 +13,11 @@
 //! - **A job can be dropped at any point.** What a script waits for is in its [`Life`], and never in the job.
 //! - **A paused script gives its memory back** when something else needs it: [`Engine::put_away`]. It comes back by itself
 //!   when the person goes on with it.
-//! - **It sends nothing.** The modules that would are not here yet, and a script that asks for one ends and says so. One that
-//!   sends and did not say so before the person started it ends too.
+//! - **It does nothing outside without a yes.** A module that sends, types or drives a pin acts with the
+//!   [permit](Drivers::permit) of the run, and a script whose page did not say so before the person started it ends.
 
 use core::future::poll_fn;
-use core::task::Poll;
+use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
@@ -35,25 +35,32 @@ use life::{Life, Reach, Read, SLICE, Source, Step, Wait, Wants};
 use texts::{Long, Printed, part, tell_part};
 
 mod away;
+mod badusb;
+mod blebeacon;
 mod card;
 mod checks;
 mod console;
 mod devices;
 mod drawing;
+mod gpio;
 mod gui;
 mod host;
+mod i2c;
 mod life;
 mod machine;
 mod paths;
 mod question;
+mod serial;
 mod signals;
 mod storage;
 mod store;
 mod texts;
 mod things;
+mod usbdisk;
 
 pub(crate) use card::uses_of;
 pub use console::{Console, Say};
+pub use devices::Drivers;
 pub use machine::{AtHand, Library, Machine, Shelf};
 
 /// What the jobs ask of the device.
@@ -71,6 +78,7 @@ pub struct Ports<'p> {
     pub language: oxiflipper_ui::Language,
     /// Where a command line reads what a script prints.
     pub console: &'p Console,
+    pub drivers: Drivers<'p>,
 }
 
 /// How often what a script prints is told, and how often a screen of it is. In milliseconds.
@@ -532,7 +540,7 @@ impl<'p, M: Machine> Engine<'p, M> {
                         Step::Busy | Step::Device(..) | Step::Rest(_) => {}
                     }
                     while !console.takes(printed) && stop.is_wanted() {
-                        rest(clock, stop, Some(clock.now() + READS), || false).await;
+                        rest(clock, stop, Some(clock.now() + READS), |_| false).await;
                     }
                     let is_busy = !matches!(step, Step::Rest(_) | Step::Device(_, true));
                     let later = seen.tell(script, life, printed, now, is_busy, tell).await;
@@ -553,12 +561,12 @@ impl<'p, M: Machine> Engine<'p, M> {
                     };
                     let next = next.map(|next| began + next.saturating_sub(before));
                     let next = next.into_iter().chain(later).min();
-                    rest(clock, stop, next, || match changes() {
-                        Some(Work::Run(next)) => {
+                    rest(clock, stop, next, |cx| {
+                        if let Some(Work::Run(next)) = changes() {
                             (seen.look, run) = (next.look, next);
-                            true
+                            return true;
                         }
-                        _ => false,
+                        life.devices.hears(cx, &mut held)
                     })
                     .await;
                 }
@@ -576,7 +584,7 @@ impl<'p, M: Machine> Engine<'p, M> {
         }
         let Some(wrong) = over else { return Ending::Done };
         while !ports.console.takes(printed) && stop.is_wanted() {
-            rest(clock, stop, Some(clock.now() + READS), || false).await;
+            rest(clock, stop, Some(clock.now() + READS), |_| false).await;
         }
         let has_printed = printed.count() > 0;
         if let Some(one) = life.unsaid {
@@ -810,9 +818,9 @@ impl Life {
 }
 
 /// Waits until the job has to stop, the person did something, or it is this time.
-async fn rest(clock: &dyn Clock, stop: &Stop, until: Option<u64>, mut hears: impl FnMut() -> bool) {
+async fn rest(clock: &dyn Clock, stop: &Stop, until: Option<u64>, mut hears: impl FnMut(&mut Context<'_>) -> bool) {
     poll_fn(|cx| {
-        if !stop.is_wanted() || hears() {
+        if !stop.is_wanted() || hears(cx) {
             return Poll::Ready(());
         }
         until.map_or(Poll::Pending, |until| clock.poll_until(cx, until))

@@ -160,6 +160,8 @@ pub enum Source {
     Before,
     /// What a script sends to itself.
     Custom,
+    /// One of those that a device has.
+    Device(Which, u8),
 }
 
 impl Source {
@@ -170,6 +172,7 @@ impl Source {
             Self::View(at) => 0x200 | u32::from(at),
             Self::Before => 0x300,
             Self::Custom => 0x400,
+            Self::Device(which, at) => (5 + which as u32) << 8 | u32::from(at),
         }
     }
 
@@ -180,7 +183,10 @@ impl Source {
             1 => Self::Queue(at),
             2 => Self::View(at),
             3 => Self::Before,
-            _ => Self::Custom,
+            of => match Which::ALL.get((of as usize).wrapping_sub(5)) {
+                Some(which) => Self::Device(*which, at),
+                None => Self::Custom,
+            },
         }
     }
 
@@ -203,6 +209,7 @@ pub enum How {
 #[derive(Clone, Copy, PartialEq)]
 pub enum What {
     Nothing,
+    Truth(bool),
     Number(f64),
     /// One of several, and how.
     Input {
@@ -586,6 +593,13 @@ impl Life {
 
     pub fn step(&mut self, script: &mut dyn ScriptDoor, reach: &mut Reach<'_, '_, '_>) -> Step {
         let due = self.devices.passes(self.time, reach.held);
+        while let Some((which, at, what)) = self.devices.happened() {
+            let source = Source::Device(which, at);
+            if self.is_listening(source) {
+                // A script that is so slow misses some.
+                _ = self.push(source, what);
+            }
+        }
         let step = if self.is_done { Step::Over(None) } else { self.moves(script, reach) };
         match step {
             Step::Rest(next) => Step::Rest(next.into_iter().chain(due).min()),
@@ -940,6 +954,7 @@ impl Life {
         };
         let fields = match what {
             What::Nothing => return Ok(Value::UNDEFINED),
+            What::Truth(is_so) => return Ok(Value::bool(is_so)),
             What::Number(number) => return values.new_number(number),
             What::Word(word) => return values.new_text(word.as_bytes()),
             What::Typed => return values.new_text(self.typed.as_str().as_bytes()),
@@ -1258,6 +1273,9 @@ impl Life {
         let name: Short = cut(values.text(name));
         let name = host::plain(name.as_str());
         let Some(module) = Module::find(name) else { return Err(refuse(values, Refusal::NoModule, name)) };
+        if matches!(module, Module::Device(which) if !which.is_here()) {
+            return Err(refuse(values, Refusal::Later, name));
+        }
         if let Some(one) = Use::of(name).filter(|one| one.needs_yes() && !self.said.have(*one)) {
             self.unsaid = Some(one);
             return Err(refuse(values, Refusal::Unsaid, name));
@@ -1266,7 +1284,6 @@ impl Life {
             return Ok(values.kept(there));
         }
         let value = match module {
-            Module::Device(which) if !which.is_here() => return Err(refuse(values, Refusal::Later, name)),
             Module::Device(which) => self.devices.module(which, values)?,
             Module::EventLoop => Thing::EventLoop.id().into(),
             Module::Pictures => Thing::Pictures.id().into(),

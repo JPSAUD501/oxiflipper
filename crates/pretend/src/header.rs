@@ -228,6 +228,9 @@ impl ports::Pins for Pins {
         let mut pulls = self.0.pulls.get();
         pulls[pin as usize] = pull;
         self.0.pulls.set(pulls);
+        let mut drives = self.0.drives.get();
+        drives[pin as usize] = None;
+        self.0.drives.set(drives);
         self.0.changes.set(0);
         self.0.stays.borrow_mut().clear();
     }

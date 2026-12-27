@@ -8,7 +8,7 @@ use std::rc::Rc;
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
 use oxiflipper_area_scripts::{END, Found, Refusal, Run, Said, Uses, Work, Wrong};
 use oxiflipper_design::Line;
 use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
@@ -77,6 +77,7 @@ async fn works(room: &Room) {
             name: "Oxi",
             language: Language::English,
             console: &room.console,
+            drivers: Drivers::default(),
         };
         let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
         room.ending.set(ending);

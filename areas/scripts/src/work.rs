@@ -342,9 +342,9 @@ impl Use {
         })
     }
 
-    /// Whether it types on a computer, sends into the air or puts 5 V on the pins.
+    /// Whether something outside of the device feels it: a computer, the air, or what is on the pins.
     pub const fn needs_yes(self) -> bool {
-        matches!(self, Self::Typing | Self::Beacon | Self::Radio | Self::Power)
+        matches!(self, Self::Typing | Self::Beacon | Self::Radio | Self::Power | Self::Drive | Self::Pins)
     }
 }
 
@@ -520,6 +520,19 @@ refusals! {
     /// Neither "text" nor "hex".
     WrongFont,
     InUse,
+    /// The same, and it is known by whom.
+    TakenBy,
+    /// Neither `setup` nor `init` came before.
+    NotSetUp,
+    SetUp,
+    /// It was started already, or it was not.
+    IsOn,
+    IsOff,
+    Exists,
+    CardFull,
+    WrongPin,
+    /// The radio of Bluetooth did not start.
+    NoBluetooth,
     /// No room for one more timer, queue, screen or listener.
     TooMany,
     NotAScreen,

@@ -10,7 +10,7 @@ use std::task::{Context, Poll, Waker};
 
 use device::{Device, System};
 use oxiflipper_app::{Job, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Engine, Ports};
+use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
 use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
@@ -74,6 +74,7 @@ async fn works(room: &Room) {
             name: "Oxi",
             language,
             console: &room.console,
+            drivers: Drivers::default(),
         };
         let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
         room.ending.set(ending);

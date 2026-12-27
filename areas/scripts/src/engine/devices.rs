@@ -4,14 +4,56 @@
 //! file of its own, and the table [further down](Which) is the only place that knows which there are.
 //!
 //! Whoever brings another one writes that file, and puts its type in the place of [`Later`]. What it needs of the hardware
-//! is a field of [`Ports`]. The page of a script says what it does with [`Use::of`](crate::Use::of), and
+//! is a field of [`Drivers`]. The page of a script says what it does with [`Use::of`](crate::Use::of), and
 //! [`has_feature`](super::host::has_feature) knows what a script can ask for by a name.
 
+use core::task::{Context, Waker};
+
+use oxiflipper_ports::{Beacons, Keyboard, Permit, Pins, SerialEar, Taken, Wires, disk};
 use oxiflipper_script::{CallId, Class, ClassId, Classes, Fault, ScriptDoor, Value, Values};
 
-use super::life::Reply;
-use super::{Ports, host, signals, storage};
+use super::life::{Reply, What, refuse};
+use super::{Ports, badusb, blebeacon, gpio, host, i2c, serial, signals, storage, usbdisk};
 use crate::work::Refusal;
+
+/// What acts on the world outside of the device. Each job of a script takes from here what its modules want.
+#[derive(Default)]
+pub struct Drivers<'p> {
+    /// The yes of the person to what the page of the script says. Without it nothing else here does anything.
+    pub permit: Option<&'p dyn Permit>,
+    pub pins: Option<&'p mut dyn Pins>,
+    pub serial: Option<&'p mut dyn SerialEar>,
+    pub wires: Option<&'p mut dyn Wires>,
+    pub keyboard: Option<&'p mut dyn Keyboard>,
+    /// What the finder tag of the person sends goes on after it.
+    pub beacons: Option<&'p dyn Beacons>,
+    pub disk: Option<&'p mut dyn disk::Disk>,
+}
+
+/// A driver, with the yes that it needs.
+pub struct Given<'p, D: ?Sized> {
+    driver: Option<&'p mut D>,
+    permit: Option<&'p dyn Permit>,
+}
+
+impl<'p, D: ?Sized> Given<'p, D> {
+    pub fn new(driver: Option<&'p mut D>, permit: Option<&'p dyn Permit>) -> Self {
+        Self { driver, permit }
+    }
+
+    pub fn get(&mut self) -> Result<&mut D, Refusal> {
+        self.permit.ok_or(Refusal::Unsaid)?;
+        self.driver.as_deref_mut().ok_or(Refusal::Later)
+    }
+}
+
+/// Something else has what the script wants.
+pub fn taken(values: &mut dyn Values, by: &Taken) -> Fault {
+    match by.by.as_str() {
+        "" => Refusal::InUse.fault(),
+        name => refuse(values, Refusal::TakenBy, name),
+    }
+}
 
 /// A function of a device that the script called.
 #[derive(Clone, Copy)]
@@ -48,7 +90,7 @@ pub trait Device {
     type Held<'p>;
 
     /// A job begins. Nothing is taken before the script asks for it.
-    fn holds<'p>(ports: &Ports<'p>) -> Self::Held<'p>;
+    fn holds<'p>(ports: &mut Ports<'p>) -> Self::Held<'p>;
 
     /// `script` is the name of the one that it is for.
     fn new(script: &str) -> Self;
@@ -65,6 +107,17 @@ pub trait Device {
 
     /// The script does not wait for this call any more.
     fn left(&mut self, _call: CallId) {}
+
+    /// Takes what came from outside, until there is no more, and wakes the one who asked when there is. Says whether
+    /// something came.
+    fn hears(&mut self, _cx: &mut Context<'_>, _held: &mut Self::Held<'_>) -> bool {
+        false
+    }
+
+    /// The next thing that happened and that a script can listen to: which of its [sources](super::life::Source::Device).
+    fn happened(&mut self) -> Option<(u8, What)> {
+        None
+    }
 
     /// Does what is due by now, and gives the time of what comes next.
     fn passes(&mut self, _now: u64, _held: &mut Self::Held<'_>) -> Option<u64> {
@@ -103,7 +156,7 @@ impl Device for Later {
     const CLASSES: &'static [Class] = &[];
     type Held<'p> = ();
 
-    fn holds<'p>(_: &Ports<'p>) {}
+    fn holds<'p>(_: &mut Ports<'p>) {}
 
     fn new(_: &str) -> Self {
         Self
@@ -144,7 +197,7 @@ macro_rules! devices {
         }
 
         impl<'p> Held<'p> {
-            pub fn new(ports: &Ports<'p>) -> Self {
+            pub fn new(ports: &mut Ports<'p>) -> Self {
                 Self { $($field: <$device as Device>::holds(ports),)* }
             }
         }
@@ -176,7 +229,17 @@ macro_rules! devices {
                 $(self.$field.left(call);)*
             }
 
+            pub fn hears(&mut self, cx: &mut Context<'_>, held: &mut Held<'_>) -> bool {
+                // Every one is asked, because each wakes for itself.
+                [$(self.$field.hears(cx, &mut held.$field)),*].contains(&true)
+            }
+
+            pub fn happened(&mut self) -> Option<(Which, u8, What)> {
+                None$(.or_else(|| self.$field.happened().map(|(at, what)| (Which::$which, at, what))))*
+            }
+
             pub fn passes(&mut self, now: u64, held: &mut Held<'_>) -> Option<u64> {
+                self.hears(&mut Context::from_waker(Waker::noop()), held);
                 [$(self.$field.passes(now, &mut held.$field)),*].into_iter().flatten().min()
             }
 
@@ -196,6 +259,7 @@ macro_rules! devices {
                 ports: &mut Ports<'_>,
             ) {
                 match which { $(Which::$which => self.$field.does(script, &mut held.$field, ports).await,)* }
+                self.pass_on();
             }
 
             pub fn gives_up(&mut self, which: Which) -> Option<CallId> {
@@ -215,22 +279,22 @@ macro_rules! devices {
 
 devices! {
     /// A keyboard and a mouse for a computer.
-    "badusb" BadUsb badusb: Later,
+    "badusb" BadUsb badusb: badusb::BadUsb,
 
     /// What the Bluetooth of the device says to everybody.
-    "blebeacon" BleBeacon blebeacon: Later,
+    "blebeacon" BleBeacon blebeacon: blebeacon::BleBeacon,
 
     /// The pins, one at a time.
-    "gpio" Gpio gpio: Later,
+    "gpio" Gpio gpio: gpio::Gpio,
 
     /// Chips on two pins.
-    "i2c" I2c i2c: Later,
+    "i2c" I2c i2c: i2c::I2c,
 
     /// Light, sound and vibration.
     "notification" Notification notification: signals::Signals,
 
     /// Another device on the pins of a serial port.
-    "serial" Serial serial: Later,
+    "serial" Serial serial: serial::Serial,
 
     /// Chips on four pins.
     "spi" Spi spi: Later,
@@ -242,10 +306,19 @@ devices! {
     "subghz" SubGhz subghz: Later,
 
     /// A disk image as the drive of a computer.
-    "usbdisk" UsbDisk usbdisk: Later,
+    "usbdisk" UsbDisk usbdisk: usbdisk::UsbDisk,
 
     /// The sensors of the video game module.
     "vgm" Vgm vgm: Later,
+}
+
+impl Devices {
+    /// What a script made it can remove for good, whichever of its modules made it.
+    fn pass_on(&mut self) {
+        if let Some(place) = self.usbdisk.made.take() {
+            self.storage.made(&place);
+        }
+    }
 }
 
 impl Which {

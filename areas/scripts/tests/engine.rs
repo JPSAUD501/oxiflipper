@@ -2,266 +2,20 @@
 
 //! Scripts from the card to what the area hears of them, on a pretend device. Momentum's own examples run as they are.
 
-use std::cell::{Cell, RefCell};
-use std::task::{Context, Poll, Waker};
-
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_scripts::engine::{AtHand, Console, Engine, Ports, Say};
+use oxiflipper_area_scripts::engine::Say;
 use oxiflipper_area_scripts::{
-    Act, END, Fits, Found, ListOf, ListRow, Made as Screen, Press, Refusal, Run, Said, Side, Sort, Use, Uses, Work,
-    Wrong,
+    Act, END, Fits, Found, ListOf, Made as Screen, Press, Refusal, Run, Side, Sort, Use, Uses, Work,
 };
 use oxiflipper_design::{Key, Line, Signal, Text};
-use oxiflipper_ports::{Desk, Files, ImageSlot, Sign, Slot, serve};
-use oxiflipper_pretend::{Device, Said as Told, Tasks};
+use oxiflipper_ports::Sign;
+use oxiflipper_pretend::Said as Told;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Fault, Missing};
-use oxiflipper_script_library::code;
-use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Ending, Language, Work as _};
+use oxiflipper_ui::{Ending, Language};
 
-struct Room {
-    device: Device,
-    jobs: Runner<Work, Found, 2>,
-    desks: [Desk; 2],
-    images: ImageSlot,
-    /// How the last job ended.
-    ending: Cell<Option<Ending>>,
-    language: Cell<Language>,
-    /// Something else needs the memory of a script that is paused, and how that went.
-    wants_memory: Cell<bool>,
-    put_away: Cell<Option<Result<(), ProblemCode>>>,
-    console: Console,
-}
+use stage::{Room, SCRIPT, Stage, example, outcome, room};
 
-/// What the engine asks by itself: chance, and a clock that stands still.
-static CHIP: oxiflipper_script::Device =
-    oxiflipper_script::Device { random: || 4, now: || Some(1_798_292_730_007), ahead: |_| 0 };
-
-/// The task of the device that has the scripts.
-async fn works(room: &Room) {
-    let mut printed = vec![0; 8 * 1024];
-    let mut engine =
-        Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &CHIP, &mut printed);
-    let Device { clock, battery, random, person, .. } = &room.device;
-    loop {
-        let (running, work) = room.jobs.next().await;
-        let (stop, tell, changes) = (running.stop(), running.tell(), running.changes());
-        let files = Files::new(&room.desks[0]);
-        let mut ports = Ports {
-            files,
-            images: &room.images,
-            clock,
-            battery,
-            random,
-            person,
-            name: "Oxi",
-            language: room.language.get(),
-            console: &room.console,
-        };
-        if room.wants_memory.take() {
-            room.put_away.set(Some(engine.put_away(&mut ports.files).await));
-            assert!(room.put_away.get() != Some(Ok(())) || !engine.holds());
-        }
-        let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
-        room.ending.set(ending);
-    }
-}
-
-/// The area as far as the engine knows it: what it asks for, and all that it was told of the last work.
-struct Stage<'r> {
-    room: &'r Room,
-    tasks: Tasks<'r>,
-    number: u32,
-    run: Run,
-    found: Vec<Found>,
-}
-
-const SCRIPT: &str = "/ext/apps/Scripts/x.js";
-
-impl<'r> Stage<'r> {
-    fn new(room: &'r Room, files: &[(&str, &[u8])]) -> Self {
-        for (path, bytes) in files {
-            room.device.card.put(path, bytes);
-        }
-        let mut tasks = Tasks::new();
-        tasks.add(async {
-            let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
-        });
-        tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("it is a card") });
-        tasks.settle();
-        tasks.add(works(room));
-        let run = Run {
-            path: Line::of(SCRIPT),
-            turn: 0,
-            is_new: true,
-            is_sure: false,
-            uses: Uses::default(),
-            said: Said::default(),
-            typed: Line::default(),
-            look: END,
-        };
-        Self { room, tasks, number: 0, run, found: Vec::new() }
-    }
-
-    /// Puts a file on the card with a computer, and the card in again.
-    fn put(&mut self, path: &str, bytes: &[u8]) {
-        let room = self.room;
-        room.device.card.put(path, bytes);
-        self.tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("it is a card") });
-        self.tasks.settle();
-    }
-
-    fn start(&mut self, work: Work) {
-        self.number += 1;
-        self.found.clear();
-        let job = Job { number: self.number, effect: work.effect(), needs: Needs::NOTHING, work };
-        self.room.jobs.start(job).expect("nothing else runs");
-    }
-
-    /// Takes what was told, and says whether there was something.
-    fn look(&mut self) -> bool {
-        let before = self.found.len();
-        while let Poll::Ready((_, news)) = self.room.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
-            if let News::Fact(fact) = news {
-                self.found.push(fact);
-            }
-        }
-        self.found.len() > before
-    }
-
-    fn wait(&mut self, milliseconds: u64) {
-        let clock = &self.room.device.clock;
-        let end = clock.time() + milliseconds;
-        loop {
-            self.tasks.settle();
-            if self.look() {
-                continue;
-            }
-            match clock.next().filter(|next| *next <= end) {
-                Some(next) => clock.set_time(next),
-                None if clock.time() < end => clock.set_time(end),
-                None => return,
-            }
-        }
-    }
-
-    /// Does a work to its end.
-    #[track_caller]
-    fn does(&mut self, work: Work) -> Ending {
-        self.start(work);
-        self.wait(60_000);
-        assert!(self.room.jobs.front().is_none(), "it never ends");
-        self.room.ending.take().expect("it ended")
-    }
-
-    /// Begins the script, or goes on with it.
-    fn begin(&mut self, is_new: bool) {
-        self.run = Run { turn: self.run.turn + 1, is_new, said: Said::default(), ..self.run.clone() };
-        self.start(Work::Run(self.run.clone()));
-        self.wait(0);
-    }
-
-    /// The person did something on the screen of the script.
-    fn act(&mut self, act: Act) {
-        self.run.said.push(act);
-        self.found.clear();
-        assert!(self.room.jobs.change(self.number, Work::Run(self.run.clone())));
-        // So often another screen is told.
-        self.wait(50);
-    }
-
-    fn typed(&mut self, text: &str, act: Act) {
-        self.run.typed = Line::of(text);
-        self.act(act);
-    }
-
-    fn pause(&mut self) {
-        self.room.jobs.stop(self.number, Why::Person);
-        self.wait(0);
-        assert_eq!(self.room.ending.take(), Some(Ending::Stopped));
-    }
-
-    /// The last screen that was told.
-    #[track_caller]
-    fn shows(&self) -> (&str, &Screen) {
-        let shows = self.found.iter().rev().find_map(|found| match found {
-            Found::Shows(shows) => Some((shows.title.as_str(), &shows.what)),
-            _ => None,
-        });
-        shows.unwrap_or_else(|| panic!("there is no other screen in {:?}", self.found))
-    }
-
-    /// The last text that came whole, and where it begins.
-    #[track_caller]
-    fn text(&self) -> (String, u32) {
-        let (mut now, mut whole) = (String::new(), None);
-        for found in &self.found {
-            match found {
-                Found::Text(piece) => now += piece.as_str(),
-                Found::TextEnds { from, .. } => whole = Some((std::mem::take(&mut now), *from)),
-                _ => {}
-            }
-        }
-        whole.expect("there is a text")
-    }
-
-    fn rows(&self) -> Vec<&ListRow> {
-        self.found
-            .iter()
-            .filter_map(|found| match found {
-                Found::Row(_, row) => Some(row),
-                _ => None,
-            })
-            .collect()
-    }
-
-    fn dots(&self) -> Vec<u8> {
-        let dots = self.found.iter().filter_map(|found| match found {
-            Found::Dots(_, dots) => Some(dots),
-            _ => None,
-        });
-        dots.flatten().copied().collect()
-    }
-
-    /// Runs a script to its end, and gives what it printed and how it ended.
-    fn ends(&mut self) -> (String, Option<Wrong>) {
-        self.begin(true);
-        self.wait(60_000);
-        let wrong = self.found.iter().find_map(|found| match found {
-            Found::Wrong(wrong) => Some(wrong.clone()),
-            _ => None,
-        });
-        assert!(self.room.jobs.front().is_none(), "it never ends");
-        self.does(Work::Printed { from: END });
-        (self.text().0, wrong)
-    }
-}
-
-fn room() -> Room {
-    Room {
-        device: Device::new(),
-        jobs: Runner::new(),
-        desks: [Desk::new(), Desk::new()],
-        images: ImageSlot::new(),
-        ending: Cell::new(None),
-        language: Cell::new(Language::English),
-        wants_memory: Cell::new(false),
-        put_away: Cell::new(None),
-        console: Console::default(),
-    }
-}
-
-fn example(name: &str) -> Vec<u8> {
-    let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/script/tests/scripts/modules");
-    std::fs::read(format!("{folder}/{name}")).expect("the example is there")
-}
-
-/// Runs one script.
-fn outcome(files: &[(&str, &[u8])]) -> (String, Option<Wrong>) {
-    Stage::new(&room(), files).ends()
-}
+mod stage;
 
 const ON_CARD: &str = "apps/Scripts/x.js";
 
@@ -404,7 +158,7 @@ fn what_stops_a_script_says_what_it_is_about() {
         ("with (Math) {}".into(), Fault::Unsupported(Missing::With), "with"),
         ("require(\"spi\");".into(), Refusal::Later.fault(), "spi"),
         // It is caught, but nobody said yes to it.
-        ("try { require(\"sub\" + \"ghz\"); } catch (error) {}".into(), Refusal::Unsaid.fault(), "subghz"),
+        ("try { require(\"bad\" + \"usb\"); } catch (error) {}".into(), Refusal::Unsaid.fault(), "badusb"),
         ("load(\"none.js\");".into(), Refusal::Unopened.fault(), "/ext/apps/Scripts/none.js"),
         (format!("{view}require(\"gui/dialog\").makeWith({{ size: 1 }});"), Refusal::NoProperty.fault(), "size"),
         (format!("{view}require(\"gui/loading\").make().addChild(\"a\");"), Refusal::NoRows.fault(), ""),
@@ -580,14 +334,14 @@ fn a_page_says_what_a_script_does_before_it_runs() {
 #[test]
 fn a_page_that_did_not_say_enough_says_it_after_that() {
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, b"require(\"sub\" + \"ghz\");")]);
+    let mut stage = Stage::new(&room, &[(ON_CARD, b"require(\"bad\" + \"usb\");")]);
     let wrong = stage.ends().1.expect("nobody said yes to that");
     assert_eq!(wrong.why, Refusal::Unsaid.fault());
     stage.does(Work::Read { path: Line::of(SCRIPT), from: 0 });
-    let uses = Uses::default().with(Use::Unsaid).with(Use::Radio);
+    let uses = Uses::default().with(Use::Unsaid).with(Use::Typing);
     assert_eq!(stage.found[0], Found::Script(uses));
     stage.run.uses = uses;
-    assert_eq!(stage.ends().1.expect("there is no radio here yet").why, Refusal::Later.fault());
+    assert!(stage.ends().1.is_none());
 }
 
 #[test]

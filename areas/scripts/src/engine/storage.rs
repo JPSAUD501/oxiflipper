@@ -233,7 +233,7 @@ impl Device for Storage {
     /// What is open can be opened again by its path, so a job has nothing that somebody else could want.
     type Held<'p> = ();
 
-    fn holds<'p>(_: &Ports<'p>) {}
+    fn holds<'p>(_: &mut Ports<'p>) {}
 
     fn new(script: &str) -> Self {
         Self { script: Written::of(script), module: None, store: Store::new(), errand: None }
@@ -324,6 +324,11 @@ impl Device for Storage {
 }
 
 impl Storage {
+    /// Another module made this for the script.
+    pub fn made(&mut self, place: &Where) {
+        self.store.made(place);
+    }
+
     fn begin(&mut self, values: &mut dyn Values, does: Does, is_tidy: bool) -> Result<Begun, Halt> {
         let job = match does {
             Does::Open => {

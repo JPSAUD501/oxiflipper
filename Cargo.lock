@@ -2209,8 +2209,11 @@ version = "0.1.0"
 dependencies = [
  "libm",
  "oxiflipper-app",
+ "oxiflipper-badusb",
+ "oxiflipper-bluetooth",
  "oxiflipper-design",
  "oxiflipper-hash",
+ "oxiflipper-hid",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
