@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, Value, step, system::ASKING};
+use oxiflipper_design::{
+    Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, STEP, Value, step, system::ASKING,
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::*;
@@ -10,6 +12,8 @@ use crate::{
     settings::LockAfter,
     work::{Ending, NoWork},
 };
+
+mod pace;
 
 /// What any of them sends.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -343,7 +347,7 @@ fn the_end_of_a_name_stays_as_long_as_the_rest_of_it() {
         wait(&mut shell, 10);
     }
     // The mark of OK says that the end was there for long enough to be read.
-    wait(&mut shell, SETTLE + PAUSE);
+    wait(&mut shell, SETTLE + STEP);
     let end = shell.draw();
     wait(&mut shell, 500);
     assert!(shell.draw() == end);

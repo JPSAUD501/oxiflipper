@@ -560,8 +560,10 @@ impl Talk {
             let is_left_handed = calendar::system().is_left_handed();
             let orientation =
                 if is_left_handed { ScreenOrientation::HorizontalFlip } else { ScreenOrientation::Horizontal };
-            let picture = display::picture().await;
-            self.link.show_picture(ScreenFrame { data: &*picture, orientation, bg_color: 0, fg_color: 0 });
+            let show = |data: &[u8]| {
+                self.link.show_picture(ScreenFrame { data, orientation, bg_color: 0, fg_color: 0 });
+            };
+            display::picture(show).await;
         }
         Round { goes_on: goes_on || has_ended, wakes_at: self.link.wakes_at() }
     }

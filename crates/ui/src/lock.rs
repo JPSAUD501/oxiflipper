@@ -188,6 +188,13 @@ impl Tries {
         Stands::Waits { until: self.now.wrapping_add(wait), is_kept: true }
     }
 
+    /// When [`Tries::tick`] has something to do, in milliseconds.
+    pub(crate) fn changes_in(&self) -> Option<u32> {
+        let refused = self.refused_for().map(|since| WAIT.saturating_sub(since));
+        let wait = Some(self.wait()).filter(|left| *left > 0);
+        [refused, wait].into_iter().flatten().min()
+    }
+
     /// The clock goes round, and what is over does not come back with it.
     pub(crate) fn tick(&mut self, now: u32) {
         self.now = now;
@@ -433,13 +440,19 @@ impl Locked {
         self.screen = Screen::Erased(what);
     }
 
+    /// How long what somebody began stays, in milliseconds, once a passcode is taken.
+    pub fn closes_in(&self, now: u32) -> Option<u32> {
+        let is_begun = matches!(self.screen, Screen::Asks(_) | Screen::Panel(_));
+        is_begun.then(|| PATIENCE.saturating_sub(now.wrapping_sub(self.touched)))
+    }
+
     /// A passcode that somebody began and left is not there for the next one to end. It says so when that happens.
     pub fn tick(&mut self, tries: &Tries, now: u32) -> bool {
         if !tries.takes() {
-            self.touched = now;
+            self.touched = now.wrapping_add(tries.wait());
+            return false;
         }
-        let is_begun = matches!(self.screen, Screen::Asks(_) | Screen::Panel(_));
-        let is_left = is_begun && now.wrapping_sub(self.touched) >= PATIENCE;
+        let is_left = self.closes_in(now) == Some(0);
         if is_left {
             self.screen = Screen::Closed;
         }

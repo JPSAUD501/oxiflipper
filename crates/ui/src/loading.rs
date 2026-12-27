@@ -127,9 +127,10 @@ impl Loading {
         matches!(self.what, What::Asked)
     }
 
-    /// Whether the last picture is still there.
-    pub(crate) const fn is_silent(&self, now: u32) -> bool {
-        self.waits() && now.wrapping_sub(self.since) < SILENT
+    /// How long the last picture is still there, in milliseconds. None once this has one of its own.
+    pub(crate) const fn silent_for(&self, now: u32) -> Option<u32> {
+        let age = now.wrapping_sub(self.since);
+        if self.waits() && age < SILENT { Some(SILENT - age) } else { None }
     }
 
     /// Whether it is about the card itself, so that it goes on by itself with one that can be read.

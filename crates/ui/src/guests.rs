@@ -428,17 +428,21 @@ impl Guests {
         Next::Leaves
     }
 
+    /// How long the one that is on stands yet, in milliseconds.
+    pub fn ends_in(&self, now: u32) -> Option<u32> {
+        let (on, arrival) = self.here()?;
+        let lasts = match on.stage {
+            Stage::Asks { .. } => arrival.guest.lasts()?,
+            Stage::Done => SAID,
+            Stage::Expired | Stage::NotDone { .. } => SAID_LATE,
+        };
+        Some(lasts.saturating_sub(now.wrapping_sub(on.since)))
+    }
+
     /// Its time is over. `is_touched` is whether a key is down, for what is there.
     pub fn tick(&mut self, now: u32, is_touched: bool) -> Next {
-        let Some((on, arrival)) = self.here().filter(|_| !is_touched) else { return Next::Stay };
-        let lasts = match on.stage {
-            Stage::Asks { .. } => arrival.guest.lasts(),
-            Stage::Done => Some(SAID),
-            Stage::Expired | Stage::NotDone { .. } => Some(SAID_LATE),
-        };
-        if lasts.is_none_or(|lasts| now.wrapping_sub(on.since) < lasts) {
-            return Next::Stay;
-        }
+        let is_over = self.ends_in(now) == Some(0);
+        let Some((on, arrival)) = self.here().filter(|_| is_over && !is_touched) else { return Next::Stay };
         let is_question = arrival.guest.rank() == Rank::Question;
         if matches!(on.stage, Stage::Asks { .. }) {
             self.answer(on.number, Reply::NotAnswered);

@@ -16,9 +16,9 @@ use embassy_executor::InterruptExecutor;
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Color, Frame, Signal};
+use oxiflipper_design::{Color, Signal};
 use oxiflipper_kit::{Note, Pitch, SAMPLES, Sound as _};
-use oxiflipper_parts::{identity::Panel, light::ADDRESS};
+use oxiflipper_parts::light::ADDRESS;
 use oxiflipper_ports::{Backlight as _, Person as _};
 use oxiflipper_services::{
     colors::{Look, ORANGE},
@@ -142,17 +142,16 @@ fn main() -> ! {
     let tasks = EXECUTOR.start(interrupt::LCD);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    tasks.spawn(defmt::unwrap!(try_all(shared, board.display, board.identity.panel)));
+    tasks.spawn(defmt::unwrap!(try_all(shared)));
     loop {
         asm::wfi();
     }
 }
 
 #[embassy_executor::task]
-async fn try_all(shared: &'static Shared, wires: display::Wires, panel: Panel) {
+async fn try_all(shared: &'static Shared) {
     let mut found = Findings;
     see(shared, &mut found).await;
-    darken(shared, wires, panel, &mut found).await;
     feel(shared, &mut found).await;
     color(shared, &mut found).await;
     apply(&Comfort::default());
@@ -220,21 +219,6 @@ async fn see(shared: &Shared, found: &mut Findings) {
     light::lend(light::NO_GUEST);
     Timer::after(SETTLED).await;
     found.check("and gives them back", number(lights(shared).await), number([0, 102, 0, 127]));
-}
-
-/// What the display was told goes nowhere from where it could be read, so this is about when it is told.
-async fn darken(shared: &Shared, wires: display::Wires, panel: Panel, found: &mut Findings) {
-    let bus = &shared.display_and_card;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
-    let start = display.is_behind();
-    apply(&Comfort { contrast: 3, ..dimmer() });
-    let changed = display.is_behind();
-    defmt::unwrap!(display.adjust(bus.take().await));
-    found.is("another contrast without a picture", !start && changed && !display.is_behind());
-    apply(&dimmer());
-    let changed = display.is_behind();
-    defmt::unwrap!(display.show(bus.take().await, &Frame::new()));
-    found.is("and the one before with a picture", changed && !display.is_behind());
 }
 
 async fn feel(shared: &Shared, found: &mut Findings) {

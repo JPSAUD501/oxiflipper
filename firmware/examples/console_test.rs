@@ -277,7 +277,7 @@ async fn screen(
     console: &'static Console,
 ) {
     let bus = &shared.display_and_card;
-    let mut display = defmt::unwrap!(display::Display::start(display, bus, panel).await);
+    display::start(display, bus, panel);
     let (mut keys, mut contacts) = (keys::Keys::new(keys), Contacts::default());
     let mut down = [false; Key::ALL.len()];
     loop {
@@ -299,7 +299,7 @@ async fn screen(
             let square = Area::new(4 + 20 * at, 20, 16, 16);
             if is_down { canvas.fill(square, Ink::Dark) } else { canvas.outline(square) }
         }
-        defmt::unwrap!(display.show(bus.take().await, &frame));
+        display::show(&frame).await;
 
         // One change for each picture, so that a program sees every one.
         let touch = loop {

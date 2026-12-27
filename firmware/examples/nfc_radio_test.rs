@@ -308,15 +308,15 @@ fn checked(bytes: &[u8], checksum: Checksum) -> Frame {
     frame
 }
 
-/// A picture every 10 ms, and with each as long without a turn for any task as the display takes on the chip for one, and
-/// 1 ms to draw it. Its bus takes no time in the emulator.
+/// A picture every 10 ms, and with each 3 ms without a turn for any task, which is longer than most take to draw.
 #[embassy_executor::task]
 async fn draw(screen: Screen) {
     const A_PICTURE: u32 = 64 * 3000;
     let (wires, panel, bus) = screen;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
+    display::start(wires, bus, panel);
     loop {
-        defmt::unwrap!(display.show(bus.take().await, &Picture::new()));
+        display::is_free().await;
+        display::show(&Picture::new()).await;
         asm::delay(A_PICTURE);
         Timer::after_millis(10).await;
     }

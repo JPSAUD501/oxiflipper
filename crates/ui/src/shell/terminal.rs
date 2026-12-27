@@ -66,6 +66,12 @@ impl<A: App> Shell<A> {
         self.typed.as_ref().is_some_and(|typed| typed.does.is_some())
     }
 
+    /// For how long the display still says that a command did something, in milliseconds.
+    pub(super) fn typed_ends_in(&self) -> Option<u32> {
+        let typed = self.typed.as_ref().filter(|typed| typed.does.is_none())?;
+        Some(ACTED.saturating_sub(self.now.wrapping_sub(typed.since)))
+    }
+
     pub(super) fn forget_typed(&mut self) {
         let now = self.now;
         self.typed = self.typed.take().filter(|typed| typed.does.is_some() || now.wrapping_sub(typed.since) < ACTED);

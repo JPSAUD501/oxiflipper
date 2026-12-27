@@ -129,7 +129,6 @@ mod watch;
 use arena::Arena;
 use board::Board;
 use cage::Seat;
-use display::Display;
 use platform::app::{Around, Host, Likes, Locks};
 use ports::{
     app_secrets::AppSecrets,
@@ -138,8 +137,7 @@ use ports::{
 };
 use report::Findings;
 use rooms::Rooms;
-use shared::{DisplayAndCard, Shared};
-use turns::Turns;
+use shared::Shared;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -218,13 +216,11 @@ async fn begin(parts: Parts) {
     let locks = Locks { secrets, slots: Keys::new(desk) };
     let host: &Host = defmt::unwrap!(cortex_m::singleton!(: Host = Host::new(arena, shared, seat, around, locks)));
     let shelves = platform::app::start(tasks, host, guest, &Ticks, [7; 32]);
-    let display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
+    display::start(display, &shared.display_and_card, panel);
     let stage = Stage {
         shell: shell(host, arena),
         game: Game::default(),
         host,
-        display,
-        bus: &shared.display_and_card,
         wish: light::Wish::default(),
         longest: Duration::MIN,
     };
@@ -284,8 +280,6 @@ struct Stage {
     shell: &'static mut Shell<Beside<System<Rooms>, &'static Host>>,
     game: Game,
     host: &'static Host,
-    display: Display,
-    bus: &'static Turns<DisplayAndCard>,
     wish: light::Wish,
     /// The longest that a picture took, to draw it and to send it.
     longest: Duration,
@@ -308,10 +302,10 @@ impl Stage {
                 light::wish(wish);
             }
             if self.shell.is_due() {
-                let turn = self.bus.take().await;
+                display::is_free().await;
                 let before = Instant::now();
                 if let Some(picture) = self.shell.picture() {
-                    defmt::unwrap!(self.display.show(turn, picture));
+                    display::show(picture).await;
                     self.longest = self.longest.max(before.elapsed());
                 }
             }

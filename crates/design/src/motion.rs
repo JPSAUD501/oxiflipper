@@ -12,7 +12,9 @@ use crate::{
 };
 
 /// How long one step of anything that moves takes, in milliseconds. The shell draws the picture again as often.
-pub(crate) const STEP: u32 = 80;
+pub const STEP: u32 = 80;
+/// The same for what goes across the display fast, which says so with [`Canvas::moves`].
+pub const FRAME: u32 = 33;
 
 /// How long the start takes, in milliseconds.
 pub const START: u32 = 19 * STEP;

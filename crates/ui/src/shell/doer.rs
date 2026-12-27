@@ -176,7 +176,8 @@ impl<A: App> Shell<A> {
 
     /// The person presses a key on the picture that is still there. That comes first, and the program asks again.
     pub(super) fn comes_before_program(&mut self) {
-        let is_unseen = self.app.loading().is_some_and(|loading| loading.is_asked() && loading.is_silent(self.now));
+        let is_unseen =
+            self.app.loading().is_some_and(|loading| loading.is_asked() && loading.silent_for(self.now).is_some());
         if is_unseen && !self.is_covered() {
             self.gives_up(ProblemCode::Busy);
         }

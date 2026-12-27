@@ -13,7 +13,7 @@ use crate::{
 };
 
 /// How long after a key the settings are kept, in milliseconds. Whoever goes through the values of one writes it once.
-const SETTLED: u32 = 2_000;
+pub(super) const SETTLED: u32 = 2_000;
 
 impl<A: App> Shell<A> {
     /// Gives each setting with the name of its group.

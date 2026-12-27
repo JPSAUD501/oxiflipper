@@ -310,9 +310,9 @@ fn show(says: Says) {
 #[embassy_executor::task]
 async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAndCard>) {
     const A_PICTURE: u32 = 64 * 3000;
-    let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
+    display::start(wires, bus, panel);
     loop {
-        let turn = bus.take().await;
+        display::is_free().await;
         let before = Instant::now();
         let mut frame = Frame::new();
         match LETTERS.load(Relaxed) {
@@ -323,7 +323,7 @@ async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAn
             },
             letters => draw_page(&mut frame, letters as usize),
         }
-        defmt::unwrap!(display.show(turn, &frame));
+        display::show(&frame).await;
         asm::delay(A_PICTURE);
         REPORT.longest.fetch_max(before.elapsed().as_micros() as u32, Relaxed);
         REPORT.pictures.fetch_add(1, Relaxed);
