@@ -258,7 +258,7 @@ def cable_that_is_pulled(flipper: Flipper) -> None:
 def script_by_air(flipper: Flipper) -> None:
     with ByAir(flipper) as computer:
         flipper.press("up")
-        computer.find("BadKB Oxi")
+        computer.find("Keyboard Oxi")
         computer.pair()
         heard = computer.read_text(100)
         # Once more, after it went away in the middle.
@@ -278,7 +278,7 @@ def script_by_air(flipper: Flipper) -> None:
 def back_by_air(flipper: Flipper) -> None:
     with ByAir(flipper) as computer:
         flipper.press("up")
-        computer.find("BadKB Oxi")
+        computer.find("Keyboard Oxi")
         computer.pair()
         heard = computer.read_text(100)
         flipper.press("back")
@@ -310,7 +310,7 @@ def remote_at_cable(flipper: Flipper) -> None:
         assert set(computer.read_to_the_end()) == {NOTHING}, "the key is still down"
     flipper.wait(lambda now: now.link == IN_USE)
     with ByAir(flipper) as other:
-        other.find("BadKB Oxi")
+        other.find("Keyboard Oxi")
         with Computer(flipper.port, patience=PATIENCE) as computer:
             computer.configure()
             time.sleep(1)

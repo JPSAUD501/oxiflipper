@@ -25,7 +25,7 @@ use embassy_stm32::{
     },
 };
 use embassy_time::Timer;
-use oxiflipper_cc1101::{Identity, Law, Trouble};
+use oxiflipper_cc1101::{Identity, Law, Switches, Trouble};
 use oxiflipper_design::Key;
 use oxiflipper_header::Why;
 use oxiflipper_parts::{identity, keys::Contacts};
@@ -325,8 +325,9 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
 
     found.is("it waits for the last OK", true);
     press(&mut keys, &[Key::Ok]).await;
+    // Only so that the time does not end first. A person has to have turned it on.
+    law.switch(Switches { beyond: true, ..Switches::default() });
     jobs.run(async |radio, _| {
-        // Only so that the time does not end first.
         let _ = radio.may_send(REMOTE, Limits::Beyond);
         let go = async {
             Timer::after_millis(100).await;
