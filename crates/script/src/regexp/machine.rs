@@ -76,9 +76,9 @@ impl Machine<'_> {
                 let new = self.new_buffer(program.len())?;
                 let to = self.memory.span(new.as_block().unwrap_or_default()).start;
                 self.memory.copy(start + program.start..start + program.end, to)?;
-                self.new_view(new, 1, false)
+                self.view_all(new, Word::Uint8Array)
             }
-            Progress::Found => self.new_view(Value::block(room), WORD as u8, true),
+            Progress::Found => self.view_all(Value::block(room), Word::Int32Array),
             Progress::Nothing | Progress::Wrong(Fault::Syntax) => Ok(Value::NULL),
             Progress::Wrong(fault) => Err(self.unknown(text, fault)),
         }

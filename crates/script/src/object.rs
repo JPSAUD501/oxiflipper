@@ -22,6 +22,7 @@ use crate::machine::{BOUND_HEAD, Machine};
 use crate::memory::{OBJECT_HEAD, Root, Shape};
 use crate::number::{self, Digits};
 use crate::value::{Kind, Spot, Tag, Value};
+use crate::view;
 use crate::word::Word;
 
 /// A key that is looked for.
@@ -119,8 +120,8 @@ impl Walked {
 type Fields = Option<(u16, usize, u8)>;
 
 /// The words of an array before its elements.
-const ARRAY_HEAD: usize = 2;
-/// Where the object for the fields of a list, or of a boxed value, is.
+pub(crate) const ARRAY_HEAD: usize = 2;
+/// Where the object for the fields of a list, of a view and of what is in a box is.
 const EXTRA: usize = 1;
 /// Where that of a function is.
 pub(crate) const FUNCTION_FIELDS: usize = 3;
@@ -135,11 +136,13 @@ const BODY_LENGTH: usize = 4;
 const CLASS_PROTOTYPE: usize = OBJECT_HEAD + 1;
 const CLASS_MAKER: usize = OBJECT_HEAD + 3;
 const MAKER: Value = Value::native(Word::Prototype);
+/// `global`: the object that is `globalThis`, which also has the names at the top of the files for fields.
+const GLOBAL: Value = Value::prototype(Word::Global);
 const WORD: usize = crate::memory::WORD;
 /// The keys that are whole numbers are behind the task that looks for the next one.
 const IS_THROUGH: Value = Value::NULL;
 /// The key of a field that is not there any more. No script can name it.
-const DELETED: Value = Value::native(Word::Undefined);
+pub(crate) const DELETED: Value = Value::native(Word::Undefined);
 /// The fields or elements that are looked at in one piece.
 pub(crate) const PIECE: usize = 32;
 /// The cursor of a loop over the keys for the first one that is in no field.
@@ -151,9 +154,35 @@ const WALK_KEYS: usize = 5;
 /// The things above a value that could have had a key, and did not. After so many it is not looked for any more.
 const MOST_HOLDERS: usize = 4;
 
-/// The elements of a view: their bytes, and whether they have a sign.
-fn element_of(detail: u8) -> (usize, bool) {
-    ((detail & 7) as usize, detail & 8 != 0)
+/// Where a block of a shape has the object for its fields, if it can have one and is none itself.
+fn extra_place(shape: Shape) -> Option<usize> {
+    match shape {
+        Shape::Array | Shape::Boxed | Shape::View | Shape::Table => Some(EXTRA),
+        Shape::Buffer => Some(0),
+        Shape::Function => Some(FUNCTION_FIELDS),
+        _ => None,
+    }
+}
+
+/// The `length` of a function of the engine.
+fn native_length(word: Word) -> i32 {
+    match word {
+        Word::ToString
+        | Word::ToLocaleString
+        | Word::ValueOf
+        | Word::ToUpperCase
+        | Word::ToLowerCase
+        | Word::Clear
+        | Word::Random
+        | Word::Keys
+        | Word::Symbol
+        | Word::TypedArray => 0,
+        Word::Slice | Word::Splice | Word::Set | Word::Apply | Word::ParseInt | Word::AggregateError => 2,
+        Word::Max | Word::Min => 2,
+        word if word.table().is_some() => 0,
+        word if word.is_typed() => 3,
+        _ => 1,
+    }
 }
 
 impl Machine<'_> {
@@ -175,7 +204,7 @@ impl Machine<'_> {
                 Shape::Text => Kind::Text,
                 Shape::Array => Kind::Array,
                 Shape::Buffer => Kind::Buffer,
-                Shape::View => Kind::View,
+                Shape::View if self.view_length(value).is_some() => Kind::View,
                 Shape::Function => Kind::Function,
                 Shape::Symbol => Kind::Symbol,
                 _ => Kind::Object,
@@ -200,6 +229,11 @@ impl Machine<'_> {
         self.type_word(value) == Word::Function
     }
 
+    /// Whether it is of a module of the firmware.
+    pub fn is_of_the_host(&self, value: Value) -> bool {
+        matches!(value.tag(), Tag::Class(_) | Tag::Host(..) | Tag::Handle(_))
+    }
+
     /// What makes the values of the same kind, such as `Array`.
     pub fn maker(&self, value: Value) -> Word {
         match (self.kind(value), value.as_block()) {
@@ -210,15 +244,13 @@ impl Machine<'_> {
             (Kind::Array, _) => Word::Array,
             (Kind::Function | Kind::Foreign, _) => Word::FunctionType,
             (Kind::Buffer, _) => Word::ArrayBuffer,
-            (Kind::View, Some(view)) => {
-                let detail = self.memory.detail(view);
-                let is_it = |word: &Word| word.view() == Some((detail & 7, detail & 8 != 0));
-                Word::VIEWS.into_iter().find(is_it).unwrap_or(Word::Object)
-            }
-            _ => match self.unboxed(value) {
-                inner if inner != value => self.maker(inner),
+            (_, Some(block)) => match self.memory.shape(block) {
+                Shape::Boxed if self.memory.detail(block) == 0 => self.maker(self.memory.get(block, 0)),
+                Shape::View => Word::from_index(Word::Uint8Array as u32 + self.memory.detail(block) as u32),
+                Shape::Table => Word::from_index(Word::MapType as u32 + self.memory.detail(block) as u32),
                 _ => Word::Object,
             },
+            _ => Word::Object,
         }
     }
 
@@ -295,15 +327,7 @@ impl Machine<'_> {
     }
 
     pub fn new_buffer(&mut self, bytes: usize) -> Result<Value, Raised> {
-        self.memory.allocate(Shape::Buffer, bytes).map(Value::block)
-    }
-
-    /// Sees a buffer as numbers of so many bytes.
-    pub fn new_view(&mut self, buffer: Value, bytes: u8, signed: bool) -> Result<Value, Raised> {
-        let block = self.memory.allocate(Shape::View, WORD)?;
-        self.memory.set(block, 0, buffer);
-        self.memory.set_detail(block, bytes | (signed as u8) << 3);
-        Ok(Value::block(block))
+        self.memory.allocate(Shape::Buffer, WORD + bytes).map(Value::block)
     }
 
     // Keys.
@@ -411,14 +435,12 @@ impl Machine<'_> {
 
     /// The object with the fields of a value, if it has one.
     pub fn fields_of(&self, value: Value) -> Option<u16> {
-        let Some(block) = value.as_block() else { return self.changed(value) };
-        let at = match self.memory.shape(block) {
-            Shape::Object => return Some(block),
-            Shape::Array | Shape::Boxed => EXTRA,
-            Shape::Function => FUNCTION_FIELDS,
-            _ => return None,
-        };
-        self.memory.get(block, at).as_block()
+        match value.as_block() {
+            Some(block) if self.memory.shape(block) == Shape::Object => Some(block),
+            Some(block) => self.memory.get(block, extra_place(self.memory.shape(block))?).as_block(),
+            None if value == GLOBAL => self.memory.root(Root::Global).as_block(),
+            None => self.changed(value),
+        }
     }
 
     /// The object with what the script put on something of the engine.
@@ -437,12 +459,11 @@ impl Machine<'_> {
         if let Some(fields) = self.fields_of(value) {
             return Ok(fields);
         }
-        let at = match value.as_block().map(|block| self.memory.shape(block)) {
-            Some(Shape::Array | Shape::Boxed) => EXTRA,
-            Some(Shape::Function) => FUNCTION_FIELDS,
-            None if matches!(value.tag(), Tag::Native(_) | Tag::Prototype(_) | Tag::Function(_)) => 0,
-            _ => return Err(self.memory.raise(Fault::NotWritable)),
+        let at = match value.as_block() {
+            Some(block) => extra_place(self.memory.shape(block)),
+            None => matches!(value.tag(), Tag::Native(_) | Tag::Prototype(_) | Tag::Function(_)).then_some(0),
         };
+        let Some(at) = at else { return Err(self.memory.raise(Fault::NotWritable)) };
         let fields = self.new_object(self.parent_of(value))?;
         match value.as_block() {
             Some(block) => self.memory.set(block, at, fields),
@@ -491,6 +512,8 @@ impl Machine<'_> {
             Tag::Prototype(kind) if kind.is_error() && kind != Word::Error => Value::prototype(Word::Error),
             Tag::Prototype(Word::Generator) => Value::prototype(Word::IteratorType),
             Tag::Prototype(Word::Object) => Value::NULL,
+            Tag::Native(kind) if kind.is_typed() => Value::native(Word::TypedArray),
+            Tag::Prototype(kind) if kind.is_typed() => Value::prototype(Word::TypedArray),
             _ => Value::prototype(self.maker(value)),
         }
     }
@@ -506,9 +529,9 @@ impl Machine<'_> {
         let Some(block) = value.as_block() else { return Ok(()) };
         if self.memory.shape(block) == Shape::Object {
             self.memory.set(block, 0, parent);
-        } else {
+        } else if let Some(at) = extra_place(self.memory.shape(block)) {
             let fields = self.new_object(parent)?;
-            self.memory.set(block, EXTRA, fields);
+            self.memory.set(block, at, fields);
         }
         Ok(())
     }
@@ -624,11 +647,56 @@ impl Machine<'_> {
                     Word::Sqrt,
                     Word::Trunc,
                 ],
+                Word::TypedArray => &[
+                    Word::Constructor,
+                    Word::Buffer,
+                    Word::ByteLength,
+                    Word::ByteOffset,
+                    Word::Entries,
+                    Word::Keys,
+                    Word::Length,
+                    Word::Values,
+                ],
+                Word::DataView => &[Word::Constructor, Word::Buffer, Word::ByteLength, Word::ByteOffset],
+                Word::MapType => &[
+                    Word::Constructor,
+                    Word::Clear,
+                    Word::Delete,
+                    Word::Entries,
+                    Word::Get,
+                    Word::Has,
+                    Word::Keys,
+                    Word::Set,
+                    Word::Size,
+                    Word::Values,
+                ],
+                Word::SetType => &[
+                    Word::Constructor,
+                    Word::Add,
+                    Word::Clear,
+                    Word::Delete,
+                    Word::Entries,
+                    Word::Has,
+                    Word::Keys,
+                    Word::Size,
+                    Word::Values,
+                ],
+                Word::WeakMap => &[Word::Constructor, Word::Delete, Word::Get, Word::Has, Word::Set],
+                Word::WeakSet => &[Word::Constructor, Word::Add, Word::Delete, Word::Has],
                 kind if kind.is_error() => &[Word::Constructor, Word::Name, Word::Message],
-                _ => &[Word::Constructor, Word::Buffer, Word::ByteLength, Word::Length],
+                kind if kind.is_typed() => &[Word::Constructor, Word::BytesPerElement],
+                _ => &[],
             },
-            (Tag::Native(Word::Array), _) => &[Word::Name, Word::Prototype, Word::IsArray],
+            (Tag::Native(Word::Array), _) => &[Word::Length, Word::Name, Word::Prototype, Word::IsArray],
+            (Tag::Native(Word::ArrayBuffer), _) => &[Word::Length, Word::Name, Word::Prototype, Word::IsView],
+            (Tag::Native(Word::ToNumber), _) => {
+                &[Word::Length, Word::Name, Word::Prototype, Word::ParseFloat, Word::ParseInt]
+            }
+            (Tag::Native(kind), _) if kind.is_typed() => {
+                &[Word::Length, Word::Name, Word::Prototype, Word::BytesPerElement]
+            }
             (Tag::Native(Word::Symbol), _) => &[
+                Word::Length,
                 Word::Name,
                 Word::Prototype,
                 Word::AsyncIterator,
@@ -639,8 +707,9 @@ impl Machine<'_> {
                 Word::For,
                 Word::KeyFor,
             ],
-            (Tag::Native(kind), _) if kind.is_maker() => &[Word::Name, Word::Prototype],
-            (Tag::Native(_) | Tag::Host(..), _) => &[Word::Name],
+            (Tag::Native(kind), _) if kind.is_maker() => &[Word::Length, Word::Name, Word::Prototype],
+            (Tag::Native(_), _) => &[Word::Length, Word::Name],
+            (Tag::Host(..), _) => &[Word::Name],
             (_, Kind::Function) if self.has_prototype(holder) => &[Word::Length, Word::Name, Word::Prototype],
             (_, Kind::Function) => &[Word::Length, Word::Name],
             (_, Kind::Array | Kind::Text) => &[Word::Length],
@@ -652,10 +721,8 @@ impl Machine<'_> {
     /// The part of the library where the rest of them are.
     pub fn part_of(&self, holder: Value) -> Option<Part> {
         match holder.tag() {
-            Tag::Prototype(Word::Array) => Some(Part::Lists),
-            Tag::Prototype(Word::ToText) => Some(Part::Texts),
-            Tag::Native(Word::Object) => Some(Part::Objects),
-            Tag::Prototype(Word::Math) => Some(Part::Math),
+            Tag::Prototype(kind) => Part::of_prototype(kind),
+            Tag::Native(kind) => Part::of_maker(kind),
             _ => None,
         }
     }
@@ -664,26 +731,33 @@ impl Machine<'_> {
     fn can_have(&self, holder: Value, key: Value) -> bool {
         if let Some(index) = key.as_int() {
             let is_text = self.kind(self.unboxed(holder)) == Kind::Text && index >= 0;
-            return is_text || self.element_place(holder, key).is_some();
-        }
-        if matches!(holder.tag(), Tag::Class(_)) || self.part_of(holder).is_some() && self.kind(key) == Kind::Text {
-            return true;
+            return is_text || self.element_place(holder, key).is_some() || self.has_view_element(holder, key);
         }
         match (holder.tag(), key.tag()) {
-            (_, Tag::Known(word)) => self.members(holder).contains(&word),
+            (Tag::Class(_), _) => true,
+            (_, Tag::Known(word)) if self.members(holder).contains(&word) => true,
+            (_, Tag::Known(word)) if word.is_of_the_library() => false,
             (Tag::Prototype(kind), Tag::Symbol(symbol)) => Self::has_symbol(kind, symbol),
-            _ => false,
+            _ => self.part_of(holder).is_some() && self.kind(key) == Kind::Text,
         }
     }
 
     /// Whether the engine has something under a symbol on the prototype of a kind.
     fn has_symbol(kind: Word, symbol: Word) -> bool {
         match symbol {
-            Word::Iterator => matches!(kind, Word::Array | Word::ToText | Word::IteratorType) || kind.view().is_some(),
+            Word::Iterator => matches!(
+                kind,
+                Word::Array | Word::ToText | Word::TypedArray | Word::MapType | Word::SetType | Word::IteratorType
+            ),
             Word::AsyncIterator => kind == Word::AsyncGenerator,
-            Word::ToStringTag => matches!(kind, Word::Generator | Word::AsyncGenerator),
+            Word::ToStringTag => kind.is_tagged() || matches!(kind, Word::Generator | Word::AsyncGenerator),
             _ => false,
         }
+    }
+
+    fn has_view_element(&self, value: Value, key: Value) -> bool {
+        let index = key.as_int().and_then(|index| usize::try_from(index).ok());
+        index.is_some_and(|index| self.view_length(value).is_some_and(|length| index < length))
     }
 
     /// What something has under a key that is no field. Some of it depends on the value that was asked for it.
@@ -694,16 +768,23 @@ impl Machine<'_> {
                 if let Some(Found::Field(array, at)) = self.element_place(holder, key) {
                     return Ok(Some(self.opened(self.memory.get(array, at))));
                 }
+                if let Some(element) = self.view_element(holder, index as usize) {
+                    return self.new_element(element).map(Some);
+                }
                 let letter = self.letter(self.unboxed(holder), index as usize)?;
                 return Ok(Some(letter).filter(|letter| *letter != Value::UNDEFINED));
             }
             (_, Tag::Known(word)) if self.members(holder).contains(&word) => word,
             (Tag::Prototype(kind), Tag::Symbol(symbol)) if Self::has_symbol(kind, symbol) => {
                 return Ok(Some(match (symbol, kind) {
+                    (Word::ToStringTag, Word::TypedArray) => {
+                        self.view_length(this).map_or(Value::UNDEFINED, |_| Value::known(self.maker(this)))
+                    }
                     (Word::ToStringTag, _) => Value::known(kind),
                     // It gives `this`.
                     (_, Word::IteratorType | Word::AsyncGenerator) => Value::native(Word::ValueOf),
                     (_, Word::ToText) => self.help(Help::Letters)?,
+                    (_, Word::MapType) => self.help(Help::Entries)?,
                     _ => self.help(Help::Values)?,
                 }));
             }
@@ -733,14 +814,17 @@ impl Machine<'_> {
             Word::Pi => self.new_number(core::f64::consts::PI)?,
             Word::Description => self.description(self.unboxed(this))?,
             Word::ByteLength if !self.is_plain(this) => Value::int(self.bytes(this).len() as i32),
-            Word::Buffer => self.block_of(this, Shape::View).map_or(Value::UNDEFINED, |view| self.memory.get(view, 0)),
+            Word::Buffer => self.view(this).map_or(Value::UNDEFINED, |view| view.buffer),
+            Word::ByteOffset => self.view(this).map_or(Value::UNDEFINED, |view| Value::int(view.offset as i32)),
+            Word::BytesPerElement => Value::int(kind.view().map_or(1, view::size_of) as i32),
+            Word::Size => self.table_size(this).unwrap_or(Value::UNDEFINED),
             Word::Length if self.kind(holder) == Kind::Function => self.length_of(holder),
+            Word::Length if !is_prototype && kind != Word::Undefined => Value::int(native_length(kind)),
             Word::Length => {
                 let value = self.unboxed(if is_prototype { this } else { holder });
                 let length = match self.kind(value) {
                     Kind::Text => self.text_length(value)?,
-                    Kind::View => self.view_length(value),
-                    _ => self.array_length(value).unwrap_or(0),
+                    _ => self.array_length(value).or(self.view_length(value)).unwrap_or(0),
                 };
                 Value::int(length as i32)
             }
@@ -750,8 +834,8 @@ impl Machine<'_> {
             Word::Throw if kind == Word::AsyncGenerator => Value::native(Word::AsyncThrow),
             // The host cannot wait for the file that these are in.
             Word::Keys | Word::Values | Word::Entries if self.memory.task.is_whole() => return Ok(None),
-            Word::Keys => self.help(Help::Keys)?,
-            Word::Values => self.help(Help::Values)?,
+            Word::Keys if kind != Word::SetType => self.help(Help::Keys)?,
+            Word::Keys | Word::Values => self.help(Help::Values)?,
             Word::Entries => self.help(Help::Entries)?,
             // It does what the `toString` of the value does.
             Word::ToLocaleString => self.get(this, Value::known(Word::ToString))?,
@@ -820,14 +904,19 @@ impl Machine<'_> {
             }
             Found::Member(holder) => {
                 let Some(there) = self.member(holder, holder, key)? else { return Ok(None) };
+                let is_maker = matches!(holder.tag(), Tag::Native(_));
                 let lets = match (self.kind(value), key.tag()) {
                     _ if holder == Value::prototype(Word::Math) && self.number(there).is_some() => 0,
+                    (Kind::View, Tag::Int(_)) => Lets::ALL,
                     (_, Tag::Int(_)) => Lets::SHOW,
                     (Kind::Function, Tag::Known(Word::Prototype)) => Lets::WRITE,
                     (Kind::Function, _) => Lets::CHANGE,
                     (Kind::Array, _) => Lets::WRITE,
-                    (_, Tag::Known(Word::Name)) if matches!(holder.tag(), Tag::Native(_)) => Lets::CHANGE,
-                    (_, Tag::Known(word)) if word == Word::Prototype || word.is_symbol() => 0,
+                    (_, Tag::Known(Word::Name | Word::Length)) if is_maker => Lets::CHANGE,
+                    (_, Tag::Symbol(Word::ToStringTag)) => Lets::CHANGE,
+                    (_, Tag::Known(Word::BytesPerElement)) => 0,
+                    // `Number.EPSILON`, and the prototype.
+                    _ if is_maker && !self.is_function(there) => 0,
                     (Kind::Object | Kind::Foreign, _) if self.unboxed(holder) == holder => Lets::HIDDEN,
                     _ => 0,
                 };
@@ -847,7 +936,7 @@ impl Machine<'_> {
                 Found::Member(holder) => self.parent_of(holder),
                 Found::Nowhere => {
                     // A name of the script, or one that the engine or the host has for everybody.
-                    return Ok(value == self.memory.root(Root::Global) && self.get(value, key)? != Value::UNDEFINED);
+                    return Ok(self.global_fields(value).is_some() && self.get(value, key)? != Value::UNDEFINED);
                 }
             }
         }
@@ -902,6 +991,12 @@ impl Machine<'_> {
         })
     }
 
+    /// The object with the global names, if a value is that or [`GLOBAL`].
+    fn global_fields(&self, value: Value) -> Option<u16> {
+        let global = self.memory.root(Root::Global);
+        global.as_block().filter(|_| value == global || value == GLOBAL)
+    }
+
     /// What a value has under a key. When there is a getter, that is its [slot](Machine::getter).
     pub fn get(&mut self, value: Value, key: Value) -> Result<Value, Raised> {
         if value.is_nothing() {
@@ -909,12 +1004,14 @@ impl Machine<'_> {
         }
         if let (Some(index), Kind::View) = (key.as_int(), self.kind(value)) {
             let number = usize::try_from(index).ok().and_then(|index| self.view_element(value, index));
-            return number.map_or(Ok(Value::UNDEFINED), |number| self.new_whole(number));
+            return number.map_or(Ok(Value::UNDEFINED), |number| self.new_element(number));
         }
-        if let Some(block) = value.as_block().filter(|_| value == self.memory.root(Root::Global))
+        if let Some(block) = self.global_fields(value)
             && self.find_field(block, key)?.is_none()
         {
-            if let Some(value) = self.get_top(key)? {
+            if value == GLOBAL
+                && let Some(value) = self.get_top(key)?
+            {
                 return Ok(value);
             }
             if let Some(value) = self.global(key)? {
@@ -952,7 +1049,7 @@ impl Machine<'_> {
     pub fn is_maker(&self, value: Value) -> bool {
         const NOT: u8 = Function::ASYNC | Function::GENERATOR | Function::METHOD;
         match value.tag() {
-            Tag::Native(word) => word.is_maker() && word != Word::Symbol,
+            Tag::Native(word) => word.is_maker() && !matches!(word, Word::Symbol | Word::TypedArray),
             _ => self.block_of(value, Shape::Function).is_some_and(|function| match self.memory.detail(function) {
                 Kin::PLAIN => self.code_part(value, BODY_KIND) & NOT == 0,
                 kin => kin == Kin::BOUND_MAKER,
@@ -1074,17 +1171,14 @@ impl Machine<'_> {
     pub fn set_from(&mut self, from: Value, target: Value, key: Value, value: Value) -> Result<Option<Value>, Raised> {
         let kind = self.kind(target);
         let index = key.as_int().and_then(|index| usize::try_from(index).ok());
-        if target == self.memory.root(Root::Global) && self.put_top(key, value)? {
+        if target == GLOBAL && self.put_top(key, value)? {
             return Ok(None);
         }
         // One that is not there takes no value, and says nothing.
         if kind == Kind::View
             && (key.as_int().is_some() || self.kind(key) == Kind::Text && !self.to_number(key)?.is_nan())
         {
-            let bits = self.bits(value)?;
-            if let (Some(view), Some(index)) = (target.as_block(), index) {
-                self.write_element(view, index, bits);
-            }
+            self.set_view_element(target, index, value)?;
             return Ok(None);
         }
         let is_new_element = kind == Kind::Array && index.is_some() && self.element_place(target, key).is_none();
@@ -1243,6 +1337,9 @@ impl Machine<'_> {
     /// an error when the field cannot be made into another one, or when there can be no new one.
     pub fn define(&mut self, target: Value, key: Value, own: Own, checked: bool) -> Result<(), Raised> {
         let Own { value, setter, lets } = own;
+        if self.has_view_element(target, key) {
+            return self.set(target, key, value).map(|_| ());
+        }
         let found = self.find_own(target, key)?;
         if let Found::Field(block, at) = found {
             let old = self.lets(block, at);
@@ -1379,8 +1476,7 @@ impl Machine<'_> {
         if value.is_nothing() {
             return Err(self.no_member(key));
         }
-        let index = key.as_int().and_then(|index| usize::try_from(index).ok());
-        let is_element = index.is_some_and(|index| self.view_element(value, index).is_some());
+        let is_element = self.has_view_element(value, key);
         let Some(own) = self.own(value, key)?.filter(|_| !is_element) else {
             return if is_element { Err(self.memory.raise(Fault::NotWritable)) } else { Ok(()) };
         };
@@ -1548,7 +1644,7 @@ impl Machine<'_> {
     }
 
     /// Sees to it that a list has places for so many elements.
-    fn grow_array(&mut self, array: u16, length: usize) -> Result<(), Raised> {
+    pub fn grow_array(&mut self, array: u16, length: usize) -> Result<(), Raised> {
         // The memory holds fewer words than this.
         if length > u16::MAX as usize {
             return Err(self.memory.raise(Fault::Memory));
@@ -1584,72 +1680,7 @@ impl Machine<'_> {
         Ok(taken)
     }
 
-    // Buffers and views.
-
-    /// The bytes of a buffer, or of the one that a view sees.
-    pub fn bytes(&self, value: Value) -> &[u8] {
-        match (self.kind(value), value.as_block()) {
-            (Kind::Buffer, Some(block)) => self.memory.bytes(block),
-            (Kind::View, Some(block)) => self.bytes(self.memory.get(block, 0)),
-            _ => &[],
-        }
-    }
-
-    fn view_length(&self, view: Value) -> usize {
-        let (size, _) = element_of(self.memory.detail(view.as_block().unwrap_or_default()));
-        self.bytes(view).len() / size.max(1)
-    }
-
-    /// An element of a view, if it has that.
-    pub fn view_element(&self, view: Value, index: usize) -> Option<i64> {
-        let (size, signed) = element_of(self.memory.detail(view.as_block()?));
-        Some(match *self.bytes(view).get(index.checked_mul(size)?..)?.get(..size)? {
-            [a] if signed => a as i8 as i64,
-            [a] => a as i64,
-            [a, b] if signed => i16::from_le_bytes([a, b]) as i64,
-            [a, b] => u16::from_le_bytes([a, b]) as i64,
-            [a, b, c, d] if signed => i32::from_le_bytes([a, b, c, d]) as i64,
-            [a, b, c, d] => u32::from_le_bytes([a, b, c, d]) as i64,
-            _ => return None,
-        })
-    }
-
-    /// Writes an element of a view, if it has that.
-    fn write_element(&mut self, view: u16, index: usize, bits: u32) {
-        let (size, _) = element_of(self.memory.detail(view));
-        let Some(buffer) = self.memory.get(view, 0).as_block() else { return };
-        let place = index.checked_mul(size).and_then(|at| self.memory.bytes_mut(buffer).get_mut(at..at + size));
-        if let Some(place) = place {
-            place.copy_from_slice(bits.to_le_bytes().get(..size).unwrap_or_default());
-        }
-    }
-
-    /// Writes a list into the buffer of a view that has room for it.
-    pub fn write_elements(&mut self, buffer: u16, size: usize, array: u16, count: usize) -> Result<(), Raised> {
-        let from = self.memory.span(array).start / WORD + ARRAY_HEAD;
-        let to = self.memory.span(buffer).start;
-        while let Some(piece) = self.memory.task.piece(count, PIECE)? {
-            self.memory.add_work(2 * piece.len());
-            let mut to = to + piece.start * size;
-            for index in piece {
-                // Nothing moves here, so the elements are read from where they are.
-                let value = self.memory.value(from + index);
-                let bits = match (value.as_int(), self.kind(value)) {
-                    (Some(number), _) => number as u32,
-                    (_, Kind::Number | Kind::Boolean | Kind::Null | Kind::Undefined) => self.bits(value)?,
-                    // It would take a task of its own.
-                    _ => return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet))),
-                };
-                for byte in bits.to_le_bytes().into_iter().take(size) {
-                    self.memory.set_byte(to, byte);
-                    to += 1;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// The bits of a plain value that a view keeps, and that an operation on bits sees.
+    /// The bits of a plain value that an operation on bits sees.
     pub fn bits(&self, value: Value) -> Result<u32, Raised> {
         Ok(match value.as_int() {
             Some(number) => number as u32,
@@ -1686,7 +1717,7 @@ impl Machine<'_> {
         let elements = match self.kind(listed) {
             Kind::Array => self.array_length(value).map(|length| length.min(walked.elements)),
             Kind::Text => Some(self.text_length(listed)?),
-            Kind::View => Some(self.view_length(value)),
+            Kind::View => self.view_length(value),
             _ => None,
         };
         let cursor = cursor.as_int().unwrap_or(0);

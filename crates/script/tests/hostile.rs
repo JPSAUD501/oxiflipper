@@ -208,6 +208,20 @@ fn what_takes_long_uses_up_a_run() {
         ("let zeros = '0'; while (zeros.length < 16000) { zeros += zeros; }", "parseInt(zeros)"),
         ("", "ArrayBuffer(50000)"),
         ("let o = {};", "o[1.2345e300]; (1.2345e300).toString()"),
+        (
+            "let s = new Set(); for (let i = 0; i < 3000; i++) { s.add(i); } for (let i = 0; i < 2999; i++) { s.delete(i); }",
+            "s.forEach(isNaN)",
+        ),
+        (
+            "let c = 'x'; while (c.length < 64) { c += c; } let s = new Set(); for (let i = 0; i < 900; i++) { s.add(c + (1000 + i).toString()); }",
+            "s.has(c + '9999')",
+        ),
+        ("let v = new Uint8Array(20000); let w = new Uint16Array(5000);", "v.set(w)"),
+        ("let v = new Uint8Array(40000);", "v.set(v)"),
+        (texts, "JSON.stringify(t)"),
+        (texts, "try { JSON.parse('\"' + t) } catch { }"),
+        (texts, "new TextEncoder().encode(t)"),
+        ("let t = ' '; while (t.length < 16000) { t += t; } t += '1';", "JSON.parse(t)"),
     ] {
         let around = |inside: &str| turns(&format!("{first} for (let i = 0; i < {TIMES}; i++) {{ {inside}; }}")).runs;
         let runs = around(long) - around("");
@@ -457,6 +471,24 @@ fn a_call_waits_until_no_code_runs() {
     assert_eq!(returned(&mut script), (file, Some(0.0)));
 }
 
+/// What the library does and what only it can call, with the collector at work in other places for each size.
+#[test]
+fn too_little_memory_never_changes_what_the_library_does() {
+    for topic in ["library", "objects", "ours"] {
+        for case in shell::judged::cases(&format!("modern/{topic}.js")) {
+            let whole = run(&case.source, 256 * 1024);
+            for size in (3000..40_000).step_by(1012) {
+                let small = run(&case.source, size);
+                if is_out_of_memory(&small) {
+                    assert!(whole.printed.starts_with(&small.printed), "{topic} {} in {size} bytes", case.name);
+                } else {
+                    assert_eq!(small, whole, "{topic} {} in {size} bytes", case.name);
+                }
+            }
+        }
+    }
+}
+
 /// Each of these takes many turns, and is cut wherever a turn ends. The collector is at work in between.
 #[test]
 fn what_is_cut_in_parts_comes_to_the_same() {
@@ -508,6 +540,31 @@ fn what_is_cut_in_parts_comes_to_the_same() {
         (
             "let z = '0'; while (z.length < 8000) { z += z; } print(parseInt(z + '12'), parseInt(z), parseInt(z + 'ff', 16));",
             "12 0 255",
+        ),
+        (
+            "let m = new Map(); for (let i = 0; i < 700; i++) { m.set(i, a[i]); m.set('k' + i.toString(), i); if (i % 3) m.delete(i - 1); }
+             let sum = 0; m.forEach(value => { sum += value; }); print(m.size, sum, m.get(0), m.get(1), m.get(699), m.get('k699'));",
+            "934 326899 undefined undefined 699 699",
+        ),
+        (
+            "let s = new Set(a); let n = 0; let last; s.forEach(key => { n++; last = key; if (key < 400) { s.delete(key); s.delete(key + 2000); s.add(key + 3000); } });
+             print(n, last, s.size, s.has(2100), s.has(3399));",
+            "3000 3399 2600 false true",
+        ),
+        (
+            "a.length = 1200; t = t.slice(0, 2000); let text = JSON.stringify([a, {t, n: [[], {}], 'é\"': 1.5}]); let all = JSON.parse(text);
+             print(text.length, all[0].length, all[0][1199], all[1].t === t, all[1]['é\"'], JSON.stringify(all) === text);",
+            "6924 1200 1199 true 1.5 true",
+        ),
+        (
+            "let e = 'é😀' + t + '\\ud800'; let bytes = new TextEncoder().encode(e); let back = new TextDecoder().decode(bytes);
+             print(bytes.length, bytes[8197], back.length, back.slice(0, 4) === 'é😀a', back.charCodeAt(8195), back.indexOf('b'));",
+            "8201 98 8196 true 65533 4",
+        ),
+        (
+            "let f = new Float32Array(a); let b = new Uint8Array(a); b.set(b.subarray(1000), 1); b.set(f.subarray(0, 300), 5);
+             print(f[2999], f.length, b[1], b[2], b[5], b[304], b[305], b[2999]);",
+            "2999 3000 232 233 0 43 24 183",
         ),
     ] {
         let source = format!("{before} {source}");

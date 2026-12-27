@@ -26,6 +26,7 @@ use core::ops::Range;
 
 use crate::collector::Collection;
 use crate::fault::{Fault, Raised};
+use crate::library::{PART_COUNT, Part};
 use crate::machine::NEW;
 use crate::state::Words;
 use crate::task::Task;
@@ -47,9 +48,9 @@ pub(crate) enum Shape {
     Object,
     /// How many elements, an object for the fields that are not elements, then the elements.
     Array,
-    /// Bytes.
+    /// An object for its fields, and then bytes.
     Buffer,
-    /// The buffer that it sees. The kind of its elements is the detail of the block.
+    /// What sees a buffer: see [`View`](crate::view::View).
     View,
     /// The code of a file, behind the [scope or the object](UnitWord::Names) with the names at its top.
     Unit,
@@ -70,9 +71,11 @@ pub(crate) enum Shape {
     Boxed,
     /// A function that stands still, as it was on the stack: how far its frame is from its `this`, and the words from there.
     Frame,
+    /// A `Map` or a `Set`: see [`keyed`](crate::keyed).
+    Table,
 }
 
-const SHAPES: [Shape; 15] = [
+const SHAPES: [Shape; 16] = [
     Shape::Free,
     Shape::Number,
     Shape::Text,
@@ -88,6 +91,7 @@ const SHAPES: [Shape; 15] = [
     Shape::Symbol,
     Shape::Boxed,
     Shape::Frame,
+    Shape::Table,
 ];
 
 /// What a unit has before its code.
@@ -225,25 +229,16 @@ pub(crate) enum Root {
     Thrown,
     /// Where that was, for what is no error and so does not know it itself.
     Trace,
-    /// The parts of the [library](crate::library).
-    Lists,
-    Texts,
-    Objects,
-    Iteration,
-    Promises,
-    Streams,
-    Expressions,
-    Math,
-    Dates,
-    Written,
     /// An object with what the script put on the functions and the prototypes of the engine: an object for each of them.
     /// The lists of the tagged templates that ran are there too.
     Changed,
     /// An object with the symbols that `Symbol.for` made.
     Symbols,
+    /// The first [part](Self::part) of the library. The others are behind it.
+    Library,
 }
 
-pub(crate) const ROOT_COUNT: usize = 26;
+pub(crate) const ROOT_COUNT: usize = Root::Library as usize + PART_COUNT;
 
 /// Why something did not come to its end.
 pub(crate) enum End {
@@ -502,6 +497,16 @@ impl<'m> Memory<'m> {
         self.set_word(ROOTS + root as usize, value.to_bits());
     }
 
+    /// What there is of a part of the library: `undefined` when there is no such file, [`Value::EMPTY`] when nobody needed it
+    /// yet, and then the function that the file is.
+    pub fn part(&self, part: Part) -> Value {
+        self.value(ROOTS + Root::Library as usize + part as usize)
+    }
+
+    pub fn set_part(&mut self, part: Part, value: Value) {
+        self.set_word(ROOTS + Root::Library as usize + part as usize, value.to_bits());
+    }
+
     // One block.
 
     pub fn entry(&self, block: u16) -> Entry {
@@ -608,8 +613,9 @@ impl<'m> Memory<'m> {
 
     /// Where the bytes of a text or a buffer are, in bytes, as is every place from here on up to the stack.
     pub fn span(&self, block: u16) -> Range<usize> {
-        let start = (self.head(block) + 1) * WORD;
-        start..start + (self.words(block) * WORD).saturating_sub(self.detail(block) as usize)
+        let (start, end) = (self.start(block), self.start(block) + self.words(block) * WORD);
+        let head = if self.shape(block) == Shape::Buffer { WORD } else { 0 };
+        start + head..end.saturating_sub(self.detail(block) as usize).max(start + head)
     }
 
     pub fn bytes(&self, block: u16) -> &[u8] {
@@ -655,15 +661,9 @@ impl<'m> Memory<'m> {
         }
     }
 
-    pub fn set_byte(&mut self, at: usize, byte: u8) {
-        if let Some(place) = self.words.as_flattened_mut().get_mut(at) {
-            *place = byte;
-        }
-    }
-
-    /// Writes a new block from its start.
+    /// Writes the first bytes of a new block.
     pub fn write_block(&mut self, block: u16, bytes: &[u8]) {
-        self.write(self.start(block), bytes);
+        self.write(self.span(block).start, bytes);
     }
 
     pub fn write(&mut self, at: usize, bytes: &[u8]) {
@@ -849,6 +849,8 @@ impl<'m> Memory<'m> {
                 | Shape::Symbol
                 | Shape::Boxed
                 | Shape::Frame
+                | Shape::Table
+                | Shape::View
         );
         let filler = if is_values { Value::EMPTY.to_bits() } else { 0 };
         while let Some(piece) = self.task.piece(words, PIECE)? {

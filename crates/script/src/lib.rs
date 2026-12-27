@@ -42,6 +42,7 @@ extern crate std;
 
 mod bodies;
 mod builtin;
+mod change;
 #[cfg(test)]
 mod check;
 mod circle;
@@ -54,6 +55,8 @@ mod doors;
 mod errors;
 mod fault;
 mod iteration;
+mod json;
+mod keyed;
 mod language;
 mod lexer;
 mod library;
@@ -72,6 +75,7 @@ mod table;
 mod task;
 mod text;
 mod value;
+mod view;
 mod word;
 
 pub use curves::curve;

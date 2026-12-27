@@ -98,6 +98,7 @@ function assign(target, ...sources) {
 }
 
 function freeze(value) {
+  if (ArrayBuffer.isView(value) && value.length > 0) wrong("the elements of a typed array cannot be frozen");
   return close(value, 3);
 }
 

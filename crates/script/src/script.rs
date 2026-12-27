@@ -240,7 +240,7 @@ impl<'m> Script<'m> {
             Ok(value) => self.answer(call, value),
             Err(fault) => self.fail(call, fault),
         };
-        if is_answered || self.machine.memory.root(Root::Promises).as_spot().is_none() {
+        if is_answered || self.machine.memory.part(Part::Promises).as_spot().is_none() {
             return Ok(is_answered);
         }
         if !self.machine.is_at_rest() {

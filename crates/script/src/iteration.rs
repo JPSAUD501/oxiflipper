@@ -76,7 +76,7 @@ impl Machine<'_> {
             _ => (Part::Iteration, 0),
         };
         let index = place - first;
-        match self.memory.root(part.root()).tag() {
+        match self.memory.part(part).tag() {
             Tag::Function(file) => Ok(self.top_value(file.unit, index)),
             Tag::Empty if !self.memory.task.is_whole() => Err(self.lacks(part)),
             _ => Err(self.unknown(Value::UNDEFINED, Fault::Unsupported(Missing::NotYet))),

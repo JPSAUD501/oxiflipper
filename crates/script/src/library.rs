@@ -18,79 +18,130 @@ use crate::machine::Machine;
 use crate::memory::{Memory, Root};
 use crate::reader::{File, Reading, Wrong};
 use crate::script::prepare;
+use crate::table::{Table, table};
 use crate::value::{Spot, Tag, Value};
 use crate::word::Word;
 
-/// A part of the library, which is one file.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Part {
+/// The parts of the library: each is one file, and has a root for the function that the file is.
+macro_rules! parts {
+    ($($(#[$what:meta])* $name:ident $file:literal)*) => {
+        /// A part of the library, which is one file.
+        #[derive(Clone, Copy, PartialEq, Eq, Debug)]
+        pub enum Part {
+            $($(#[$what])* $name),*
+        }
+
+        impl Part {
+            pub const ALL: [Self; PART_COUNT] = [$(Self::$name),*];
+
+            /// The name of its file.
+            pub fn file(self) -> &'static str {
+                FILES.text(self as usize)
+            }
+        }
+
+        static FILES: Table = table!($($file)*);
+        pub(crate) const PART_COUNT: usize = [$($file),*].len();
+    };
+}
+
+parts! {
     /// What a list can do.
-    Lists,
+    Lists "lists.js"
     /// What a text can do.
-    Texts,
+    Texts "texts.js"
     /// What `Object` has.
-    Objects,
+    Objects "objects.js"
     /// What goes over anything but a list or a text, and `yield*`.
-    Iteration,
+    Iteration "iteration.js"
     /// `Promise`, and what `async` functions are made of.
-    Promises,
+    Promises "promises.js"
     /// What `async` generators and `for await` are made of, over the ones before.
-    Streams,
+    Streams "streams.js"
     /// `RegExp`, and what a text does with one.
-    Expressions,
+    Expressions "expressions.js"
     /// What `Math` has beside the part that is always there.
-    Math,
+    Math "math.js"
     /// `Date`.
-    Dates,
+    Dates "dates.js"
     /// The texts that only `Date` takes, and not the standard.
-    Written,
+    Written "written.js"
+    /// What a `Map` can do.
+    Maps "maps.js"
+    /// What a `Set` can do.
+    Sets "sets.js"
+    /// What `Map` has.
+    Groups "groups.js"
+    /// What a typed array can do.
+    Views "views.js"
+    /// What makes typed arrays has.
+    ViewMakers "viewmakers.js"
+    /// What a `DataView` can do.
+    DataViews "dataviews.js"
+    /// What `Number` has.
+    Numbers "numbers.js"
+    /// What `String` has.
+    Letters "letters.js"
+    /// `JSON`.
+    Json "json.js"
+    /// `TextEncoder`, `TextDecoder`, `btoa` and `atob`.
+    Bytes "bytes.js"
+    /// `encodeURIComponent` and its kin.
+    Addresses "addresses.js"
+    /// `structuredClone`.
+    Clones "clones.js"
 }
 
 impl Part {
-    pub const ALL: [Self; 10] = [
-        Self::Lists,
-        Self::Texts,
-        Self::Objects,
-        Self::Iteration,
-        Self::Promises,
-        Self::Streams,
-        Self::Expressions,
-        Self::Math,
-        Self::Dates,
-        Self::Written,
-    ];
-
-    /// The name of its file.
-    pub fn file(self) -> &'static str {
-        match self {
-            Self::Lists => "lists.js",
-            Self::Texts => "texts.js",
-            Self::Objects => "objects.js",
-            Self::Iteration => "iteration.js",
-            Self::Promises => "promises.js",
-            Self::Streams => "streams.js",
-            Self::Expressions => "expressions.js",
-            Self::Math => "math.js",
-            Self::Dates => "dates.js",
-            Self::Written => "written.js",
-        }
+    /// The one with what the values of a kind can do, or an object of the engine that is like a prototype.
+    pub(crate) fn of_prototype(kind: Word) -> Option<Self> {
+        Some(match kind {
+            Word::Array => Self::Lists,
+            Word::ToText => Self::Texts,
+            Word::MapType => Self::Maps,
+            Word::SetType => Self::Sets,
+            Word::TypedArray => Self::Views,
+            Word::DataView => Self::DataViews,
+            Word::Math => Self::Math,
+            _ => return None,
+        })
     }
 
-    /// `undefined` when there is no such file, [`Value::EMPTY`] when nobody needed it yet, and then the function that the
-    /// file is.
-    pub(crate) fn root(self) -> Root {
-        match self {
-            Self::Lists => Root::Lists,
-            Self::Texts => Root::Texts,
-            Self::Objects => Root::Objects,
-            Self::Iteration => Root::Iteration,
-            Self::Promises => Root::Promises,
-            Self::Streams => Root::Streams,
-            Self::Expressions => Root::Expressions,
-            Self::Math => Root::Math,
-            Self::Dates => Root::Dates,
-            Self::Written => Root::Written,
-        }
+    /// The one with what a function of the engine has.
+    pub(crate) fn of_maker(kind: Word) -> Option<Self> {
+        Some(match kind {
+            Word::Object => Self::Objects,
+            Word::MapType => Self::Groups,
+            Word::TypedArray => Self::ViewMakers,
+            Word::ToNumber => Self::Numbers,
+            Word::ToText => Self::Letters,
+            _ => return None,
+        })
+    }
+
+    /// The one with something that a script finds without an object.
+    pub(crate) fn of_global(name: Word) -> Option<Self> {
+        Some(match name {
+            Word::Date => Self::Dates,
+            Word::RegExp => Self::Expressions,
+            Word::Promise | Word::QueueMicrotask => Self::Promises,
+            Word::Json => Self::Json,
+            Word::TextEncoder | Word::TextDecoder | Word::Btoa | Word::Atob => Self::Bytes,
+            Word::EncodeUriComponent | Word::EncodeUri | Word::DecodeUriComponent | Word::DecodeUri => Self::Addresses,
+            Word::StructuredClone => Self::Clones,
+            _ => return None,
+        })
+    }
+
+    /// The one that goes on where a function of the engine stops: it puts into something new what that was made of, and
+    /// writes the digits of a fraction.
+    pub(crate) fn that_fills(maker: Word) -> Option<Self> {
+        Some(match maker {
+            Word::MapType | Word::WeakMap => Self::Maps,
+            Word::SetType | Word::WeakSet => Self::Sets,
+            Word::ToString => Self::Numbers,
+            _ => Self::Views,
+        })
     }
 }
 
@@ -136,7 +187,7 @@ impl Machine<'_> {
 
     /// Whether the host has the file.
     pub fn offer(&mut self, part: Part, is_there: bool) {
-        self.memory.set_root(part.root(), if is_there { Value::EMPTY } else { Value::UNDEFINED });
+        self.memory.set_part(part, if is_there { Value::EMPTY } else { Value::UNDEFINED });
         self.needs = None;
     }
 
@@ -146,7 +197,9 @@ impl Machine<'_> {
         if name.as_int().is_some() || self.memory.task.is_whole() {
             return Ok(None);
         }
-        match self.memory.root(part.root()).tag() {
+        // No function of JavaScript can have this name.
+        let name = if name == Value::known(Word::With) { Value::known(Word::LibraryWith) } else { name };
+        match self.memory.part(part).tag() {
             Tag::Function(file) => self.exported(file.unit, name),
             Tag::Empty => Err(self.lacks(part)),
             _ => Ok(None),
@@ -163,13 +216,18 @@ impl Machine<'_> {
     pub fn method_name(&mut self, part: Part, index: usize) -> Result<Option<Value>, Raised> {
         // It asks for the file if that is not there.
         self.method(part, Value::known(Word::Undefined))?;
-        let file = self.memory.root(part.root()).as_spot();
-        Ok(file.and_then(|file| self.exported_name(file.unit, index)))
+        let file = self.memory.part(part).as_spot();
+        let name = file.and_then(|file| self.exported_name(file.unit, index));
+        Ok(name.map(|name| match name.tag() {
+            Tag::Known(Word::LibraryWith) => Value::known(Word::With),
+            Tag::Known(word) if word.is_of_the_library() => Value::UNDEFINED,
+            _ => name,
+        }))
     }
 
     /// Whether a file is a part of the library.
     pub fn is_library(&self, unit: u8) -> bool {
-        Part::ALL.iter().any(|part| self.memory.root(part.root()).as_spot().is_some_and(|file| file.unit == unit))
+        Part::ALL.iter().any(|part| self.memory.part(*part).as_spot().is_some_and(|file| file.unit == unit))
     }
 
     /// Its code is there, and runs now, below the step that needs it. If it is not, that is an error there.
@@ -179,7 +237,7 @@ impl Machine<'_> {
         self.memory.set_root(Root::File, Value::UNDEFINED);
         if let Some(file) = file.as_spot() {
             let file = Value::function(file);
-            self.memory.set_root(part.root(), file);
+            self.memory.set_part(part, file);
             self.enter_part(file);
         } else {
             self.start_throw(Fault::Changed);

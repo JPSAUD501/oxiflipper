@@ -128,3 +128,15 @@ node: "map 1 replaceAll 1 2 2 2 parseInt 1 2\nTypeError\n"
 
 [a method on what it is not made for]
 node: "TypeError\nTypeError\nTypeError\nTypeError\nTypeError\nTypeError\n"
+
+[fractions in another base]
+node: "0.000000000000001102202000221202012122200220020101 0.0001100110011001100110011001100110011001100110011001101 -73.i 0.6666666666666666666\n1077 2.22222222222222222222222222222222 fffffffffffff.8 -0.2\n"
+
+[a set and what is only like one]
+node: "2 2,3,4 1 1,5 1,3,4\nfalse true false false size,has,keys,size,has,keys,size,has,keys,size,has,keys,size,has,keys,size,has,keys,size,has,keys,size,has,keys,size,has,keys,return\nTypeError\nTypeError\nRangeError\nTypeError\n"
+
+[a reviver and a replacer that change what they go through]
+node: "{\"a\":1,\"c\":[1,null,3],\"b\":\"gone\"}\n{\"a\":1,\"b\":\"kept\"}\n"
+
+[a place is looked at before the value, and how far it goes after it]
+node: "RangeError\nSyntaxError\n1 2 1 1\n"

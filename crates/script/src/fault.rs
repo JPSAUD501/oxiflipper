@@ -38,6 +38,8 @@ pub enum Fault {
     OfTheFirmware,
     /// What is called is not a function. The subject is its name, if it was to be a member of something.
     NotCallable,
+    /// A function of the engine that is called on an object of another kind than its own. The subject is its name.
+    WrongObject,
     /// `new` of something that makes no objects.
     NotConstructor,
     /// The class in the subject was called without `new`.
@@ -127,7 +129,7 @@ const MISSING: [Missing; 11] = [
 ];
 
 /// The faults that are nothing but their name.
-const PLAIN: [Fault; 25] = [
+const PLAIN: [Fault; 26] = [
     Fault::Syntax,
     Fault::TooLarge,
     Fault::TooManyFiles,
@@ -153,6 +155,7 @@ const PLAIN: [Fault; 25] = [
     Fault::Died,
     Fault::NeedsNew,
     Fault::Running,
+    Fault::WrongObject,
 ];
 /// The code of the first one of them, behind [`Fault::Busy`].
 const FIRST_PLAIN: u32 = 9;
@@ -236,6 +239,7 @@ impl Fault {
             Self::Constant => "Assignment to constant variable.",
             Self::OfTheFirmware => "$ reaches into another firmware",
             Self::NotCallable => "$ is not a function",
+            Self::WrongObject => "$ is not made for this object",
             Self::NotConstructor => "$ is not a constructor",
             Self::NeedsNew => "Class constructor $ cannot be invoked without 'new'",
             Self::Thrown => "thrown",

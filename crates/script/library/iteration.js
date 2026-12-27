@@ -75,15 +75,15 @@ function letters() {
 }
 
 function values() {
-  return new Going(this, VALUES);
+  return going(this, VALUES);
 }
 
 function keys() {
-  return new Going(this, KEYS);
+  return going(this, KEYS);
 }
 
 function entries() {
-  return new Going(this, ENTRIES);
+  return going(this, ENTRIES);
 }
 
 // What a generator is asked, as the machine has it.
@@ -110,6 +110,11 @@ const copy = (target, source, but) => {
     }
   }
   return target;
+};
+
+const going = (of, what) => {
+  const kin = $kin(of);
+  return kin === Map || kin === Set ? new Walking(of, what) : new Going(of, what);
 };
 
 // Over a list or a text, also when that changes on the way.
@@ -142,5 +147,27 @@ class Going {
     return { value: at, done: false };
   }
 }
+
+// Over a `Map` or a `Set`: the engine is at a place in it, and puts there the key and the value that it finds.
+class Walking {
+  #at;
+  #what;
+  constructor(of, what) {
+    this.#at = [of, null, 0, null, null];
+    this.#what = what;
+  }
+  next() {
+    const at = this.#at;
+    if (at === undefined || !$step(at)) {
+      this.#at = undefined;
+      return { value: undefined, done: true };
+    }
+    const what = this.#what;
+    return { value: what === ENTRIES ? [at[3], at[4]] : at[what === KEYS ? 3 : 4], done: false };
+  }
+}
+
 // The one above every iterator is what is above a generator.
-$link(Going.prototype, $parent($parent(function* () {}.prototype)));
+const above = $parent($parent(function* () {}.prototype));
+$link(Going.prototype, above);
+$link(Walking.prototype, above);

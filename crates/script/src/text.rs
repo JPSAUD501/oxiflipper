@@ -9,6 +9,7 @@
 use core::cmp::Ordering;
 use core::ops::Range;
 
+use crate::change::Change;
 use crate::code::{NOWHERE, Step, TEXT_HEAD, name_value};
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
@@ -16,6 +17,7 @@ use crate::memory::Shape;
 use crate::number::{self, Digits};
 use crate::state::Words;
 use crate::value::{Kind, Tag, Value};
+use crate::view::Element;
 use crate::word::Word;
 
 /// How the bytes of a text are letters.
@@ -34,22 +36,9 @@ impl Letters {
     pub fn of(bytes: &[u8]) -> Self {
         let mut found = Self::Ascii;
         let mut at = 0;
-        while let Some(&first) = bytes.get(at) {
-            let size = size_of(first);
-            if size > 1 {
-                let after = bytes.get(at + 1..at + size).unwrap_or_default();
-                let is_letter = match first {
-                    0xc2..=0xdf | 0xe1..=0xef | 0xf1..=0xf3 => true,
-                    0xe0 => after.first() >= Some(&0xa0),
-                    0xf0 => after.first() >= Some(&0x90),
-                    0xf4 => after.first() < Some(&0x90),
-                    _ => false,
-                };
-                if !is_letter || after.is_empty() || !after.iter().all(|byte| is_inside(*byte)) {
-                    return Self::Raw;
-                }
-                found = Self::Wide;
-            }
+        while let Some(rest) = bytes.get(at..).filter(|rest| !rest.is_empty()) {
+            let Ok(size) = letter_size(rest) else { return Self::Raw };
+            found = if size > 1 { Self::Wide } else { found };
             at += size;
         }
         found
@@ -62,6 +51,27 @@ impl Letters {
             Self::Raw => Step::RawText,
         }
     }
+}
+
+/// How many bytes the letter has that some bytes start with. If it is none, it is how many of them could start one.
+pub(crate) fn letter_size(bytes: &[u8]) -> Result<usize, usize> {
+    let first = bytes.first().copied().unwrap_or(0);
+    if matches!(first, 0x80..0xc2 | 0xf5..) {
+        return Err(1);
+    }
+    let size = size_of(first);
+    for at in 1..size {
+        let inside = match (at, first) {
+            (1, 0xe0) => 0xa0..=0xbf,
+            (1, 0xf0) => 0x90..=0xbf,
+            (1, 0xf4) => 0x80..=0x8f,
+            _ => 0x80..=0xbf,
+        };
+        if !bytes.get(at).is_some_and(|byte| inside.contains(byte)) {
+            return Err(at);
+        }
+    }
+    Ok(size)
 }
 
 /// The bytes of a letter in UTF-8, by its first one.
@@ -109,6 +119,15 @@ pub(crate) fn bytes_of(unit: u16) -> ([u8; 3], usize) {
 /// Whether these are the two halves of one letter, which are one letter from here on.
 fn is_split(before: &[u8], after: &[u8]) -> bool {
     matches!(before, [.., 0xed, 0xa0..0xb0, _]) && matches!(after, [0xed, 0xb0..=0xff, _, ..])
+}
+
+/// What is passed over at the start of something.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Skipped {
+    Spaces,
+    Zeros,
+    /// The spaces of JSON.
+    Blanks,
 }
 
 /// Whether a letter is a space or ends a line.
@@ -164,7 +183,7 @@ const TEXT_PIECE: usize = 1024;
 const SHORT: usize = 64;
 /// The bytes that are looked at one by one in a piece, and the letters that are.
 const SOUGHT: usize = 256;
-const COUNTED: usize = 64;
+pub(crate) const COUNTED: usize = 64;
 /// A text that is read as a number has at most so many letters behind its zeros.
 const LONGEST_NUMBER: usize = 1024;
 /// How deep [`Machine::show`] looks into lists, and how many elements it shows: a list can have itself in it twice.
@@ -292,7 +311,7 @@ impl Machine<'_> {
     }
 
     /// Which unit a byte is, at the start of a letter.
-    fn unit_of(&self, value: Value, byte: usize) -> Result<usize, Raised> {
+    pub fn unit_of(&self, value: Value, byte: usize) -> Result<usize, Raised> {
         if self.letters(value) == Letters::Wide { self.find_in(value, byte, false) } else { Ok(byte) }
     }
 
@@ -512,51 +531,7 @@ impl Machine<'_> {
 
     /// A text as letters, whatever it was: a byte from 128 on is the letter with that number.
     pub fn as_letters(&mut self, value: Value) -> Result<Value, Raised> {
-        if self.letters(value) != Letters::Raw {
-            return Ok(value);
-        }
-        let size = self.text_size(value);
-        let task = &self.memory.task;
-        let high = task.once(|| {
-            let bytes = self.text(value).unwrap_or_default();
-            let mut count = task.started().as_int().unwrap_or(0);
-            let mut at = task.at();
-            while let Some(piece) = bytes.get(at..size.min(at + SOUGHT)).filter(|piece| !piece.is_empty()) {
-                self.memory.add_work(piece.len() / COMPARED);
-                count += piece.iter().filter(|byte| **byte >= 0x80).count() as i32;
-                at += piece.len();
-                task.start(Value::int(count));
-                task.go_to(at)?;
-            }
-            Ok(Value::int(count))
-        })?;
-        let high = high.as_int().unwrap_or(0) as usize;
-        if high == 0 {
-            return Ok(value);
-        }
-        let block = self.new_letters(Letters::Wide, size + high)?;
-        if self.memory.task.finished().is_some() {
-            return Ok(Value::block(block));
-        }
-        let start = self.memory.span(block).start;
-        let mut at = self.memory.task.at();
-        let mut to = self.memory.task.started().as_int().unwrap_or(0) as usize;
-        while at < size {
-            let mut piece = [0; COUNTED];
-            let bytes = self.text(value).unwrap_or_default();
-            piece.iter_mut().zip(bytes.iter().skip(at)).for_each(|(place, byte)| *place = *byte);
-            for unit in piece.into_iter().take(size - at) {
-                let (bytes, count) = bytes_of(unit as u16);
-                self.memory.write(start + to, bytes.get(..count).unwrap_or_default());
-                to += count;
-            }
-            self.memory.add_work(COUNTED / 2);
-            at += COUNTED;
-            self.memory.task.start(Value::int(to as i32));
-            self.memory.task.go_to(at)?;
-        }
-        self.memory.task.finish(Value::EMPTY);
-        Ok(Value::block(block))
+        if self.letters(value) != Letters::Raw { Ok(value) } else { Ok(self.change(Change::Bytes, value, 0)?.value) }
     }
 
     /// Two texts whose bytes say whether they are the same: not one of letters, and one of bytes that are none.
@@ -663,8 +638,8 @@ impl Machine<'_> {
 
     // Numbers.
 
-    /// Where the first byte of a text is, from a place on, that is no space, or no zero.
-    fn skip(&self, value: Value, from: usize, zeros: bool) -> Result<usize, Raised> {
+    /// Where the first byte of a text is, from a place on, that is not passed over.
+    pub fn skip(&self, value: Value, from: usize, skipped: Skipped) -> Result<usize, Raised> {
         let task = &self.memory.task;
         let is_wide = self.letters(value) == Letters::Wide;
         let found = task.once(|| {
@@ -674,7 +649,11 @@ impl Machine<'_> {
                 for _ in 0..COUNTED {
                     let byte = text.get(at).copied();
                     let letter = if is_wide { letter_at(text, at) } else { byte.unwrap_or(0) as u32 };
-                    let is_skipped = if zeros { letter == b'0' as u32 } else { is_space(letter) };
+                    let is_skipped = match skipped {
+                        Skipped::Spaces => is_space(letter),
+                        Skipped::Zeros => letter == b'0' as u32,
+                        Skipped::Blanks => matches!(letter, 9 | 10 | 13 | 32),
+                    };
                     if byte.is_none() || !is_skipped {
                         return Ok(Value::int(at as i32));
                     }
@@ -739,7 +718,7 @@ impl Machine<'_> {
 
     /// The number that a whole text is.
     fn number_in(&self, value: Value) -> Result<f64, Raised> {
-        let start = self.skip(value, 0, false)?;
+        let start = self.skip(value, 0, Skipped::Spaces)?;
         let end = self.skip_back(value, start)?;
         let is_digit = |byte: u8| byte.is_ascii_hexdigit() || matches!(byte, b'.' | b'+' | b'-' | b'x' | b'X');
         let text = self.number_text(value, start..end, is_digit)?;
@@ -748,20 +727,20 @@ impl Machine<'_> {
 
     /// The number that a text starts with, as `parseFloat` finds it.
     pub fn float_in(&self, value: Value) -> Result<f64, Raised> {
-        let start = self.skip(value, 0, false)?;
+        let start = self.skip(value, 0, Skipped::Spaces)?;
         let is_digit = |byte: u8| byte.is_ascii_digit() || matches!(byte, b'.' | b'+' | b'-');
         self.number_text(value, start..self.text_size(value), is_digit).map(number::float)
     }
 
     /// The whole number that a text starts with, as `parseInt` finds it.
     pub fn whole_in(&self, value: Value, base: u32) -> Result<f64, Raised> {
-        let start = self.skip(value, 0, false)?;
+        let start = self.skip(value, 0, Skipped::Spaces)?;
         let text = self.text(value).and_then(|text| text.get(start..)).unwrap_or_default();
         let is_negative = text.first() == Some(&b'-');
         let (base, head) = number::int_head(text, base);
         let start = start + head;
         // Zeros say nothing, and a text can have thousands of them.
-        let after = self.skip(value, start, true)?;
+        let after = self.skip(value, start, Skipped::Zeros)?;
         self.memory.add_work(Digits::WORK);
         let text = self.text(value).and_then(|text| text.get(after..)).unwrap_or_default();
         // With one more digit than this it is infinite in every base.
@@ -923,9 +902,12 @@ impl Machine<'_> {
                 }
                 (_, Kind::View) => {
                     for index in 0..MOST_SHOWN {
-                        let Some(number) = self.view_element(value, index) else { break };
+                        let Some(element) = self.view_element(value, index) else { break };
                         write(if index > 0 { b"," } else { b"" });
-                        write(Digits::whole(number).text());
+                        match element {
+                            Element::Whole(number) => write(Digits::whole(number).text()),
+                            Element::Float(number) => write(Digits::of(number).text()),
+                        }
                     }
                 }
                 _ => match self.error_parts(value)? {
@@ -935,6 +917,7 @@ impl Machine<'_> {
                         write(if is_both { b": " } else { b"" });
                         self.show_part(message, write);
                     }
+                    None if self.block_of(value, Shape::Boxed).is_none() => show_object(self.maker(value), write),
                     None => show_object(Word::Object, write),
                 },
             }

@@ -95,9 +95,14 @@ function join(between = ",") {
   if (joined.indexOf(this) >= 0) return "";
   joined.push(this);
   try {
-    let all = "";
-    for (let i = 0; i < this.length; i++) all = `${all}${i > 0 ? between : ""}${this[i] ?? ""}`;
-    return all;
+    let all = "", some = "";
+    for (let i = 0; i < this.length; i++) {
+      some = `${some}${i > 0 ? between : ""}${this[i] ?? ""}`;
+      if (some.length < 256) continue;
+      all += some;
+      some = "";
+    }
+    return all + some;
   } finally {
     joined.pop();
   }

@@ -157,6 +157,7 @@ pub fn reason(why: Fault, about: &str, language: Language) -> Line {
         Fault::NotConstructor => Both("new does not work with this", "new não funciona com isto"),
         Fault::NeedsNew => Both("‹ needs new before it", "‹ precisa de new antes"),
         Fault::Running => Both("This generator runs already", "Este gerador já está rodando"),
+        Fault::WrongObject => Both("‹ is not made for this object", "‹ não é para este objeto"),
         Fault::Thrown if has_name => Both("‹", "‹"),
         Fault::Thrown => Both("It threw something without a text", "Lançou algo sem texto"),
         Fault::NoMember => Both("It has no ‹", "Não tem ‹"),

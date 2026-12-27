@@ -16,6 +16,7 @@ use crate::object::Walked;
 use crate::regexp::Expressions;
 use crate::text::Letters;
 use crate::value::{Kind, Tag, Value};
+use crate::word::Word;
 
 /// The members of a module or of an object. They are part of the program, so a script pays no memory for them.
 pub struct Class {
@@ -484,7 +485,7 @@ impl Values for Machine<'_> {
     }
 
     fn global(&self) -> Object {
-        Object(self.memory.root(Root::Global))
+        Object(Value::prototype(Word::Global))
     }
 
     fn new_number(&mut self, number: f64) -> Result<Value, Fault> {
@@ -523,7 +524,7 @@ impl Values for Machine<'_> {
     }
 
     fn new_object(&mut self) -> Result<Object, Fault> {
-        self.make(|machine| machine.new_object(Value::prototype(crate::word::Word::Object))).map(Object)
+        self.make(|machine| machine.new_object(Value::prototype(Word::Object))).map(Object)
     }
 
     fn new_list(&mut self) -> Result<List, Fault> {

@@ -1,7 +1,4 @@
 modern/iteration: an iterator of ours
-modern/iteration: what is no iterator
-modern/iteration: entries, keys and values
-modern/iteration: a map that changes under a loop
 modern/iteration: helpers of iterators
 modern/iteration: Iterator.from
 modern/library: sort keeps the order of what is equal
@@ -13,41 +10,11 @@ modern/library: a text in another form
 modern/library: split and replace with texts
 modern/library: texts from numbers, and halves of letters
 modern/library: texts in order
-modern/library: JSON of values
-modern/library: JSON with spaces, a list of names, a function and toJSON
-modern/library: JSON of a circle
-modern/library: reading JSON
-modern/library: JSON that is wrong
-modern/library: a map
-modern/library: a set, and what two of them have
-modern/library: maps that hold their keys weakly
-modern/library: Map.groupBy
-modern/library: a buffer and what looks at it
-modern/library: what fits in a typed list
-modern/library: typed lists are lists
-modern/library: subarray shares, and slice does not
-modern/library: a typed list that does not fit
-modern/library: DataView
-modern/library: text and bytes
-modern/library: addresses
 modern/library: structuredClone
 modern/library: names and lengths of the library
 modern/library: a method on what it is not made for
-modern/objects: defineProperties and create
-modern/objects: an error and a map of ours
-modern/objects: globalThis does not have the names of a file
-modern/ours: an encoder makes bytes of letters, whatever the text is made of
-modern/ours: a buffer without new
 modern/ours: the lines of an error have the name of the file
-modern/ours: names of the script are not fields of globalThis, and are fields of global
-modern/parts: a date from numbers, in UTC
-modern/syntax: a tag gets the pieces
 modern/syntax: with
-modern/values: questions about numbers
-modern/values: the borders of numbers
-types: a call with types
-types: types without a call after them
-types: signs that close more than one type
 types: imports of types
 types: an import whose names are only types
 types: an import of something called type
@@ -63,19 +30,13 @@ programs: 02-shopping.js
 programs: 03-cards.js
 programs: 04-first-card.js
 programs: 05-menu.js
-programs: 06-counter.js
 programs: 07-shapes.js
 programs: 10-button.js
 programs: 11-settings.js
 programs: 12-frames.js
 programs: 13-words.js
 programs: 15-parallel.js
-programs: 18-events.js
-programs: 19-calculator.js
 programs: 20-log.js
-programs: 22-template.js
-programs: 23-cache.js
-programs: 26-result.ts
 programs: 29-frequencies.ts
 programs: 30-dump.ts
 programs: real.ts
