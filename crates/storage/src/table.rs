@@ -286,9 +286,20 @@ impl<B: Blocks> Storage<B> {
             return Err(Error::Full);
         }
         let end = shape.clusters + 2;
+        if shape.is_split(last) {
+            // Of the free ones only a few will do. The others are still for whoever comes next, so where this search
+            // was is not kept. The table of FAT12 has a few blocks, and needs no pieces.
+            let near = if shape.has(near) { near } else { 2 };
+            for cluster in (near..end).chain(2..near) {
+                if shape.can_lead(last, cluster) && self.is_free(shape, cluster).await? {
+                    return Ok((cluster, self.count_row(shape, cluster, wanted).await?));
+                }
+            }
+            return Err(Error::Full);
+        }
         if shape.has(near) && near != self.near {
             for cluster in near..end.min(near.saturating_add(NEAR)) {
-                if shape.can_lead(last, cluster) && self.is_free(shape, cluster).await? {
+                if self.is_free(shape, cluster).await? {
                     let count = self.count_row(shape, cluster, wanted).await?;
                     if self.seen == 0 {
                         self.near = cluster + count;
@@ -301,25 +312,20 @@ impl<B: Blocks> Storage<B> {
             self.near = 2;
         }
         let from = self.cache.work;
-        let mut is_barred = false;
         while self.seen < shape.clusters {
             let cluster = self.near;
             if self.is_free(shape, cluster).await? {
-                if shape.can_lead(last, cluster) {
-                    let count = self.count_row(shape, cluster, wanted).await?;
-                    (self.near, self.seen) = (cluster + count, self.seen + count);
-                    return Ok((cluster, count));
-                }
-                is_barred = true;
+                let count = self.count_row(shape, cluster, wanted).await?;
+                (self.near, self.seen) = (cluster + count, self.seen + count);
+                return Ok((cluster, count));
             }
             self.near = if cluster + 1 == end { 2 } else { cluster + 1 };
             self.seen += 1;
-            // The table of FAT12 has a few blocks, and only there a free cluster can be one that this chain cannot have.
-            if shape.system != System::Fat12 && self.is_enough(from) {
+            if self.is_enough(from) {
                 return Err(Error::Unfinished);
             }
         }
-        (self.is_full, self.seen) = (!is_barred, 0);
+        (self.is_full, self.seen) = (true, 0);
         Err(Error::Full)
     }
 
