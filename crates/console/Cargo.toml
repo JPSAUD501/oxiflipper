@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-console"
+description = "The command line on the cable: what is typed, what is shown, and the table of commands"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-protocol.workspace = true
+
+[dev-dependencies]
+oxiflipper-golden.workspace = true
+
+[lints]
+workspace = true

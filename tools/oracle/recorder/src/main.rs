@@ -9,6 +9,7 @@ mod badusb;
 mod bluetooth;
 mod cc1101;
 mod chance;
+mod console;
 mod expansion;
 mod findmy;
 mod format;
@@ -25,10 +26,11 @@ mod nfc_chip;
 mod nfc_describe;
 mod nfc_desfire;
 mod nfc_felica;
+mod nfc_known;
 mod nfc_talk;
 mod nfc_ultralight;
+mod old_settings;
 mod packs;
-mod pretend_cards;
 mod subghz;
 mod subghz_engine;
 mod subghz_raw;
@@ -46,6 +48,7 @@ type Record = fn(&mut Oracle, &mut Book);
 const AREAS: &[(&str, &[Record])] = &[
     ("badusb", &[badusb::record]),
     ("bluetooth", &[bluetooth::record]),
+    ("console", &[console::record]),
     ("expansion", &[expansion::record]),
     ("findmy", &[findmy::record]),
     ("format", &[format::record]),
@@ -57,7 +60,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("subghz-engine", &[subghz_engine::record]),
     ("nfc", &[nfc::record, nfc_talk::record, nfc_describe::record]),
     ("nfc-base", &[nfc_base::record]),
-    ("nfc-cards", &[nfc_cards::record]),
+    ("nfc-cards", &[nfc_known::record]),
     ("nfc-chip", &[nfc_chip::record]),
     ("nfc-desfire", &[nfc_desfire::record]),
     ("nfc-felica", &[nfc_felica::record]),
@@ -66,6 +69,7 @@ const AREAS: &[(&str, &[Record])] = &[
     ("ibutton", &[ibutton::record]),
     ("u2f", &[u2f::record]),
     ("packs", &[packs::record]),
+    ("old-settings", &[old_settings::record]),
 ];
 
 const COMMENT: &str = "The answers of Momentum mntm-012 (e1784e7), GPL-3.0, to its own captures and to made-up ones.

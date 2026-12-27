@@ -1,0 +1,300 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the firmware and its parts take, read from the programs that are linked.
+
+use std::cmp::Reverse;
+use std::collections::BTreeMap;
+use std::error::Error;
+use std::fs;
+use std::ops::Range;
+use std::path::Path;
+
+use oxiflipper_pack::{Parts, TARGET, Workspace, run};
+use oxiflipper_services::record::guard;
+use serde::{Deserialize, Serialize};
+
+use crate::program::{Function, MEMORY, Program};
+use crate::stack::{Depth, Stack};
+
+/// What the core puts on the stack before a handler runs: 26 words with the ones of the FPU, and one to align them.
+const ENTRY: Depth = Depth { bytes: 27 * 4, is_open: false };
+/// The place in the vector table of the first handler that is not for something that went wrong.
+const FIRST_HANDLER: usize = 10;
+/// The interrupt that all tasks run in, from `firmware/src/main.rs`.
+const TASKS: &str = "LCD";
+/// What `firmware/src/main.rs` does before any task runs. It gives the parts of the first task to `main`, which starts
+/// the tasks with them, so none can run on top of it.
+const START: &str = "::take_apart";
+/// How many urgencies there are above the tasks in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers and the
+/// watch. An interrupt is only on top of what is less urgent, so there is one of each at the most.
+const URGENCIES: usize = 3;
+/// How many of the deepest tasks are shown with their way.
+const DEEPEST: usize = 10;
+
+/// How many bytes of code each crate has in a program.
+pub type Crates = BTreeMap<String, u64>;
+
+/// The numbers of one build, in a form that a later one can be compared with.
+#[derive(Serialize, Deserialize)]
+pub struct Measure {
+    pub image: Image,
+    /// Of the firmware.
+    pub crates: Crates,
+    pub parts: BTreeMap<String, Part>,
+}
+
+/// The firmware, which is always there.
+#[derive(Serialize, Deserialize)]
+pub struct Image {
+    pub flash: u64,
+    /// Memory that is taken from the start on.
+    pub memory: u64,
+    pub stack: Layers,
+    /// How much stack there is.
+    pub room: u64,
+    /// How much there is for what comes and goes.
+    pub arena: u64,
+    /// The most that an `async` function or block keeps while it waits.
+    pub future: u64,
+}
+
+/// What is on the stack at the worst moment, the lowest first. That is while the tasks run, or before they do.
+#[derive(Serialize, Deserialize)]
+pub struct Layers {
+    /// The start, which ends before any task runs.
+    pub start: Depth,
+    /// What `main` still has while they run.
+    pub main: Depth,
+    /// With the interrupt that it runs in.
+    pub task: Depth,
+    /// Which function the deepest task is.
+    pub task_name: String,
+    pub interrupts: Depth,
+    pub panic: Depth,
+}
+
+/// A part that comes from the card.
+#[derive(Serialize, Deserialize)]
+pub struct Part {
+    /// What the loader needs for its code, its tables and its data.
+    pub memory: u64,
+    /// On top of who calls it.
+    pub stack: Depth,
+    /// What a work of it takes besides, while it goes on.
+    pub work: u64,
+}
+
+/// What was just built.
+pub struct Programs {
+    workspace: Workspace,
+    parts: Parts,
+}
+
+impl Layers {
+    pub fn all(&self) -> Depth {
+        self.panic.on(self.interrupts).on(self.task.on(self.main).or(self.start))
+    }
+}
+
+/// The ways through a program that end up deepest in its stack, the deepest first.
+pub struct Ways {
+    /// None for a program that does not say what is over when its tasks run, as an example does not.
+    pub stack: Option<Depth>,
+    pub room: u64,
+    pub groups: Vec<(&'static str, Vec<Way>)>,
+}
+
+/// Each function on the way, with what it takes.
+pub struct Way {
+    pub bytes: u64,
+    pub steps: Vec<(String, u64)>,
+}
+
+impl Programs {
+    /// These are the builds of `cargo firmware` and `cargo modules`, so after them there is nothing to build.
+    pub fn build() -> Result<Self, Box<dyn Error>> {
+        let workspace = Workspace::find()?;
+        run(workspace.build("oxiflipper-firmware").arg("--target-dir").arg(workspace.root.join("target")))?;
+        let parts = workspace.parts()?;
+        Ok(Self { workspace, parts })
+    }
+
+    pub fn crates_of(&self, part: &str) -> Result<Crates, Box<dyn Error>> {
+        let mut parts = self.parts.all.iter();
+        let Some(found) = parts.find(|one| one.stem() == part) else {
+            let names: Vec<_> = self.parts.all.iter().map(|part| part.stem()).collect();
+            return Err(format!("there is no part {part}, only {}", names.join(", ")).into());
+        };
+        Ok(crates(&self.read(&self.workspace.described(&found.name)?)?))
+    }
+
+    fn firmware(&self) -> Result<Program, Box<dyn Error>> {
+        self.read(&self.workspace.root.join("target").join(TARGET).join("release/oxiflipper"))
+    }
+
+    fn read(&self, path: &Path) -> Result<Program, Box<dyn Error>> {
+        Program::read(&fs::read(path)?, &self.workspace.root)
+    }
+}
+
+impl Ways {
+    /// Of the firmware, or of another program for the chip that is there already.
+    pub fn of(other: Option<&Path>) -> Result<Self, Box<dyn Error>> {
+        let root = Workspace::find()?.root;
+        let program = match other {
+            Some(file) => Program::read(&fs::read(file)?, &root)?,
+            None => Programs::build()?.firmware()?,
+        };
+        let stacks = Stacks::of(&program)?;
+        let all = |stack: &Stack, addresses: &[u64]| {
+            let ways = addresses.iter().take(DEEPEST).map(|address| Way {
+                bytes: stack.from(*address).bytes,
+                steps: stack.way(*address).into_iter().map(|(at, bytes)| (program.name_of(at), bytes)).collect(),
+            });
+            ways.collect()
+        };
+        Ok(Self {
+            stack: has_start(&program).then(|| stacks.layers(&program).all()),
+            room: room(&program)?,
+            groups: vec![
+                ("Before any task runs", all(&stacks.starting, &[stacks.main])),
+                ("Below the tasks", all(&stacks.running, &[stacks.main, stacks.tasks])),
+                ("The deepest tasks", all(&stacks.running, &stacks.deepest_tasks)),
+                ("The deepest interrupts", all(&stacks.running, &stacks.deepest_interrupts)),
+            ],
+        })
+    }
+}
+
+impl Measure {
+    pub fn of(programs: &Programs) -> Result<Self, Box<dyn Error>> {
+        let firmware = programs.firmware()?;
+        let mut parts = BTreeMap::new();
+        for part in &programs.parts.all {
+            let program = programs.read(&programs.workspace.program_of(part))?;
+            let stack = Stack::of(&program, is_panic);
+            let stack = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
+            let memory = part.image as u64 + u64::from(part.zeros);
+            parts.insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into() });
+        }
+        Ok(Self { image: image(&firmware)?, crates: crates(&firmware), parts })
+    }
+}
+
+fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
+    if !has_start(program) {
+        return Err(format!("the firmware has no {START}, so nobody can say what is over when the tasks run").into());
+    }
+    let arena = program.arena.as_ref().ok_or("the firmware does not say where its arena is")?;
+    Ok(Image {
+        flash: program.flash,
+        memory: free(program)?.start.saturating_sub(MEMORY),
+        stack: Stacks::of(program)?.layers(program),
+        room: room(program)?,
+        arena: arena.end.saturating_sub(arena.start),
+        future: program.largest_future,
+    })
+}
+
+fn free(program: &Program) -> Result<Range<u64>, &'static str> {
+    program.free.clone().ok_or("the firmware does not say where its stack is")
+}
+
+/// How much stack there is.
+fn room(program: &Program) -> Result<u64, Box<dyn Error>> {
+    let free = free(program)?;
+    Ok(free.end.saturating_sub(guard(free.start.try_into()?).end.into()))
+}
+
+fn crates(program: &Program) -> Crates {
+    let mut crates = Crates::new();
+    for function in &program.functions {
+        *crates.entry(owner(function.file.as_deref())).or_default() += function.size;
+    }
+    crates
+}
+
+/// The folder of the crate that has this file, or where else it is from.
+fn owner(file: Option<&str>) -> String {
+    let own = file.filter(|file| !file.starts_with('/') && !file.starts_with("target/"));
+    match (own.and_then(|file| file.split_once("/src/")), file) {
+        (Some((folder, _)), _) => folder.to_owned(),
+        // The compiler describes no helper of its own.
+        (None, Some(file)) if file.contains("/.cargo/") || file.starts_with("target/") => {
+            "other people's crates".into()
+        }
+        _ => "Rust itself".to_owned(),
+    }
+}
+
+/// Nothing comes back from these, and the second has a stack of its own: see `firmware/src/crash.rs`.
+fn is_end(function: &Function) -> bool {
+    is_panic(function) || function.name == "DefaultHandler"
+}
+
+fn has_start(program: &Program) -> bool {
+    program.functions.iter().any(is_start)
+}
+
+fn is_start(function: &Function) -> bool {
+    function.name.ends_with(START)
+}
+
+fn is_panic(function: &Function) -> bool {
+    ["core::panicking::panic_fmt", "rust_begin_unwind"].iter().any(|name| function.name.ends_with(name))
+}
+
+/// Who is on the stack of the firmware, by address.
+struct Stacks {
+    /// With all that can be called, also before the tasks run.
+    starting: Stack,
+    /// Without what is over when they do.
+    running: Stack,
+    main: u64,
+    tasks: u64,
+    /// The deepest first.
+    deepest_tasks: Vec<u64>,
+    /// The ones that can be on top of a task, the deepest first.
+    deepest_interrupts: Vec<u64>,
+}
+
+impl Stacks {
+    fn of(program: &Program) -> Result<Self, Box<dyn Error>> {
+        let tasks = program.functions.iter().find(|function| function.name == TASKS);
+        let tasks = tasks.ok_or_else(|| format!("the firmware has no interrupt {TASKS} for its tasks"))?.address;
+        let running = Stack::of(program, |function| is_end(function) || is_start(function));
+        // The executor calls a task through a pointer, so a task is what nobody calls by its address.
+        let is_task = |function: &&Function| {
+            let is_called = running.is_called(function.address) || program.handlers.contains(&function.address);
+            !is_called && !is_end(function) && !is_start(function)
+        };
+        let is_interrupt = |function: &&Function| {
+            let is_handler = program.handlers.iter().skip(FIRST_HANDLER).any(|address| *address == function.address);
+            is_handler && !is_end(function) && function.address != tasks
+        };
+        let sorted = |mut addresses: Vec<u64>| {
+            addresses.sort_by_key(|address| Reverse(running.from(*address).bytes));
+            addresses
+        };
+        let deepest_tasks = sorted(program.functions.iter().filter(is_task).map(|task| task.address).collect());
+        let deepest_interrupts = sorted(program.functions.iter().filter(is_interrupt).map(|one| one.address).collect());
+        let main = program.handlers.first().copied().unwrap_or_default();
+        Ok(Self { starting: Stack::of(program, is_end), running, main, tasks, deepest_tasks, deepest_interrupts })
+    }
+
+    fn layers(&self, program: &Program) -> Layers {
+        let deepest = self.deepest_tasks.first().copied().unwrap_or_default();
+        let panics = program.functions.iter().filter(|function| is_panic(function));
+        let interrupts = self.deepest_interrupts.iter().take(URGENCIES);
+        Layers {
+            start: self.starting.from(self.main),
+            main: self.running.from(self.main),
+            task: self.running.from(deepest).on(self.running.from(self.tasks)).on(ENTRY),
+            task_name: program.name_of(deepest),
+            interrupts: interrupts
+                .map(|address| self.running.from(*address).on(ENTRY))
+                .fold(Depth::default(), |all, one| one.on(all)),
+            panic: Depth::deepest(panics.map(|function| self.running.from(function.address))),
+        }
+    }
+}

@@ -3,7 +3,7 @@
 //! Every screen, and each way that it goes wrong, for the pictures and for the tests. Those that send or write are here
 //! too, and do neither: nobody does the work of a scene.
 
-use oxiflipper_cards::{Currency, Date, Moment, Money, Time, lists::List};
+use oxiflipper_known_cards::{Currency, Date, Moment, Money, Time, lists::List};
 use oxiflipper_desfire::Generation;
 use oxiflipper_design::{Alphabet, Keyboard, Line, Scroll, Text};
 use oxiflipper_files::{Error, Fault};

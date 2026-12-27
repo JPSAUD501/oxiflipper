@@ -9,17 +9,26 @@ use embassy_stm32::{
     peripherals::*,
     time::Hertz,
 };
+use embassy_time::Instant;
 use oxiflipper_parts::identity::{self, Identity};
 
 use crate::{
-    bench::{Bench, Header, Silent},
+    bench::{Bench, Silent},
+    bluetooth::Bluetooth,
     bus::{self, Bus},
     clock, display,
+    flash::Flash,
     interrupts::{self, Direct},
     keys,
-    shared::{DisplayAndCard, LowPowerSerial, Serial, Shared, Speaker, Supply},
+    random::Random,
+    restart,
+    second_core::SecondCore,
+    secrets::Secrets,
+    shared::{DisplayAndCard, HeaderPins, LowPowerSerial, Motor, Probe, Serial, Shared, Speaker, Supply},
     time,
     turns::Turns,
+    usb::{self, Cable},
+    watch,
 };
 
 pub struct Board {
@@ -27,57 +36,28 @@ pub struct Board {
     pub shared: Shared,
     pub display: display::Wires,
     pub keys: keys::Wires,
-    pub motor: Output<'static>,
-    #[expect(dead_code, reason = "no driver yet")]
     pub card: Card,
+    /// How the two cores call each other.
+    pub mailbox: Peri<'static, IPCC>,
+    /// The second core uses it as well, so `semaphore.rs` comes before it.
     #[expect(dead_code, reason = "no driver yet")]
-    pub usb: Usb,
-    #[expect(dead_code, reason = "no driver yet")]
-    pub second_core: SecondCore,
-    #[expect(dead_code, reason = "no driver yet")]
-    pub secrets: Secrets,
-    #[expect(dead_code, reason = "no driver yet")]
+    pub public_key: Peri<'static, PKA>,
     pub services: Services,
-    /// For who writes the flash. Reading it needs nobody's leave.
-    #[expect(dead_code, reason = "no driver yet")]
-    pub flash: Peri<'static, FLASH>,
-    /// For who runs an app, to keep it to its own memory.
-    #[expect(dead_code, reason = "no driver yet")]
+    /// `crash.rs` has its two highest regions, and the others are for who runs an app, to keep it to its own memory.
     pub memory_protection: cortex_m::peripheral::MPU,
 }
 
 /// What the SD card has for itself. The rest it takes turns with, as [`DisplayAndCard`] and [`Supply`].
-#[expect(dead_code, reason = "no driver yet")]
 pub struct Card {
     /// Low while there is a card. Its line is the one of Up, so somebody has to look.
     pub detect: Peri<'static, PC10>,
 }
 
-#[expect(dead_code, reason = "no driver yet")]
-pub struct Usb {
-    pub usb: Peri<'static, USB>,
-    pub minus: Peri<'static, PA11>,
-    pub plus: Peri<'static, PA12>,
-}
-
-#[expect(dead_code, reason = "no driver yet")]
-pub struct SecondCore {
-    /// How the two cores call each other.
-    pub mailbox: Peri<'static, IPCC>,
-}
-
-/// The second core uses the first two as well, so `semaphore.rs` comes before them.
-#[expect(dead_code, reason = "no driver yet")]
-pub struct Secrets {
-    pub random: Peri<'static, RNG>,
-    pub public_key: Peri<'static, PKA>,
-    pub aes: Peri<'static, AES1>,
-}
-
-#[expect(dead_code, reason = "no driver yet")]
 pub struct Services {
     /// The date, the alarm, and what is kept with the device off.
     pub clock: Peri<'static, RTC>,
+    /// What was kept, when the slow crystal had to start from nothing.
+    pub saved: Option<clock::Saved>,
     pub watchdog: Peri<'static, IWDG>,
     /// How deep the core sleeps.
     pub core: cortex_m::peripheral::SCB,
@@ -85,13 +65,14 @@ pub struct Services {
 
 impl Board {
     pub fn take() -> Self {
+        restart::obey();
         let mut core = defmt::unwrap!(cortex_m::Peripherals::take());
         // It counts for everybody, through `DWT::cycle_count`.
         core.DCB.enable_trace();
         core.DWT.enable_cycle_counter();
-        let p = clock::start();
+        let (p, saved) = clock::start();
         interrupts::rank(&core.NVIC);
-        time::start(p.LPTIM1);
+        time::start(p.LPTIM1, watch::look);
         let identity = read_identity();
 
         Self {
@@ -131,19 +112,20 @@ impl Board {
                     ibutton: p.PB14,
                     line_14: p.EXTI14,
                     line_14_interrupt: Direct::new(),
-                    header: Header {
-                        a7: p.PA7,
-                        a6: p.PA6,
-                        a4: p.PA4,
-                        line_4: p.EXTI4,
-                        b3: p.PB3,
-                        b2: p.PB2,
-                        c3: p.PC3,
-                        low_power_timer_2: p.LPTIM2,
-                        converter: p.ADC1,
-                        reference: p.VREFBUF,
-                    },
                 }),
+                header: Turns::new(HeaderPins {
+                    a7: p.PA7,
+                    a6: p.PA6,
+                    a4: p.PA4,
+                    line_4: p.EXTI4,
+                    b3: p.PB3,
+                    b2: p.PB2,
+                    c3: p.PC3,
+                    low_power_timer_2: p.LPTIM2,
+                    converter: p.ADC1,
+                    reference: p.VREFBUF,
+                }),
+                cable: Cable::new(usb::Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() }),
                 serial: Turns::new(Serial {
                     tx: p.PB6,
                     rx: p.PB7,
@@ -162,7 +144,9 @@ impl Board {
                     tx_dma: p.DMA1_CH1,
                     rx_dma: p.DMA1_CH7,
                 }),
-                speaker: Turns::new(Speaker { timer: p.TIM16, pin: Silent::new(p.PB8) }),
+                probe: Turns::new(Probe { clock: p.PA14, data: p.PA13 }),
+                speaker: Turns::new(Speaker { timer: p.TIM16, dma: p.DMA1_CH2, pin: Silent::new(p.PB8) }),
+                motor: Turns::new(Motor::new(p.PA8)),
                 supply: Turns::new(Supply(OutputOpenDrain::new(p.PA3, Level::High, Speed::Low))),
                 display_and_card: Turns::new(DisplayAndCard {
                     spi: p.SPI2,
@@ -174,6 +158,11 @@ impl Board {
                     display: Output::new(p.PC11, Level::High, Speed::Low),
                     card: Output::new(p.PC12, Level::High, Speed::Low),
                 }),
+                second_core: SecondCore::new(),
+                secrets: Secrets::new(p.AES1),
+                flash: Flash::new(p.FLASH),
+                random: Random::new(p.RNG),
+                bluetooth: defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new())),
                 bus: Bus::new(bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 }, bus_speed(&identity)),
             },
             identity,
@@ -189,13 +178,10 @@ impl Board {
                 ok: (p.PH3, p.EXTI3),
                 back: (p.PC13, p.EXTI13),
             },
-            motor: Output::new(p.PA8, Level::Low, Speed::Low),
             card: Card { detect: p.PC10 },
-            usb: Usb { usb: p.USB, minus: p.PA11, plus: p.PA12 },
-            second_core: SecondCore { mailbox: p.IPCC },
-            secrets: Secrets { random: p.RNG, public_key: p.PKA, aes: p.AES1 },
-            services: Services { clock: p.RTC, watchdog: p.IWDG, core: core.SCB },
-            flash: p.FLASH,
+            mailbox: p.IPCC,
+            public_key: p.PKA,
+            services: Services { clock: p.RTC, saved, watchdog: p.IWDG, core: core.SCB },
             memory_protection: core.MPU,
         }
     }
@@ -209,6 +195,7 @@ fn bus_speed(identity: &Identity) -> Hertz {
 
 fn read_identity() -> Identity {
     const FACTORY: *const [u8; identity::LENGTH] = 0x1fff_7000 as _;
-    // SAFETY: the one-time memory is always there to read, and nothing here writes it.
-    Identity::read(&unsafe { FACTORY.read_volatile() })
+    const SERIAL: *const [u8; 8] = 0x1fff_7580 as _;
+    // SAFETY: the one-time memory and the number of the chip are always there to read, and nothing here writes them.
+    unsafe { Identity::read(&FACTORY.read_volatile(), identity::Serial(SERIAL.read_volatile())) }
 }

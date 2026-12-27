@@ -177,9 +177,11 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         Request::ConnectionLeave => Area::Link,
         Request::JobGet(_) | Request::JobStop(_) | Request::EventsFollow(_) | Request::EventsLeave => Area::Link,
         Request::Status => Area::Device,
-        Request::ScreenLook(_) | Request::ScreenImage | Request::ScreenChoose(_) | Request::ScreenPress(_) => {
-            Area::Screen
-        }
+        Request::ScreenLook(_)
+        | Request::ScreenImage
+        | Request::ScreenChoose(_)
+        | Request::ScreenPress(_)
+        | Request::ScreenType(_) => Area::Screen,
         Request::TagRead(_)
         | Request::TagFacts(_)
         | Request::TagSave(_)
@@ -204,7 +206,17 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzEdit(_)
         | Request::SubghzRecord(_)
         | Request::SubghzDecode(_)
-        | Request::SubghzFrequencies(_) => Area::Signals,
+        | Request::SubghzFrequencies(_)
+        | Request::SubghzFind(_)
+        | Request::SubghzRepeat(_)
+        | Request::SubghzStatus
+        | Request::SubghzKinds(_)
+        | Request::SubghzCreate(_)
+        | Request::SubghzSteps(_)
+        | Request::SubghzRegion
+        | Request::SubghzEncrypt(_)
+        | Request::SubghzKeep(_)
+        | Request::SubghzSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,
@@ -234,7 +246,8 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::DoorRead(_)
         | Request::ModulesLook
         | Request::SerialWrite(_)
-        | Request::SerialRead(_) => Area::Pins,
+        | Request::SerialRead(_)
+        | Request::SerialPass(_) => Area::Pins,
         Request::BadusbCheck(_)
         | Request::BadusbType(_)
         | Request::BadusbLayouts

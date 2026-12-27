@@ -126,7 +126,7 @@ impl Files {
         }
         let front = self.front(list.kind);
         let row = |at: usize, show: ShowRow<'_>| match list.on(front, at) {
-            On::Unread => show(Row::fact("…", "")),
+            On::Unread => show(Row::coming()),
             On::NotAll => show(Row::fact(sight.say(common::NOT_ALL), "")),
             on => row(on, show),
         };

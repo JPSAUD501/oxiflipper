@@ -95,6 +95,13 @@ impl Tools for Wired {
         })
     }
 
+    fn takes(request: &Request<'_>, tool: &mut Current) -> Option<Result<(), ProblemCode>> {
+        match (request, tool) {
+            (Request::SerialPass(pass), Current::Serial(serial)) => Some(serial.say(pass.data)),
+            _ => None,
+        }
+    }
+
     fn see(operation: Operation, tool: &mut Current, _: &Options, _: bool) -> Lends {
         match (operation, tool) {
             (Operation::ChipsFind, Current::Chips(chips)) => {

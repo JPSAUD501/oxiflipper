@@ -10,7 +10,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::Error as FileError;
 use oxiflipper_nfc::{Heard, Reader, Step};
-use oxiflipper_ports::{Clock, Files, Near, NearFault, Random, Stop, Stopped};
+use oxiflipper_ports::{Clock, Files, Near, NearFault, NoneLeft, Random, Stop, Stopped};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_tags::{Broken, Wrong};
@@ -63,6 +63,12 @@ impl From<Error> for Trouble {
 impl From<FileError> for Trouble {
     fn from(error: FileError) -> Self {
         Self::File(error)
+    }
+}
+
+impl From<NoneLeft> for Trouble {
+    fn from(NoneLeft: NoneLeft) -> Self {
+        Self::Code(ProblemCode::Busy)
     }
 }
 
@@ -224,7 +230,7 @@ async fn go<N: Near>(
             let path = if let Source::File(path) = of { Some(path) } else { None };
             let until = (*seconds > 0).then(|| clock.now() + u64::from(*seconds) * 1000);
             let mut seed = [0; 8];
-            random.fill(&mut seed);
+            random.fill(&mut seed)?;
             let seed = u64::from_le_bytes(seed);
             act::be_it(&mut air, permit, &mut files, path, held, seed, (*language, until)).await?;
         }
@@ -275,7 +281,7 @@ async fn go<N: Near>(
         Work::Kinds => {}
         Work::Make { new } => {
             let mut chance = [0; 6];
-            random.fill(&mut chance);
+            random.fill(&mut chance)?;
             make(*new, chance, held);
             if let Some(card) = said::sum(&mut held.dump) {
                 show(&air, &mut files, held, card).await;
@@ -371,7 +377,7 @@ async fn go<N: Near>(
         Work::Unlock { secret, risk, of, path } => {
             permit?;
             let mut chance = [0; 16];
-            random.fill(&mut chance);
+            random.fill(&mut chance)?;
             open_up(&mut air, &mut files, held, (*secret, *risk, *of), path.as_ref(), chance).await?;
         }
         Work::OpenIt { of, method, may_lock } => {
@@ -405,7 +411,7 @@ async fn go<N: Near>(
                 }
                 Some((secret, risk)) => {
                     let mut chance = [0; 16];
-                    random.fill(&mut chance);
+                    random.fill(&mut chance)?;
                     let opening = open_up(&mut air, &mut files, held, (secret, risk, wants), path, chance);
                     if let Either::First(opened) = either(opening, clock.sleep(2 * raw::PATIENCE)).await {
                         return opened;
@@ -436,7 +442,7 @@ async fn go<N: Near>(
                 show(&air, &mut files, held, card).await;
             }
             let mut seed = [0; 8];
-            random.fill(&mut seed);
+            random.fill(&mut seed)?;
             let password = act::listen(&mut air, permit, &mut held.dump, u64::from_le_bytes(seed), *seconds).await?;
             air.say(Found::Said(password)).await;
         }

@@ -1,5 +1,5 @@
 [package]
-name = "oxiflipper-cards"
+name = "oxiflipper-known-cards"
 description = "What the cards of transport, shops and machines say, once they are read"
 version.workspace = true
 edition.workspace = true

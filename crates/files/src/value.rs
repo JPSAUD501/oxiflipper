@@ -25,11 +25,37 @@ pub struct Value<'a> {
 /// so a number that is missing there is an error and does not move the others.
 #[derive(Clone, Debug)]
 pub struct List<'a, T> {
+    words: Rest<'a>,
+    read: fn(&'a str) -> Result<T, Fault>,
+}
+
+/// The words of a list that nobody read yet. They are the same for a list of anything, so this is there once.
+#[derive(Clone, Debug)]
+struct Rest<'a> {
     words: Words<'a>,
     trouble: Option<Fault>,
     line: u32,
     is_whole: bool,
-    read: fn(&'a str) -> Result<T, Fault>,
+}
+
+impl<'a> Rest<'a> {
+    #[inline(never)]
+    fn next(&mut self) -> Option<Result<&'a str, Fault>> {
+        match self.trouble.take() {
+            Some(fault) => Some(Err(fault)),
+            None => self.words.next().map(Ok),
+        }
+    }
+
+    /// Nothing comes after what was read.
+    #[inline(never)]
+    fn end(&mut self) -> Result<(), Error> {
+        if self.next().is_some() || !self.is_whole { Err(self.error(Fault::TooMany)) } else { Ok(()) }
+    }
+
+    const fn error(&self, fault: Fault) -> Error {
+        Error { line: self.line, fault }
+    }
 }
 
 type Words<'a> = FlatMap<SplitAsciiWhitespace<'a>, SplitTerminator<'a, char>, fn(&'a str) -> SplitTerminator<'a, char>>;
@@ -69,7 +95,8 @@ impl<'a> Value<'a> {
             Ok(text) => (text, None),
         };
         let words: Words<'a> = text.split_ascii_whitespace().flat_map(|word| word.split_terminator(','));
-        List { words, trouble, line: self.line, is_whole: self.opens && self.closes, read }
+        let is_whole = self.opens && self.closes;
+        List { words: Rest { words, trouble, line: self.line, is_whole }, read }
     }
 
     pub fn words(self) -> List<'a, &'a str> {
@@ -123,11 +150,8 @@ impl<T> Iterator for List<'_, T> {
     type Item = Result<T, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
-        let read = match self.trouble.take() {
-            Some(fault) => Err(fault),
-            None => (self.read)(self.words.next()?),
-        };
-        Some(read.map_err(|fault| Error { line: self.line, fault }))
+        let word = self.words.next()?;
+        Some(word.and_then(self.read).map_err(|fault| self.words.error(fault)))
     }
 }
 
@@ -146,14 +170,10 @@ impl<T: Copy + Default> List<'_, T> {
     // One for each type, and not for each length too, saves flash in all that read files.
     #[inline(never)]
     fn fill(mut self, all: &mut [T]) -> Result<(), Error> {
-        let line = self.line;
         for place in all {
-            *place = self.next().ok_or(Error { line, fault: Fault::TooFew })??;
+            *place = self.next().ok_or(self.words.error(Fault::TooFew))??;
         }
-        if self.next().is_some() || !self.is_whole {
-            return Err(Error { line, fault: Fault::TooMany });
-        }
-        Ok(())
+        self.words.end()
     }
 }
 

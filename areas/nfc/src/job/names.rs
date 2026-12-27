@@ -5,7 +5,7 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_cards::{Date, Moment, Time, lists::List, lists::Lookup};
+use oxiflipper_known_cards::{Date, Moment, Time, lists::List, lists::Lookup};
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Clock, Files};
 use oxiflipper_storage::Error;

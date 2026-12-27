@@ -5,7 +5,7 @@
 
 use core::fmt;
 
-use oxiflipper_cards::Moment;
+use oxiflipper_known_cards::Moment;
 use oxiflipper_desfire::{
     Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Reason, Sharing, Storage, Who,
 };

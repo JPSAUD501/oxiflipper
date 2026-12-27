@@ -583,17 +583,17 @@ pub trait Area: Default + Stays + Sized {
         Change::Returned.into()
     }
 
+    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
+    /// was learned, a card that was read, a text that was typed. No program closes the area then, and neither does Back
+    /// where the code does not come. A part is asked for it also about a scene of another one that it led to.
+    fn is_unsaved(&self) -> bool;
+
     /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
     /// There is room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back.
     /// One that has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
     fn fold(&self) -> Option<Spot> {
         None
     }
-
-    /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then, and neither does Back
-    /// where the code does not come. A part is asked for it also about a scene of another one that it led to.
-    fn is_unsaved(&self) -> bool;
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
     /// had gone there, and in the same way as with [`Area::open`].
@@ -611,6 +611,12 @@ pub trait Area: Default + Stays + Sized {
     /// The last thing that such a work found, for the program.
     fn gave(_: &Self::Found) -> JobFound<'_> {
         JobFound::Unknown
+    }
+
+    /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is
+    /// open. [`Area::work`] has it from then on. There is no answer when this work has no use for the request.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
     }
 
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,

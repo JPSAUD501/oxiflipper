@@ -338,6 +338,12 @@ pub mod keeper {
             if self.selected == 0 {
                 return Step::Leave;
             }
+            // Nobody can delete that from a card that is locked.
+            if let Errand::Delete(thing) = &self.errand
+                && thing.name.as_str() == "OXIFLIP.LOG"
+            {
+                return CardTrouble::of(ProblemCode::CardLocked).map_or(Step::Leave, Step::Card);
+            }
             let other = |path: &str| Answer::Path(Line::of(path));
             self.answer = Some(match &self.errand {
                 Errand::Delete(thing) if thing.path.as_str().starts_with("/ext/infrared") => Answer::Deleted,
@@ -473,7 +479,7 @@ pub mod script {
 
     impl Area for Script {
         const CARD: Card = Card {
-            operations: &[Operation::CardFormat],
+            operations: &[Operation::CardFormat, Operation::PinsPower],
             guests: &[&PAIRING, &NEWS, &ALARM, &FORMAT, &RUN],
             ..card("script")
         };
@@ -670,7 +676,7 @@ pub mod dolphin {
                 Touch::Hold(Key::Left) => around.asks(Wish::Lock),
                 Touch::Press(_) => *self = Self::Pressed,
                 Touch::Hold(_) => *self = Self::Held,
-                Touch::Repeat(_) | Touch::Release(_) => {}
+                Touch::Repeat(_) | Touch::Release(_) | Touch::Letter(_) => {}
             }
             Change::Moved.into()
         }
@@ -771,7 +777,7 @@ pub mod pointer {
                         self.0.down = 0;
                     }
                 }
-                Touch::Press(_) | Touch::Repeat(_) => {}
+                Touch::Press(_) | Touch::Repeat(_) | Touch::Letter(_) => {}
             }
             Change::Stay.into()
         }
@@ -837,7 +843,8 @@ pub mod radio {
         fn needs(&self) -> Needs {
             match self {
                 Self::Beacon { .. } | Self::Gps | Self::Save => Needs::NOTHING,
-                Self::Power | Self::Look | Self::Listen | Self::Sweep { .. } | Self::Send => Needs::SUBGHZ,
+                Self::Power | Self::Listen | Self::Sweep { .. } | Self::Send => Needs::SUBGHZ,
+                Self::Look => Needs::NFC,
             }
         }
 
@@ -893,7 +900,7 @@ pub mod radio {
     }
 
     impl Area for Radio {
-        const CARD: Card = Card { operations: &[Operation::TagRead], ..card("radio") };
+        const CARD: Card = Card { operations: &[Operation::TagRead, Operation::SignalSend], ..card("radio") };
         const LEADS: &'static [(Lead, u8)] = &[(Lead::Tag(TagReadTechnology::Nfc), 0)];
         type Options = Options;
         type Work = Work;
@@ -1017,11 +1024,20 @@ pub mod radio {
                     self.page = Page::Saved;
                     Change::Opened.into()
                 }
+                (Work::Send, Told::Over(Ending::Done)) => {
+                    self.page = Page::Sent { count: 1 };
+                    Change::Opened.into()
+                }
                 (Work::Save, Told::Over(Ending::Failed(code))) => {
                     CardTrouble::of(code).map_or(Change::Stay.into(), Step::Card)
                 }
                 _ => Change::Stay.into(),
             }
+        }
+
+        fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+            self.page = Page::Send;
+            Ok(())
         }
 
         fn does(request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {

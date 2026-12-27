@@ -40,10 +40,6 @@ impl Kind for X10 {
     type Listener = Ears<Self>;
     type Frame = ();
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let [house, _, what, _] = (code.key() as u32).to_be_bytes();
         tell(Fact::Channel(Channel::Letter(HOUSES[usize::from(house >> 4)] - b'A')));

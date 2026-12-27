@@ -5,18 +5,18 @@
 use core::array::from_fn;
 
 use oxiflipper_design::{
-    Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row,
-    Touch, View,
+    Action, Alphabet, Content, Detail, Details, Fact as Shows, Icon, Keyboard, List, Message, Name, Picture, Row, View,
 };
+use oxiflipper_ports::codes::Protocol;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::Protocol;
 use oxiflipper_ui::{Around, Both, Change, Errand, Kinds, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
-    About, Counter, FOLDER, Kind, Modulation, Opened, Options, Problem, Screen, Subghz, Typing,
+    About, Counter, FOLDER, Kind, Opened, Options, Problem, Screen, Sheet, Subghz,
     facts::{self, Value},
     listen::long,
+    position::coordinates,
     record::seconds,
     words,
 };
@@ -25,6 +25,7 @@ const BUTTONS: Both = Both("Buttons", "Botões");
 const RENAME: Both = Both("Rename", "Renomear");
 const FAVORITE: Both = Both("Favorite", "Favorito");
 const MOVE_TO: Both = Both("Move to", "Levar para");
+const WHERE: Both = Both("Where", "Onde");
 const NOW: Both = Both("Now", "Agora");
 const MOVES: Both = Both("Moves", "Anda");
 const AS_USUAL: Both = Both("As usual", "Normal");
@@ -35,7 +36,9 @@ const HOW_IT_MOVES: Both = Both("How it moves", "Como ele anda");
 pub(crate) enum Edit {
     WhatIsIt,
     Buttons,
+    Teach,
     Counter,
+    Where,
     Rename,
     Favorite,
     MoveTo,
@@ -113,6 +116,22 @@ impl Moves {
     }
 }
 
+/// Whether the counter of this kind can move in the way that has this number.
+pub(crate) fn has_mode(protocol: Protocol, mode: u32) -> bool {
+    (mode as usize) < Moves::of(protocol).len()
+}
+
+/// Whether a file that says this may be sent. A kind that has only the usual way never reads what its file says of it.
+pub(crate) fn can_count(protocol: Protocol, mode: u32) -> bool {
+    Moves::of(protocol).len() == 1 || has_mode(protocol, mode)
+}
+
+/// Whether the counter of this kind can be this number.
+pub(crate) const fn fits_counter(protocol: Protocol, counter: u32) -> bool {
+    // It has no more digits than a number here.
+    counter as u64 >> (4 * digits(protocol)[0]) == 0
+}
+
 /// How many digits the counter of this kind has.
 const fn digits(protocol: Protocol) -> &'static [usize] {
     match protocol {
@@ -136,7 +155,7 @@ impl Subghz {
     /// Where a counter that moves is now.
     pub(crate) fn counter(&self) -> Option<u32> {
         match &self.facts()?.kind {
-            Kind::Code { code, secret, .. } if code.protocol().is_rolling() => code.remote(secret)?.counter,
+            Kind::Code { code, means, .. } if code.protocol().is_rolling() => means.remote?.counter,
             _ => None,
         }
     }
@@ -150,10 +169,14 @@ impl Subghz {
         let is_recording = self.facts().is_some_and(|opened| matches!(opened.kind, Kind::Recording { .. }));
         let is_from_details = self.way.back().any(|place| place.screen == Screen::Details(about));
         let has_counter = self.counter().is_some() && self.kind().is_some_and(Protocol::can_be_sent);
+        let has_place = self.facts().is_some_and(|opened| opened.place.is_some()) || self.radio.watching.gps.is_some();
         let all = [
             (Edit::WhatIsIt, is_file && is_recording),
             (Edit::Buttons, is_file && self.has_buttons()),
+            // A receiver learns what counts, and knows the rest by its code.
+            (Edit::Teach, is_file && has_counter),
             (Edit::Counter, is_file && has_counter),
+            (Edit::Where, has_place),
             (Edit::Rename, is_file),
             (Edit::Favorite, is_file),
             (Edit::MoveTo, is_file),
@@ -169,14 +192,28 @@ impl Subghz {
         Step::Go(Route::Errand(errand(Thing { path: self.path.clone(), name: self.title(), parts: Kinds::none() })))
     }
 
-    pub(crate) fn press_edit(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
+    pub(crate) fn edit_rows(&self) -> usize {
+        match self.screen() {
+            Screen::Edit(about) => self.edits(about).count(),
+            Screen::Counter => 2,
+            Screen::Moves => self.ways().len(),
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn press_edit(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
             Screen::Details(about) => self.go(Screen::Edit(about)),
             Screen::Edit(about) => match self.edits(about).nth(row) {
                 Some(Edit::WhatIsIt) => self.go(Screen::Decode { is_on: true }),
                 Some(Edit::Buttons) => self.go(Screen::Buttons),
+                Some(Edit::Teach) => match self.course() {
+                    Some(course) => self.go_teach(course),
+                    None => Change::Stay.into(),
+                },
                 Some(Edit::Counter) => self.go(Screen::Counter),
+                Some(Edit::Where) => self.go(Screen::Position(about)),
                 Some(Edit::Rename) => self.goes(Errand::Name),
                 Some(Edit::MoveTo) => self.goes(Errand::Place),
                 Some(Edit::Delete) => self.goes(Errand::Delete),
@@ -202,13 +239,20 @@ impl Subghz {
                 }
                 None => Change::Stay.into(),
             },
+            _ => Change::Stay.into(),
+        }
+    }
+
+    pub(crate) fn press_counter(&mut self) -> Step {
+        let row = self.row();
+        match self.screen() {
             Screen::Counter if row == 0 => {
                 let (Some(counter), Some(kind)) = (self.counter(), self.kind()) else { return Change::Stay.into() };
                 let lengths = digits(kind);
                 let count = lengths[0];
                 let text = Value::from_format(format_args!("{counter:0count$X}"));
                 let keyboard = Keyboard::new(Alphabet::Hex, count).with_lengths(lengths).with_text(text.as_str());
-                self.typing = keyboard.map(Typing::Letters);
+                self.sheet = keyboard.map_or(Sheet::Nothing, Sheet::Counter);
                 self.go(Screen::TypeCounter)
             }
             Screen::Counter if self.ways().len() > 1 => {
@@ -221,7 +265,6 @@ impl Subghz {
                 Some(number) => self.go(Screen::Changing(Counter::Is(number))),
                 None => self.leave(),
             },
-            Screen::TypeCounter => self.type_on(touch, true, around),
             _ => Change::Stay.into(),
         }
     }
@@ -241,21 +284,35 @@ impl Subghz {
             }
             return self.fail_instead(Problem::file(words::NOTHING_CHANGED, code).again(Screen::Changing(to)));
         }
-        self.is_old = true;
         self.way.pop_to(|screen| screen == Screen::Counter);
         Change::Returned.into()
     }
 
-    pub(crate) fn show_edit(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    pub(crate) fn show_details(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let about = self.screen().about().unwrap_or(About::File);
+        if let Screen::Position(about) = self.screen() {
+            return self.show_position(about, to, sight);
+        }
         let title = self.title_of(about, sight);
         let name = Name(title.as_str());
-        let Some(opened) = self.facts() else {
+        match (self.facts(), self.screen()) {
+            (None, _) => {
+                to.view("opening", &View::new(name, Content::Loading(sight.say(common::OPENING))));
+            }
+            (Some(opened), Screen::Details(about)) => self.show_facts(about, name, opened, to, sight),
+            _ => self.show_menu(about, name, to, sight),
+        }
+    }
+
+    pub(crate) fn show_counter(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let title = self.title();
+        let name = Name(title.as_str());
+        if self.facts().is_none() {
             if let Screen::Changing(_) = self.screen() {
                 return to.view("counter.saving", &View::new(name, Content::Loading(sight.say(words::SAVING))));
             }
             return to.view("opening", &View::new(name, Content::Loading(sight.say(common::OPENING))));
-        };
+        }
         let message = |picture, heading: Both, body: Both| {
             Content::Message(Message {
                 picture: Picture::Icon(picture),
@@ -265,8 +322,6 @@ impl Subghz {
             })
         };
         match self.screen() {
-            Screen::Details(about) => self.show_details(about, name, opened, to, sight),
-            Screen::Edit(about) => self.show_menu(about, name, to, sight),
             Screen::Counter => {
                 let number = Value::from_format(format_args!("{:04X}", self.counter().unwrap_or(0)));
                 let mode = self.mode().unwrap_or(0);
@@ -323,7 +378,9 @@ impl Subghz {
             show(match edit {
                 Edit::WhatIsIt => of(words::WHAT_IS_IT),
                 Edit::Buttons => of(BUTTONS),
+                Edit::Teach => of(words::TEACH),
                 Edit::Counter => of(words::COUNTER),
+                Edit::Where => of(WHERE),
                 Edit::Rename => of(RENAME),
                 Edit::Favorite => Row::new(sight.say(FAVORITE), Action::press(sight.say(common::CHANGE)))
                     .detail(Detail::Switch(is_favorite)),
@@ -337,7 +394,7 @@ impl Subghz {
         to.view("edit", &View::new(name, Content::Menu(list)));
     }
 
-    fn show_details(
+    fn show_facts(
         &self,
         about: About,
         name: Name<'_>,
@@ -367,13 +424,13 @@ impl Subghz {
         const FOLDER_NAME: Both = Both("Folder", "Pasta");
         let number = |number: u32| Value::from_format(format_args!("{number}"));
         match &opened.kind {
-            Kind::Code { code, secret, .. } => {
+            Kind::Code { code, means, .. } => {
                 tell(TYPE, Value::of(code.protocol().name()));
                 let digits = usize::from(code.bits()).div_ceil(4).min(16);
                 tell(Both("Code", "Código"), Value::from_format(format_args!("{:0digits$X}", code.key())));
                 tell(BITS, number(code.bits().into()));
-                code.facts(secret, |fact| {
-                    let (words, value) = facts::row(fact, sight.language());
+                means.facts().for_each(|fact| {
+                    let (words, value) = facts::row(fact, code, sight.language());
                     tell(words, value);
                 });
             }
@@ -389,9 +446,11 @@ impl Subghz {
                 tell(Both("Pulses", "Pulsos"), number(*pulses));
             }
         }
-        tell(words::FREQUENCY, Value::of(long(opened.radio.frequency).as_str()));
-        let modulation = Modulation::of(&opened.radio.preset);
-        tell(words::MODULATION, Value::of(modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
+        tell(words::FREQUENCY, Value::of(long(opened.frequency).as_str()));
+        tell(words::MODULATION, Value::of(opened.modulation.map_or("CUSTOM", oxiflipper_ui::Choice::key)));
+        if let Some(place) = opened.place {
+            tell(WHERE, coordinates(place));
+        }
         let Stamp { year, month, day, hour, minute, second } = opened.when;
         let when = format_args!("{year}-{month:02}-{day:02} {hour:02}:{minute:02}:{second:02}");
         tell(Both("Heard", "Ouvido"), Value::from_format(when));

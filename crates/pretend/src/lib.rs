@@ -29,6 +29,7 @@ mod chip;
 mod clock;
 mod coil;
 mod computer;
+mod gps;
 mod header;
 mod keyboard;
 mod links;
@@ -46,6 +47,7 @@ pub use chip::{Chip, Em4305, T5577};
 pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Other, Told};
+pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
 pub use links::Links;
@@ -68,6 +70,7 @@ pub struct Device {
     pub keyboard: Keyboard,
     pub near: Near,
     pub radio: Radio,
+    pub gps: Gps,
     pub store: Store,
     pub random: Random,
     pub person: Person,
@@ -92,6 +95,7 @@ impl Device {
             keyboard: Keyboard::new(clock.clone()),
             near: Near::new(clock.clone()),
             radio: Radio::new(clock.clone()),
+            gps: Gps::default(),
             store: Store::new(),
             random: Random::new(),
             person: Person::new(),

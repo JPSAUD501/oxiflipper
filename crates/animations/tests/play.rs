@@ -104,8 +104,8 @@ async fn works(room: &Room) {
 fn all_of(room: &Room) -> Tasks<'_> {
     let mut tasks = Tasks::new();
     tasks.add(async {
-        let mut storage = Storage::new(room.device.card.clone());
-        serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+        let storage = RefCell::new(Storage::new(room.device.card.clone()));
+        serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
     });
     tasks.add(works(room));
     tasks.add(async {

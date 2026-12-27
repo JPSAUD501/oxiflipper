@@ -5,8 +5,8 @@ use core::future::Future;
 use embassy_futures::yield_now;
 use oxiflipper_hash::Sha256;
 
-use crate::file::build_of;
-use crate::{Build, HEADER, Listed, Mover, NotAMove};
+use crate::file::origin;
+use crate::{Build, HEADER, Listed, Mover, NotAMove, Version};
 
 /// How much is read and hashed before everything else gets a turn, in bytes. To hash it takes 50,000 instructions, which
 /// is 0.8 ms or a little more.
@@ -28,8 +28,8 @@ pub enum Refusal<E> {
     Unknown,
     /// There is not enough memory for it beside what is open.
     NoRoom,
-    /// The file is from another version of the firmware.
-    OtherBuild,
+    /// The file is of another build of the firmware, whose version had this number.
+    OtherBuild(Version),
     /// The file ends too early, as when it was not copied to its end.
     Cut,
     /// The file is not the one that this firmware was made with.
@@ -55,9 +55,9 @@ pub async fn read<B: Bytes>(
 
     let mut header = [0; HEADER];
     fill(file, &mut header, &mut hash).await?;
-    match build_of(&header) {
+    match origin(&header) {
         None => return Err(Refusal::Changed),
-        Some(other) if other != build => return Err(Refusal::OtherBuild),
+        Some((other, version)) if other != build => return Err(Refusal::OtherBuild(version)),
         Some(_) => {}
     }
 
@@ -83,14 +83,32 @@ pub async fn read<B: Bytes>(
     Ok(())
 }
 
-async fn fill<B: Bytes>(file: &mut B, into: &mut [u8], hash: &mut Sha256) -> Result<(), Refusal<B::Error>> {
+/// Why there are not as many bytes as were asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Unfilled<E> {
+    /// The file ends too early.
+    Cut,
+    Unread(E),
+}
+
+impl<E> From<Unfilled<E>> for Refusal<E> {
+    fn from(unfilled: Unfilled<E>) -> Self {
+        match unfilled {
+            Unfilled::Cut => Self::Cut,
+            Unfilled::Unread(error) => Self::Unread(error),
+        }
+    }
+}
+
+/// Reads this many bytes, and adds them to the hash. It gives way after each [`PIECE`].
+pub async fn fill<B: Bytes>(file: &mut B, into: &mut [u8], hash: &mut Sha256) -> Result<(), Unfilled<B::Error>> {
     let mut done = 0;
     while done < into.len() {
         let end = into.len().min(done + PIECE);
         let piece = &mut into[done..end];
-        let count = file.read(piece).await.map_err(Refusal::Unread)?;
+        let count = file.read(piece).await.map_err(Unfilled::Unread)?;
         if count == 0 {
-            return Err(Refusal::Cut);
+            return Err(Unfilled::Cut);
         }
         hash.update(&piece[..count]);
         done += count;

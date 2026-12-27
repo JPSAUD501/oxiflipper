@@ -3,13 +3,15 @@
 use core::fmt::Write;
 use std::collections::BTreeSet;
 
-use oxiflipper_cards::calypso::navigo::{self, Action, HolderKind, Line, Navigo, Outcome, Payment, Status, Transport};
-use oxiflipper_cards::calypso::opus::{self, Opus, Tariff};
-use oxiflipper_cards::calypso::ravkav::{self, RavKav};
-use oxiflipper_cards::calypso::{Calypso, File, Loading, Memory, Place, Reading, lines};
-use oxiflipper_cards::lists::Lookup;
-use oxiflipper_cards::{Date, Moment};
 use oxiflipper_files::{Error, Writer, parts};
+use oxiflipper_known_cards::calypso::navigo::{
+    self, Action, HolderKind, Line, Navigo, Outcome, Payment, Status, Transport,
+};
+use oxiflipper_known_cards::calypso::opus::{self, Opus, Tariff};
+use oxiflipper_known_cards::calypso::ravkav::{self, RavKav};
+use oxiflipper_known_cards::calypso::{Calypso, File, Loading, Memory, Place, Reading, lines};
+use oxiflipper_known_cards::lists::Lookup;
+use oxiflipper_known_cards::{Date, Moment};
 use oxiflipper_nfc::blocks::{Message, Next, Talk};
 
 use super::common::Files;

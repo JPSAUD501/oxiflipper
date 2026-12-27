@@ -2,19 +2,38 @@
 
 //! Each screen with made-up signals in it. The ones that send are not here, because only a key or a program begins them.
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Text};
+use oxiflipper_gps::Time;
+use oxiflipper_ports::codes::{Code, Extra, Fact, Maker, Owner, Pace, Protocol, Remote, Strength};
 use oxiflipper_ports::{Band, Barred, Region};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
-use oxiflipper_subghz::{Code, Extra, New, Owner, Pace, Preset, Protocol, Radio, Remote, Secret, Strength};
+use oxiflipper_ui::Choice;
 
 use crate::{
-    About, Asked, Counter, Fault, For, Heard, Kind, List, ListEdit, Lists, Of, Opened, Options, Place, Problem, Screen,
-    Sent, Subghz, Typing, What, Why, Wrong, words,
+    About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gps, Heard, HearsFrom, Kind, List, ListEdit, Lists,
+    Meaning, Model, Modulation, Module, Numbers, Of, Opened, Options, Part, Place, Problem, Screen, Sent, Sheet, Sky,
+    Strongest, Subghz, Waiting, What, Where, Why, Wrong,
+    lessons::{Course, Does, Whose},
+    make::{Making, whole},
+    name::Naming,
+    teach::stages,
+    words,
 };
 
 const WHEN: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 4 };
 const PATH: &str = "/ext/subghz/Casa/Portão da rua.sub";
+const THERE: Where = Where { latitude: -23_550_520, longitude: -46_633_310 };
+const HERE: Where = Where { latitude: -23_559_810, longitude: -46_626_140 };
+const SEEN: Sky = Sky::Speaks {
+    place: Some(HERE),
+    satellites: Some(9),
+    time: Some(Time { hour: 17, minute: 30, second: 4 }),
+    speed: 9_600,
+};
+const NO_PLACE: Sky = Sky::Speaks { place: None, satellites: Some(2), time: None, speed: 9_600 };
 
 fn blank(screen: Screen) -> Subghz {
     Subghz::new(Place::new(screen), &Options::default())
@@ -33,7 +52,8 @@ fn on_row(mut area: Subghz, row: u8) -> Subghz {
 }
 
 fn heard(at: u8, protocol: Option<Protocol>, tail: u16, strength: i16) -> Heard {
-    Heard { at, protocol, tail, maker: None, strength: Strength(strength), is_again: false }
+    let strength = Strength(strength);
+    Heard { at, protocol, tail, maker: None, strength, times: 1, is_saved: false, is_again: false }
 }
 
 /// With four remotes in its list, and the first one chosen.
@@ -47,9 +67,8 @@ fn listened(mut area: Subghz) -> Subghz {
         area.rows.hear(&heard(at, protocol, tail, strength), Of::Air);
     }
     area.rows.save(1, "Garagem");
-    for _ in 0..2 {
-        area.rows.hear(&Heard { is_again: true, ..heard(0, Some(Protocol::Princeton), 0x3F01, -480) }, Of::Air);
-    }
+    let again = Heard { times: 3, is_again: true, ..heard(0, Some(Protocol::Princeton), 0x3F01, -480) };
+    area.rows.hear(&again, Of::Air);
     area
 }
 
@@ -57,24 +76,54 @@ fn known(mut area: Subghz, about: About, kind: Option<Kind>) -> Subghz {
     if about == About::File {
         area.path = Line::of(PATH);
     }
-    let radio = Radio { frequency: 433_920_000, preset: Preset::Am650, position: None };
-    area.opened = kind.map(|kind| Opened { radio, kind, when: WHEN });
+    let modulation = Some(Modulation::Am650);
+    area.opened = kind.map(|kind| Opened { frequency: 433_920_000, modulation, place: None, kind, when: WHEN });
     area.opened_of = Some((about, 0));
     area
+}
+
+/// What is open was heard at a known place.
+fn placed(mut area: Subghz) -> Subghz {
+    if let Some(opened) = &mut area.opened {
+        opened.place = Some(THERE);
+    }
+    area
+}
+
+fn under(mut area: Subghz, sky: Sky) -> Subghz {
+    area.radio.gps = Gps::Automatic;
+    area.sky = Some(sky);
+    area
+}
+
+/// What the protocol of a code says about it.
+fn means(serial: u64, button: u8, counter: Option<u32>, arrows: [Option<u8>; 4], more: &[Fact]) -> Meaning {
+    let mut facts = [None; Fact::MOST];
+    let first = [Some(Fact::serial(serial)), Some(Fact::Button(button, None)), counter.map(Fact::Counter)];
+    let all = first.into_iter().flatten().chain(more.iter().copied());
+    facts.iter_mut().zip(all).for_each(|(place, fact)| *place = Some(fact));
+    Meaning { remote: Some(Remote { serial, button, counter }), arrows, facts }
 }
 
 fn simple() -> Option<Kind> {
     let pace = Pace { pulse: 400, guard: Some(30) };
     let code = Code::new(Protocol::Princeton, 24, 0x5C_3F01)?.with(Extra::Pace(pace));
-    Some(Kind::Code { code, secret: Secret::None, mode: 0 })
+    let means = means(0x5_C3F0, 1, None, [2, 4, 8, 0xF].map(Some), &[Fact::Pulse(400), Fact::Guard(30)]);
+    Some(Kind::Code { code, means, mode: 0 })
 }
 
 /// One whose counter moves, and that has more than one button.
 fn rolling() -> Option<Kind> {
-    let secret = Secret::Maker(Owner::HCS101);
-    let remote = Remote { serial: 0x1A_3F01, button: 2, counter: Some(0x01F3) };
-    let code = New { protocol: Protocol::KeeLoq, bits: 64, remote, seed: None }.code(&secret).ok()?;
-    Some(Kind::Code { code, secret, mode: 0 })
+    let maker = Maker { name: Some(*Owner::HCS101.name()), seed: None };
+    let code = Code::new(Protocol::KeeLoq, 64, 0x0004_CF80_80FC_5804)?.with(Extra::Maker(maker));
+    let more = [Fact::Fixed(0x201A_3F01), Fact::Hopping(0x01F3_2000), Fact::Maker];
+    Some(Kind::Code { code, means: means(0x1A_3F01, 2, Some(0x01F3), [1, 4, 8, 0xA].map(Some), &more), mode: 0 })
+}
+
+/// One whose buttons have words.
+fn alarm() -> Option<Kind> {
+    let code = Code::new(Protocol::GangQi, 34, 0x2A7_7904)?;
+    Some(Kind::Code { code, means: means(0x2A7, 0xE, None, [Some(0xD), Some(0xB), Some(0x7), None], &[]), mode: 0 })
 }
 
 const RECORDING: Option<Kind> = Some(Kind::Recording { milliseconds: 3_200, pulses: 1_284 });
@@ -87,13 +136,31 @@ fn recording(mut area: Subghz) -> Subghz {
     area
 }
 
-fn typing(mut area: Subghz, keyboard: Keyboard) -> Subghz {
-    area.typing = Some(Typing::Letters(keyboard));
+fn with(mut area: Subghz, sheet: Sheet) -> Subghz {
+    area.sheet = sheet;
     area
 }
 
+fn typing(area: Subghz, keyboard: Keyboard) -> Subghz {
+    with(area, Sheet::Naming(Naming { keyboard: Some(keyboard), ..Naming::default() }))
+}
+
+/// The kind of this maker in this row of its list.
+fn model(maker: &str, row: usize) -> Option<Model> {
+    let brand = <Brand as Choice>::ALL.iter().find(|brand| brand.name() == maker)?;
+    brand.models().nth(row)
+}
+
+fn making(screen: Screen, model: Model, first: u64) -> Subghz {
+    let numbers = Some(Numbers { first, button: 6, counter: 2, seed: 0x5E11_3F01 });
+    let naming = Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None };
+    let names = Screen::Names(About::New);
+    let area = if screen == names { blank(names) } else { over(names, screen) };
+    with(area, Sheet::Making(Making { model, title: whole(model), numbers, is_typed: false, naming }))
+}
+
 fn dial(mut area: Subghz, text: &str) -> Subghz {
-    area.typing = Some(Typing::Digits(Dial::new(text)));
+    area.sheet.set_dial(Dial::new(text));
     area
 }
 
@@ -106,7 +173,6 @@ fn trouble(why: Option<Why>, screen: Screen) -> Subghz {
 fn problem(problem: Problem) -> Subghz {
     let mut area = known(over(Screen::Gate, Screen::Problem), About::File, simple());
     area.problem = problem;
-    area.naming.name = Text::of("Garagem");
     area
 }
 
@@ -125,21 +191,148 @@ fn listed(mut area: Subghz) -> Subghz {
     for frequency in [315_000_000, 433_920_000, 433_920_000, 868_350_000] {
         lists.add(List::Hopping, frequency);
     }
-    area.lists = Some(lists);
+    area.sheet.set_lists(lists);
     area
 }
 
-fn in_region(mut area: Subghz) -> Subghz {
+fn in_region(area: Subghz) -> Subghz {
     let band = |from, to, duty| Some(Band { from, to, power: 12, duty });
     let bands = [band(433_050_000, 434_790_000, 50), band(868_150_000, 868_550_000, 10), None, None, None, None];
-    area.region = Some(Some(Region { country: *b"BR", bands }));
+    with(area, Sheet::Region { region: Some(Region { country: *b"BR", bands }), waits: [0; Region::BANDS] })
+}
+
+fn folder(area: Subghz, names: &[(&str, bool)]) -> Subghz {
+    let mut folder = Folder::default();
+    names.iter().for_each(|(name, is_folder)| folder.push(name, *is_folder));
+    folder.is_read = true;
+    with(area, Sheet::Folder(folder))
+}
+
+/// A search that heard this much, found others before, and has this one now.
+fn searched(is_on: bool, others: &[u32], now: Option<u32>) -> Subghz {
+    let mut area = blank(Screen::Analyzer { is_on });
+    let strongest = |hertz| Strongest { hertz, strength: Strength(-520) };
+    for hertz in others {
+        area.finder.now = Some(strongest(*hertz));
+        area.finder.rest();
+    }
+    area.finder.now = now.map(strongest);
+    if !is_on {
+        area.finder.rest();
+    }
+    for at in 0..60_u32 {
+        let loud = if now.is_some() && at > 40 { -520 } else { -980 };
+        area.samples.add(Strength(loud - (at % 5) as i16 * 11), 0);
+    }
     area
 }
 
-fn folder(mut area: Subghz, names: &[(&str, bool)]) -> Subghz {
-    names.iter().for_each(|(name, is_folder)| area.folder.push(name, *is_folder));
-    area.folder.is_read = true;
+fn repeated(mut area: Subghz) -> Subghz {
+    for (at, protocol, times) in [(4, Protocol::Princeton, 3), (5, Protocol::Came, 1)] {
+        area.rows.hear(&Heard { times, ..heard(at, Some(protocol), 0x3F01 + u16::from(at), -500) }, Of::Repeated);
+    }
+    area.sent = 36;
     area
+}
+
+/// A remote that did not exist before.
+fn each_new(give: &mut dyn FnMut(&'static str, Subghz)) {
+    give("", blank(Screen::Makers));
+    let (Some(atomo), Some(slh), Some(nice), Some(bett), Some(allmatic)) =
+        (model("CAME", 4), model("FAAC", 0), model("Nice", 0), model("BETT", 0), model("Allmatic", 0))
+    else {
+        return;
+    };
+    give("", on_row(blank(Screen::Kinds(atomo.brand())), 4));
+    give("not-sure", on_row(blank(Screen::Kinds(allmatic.brand())), 2));
+    give("same-band", blank(Screen::Kinds(nice.brand())));
+    let mut opening = making(Screen::Names(About::New), slh, 0);
+    if let Sheet::Making(making) = &mut opening.sheet {
+        making.numbers = None;
+    }
+    give("", opening);
+    give("", making(Screen::NoKeys, slh, 0));
+    give("new", on_row(making(Screen::Names(About::New), atomo, 0x1A2B_3F01), 4));
+    give("", making(Screen::Numbers, slh, 0x0A5_C3F1));
+    give("two", making(Screen::Numbers, atomo, 0x1A2B_3F01));
+    give("code", making(Screen::Numbers, bett, 0x3F10));
+    let hex = Keyboard::new(Alphabet::Hex, 5).with_lengths(&[5]).with_text("7FFFF");
+    if let Some(mut keyboard) = hex {
+        let typed = |keyboard| {
+            let mut area = making(Screen::TypeNumber(Part::Code), bett, 0x3F10);
+            if let Sheet::Making(making) = &mut area.sheet {
+                making.naming.keyboard = Some(keyboard);
+            }
+            area
+        };
+        give("", typed(keyboard.clone()));
+        keyboard.offer("7FFFF");
+        give("not-valid", typed(keyboard));
+    }
+    give("", known(blank(Screen::Made(atomo)), About::File, None));
+    let mut no_keys = making(Screen::Problem, slh, 0x0A5_C3F1);
+    no_keys.problem = Problem::new(words::NOT_SAVED, words::NO_KEYS).again(Screen::Saving(About::New));
+    give("new-no-keys", no_keys);
+}
+
+const OLD: &str = "/ext/subghz/Casa/Controle velho.sub";
+/// More steps than all lessons have.
+const STEPS: usize = 80;
+
+/// How a receiver learns a remote.
+fn each_lesson(give: &mut dyn FnMut(&'static str, Subghz)) {
+    let of = |screen| known(blank(screen), About::File, rolling());
+    let doorhan = Course::of(Protocol::KeeLoq, "DoorHan");
+    give("", of(Screen::Teaches(doorhan)));
+    give("remote", of(Screen::Teaches(Course::of(Protocol::KeeLoq, "BFT"))));
+    give("board", of(Screen::Teaches(Course::of(Protocol::KeeLoq, "AN-Motors"))));
+
+    // The same step is in more than one lesson.
+    let mut names = [""; STEPS];
+    for lesson in Course::all().flat_map(Course::lessons) {
+        if lesson.risks_the_old() {
+            give("", of(Screen::TeachWarning(lesson)));
+        }
+        for stage in stages(lesson, NonZeroU32::MIN) {
+            let task = stage.task();
+            let mut places = names.iter_mut().take_while(|name| **name != task.name);
+            let Some(place) = places.find(|name| name.is_empty()) else { continue };
+            *place = task.name;
+            let area = of(Screen::Teach(stage));
+            match task.does {
+                Does::Chooses => {
+                    let copies = |names: &[&str]| {
+                        let mut folder = Folder::default();
+                        names.iter().for_each(|name| folder.push(name, false));
+                        folder.is_read = true;
+                        with(of(Screen::Teach(stage)), Sheet::Copies(folder))
+                    };
+                    give("opening", area);
+                    give("", copies(&["Controle velho.sub", "Casa da praia/Portão da garagem.sub"]));
+                    give("empty", copies(&[]));
+                }
+                Does::Sends(Whose::Old, _) => give(task.name, with(area, Sheet::Old(Line::of(OLD)))),
+                _ => give(task.name, area),
+            }
+        }
+    }
+
+    let Some(slh) = Course::of(Protocol::FaacSlh, "").lessons().nth(1) else { return };
+    for stage in stages(slh, NonZeroU32::MIN) {
+        let after = |sent, is_quiet| {
+            let mut area = of(Screen::Teach(stage));
+            (area.way.top_mut().sent, area.is_quiet) = (sent, is_quiet);
+            area
+        };
+        match stage.task().name {
+            "master-hear" => {
+                give("heard", after(Sent::Done, false));
+                give("quiet", after(Sent::Nothing, true));
+            }
+            "send-some" => give("sent", after(Sent::Done, false)),
+            _ => {}
+        }
+    }
 }
 
 pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
@@ -148,15 +341,25 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let listening = Screen::Listen { is_on: true };
     let stopped = Screen::Listen { is_on: false };
 
-    give("", blank(Screen::Signals));
+    let left = |heard, has_recording| Subghz {
+        waiting: Waiting { heard, has_recording, is_read: true },
+        ..blank(Screen::Signals)
+    };
+    give("", left(0, false));
+    give("left", on_row(left(3, true), 4));
     give("", blank(listening));
     give("quiet", Subghz { is_quiet: true, ..blank(listening) });
-    give("outside", Subghz { is_outside: true, ..blank(listening) });
+    give("outside", Subghz { hears_from: HearsFrom::Outside, ..blank(listening) });
+    give("inside-again", Subghz { hears_from: HearsFrom::InsideAgain, ..blank(listening) });
+    give("no-place", under(blank(listening), NO_PLACE));
+    give("satellites", under(blank(listening), SEEN));
     give("some", listened(blank(listening)));
     give("stopped", on_row(listened(blank(stopped)), 4));
     let mut full = listened(blank(stopped));
     full.rows.fill(true);
     give("full", full);
+    give("", Subghz { from_card: FromCard::Wanted, ..blank(stopped) });
+    give("from-card", listened(Subghz { from_card: FromCard::Read, ..blank(stopped) }));
 
     let found = || known(listened(over(listening, Screen::Found)), About::Heard, simple());
     give("", found());
@@ -167,10 +370,8 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", known(listened(over(listening, Screen::Removed)), About::Heard, simple()));
 
     let naming = |screen| {
-        let mut area = known(listened(over(listening, screen)), About::Heard, simple());
-        area.naming.taken = Some(0);
-        area.naming.name = Text::of("Garagem");
-        area
+        let area = known(listened(over(listening, screen)), About::Heard, simple());
+        with(area, Sheet::Naming(Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None }))
     };
     let letters = || Keyboard::new(Alphabet::File, 64);
     give("", naming(Screen::Names(About::Heard)));
@@ -182,6 +383,9 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("", naming(Screen::Saving(About::Heard)));
     give("", naming(Screen::Saved));
 
+    each_new(give);
+    each_lesson(give);
+
     give("", known(blank(Screen::Gate), About::File, None));
     give("", file(Screen::Gate));
     let done = |mut area: Subghz| {
@@ -189,10 +393,14 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
         area
     };
     give("after", done(file(Screen::Gate)));
+    let mut outside = file(Screen::Gate);
+    outside.radio.module = Module::Outside;
+    give("outside", outside);
     let tape = |screen| known(blank(screen), About::File, RECORDING);
     give("", tape(Screen::Gate));
     give("after", done(tape(Screen::Gate)));
     give("", rolls(Screen::Buttons));
+    give("alarm", known(blank(Screen::Buttons), About::File, alarm()));
     give("", file(Screen::Done(Asked::Send { times: 1 })));
 
     let asked = |asked| file(Screen::Asked(asked));
@@ -202,27 +410,49 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("record", half);
     give("open", asked(Asked::Facts));
     give("save", asked(Asked::Save));
+    give("find", blank(Screen::Asked(Asked::Find)));
+    give("status", blank(Screen::Asked(Asked::Status)));
+    let brand = Some(Brand::FIRST);
+    give("kinds", blank(Screen::Asked(Asked::Kinds(brand))));
+    let plain = Sheet::Plain { from: Line::of("/ext/keys.txt"), start: None, free: None };
+    give("encrypt", with(asked(Asked::Encrypt { is_numbered: false }), plain));
     give("listen", file(Screen::Done(Asked::Listen)));
     give("record", file(Screen::Done(Asked::Record { seconds: 10 })));
     give("open", file(Screen::Done(Asked::Facts)));
     give("save", file(Screen::Done(Asked::Save)));
+    give("kinds", blank(Screen::Done(Asked::Kinds(brand))));
+    let mut answered = blank(Screen::Done(Asked::Find));
+    answered.finder.now = Some(Strongest { hertz: 433_657_000, strength: Strength(-520) });
+    answered.finder.rest();
+    give("find", answered);
+    give("find-nothing", blank(Screen::Done(Asked::Find)));
 
     give("", file(Screen::Details(About::File)));
     give("rolling", rolls(Screen::Details(About::File)));
     give("recording", tape(Screen::Details(About::File)));
+    give("place", placed(file(Screen::Details(About::File))));
     give("heard", known(listened(over(listening, Screen::Details(About::Heard))), About::Heard, simple()));
     give("", rolls(Screen::Edit(About::File)));
     give("recording", tape(Screen::Edit(About::File)));
+    give("place", placed(file(Screen::Edit(About::File))));
     give("heard", known(listened(over(listening, Screen::Edit(About::Heard))), About::Heard, simple()));
     give("", rolls(Screen::Counter));
     give("", rolls(Screen::Moves));
     for (words, mode) in [("", 0), ("in-turn", 1), ("leaps", 2), ("stays", 6)] {
         give(words, rolls(Screen::Move(mode)));
     }
-    let hex = |text: &str| Keyboard::new(Alphabet::Hex, 4).with_lengths(&[4]).with_text(text);
-    give("", Subghz { typing: hex("01F3").map(Typing::Letters), ..rolls(Screen::TypeCounter) });
+    if let Some(hex) = Keyboard::new(Alphabet::Hex, 4).with_lengths(&[4]).with_text("01F3") {
+        give("", with(rolls(Screen::TypeCounter), Sheet::Counter(hex)));
+    }
     give("", rolls(Screen::FarAhead));
     give("", rolls(Screen::Changing(Counter::Is(0x01F4))));
+
+    let position = || file(Screen::Position(About::File));
+    give("", under(placed(position()), SEEN));
+    give("off", placed(position()));
+    give("no-answer", under(placed(position()), Sky::NoAnswer));
+    give("no-place", under(placed(position()), NO_PLACE));
+    give("only-here", under(position(), SEEN));
 
     give("begin", blank(Screen::Record));
     give("", recording(blank(Screen::Record)));
@@ -238,6 +468,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let recorded = |screen| known(recording(blank(screen)), About::Draft, RECORDING);
     give("", recorded(Screen::Recorded));
     give("known", recognized(Screen::Recorded));
+    give("from-card", known(blank(Screen::Recorded), About::Draft, RECORDING));
     give("", recorded(Screen::More));
     give("known", recognized(Screen::More));
     give("", blank(Screen::RecordOptions));
@@ -265,6 +496,25 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("inside", inside);
     give("too-many", on_row(folder(blank(Screen::Folder), &[("Portão.sub", false); 70]), 100));
 
+    let others = [315_000_000, 868_350_000, 433_920_000];
+    give("", searched(true, &[], None));
+    give("near", searched(true, &[], Some(433_657_000)));
+    give("found", searched(false, &[], Some(433_657_000)));
+    give("near-known", searched(false, &others, Some(433_906_000)));
+    give("nothing", searched(false, &[], None));
+    give("", Subghz { way: blank(Screen::Others).way, ..searched(false, &others, None) });
+    give("", blank(Screen::FinderOptions));
+
+    give("", blank(Screen::Repeater { is_on: false }));
+    let several = |mut area: Subghz| {
+        area.radio.listening.hop = Some(Strength(-700));
+        area
+    };
+    give("several", several(blank(Screen::Repeater { is_on: false })));
+    give("", blank(Screen::RepeaterOptions));
+    give("", repeated(blank(Screen::Repeated)));
+    give("empty", blank(Screen::Repeated));
+
     give("", blank(Screen::Options));
     give("", blank(Screen::Ignore));
     give("", listed(blank(Screen::Frequency(For::Listening))));
@@ -274,15 +524,25 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("wrong", dial(blank(Screen::TypeFrequency(For::Listening)), "500.000"));
     give("", blank(Screen::Reset));
     give("", blank(Screen::Radio));
+    give("gps", on_row(under(blank(Screen::Radio), SEEN), 4));
+    let mut gone = blank(Screen::Radio);
+    (gone.radio.module, gone.has_module) = (Module::Outside, Some(false));
+    give("no-module", gone);
     give("", in_region(blank(Screen::Region)));
-    give("not-set", Subghz { region: Some(None), ..blank(Screen::Region) });
+    give("not-set", with(blank(Screen::Region), Sheet::NO_REGION));
     give("", in_region(blank(Screen::Bands)));
+    let mut used_up = in_region(blank(Screen::Bands));
+    if let Sheet::Region { waits, .. } = &mut used_up.sheet {
+        waits[0] = 12;
+    }
+    give("wait", used_up);
     give("", blank(Screen::Allow { is_wider: false }));
     give("wider", blank(Screen::Allow { is_wider: true }));
     give("", listed(blank(Screen::Lists)));
     give("", on_row(listed(blank(Screen::Own(List::Mine))), 1));
     give("hopping", on_row(listed(blank(Screen::Own(List::Hopping))), 2));
-    give("empty", Subghz { lists: Some(Lists::NONE), ..blank(Screen::Own(List::Mine)) });
+    let nothing = Sheet::Frequencies { lists: Some(Lists::NONE), dial: None };
+    give("empty", with(blank(Screen::Own(List::Mine)), nothing));
     give("", listed(blank(Screen::RemovedFrequency(List::Mine, 433_075_000))));
     give("", listed(blank(Screen::ChangingLists(ListEdit::Ours(false)))));
 
@@ -311,8 +571,16 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
 
     give("", problem(Problem::sending(Some(&Why::NoModule), ProblemCode::Unsupported)));
     give("no-keys", problem(Problem::sending(None, ProblemCode::Unsupported)));
+    give("not-sent", problem(Problem::sending(None, ProblemCode::Invalid)));
     give("gone", problem(Problem::sending(None, ProblemCode::NotFound)));
     give("radio", problem(Problem::radio(Some(&Why::NoRadio))));
+    give("modulation", problem(Problem::radio(Some(&Why::NoModulation))));
+    let mut wrong_numbers = asked(Asked::Edit);
+    wrong_numbers.was_refused(Asked::Edit, ProblemCode::Invalid);
+    give("wrong-numbers", wrong_numbers);
     give("not-changed", problem(Problem::file(words::NOTHING_CHANGED, ProblemCode::Failed)));
     give("not-here", problem(Problem::other(ProblemCode::NotFound)));
+    let mut none = over(Screen::Signals, Screen::Problem);
+    none.problem = Problem::new(words::NONE_YET, words::NOTHING);
+    give("none-heard", none);
 }

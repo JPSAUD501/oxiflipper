@@ -36,7 +36,7 @@ type System = oxiflipper_catalog::System<Heap>;
 
 /// Programs that can be connected at once.
 pub const SESSIONS: usize = 2;
-const MANNERS: Manners = Manners { asks: true, works_locked: false };
+const WAY: ActorWay = ActorWay::Simulator;
 /// As upstream cuts a file and a list.
 const PART: usize = 512;
 const FILES: usize = 8;
@@ -68,8 +68,6 @@ pub enum Act {
     No,
     Press(Key),
     Hold(Key),
-    /// The programs that were stopped may go on.
-    LetGoOn,
     /// Takes back every pairing.
     Forget,
     Lock,
@@ -116,7 +114,7 @@ pub struct Flipper {
     answers: VecDeque<(Ticket, Answer)>,
     /// The file that a program is sending.
     writing: Option<(Ticket, String, Vec<u8>)>,
-    job: Option<Job>,
+    jobs: Vec<Job>,
     asks: Option<Asks>,
     held: Option<(Key, u64)>,
     picture: Picture,
@@ -194,7 +192,7 @@ impl Flipper {
             question: None,
             answers: VecDeque::new(),
             writing: None,
-            job: None,
+            jobs: Vec::new(),
             asks: None,
             held: None,
             picture: Picture::default(),
@@ -206,7 +204,7 @@ impl Flipper {
     }
 
     pub fn connect(&mut self) -> Option<SessionId> {
-        self.link.open(ActorWay::Simulator, MANNERS)
+        self.link.open(WAY, Manners { asks: true, works_locked: self.shell.settings.lock.lets(WAY) })
     }
 
     pub fn disconnect(&mut self, session: SessionId) {
@@ -250,7 +248,6 @@ impl Flipper {
                 self.shell.down(key, now);
                 self.held = Some((key, self.now + HELD));
             }
-            Act::LetGoOn => self.link.let_go_on(),
             Act::Forget => {
                 let programs: Vec<Program> =
                     self.link.pairings().iter().flatten().map(|pairing| pairing.program).collect();
@@ -262,7 +259,7 @@ impl Flipper {
                 self.link.card_changed(self.card.is_there);
             }
             Act::FillCard => self.card.fill(),
-            Act::Unplug => self.link.ask_again(ActorWay::Simulator),
+            Act::Unplug => self.link.ask_again(WAY),
             Act::Restart => {
                 let pairings: [Option<Pairing>; MOST_PAIRINGS] = *self.link.pairings();
                 let card = std::mem::replace(&mut self.card, Card::new());
@@ -276,7 +273,7 @@ impl Flipper {
 
     fn stops(&mut self) -> bool {
         let acting = self.link.acting();
-        let has_stopped = self.link.stop();
+        let has_stopped = self.link.stop(self.now);
         if let Some(who) = acting.filter(|_| has_stopped) {
             self.notices.push(Notice::Stopped(who.program.as_str().into()));
         }
@@ -292,6 +289,7 @@ impl Flipper {
                 self.shell.up(key, self.now as u32);
             }
         }
+        self.link.lets_work_locked(WAY, self.shell.settings.lock.lets(WAY));
         self.link.set_locked(self.shell.is_locked());
         self.work();
         self.hear();
@@ -344,13 +342,13 @@ impl Flipper {
                     };
                     let operation = asked.operation().map_or("", |operation| operation.name());
                     self.notices.push(Notice::Started { job, operation });
-                    self.job = Some(Job { number: job, kind, began: self.now, told: 0, parts });
+                    self.jobs.push(Job { number: job, kind, began: self.now, told: 0, parts });
                 }
-                Order::Stop { .. } => {
-                    self.end_job(End::Stopped);
-                    if let Some(asks) = self.asks.take() {
+                Order::Stop { job, .. } => {
+                    self.end_jobs(End::Stopped, |other| other.number == job);
+                    if let Some(asks) = self.asks.take_if(|asks| asks.job == job) {
                         self.shell.withdraw(asks.guest);
-                        self.has_asked(asks.job, End::Stopped);
+                        self.has_asked(job, End::Stopped);
                     }
                 }
                 Order::Abandon(ticket) => {
@@ -376,7 +374,7 @@ impl Flipper {
     fn ask(&mut self, job: u32, who: &str, asks: Asks) {
         let operation = Request::ConnectionForget(asks.request()).operation().map_or("", |operation| operation.name());
         self.notices.push(Notice::Started { job, operation });
-        let arrival = connection::question(&asks.request(), who, &People::new(&mut self.link));
+        let arrival = connection::question(&asks.request(), who, &People::new(&mut self.link, self.now));
         match arrival.and_then(|arrival| self.shell.come(arrival)) {
             Ok(guest) => self.asks = Some(Asks { guest, ..asks }),
             Err(code) => self.has_asked(job, End::Failed(code)),
@@ -394,7 +392,7 @@ impl Flipper {
                         let order = self.shell.whole(order).expect("the memory of a computer has all of its screens");
                         let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
                         let Work::Connection(work) = &order.work else { unreachable!("it asked for that") };
-                        let ending = People::new(&mut self.link).work(work, permit);
+                        let ending = People::new(&mut self.link, self.now).work(work, permit);
                         self.shell.tell(order.number, Told::Over(ending));
                         match ending {
                             Ending::Done => End::Done,
@@ -437,43 +435,43 @@ impl Flipper {
 
     fn answer(&mut self) {
         while let Some((ticket, answer)) = self.answers.front() {
-            if answer.say(&mut self.link, *ticket) == Err(NotSaid::Full) {
+            if answer.say(&mut self.link, *ticket, self.now) == Err(NotSaid::Full) {
                 return;
             }
             self.answers.pop_front();
         }
     }
 
-    /// Goes on with a job that is only made up.
+    /// Goes on with the jobs, which are only made up.
     fn work(&mut self) {
-        let Some(job) = &mut self.job else { return };
-        let done = u32::try_from((self.now - job.began) / PART_TAKES).unwrap_or(u32::MAX).min(job.parts);
-        if done > job.told {
-            job.told = done;
-            self.link.progress(job.number, done, job.parts);
+        for job in &mut self.jobs {
+            let done = u32::try_from((self.now - job.began) / PART_TAKES).unwrap_or(u32::MAX).min(job.parts);
+            if done > job.told {
+                job.told = done;
+                self.link.progress(job.number, done, job.parts);
+            }
         }
-        if done == job.parts {
-            self.end_job(End::Done);
-        }
+        self.end_jobs(End::Done, |job| job.told == job.parts);
     }
 
-    fn end_job(&mut self, end: End) {
-        let Some(job) = self.job.take() else { return };
-        let found = match job.kind {
-            Kind::Tag => JobFound::TagRead(TagReadResult {
-                technology: TagReadTechnology::Nfc,
-                kind: "mifare_classic_1k",
-                id: "04A1B2C3",
-                read: job.told,
-                total: job.parts,
-                missing: &[],
-                is_wrong: false,
-                count: 1,
-            }),
-            Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
-        };
-        self.link.end(job.number, end, found);
-        self.notices.push(Notice::Ended { job: job.number });
+    fn end_jobs(&mut self, end: End, ends: impl Fn(&Job) -> bool) {
+        for job in self.jobs.extract_if(.., |job| ends(job)) {
+            let found = match job.kind {
+                Kind::Tag => JobFound::TagRead(TagReadResult {
+                    technology: TagReadTechnology::Nfc,
+                    kind: "mifare_classic_1k",
+                    id: "04A1B2C3",
+                    read: job.told,
+                    total: job.parts,
+                    missing: &[],
+                    is_wrong: false,
+                    count: 1,
+                }),
+                Kind::Signal => JobFound::SignalSend(SignalSendResult { sent: job.told }),
+            };
+            self.link.end(job.number, end, found);
+            self.notices.push(Notice::Ended { job: job.number });
+        }
     }
 
     fn look(&mut self) {
@@ -560,7 +558,7 @@ impl Answer {
         Self { status: Status::Ok, content, has_more: false }
     }
 
-    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket) -> Result<(), NotSaid> {
+    fn say(&self, link: &mut Link<SESSIONS>, ticket: Ticket, now: u64) -> Result<(), NotSaid> {
         let mut files = Vec::new();
         let content = match &self.content {
             Content::Nothing => Said::Empty,
@@ -598,7 +596,7 @@ impl Answer {
                 let image = ScreenImageResult { revision: *revision, turn, picture: &picture.dots };
                 return link.reply(ticket, Reply::ScreenImage(image));
             }
-            Content::People(first) => return People::new(link).list(ticket, *first),
+            Content::People(first) => return People::new(link, now).list(ticket, *first),
             Content::Unsupported => {
                 let (code, retry) = (ProblemCode::Unsupported, ProblemRetry::Never);
                 return link.reply(ticket, Reply::Problem(Problem { code, retry, ..Problem::default() }));

@@ -108,10 +108,6 @@ impl Kind for ChamCode {
     type Listener = Ears;
     type Frame = Pairs;
 
-    fn fits(bits: u16) -> bool {
-        matches!(bits, 7..=9)
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key();
         tell(Fact::Switches(match code.bits() {

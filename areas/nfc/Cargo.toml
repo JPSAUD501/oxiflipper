@@ -9,13 +9,13 @@ publish.workspace = true
 
 [dependencies]
 oxiflipper-app.workspace = true
-oxiflipper-cards = { path = "../../protocols/cards" }
-oxiflipper-design.workspace = true
 oxiflipper-desfire = { path = "../../protocols/desfire" }
+oxiflipper-design.workspace = true
 oxiflipper-emv = { path = "../../protocols/emv" }
 oxiflipper-felica = { path = "../../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
+oxiflipper-known-cards = { path = "../../protocols/cards" }
 oxiflipper-ndef = { path = "../../protocols/ndef" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-nxp = { path = "../../protocols/nxp" }

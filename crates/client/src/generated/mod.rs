@@ -16,7 +16,7 @@ pub mod pb_system;
 /// The name of each operation, and the JSON of what an agent reads about it: `name`, `description`, `effect`,
 /// `longestMs` for a job, `isPlanned` for one that no firmware does yet, `tool` for one that a model gets,
 /// `inputSchema` and `outputSchema`.
-pub const OPERATIONS: [(&str, &str); 182] = [
+pub const OPERATIONS: [(&str, &str); 194] = [
     ("hello", include_str!("schemas/hello.json")),
     ("pair", include_str!("schemas/pair.json")),
     ("status", include_str!("schemas/status.json")),
@@ -32,6 +32,7 @@ pub const OPERATIONS: [(&str, &str); 182] = [
     ("tag.read", include_str!("schemas/tag.read.json")),
     ("signal.send", include_str!("schemas/signal.send.json")),
     ("card.format", include_str!("schemas/card.format.json")),
+    ("screen.type", include_str!("schemas/screen.type.json")),
     ("file.find", include_str!("schemas/file.find.json")),
     ("file.tree", include_str!("schemas/file.tree.json")),
     ("file.copy", include_str!("schemas/file.copy.json")),
@@ -92,6 +93,7 @@ pub const OPERATIONS: [(&str, &str); 182] = [
     ("modules.look", include_str!("schemas/modules.look.json")),
     ("serial.write", include_str!("schemas/serial.write.json")),
     ("serial.read", include_str!("schemas/serial.read.json")),
+    ("serial.pass", include_str!("schemas/serial.pass.json")),
     ("settings.list", include_str!("schemas/settings.list.json")),
     ("settings.get", include_str!("schemas/settings.get.json")),
     ("settings.set", include_str!("schemas/settings.set.json")),
@@ -127,6 +129,16 @@ pub const OPERATIONS: [(&str, &str); 182] = [
     ("subghz.record", include_str!("schemas/subghz.record.json")),
     ("subghz.decode", include_str!("schemas/subghz.decode.json")),
     ("subghz.frequencies", include_str!("schemas/subghz.frequencies.json")),
+    ("subghz.find", include_str!("schemas/subghz.find.json")),
+    ("subghz.repeat", include_str!("schemas/subghz.repeat.json")),
+    ("subghz.status", include_str!("schemas/subghz.status.json")),
+    ("subghz.kinds", include_str!("schemas/subghz.kinds.json")),
+    ("subghz.create", include_str!("schemas/subghz.create.json")),
+    ("subghz.steps", include_str!("schemas/subghz.steps.json")),
+    ("subghz.region", include_str!("schemas/subghz.region.json")),
+    ("subghz.encrypt", include_str!("schemas/subghz.encrypt.json")),
+    ("subghz.keep", include_str!("schemas/subghz.keep.json")),
+    ("subghz.send", include_str!("schemas/subghz.send.json")),
     ("registers.read", include_str!("schemas/registers.read.json")),
     ("memory.read", include_str!("schemas/memory.read.json")),
     ("tasks.read", include_str!("schemas/tasks.read.json")),
@@ -205,7 +217,7 @@ pub const OPERATIONS: [(&str, &str); 182] = [
 pub const TOOLS: [(&str, &str); 22] = [
     (
         "status",
-        "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, which job runs, and whether the person stopped you. Works before pairing. Call it first, and again when something was refused.",
+        "Says how the Flipper is: its battery, whether it has an SD card, whether it is locked, and which job runs. Works before pairing. Call it first. That the person pressed Back to stop you is not here: what was refused or stopped says it.",
     ),
     (
         "look",
@@ -288,7 +300,7 @@ pub const TOOLS: [(&str, &str); 22] = [
 ];
 
 /// Why something was not done, and what a person or a model reads about it.
-pub const PROBLEMS: [(&str, &str); 25] = [
+pub const PROBLEMS: [(&str, &str); 27] = [
     ("UNSUPPORTED", "This device does not know the operation, or cannot do it yet."),
     ("NOT_PAIRED", "Nobody paired this program. Ask with \"pair\"."),
     ("REFUSED", "The person said no. Do not ask again, unless the person says so."),
@@ -299,20 +311,28 @@ pub const PROBLEMS: [(&str, &str); 25] = [
         "Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which.",
     ),
     ("INVALID", "What was asked makes no sense."),
-    ("NOT_FOUND", "There is no such file, job or row."),
+    ("NOT_FOUND", "There is no such file, job or row, or no keyboard on the screen."),
     ("CHANGED", "The screen is not the one that was read. Look again."),
     ("NO_CARD", "There is no SD card."),
     ("FULL", "There is no room for it."),
     ("STOPPED", "A program asked the job to stop."),
     (
         "STOPPED_BY_PERSON",
-        "The person stopped this program with Back. It can do nothing more until the person lets it go on, on the device.",
+        "The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses.",
     ),
     ("TOO_LONG", "It took longer than it may."),
-    ("LINK_LOST", "The connection ended while it was sending."),
+    ("LINK_LOST", "The connection of its program ended while it was sending."),
     ("REGION", "It is not allowed where the device is."),
     ("FAILED", "It did not work."),
     ("EXISTS", "There is something with that name already."),
+    (
+        "OTHER_STOPPED",
+        "The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped.",
+    ),
+    (
+        "OTHER_NOT_PAIRED",
+        "This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program.",
+    ),
     (
         "TOO_MANY_OPEN",
         "Too many screens are open on the device, one over the other. Go back first, and then ask again.",

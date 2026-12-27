@@ -2,17 +2,16 @@
 
 //! What comes by itself over the screens, and what a work that goes on asks of the person.
 
-use oxiflipper_design::{Key, Signal, Touch};
+use oxiflipper_design::{Content, Key, Signal, Touch, View};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 
 use super::{Call, Does, Scene, Shell};
 use crate::{
     app::{App, Change, Nature, Says},
     area::Spot,
-    guards::key_of,
     guests::{Arrival, Next, Rank, Reply},
     settings::ModsSend,
-    shown::{Eye, Shown},
+    shown::{Eye, Seen, Shown},
     work::{By, Permit},
 };
 
@@ -152,7 +151,9 @@ impl<A: App> Shell<A> {
             Next::Opens(spot) => match self.with(|app, device| app.go(&spot, device)) {
                 Ok(change) => {
                     self.guests.opened();
-                    self.awaits(by, does, key_of(touch), false);
+                    if let Some(key) = touch.key() {
+                        self.awaits(by, does, key, false);
+                    }
                     self.asked(by, &before, change);
                     self.follow_touch(change, does.sends);
                     self.begin(does, false, false, by);
@@ -285,7 +286,27 @@ impl<A: App> Shell<A> {
 
     /// Whether this touch is one that only the person may do right now.
     pub(super) fn is_only_for_person(&self, touch: Touch) -> bool {
-        let is_harmless = matches!(touch, Touch::Press(Key::Up | Key::Down | Key::Back) | Touch::Hold(Key::Back));
-        !is_harmless && !self.is_covered() && self.nature().is_only_for_person
+        if self.is_covered() || !self.nature().is_only_for_person {
+            return false;
+        }
+        match touch {
+            Touch::Press(Key::Back) | Touch::Hold(Key::Back) => false,
+            // On a question the row is the answer, and nobody else puts the finger of the person on the yes.
+            Touch::Press(Key::Up | Key::Down) => {
+                let mut asks = Asks(false);
+                self.see(&mut asks);
+                asks.0
+            }
+            _ => true,
+        }
+    }
+}
+
+/// Whether the screen is a question with answers to choose from.
+struct Asks(bool);
+
+impl Eye for Asks {
+    fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
+        self.0 = matches!(seen, Seen::View(View { content: Content::Question(_), .. }));
     }
 }

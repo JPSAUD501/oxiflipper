@@ -9,7 +9,7 @@ use core::fmt::Debug;
 
 use oxiflipper_signal::Pulse;
 
-use crate::{Code, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, remote};
+use crate::{Code, Fact, Key, MakerKey, Owner, Press, Protocol, Refused, Remote, Secret, Selection, count};
 
 mod alutech_at_4n;
 mod ansonic;
@@ -56,9 +56,10 @@ mod nice_flor_s;
 mod pairs;
 mod phoenix_v2;
 mod power_smart;
-pub(crate) mod princeton;
+mod princeton;
 mod revers_rb2;
 mod roger;
+mod rolling;
 mod scher_khan;
 mod security_plus_1;
 mod security_plus_2;
@@ -74,11 +75,6 @@ pub(crate) trait Kind {
     type Listener: Listener;
     /// What [`pulse`](Self::pulse) needs: the code itself, or what is slow to work out from it.
     type Frame: Copy + Debug;
-
-    /// Whether a code can have that many bits.
-    fn fits(_bits: u16) -> bool {
-        true
-    }
 
     fn facts(_code: &Code, _secret: &Secret, _tell: &mut dyn FnMut(Fact)) {}
 
@@ -97,7 +93,7 @@ pub(crate) trait Kind {
     }
 
     fn count(counter: u32, press: &Press) -> u32 {
-        remote::next(counter, press.step)
+        count::next(counter, press.step)
     }
 
     /// Whether the counter does not move when this key sends this button, which shows the remote to a receiver and opens
@@ -131,6 +127,11 @@ pub(crate) trait Kind {
         *code
     }
 
+    /// The code without what changes in it while a button is held, to know which ones come from one press.
+    fn of_press(code: &Code) -> Code {
+        *code
+    }
+
     fn frame(_code: &Code, _secret: &Secret) -> Result<Self::Frame, Refused> {
         Err(Refused::CannotBeSent)
     }
@@ -149,16 +150,6 @@ pub(crate) trait Listener: Default {
 
     fn reset(&mut self) {
         *self = Self::default();
-    }
-}
-
-/// Hears nothing.
-#[derive(Clone, Copy, Default, Debug)]
-pub(crate) struct Deaf;
-
-impl Listener for Deaf {
-    fn hear(&mut self, _pulse: Pulse) -> Option<Code> {
-        None
     }
 }
 
@@ -200,8 +191,14 @@ impl Bits {
 /// Writes out a question once for each protocol.
 macro_rules! protocols {
     ($($file:ident: $Name:ident,)+) => {
-        /// In the order in which they hear.
-        pub(crate) const ALL: [Protocol; Protocol::COUNT] = [$(Protocol::$Name),+];
+        const _: () = {
+            let mut at = 0;
+            $(
+                assert!(Protocol::ALL[at] as u8 == Protocol::$Name as u8, "they hear in another order");
+                at += 1;
+            )+
+            assert!(at == Protocol::COUNT);
+        };
 
         #[derive(Clone, Default, Debug)]
         pub(crate) struct Listeners {
@@ -233,12 +230,6 @@ macro_rules! protocols {
                 $(if finder != Some(Protocol::$Name) {
                     self.$file.reset();
                 })+
-            }
-        }
-
-        pub(crate) fn fits(protocol: Protocol, bits: u16) -> bool {
-            match protocol {
-                $(Protocol::$Name => $file::$Name::fits(bits),)+
             }
         }
 
@@ -305,6 +296,12 @@ macro_rules! protocols {
         pub(crate) fn after(code: &Code) -> Code {
             match code.protocol() {
                 $(Protocol::$Name => $file::$Name::after(code),)+
+            }
+        }
+
+        pub(crate) fn of_press(code: &Code) -> Code {
+            match code.protocol() {
+                $(Protocol::$Name => $file::$Name::of_press(code),)+
             }
         }
 

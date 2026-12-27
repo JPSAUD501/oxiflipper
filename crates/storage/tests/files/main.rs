@@ -1339,6 +1339,44 @@ fn formats_a_card_of_any_size() {
 }
 
 #[test]
+fn a_format_does_not_go_on_with_another_card() {
+    let ram = Ram::new(Image::load(CARDS[1].1));
+    let mut files = Storage::new(ram.clone());
+    let mut format = run(files.start_format("", 1)).unwrap();
+    run(files.go_on_formatting(&mut format)).unwrap();
+    let another = Image::load(CARDS[1].1);
+    ram.0.borrow_mut().image = another.clone();
+    run(files.mount()).unwrap();
+    assert_eq!(run(files.go_on_formatting(&mut format)), Err(Error::Changed));
+    assert!(ram.image() == another);
+}
+
+#[test]
+fn a_format_goes_on_whoever_looks_at_the_card_meanwhile() {
+    for (name, card) in CARDS {
+        let ram = Ram::new(Image::load(card));
+        let mut files = Storage::new(ram.clone());
+        let mut format = run(files.start_format("", 1)).unwrap();
+        let mut pieces = 0;
+        loop {
+            assert_eq!(run(files.stat("")), Err(Error::Gone));
+            assert_eq!(run(files.space()), Err(Error::Gone));
+            assert_eq!(run(files.make_folder("dir")), Err(Error::Gone));
+            assert_eq!(run(files.delete("keep.txt")), Err(Error::Gone));
+            assert_eq!(run(files.rest()), Err(Error::Gone));
+            pieces += 1;
+            if run(files.go_on_formatting(&mut format)).unwrap().1.is_some() {
+                break;
+            }
+        }
+        assert!(pieces > 1, "{name}");
+        assert_eq!(run(files.make_folder("dir")), Ok(()));
+        run(files.rest()).unwrap();
+        clean(&ram, "");
+    }
+}
+
+#[test]
 fn a_format_that_stops_leaves_no_half() {
     for megabytes in [4, 40_000] {
         let mut image = Image::load(CARDS[1].1);

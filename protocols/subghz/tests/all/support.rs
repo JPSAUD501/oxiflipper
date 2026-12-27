@@ -2,8 +2,10 @@
 
 use oxiflipper_files::{Error, Line, Part, Piece, Reader, Writer};
 use oxiflipper_golden::Case;
-use oxiflipper_signal::{Decoder, Level, Pulse};
-use oxiflipper_subghz::{BinRaw, Code, Receiver, SILENCE, Saved, Selection, SubReader};
+use oxiflipper_signal::{Encoder, Level, Pulse};
+use oxiflipper_subghz::{
+    BinRaw, Code, Codes, Engine, Press, Refused, SILENCE, Saved, Saying, Secret, Selection, SubReader,
+};
 
 /// What the golden files leave out, because it is the same in all of them.
 pub const START: &str = "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\n\
@@ -62,17 +64,62 @@ pub fn pulse(signed: i32) -> Pulse {
     Pulse::new(if signed > 0 { Level::High } else { Level::Low }, signed.unsigned_abs())
 }
 
+/// The port, as whoever uses it has it.
+pub fn codes() -> Box<dyn Codes> {
+    Box::new(Engine::default())
+}
+
+/// What the port is ready to say. Each copy says all of it.
+#[derive(Clone)]
+pub struct Said(Engine);
+
+impl Iterator for Said {
+    type Item = Pulse;
+
+    fn next(&mut self) -> Option<Pulse> {
+        Saying(&mut self.0).next()
+    }
+}
+
+impl Encoder for Said {
+    fn again(&mut self) {
+        Saying(&mut self.0).again();
+    }
+}
+
+pub struct Pressed {
+    pub sent: Code,
+    pub kept: Code,
+    pub said: Said,
+}
+
+pub fn press(code: &Code, press: &Press, secret: &Secret) -> Result<Pressed, Refused> {
+    let mut engine = Engine::default();
+    let codes: &mut dyn Codes = &mut engine;
+    let sending = codes.press(code, press, secret)?;
+    Ok(Pressed { sent: sending.sent, kept: sending.kept, said: Said(engine) })
+}
+
+/// The code as it is.
+pub fn say(code: &Code) -> Said {
+    let mut engine = Engine::default();
+    let codes: &mut dyn Codes = &mut engine;
+    codes.say(code, &Secret::None).expect("it can be sent");
+    Said(engine)
+}
+
 /// Listens as the device does.
 pub fn hear(pulses: impl IntoIterator<Item = Pulse>) -> Vec<Code> {
-    let mut receiver = Receiver::new(Selection::ALL);
+    let mut codes = codes();
+    codes.listen(Selection::ALL);
     let mut found = Vec::new();
     for pulse in pulses {
         if pulse.length() > SILENCE {
-            found.extend(receiver.silence());
+            found.extend(codes.silence());
         }
-        found.extend(receiver.feed(pulse));
+        found.extend(codes.hear(pulse));
     }
-    found.extend(receiver.silence());
+    found.extend(codes.silence());
     found
 }
 

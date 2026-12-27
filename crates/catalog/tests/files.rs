@@ -55,11 +55,13 @@ impl Desks {
     }
 
     async fn serve_card(&self, card: &Card, clock: &Clock) -> Infallible {
-        serve(&mut Storage::new(card.clone()), &[&self.card, &self.of_image], clock).await
+        let storage = RefCell::new(Storage::new(card.clone()));
+        serve(async || storage.borrow_mut(), &[&self.card, &self.of_image], clock).await
     }
 
     async fn serve_image(&self, clock: &Clock) -> Infallible {
-        serve(&mut Storage::new(self.images.blocks(&self.of_image)), &[self.images.desk()], clock).await
+        let storage = RefCell::new(Storage::new(self.images.blocks(&self.of_image)));
+        serve(async || storage.borrow_mut(), &[self.images.desk()], clock).await
     }
 }
 
@@ -253,6 +255,34 @@ fn a_folder_with_more_than_there_is_room_for_is_whole_and_in_order() {
     port.press(Key::Up);
     port.press(Key::Up);
     assert_eq!(port.selected(), "Gate 300.sub");
+}
+
+/// What is not here yet comes once the program went there, and nothing is opened by that.
+#[test]
+fn a_program_reads_a_long_folder_whole() {
+    let files: Vec<_> = (1..=300).map(|number| format!("subghz/Gate {number}.sub")).collect();
+    let mut port = Port::new(&files.iter().map(|name| (name.as_str(), &b""[..])).collect::<Vec<_>>());
+    port.choose("subghz");
+    let (mut names, mut count) = (Vec::new(), usize::MAX);
+    while names.len() < count {
+        let coming = port.device.shell.look(names.len()).lend(|screen| {
+            let ScreenContent::Rows(rows) = screen.content else { panic!("{} has no rows", screen.name) };
+            count = rows.count as usize;
+            let here = rows.rows.iter().take_while(|row| !row.is_coming);
+            names.extend(here.filter_map(|row| row.text).map(|text| text.text.to_owned()));
+            rows.rows.iter().find(|row| row.is_coming).map(|row| row.node)
+        });
+        if let Some(node) = coming {
+            port.device.shell.choose(0, node).expect("it goes there");
+            port.wait(500);
+            let is_here = port.device.shell.look(names.len()).lend(
+                |screen| matches!(screen.content, ScreenContent::Rows(rows) if rows.rows.iter().any(|row| !row.is_coming)),
+            );
+            assert!(is_here, "nothing came after {:?}", names.last());
+        }
+    }
+    let all: Vec<_> = (1..=300).map(|number| format!("Gate {number}.sub")).chain(["More".to_owned()]).collect();
+    assert_eq!((names, port.screen().as_str()), (all, "files.list"));
 }
 
 #[test]

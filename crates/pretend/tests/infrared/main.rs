@@ -411,8 +411,10 @@ fn a_job_has_one_number_whoever_started_it() {
     let program = stage.connect("remote");
     let of_person = stage.start(Work::Learn);
     stage.tasks.settle();
-    let busy = stage.ask(program, "signal.send", json!({ "path": "/ext/infrared/tv.ir" }));
-    assert_eq!((&busy["code"], &busy["job"]), (&json!("BUSY"), &json!(of_person)));
+    // What listens leaves room for others, and here both need the same radio.
+    let refused = stage.ask(program, "signal.send", json!({ "path": "/ext/infrared/tv.ir" }));
+    let refused = stage.ask(program, "job.get", json!({ "job": refused["job"] }));
+    assert_eq!((&refused["job"], &refused["problem"]["code"]), (&json!(of_person + 1), &json!("BUSY")));
 
     // It may end what is in its way, as the person can.
     stage.ask(program, "job.stop", json!({ "job": of_person }));
@@ -421,8 +423,8 @@ fn a_job_has_one_number_whoever_started_it() {
     assert_eq!(stage.take_news(), [(of_person, News::Ended(End { why, is_whole: true }))]);
 
     let started = stage.ask(program, "signal.send", json!({ "path": "/ext/infrared/tv.ir" }));
-    assert_eq!(started["job"], of_person + 1);
-    assert_eq!(room.jobs.front(), Some(of_person + 1));
+    assert_eq!(started["job"], of_person + 2);
+    assert_eq!(room.jobs.front(), Some(of_person + 2));
 }
 
 #[test]
@@ -434,8 +436,10 @@ fn what_a_program_sends_ends_for_the_reason_that_the_link_has() {
         (ProblemCode::Stopped, "STOPPED", |stage, _, program, job| {
             stage.ask(program, "job.stop", json!({ "job": job }));
         }),
-        (ProblemCode::StoppedByPerson, "STOPPED_BY_PERSON", |stage, _, _, _| assert!(stage.link.stop())),
-        (ProblemCode::NotPaired, "NOT_PAIRED", |stage, _, _, _| {
+        (ProblemCode::StoppedByPerson, "OTHER_STOPPED", |stage, room, _, _| {
+            assert!(stage.link.stop(room.device.clock.time()));
+        }),
+        (ProblemCode::NotPaired, "OTHER_NOT_PAIRED", |stage, _, _, _| {
             let first = stage.link.pairings()[0].expect("it was paired").program;
             stage.link.forget(&first);
         }),

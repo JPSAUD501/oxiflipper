@@ -2,8 +2,8 @@
 
 //! The files of recorded cases, opened by the crate of their family.
 
-use oxiflipper_cards::{Known, Memory};
 use oxiflipper_golden::Case;
+use oxiflipper_known_cards::{Known, Memory};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_nfc::blocks;
 use oxiflipper_nfc::file::load;

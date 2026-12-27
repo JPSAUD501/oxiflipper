@@ -1,10 +1,10 @@
 //! What the firmware does around the jobs, with a pretend device: who decides what is done, a link with programs, and the
 //! task of the card.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{InUse, Job, Needs, News, Runner, Why};
 use oxiflipper_client::{
     oxi::{Message, message::Body},
     pb::{Main, main::Content},
@@ -109,8 +109,8 @@ impl<'r> Stage<'r> {
     pub fn new(room: &'r Room) -> Self {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(room.device.card.clone());
-            serve(&mut storage, &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            let storage = RefCell::new(Storage::new(room.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
         });
         let link = Link::new(Areas::NONE.with(Area::Signals), [None; MOST_PAIRINGS], 1);
         let worker = tasks.add(work(room));
@@ -137,13 +137,13 @@ impl<'r> Stage<'r> {
 
     pub fn start_with(&mut self, order: Order) -> u32 {
         let number = self.link.begin("infrared", order.work.effect()).expect("nothing else runs");
-        self.put(number, order);
+        self.put(number, order).expect("nothing else runs");
         number
     }
 
-    fn put(&self, number: u32, order: Order) {
+    fn put(&self, number: u32, order: Order) -> Result<(), InUse> {
         let (effect, needs) = (order.work.effect(), order.work.needs());
-        self.room.jobs.start(Job { number, effect, needs, work: order }).expect("nothing else runs");
+        self.room.jobs.start(Job { number, effect, needs, work: order })
     }
 
     /// A program comes over the cable, and the person pairs it.
@@ -175,14 +175,16 @@ impl<'r> Stage<'r> {
         while let Some(order) = self.link.next(self.room.device.clock.time()) {
             match order {
                 link::Order::Start { job, asked: Request::SignalSend(_), .. } => {
-                    self.put(job, Order::asked(Work::Send { button: 0 }));
+                    if self.put(job, Order::asked(Work::Send { button: 0 })).is_err() {
+                        self.link.end(job, End::Failed(ProblemCode::Busy), JobFound::default());
+                    }
                 }
                 link::Order::Stop { job, code } => {
                     self.room.jobs.stop(job, Why::Link(code));
                 }
                 link::Order::Ask(question) => {
                     let mut token = [0; 16];
-                    self.room.device.random.fill(&mut token);
+                    self.room.device.random.fill(&mut token).expect("it never runs out");
                     self.link.decide(question.number, Decision::Yes(token));
                 }
                 link::Order::Close(_) => {}

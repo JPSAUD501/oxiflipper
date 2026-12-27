@@ -138,7 +138,7 @@ impl OwnName {
 }
 
 impl Value for OwnName {
-    const KIND: Kind = Kind::Text { most: 8 };
+    const KIND: Kind = Kind::Text { least: 0, most: 8 };
 
     fn say(&self, give: &mut dyn FnMut(&str)) {
         give(self.0.as_str());

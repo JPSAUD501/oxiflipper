@@ -47,10 +47,6 @@ impl Kind for HormannHsm {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == BITS
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         tell(Fact::Button((code.key() >> 8) as u8 & 0xF, None));
     }

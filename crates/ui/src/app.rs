@@ -2,6 +2,7 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
@@ -34,6 +35,8 @@ pub struct Device<'a> {
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
     pub(crate) goes: Goes,
+    /// What goes on beside the screen uses and does not give to a program.
+    pub(crate) taken: Needs,
 }
 
 impl Device<'_> {
@@ -208,6 +211,11 @@ pub trait App {
         None
     }
 
+    /// Takes what a program brings for the work that it asked for and that goes on. [`App::work`] has it from then on.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
@@ -231,17 +239,27 @@ pub struct Nature {
     pub is_awaited: bool,
     /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
-    /// go to another row. A question of [`Says::Asking`] is that anyway.
+    /// go to another row, but not to another answer of a question. A question of [`Says::Asking`] is that anyway. Back
+    /// is a no, and that is for everyone.
     pub is_only_for_person: bool,
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// What goes on under this screen, as the listening that its options lie over does. Its light stays, and it keeps the
+    /// device open, but Back here is only the way back to it.
+    pub beneath: Option<Signal>,
 }
 
 impl Nature {
     /// Nothing goes on, and it stays until the person leaves.
-    pub const STILL: Self =
-        Self { says: Says::Nothing, end: None, is_awaited: false, is_only_for_person: false, stays_open: false };
+    pub const STILL: Self = Self {
+        says: Says::Nothing,
+        end: None,
+        is_awaited: false,
+        is_only_for_person: false,
+        stays_open: false,
+        beneath: None,
+    };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {

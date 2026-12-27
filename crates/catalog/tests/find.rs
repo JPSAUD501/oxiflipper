@@ -2,7 +2,7 @@
 
 //! The finder tag, from a file on the card to what goes out, with the keys of the person and with a program.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::future::Future;
 
 use oxiflipper_area_files as files;
@@ -60,8 +60,8 @@ impl Room {
         {
             let mut tasks = Tasks::new();
             tasks.add(async {
-                let mut storage = Storage::new(self.parts.card.clone());
-                serve(&mut storage, &[&self.desks[0], &self.desks[1]], &self.parts.clock).await
+                let storage = RefCell::new(Storage::new(self.parts.card.clone()));
+                serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.parts.clock).await
             });
             tasks.add(async {
                 // Some tests have no card.

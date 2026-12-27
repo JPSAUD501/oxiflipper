@@ -38,39 +38,73 @@ use oxiflipper_files::Writer;
 use oxiflipper_infrared::Decoder;
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_signal::{Carrier, Decoder as _, Level, Pulse, Source};
-use oxiflipper_subghz::{Receiver, Selection};
+use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
 
 #[path = "../src/bench.rs"]
 mod bench;
+#[path = "../src/bluetooth.rs"]
+mod bluetooth;
 #[path = "../src/board.rs"]
 mod board;
 #[path = "../src/bus.rs"]
 mod bus;
+#[path = "../src/calendar.rs"]
+mod calendar;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
 mod display;
+#[path = "../src/feedback.rs"]
+mod feedback;
+#[path = "../src/flash.rs"]
+mod flash;
+#[path = "../src/header/mod.rs"]
+mod header;
+#[path = "../src/held.rs"]
+mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
 #[path = "../src/keys.rs"]
 mod keys;
+#[path = "../src/light.rs"]
+mod light;
+#[path = "../src/log.rs"]
+mod log;
+#[path = "../src/random.rs"]
+mod random;
+#[path = "../src/restart.rs"]
+mod restart;
+#[path = "../src/second_core.rs"]
+mod second_core;
+#[path = "../src/secrets.rs"]
+mod secrets;
 #[path = "../src/semaphore.rs"]
 mod semaphore;
 #[path = "../src/shared.rs"]
 mod shared;
 #[path = "../src/signals/mod.rs"]
 mod signals;
+#[path = "../src/sleep.rs"]
+mod sleep;
+#[path = "../src/speaker.rs"]
+mod speaker;
+#[path = "../src/strip.rs"]
+mod strip;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/usb.rs"]
+mod usb;
+#[path = "../src/watch.rs"]
+mod watch;
 
 use bench::Bench;
 use board::Board;
 use interrupts::Interrupts;
 use keys::Keys;
-use shared::{DisplayAndCard, Shared};
+use shared::{DisplayAndCard, HeaderPins, Shared};
 use signals::{Dma, Ear, ibutton, infrared, rfid, subghz};
 use turns::Turns;
 
@@ -112,7 +146,7 @@ impl Deref for InTheArena {
         unsafe extern "C" {
             static _arena_start: Report;
         }
-        // SAFETY: the arena has 140 KB at an address that suits any number, nothing else is in it, and whatever it starts
+        // SAFETY: the arena has 112 KB at an address that suits any number, nothing else is in it, and whatever it starts
         // with is a value of these.
         unsafe { &_arena_start }
     }
@@ -149,7 +183,7 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(draw(board.display, panel, &shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(press(board.keys)));
-    tasks.spawn(defmt::unwrap!(try_all(&shared.bench)));
+    tasks.spawn(defmt::unwrap!(try_all(&shared.bench, &shared.header)));
     loop {
         asm::wfi();
     }
@@ -162,7 +196,7 @@ async fn draw(wires: display::Wires, panel: Panel, bus: &'static Turns<DisplayAn
     const A_PICTURE: u32 = 64 * 3000;
     let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
     loop {
-        defmt::unwrap!(display.show(&Frame::new()).await);
+        defmt::unwrap!(display.show(bus.take().await, &Frame::new()));
         asm::delay(A_PICTURE);
         REPORT.pictures.fetch_add(1, Relaxed);
         REPORT.millis.store(Instant::now().as_millis() as u32, Relaxed);
@@ -217,9 +251,10 @@ async fn press(wires: keys::Wires) {
 }
 
 #[embassy_executor::task]
-async fn try_all(bench: &'static Turns<Bench>) {
+async fn try_all(bench: &'static Turns<Bench>, header: &'static Turns<HeaderPins>) {
     let mut turn = bench.take().await;
     let bench = &mut *turn;
+    let mut pins = header.take().await;
     for trial in 1..=u32::MAX {
         REPORT.trial.store(trial, Relaxed);
         let work = async {
@@ -233,7 +268,7 @@ async fn try_all(bench: &'static Turns<Bench>) {
                 7 => ask_a_key(bench).await,
                 8 => be_a_key(bench).await,
                 9 => find_a_reader(bench).await,
-                10 => send_infrared(bench).await,
+                10 => send_infrared(bench, &mut pins).await,
                 11 => send_subghz(bench).await,
                 12 => write_a_card(bench).await,
                 13 => be_a_card(bench).await,
@@ -408,15 +443,16 @@ async fn hear_subghz(bench: &mut Bench) {
     // The chip gives its data to the pin as it comes, on 433.92 MHz, and listens. None of it sends.
     order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
     let mut air = subghz::Air::new(bench.timer_2.reborrow(), dma!(bench), bench.subghz_data.reborrow());
-    let mut receiver = Receiver::new(Selection::ALL);
+    let mut codes = Engine::default();
+    codes.listen(Selection::ALL);
     loop {
         let Some(heard) = unless_ok(air.hear()).await else {
-            receiver = Receiver::new(Selection::ALL);
+            codes.listen(Selection::ALL);
             continue;
         };
         let found = match heard {
-            Heard::Pulse(pulse) => receiver.feed(pulse),
-            Heard::Silence => receiver.silence(),
+            Heard::Pulse(pulse) => codes.hear(pulse),
+            Heard::Silence => codes.silence(),
             Heard::Lost => None,
         };
         if let Some(code) = found {
@@ -546,7 +582,7 @@ async fn find_a_reader(bench: &mut Bench) {
 }
 
 /// From the slowest carrier to the fastest, with pulses as short as any code has.
-async fn send_infrared(bench: &mut Bench) {
+async fn send_infrared(bench: &mut Bench, pins: &mut HeaderPins) {
     for (frequency, duty) in [(10_000, 500_000), (38_000, 330_000), (56_000, 330_000), (1_000_000, 500_000)] {
         OK.wait().await;
         let light = infrared::Light::Inside(&mut bench.infrared_out);
@@ -557,8 +593,8 @@ async fn send_infrared(bench: &mut Bench) {
         judge(sent.is_ok());
     }
     OK.wait().await;
-    let has_module = infrared::has_module(bench.header.a7.reborrow()).await;
-    let light = infrared::Light::Module(bench.header.a7.reborrow());
+    let has_module = infrared::has_module(pins.a7.reborrow()).await;
+    let light = infrared::Light::Module(pins.a7.reborrow());
     let carrier = Carrier { frequency: 38_000, duty: 330_000 };
     let sent =
         infrared::send(bench.timer_1.reborrow(), dma!(bench), light, carrier, &mut Pulses::new(100, 100, 900)).await;

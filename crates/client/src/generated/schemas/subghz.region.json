@@ -1,0 +1,77 @@
+{
+  "name": "subghz.region",
+  "description": "Says where the Flipper may send, and how much time is left there. Only the person changes it, on the Flipper.",
+  "effect": "READS",
+  "longestMs": 10000,
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "country": {
+        "type": "string",
+        "maxLength": 2,
+        "description": "As in \"subghz.status\", and the next one too."
+      },
+      "limits": {
+        "type": "string",
+        "maxLength": 8
+      },
+      "bands": {
+        "type": "array",
+        "maxItems": 6,
+        "items": {
+          "type": "object",
+          "properties": {
+            "from": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "In hertz, and so is the next."
+            },
+            "to": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295
+            },
+            "power": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "In dBm."
+            },
+            "duty": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "How much of an hour it may send, in percent."
+            },
+            "minutes": {
+              "type": "integer",
+              "minimum": 0,
+              "maximum": 4294967295,
+              "description": "That was used up. In so many minutes there is some again."
+            }
+          },
+          "required": [
+            "from",
+            "to",
+            "power",
+            "duty",
+            "minutes"
+          ]
+        }
+      }
+    },
+    "required": [
+      "country",
+      "limits",
+      "bands"
+    ]
+  }
+}

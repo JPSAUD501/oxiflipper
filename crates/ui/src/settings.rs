@@ -5,6 +5,7 @@
 //! it.
 
 use oxiflipper_design::{Key, Turn};
+use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -179,11 +180,23 @@ options! {
         pub at_start: bool = true => @person Both("Locked at start", "Ligar bloqueado"),
         /// From the lock itself, without the passcode. It starts locked again.
         pub turns_off: bool = true => Both("Turn off while locked", "Desligar bloqueado"),
-        /// A program that is paired can then use the device, and open it.
+        /// What a paired program asks for by name goes on and begins there. It never opens the lock.
         pub usb: bool = false => @person Both("USB while locked", "USB bloqueado"),
         pub bluetooth: bool = false => @person Both("Bluetooth while locked", "Bluetooth bloqueado"),
         /// All that is on the device and on the card, after ten wrong passcodes.
         pub erase_after_ten: bool = false => @person Both("Delete after 10 wrong", "Apagar após 10 erros"),
+    }
+}
+
+impl Lock {
+    /// Whether a paired program that came this way works while the device is locked: the `works_locked` of its session.
+    pub const fn lets(&self, way: ActorWay) -> bool {
+        match way {
+            // The one on a computer has no cable of its own.
+            ActorWay::Usb | ActorWay::Simulator => self.usb,
+            ActorWay::Bluetooth => self.bluetooth,
+            ActorWay::Header => false,
+        }
     }
 }
 

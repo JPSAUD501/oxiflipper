@@ -190,6 +190,25 @@ A name is never taken for another one:
 - **When it worked:** say what was found, with the next action on OK. A result that needs no decision leaves by itself after about a second.
 - **When it did not:** a heading with what happened, and a sentence with what to try. A code only helps when someone can look it up, and it goes in the details.
 
+### How long a picture takes
+
+A picture is drawn in one go, and nothing else in the same task gets its turn before it is done. So the goal is 8 ms for the longest texts that an app can send, which are 3,780 bytes on one screen.
+
+**A text is laid out once for each picture, and nothing is kept for the next one.** That one pass goes through the whole text, says how long it is, and remembers where some of its lines start. Pages and the lines in sight begin again from the closest of them. To keep it from one picture to the next would not help the first one, which is the one that a person waits for. It would also need a place for it in every text that scrolls, and a way to know that the text is still the same.
+
+[`pictures_test`](../../firmware/examples/pictures_test.rs) counts it for 31 kinds of screen, with 25 texts in up to seven places and in every way to hold the device: `scripts/pictures-test/run.py`. In the emulator, at 16 ns for each instruction and not on a chip, which also waits for its flash:
+
+| | With what is mostly there | With the hardest texts |
+| --- | --- | --- |
+| Lists, menus and the launcher | 0.9 to 2.0 ms | 3.4 to 7.0 ms |
+| Messages, questions and what was found | 0.5 to 1.3 ms | 3.4 to 6.3 ms |
+| Pages and details to read | 1.0 to 2.0 ms | 4.5 to 7.7 ms |
+| Pages and details that OK runs or writes | 1.4 ms | 16.8 ms |
+| A number with facts, and a pad | 1.2 to 1.7 ms | 13.8 ms |
+| Everything else | 0.2 to 3.0 ms | 0.2 to 7.1 ms |
+
+Two rows are over the goal. Where OK runs or writes a text, each letter that the display does not have is spelled by its number, and a text of nothing else has thousands of lines. A number with 48 facts, or a pad with hundreds of letters on each key, draws all of them although they do not fit, and says that the picture is broken.
+
 ## Held in landscape, in the left hand, or in portrait
 
 The device has nothing that feels which way is up, so the person chooses, in the quick panel or in the settings. Every screen works in all of them, text entry included. The keys turn with the picture: Up is always the key that is up.
@@ -278,6 +297,7 @@ The same few signals everywhere, so that a person can use the device without loo
 | | Light | Vibration | Sound |
 | --- | --- | --- | --- |
 | **Done** | Green, once | One short | Two notes, going up |
+| **Done, with less**, where the person chose it for one kind of news | Green, once | One short, or none | None |
 | **Failed** | Red, twice | Two short | Two notes, going down |
 | **Working** | Blue, slow, while it lasts | None | None |
 | **Waiting**: it works, and something that it needs has not come | Blue, two short, while it lasts | None | None |

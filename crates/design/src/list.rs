@@ -89,6 +89,8 @@ pub struct Row<'a> {
     is_action: bool,
     /// Nothing else on the screen says what OK does with it.
     is_alone: bool,
+    /// See [`Self::coming`].
+    pub is_coming: bool,
 }
 
 /// Where the parts of a row go.
@@ -111,7 +113,12 @@ impl<'a> Row<'a> {
     pub fn fact(name: impl Into<Label<'a>>, value: impl Into<Label<'a>>) -> Self {
         let detail = Detail::Text(value.into());
         let (name, action, icon, picture, held) = (name.into(), None, None, None, None);
-        Self { name, action, icon, picture, held, detail, is_action: false, is_alone: false }
+        Self { name, action, icon, picture, held, detail, is_action: false, is_alone: false, is_coming: false }
+    }
+
+    /// One of a list that is read as the person goes through it, and that is not here yet. A program can only go to it.
+    pub fn coming() -> Self {
+        Self { is_coming: true, ..Self::fact("…", "") }
     }
 
     /// Something to do, such as "Lock", and not a thing to do something with.
@@ -123,6 +130,11 @@ impl<'a> Row<'a> {
         Self { is_alone: true, ..Self::of(action) }
     }
 
+    /// Whether it is [`Row::of`] an action.
+    pub const fn is_action(&self) -> bool {
+        self.is_action
+    }
+
     pub const fn icon(self, icon: Icon) -> Self {
         Self { icon: Some(icon), ..self }
     }
@@ -131,6 +143,11 @@ impl<'a> Row<'a> {
     /// the middle of that place, and what goes past its edges is left out, so it never covers a word.
     pub const fn picture(self, picture: &'a Drawing<'a>) -> Self {
         Self { picture: Some(picture), ..self }
+    }
+
+    /// What is in the place of the icon, when it is not one of ours.
+    pub const fn own_picture(&self) -> Option<&'a Drawing<'a>> {
+        self.picture
     }
 
     /// What OK does when it is held, beside what a press of it does: "Open" is a press and "Send" is held. A press only
@@ -154,7 +171,7 @@ impl<'a> Row<'a> {
         if self.icon.is_some() || self.picture.is_some() {
             name.take_left(if portrait { 11 } else { 12 });
         }
-        let needed = Weight::Regular.width(self.name.text);
+        let needed = Weight::Regular.width_or_more(self.name.text);
         let action = self.told().filter(|_| selected && self.has_mark(portrait));
         let mark = action.map_or(0, |action| action.mark_width() + 5);
         let detail = self.detail_beside(portrait, selected).width(portrait);
@@ -247,7 +264,7 @@ impl<'a> Row<'a> {
         }
         // A long name and a long value share the lines, and both go by. What OK does keeps its place beside them.
         let all = (canvas.height() - 1) / LINE;
-        let least = self.name.lines(name.width, Weight::Regular).min((all - i32::from(is_label_last)) / 2).max(1);
+        let least = self.name.lines_up_to((all - i32::from(is_label_last)) / 2, name.width, Weight::Regular).max(1);
         let most_value = all - least - i32::from(self.needs_line(&places, least));
         let value = if is_under { self.detail.lines(width).min(most_value) } else { 0 };
         let most = all - value;
@@ -284,7 +301,7 @@ impl<'a> Row<'a> {
             _ => canvas.offer(action),
         };
         if let Some(press) = self.action.filter(|_| self.held.is_some() && !portrait && has_label) {
-            let x = name.x + Weight::Regular.width(self.name.text) + 6;
+            let x = name.x + Weight::Regular.width_or_more(self.name.text) + 6;
             if x + press.width() + 3 <= name.right() {
                 press.draw(canvas, name.right() - press.width() - 2, 0, true);
             }
@@ -310,7 +327,7 @@ impl<'a> Row<'a> {
         } else if !portrait && !is_under {
             // The arrows of a choice are its marks, and they are not there yet.
             let place = Area::new(name.right() - WAIT, 2, WAIT, 7);
-            if name.x + Weight::Regular.width(self.name.text) + 6 <= place.x {
+            if name.x + Weight::Regular.width_or_more(self.name.text) + 6 <= place.x {
                 draw_wait(canvas, place);
             }
         }
@@ -330,7 +347,7 @@ impl Detail<'_> {
             Self::Choice(text) if !portrait => text.width(Weight::Regular) + ARROWS,
             Self::Text(text) | Self::News(text) | Self::Choice(text) => text.width(Weight::Regular) + 4,
             Self::Switch(_) => ON.width() + 4,
-            Self::Chosen(true) => CHOSEN.width() + 4,
+            Self::Chosen(true) => CHOSEN.width() + 2,
             Self::More => TO_RIGHT.width() + 3,
             Self::Carried => TO_UP.width() + 4,
             Self::Strength(_) => STRENGTH + 4,
@@ -457,6 +474,7 @@ impl List<'_> {
         (self.count > 0).then(|| within(self.selected, self.count))
     }
 
+    #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(selected) = self.selected() else { return };
         let (count, height, portrait) = (self.count as i32, canvas.height(), canvas.is_portrait());
@@ -468,7 +486,7 @@ impl List<'_> {
         };
         let mut area = canvas.area();
         // The lines of the selected row may be what leaves another one out of sight.
-        let has_bar = self.overflows(height - more_lines(area.width));
+        let has_bar = self.overflows(height) || self.overflows(height - more_lines(area.width));
         if has_bar {
             area.take_right(3);
         }

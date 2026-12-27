@@ -2,13 +2,13 @@
 
 use core::fmt::Write;
 
-use oxiflipper_cards::felica::japan::{Entry, Kind, Loading, Railway, Station};
-use oxiflipper_cards::lists::Lookup;
-use oxiflipper_cards::st25tb::intertic::{Intertic, Nature, Use};
-use oxiflipper_cards::type4::tmoney;
-use oxiflipper_cards::{Date, Known, Time};
 use oxiflipper_files::{Error, parts};
 use oxiflipper_golden::{Case, unquote};
+use oxiflipper_known_cards::felica::japan::{Entry, Kind, Loading, Railway, Station};
+use oxiflipper_known_cards::lists::Lookup;
+use oxiflipper_known_cards::st25tb::intertic::{Intertic, Nature, Use};
+use oxiflipper_known_cards::type4::tmoney;
+use oxiflipper_known_cards::{Date, Known, Time};
 use oxiflipper_nfc::blocks::{Message, Next, Talk};
 
 use super::common::{Files, hex, look};

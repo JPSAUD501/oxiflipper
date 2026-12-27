@@ -29,6 +29,8 @@ enum Said<'a> {
     /// How many rows there are.
     Rows(usize),
     Row(Line<'a>),
+    /// It is a page, with so many lines. All that are wanted follow, also the empty ones.
+    Page(Extent),
     /// How far it is from the first one.
     Line(usize, Label<'a>),
     /// A line that changes by itself, which does not make it another screen.
@@ -48,6 +50,15 @@ struct Line<'a> {
     is_news: bool,
     is_selected: bool,
     action: Option<Action<'a>>,
+    is_coming: bool,
+}
+
+/// How long a page is. What it has may be a part of a file, with so many bytes on each side of it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+struct Extent {
+    lines: usize,
+    before: usize,
+    after: usize,
 }
 
 type Each<'e> = &'e mut dyn FnMut(Said<'_>);
@@ -164,14 +175,18 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         }
         Content::Page(page) => match page.reading {
             Reading::Words(text) | Reading::Columns(text) => {
+                let all = pieces(page.notes).count() + pieces(text).count();
+                each(Said::Page(Extent { lines: all, before: page.before, after: page.after }));
                 let lines = pieces(page.notes).map(Label::from).chain(pieces(text).map(|piece| Name(piece).into()));
                 for (line, at) in lines.zip(0..).skip(window.first).take(window.lines) {
                     each(Said::Line(at, line));
                 }
             }
             Reading::Bytes(bytes) => {
+                let all = bytes.count.div_ceil(BYTES);
+                each(Said::Page(Extent { lines: all, ..Extent::default() }));
                 // A file may have millions of them, and what tells one screen from another needs no more than a part.
-                for at in (window.first..bytes.count.div_ceil(BYTES)).take(window.lines.min(LINES)) {
+                for at in (window.first..all).take(window.lines.min(LINES)) {
                     let mut line = Text::<SHORT>::from_format(format_args!("{:04X} ", at * BYTES));
                     for at in (at * BYTES..bytes.count).take(BYTES) {
                         // A text that has room takes all that it is given.
@@ -191,6 +206,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         Content::Keyboard { keyboard, words } => {
             let text = if keyboard.is_secret() { "" } else { keyboard.text() };
             say_lines([Name(text).into(), words.taken.into()], each);
+            keyboard.action(words).into_iter().for_each(|action| each(Said::Ok(action)));
         }
         Content::Typewriter { typewriter, words } => {
             let told = typewriter.told(words);
@@ -250,7 +266,8 @@ fn say_rows(list: &List<'_>, window: Window, each: Each<'_>) {
                 Detail::None | Detail::Chosen(false) | Detail::More => ("".into(), false),
             };
             let is_selected = at == selected;
-            each(Said::Row(Line { at, name: row.name, value, is_news, is_selected, action: row.action }));
+            let Row { name, action, is_coming, .. } = row;
+            each(Said::Row(Line { at, name, value, is_news, is_selected, action, is_coming }));
             // Another row has to be selected first.
             row.held.filter(|_| is_selected).into_iter().for_each(|held| each(Said::Held(held)));
         });
@@ -286,7 +303,8 @@ fn say_facts<'a>(
 ) {
     for (fact, at) in facts.zip(0..).skip(window.first).take(window.rows) {
         let (name, value) = (fact.name.into(), value(fact.value));
-        each(Said::Row(Line { at, name, value, is_news: false, is_selected: false, action: None }));
+        let (is_news, is_selected, is_coming) = (false, false, false);
+        each(Said::Row(Line { at, name, value, is_news, is_selected, action: None, is_coming }));
     }
 }
 
@@ -296,9 +314,9 @@ fn say_pad(pad: &Pad<'_>, window: Window, each: Each<'_>) {
     let mut key = |key: Key, name: &str, does: Option<Action<'_>>| {
         if window.has_row(key as usize) {
             let value = ["Up", "Down", "Left", "Right", "OK", "Back"][key as usize].into();
-            let row =
-                Line { at: key as usize, name: name.into(), value, is_news: false, is_selected: false, action: does };
-            each(Said::Row(row));
+            let (at, name, action) = (key as usize, name.into(), does);
+            let (is_news, is_selected, is_coming) = (false, false, false);
+            each(Said::Row(Line { at, name, value, is_news, is_selected, action, is_coming }));
         }
     };
     for (axis, keys) in [(pad.vertical, [Key::Up, Key::Down]), (pad.horizontal, [Key::Left, Key::Right])] {
@@ -313,7 +331,7 @@ fn say_pad(pad: &Pad<'_>, window: Window, each: Each<'_>) {
             }
             Axis::Pair(one, other) => {
                 for (at, side) in keys.into_iter().zip([one, other]) {
-                    let words = side.as_ref().map_or("", Side::words);
+                    let words = side.map_or("", Side::words);
                     let press = Action::press(words);
                     key(at, words, side.map(|side| if side.is_command() { press.sends() } else { press }));
                 }
@@ -414,6 +432,7 @@ struct KeptRow {
     name: Words<TEXT>,
     value: Words<SHORT>,
     is_selected: bool,
+    is_coming: bool,
     ok: Option<Does>,
 }
 
@@ -426,6 +445,7 @@ impl KeptRow {
             text: Some(oxi::Text { text: self.name.text.as_str(), is_from_outside }),
             value: self.value.text.as_str(),
             is_selected: self.is_selected,
+            is_coming: self.is_coming,
             ok: self.ok.as_ref().map(Does::lend),
         }
     }
@@ -433,8 +453,24 @@ impl KeptRow {
 
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Kept {
-    Rows { count: usize, first: usize, rows: [Option<KeptRow>; ROWS] },
-    Lines([Option<Words<TEXT>>; LINES]),
+    Rows {
+        count: usize,
+        first: usize,
+        rows: [Option<KeptRow>; ROWS],
+    },
+    Lines {
+        extent: Extent,
+        first: usize,
+        /// The lines are those of a page, which has empty ones too. Any other screen says only what there is.
+        is_page: bool,
+        lines: [Option<Words<TEXT>>; LINES],
+    },
+}
+
+impl Kept {
+    const fn lines(extent: Extent, first: usize, is_page: bool) -> Self {
+        Self::Lines { extent, first, is_page, lines: [const { None }; LINES] }
+    }
 }
 
 /// A screen as data, for `screen.look`. It keeps what it says, because the screen may be another one by the time that
@@ -462,7 +498,7 @@ impl Look {
             says,
             is_locked,
             title: Words::default(),
-            content: Kept::Lines([const { None }; LINES]),
+            content: Kept::lines(Extent::default(), 0, false),
             ok: None,
             held: None,
             back: Text::default(),
@@ -491,10 +527,16 @@ impl Look {
                     rows: &rows[..filled],
                 })
             }
-            Kept::Lines(kept) => {
+            Kept::Lines { extent, first, lines: kept, .. } => {
                 let filled = kept.iter().flatten().count();
                 lines = array::from_fn::<_, LINES, _>(|at| kept[at].as_ref().map(Words::lend).unwrap_or_default());
-                oxi::ScreenContent::Lines(oxi::ScreenLines { lines: &lines[..filled] })
+                oxi::ScreenContent::Lines(oxi::ScreenLines {
+                    lines: &lines[..filled],
+                    count: extent.lines as u32,
+                    first: *first as u32,
+                    bytes_before: extent.before as u32,
+                    bytes_after: extent.after as u32,
+                })
             }
         };
         with(&oxi::Screen {
@@ -524,19 +566,29 @@ impl Look {
                     && let Some(free) = rows.iter_mut().find(|row| row.is_none())
                 {
                     *free = Some(KeptRow {
-                        node: if line.action.is_some() { node(line.at) } else { 0 },
+                        node: if line.action.is_some() || line.is_coming { node(line.at) } else { 0 },
                         name: Words::of(line.name),
                         value: Words::of(line.value),
                         is_selected: line.is_selected,
+                        is_coming: line.is_coming,
                         ok: line.action.map(Does::of),
                     });
                 }
             }
-            Said::Line(_, line) | Said::News(line) if line.text().is_empty() => {}
+            Said::Page(extent) => self.content = Kept::lines(extent, from.min(extent.lines), true),
             Said::Line(_, line) | Said::News(line) => {
-                if let Kept::Lines(lines) = &mut self.content
-                    && let Some(free) = lines.iter_mut().find(|line| line.is_none())
-                {
+                let Kept::Lines { extent, first, is_page, lines } = &mut self.content else { return };
+                if !*is_page {
+                    if line.text().is_empty() {
+                        return;
+                    }
+                    extent.lines += 1;
+                    *first = from.min(extent.lines);
+                    if extent.lines <= from {
+                        return;
+                    }
+                }
+                if let Some(free) = lines.iter_mut().find(|line| line.is_none()) {
                     *free = Some(Words::of(line));
                 }
             }
@@ -602,7 +654,7 @@ impl Eye for Digest {
         self.add(&[kind(seen) as u8]);
         say(seen, Window::ALL, &mut |said| match said {
             Said::Title(title) => self.add(title.text().as_bytes()),
-            Said::Rows(count) => self.add(&count.to_le_bytes()),
+            Said::Rows(count) | Said::Page(Extent { lines: count, .. }) => self.add(&count.to_le_bytes()),
             Said::Row(line) => {
                 self.add(&line.at.to_le_bytes());
                 self.add(line.name.text().as_bytes());
@@ -628,6 +680,8 @@ pub(crate) enum Way {
     Press(Key),
     /// It is selected, and OK does it.
     Ok,
+    /// It is selected, and is not read yet.
+    Coming,
     /// This key takes the selection closer. So many are left.
     Step { key: Key, left: usize },
 }
@@ -642,10 +696,11 @@ impl Eye for Finder {
     fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
         let Some(wanted) = self.node.checked_sub(1).map(|at| at as usize) else { return };
         let is_pad = matches!(seen, Seen::View(View { content: Content::Pad(_), .. }));
-        let (mut selected, mut is_there, mut is_carried) = (None, false, false);
+        let (mut selected, mut is_there, mut is_coming, mut is_carried) = (None, false, false, false);
         say(seen, Window { rows: 1, ..Window::from(wanted) }, &mut |said| {
             if let Said::Row(line) = said {
-                is_there |= line.at == wanted && line.action.is_some();
+                is_coming |= line.at == wanted && line.is_coming;
+                is_there |= line.at == wanted && (line.action.is_some() || line.is_coming);
                 if line.is_selected {
                     selected = Some(line.at);
                     is_carried = line.value.text() == CARRIED && !line.value.is_from_outside();
@@ -656,7 +711,7 @@ impl Eye for Finder {
             _ if !is_there => None,
             None if is_pad => Key::ALL.get(wanted).copied().map(Way::Press),
             None => None,
-            Some(selected) if selected == wanted => Some(Way::Ok),
+            Some(selected) if selected == wanted => Some(if is_coming { Way::Coming } else { Way::Ok }),
             Some(_) if is_carried => None,
             Some(_) if let Seen::Launcher { launcher, turn, .. } = seen => {
                 launcher.way(wanted, turn).map(|(key, left)| Way::Step { key, left })

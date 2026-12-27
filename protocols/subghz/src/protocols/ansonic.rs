@@ -36,10 +36,6 @@ impl Kind for Ansonic {
     type Listener = Ears<Self>;
     type Frame = Code;
 
-    fn fits(bits: u16) -> bool {
-        bits == 12
-    }
-
     fn facts(code: &Code, _secret: &Secret, tell: &mut dyn FnMut(Fact)) {
         let key = code.key() as u32;
         tell(Fact::Button((key >> 1 & 3) as u8, None));

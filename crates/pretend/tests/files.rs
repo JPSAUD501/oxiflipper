@@ -6,8 +6,9 @@ use std::cell::{Cell, RefCell};
 use std::future::Future;
 use std::ops::ControlFlow;
 
+use embassy_futures::join::join;
 use oxiflipper_files::{Data, Field, Line, Place as TextPlace};
-use oxiflipper_ports::{Desk, Files, Folder, Settings, Slot, Stored, Unkept, serve};
+use oxiflipper_ports::{Desk, Files, Folder, Settings, Slot, Stored, Unkept, refuse_late, serve};
 use oxiflipper_pretend::{Card, Device, Tasks};
 use oxiflipper_storage::{Error, Place, Stamp, Storage};
 
@@ -31,8 +32,8 @@ impl Room {
     fn tasks(&self) -> Tasks<'_> {
         let mut tasks = Tasks::new();
         tasks.add(async {
-            let mut storage = Storage::new(self.device.card.clone());
-            serve(&mut storage, &[&self.desks[0], &self.desks[1]], &self.device.clock).await
+            let storage = RefCell::new(Storage::new(self.device.card.clone()));
+            serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.device.clock).await
         });
         tasks
     }
@@ -182,6 +183,104 @@ fn a_file_that_is_being_saved_goes_first_and_the_others_wait() {
     assert_eq!(*order.borrow(), ["first", "second"]);
     assert_eq!(room.card().names("nfc"), ["first", "second"]);
     assert_eq!(room.card().file("nfc/second"), Some(vec![2; 3000]));
+}
+
+/// The card is being prepared, or somebody formats it, and the person goes back.
+#[test]
+fn what_was_given_up_before_the_card_came_is_not_done() {
+    let room = Room::new();
+    let [old, new] = ["old", "new"].map(|name| NFC.path(name).expect("a name"));
+    room.card().put("nfc/old", b"mine");
+    let is_there = Cell::new(true);
+    let storage = RefCell::new(Storage::new(room.device.card.clone()));
+    let desks = [&room.desks[0], &room.desks[1]];
+    let size = Cell::new(None);
+    let mut tasks = Tasks::new();
+    tasks.add(serve(
+        async || {
+            while !is_there.get() {
+                <dyn oxiflipper_ports::Clock>::sleep(&room.device.clock, 10).await;
+            }
+            storage.borrow_mut()
+        },
+        &desks,
+        &room.device.clock,
+    ));
+    tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
+    tasks.settle();
+
+    for step in &[0, 1, 2, 3] {
+        is_there.set(false);
+        let given_up = tasks.add(async {
+            let mut files = room.files();
+            match *step {
+                0 => files.delete(old).await.expect("it is there"),
+                1 => files.rename(old, new).await.expect("it is free"),
+                2 => files.replace(old, new).await.expect("it is there"),
+                _ => files.save(new).await.expect("room").finish().await.expect("room"),
+            }
+        });
+        tasks.run_for(&room.device.clock, 100);
+        tasks.drop(given_up);
+        // At the same desk, while the card is still away.
+        let asked = tasks.add(async { size.set(Some(room.files().stat(old).await.map(|info| info.size))) });
+        tasks.run_for(&room.device.clock, 100);
+        is_there.set(true);
+        tasks.run_for(&room.device.clock, 100);
+        assert!(tasks.is_over(asked) && storage.try_borrow().is_ok(), "{step}");
+        assert_eq!((size.take(), room.card().names("nfc")), (Some(Ok(4)), vec!["old".to_owned()]), "{step}");
+    }
+}
+
+/// A card can take longer to be prepared than anybody waits for one that is in use, and that is not the same.
+#[test]
+fn whoever_waits_too_long_is_told_that_the_card_is_in_use_unless_it_is_prepared() {
+    let room = Room::new();
+    let clock = &room.device.clock;
+    let is_preparing = Cell::new(true);
+    let storage = RefCell::new(Storage::new(room.device.card.clone()));
+    let lend = async || {
+        while is_preparing.get() {
+            <dyn oxiflipper_ports::Clock>::sleep(clock, 10).await;
+        }
+        storage.borrow_mut()
+    };
+    let desks = [&room.desks[0], &room.desks[1]];
+    let [slow, quick] = ["slow", "quick"].map(|name| NFC.path(name).expect("a name"));
+    let heard = RefCell::new(Vec::new());
+    let is_mounted = Cell::new(false);
+    let mut tasks = Tasks::new();
+    tasks.add(async { join(serve(lend, &desks, clock), refuse_late(&desks, clock, || is_preparing.get())).await });
+    tasks.add(async { is_mounted.set(Slot::new(&room.desks[1]).mount().await.is_ok()) });
+    tasks.run_for(clock, 10_000);
+    assert!(!is_mounted.get());
+    is_preparing.set(false);
+    tasks.run_for(clock, 100);
+    assert!(is_mounted.get());
+
+    tasks.add(async {
+        let mut files = room.files();
+        let mut saving = files.save(slow).await.expect("room");
+        for _ in 0..5 {
+            saving.write(&[1; 100]).await.expect("room");
+            <dyn oxiflipper_ports::Clock>::sleep(clock, 1000).await;
+        }
+        saving.finish().await.expect("room");
+    });
+    tasks.settle();
+    tasks.add(async {
+        // The second time it is over before anybody lost their patience.
+        for _ in 0..2 {
+            let saved = match Files::new(&room.desks[1]).save(quick).await {
+                Ok(saving) => saving.finish().await,
+                Err(error) => Err(error),
+            };
+            heard.borrow_mut().push((clock.time(), saved));
+        }
+    });
+    tasks.run_for(clock, 20_000);
+    assert_eq!(*heard.borrow(), [(13_100, Err(Error::InUse)), (15_100, Ok(()))]);
+    assert_eq!(room.card().file("nfc/slow"), Some(vec![1; 500]));
 }
 
 #[test]
