@@ -13,7 +13,7 @@ Oxiflipper takes [Momentum](https://github.com/Next-Flip/Momentum-Firmware) as i
 
 ## Status
 
-**In the making, and never run on a device.** Do not install it on a Flipper you use.
+**In the making, and never run on a device.** Do not install it on a Flipper you use. [Installing](docs/install.md) says how it will go, how to get back to Momentum or the original firmware, and what does not work yet.
 
 The firmware builds for the chip, drives the display and reads the keys. A person can open the menu, choose between English and Portuguese, and see the version. The screens above come from the simulator, which runs the same code.
 

@@ -6,13 +6,13 @@ members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
     "firmware/program", "firmware/rescue",
     "tools/budget", "tools/bundle", "tools/crash", "tools/libraries", "tools/modules", "tools/oracle/compare",
-    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/starter",
+    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/release", "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/libraries",
     "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
-    "tools/starter",
+    "tools/release", "tools/starter",
 ]
 
 [workspace.package]
