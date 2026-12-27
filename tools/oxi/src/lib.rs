@@ -19,4 +19,5 @@ pub mod picture;
 mod script;
 pub mod simulate;
 mod text;
+mod theme;
 pub mod update;

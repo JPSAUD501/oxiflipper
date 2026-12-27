@@ -10,14 +10,17 @@
 
 mod card;
 pub mod clock;
+mod display;
 mod flash;
 pub mod jump;
 pub mod kept;
 mod keys;
 pub mod light;
+mod memory;
 pub mod pins;
 pub mod radios;
 
 pub use card::{Slot, has_card, open_slot};
+pub use display::Display;
 pub use flash::{Chip, options};
 pub use keys::Keys;

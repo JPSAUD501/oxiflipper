@@ -29,16 +29,21 @@ impl Card {
     const COUNT: u32 = 32 * 1024;
 
     pub(crate) fn new() -> Self {
-        Self::of(Self::COUNT)
+        Self::with_blocks(Self::COUNT)
     }
 
     /// An empty one that has room for so many bytes, as a few files in a folder.
     pub fn with_room_for(bytes: usize) -> Self {
         let twice = u32::try_from(bytes / BLOCK).unwrap_or(u32::MAX).saturating_mul(2);
-        Self::of(twice.max(Self::COUNT))
+        Self::with_blocks(twice.max(Self::COUNT))
     }
 
-    fn of(count: u32) -> Self {
+    /// One of another size, with a file system and no files.
+    ///
+    /// # Panics
+    ///
+    /// When it is too small for a file system.
+    pub fn with_blocks(count: u32) -> Self {
         let card = Self(Rc::new(RefCell::new(Inside {
             blocks: BTreeMap::new(),
             count,
@@ -58,6 +63,10 @@ impl Card {
     /// The same card, with what it had.
     pub fn put_in(&self) {
         self.0.borrow_mut().is_out = false;
+    }
+
+    pub(crate) fn is_out(&self) -> bool {
+        self.0.borrow().is_out
     }
 
     /// Every block after so many more fails like this, until [`Card::heal`]. One that is [`Fault::Gone`] fails to read

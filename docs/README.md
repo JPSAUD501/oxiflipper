@@ -3,6 +3,7 @@
 Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what to read before each area.
 
 - [Parity](product/parity.md): what there is to build, and when it counts as done. [Its ledger](product/parity/README.md) has every single thing, one per line.
+- [Recordings](product/recordings.md): how to help with a remote or a card that is not recognized, and how a recording becomes a test.
 - [Architecture](architecture/overview.md): the crates, the boundary between them, and the decisions behind it.
 - [Areas](architecture/areas.md): how to add a thing that a person uses the device for, with its screens.
 - [Scripts](architecture/scripts.md): what was decided about them, and what runs them on the device.

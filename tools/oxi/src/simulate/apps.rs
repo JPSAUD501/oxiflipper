@@ -31,14 +31,14 @@ pub struct Installed {
 }
 
 /// Those with this in their name, as the person reads it.
-pub fn list(card: &Card, query: &str) -> Vec<Listed> {
+pub fn list(card: &mut Card, query: &str) -> Vec<Listed> {
     let mut apps = Vec::new();
     for folder in card.list(APPS).unwrap_or_default().into_iter().filter(|entry| entry.size.is_none()) {
         let folder = format!("{APPS}/{}", folder.name);
         for (file, content) in card.files_in(&folder) {
             let Some(stem) = file.strip_suffix(".oxi") else { continue };
             let path = format!("{folder}/{file}");
-            let listed = match Package::read(content.to_vec()) {
+            let listed = match Package::read(content) {
                 Ok(Package { id, name, version, group, .. }) => {
                     Listed { id, name, version, path, is_game: group == "Games", refusal: "" }
                 }
@@ -64,7 +64,7 @@ pub fn list(card: &Card, query: &str) -> Vec<Listed> {
 
 /// The file is moved to its place, and the one that is there goes to the trash.
 pub fn install(card: &mut Card, path: &str, group: &str, may_be_unsigned: bool) -> Result<Installed, ProblemCode> {
-    let content = card.read(path).map_err(code)?.to_vec();
+    let content = card.read(path).map_err(code)?;
     let Package { id, version, .. } = Package::read(content).map_err(|refusal| match refusal {
         Refusal::NotAnApp | Refusal::Cut | Refusal::Changed => ProblemCode::Invalid,
         _ => ProblemCode::Unsupported,

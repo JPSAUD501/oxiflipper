@@ -9,7 +9,7 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Area, Around, At, Card, Returned, Route, Spot, Step, To, has},
+    area::{Answer, Area, Around, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
     guests::{Arrival, Guest},
@@ -188,7 +188,7 @@ const fn apart(beside: Beside) -> Option<usize> {
         Beside::FiveVolts => Some(0),
         Beside::Beacon => Some(1),
         Beside::Asked => Some(2),
-        Beside::Listening | Beside::Gps => None,
+        Beside::Listening | Beside::Gps | Beside::Lock => None,
     }
 }
 
@@ -236,6 +236,8 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
 impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     const LEADS: Leads = Leads(R::AREAS);
 
+    /// Apart, or whoever gives it to the shell would have it on the stack twice.
+    #[inline(never)]
     pub fn new(mut memory: M) -> Self {
         let mut system = Self {
             first: R::first(&mut memory),
@@ -362,6 +364,27 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     ) -> Step {
         let (top, options) = self.top_mut();
         what(top, &mut With { options, device })
+    }
+
+    /// Tells something to every area that is open and says to each whether it is on. What the one that is on wants after it
+    /// comes back.
+    fn tell_all(
+        &mut self,
+        device: &mut Device<'_>,
+        mut tell: impl FnMut(&mut dyn Screens<R>, &mut With<'_, '_, R>, bool) -> Step,
+    ) -> Step {
+        let on = self.place();
+        let mut step = Step::Here(Change::Stay);
+        let mut places = [None; OPEN + 1];
+        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
+        for place in places.into_iter().flatten() {
+            let Some((here, options)) = self.at_mut(place) else { continue };
+            let own = tell(here, &mut With { options, device }, place == on);
+            if place == on {
+                step = own;
+            }
+        }
+        step
     }
 
     /// What stands in for the screen that is on.
@@ -650,9 +673,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         if part.area == 0 {
             // The first screen is there already, under what is open. So to go there closes all of that. The person sees
             // what they throw away with it, and a program that says a name does not.
-            let is_unsaved = self.rooms.iter().flatten().any(|(_, here)| here.screens().is_unsaved())
-                || self.folded.iter().flatten().any(|left| matches!(left, Left::Away(_)));
-            if way == Way::ForProgram && is_unsaved {
+            if way == Way::ForProgram && self.is_unsaved() {
                 return Err(Lack::Not(ProblemCode::Busy));
             }
             if to == To::Screen(At::START) {
@@ -745,8 +766,11 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     fn follow_here(&mut self, step: Step, device: &mut Device<'_>) -> Change {
         match step {
             Step::Here(change) => change,
-            Step::Leave => self.leave(None, device),
-            Step::Give(answer) => self.leave(Some(answer), device),
+            Step::Leave => self.leave(Returned::Left, device),
+            Step::Give(answer) => self.leave(Returned::Answer(&answer), device),
+            // What is under it did not ask for what a program opened.
+            Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
+            Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
             Step::Card(mut trouble) => {
                 if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
                     *bytes = bytes.or(self.lacks);
@@ -762,14 +786,14 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
     }
 
-    fn leave(&mut self, answer: Option<Answer>, device: &mut Device<'_>) -> Change {
+    fn leave(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
         // There is nowhere to go from the first screen.
         let Some(last) = self.links().count().checked_sub(1) else { return Change::Stay };
         if let Some(Link::Open(at)) = self.chain[last].take() {
             self.rooms[at] = None;
         }
         self.is_asked = false;
-        self.unfold(answer.as_ref().map_or(Returned::Left, Returned::Answer), device)
+        self.unfold(with, device)
     }
 
     /// The one that is on now may have no room any more. The file that a spot is about may be gone, and then the one before
@@ -917,7 +941,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                 return self.unfold(Returned::Left, device);
             }
             What::GoesOn { came: None, .. } if self.top_mut().0.retreat() => return Change::Returned,
-            What::GoesOn { .. } if has_failed => return self.leave(None, device),
+            What::GoesOn { .. } if has_failed => return self.leave(Returned::Left, device),
             What::GoesOn { is_back, .. } => *is_back = true,
         }
         self.loading = Some(loading);
@@ -1099,6 +1123,10 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.all().find_map(|(place, here)| Some((here.beside(beside)?, place)))
     }
 
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        self.first.backdrop()
+    }
+
     fn lasting(&self, beside: Beside) -> Option<Ticket> {
         let work = R::lasting(beside, &self.options)?;
         let mark = Kept::beside(self.apart[apart(beside)?].as_ref(), &work);
@@ -1153,25 +1181,18 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let is_between = self.last_folded().is_some();
         let before = self.card.replace(card);
-        let on = self.place();
-        let mut step = Step::Here(Change::Stay);
         let mut is_other = false;
-        let mut places = [None; OPEN + 1];
-        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
-        for place in places.into_iter().flatten() {
-            let Some((here, options)) = self.at_mut(place) else { continue };
-            let own = here.sd_card(card, &mut With { options, device });
-            if place == on {
-                step = own;
-            }
-            let Some(stood) = here.stood() else { continue };
+        let step = self.tell_all(device, |here, with, is_on| {
+            let step = here.sd_card(card, with);
+            let Some(stood) = here.stood() else { return step };
             let is_another = stood.stand.hear(before, card);
             stood.is_back = match card {
                 SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
                 _ => None,
             };
-            is_other |= is_another && place == on;
-        }
+            is_other |= is_another && is_on;
+            step
+        });
         // The ones below hear of it when the person comes back to them.
         let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
             None if is_between => Change::Stay,
@@ -1186,6 +1207,13 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             Some(loading) if loading.is_about_card() && is_usable => self.load_again(device),
             _ => change,
         };
+        self.done(change, device)
+    }
+
+    fn lists_changed(&mut self, device: &mut Device<'_>) -> Change {
+        let is_between = self.last_folded().is_some();
+        let step = self.tell_all(device, |here, with, _| here.lists_changed(with));
+        let change = if is_between { Change::Stay } else { self.follow_here(step, device) };
         self.done(change, device)
     }
 
@@ -1247,6 +1275,34 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.opened_for_program(opened, part, device)
     }
 
+    fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        let route = Route::Spot(spot.clone());
+        let part = Self::part_of(&route).ok_or(ProblemCode::NotFound)?;
+        self.admit_program()?;
+        let opened = self.go_to(&route, Way::ForProgram, device);
+        self.opened_for_program(opened, part, device)
+    }
+
+    fn keep(&mut self) {
+        self.is_asked = false;
+    }
+
+    fn is_open(&self, place: Place) -> bool {
+        self.all().any(|(open, _)| open == place)
+    }
+
+    fn close_for_program(&mut self, place: Place, device: &mut Device<'_>) -> Change {
+        let mut change = Change::Stay;
+        while place.opening != 0
+            && self.is_open(place)
+            && (self.place() == place || self.is_asked)
+            && !self.top().is_unsaved()
+        {
+            change = self.leave(Returned::Left, device);
+        }
+        self.done(change, device)
+    }
+
     fn go(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let route = Route::Spot(spot.clone());
         let change = match (self.go_to(&route, Way::Over, device), Self::part_of(&route)) {
@@ -1304,6 +1360,11 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         Some(&mut self.options)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.rooms.iter().flatten().any(|(_, here)| here.screens().is_unsaved())
+            || self.folded.iter().flatten().any(|left| matches!(left, Left::Away(_)))
     }
 
     fn found(&self) -> JobFound<'_> {

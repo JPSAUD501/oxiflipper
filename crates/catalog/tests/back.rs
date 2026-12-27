@@ -460,9 +460,7 @@ impl Play {
 
     fn down(&mut self, key: Key) {
         self.down[key as usize] = true;
-        if let Some(going) = self.going.as_mut().filter(|_| key != Key::Back) {
-            going.is_touched |= going.order.permit.is_none();
-        }
+        self.uses(key);
         let going = self.of_program();
         // A real switch turns with the arrows as well.
         self.is_turned |= matches!(key, Key::Ok | Key::Left | Key::Right) && self.sends();
@@ -482,8 +480,16 @@ impl Play {
         self.run();
     }
 
+    /// The person uses the screen. A row opens as OK goes up, and the job may have begun while the key was down.
+    fn uses(&mut self, key: Key) {
+        if let Some(going) = self.going.as_mut().filter(|_| key != Key::Back) {
+            going.is_touched |= going.order.permit.is_none();
+        }
+    }
+
     fn up(&mut self, key: Key) {
         self.down[key as usize] = false;
+        self.uses(key);
         self.shell.up(key, self.now);
         self.run();
     }
@@ -526,7 +532,8 @@ impl Play {
 
     /// The link takes this, and has one number at a time.
     fn send(&mut self) -> Result<(), ProblemCode> {
-        let request = Request::SignalSend(SignalSend { path: "/ext/infrared/TV.ir", button: "Power", times: 1 });
+        let request =
+            Request::SignalSend(SignalSend { path: "/ext/infrared/TV.ir", button: "Power", ..SignalSend::default() });
         if self.going.is_some() {
             return self.shell.press_key(0, Key::Down, false);
         }
@@ -625,8 +632,8 @@ impl Play {
             if self.shell.app().nature().says == Says::Critical {
                 return;
             }
-            // Nothing is under these two: the way ends on one, and a device that is new begins on the other.
-            if ["home.dolphin", "home.start.language"].iter().any(|end| before.starts_with(end)) {
+            // Nothing is under this one.
+            if before.starts_with("home.dolphin") {
                 return;
             }
             let picture = self.shell.draw();
@@ -638,7 +645,8 @@ impl Play {
                 at + 1
             );
         }
-        panic!("{MOST} times Back, and it is still on {}", self.read());
+        let last = self.read();
+        assert!(last.starts_with("home.dolphin"), "{MOST} times Back, and it is still on {last}");
     }
 }
 

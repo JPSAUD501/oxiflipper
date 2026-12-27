@@ -63,6 +63,9 @@ impl Known {
                 Right::Radio => AppGetResultRightName::Radio,
                 Right::Card => AppGetResultRightName::Card,
                 Right::Internet => AppGetResultRightName::Internet,
+                Right::Accessory => AppGetResultRightName::Accessory,
+                Right::Terminal => AppGetResultRightName::Terminal,
+                Right::Identity => AppGetResultRightName::Identity,
             };
             *told = AppGetResultRight { name, is_allowed };
             self.asked += 1;

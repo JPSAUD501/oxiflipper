@@ -29,6 +29,8 @@ A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bi
 | `Unread` | The card gave an error, which comes with it. |
 | `Unknown` | This firmware has no module of that name. |
 
+What a person sees then, and how the files come back, is in [Update and recovery](update.md#the-parts-on-the-card).
+
 Until every byte is right, nothing of the file runs, and after a refusal its memory is free. The hash is also there to find a mistake of a card. It does not keep out someone who can write to flash.
 
 **While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 50,000 instructions, so other work waits for about a millisecond at most, however large the module is. Back can stop it there, and then its memory is free too.
@@ -37,7 +39,7 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 80 KB of RAM to what is always there, with the stack at their end. The other 112 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 46 KB without the stack, and 22 of them are the shell with the first screen and room for the areas that show today. The deepest that the stack gets is while the shell is made, because it is there once more until it is in its place. When the shell holds only the areas that are open, the arena gets 24 KB of this back.
+[`memory.x`](../../firmware/memory.x) gives the first 80 KB of RAM to what is always there, with the stack at their end. The other 112 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 51 KB without the stack, and 22 of them are the shell with the first screen and room for the areas that are open. The deepest that the stack gets is while the shell is made, because it is there once more until it is in its place.
 
 **The last 3 KB of the arena are the stack of who writes down a crash.** Nothing goes on after that, so it costs no memory of its own, and whatever was there is lost. An app can have closed that memory with the protection, and DMA can still write a signal there, so [`crash.rs`](../../firmware/src/crash.rs) turns off the protection and every channel of DMA before it puts anything on that stack.
 

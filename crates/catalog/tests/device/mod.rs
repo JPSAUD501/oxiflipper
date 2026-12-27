@@ -67,8 +67,11 @@ impl<M: Memory> Device<M> {
         loop {
             let order = self.next(&mut begin)?;
             let Work::Home(work) = &order.work else { return Some(order) };
-            let is_first_start = matches!(work, home::Work::Things);
-            let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
+            let found = match work {
+                home::Work::Things => home::Found::Things(false),
+                home::Work::Waits => home::Found::Waits(home::Waits { is_read: true, ..Default::default() }),
+                _ => home::Found::Count(0),
+            };
             self.shell.tell(order.number, Told::Found(Found::Home(found)));
             self.shell.tell(order.number, Told::Over(Ending::Done));
         }

@@ -171,6 +171,8 @@ impl Subghz {
                 self.sheet.set_lists(Lists::NONE);
             }
             _ if self.is_old && self.facts().is_some() => self.is_old = false,
+            // The screens under this one would only ask for the same thing again.
+            _ if self.about().is_some() && self.facts().is_none() => return self.leave_thing(),
             // The screens under this one about the same thing would want to read it too.
             _ if self.about().is_some() => return self.leave_thing(),
             _ => return self.leave(),
@@ -236,7 +238,7 @@ impl Subghz {
                     Some(Why::Barred(Barred::OutOfReach)) => (words::OUT_OF_REACH, sight.say(CANNOT_REACH)),
                     Some(Why::Barred(Barred::TimeUp { minutes: left })) => {
                         let limit = sight.say(Both("Limit of your region: wait", "Limite da região: espere"));
-                        minutes = Line::from_format(format_args!("{limit} {left} min"));
+                        minutes = Line::from_format(format_args!("{limit} {left}\u{a0}min"));
                         (TIME_IS_UP, minutes.as_str())
                     }
                     _ => (ONLY_LISTENING, sight.say(NOT_IN_REGION)),

@@ -16,7 +16,7 @@ use oxiflipper_client::{Device, Done, Error, Greeting, Save, Wait, operations, o
 use oxiflipper_pretend::{Card, run};
 use oxiflipper_rescue::{DESCRIPTION, Page};
 use oxiflipper_storage::Storage;
-use oxiflipper_update::{Device as Chip, Problem, Reason, Workspace};
+use oxiflipper_update::{Desk, Device as Chip, Problem, Reason};
 use serde_json::{Value, json};
 
 use crate::{
@@ -239,11 +239,12 @@ pub fn check(files: &BTreeMap<String, Vec<u8>>) -> Result<oxiflipper_update::Che
     // The option bytes and the radio stack are of a device, and nothing here is refused because of them.
     let chip = Chip { target: TARGET, end: Page::COUNT, options: [0; 128], radio: None };
     let mut storage = Storage::new(card);
-    let mut work = Box::new(Workspace::new());
+    let mut room = Box::new(Desk::ROOM);
     run(async {
         // It was formatted a moment ago.
         let _ = storage.mount().await;
-        oxiflipper_update::check(&mut storage, &format!("update/it/{DESCRIPTION}"), &chip, &mut work).await
+        oxiflipper_update::check(&mut storage, &format!("update/it/{DESCRIPTION}"), &chip, &mut Desk::new(&mut room))
+            .await
     })
 }
 

@@ -65,12 +65,12 @@ impl Weight {
         if matches!(self, Self::Even) { CELL as u8 - 1 } else { letter.width }
     }
 
-    /// How wide each letter is with its accent, by its code. One that is not here has [`IS_BOX`].
+    /// How wide each letter is with its accent, by its code. One that is not here has [`IS_BOX`]. The even ones are the
+    /// regular ones, and their places need no table.
     const fn widths(self) -> &'static [u8; LATIN] {
         match self {
-            Self::Regular => &REGULAR_WIDTHS,
+            Self::Regular | Self::Even => &REGULAR_WIDTHS,
             Self::Bold => &BOLD_WIDTHS,
-            Self::Even => &EVEN_WIDTHS,
         }
     }
 
@@ -80,7 +80,7 @@ impl Weight {
             return Some(&self.table()[place]);
         }
         Some(match character {
-            ' ' => &SPACE,
+            ' ' | JOINED => &SPACE,
             '°' => &DEGREE,
             '·' => &MIDDLE_DOT,
             '•' => &BULLET,
@@ -105,6 +105,9 @@ impl Weight {
     /// A picture measures each letter of a long text a few times, so for most of them this only looks in a table.
     #[inline]
     pub(crate) fn width_of(self, character: char) -> i32 {
+        if matches!(self, Self::Even) {
+            return CELL - 1;
+        }
         let width = self.widths().get(character as usize).map(|width| width & !IS_BOX);
         width.unwrap_or_else(|| self.place_of(self.sign(character).unwrap_or(&UNKNOWN))).into()
     }
@@ -188,7 +191,7 @@ impl Weight {
 }
 
 const fn is_only_ours(character: char) -> bool {
-    matches!(character, '•' | '…' | '−' | '␣' | '¬')
+    matches!(character, JOINED | '•' | '…' | '−' | '␣' | '¬')
 }
 
 /// What a person, a file or a radio calls a thing. It can be of any length and in any alphabet. When there is no room
@@ -281,6 +284,11 @@ impl<'a> Label<'a> {
         (count, weight.width(last))
     }
 
+    /// Whether a line this wide ends in the middle of a word of it.
+    pub(crate) fn is_split(self, room: i32) -> bool {
+        splits_word(self.text, room, Weight::Regular)
+    }
+
     /// Bold, unless that is what keeps a name from fitting in this many lines.
     pub(crate) fn weight(self, room: i32, lines: i32) -> Weight {
         let is_long = self.rule != Rule::Ours && self.lines_up_to(lines + 1, room, Weight::Bold) > lines;
@@ -288,6 +296,9 @@ impl<'a> Label<'a> {
     }
 }
 
+/// The space between a number and its unit: "0.5 A" is read as one thing, so a line ends there only when both together are
+/// wider than all of it. For words that are ours: where every letter of a name counts it is a sign like any other.
+pub(crate) const JOINED: char = '\u{a0}';
 /// Where a line may end. A file often has a name without spaces.
 pub(crate) const BREAKS: [char; 4] = [' ', '_', '-', '/'];
 
@@ -551,10 +562,10 @@ const fn spelled_width(letter: char, weight: Weight) -> i32 {
 
 /// The same for most of the letters that there are, by their codes.
 const fn spelled_widths(weight: Weight) -> [u8; LATIN] {
-    let mut widths = [0; LATIN];
+    let (own, mut widths) = (weight.measure(), [0; LATIN]);
     let mut code = 0;
     while code < LATIN {
-        let (known, letter) = (weight.widths()[code], code as u8 as char);
+        let (known, letter) = (own[code], code as u8 as char);
         let is_here = known < IS_BOX && !is_only_ours(letter);
         widths[code] = if is_here { known + 1 } else { spelled_width(letter, weight) as u8 };
         code += 1;
@@ -573,7 +584,7 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
         let (line, after) = rest.split_at(end);
         rest = after_spaces(after);
-        Some(Piece { from, line: line.trim_end(), sign })
+        Some(Piece { from, line: line.trim_ascii_end().trim_end_matches(JOINED), sign })
     })
 }
 
@@ -584,13 +595,8 @@ pub(crate) fn after_spaces(text: &str) -> &str {
 
 /// Where the first letter that is no space comes, from this place on.
 fn past_spaces(text: &str, mut at: usize) -> usize {
-    while let Some(byte) = text.as_bytes().get(at) {
-        match byte {
-            b' ' | b'\t'..=b'\r' => at += 1,
-            byte if byte.is_ascii() => break,
-            // The other alphabets have spaces too.
-            _ => return text.len() - text[at..].trim_start().len(),
-        }
+    while let Some(b' ' | b'\t'..=b'\r') = text.as_bytes().get(at) {
+        at += 1;
     }
     at
 }
@@ -605,7 +611,7 @@ fn without_air(text: &str) -> &str {
 
 /// What says how a name goes on when a line of it ends here.
 fn sign_at(text: &str, end: usize) -> &'static str {
-    let (line, after) = (text[..end].trim_end(), after_spaces(&text[end..]));
+    let (line, after) = (text[..end].trim_ascii_end(), after_spaces(&text[end..]));
     if after.is_empty() {
         return "";
     }
@@ -619,11 +625,11 @@ fn sign_at(text: &str, end: usize) -> &'static str {
 
 /// Where the first line of a text ends when it is this wide.
 fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
-    let (mut width, mut after_word, mut after_dot, mut last) = (-1, None, None, ' ');
+    let (mut width, mut after_word, mut after_joined, mut after_dot, mut last) = (-1, None, None, None, ' ');
     let mut past = None;
     for (at, letter) in text.char_indices() {
         // An address also breaks after a dot, and a number does not.
-        if last == '.' && letter.is_ascii_alphabetic() {
+        if last == '.' && at > 1 && letter.is_ascii_alphabetic() {
             after_dot = Some(at);
         }
         last = letter;
@@ -634,17 +640,20 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
             past = Some(at);
             break;
         }
-        if is_break(letter) {
+        // A sign alone on a line would belong to nothing.
+        if at > 0 && is_break(letter) {
             after_word = Some(at + 1);
+        } else if at > 0 && letter == JOINED {
+            after_joined = Some(at + JOINED.len_utf8());
         }
     }
     let mut end = past.unwrap_or(text.len());
     if at != Break::Letters && past.is_some() && !matches!(last, ' ' | '\n') {
-        end = after_word.or(after_dot).unwrap_or(end);
+        end = after_word.or(after_joined).or(after_dot).unwrap_or(end);
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
-        if !sign.is_empty() && weight.width(text[..end].trim_end()) + 1 + weight.width(sign) > room {
+        if !sign.is_empty() && weight.width(text[..end].trim_ascii_end()) + 1 + weight.width(sign) > room {
             // Whatever it needs there has the same width.
             end = weight.end_within(text, room - 1 - weight.width(sign));
         }
@@ -668,17 +677,17 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 }
 
 /// Whether a line this wide ends in the middle of a word.
-fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
+pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
     let (mut width, mut spaces) = (-1, 0);
     text.chars().any(|letter| {
-        if letter.is_whitespace() {
+        if matches!(letter, ' ' | '\n' | JOINED) {
             // At the end of a word nobody sees them.
             spaces += weight.width_of(letter) + 1;
         } else {
             width += core::mem::take(&mut spaces) + weight.width_of(letter) + 1;
         }
         let is_wide = width > room;
-        if letter == '\n' || is_break(letter) {
+        if matches!(letter, '\n' | JOINED) || is_break(letter) {
             (width, spaces) = (-1, 0);
         }
         is_wide
@@ -773,7 +782,7 @@ pub(crate) fn shortened(text: &str, room: i32, weight: Weight) -> Line {
 
 /// As much of the beginning as fits in one line.
 fn start_of(text: &str, room: i32, weight: Weight) -> &str {
-    text[..weight.end_within(text, room)].trim_end()
+    text[..weight.end_within(text, room)].trim_ascii_end()
 }
 
 /// The end of a name that has only this line. It gets more than half, because it may be a number and what kind of file
@@ -938,7 +947,7 @@ impl Canvas<'_> {
             // All of a text is in the same letters.
             let face = weight.face().filter(|face| {
                 let fits = |piece: &Piece<'_>| self.fits_in_theme(piece.letters(), *face, area.width);
-                self.theme.is_some() && is_whole && pieces.iter().all(fits)
+                self.theme().is_some() && is_whole && pieces.iter().all(fits)
             });
             if let Some(face) = face {
                 for (piece, row) in pieces.iter().zip(0..) {
@@ -1238,7 +1247,6 @@ static UNKNOWN: Letter = letter(0, "#####/#...#/#...#/#...#/#...#/#...#/#####");
 
 static REGULAR_WIDTHS: [u8; LATIN] = Weight::Regular.measure();
 static BOLD_WIDTHS: [u8; LATIN] = Weight::Bold.measure();
-static EVEN_WIDTHS: [u8; LATIN] = Weight::Even.measure();
 static REGULAR_SPELLED: [u8; LATIN] = spelled_widths(Weight::Regular);
 static BOLD_SPELLED: [u8; LATIN] = spelled_widths(Weight::Bold);
 static EVEN_SPELLED: [u8; LATIN] = spelled_widths(Weight::Even);
@@ -1471,6 +1479,15 @@ mod tests {
         "Basement_Entrance_Access_B.sub",
         "Basement_Entrance_Access_B_and_then_the_long_way round to the parking lot-on the.other side_1.sub",
     ];
+
+    #[test]
+    fn a_number_stays_with_its_unit() {
+        let lines = |text, room| wrap(text, room, Weight::Bold).collect::<Vec<_>>();
+        let (whole, unit) = (Weight::Bold.width("4.9\u{a0}V, 0.5"), Weight::Bold.width("0.5\u{a0}A"));
+        assert_eq!(lines("4.9\u{a0}V, 0.5\u{a0}A", whole), ["4.9\u{a0}V,", "0.5\u{a0}A"]);
+        // Only where both together have no room.
+        assert_eq!(lines("0.5\u{a0}A", unit - 1), ["0.5", "A"]);
+    }
 
     fn question(canvas: &mut Canvas<'_>, name: &str) {
         let answers = [Action::press("Keep"), Action::press("Rename"), Action::press("Delete")];

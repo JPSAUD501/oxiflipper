@@ -7,7 +7,7 @@ An area is one definition, the trait [`Area`](../../crates/ui/src/area.rs), for 
 ## The steps
 
 1. **Begin.** The crate is there, with `pub type Nfc = Planned`, which shows nothing. Put a type of your own in its place and write `begun` at the end of its line in the registry. Then the simulator and the tests have it, and the firmware does not.
-2. **Fill the `Card`:** the name, the title, the icon, the files that it opens, its entries and its operations. An entry is a screen that a shortcut or a program opens by name, such as `infrared.learn`. The name is for good, because shortcuts and scripts keep it.
+2. **Fill the `Card`:** the name, the title, the icon, the files that it opens, its entries and its operations. `files` is only about who opens a file: an operation on any file, such as `file.copy`, goes to its area whatever the file is. An entry is a screen that a shortcut or a program opens by name, such as `infrared.learn`. The name is for good, because shortcuts and scripts keep it.
 3. **Make the area a value.** It is an enum of its screens with what each one needs, and it is the whole state: there is nothing beside it. It has [a room of its own size](#where-an-open-area-is), so what is large in it costs RAM only while it is open. Everything in it [stays](#what-may-stay), which the compiler checks. A long list, such as 100 favorites or what a radio heard, is a window: the rows around the selected one are in the area, and the rest is on the card or in what the work [holds](#what-a-work-keeps). What is longer stays on the card, or is [held](#what-a-work-keeps) for the next work, and the area keeps where it is. When something has no room, a screen says so.
 4. **Open it.** `open` and `ask` work on the area where it is, as its `Default` made it, and set only what is another than there: `self.screen = Screen::Opening`. None of them makes an area to give back, because that would be on the stack whole. The room is gone when they say no.
 5. **Show it.** `show` gives one `View` with a name, `to.view("learned", &view)`. The picture and what an agent reads both come from it. The name is the same in every language, and the first screen has an empty one. [Interface](../design/interface.md) says which piece to pick.
@@ -39,7 +39,7 @@ Whoever has the hardware asks the shell after every key, every tick and every ev
 - **`Shell::stop`** is for whoever ends a job from outside, such as `job.stop`. The screen does what it does for Back.
 - **`Shell::tell`** brings back what was found, how far it is and how it ended. What comes of a job that nobody wants any more goes to nothing. The last thing is always `Told::Over`, also for a job that nobody wants. When its screen still wanted it, the shell stops it there, so no area has to see to it that nothing says "Sending" after the end.
 
-**A `Permit` is the only way to send, write or erase.** Whatever does one of these takes a reference to it. Only the shell makes one, from a key whose picture said so or from a paired agent, it cannot be copied, and it goes with its work. It says who did it, for the record. A test gets one the same way, by pressing the key.
+**A `Permit` is the only way to send, write or erase.** Whatever does one of these takes a reference to it. Only the shell makes one, from a key whose picture said so or from a paired agent, it cannot be copied, and it goes with its work. It says who did it, for the record, and `Permit::program` has the name of the program, when it is known: whoever has the link gives it with `Shell::acts_for` before each thing that the program asks for. A test gets one the same way, by pressing the key.
 
 **What sends goes on only while the person is told of it.** An answer to `heard`, `tick` or a key keeps it on when it is `Stay`, `Progress` or `Heard`. Any other change stops it, unless it came of a key that sends, and so does Back. So a page over something that sends, such as the log of a card that is being used, is left with OK.
 
@@ -57,9 +57,11 @@ What goes on while the person looks at something else is one of a [closed list](
 | --- | --- | --- |
 | `FiveVolts`, `Beacon` | A switch: `around.turns`, from a key that `commits` or `sends` | The same switch, or its row in the panel. A restart ends the 5 V, and the beacon comes back |
 | `Listening`, `Gps` | An open area, with `Area::beside`, for as long as it gives a work. It at most listens | With the area. Behind the panel and the lock it pauses |
+| `Lock` | The dolphin behind the lock, while it is seen. Whoever does it reads from the card, as for the screen of home | With the light, or when something is over the lock. It has no mark: it is what the person is looking at |
 | `Asked` | A program, for an operation without a screen | By itself, or with Back |
 
 - **What a switch does is `Area::lasting`,** of one area, from its options and not from its screen, because the area may not be open. `around.is_on` and `sight.is_on` say whether it is on. When it fails it is off, and nothing says otherwise.
+- **What an area draws behind the lock is `Area::backdrop`,** of the first screen, which is always there. It gets a canvas and no keys.
 - **What one finds comes to `heard`** of the area that wanted it, also while that is under another one.
 - **All that a program has there ends with Back and with the lock,** as what it has in front. A switch that the person turned on as well is theirs.
 - **The one in front comes first.** When both need the same radio, whoever runs the jobs ends the one beside and says `Shell::gave_way`, not `tell`. It begins again as soon as it can.
@@ -72,7 +74,7 @@ An operation that has nothing to show gives its work with `Area::does`, and what
 
 **No area has words of its own for a card that is not there.** When a work fails, `CardTrouble::of` says whether the card is the reason, and the area gives that as `Step::Card`. A screen of [the shell](../../crates/ui/src/sdcard.rs) comes over it, with the name of the area or of the file as its title, and says what is wrong and what helps: no card, taken out, not read, full and by how much, the folder full, locked, or a file of somebody else in the way of the log. The area is as it was under it. What is about one file, such as one that is damaged or of another kind, is still for the area to say.
 
-- **What reads begins again by itself** when the card is back. What writes waits for a key: "Try again" calls `again`, and the work begins with that key.
+- **What reads begins again by itself** when the card is back. What writes waits for a key: "Try again" calls `again`, and the work begins with that key. A copy that already began is the exception: `areas/files` keeps its job, says that it waits, and goes on where it was when the same card is back. With another card it ends.
 - **With another card** the area opens from its start, unless something in it `is_unsaved`.
 - **`Shell::sd_card`** is how whoever has the card says how it is, and every open area hears it with `Area::sd_card`, for what it keeps, such as the room that is left.
 - **`Shell::lacks`** says how many bytes were missing, before the job ends with `FULL`. A program gets the same number as `missing_kb`.
@@ -114,7 +116,7 @@ What one work finds and the next one needs can be too large for a screen: the 1,
 
 ## Where an open area is
 
-**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The largest room is 8,600 bytes for the files, and the smallest one of 1,376 is for the settings (measured with the compiler for the chip, December 2026).
+**The platform gives the memory, and each area says how much.** [`Memory`](../../crates/ui/src/memory.rs) gives a place for one value of a type, as large as that type, and code. There is no limit that is the same for all, so a small area pays nothing for a large one. An open area has two places: its room, with the area and the works that somebody has a ticket of, and what its works hold. On the device both are in the [arena](modules.md#memory), and on a computer they are on the heap. The room of home takes 12,520 bytes, and that of the settings 2,152 (measured with the compiler for the chip, December 2026).
 
 **Code and state are apart.** What an area does is a [`Door`](../../crates/ui/src/door.rs), which has no state and works on the area in the room. So the code of a part can go and another can come, and what the person did stays where it is. It is the same whether the code is in flash or came from the card.
 
@@ -179,6 +181,10 @@ An area knows no other one. It gives `Step::Go` with what it wants, and hears wi
 
 **A mod opens in one place.** The menu, the files, an arrow and a favorite all lead to `areas/mods`: with `Route::File` for a file, and with the spot `mods.open` about its id for one that is on the card. Whether the person trusts it, that it transmits and why it does not run are asked and said there, and nobody else has a screen for that. The work of that screen goes on until the mod closes. The mod has the display meanwhile, and the person comes back to where they opened it.
 
+**A mod opens files, too.** Its package says which ones, as the end of a name, `.wav`, or a folder with an end, `subghz/playlist/*.txt`. No area knows that list, because it is another one on each card. So `Route::File` tries the areas first, and what none of them opens goes to the one with `Kinds::ANY` among its files, which is `areas/mods`. It asks whoever has the mods (`Among::Opening`): with one it opens at once, with two or more the person chooses, and with none it goes back with `Step::NotOpened`, so that whoever has the file says what is missing. `areas/files` knows the name of the mod for the kinds that Momentum has.
+
+**A mod is shown as its package says.** The menu and the tabs of home ask for the names and the pictures of the mods that are in sight, after their rows are there. One without a picture has the icon of an app, `Icon::App`, and never the one of the place where all of them are.
+
 **However deep the person goes, each Back is one step of the same way.** Three areas are open at once over the first screen. When a fourth one opens, the lowest one [makes room](#where-an-open-area-is). When it says where to [`fold`](../../crates/ui/src/area.rs), a `Spot` stays of it, and it opens again from there on the way back. So a list folds to its folder and its row. A screen with something that is nowhere else, such as a remote that was learned and not saved, goes on the card as it is. Two of them are kept at a time. When the person goes deeper than that, the way back gets shorter from the bottom, by a screen that had nothing to lose. When nothing can make room, the new area does not open, and the one that wanted it says `TOO_MANY`. A program never shortens the way back of the person: it hears `TOO_MANY_OPEN`, which says that it has to go back first.
 
 **A screen that a program opened gives its place to the next one.** So a program that sends ten signals in a row leaves the person one Back away from where they were. It stays once somebody used it, or while `is_unsaved` says that something would be lost with it: a remote that was learned or a card that was read does not come again when somebody asks for it.
@@ -195,6 +201,8 @@ Some things belong to no area, because several go by them. They are in [`Setting
 
 - `Shell::each_setting` gives all of them, and `Shell::change_for_program` changes one. A program that may not hears the name of the page, to tell the person. [`answer`](../../areas/settings/src/agent.rs) of the area of the settings makes the replies to a program from these two, whatever screen is on.
 - `Shell::has_settings_to_keep` says when to write the file: two seconds after the last key, so that going through the values of one writes once, and at once when the device locks or turns off. `Shell::setting_to_keep` gives its lines and `Shell::bring_back` takes them. One that is damaged, or that this version does not know, changes nothing.
+- That is also when a program hears of it: [`News`](../../areas/settings/src/news.rs) says what is another value than the last time.
+- The alarms are settings, too, and [`Ringer`](../../areas/settings/src/ringer.rs) rings them, whatever screen is on. It hears of the clock after every `Shell::tick`.
 - `Shell::lock_to_keep` gives the record of the lock, which has the passcode, the count of wrong ones, whether the device is locked and whether everything is being deleted. It is one value, because half of it is worth nothing. Whoever has the flash writes it at once, not with the settings, and answers with `Shell::lock_is_kept`: [no wrong passcode is said to be one before that](../design/shell.md#behind-the-panel-and-the-lock). It is asked for once more before the power goes. `Shell::bring_back_lock` takes it before `Shell::start_up`.
 - `Shell::is_erasing` says when to delete everything. The record stays until the last one, with what was deleted, takes its place: without it, a cut would open a device that is half erased. Then `Shell::starts_again` says so.
 - `Shell::lock_news` is the one place that the link hears from whether the device is locked, once at each change.
@@ -206,8 +214,11 @@ Some things belong to no area, because several go by them. They are in [`Setting
 A question of a pairing, a battery that is almost empty and an alarm come over any screen. Each is a `static` that has the trait [`Guest`](../../crates/ui/src/guests.rs), and is on the card of its area. It says what it shows, how much it matters and where a yes leads, and nothing of when it comes: that is [in the shell](../design/shell.md#what-comes-by-itself), once for all.
 
 - **`Shell::come`** lets one come and gives it a number. What is different each time is in the `Arrival`: who asks, what it is about and a number. A name that does not fit is no arrival, because nobody says yes to half of one. There is room for four at a time, in 1,056 bytes, and a fifth is `BUSY`.
-- **`Shell::reply`** gives what the person said, once, to whoever has the number: `Yes`, `No`, `NotAnswered`, `Locked`, or `NotDone` when what the yes leads to did not open.
+- **`Shell::reply`** gives what the person said, once, to whoever has the number: `Yes`, `No`, `Right` from a guest that says `takes_right`, `NotAnswered`, `Locked`, or `NotDone` when what the yes leads to did not open.
 - **`Shell::withdraw`** is for whoever does not wait any more.
+- **`Guest::left`** is for one that counts down: how much time it had as it came. The shell keeps the count and its screen gets the bar from `Shown::left`, so whoever let it come calls once, and not each second.
+
+How an erase of everything went is one too. The device started again since, and the area is not where it was, so whoever starts it lets `oxiflipper_area_settings::wiped` come with what the start before left behind.
 
 **An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
 

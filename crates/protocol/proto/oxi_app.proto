@@ -53,6 +53,12 @@ message AppGetResult {
       // Reads cards.
       CARD = 6;
       INTERNET = 7;
+      // Is a disk, a serial port or an accessory of its own for a computer or a phone.
+      ACCESSORY = 8;
+      // Answers commands in the terminal while it is open.
+      TERMINAL = 9;
+      // Knows which device this is, out of all that there are.
+      IDENTITY = 10;
     }
     Name name = 1;
     bool is_allowed = 2;

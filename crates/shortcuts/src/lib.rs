@@ -98,7 +98,7 @@ pub const PAGES: [Place; 17] = [
     place("settings.clock", Both("Clock", "Relógio"), Icon::Settings),
     place("settings.battery", Both("Battery", "Bateria"), Icon::Settings),
     place("connection", Both("Connection", "Conexão"), Icon::Settings),
-    place("settings.radio", Both("Sub-GHz", "Sub-GHz"), Icon::Settings),
+    Place { name: "settings.radio", words: Both("Sub-GHz", "Sub-GHz"), icon: Icon::Settings, screen: "subghz.radio" },
     place("settings.language", Both("Language", "Idioma"), Icon::Settings),
     place("settings.advanced", Both("Advanced", "Avançado"), Icon::Settings),
     place("settings.about", Both("About", "Sobre"), Icon::Settings),
@@ -302,7 +302,7 @@ pub fn icon(target: &Target) -> Icon {
     match target {
         Target::Thing(path) | Target::File(path) => said(path.as_str()).map_or(Icon::File, |(_, icon)| icon),
         Target::Folder(_) => Icon::Folder,
-        Target::Mod(_) => Icon::Mod,
+        Target::Mod(_) => Icon::App,
         Target::Place(name) => find(name.as_str()).map_or(Icon::Warning, |place| place.icon),
         Target::Action(name) => Action::find(name.as_str()).map_or(Icon::Warning, Action::icon),
     }

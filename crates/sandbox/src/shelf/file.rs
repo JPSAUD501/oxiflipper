@@ -176,6 +176,9 @@ pub(super) const fn kit_right(right: Right) -> KitRight {
         Right::Radio => KitRight::Radio,
         Right::Card => KitRight::Card,
         Right::Internet => KitRight::Internet,
+        Right::Accessory => KitRight::Accessory,
+        Right::Terminal => KitRight::Terminal,
+        Right::Identity => KitRight::Identity,
     }
 }
 

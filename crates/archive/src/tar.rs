@@ -116,7 +116,7 @@ impl Tar {
                         return Ok(None);
                     }
                     self.count = 0;
-                    if self.head == [0; BLOCK] {
+                    if self.head.iter().all(|byte| *byte == 0) {
                         self.part = TarPart::Over;
                         continue;
                     }
@@ -175,7 +175,9 @@ fn inside(name: &str, is_folder: bool) -> Result<Range<usize>, Damaged> {
     let name = name[start..].trim_end_matches('/');
     let is_fine = |part: &str| {
         !matches!(part, "" | "." | "..")
-            && !part.contains(|letter: char| letter.is_control() || "\"*:<>?\\|".contains(letter))
+            && !part
+                .chars()
+                .any(|letter| letter.is_control() || matches!(letter, '"' | '*' | ':' | '<' | '>' | '?' | '\\' | '|'))
             && !part.ends_with(['.', ' '])
     };
     let is_whole = is_folder && name.is_empty() || name.split('/').all(is_fine);

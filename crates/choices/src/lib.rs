@@ -273,7 +273,7 @@ impl Choices {
             match reply {
                 Reply::Yes(_) => self.answer(shell, true),
                 Reply::No => self.answer(shell, false),
-                Reply::NotAnswered | Reply::NotDone(_) => visits.was_left = true,
+                Reply::Right | Reply::NotAnswered | Reply::NotDone(_) => visits.was_left = true,
                 // It comes again when the device is open.
                 Reply::Locked => {}
             }

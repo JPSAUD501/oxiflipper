@@ -1,6 +1,6 @@
 # Asset packs and animations
 
-An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. [`crates/theme`](../../crates/theme/src/lib.rs) has the letters and the icons of the chosen one, and every screen is drawn with them. Only examples start it, in the emulator, and no screen plays an animation yet.
+An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. [`crates/theme`](../../crates/theme/src/lib.rs) has the letters and the icons of the chosen one, and every screen is drawn with them. [`crates/animations`](../../crates/animations/src/lib.rs) plays the animations on the home screen. Only examples start either of them, in the emulator.
 
 What is written here was **read** in Momentum and compared with its own code on a computer, with the two packs of its release and with damaged ones ([the oracle](../../tools/oracle/README.md)). None of it was tried on a device.
 
@@ -47,6 +47,28 @@ Momentum keeps the whole pack in memory, and each picture of the animation that 
 
 A packed picture only repeats what came up to 256 bytes before, and that is still in the picture. So it needs no other memory, wherever the pieces are cut.
 
+## Made on a computer
+
+`oxi theme pack` turns a folder of PNG pictures and letters into a pack, and `oxi theme check` says what is wrong with one. An agent has the same two through MCP. All of it is in [`crates/themes`](../../crates/themes/src/lib.rs), and needs nothing else installed.
+
+- **The same files as Momentum's packer, byte by byte,** from the folder that a maker of themes has today. Its answers are [recorded](../../tools/oracle/README.md), dots of grays included.
+- **So what is transparent in a PNG takes the color that the file has under it,** which is most often black. An icon drawn on nothing comes out as a black box in both, and here that is said.
+- **The check is that of the device.** The program runs the same code on a card that it makes up, and says the answer about the file that the person drew, not about the one that was packed.
+- **What is too large is packed all the same,** because Momentum may show it, and the check says that this device will not.
+- **What would never be used is named.** An animation that is not in `manifest.txt` is one, and is left out.
+- **A folder that `oxi` did not make stays,** and so does one that was changed since, until the person says `--over`. A hidden file, `.oxi-packed`, has what was made. The old theme goes only when the new one is whole. The folder that is read is never written, whatever is asked.
+- **The preview is the home screen of our own shell,** with the pictures of each animation. Letters and icons stand below it by themselves.
+
+Where Momentum's packer goes wrong, ours does not follow:
+
+- The pictures of an icon that moves go by their numbers, 2 before 10. There they go by letters.
+- `frame_01.png` of an animation is its picture 1. There it is packed under a name that no device looks for.
+- A PNG with grays of 16 bits keeps its grays. There nearly all of them become white.
+- `.PNG` is a picture too.
+- Everything that cannot be read is listed at once. There the first one ends it all.
+
+A firmware with themes in its package needs no other tool: `oxi theme pack THEMES FILES/asset_packs`, and then `cargo bundle --files FILES`.
+
 ## What is too large, or damaged
 
 A pack comes from anywhere. What is wrong hides nothing else, and always has an answer:
@@ -70,11 +92,11 @@ Momentum wants the lines of both text files in one order, and drops the rest of 
 
 ## Which animation plays
 
-An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
+An animation may play when the level and the mood of the dolphin are in its range, or when the person asked for all of them. Two are inside the firmware and join every list: one for a battery that does not hold its charge, one for no card. The gauge says how much the battery still holds of what it held when it was new, and at 70% or less it is worn out. **Read** in upstream, `POWER_HEALTH_LOW_THRESHOLD`. Chance chooses among those, by weight, and the one that plays now only plays again when there is no other.
 
 [`Tally`](../../crates/packs/src/choice.rs) goes through the list twice, adding up and then finding, so the list stays on the card. Each animation comes as often as in Momentum. For the same number of chance it is another one, because Momentum goes through its list from the end.
 
-Before all of that comes what the dolphin has to tell: a card that is broken, one that works, one without the files of the firmware and where to get them, and a letter when it can go up a level. What is about the card is told once for each card. Only a short press of Right ends what the dolphin tells: no other key does, and no time.
+Before all of that comes what [the dolphin](../../areas/home/src/dolphin.rs) has to tell, in words of ours: that it can go up a level, that there is no card, that the card cannot be read, that the files of this version are not on it, and that a new card works. The first three stay for as long as they are true, and the last goes by itself. With files missing, OK opens their repair. OK is also the way to the menu, so after any key it is silent about them until a card goes in again. In Momentum each one stays until a short press of Right. Here none has to be sent away, so the arrows open what the person chose for them, except that Right goes up a level when there is one to go up. A paired program reads what is in the bubble. The words of an animation come and go by themselves, so they do not make another screen for it.
 
 A person chooses how long an animation stays: as its file says, for ever, or any time up to a day.
 
@@ -94,11 +116,11 @@ What of Momentum has a place here, and what does not. The names are in [`pieces.
 | `Fonts/Secondary` | the regular letters |
 | `Fonts/BigNumbers` | the numerals |
 | `Fonts/Keyboard`, `Fonts/BatteryPercent` | the letters on the keys of the keyboard, and the number of the battery. Without them, `Secondary` is there too |
-| 17 icons of up to 10 by 10 dots | 14 of our 46 icons |
+| 17 icons of up to 10 by 10 dots | 14 of our 56 icons |
 | the other 255 icons, and the 15 that move | nothing |
-| `Anims` | nothing yet: the home screen has no dolphin |
+| `Anims` | the animations of the home screen |
 
-- **Our other 32 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack they stay ours, next to those that changed.
+- **Our other 43 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack of Momentum they stay ours, next to those that changed. A pack made for us has them in `Icons/Oxi`, by the names in `pieces.rs`: `Icons/Oxi/Gate.bmx`. Any of our icons can be there, and wins over the one of Momentum for the same thing.
 - **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** Of a larger one stays the part with the most dark dots, and a smaller one is in the middle.
 - **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go today. A main menu, a passport or a lock that has a place for a picture of a pack needs one more kind of place in `pieces.rs`, which only knows our small `Icon`s.
 - **The letters stand on the same row as ours.** Those of a pack can be higher than a row of ours. One that is does not count, and what is written with it is in ours. What decides that for a whole text is in [Interface](../design/interface.md#themes).

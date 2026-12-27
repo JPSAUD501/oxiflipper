@@ -2,7 +2,6 @@
   "name": "crash.read",
   "description": "Reads one of those records. The file at `path` has it as text.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "home_read",
   "inputSchema": {
     "type": "object",
@@ -48,25 +47,26 @@
       },
       "facts": {
         "type": "array",
-        "maxItems": 8,
+        "maxItems": 10,
         "items": {
           "type": "object",
           "properties": {
             "name": {
               "type": "string",
-              "maxLength": 32,
+              "maxLength": 24,
               "description": "Such as \"Reason\" and \"Stack left\"."
             },
             "value": {
               "type": "string",
-              "maxLength": 72
+              "maxLength": 64
             }
           },
           "required": [
             "name",
             "value"
           ]
-        }
+        },
+        "description": "What does not fit in one is in more than one, with the same name."
       }
     },
     "required": [

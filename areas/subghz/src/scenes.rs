@@ -446,7 +446,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("after", done(tape(Screen::Gate)));
     give("", rolls(Screen::Buttons));
     give("alarm", known(blank(Screen::Buttons), About::File, alarm()));
-    give("", file(Screen::Done(Asked::Send { times: 1 })));
+    give("", file(Screen::Done(Asked::Send { times: Some(NonZeroU32::MIN) })));
 
     let asked = |asked| file(Screen::Asked(asked));
     give("listen", asked(Asked::Listen));
@@ -575,7 +575,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("wrong", dial(blank(Screen::TypeFrequency(For::Listening)), "500.000"));
     give("", blank(Screen::Reset));
     give("", blank(Screen::Radio));
-    give("gps", on_row(under(blank(Screen::Radio), SEEN), 4));
+    give("gps", on_row(under(blank(Screen::Radio), SEEN), 6));
     let mut gone = blank(Screen::Radio);
     (gone.radio.module, gone.has_module) = (Module::Outside, Some(false));
     give("no-module", gone);

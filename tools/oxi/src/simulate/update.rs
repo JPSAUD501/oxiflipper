@@ -20,17 +20,17 @@ pub struct Last {
 }
 
 /// What a package on the card says that it is, for the question to the person.
-pub fn name(card: &Card, path: &str) -> Result<String, ProblemCode> {
+pub fn name(card: &mut Card, path: &str) -> Result<String, ProblemCode> {
     let description = card.read(path).map_err(|_| ProblemCode::NotFound)?;
-    let description = String::from_utf8_lossy(description);
+    let description = String::from_utf8_lossy(&description);
     let name = description.lines().find_map(|line| line.strip_prefix("Info: "));
     name.map(|name| name.trim().into()).ok_or(ProblemCode::Invalid)
 }
 
 /// Gives the version that the device has from then on.
-pub fn install(card: &Card, path: &str) -> Result<String, Refused> {
+pub fn install(card: &mut Card, path: &str) -> Result<String, Refused> {
     let (folder, _) = path.rsplit_once('/').unwrap_or_default();
-    let files = card.files_in(folder).map(|(name, content)| (name.to_owned(), content.to_vec())).collect();
+    let files = card.files_in(folder).into_iter().collect();
     let checked = check(&files).map_err(Refused::Problem)?;
     let name = checked.package.info.to_string();
     // Another firmware does not run here.

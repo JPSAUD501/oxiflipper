@@ -10,10 +10,12 @@
 //! - **A file that takes the place of another one is written beside it.** The one that was there stays until the script
 //!   closes the new one.
 
+use core::cell::Cell;
+
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Clock, Files, Images, Path, Slot, Stop};
 use oxiflipper_storage::{BLOCK, Error, File, Info, Space, Stamp};
-use oxiflipper_trash::{Put, Seen, Walk, Who, clear, copy, make_way, measure, put, room};
+use oxiflipper_trash::{Between, Put, Seen, Walk, Watch, Who, clear, copy, make_way, measure, put, room};
 
 use super::Ports;
 use super::paths::{BESIDE, On, Where};
@@ -654,7 +656,10 @@ impl Store {
         self.make_root(to, cards).await?;
         *is_tried = true;
         if is_one_disk {
-            copy(&mut cards.of(from.on), from.as_str(), to.as_str(), &[], &Stop::new(), &mut |_| {}).await?;
+            let (stop, has_begun) = (Stop::new(), Cell::new(false));
+            let watch = Watch { stop: &stop, each: &mut |_| {}, has_begun: &has_begun };
+            let mut files = cards.of(from.on);
+            copy(Between::One(&mut files), from.as_str(), to.as_str(), &[], watch).await?;
         } else {
             // Half of one can be there from the time before.
             ignore(Error::NotFound, clear(&mut cards.of(to.on), to.as_str(), &mut |_| {}).await)?;

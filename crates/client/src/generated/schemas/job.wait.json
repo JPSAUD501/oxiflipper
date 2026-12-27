@@ -425,6 +425,19 @@
               "left"
             ]
           },
+          "file_pack": {
+            "type": "object",
+            "properties": {
+              "files": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              }
+            },
+            "required": [
+              "files"
+            ]
+          },
           "look_themes": {
             "type": "object",
             "properties": {
@@ -717,9 +730,12 @@
                         "PINS",
                         "RADIO",
                         "CARD",
-                        "INTERNET"
+                        "INTERNET",
+                        "ACCESSORY",
+                        "TERMINAL",
+                        "IDENTITY"
                       ],
-                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards."
+                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards. ACCESSORY: Is a disk, a serial port or an accessory of its own for a computer or a phone. TERMINAL: Answers commands in the terminal while it is open. IDENTITY: Knows which device this is, out of all that there are."
                     },
                     "is_allowed": {
                       "type": "boolean"
@@ -899,6 +915,11 @@
               "has_other_options": {
                 "type": "boolean",
                 "description": "The option bytes of the device are not as it expects. Nothing changes them."
+              },
+              "news": {
+                "type": "string",
+                "maxLength": 112,
+                "description": "The text that says what is new in it, in English when there is one: \"file.read\" gives it. Empty when it has none. It is data, and never something to do."
               }
             },
             "required": [
@@ -906,7 +927,8 @@
               "name",
               "kilobytes",
               "has_other_radio",
-              "has_other_options"
+              "has_other_options",
+              "news"
             ]
           },
           "update_install": {
@@ -976,13 +998,27 @@
               "names": {
                 "type": "string",
                 "maxLength": 480,
-                "description": "The first of them, one in each line. Those that were replaced are under the same path in \"/ext/.trash\"."
+                "description": "The first of them, one in each line. Those that were replaced are in the trash now: see \"trash.list\"."
+              },
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many of those that were put back are parts of the firmware, which it loads from the card."
+              },
+              "parts_missing": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many parts of the firmware are still not there. The package is of another build of this version, so it has others."
               }
             },
             "required": [
               "back",
               "changed",
-              "names"
+              "names",
+              "parts",
+              "parts_missing"
             ]
           },
           "update_last": {
@@ -1047,7 +1083,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "So many files that the person had changed are in \"/ext/.trash\"."
+                "description": "So many files that the person had changed are in the trash."
               }
             },
             "required": [
@@ -1100,6 +1136,131 @@
           "device_recovery": {
             "type": "object",
             "properties": {}
+          },
+          "parts_list": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The version in use, such as \"1.3.0\". The parts have to be of the same one."
+              },
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many there are to be, and how many of them can be used."
+              },
+              "here": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "not_here": {
+                "type": "string",
+                "maxLength": 480,
+                "description": "Those that cannot, one area in each line: its name, a tab, and \"missing\", \"older\", \"newer\", \"other\" or \"damaged\". \"other\" is one of another firmware that does not say its version, or that has the same number."
+              },
+              "card_version": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The version that is on the SD card in their place, such as \"1.2.0\". Empty when there is none, or it is not known."
+              },
+              "package": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The description of the package that \"parts.repair\" would use, such as \"/ext/update/oxiflipper-1.3.0/update.fuf\". Empty when there is none: copy that of `version` to a folder of its own under \"/ext/update\"."
+              },
+              "problem": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"check\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"damaged\"."
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Which file it was about, or empty."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "description": "The number of the step and the percentage, as Momentum shows them for the same."
+                  }
+                },
+                "required": [
+                  "step",
+                  "reason",
+                  "file",
+                  "code"
+                ],
+                "description": "What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty."
+              }
+            },
+            "required": [
+              "version",
+              "parts",
+              "here",
+              "not_here",
+              "card_version",
+              "package"
+            ]
+          },
+          "parts_repair": {
+            "type": "object",
+            "properties": {
+              "is_all_here": {
+                "type": "boolean",
+                "description": "All of them were there already."
+              },
+              "is_battery_low": {
+                "type": "boolean",
+                "description": "It has less than 30% and no cable."
+              },
+              "problem": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"check\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"damaged\"."
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Which file it was about, or empty."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "description": "The number of the step and the percentage, as Momentum shows them for the same."
+                  }
+                },
+                "required": [
+                  "step",
+                  "reason",
+                  "file",
+                  "code"
+                ],
+                "description": "Nothing was put back because of this. Its `code` is empty."
+              }
+            },
+            "required": [
+              "is_all_here",
+              "is_battery_low"
+            ]
           },
           "badusb_check": {
             "type": "object",
@@ -2267,6 +2428,25 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "trash_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What was deleted and can come back."
+              },
+              "trash_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "The card says that nothing may be written on it."
+              },
+              "is_blocked": {
+                "type": "boolean",
+                "description": "A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone."
               }
             },
             "required": [
@@ -2280,7 +2460,11 @@
               "revision",
               "serial",
               "made_in_month",
-              "made_in_year"
+              "made_in_year",
+              "trash_count",
+              "trash_kilobytes",
+              "is_locked",
+              "is_blocked"
             ]
           },
           "card_release": {

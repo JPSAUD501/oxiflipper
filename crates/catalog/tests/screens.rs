@@ -31,11 +31,18 @@ fn each_new_scene(mut give: impl FnMut(&str, Device)) {
     for turn in Turn::ALL {
         for language in Language::ALL {
             for guest in System::guests() {
-                let mut device = Device::new(System::default(), turn, language);
-                assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
-                device.wait_and(100, &mut |_| {});
-                let name = format!("{}, {turn:?}, {language:?}", device.screen());
-                give(&name, device);
+                let mut show = |keys: &[Key]| {
+                    let mut device = Device::new(System::default(), turn, language);
+                    assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
+                    device.wait_and(if keys.is_empty() { 100 } else { 1000 }, &mut |_| {});
+                    keys.iter().for_each(|key| press(&mut device, *key));
+                    let name = format!("{}, {turn:?}, {language:?}", device.screen());
+                    give(&name, device);
+                };
+                show(&[]);
+                if let Some(details) = guest.details() {
+                    show(&[vec![Key::Down; details], vec![Key::Ok]].concat());
+                }
             }
         }
     }
@@ -171,9 +178,7 @@ fn back_leads_out_of_every_screen() {
         for _ in 0..MOST {
             press(&mut device, Key::Back);
         }
-        // There is nothing behind the first thing that a new device asks.
-        let is_first = name.starts_with("home.start.") && device.screen() == "home.start.language";
-        assert!(is_first || device.screen() == "home.dolphin", "{name} ends at {}", device.screen());
+        assert_eq!(device.screen(), "home.dolphin", "{name}");
     });
 }
 

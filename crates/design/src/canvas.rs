@@ -98,6 +98,8 @@ pub struct Moment {
     pub name_late: u32,
     /// For how long OK is down, on its way to a hold.
     pub ok_down_for: u32,
+    /// For how long OK is held since then. There is none while it is not.
+    pub ok_held_for: Option<u32>,
     /// The long names that the person already read: see [`Frame::names_read`]. They rest at their end from the start.
     pub names_read: NamesRead,
     /// Whoever looks reads all of a name at once, as a program does. None has to go by first.
@@ -181,6 +183,13 @@ impl<'f> Canvas<'f> {
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
         Canvas::new(self.frame, Turn::Portrait, self.moment).in_theme(self.theme)
+    }
+
+    /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
+    /// as the display.
+    pub fn sideways(&mut self) -> Canvas<'_> {
+        let turn = if self.turn() == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
+        Canvas::new(self.frame, turn, self.moment)
     }
 
     pub const fn area(&self) -> Area {
@@ -409,7 +418,7 @@ impl<'f> Canvas<'f> {
     /// For the words of a key: there have to be some, and all of them can be read.
     pub(crate) fn need_words(&mut self, words: &str) {
         let is_read = |letter: char| letter == ' ' || Weight::Regular.has(letter);
-        if words.trim().is_empty() || !words.chars().all(is_read) {
+        if words.bytes().all(|byte| byte == b' ') || !words.chars().all(is_read) {
             self.worsen(Fit::Broken);
         }
     }

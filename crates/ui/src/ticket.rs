@@ -159,10 +159,11 @@ impl<W: Work> Works<W> {
     }
 }
 
-/// Only these are wanted by an open area. The others are of no room.
+/// Only these are wanted by an open area. The others are of no room. What moves behind the lock is of the first screen
+/// alone, which listens to nothing, so no other room pays for a third one.
 const fn place(beside: Beside) -> Option<usize> {
     match beside {
-        Beside::Listening => Some(0),
+        Beside::Listening | Beside::Lock => Some(0),
         Beside::Gps => Some(1),
         Beside::FiveVolts | Beside::Beacon | Beside::Asked => None,
     }
