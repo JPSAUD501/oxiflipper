@@ -3,7 +3,6 @@
 //! The pictures that no piece of the design system has: the code, the PIN, the faces and the QR code.
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Icon, Ink, LINE, Line, Name, Weight, drawing, wrap};
-use oxiflipper_qr::Code as Qr;
 
 use crate::config::Groups;
 use crate::faces;
@@ -173,16 +172,4 @@ pub fn draw_face(canvas: &mut Canvas<'_>, title: &str, face: u8, groups: Groups)
     canvas.draw(&LEFT, area.x, y);
     canvas.draw(&RIGHT, area.right() - RIGHT.width(), y);
     faces::draw(canvas, area.inset(LEFT.width() + 1, 1), "123456", face, groups);
-}
-
-pub fn draw_qr(canvas: &mut Canvas<'_>, code: &Qr) {
-    let area = canvas.area();
-    let side = code.side() as i32;
-    let dot = area.width.min(area.height) / side;
-    let place = area.center(dot * side, dot * side);
-    for (x, y) in (0..code.side()).flat_map(|y| (0..code.side()).map(move |x| (x, y))) {
-        if code.is_dark(x, y) {
-            canvas.fill(Area::new(place.x + x as i32 * dot, place.y + y as i32 * dot, dot, dot), Ink::Dark);
-        }
-    }
 }

@@ -11,8 +11,7 @@ mod shape;
 mod words;
 
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Detail, Icon, Ink, Key, Line, List, Message, Name, Picture, Question, Row, Touch,
-    View, step,
+    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Touch, View, step,
 };
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
 use oxiflipper_kit::{License, Trouble, file_named, name_of};
@@ -133,20 +132,6 @@ impl QrCode {
     }
 }
 
-fn draw(code: &Code, canvas: &mut Canvas<'_>) {
-    let area = canvas.area();
-    let side = code.side();
-    let dot = area.width.min(area.height) / side as i32;
-    let place = area.center(dot * side as i32, dot * side as i32);
-    for (y, top) in (0..side).zip((place.y..).step_by(dot as usize)) {
-        for (x, left) in (0..side).zip((place.x..).step_by(dot as usize)) {
-            if code.is_dark(x, y) {
-                canvas.fill(Area::new(left, top, dot, dot), Ink::Dark);
-            }
-        }
-    }
-}
-
 const fn message<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None }
 }
@@ -191,6 +176,16 @@ impl App for QrCode {
             name: "its name",
             card: EXAMPLES,
             steps: &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Type("Hello")],
+        },
+        Scene {
+            name: "a new code",
+            card: EXAMPLES,
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Type("https://flipperzero.one"),
+                Step::Press(Key::Back),
+            ],
         },
         Scene {
             name: "a new code that was not saved",
@@ -262,7 +257,10 @@ impl App for QrCode {
             }
             (Screen::Code, Some(shown)) => {
                 let name = shown.name.as_ref().map_or(words.new, Line::as_str);
-                show(&View::new(Name(name), Content::Drawing(&|canvas| draw(&shown.code, canvas))));
+                show(&View::new(
+                    Name(name),
+                    Content::Drawing(&|canvas| shown.code.draw(name, shown.text.as_str(), canvas)),
+                ));
             }
             (Screen::Details { selected }, Some(shown)) => self.details(shown, selected, words, show),
             (Screen::Sure { selected }, Some(shown)) => {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Align, Canvas, LINE, Line, Weight, wrap};
-use oxiflipper_keypad::{Number, width};
+use oxiflipper_keypad::{Number, halves, width};
 
 /// One of the two numbers, and the name of its unit.
 pub struct Side<'a> {
@@ -18,19 +18,29 @@ pub enum Value {
 }
 
 impl Value {
-    /// `room` is for a number that goes on.
-    pub fn text(&self, room: i32) -> Line {
+    /// `room` is for a number that goes on, on one line or on two.
+    pub fn text(&self, room: i32, has_two: bool) -> Line {
         match self {
             Self::Text(text) => text.clone(),
-            Self::Number(number) => number.fitted(Number::ALL, room, Weight::Bold),
+            Self::Number(number) => number.longest(Number::ALL, |text| {
+                let rest = halves(text, room, Weight::Bold)[1];
+                if has_two { width(rest, Weight::Bold) <= room } else { rest.is_empty() }
+            }),
             Self::Words(words) => Line::from_format(format_args!("{words}")),
         }
     }
 
-    /// Bold, unless that is what keeps it from fitting on one line.
-    fn weight(&self, text: &str, room: i32) -> Weight {
-        let is_bold = !matches!(self, Self::Words(_)) && width(text, Weight::Bold) <= room;
-        if is_bold { Weight::Bold } else { Weight::Regular }
+    /// The same in lines, and how they are written: in bold, unless that is what keeps it from fitting on one line.
+    fn lines<'a>(&self, text: &'a str, room: i32) -> (impl Iterator<Item = &'a str> + Clone + use<'a>, Weight) {
+        let halves = halves(text, room, Weight::Bold);
+        let is_number = matches!(self, Self::Number(_));
+        let weight = if is_number || matches!(self, Self::Text(_)) && halves[1].is_empty() {
+            Weight::Bold
+        } else {
+            Weight::Regular
+        };
+        let halves = halves.into_iter().filter(move |half| is_number && !half.is_empty());
+        (halves.chain(wrap(if is_number { "" } else { text }, room, weight)), weight)
     }
 }
 
@@ -40,15 +50,14 @@ pub fn draw(canvas: &mut Canvas<'_>, from: &Side<'_>, to: &Side<'_>, note: Optio
     let mut room = canvas.area().inset(2, 0);
     room.take_top(1);
     let wide = room.width;
-    let texts = [from, to].map(|side| side.value.text(wide));
+    let texts = [from, to].map(|side| side.value.text(wide, canvas.is_portrait()));
     let counts =
-        [0, 1].map(|at| lines(texts[at].as_str(), [from, to][at].value.weight(texts[at].as_str(), wide), wide));
+        [(from, &texts[0]), (to, &texts[1])].map(|(side, text)| side.value.lines(text.as_str(), wide).0.count() as i32);
     let has_lines = (2 + counts[0] + counts[1]) * LINE <= room.height;
     for ((side, text), (count, is_result)) in
         [from, to].into_iter().zip(&texts).zip(counts.into_iter().zip([false, true]))
     {
-        let text = text.as_str();
-        let weight = side.value.weight(text, wide);
+        let (lines, weight) = side.value.lines(text.as_str(), wide);
         let is_beside = !has_lines && count == 1;
         let name = room.take_top(LINE);
         canvas.write(side.name, name.x, name.y, Align::Left, Weight::Regular);
@@ -56,7 +65,7 @@ pub fn draw(canvas: &mut Canvas<'_>, from: &Side<'_>, to: &Side<'_>, note: Optio
         if let Some(note) = note.filter(|_| is_result) {
             canvas.write(note, place.right(), place.y, Align::Right, Weight::Regular);
         } else {
-            for (line, at) in wrap(text, wide, weight).zip(0..) {
+            for (line, at) in lines.zip(0..) {
                 canvas.write(line, place.right(), place.y + at * LINE, Align::Right, weight);
             }
         }
@@ -66,8 +75,4 @@ pub fn draw(canvas: &mut Canvas<'_>, from: &Side<'_>, to: &Side<'_>, note: Optio
             room.take_top(((canvas.height() - 1 - used) / 3).clamp(0, 6));
         }
     }
-}
-
-fn lines(text: &str, weight: Weight, wide: i32) -> i32 {
-    wrap(text, wide, weight).count() as i32
 }

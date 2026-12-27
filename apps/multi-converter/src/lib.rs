@@ -384,9 +384,9 @@ impl App for MultiConverter {
         let title = Line::from_format(format_args!(
             "{} [{selected}] {} {} = {} {}{}{}",
             words.title,
-            from.value.text(i32::MAX).as_str(),
+            from.value.text(i32::MAX, false).as_str(),
             from.name,
-            to.value.text(i32::MAX).as_str(),
+            to.value.text(i32::MAX, false).as_str(),
             to.name,
             if note.is_some() { ". " } else { "" },
             note.unwrap_or_default(),

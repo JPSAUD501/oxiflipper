@@ -211,8 +211,14 @@ impl App for TuningFork {
             Screen::Tunings => {
                 let tunings = self.instrument().tunings;
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    let strings = Line::from_format(format_args!("{} {}", tunings[at].notes.count(), words.strings));
-                    show(Row::new(*tunings[at].name.of(language), open).detail(Detail::Text(strings.as_str().into())));
+                    let (tuning, count) = (&tunings[at], tunings[at].notes.count());
+                    let row = Row::new(*tuning.name.of(language), open);
+                    // As many as the instrument usually has go without saying.
+                    if count == tunings[0].notes.count() {
+                        return show(row);
+                    }
+                    let strings = Line::from_format(format_args!("{count} {}", words.strings));
+                    show(row.detail(Detail::Text(strings.as_str().into())));
                 };
                 let list = List { count: tunings.len(), selected: self.tuning, row: &row, empty: None };
                 show(&View::new(*self.instrument().name.of(language), Content::List(list)));

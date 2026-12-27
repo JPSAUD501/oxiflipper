@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Weight};
+use oxiflipper_design::{Align, Canvas, LINE, Weight};
 use oxiflipper_qr::{Code, Level, Mode};
 
 /// The code of an address has 29 dots on a side, so each can be two of the display.
@@ -20,13 +20,7 @@ pub fn address(code: &Code, place: &str, address: &str, canvas: &mut Canvas<'_>)
     let half = if canvas.is_portrait() { area.take_top(area.height / 2) } else { area.take_left(area.width / 2) };
     let side = code.side() as i32 * DOT;
     let place_of_code = half.center(side, side);
-    for (y, top) in (0..code.side()).zip((place_of_code.y..).step_by(DOT as usize)) {
-        for (x, left) in (0..code.side()).zip((place_of_code.x..).step_by(DOT as usize)) {
-            if code.is_dark(x, y) {
-                canvas.fill(Area::new(left, top, DOT, DOT), Ink::Dark);
-            }
-        }
-    }
+    code.draw_at(place_of_code.x, place_of_code.y, DOT, canvas);
 
     // What every address of Ethereum begins with is in the first line, where there is room for it.
     let (start, rest) = address.split_at(if address.starts_with("0x") { 2 } else { 0 });

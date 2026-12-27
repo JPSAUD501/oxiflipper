@@ -587,7 +587,7 @@ impl IconEdit {
         let Screen::Player(player) = &mut self.screen else { return Change::Stay };
         let count = self.album.count();
         let is_portrait = with.turn == Turn::Portrait;
-        let fitting = zoom(self.album.size(), is_portrait, player.is_paused);
+        let fitting = zoom(self.album.size(), is_portrait, player.is_paused, count == 1);
         let size = self.zoom.unwrap_or(fitting);
         match touch {
             Touch::Press(Key::Up) | Touch::Repeat(Key::Up) if size < LARGEST => self.zoom = Some(size + 1),
@@ -829,16 +829,17 @@ impl IconEdit {
     fn show_player(&self, player: &Player, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
         let size = self.album.size();
         let picture = self.album.frame(player.frame);
+        let is_alone = self.album.count() == 1;
         let draw = |canvas: &mut Canvas<'_>| {
             let (is_portrait, is_paused) = (canvas.is_portrait(), player.is_paused);
-            let zoom = self.zoom.unwrap_or(zoom(size, is_portrait, is_paused));
+            let zoom = self.zoom.unwrap_or(zoom(size, is_portrait, is_paused, is_alone));
             let size = player.told.map(|_| zoom_text(size, zoom, is_portrait, is_paused));
             let note = size.as_ref().map(Line::as_str);
             if is_paused {
                 let frame = Line::from_format(format_args!("{}/{}", player.frame + 1, self.album.count()));
                 draw_choice(picture, self.zoom, note, words.paused, frame.as_str(), [true; 2], canvas);
             } else {
-                draw_view(picture, self.zoom, note, canvas);
+                draw_view(picture, self.zoom, is_alone, note, canvas);
             }
         };
         show(&View::new("", Content::Drawing(&draw)));

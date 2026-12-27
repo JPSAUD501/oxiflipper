@@ -52,6 +52,11 @@ pub struct Video {
 }
 
 impl Video {
+    /// Whether portrait has no room beside its dots.
+    pub const fn is_wide(&self) -> bool {
+        self.width > 64
+    }
+
     pub fn open(files: &mut dyn Files, name: &str) -> Result<Self, Wrong> {
         let mut head = [0; HEAD];
         let count = files.read(name, 0, &mut head)?;

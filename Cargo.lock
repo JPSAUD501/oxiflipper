@@ -3680,6 +3680,7 @@ dependencies = [
 name = "oxiflipper-qr"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
  "oxiflipper-golden",
 ]
 
