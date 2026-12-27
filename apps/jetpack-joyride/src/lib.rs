@@ -20,7 +20,7 @@ use oxiflipper_kit::{
     About, App, Both, Card, Change, Fault, Group, Language, OldFile, Origin, Scene, Step, Trouble, With,
 };
 
-use draw::{count, meters};
+use draw::{count, higher, meters};
 use save::Save;
 use words::{WORDS, Words};
 use world::{METER, Went, World};
@@ -73,6 +73,13 @@ enum Entry {
     AllCoins,
     NotSaved(Trouble),
     Clear,
+}
+
+/// A new one, as high as the person holds the device.
+fn hall(with: &With<'_>) -> World {
+    let mut world = World::new();
+    world.fit(higher(with.turn));
+    world
 }
 
 impl JetpackJoyride {
@@ -179,10 +186,9 @@ impl JetpackJoyride {
             world: &self.world,
             is_up: self.is_up,
             has_crashed: matches!(self.state, State::Crashed { .. }),
-            best: self.all().best / METER,
             hint: matches!(self.state, State::Ready).then_some(words.hint),
         };
-        let picture = |canvas: &mut Canvas<'_>| scene.draw(words, canvas);
+        let picture = |canvas: &mut Canvas<'_>| scene.draw(canvas);
         // For whoever does not see the picture.
         let (distance, coins) = (meters(self.world.meters()), count(self.world.coins));
         let (distance, coins) = (distance.as_str(), coins.as_str());
@@ -224,7 +230,7 @@ impl App for JetpackJoyride {
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
         Self {
-            world: World::new(),
+            world: hall(with),
             state: State::Ready,
             stepped: with.now,
             is_up: false,
@@ -270,12 +276,13 @@ impl App for JetpackJoyride {
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => {
+                self.world.fit(higher(with.turn));
                 self.state = State::Ready;
                 Change::Opened
             }
             Some(Entry::NewGame) => {
                 self.count_game(with);
-                self.world = World::new();
+                self.world = hall(with);
                 self.play(false, with.now);
                 Change::Opened
             }
@@ -334,7 +341,24 @@ const UP: Step = Step::Hold(Key::Ok);
 const GAME: &[Step] = &[UP, TAP, TAP, UP, TAP, Step::Wait(700), UP, TAP];
 const ROCKET: &[Step] = &[UP, Step::Wait(12_000)];
 const PAUSED: &[Step] = &[UP, TAP, TAP, UP, TAP, Step::Press(Key::Back)];
-const CRASH: &[Step] = &[UP, Step::Wait(13_500)];
-const OVER: &[Step] = &[UP, Step::Wait(15_000)];
+/// A rocket hits the flyer at the end of this wait, whichever way the device is held.
+const HIT: Step = Step::Wait(8_300);
+const CRASH: &[Step] = &[UP, Step::Wait(3_500), UP, Step::Wait(500), UP, Step::Wait(500), HIT];
+const OVER: &[Step] = &[UP, Step::Wait(3_500), UP, Step::Wait(500), UP, Step::Wait(500), HIT, Step::Wait(1_000)];
 const DOWN: Step = Step::Press(Key::Down);
-const TO_THE_END: &[Step] = &[UP, Step::Wait(15_000), DOWN, DOWN, DOWN, DOWN, DOWN, DOWN];
+const TO_THE_END: &[Step] = &[
+    UP,
+    Step::Wait(3_500),
+    UP,
+    Step::Wait(500),
+    UP,
+    Step::Wait(500),
+    HIT,
+    Step::Wait(1_000),
+    DOWN,
+    DOWN,
+    DOWN,
+    DOWN,
+    DOWN,
+    DOWN,
+];

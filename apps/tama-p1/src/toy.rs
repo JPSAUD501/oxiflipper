@@ -32,6 +32,10 @@ impl Buttons {
         Self(self.0 | other.0)
     }
 
+    pub const fn has(self, other: Self) -> bool {
+        self.0 & other.0 == other.0
+    }
+
     /// An input is low while its key is down. Nothing is at the fourth.
     const fn inputs(self) -> u8 {
         7 & !self.0
