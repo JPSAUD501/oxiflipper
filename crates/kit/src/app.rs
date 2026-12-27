@@ -38,6 +38,10 @@ pub trait App: Sized {
     /// `file` is one that the person chose elsewhere, to open with this app. Its name starts with `/`.
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self;
 
+    /// Comes once, right after [`App::open`] and before anything is shown, when the state is in its place. What fills a
+    /// large state belongs here: what `open` changes in it before it gives it back is in memory twice.
+    fn opened(&mut self, _file: Option<&str>, _with: &mut With<'_>) {}
+
     /// Gives what is on the screen to `show`, once. It may be asked at any time, so it changes nothing.
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>));
 

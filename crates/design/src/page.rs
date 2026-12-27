@@ -8,7 +8,7 @@ use crate::{
     drawing::Drawing,
     frame::{Fit, Ink},
     letters::{Align, CELL, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, cut_even, cut_words},
-    line::Text,
+    line::{Text, cut},
     list::scroll_bar,
     value::{Lines, Place, Scroll, Sight},
 };
@@ -244,12 +244,12 @@ impl<'a> Read<'a> {
     }
 
     fn cut_note(&self, start: usize) -> Cut {
-        cut_words(&self.notes[start..], self.room, Weight::Regular)
+        cut_words(cut(self.notes, start..), self.room, Weight::Regular)
     }
 
     #[inline]
     fn rest(&self, start: usize) -> &'a str {
-        &self.text[start - self.before..]
+        cut(self.text, start - self.before..)
     }
 
     #[inline]
@@ -272,12 +272,15 @@ impl<'a> Read<'a> {
             let area = Area::new(0, y - 1, canvas.width() - BAR - 1, 3);
             return canvas.part(area).rule(1);
         }
-        let (rest, cut) =
-            if of == 0 { (&self.notes[start..], self.cut_note(start)) } else { (self.rest(start), self.cut(start)) };
-        let line = &rest[..cut.end];
+        let (rest, end) = if of == 0 {
+            (cut(self.notes, start..), self.cut_note(start))
+        } else {
+            (self.rest(start), self.cut(start))
+        };
+        let line = cut(rest, ..end.end);
         match self.written {
             Written::Exactly(exactly) if of > 0 => {
-                let line = ExactLine::cut(rest, cut, self.goes_on(start));
+                let line = ExactLine::cut(rest, end, self.goes_on(start));
                 if line.goes_on {
                     canvas.draw(&GOES_ON, 2, y + 1);
                 }

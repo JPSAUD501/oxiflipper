@@ -13,7 +13,7 @@ use crate::{
         Align, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, count_lines, cut_words, exact_width_within,
         shortened,
     },
-    line::Line,
+    line::{Line, cut},
     list::scroll_bar,
     numerals::{NUMERAL_HEIGHT, numerals_width},
 };
@@ -725,7 +725,7 @@ impl Known<'_> {
 
     #[inline]
     fn cut(&self, fact: &Fact<'_>, start: usize) -> Cut {
-        let rest = &fact.value[start..];
+        let rest = cut(fact.value, start..);
         if self.is_exact { self.exactly().cut(rest, start > 0) } else { cut_words(rest, self.width - 8, Weight::Bold) }
     }
 
@@ -734,11 +734,11 @@ impl Known<'_> {
         if of.is_multiple_of(2) {
             return Details::draw_fact(canvas, fact, y, self.width, self.is_exact);
         }
-        let (rest, cut) = (&fact.value[start..], self.cut(fact, start));
+        let (rest, end) = (cut(fact.value, start..), self.cut(fact, start));
         if self.is_exact {
-            canvas.write_exactly(&ExactLine::cut(rest, cut, start > 0), 6, y + 1, Weight::Bold);
+            canvas.write_exactly(&ExactLine::cut(rest, end, start > 0), 6, y + 1, Weight::Bold);
         } else {
-            canvas.write(rest[..cut.end].trim_end(), 6, y + 1, Align::Left, Weight::Bold);
+            canvas.write(cut(rest, ..end.end).trim_end(), 6, y + 1, Align::Left, Weight::Bold);
         }
     }
 }

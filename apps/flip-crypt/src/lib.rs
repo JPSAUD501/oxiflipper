@@ -30,7 +30,7 @@ use core::{mem, ops::Range};
 use bytes::is_text;
 use oxiflipper_design::{
     Action, Content, Detail, Icon, Key as Button, Line, List, Message, Name, Page, Picture, Question, Row, Scroll,
-    Touch, View, leap, step, within,
+    Touch, View, cut, leap, step, within,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, CardId, Change, Ending, Group as Kind, Language, License, News, Origin, Over, Part,
@@ -271,7 +271,7 @@ impl FlipCrypt {
 
     /// This part of the text is in the keyboard, to be changed.
     fn ask_part(&mut self, title: &'static str, part: Range<usize>) -> Change {
-        let text = line(&self.text.as_str()[part.clone()]);
+        let text = line(cut(self.text.as_str(), part.clone()));
         self.ask_text(title, part, text)
     }
 
@@ -488,7 +488,7 @@ impl FlipCrypt {
     fn beginning(&self) -> Line {
         let text = self.text.as_str();
         let mut parts = parts(text);
-        let first = parts.next().map_or("", |part| &text[part]);
+        let first = parts.next().map_or("", |part| cut(text, part));
         Line::from_format(format_args!("{first}{}", if parts.next().is_some() { "..." } else { "" }))
     }
 
@@ -578,8 +578,8 @@ impl App for FlipCrypt {
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
+    fn open(_file: Option<&str>, _with: &mut With<'_>) -> Self {
+        Self {
             screen: Screen::Home { selected: 0 },
             keys: Keys::default(),
             text: Bytes::default(),
@@ -587,12 +587,14 @@ impl App for FlipCrypt {
             made: Bytes::default(),
             form: Form::Text,
             asked: Asked::Name,
-        };
-        // With a file, its text is there for whatever the person chooses.
-        if let Some(problem) = file.and_then(|file| app.load(file, with).err()) {
-            app.screen = Screen::Problem { problem, after: After::Home };
         }
-        app
+    }
+
+    fn opened(&mut self, file: Option<&str>, with: &mut With<'_>) {
+        // With a file, its text is there for whatever the person chooses.
+        if let Some(problem) = file.and_then(|file| self.load(file, with).err()) {
+            self.screen = Screen::Problem { problem, after: After::Home };
+        }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -642,7 +644,7 @@ impl App for FlipCrypt {
                 let text = self.text.as_str();
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     show(match parts(text).nth(at) {
-                        Some(part) => Row::new(Name(&text[part]), Action::press(words.change)),
+                        Some(part) => Row::new(Name(cut(text, part)), Action::press(words.change)),
                         None => Row::of(Action::press(words.write_new)),
                     });
                 };

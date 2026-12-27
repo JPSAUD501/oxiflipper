@@ -5,7 +5,7 @@
 use core::iter::Peekable;
 
 use oxiflipper_archive::expand;
-use oxiflipper_design::Line;
+use oxiflipper_design::{Line, cut};
 use oxiflipper_kit::{Files, Trouble, file_named};
 
 use crate::{
@@ -333,7 +333,7 @@ fn read_speed(files: &mut dyn Files, folder: &str) -> Result<Option<u8>, Fault> 
 fn numbered(name: &str) -> Option<(&str, u32)> {
     let (name, end) = name.split_at_checked(name.len().checked_sub(4)?)?;
     let stem = name.trim_end_matches(|letter: char| letter.is_ascii_digit());
-    let number = name[stem.len()..].parse().ok()?;
+    let number = cut(name, stem.len()..).parse().ok()?;
     end.eq_ignore_ascii_case(Format::Png.ending()).then_some((stem, number))
 }
 

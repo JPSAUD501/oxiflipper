@@ -9,14 +9,13 @@ publish.workspace = true
 
 [dependencies]
 aes = { version = "0.9", default-features = false, features = ["zeroize"] }
-md-5 = { version = "0.11.0", default-features = false }
 md2 = { version = "0.11", default-features = false }
 oxiflipper-design.workspace = true
+oxiflipper-hash.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-ndef = { path = "../../protocols/ndef" }
 oxiflipper-qr.workspace = true
 rc4 = { version = "0.2", default-features = false, features = ["zeroize"] }
-sha1 = { version = "0.11", default-features = false }
 zeroize = { version = "1.9", default-features = false }
 
 [dev-dependencies]

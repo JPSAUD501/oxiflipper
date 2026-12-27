@@ -23,7 +23,8 @@ pub fn address(code: &Code, place: &str, address: &str, canvas: &mut Canvas<'_>)
     code.draw_at(place_of_code.x, place_of_code.y, DOT, canvas);
 
     // What every address of Ethereum begins with is in the first line, where there is room for it.
-    let (start, rest) = address.split_at(if address.starts_with("0x") { 2 } else { 0 });
+    let (start, rest) =
+        address.split_at_checked(if address.starts_with("0x") { 2 } else { 0 }).unwrap_or(("", address));
     let columns = [area.x + 1, area.x + 1 + area.width / 2];
     let rows = 1 + rest.len().div_ceil(8) as i32;
     // The last line needs no air under it.

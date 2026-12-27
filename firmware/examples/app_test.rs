@@ -431,7 +431,12 @@ async fn compare<A: App>(
     let (mut random, mut files, mut sound, mut device) = (Random::new(RANDOM), Memory { text }, Mute, Mute);
     let mut hardware = NoHardware;
     let mut now = u32::MAX - 3_000;
-    let mut here = A::open(None, &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware));
+    let mut here = {
+        let with = &mut with(now, &mut random, &mut files, &mut sound, &mut device, &mut hardware);
+        let mut here = A::open(None, with);
+        here.opened(None, with);
+        here
+    };
     let mut opened = guest.tell(Event::Open { file: None, random: RANDOM }, at(now), |_| ()).await;
     let mut same = 0;
     for number in 0..steps {

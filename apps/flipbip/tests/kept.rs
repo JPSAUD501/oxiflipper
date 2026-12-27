@@ -187,8 +187,8 @@ fn spell(stage: &mut Stage<FlipBip>, text: &str) {
     let mut spell = Spell::start();
     loop {
         let is_way = |at: &usize| match spell.choice(*at) {
-            Choice::Word(number) => word(number) == text,
-            Choice::Letters(letters) => text.starts_with(letters),
+            Choice::Word(number) => word(number).as_str() == text,
+            Choice::Letters(letters) => text.starts_with(letters.as_str()),
         };
         // A whole word comes before the longer ones that begin with it.
         let at = (0..spell.count()).find(is_way).expect("a way to every word");
