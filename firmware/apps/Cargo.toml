@@ -36,6 +36,11 @@ bench = false
 name = "hostile"
 test = false
 
+# It locks a file, for the trial of the keys.
+[[example]]
+name = "locker"
+test = false
+
 [lib]
 test = false
 bench = false
@@ -51,6 +56,7 @@ oxiflipper-tetris = { path = "../../apps/tetris" }
 
 [dev-dependencies]
 oxiflipper-design.workspace = true
+oxiflipper-hash.workspace = true
 
 [lints]
 workspace = true

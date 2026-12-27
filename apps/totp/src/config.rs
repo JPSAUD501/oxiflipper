@@ -7,7 +7,7 @@
 
 use oxiflipper_design::Line as Name;
 use oxiflipper_files::{Data, Decimal, Error, Fault as Wrong, Field, Header, Kind, Line, Part, Place, Reader};
-use oxiflipper_kit::{Device, Fault, Files, NoKey, Trouble};
+use oxiflipper_kit::{Device, Fault, Files, KeyMark, NoKey, Trouble};
 use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, LONGEST_SECRET, Plain};
@@ -35,6 +35,8 @@ const OLD_SALT: &str = "BaseIV";
 pub struct Settings {
     pub scheme: Scheme,
     pub slot: Slot,
+    /// Of the key in [`Slot::OWN`], when the secrets are locked with that.
+    pub own: Option<KeyMark>,
     pub salt: Option<[u8; BLOCK]>,
     /// None is that the file was never used, so its secrets are still written in plain letters, or there are none.
     pub mark: Option<[u8; BLOCK]>,
@@ -154,6 +156,7 @@ impl Default for Settings {
         Self {
             scheme: Scheme::Third,
             slot: Slot::USUAL,
+            own: None,
             salt: None,
             mark: None,
             has_pin: false,
@@ -199,7 +202,7 @@ impl Groups {
 }
 
 /// What the settings are called, in the order in which they are written.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "CryptoVersion",
     "CryptoKeySlot",
     "Timezone",
@@ -213,6 +216,8 @@ const KEYS: [&str; 13] = [
     "Salt",
     "Crypto",
     "PinIsSet",
+    // Only in a file that Momentum's app does not open.
+    "OwnKey",
 ];
 
 const NOTE: Line<'_> = Line::Comment("Config file format specification can be found here: https://t.ly/zwQjE");
@@ -237,6 +242,7 @@ impl Settings {
             "CryptoKeySlot" => self.slot = Slot::new(number()?).ok_or(value.error(Wrong::OutOfRange))?,
             "Salt" => self.salt = Some(value.bytes().all()?),
             "Crypto" => self.mark = Some(value.bytes().all()?),
+            "OwnKey" => self.own = Some(KeyMark(value.bytes().all()?)),
             "PinIsSet" => self.has_pin = value.switches().one().unwrap_or(true),
             "Timezone" => self.zone = Zone(value.decimals().one().ok().flatten().unwrap_or_default()),
             "NotificationMethod" => {
@@ -272,6 +278,7 @@ impl Settings {
             "UITokenDigitGrouping" => Data::Number(self.groups as u32),
             "Salt" => Data::Bytes(self.salt.as_ref()?),
             "Crypto" => Data::Bytes(self.mark.as_ref()?),
+            "OwnKey" => Data::Bytes(&self.own.as_ref()?.0),
             _ => Data::Switch(self.mark.is_some().then_some(self.has_pin)?),
         };
         Some(Line::Field(KEYS[at], data))

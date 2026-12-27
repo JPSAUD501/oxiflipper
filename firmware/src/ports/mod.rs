@@ -4,6 +4,7 @@
 //! what a caller of each may count on.
 
 pub mod app_bluetooth;
+pub mod app_secrets;
 pub mod backlight;
 pub mod battery;
 pub mod beacons;

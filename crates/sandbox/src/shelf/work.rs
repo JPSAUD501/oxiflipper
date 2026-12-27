@@ -155,7 +155,7 @@ impl<M: Machine> Keeper<'_, M> {
         }
         let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
         // It may open. What it may do besides that is asked for each right.
-        let allowed = checked.allow(KitRights::NONE);
+        let allowed = checked.allow(KitRights::NONE, None);
         self.grants.keep(&mut files, card.id, &folder, Some(allowed)).await.map_err(trouble)?;
         Ok(allowed)
     }
@@ -170,7 +170,7 @@ impl<M: Machine> Keeper<'_, M> {
         let known = self.grants.find(&mut files, card.id, card.folder).await.map_err(trouble)?;
         let allowed = known.allowed.filter(|allowed| checked.package().is(allowed)).ok_or(Trouble::Unsigned)?;
         let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
-        let allowed = checked.allow(file::with(allowed.rights(), kit_right(right), is_allowed));
+        let allowed = checked.allow(file::with(allowed.rights(), kit_right(right), is_allowed), Some(&allowed));
         self.grants.keep(&mut files, card.id, &folder, Some(allowed)).await.map_err(trouble)
     }
 
@@ -222,7 +222,7 @@ impl<M: Machine> Keeper<'_, M> {
         let id = Text::whole(card.id).filter(|_| !card.id.is_empty() && known.folder.is_some());
         let id = id.ok_or(Trouble::Refused(Refusal::Damaged))?;
         let version = Text::of(card.version);
-        let wanted = checked.allow(KitRights::NONE);
+        let wanted = checked.allow(KitRights::NONE, None);
 
         self.throw_away().await.map_err(trouble)?;
         make_way(&mut files, OWN).await.map_err(trouble)?;

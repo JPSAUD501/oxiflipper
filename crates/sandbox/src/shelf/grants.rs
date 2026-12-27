@@ -9,7 +9,7 @@ use super::{OWN, path};
 use crate::package::Allowed;
 
 const FILE: &str = "/ext/.mods/allowed";
-const MARK: [u8; 8] = *b"OXIYES\0\x01";
+const MARK: [u8; 8] = *b"OXIYES\0\x02";
 const HEAD: u64 = 12;
 const SEAL: usize = 32;
 /// No card has as many. It is so that nobody makes the device read for minutes.

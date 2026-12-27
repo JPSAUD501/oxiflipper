@@ -79,6 +79,11 @@ impl<'a> Opening<'a> {
         self.folder.as_str()
     }
 
+    /// What the person allowed, from which its key is made.
+    pub fn allowed(&self) -> Allowed {
+        self.allowed
+    }
+
     /// What it takes while it is open.
     pub fn memory(&self) -> Layout {
         self.memory

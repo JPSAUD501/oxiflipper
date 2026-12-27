@@ -10,7 +10,10 @@ use core::{
     ops::Range,
     panic::PanicInfo,
     ptr::{addr_of, addr_of_mut},
-    sync::atomic::{AtomicBool, Ordering::Relaxed},
+    sync::atomic::{
+        AtomicBool,
+        Ordering::{Relaxed, SeqCst},
+    },
 };
 
 use cortex_m::{
@@ -185,6 +188,17 @@ fn code_before(address: u32) -> Option<[u16; 2]> {
     code.contains(&address).then(|| [4, 2].map(|back| unsafe { ((address - back) as *const u16).read_volatile() }))
 }
 
+static IS_SECRET: AtomicBool = AtomicBool::new(false);
+
+/// For work with a secret, which must not get into a record that others read. It has to be short: a crash meanwhile is told
+/// without what was in the registers. It may not be in itself.
+pub fn without_registers<T>(work: impl FnOnce() -> T) -> T {
+    IS_SECRET.store(true, SeqCst);
+    let done = work();
+    IS_SECRET.store(false, SeqCst);
+    done
+}
+
 fn keep(cause: Cause, registers: Registers, place: Text<48>, message: Text<96>) -> ! {
     let record = Record {
         cause,
@@ -306,6 +320,7 @@ extern "C" fn stopped(frame: u32, saved: &[u32; 8]) -> ! {
     let [r0, r1, r2, r3, r12, caller, at, status] =
         core::array::from_fn(|_| words.next().filter(|_| has_frame).unwrap_or_default());
     let [r4, r5, r6, r7, r8, r9, r10, r11] = *saved;
-    let general = [r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12];
+    let general =
+        if IS_SECRET.load(SeqCst) { [0; 13] } else { [r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12] };
     keep(cause, Registers { general, stack: frame, caller, at, status }, Text::EMPTY, Text::EMPTY)
 }

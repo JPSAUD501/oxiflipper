@@ -21,15 +21,15 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_calls::LONGEST_NAME;
 use oxiflipper_design::Turn;
 use oxiflipper_kit::{
-    BEATS, Battery, DateTime, Deed, Device, Glow, Hours, Language, LogLevel, Naming, NoRandom, Order, Rgb, Units,
-    bluetooth::Name,
+    BEATS, Battery, Block, Crypt, DateTime, Deed, Device, Glow, Hours, Language, LogLevel, Naming, NoKey, NoRandom,
+    Order, Rgb, Units, bluetooth::Name,
 };
 use oxiflipper_ports::{
-    Clock,
+    Clock, Keys,
     mods::{Refusal, Trouble},
 };
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Slots, Sorter, Visit, World, apart, run,
+    Allowed, Bell, Counters, Door, Guest, Keeper, Machine, Numbers, Opening, Slots, Sorter, Visit, World, apart, run,
 };
 use oxiflipper_services::{glow, log::Level};
 
@@ -42,12 +42,11 @@ use crate::{
     light::{self, NO_GUEST},
     log,
     ports::{
+        app_secrets::AppSecrets,
         files::OwnDesk,
         mods::{Shelves, shelves},
-        store::{Store, table::MODS},
     },
     power,
-    random::Random,
     shared::{Motor, Shared},
     turns::Turns,
     voice::{PLACES, Voice},
@@ -59,6 +58,14 @@ pub struct Around {
     pub battery: &'static dyn Fn() -> Battery,
     /// Tells the dolphin what the person did in the app.
     pub did: &'static dyn Fn(Deed),
+}
+
+/// What an app locks with.
+#[derive(Clone, Copy)]
+pub struct Locks {
+    pub secrets: &'static AppSecrets,
+    /// Inside the chip, for files from Momentum.
+    pub slots: Keys<'static>,
 }
 
 /// What the person chose, that an app needs to know.
@@ -83,13 +90,14 @@ pub(crate) struct Host {
     shared: &'static Shared,
     seat: Mutex<NoopRawMutex, Seat>,
     around: Around,
+    locks: Locks,
     visit: Cell<Option<NonNull<Visit<'static>>>>,
     bell: Bell,
 }
 
 impl Host {
-    pub const fn new(arena: &'static Arena, shared: &'static Shared, seat: Seat, around: Around) -> Self {
-        Self { arena, shared, seat: Mutex::new(seat), around, visit: Cell::new(None), bell: Bell::new() }
+    pub const fn new(arena: &'static Arena, shared: &'static Shared, seat: Seat, around: Around, locks: Locks) -> Self {
+        Self { arena, shared, seat: Mutex::new(seat), around, locks, visit: Cell::new(None), bell: Bell::new() }
     }
 
     /// Comes back when the app did something. [`catch_up`](oxiflipper_sandbox::catch_up) then takes it to the shell.
@@ -98,19 +106,8 @@ impl Host {
     }
 }
 
-/// What seals the list of what the mods may do. It is made once, and is new after everything on the device was erased, so
-/// that a list from before does not count. None while the chip gives no random numbers. When it cannot be kept, the next
-/// start has another one, and the person is asked again.
-pub async fn secret(store: &Store, random: &Random) -> Option<[u8; 32]> {
-    let mut secret = [0; 32];
-    if store.read(&MODS, &mut secret) != Some(secret.len()) {
-        random.fill(&mut secret).await.ok()?;
-        _ = store.keep(&MODS, &secret);
-    }
-    Some(secret)
-}
-
-/// Answers all who ask for mods from here on, with the desk of what is open. `secret` is what [`Keeper::new`] says.
+/// Answers all who ask for mods from here on, with the desk of what is open. `secret` seals the list of what they may do: it
+/// is [`AppSecrets::list_key`], which is new after everything on the device was erased, so a list from before does not count.
 pub fn start(
     tasks: Spawner,
     host: &'static Host,
@@ -212,7 +209,8 @@ impl Machine for &'static Host {
                 .ok_or(TOO_BIG)?;
         let Sounds { voice, samples } = &*sounds;
         let body = Body::new(host);
-        let hands = Hands { body: &body, numbers, folder: opening.folder() };
+        let hands =
+            Hands { body: &body, numbers, folder: opening.folder(), locks: host.locks, allowed: opening.allowed() };
         let home = opening.home()?;
         let mut guest =
             Kept::new(host.arena, || Guest::new(cage, home, voice, hands, visit.screen())).ok_or(TOO_BIG)?;
@@ -399,9 +397,16 @@ struct Hands<'a> {
     numbers: Option<Numbers>,
     /// Who says what it writes in the log.
     folder: &'a str,
+    locks: Locks,
+    /// Which app it is, for its key.
+    allowed: Allowed,
 }
 
-impl Slots for Hands<'_> {}
+impl Slots for Hands<'_> {
+    async fn work(&mut self, slot: u8, crypt: Crypt, start: &Block, blocks: &mut [Block]) -> Result<(), NoKey> {
+        self.locks.slots.work(slot, crypt, start, blocks).await
+    }
+}
 
 impl Device for Hands<'_> {
     fn light(&mut self, glow: Option<Glow>) {
@@ -433,6 +438,10 @@ impl Device for Hands<'_> {
 
     fn did(&mut self, deed: Deed) {
         (self.body.did)(deed);
+    }
+
+    fn own_key(&mut self) -> Result<[u8; 32], NoKey> {
+        self.locks.secrets.own_key(&self.allowed)
     }
 
     fn log_level(&mut self) -> Option<LogLevel> {

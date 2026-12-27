@@ -26,13 +26,12 @@ use oxiflipper_design::{HOLD, Key as Button, Text, Turn};
 use oxiflipper_kit::{Battery, Hours, Language, Naming, Order, Units, bluetooth::Name};
 use oxiflipper_parts::{identity::Panel, light::ADDRESS};
 use oxiflipper_ports::{
-    Clock, Files, Path,
+    Clock, Files, KeyDesk, Keys, Path, Pool,
     mods::{Among, Key, Mods, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{Beside, Door as _, Game, catch_up};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{App as _, Settings, Shell, settings::LockAfter};
-use panic_probe as _;
 
 #[path = "../src/arena.rs"]
 mod arena;
@@ -52,6 +51,8 @@ mod calendar;
 mod card;
 #[path = "../src/clock.rs"]
 mod clock;
+#[path = "../src/crash.rs"]
+mod crash;
 #[path = "../src/display.rs"]
 mod display;
 #[path = "../src/feedback.rs"]
@@ -81,6 +82,7 @@ mod platform {
 }
 #[path = "../src/ports"]
 mod ports {
+    pub mod app_secrets;
     pub mod clock;
     pub mod files;
     pub mod mods;
@@ -128,8 +130,12 @@ use arena::Arena;
 use board::Board;
 use cage::Seat;
 use display::Display;
-use platform::app::{Around, Host, Likes};
-use ports::files::{Desks, OwnDesk};
+use platform::app::{Around, Host, Likes, Locks};
+use ports::{
+    app_secrets::AppSecrets,
+    files::{Desks, OwnDesk},
+    store::Store,
+};
 use report::Findings;
 use rooms::Rooms;
 use shared::{DisplayAndCard, Shared};
@@ -204,7 +210,13 @@ async fn begin(parts: Parts) {
         battery: &|| Battery { percent: Some(80), is_charging: false },
         did: &|_| _ = DEEDS.fetch_add(1, Relaxed),
     };
-    let host: &Host = defmt::unwrap!(cortex_m::singleton!(: Host = Host::new(arena, shared, seat, around)));
+    // Nothing answers these, because no app here locks anything.
+    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
+    let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
+    let desk: &KeyDesk = defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new()));
+    let secrets: &AppSecrets = defmt::unwrap!(cortex_m::singleton!(: AppSecrets = AppSecrets::new(store, pool)));
+    let locks = Locks { secrets, slots: Keys::new(desk) };
+    let host: &Host = defmt::unwrap!(cortex_m::singleton!(: Host = Host::new(arena, shared, seat, around, locks)));
     let shelves = platform::app::start(tasks, host, guest, &Ticks, [7; 32]);
     let display = defmt::unwrap!(Display::start(display, &shared.display_and_card, panel).await);
     let stage = Stage {

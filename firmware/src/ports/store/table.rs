@@ -4,11 +4,13 @@
 //! can be of them. A later firmware finds a value by its name, so a line never changes its name, and it gets a new number
 //! when its bytes mean something else. Whoever reads it can still take older ones: "version 2 or 1".
 //!
-//! What lies there is not locked: whoever reads the flash of the device reads the passcode and the pairings.
+//! What lies there is not locked: whoever reads the flash of the device reads the passcode, the pairings and the
+//! secret of the apps.
 
 use oxiflipper_bluetooth::Pairings;
 use oxiflipper_catalog::Options;
 use oxiflipper_kept::{Key, Store};
+use oxiflipper_sandbox::Secret;
 use oxiflipper_second_core::{Book, LeftOn, Roster, Shelf};
 
 use crate::flash::KeptPages;
@@ -43,8 +45,6 @@ table! {
     /// The passcode, how many wrong ones there were in a row, how long none is taken yet, and whether the device was
     /// locked.
     LOCK: "lock", version 1, up to 32;
-    /// The random bytes that seal what the person let the mods on the card do.
-    MODS: "mods", version 1, up to 32;
     /// The programs that the person let in: for each of eight its name, its secret and when it was here last.
     PROGRAMS: "programs", version 1, up to 480;
     /// The phones that know the device, as in upstream's `.bt.keys`.
@@ -63,6 +63,9 @@ table! {
     BEACON: LeftOn::NAME, version 1, up to LeftOn::LONGEST;
     /// How often the security key signed. A site refuses a number that it saw before.
     LOGINS: "logins", version 1, up to 16;
+    /// What each app gets a key of its own from, and what seals the list of what the person let them do. When it changes, no
+    /// app reads what it locked before.
+    APP_SECRET: "app-secret", version 1, up to Secret::LENGTH;
 }
 
 const fn item(name: &'static str, versions: &[u8], limit: usize) -> Item {
@@ -77,11 +80,11 @@ const _: () = assert!(PHONES.key.limit() + KNOWN.key.limit() + CARD.key.limit() 
 const _: () = assert!(
     SETTINGS.key.limit()
         + LOCK.key.limit()
-        + MODS.key.limit()
         + PROGRAMS.key.limit()
         + CARD.key.limit()
         + BEACON.key.limit()
         + LOGINS.key.limit()
+        + APP_SECRET.key.limit()
         <= HELD,
     "there are more settings than can wait to be written",
 );

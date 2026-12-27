@@ -63,7 +63,7 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 **A password is wiped on both sides of the desk.** The app's side clears the desk and its own copy as soon as the app has heard an `Answer::Secret`, and random bytes and the app's own key leave the desk as they are taken.
 
-**A key inside the chip does not cross.** An app gives up to 16 blocks at a time with the number of the slot, and gets them back locked or opened by whoever is [`Slots`](../../crates/sandbox/src/secrets.rs). The firmware refuses every slot that is not for apps before that. The app's own key is a sum of a secret of the device and the folder in its package, so [whose a folder is](#what-an-app-may-do) decides that too.
+**A key inside the chip does not cross.** An app gives up to 16 blocks at a time with the number of the slot, and gets them back locked or opened by whoever is [`Slots`](../../crates/sandbox/src/secrets.rs). The firmware refuses every slot that is not for apps before that. The app's [own key](#the-key-of-an-app) does cross, because the app does the work with it.
 
 **No address crosses.** What crosses is a row of bytes on the desk, a piece of 4 KB of the app's own data whose place the firmware knows from the package. An app only says how many bytes of it count. So there is no pointer to check, and a length is compared with the size of the desk.
 
@@ -93,7 +93,7 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 **What a person allowed is one file,** by its hash, with the rights that they gave. It is compared again while the app is loaded, and not a byte of it runs before all of them are right. A new version of an app is another file and another question.
 
-**The device keeps what was allowed on the card, under a seal.** `/ext/.mods/allowed` has a line for each app, and a hash over them with 32 random bytes that never leave the device. An app with `Write`, or a program on a computer, can change the file, and then it is as if there was none and the person is asked again. What the seal does not stop is an older file of the same device that somebody puts back: it brings back what the person had allowed at that time, for exactly those files. It takes a right that the person gave, or the card in another hand, and gives nothing that they never said yes to.
+**The device keeps what was allowed on the card, under a seal.** `/ext/.mods/allowed` has a line for each app, and a hash over them with a key that is made from the [secret of the device](#the-key-of-an-app), and that no app gets. An app with `Write`, or a program on a computer, can change the file, and then it is as if there was none and the person is asked again. What the seal does not stop is an older file of the same device that somebody puts back: it brings back what the person had allowed at that time, for exactly those files. It takes a right that the person gave, or the card in another hand, and gives nothing that they never said yes to.
 
 ## The apps on the card
 
@@ -106,6 +106,31 @@ The plan was five. What an app can ask for grows with every area, and a call for
 **What an open app asks of the card goes in the order in which a person misses it:** what they answered, then their keys, then what the app only wanted to be told. The list of files for a question comes between those, so an app that reads without end keeps nobody from choosing a file.
 
 **The shell is between the person and the app.** [`Beside`](../../crates/sandbox/src/beside.rs) puts an open app over the screen that opened it. Behind the quick panel and the lock it goes on without the light, the sound, the motor and the keys, and "Close" in the panel ends it. It gets two seconds to save then, and is over after them whatever it does. When it does not answer Back for half a second, the next Back ends it. When it breaks, only it ends, and whoever opened it hears `Refusal::Broke` and has the sentence.
+
+## The key of an app
+
+**[`Device::own_key`](../../crates/kit/src/device.rs) is a sum of a secret of the device and the first file of this app that the person allowed.** The secret is 32 random bytes in the [store](update.md#the-store), made at the first start and never again until the person deletes everything. While the chip has no random numbers there is no secret, and no app gets a key from a weak one. It is only used once it is written, so a battery that comes out takes no key along. It is never on the card or in the log, no area can ask the store for it, and the record of a crash leaves the registers out while somebody works with it. [`app_secrets.rs`](../../firmware/src/ports/app_secrets.rs) has all of that.
+
+**A name, an id and a folder give nobody a key.** Anybody can write those of another app into a package. What nobody can write there is the hash of another file, so [`Checked::allow`](../../crates/sandbox/src/package.rs) starts a new app, with a key of its own, unless it is given what the person allowed before. An update is another file too, and only the person can say that it is one. So whoever writes the list of apps asks that:
+
+- **When:** the person opens a file that they never allowed, and it has the id or the folder of an app that they did.
+- **What:** "Is this a newer Locker?", and under it "It gets the files and the key of the one you have. Say no if it came from somewhere else". In Portuguese, "É uma versão nova do Locker?" and "Ela recebe os arquivos e a chave da que você tem. Diga não se veio de outro lugar".
+- **The answers:** "Newer version" and "Another app", and the second one is selected. Only the first one gives what was allowed before to `allow`. After the second one the file is an app like any other, with another key, and it does not get the folder either.
+
+What it protects from:
+
+- **Whoever has only the card,** or a copy of it, reads nothing that was locked. The same card in another Flipper opens nothing either.
+- **Another package with the same name, id and folder** gets another key, and so does each app that is not the one that locked it.
+- **What was there before the person deleted everything** opens for nobody. An app learns that its key is another one from a [`KeyMark`](../../crates/kit/src/secrets.rs), and says it in one sentence that is the same in all apps, instead of calling a password wrong.
+
+What it does not protect from:
+
+- **A yes to the wrong file.** Nobody signs apps yet, so the device cannot tell the person who made one. Whoever talks them into "Newer version" gets the key.
+- **Whoever reads the flash of the device.** The secret lies there as plain bytes, like [all of the store](update.md#the-store).
+- **The app itself.** It has its key in its own memory and can save it on the card, or say it. It is right to wipe it after use.
+- **Who only destroys.** With the card in their hand, or with `Write`, they can delete a locked file, or put an older one back.
+
+**When the list of what the person allowed is lost, an updated app gets another key,** because nobody knows its first file anymore. If they allow that first file again and then the newer one as its update, the old key is back.
 
 ## The package
 
@@ -138,6 +163,8 @@ A file `.oxi`, of numbers with the lowest byte first:
 QEMU has the memory protection of this core, with its regions and their eighths, the levels of privilege, and the faults with their addresses. [`app_test`](../../firmware/examples/app_test.rs) runs four real apps there, step by step beside the same app without a cage, and their pictures are the same. Then [one app](../../firmware/apps/examples/hostile.rs) tries every way out that we know, and after each the next one runs. Before all of that the trial crashes by itself: alone, while an app is open, while one runs, with a task that hangs beside one, and while DMA writes over the arena. The start after each has the right record.
 
 [`mods_test`](../../firmware/examples/mods_test.rs) opens the apps from a card, as the device will: from the list, after a yes, in the real shell, with keys. There an app has the light, the motor and the speaker, loses them to the panel and gets only the steady light back. It cannot read, list or change what is in the folder of another. One that panics or hangs ends alone, with its error, and the panel closes one that hangs. One reads 20,000 times. After all of that every byte of the arena is free, the list is the same and the next app opens. With five apps on the card the list takes 49 ms to make, and Counter 75 ms from the question to its first screen, with a card that answers at once.
+
+[`app_secrets_test`](../../firmware/examples/app_secrets_test.rs) has the key of an app: a package from the card locks a file and opens it, also after the power went. Another one that says the same of itself, down to its folder, gets another key, and the same one when the person says that it is newer. A key in slot 12 opens a block that OpenSSL locked, and no other slot does anything. After everything was deleted the app hears that its key is another one, and the old secret is nowhere in the store. The secret is never on the card.
 
 What it cannot say, from the ARMv7-M Architecture Reference Manual (DDI 0403E.e) where it says **Read**:
 

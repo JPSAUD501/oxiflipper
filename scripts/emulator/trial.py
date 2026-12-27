@@ -20,8 +20,8 @@ from built import complaint
 
 RAM, RAM_SIZE = 0x2000_0000, 192 * 1024
 # What firmware/examples/trial/report.rs has in the memory.
-MARK = b"oxi trial report"
-STATE, CHECK, CHECKS = struct.Struct("<III"), struct.Struct("<56sII"), 64
+MARK, PICTURES = b"oxi trial report", b"oxi trial images"
+STATE, CHECK = struct.Struct("<III"), struct.Struct("<56sII")
 PATIENCE = 60
 """For how many seconds here a program may find nothing new."""
 
@@ -206,6 +206,34 @@ def tell(what: str, got: object, wanted: object) -> bool:
     return got == wanted
 
 
+def follow(trial: Trial, play: Iterator[tuple[str, object, object] | None] = iter(())) -> tuple[int, int]:
+    """Says each thing that the program finds, until its end. It gives what a script ends with, and how many pictures the
+    program kept."""
+    shown, moved, is_right = 0, time.monotonic(), True
+    while time.monotonic() < moved + PATIENCE:
+        time.sleep(0.2)
+        if known := next(play, None):
+            is_right &= tell(*known)
+        memory = trial.after(MARK)
+        if memory is None:
+            continue
+        is_over, count, pictures = STATE.unpack_from(memory)
+        for at in range(shown, count):
+            what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
+            is_right &= tell(what.rstrip(bytes(1)).decode(), got, wanted)
+        if count > shown:
+            shown, moved = count, time.monotonic()
+        if is_over:
+            for known in play:
+                is_right &= tell(*known) if known else True
+                if time.monotonic() > moved + PATIENCE:
+                    print("The other side did not get to its end.", file=sys.stderr)
+                    return 1, pictures
+            return 0 if is_right else 1, pictures
+    print("It did not get to its end.", trial.fault(), file=sys.stderr)
+    return 1 if shown else 4, 0
+
+
 def judge(
     description: str,
     others: Callable[[Trial], Iterator[tuple[str, object, object] | None]] | None = None,
@@ -224,41 +252,17 @@ def judge(
     parser.add_argument("--pictures", type=Path)
     given = parser.parse_args()
 
-    shown, moved, is_right = 0, time.monotonic(), True
     try:
         with Trial(given.firmware.absolute(), given.emulator.absolute(), card=card, keys=keys) as trial:
             begin(trial)
-            play = others(trial) if others else iter(())
-            while time.monotonic() < moved + PATIENCE:
-                time.sleep(0.2)
-                if known := next(play, None):
-                    is_right &= tell(*known)
-                memory = trial.after(MARK)
-                if memory is None:
-                    continue
-                is_over, count, pictures = STATE.unpack_from(memory)
-                for at in range(shown, count):
-                    what, got, wanted = CHECK.unpack_from(memory, STATE.size + at * CHECK.size)
-                    is_right &= tell(what.rstrip(bytes(1)).decode(), got, wanted)
-                if count > shown:
-                    shown, moved = count, time.monotonic()
-                if is_over:
-                    for known in play:
-                        is_right &= tell(*known) if known else True
-                        if time.monotonic() > moved + PATIENCE:
-                            print("The other side did not get to its end.", file=sys.stderr)
-                            return 1
-                    break
-            else:
-                print("It did not get to its end.", trial.fault(), file=sys.stderr)
-                return 1 if shown else 4
+            code, count = follow(trial, others(trial) if others else iter(()))
+            pictures = trial.after(PICTURES) if given.pictures and count else b""
     except NoEmulator as failure:
         print(failure, file=sys.stderr)
         return 4
 
     if given.pictures:
         given.pictures.mkdir(parents=True, exist_ok=True)
-        start = STATE.size + CHECKS * CHECK.size
-        for at in range(pictures):
-            (given.pictures / f"{at}.pbm").write_bytes(picture(memory[start + at * 1024 :][:1024]))
-    return 0 if is_right else 1
+        for at in range(count):
+            (given.pictures / f"{at}.pbm").write_bytes(picture(pictures[at * 1024 :][:1024]))
+    return code

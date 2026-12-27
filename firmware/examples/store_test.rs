@@ -48,7 +48,7 @@ mod time;
 
 use flash::{Flash, KeptPages};
 use ports::store::{
-    self, Store,
+    self, Found, Store,
     table::{ALL, HELD, LOCK, SETTINGS},
 };
 use second_core::SecondCore;
@@ -198,10 +198,11 @@ async fn try_the_port(store: &Store) {
 
     // Nothing is written while something is timed, also when somebody waits for it.
     let timed = store.hold_still();
+    check!(matches!(store.look_for(&LOCK), Found::Nothing));
     check!(store.keep(&LOCK, b"up up down").is_ok());
-    check!(!store.all_written(SHORT).await);
+    check!(!store.all_written(SHORT).await && matches!(store.look_for(&LOCK), Found::Waits));
     drop(timed);
-    check!(store.all_written(LONG).await);
+    check!(store.all_written(LONG).await && matches!(store.look_for(&LOCK), Found::Written));
     check!(store.read(&LOCK, &mut room) == Some(10) && room.starts_with(b"up up down"));
 
     check!(store.forget(&LOCK).is_ok() && store.read(&LOCK, &mut room).is_none());

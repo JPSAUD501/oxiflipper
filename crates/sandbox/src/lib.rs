@@ -42,7 +42,7 @@ pub use guest::{End, Guest, Now, Screen};
 pub use host::{World, run};
 pub use package::{Allowed, Checked, Head, Package, Refusal, Sizes, load};
 pub use random::Numbers;
-pub use secrets::{Slots, own_key};
+pub use secrets::{Kept, Secret, Slots, Unmade, Vault, make_secret, own_key};
 pub use shelf::{Counter, Counters, Keeper, Machine, Opening, Sorter};
 pub use shipped::{List, Listed, Shelf};
 pub use visit::Visit;

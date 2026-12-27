@@ -175,7 +175,11 @@ fn a_device_without_the_keys_of_momentum_locks_with_its_own() {
 
     let mut other = Body::default();
     other.own_key = Some([1; 32]);
-    assert_eq!(typed(&mut open_on(other, stage.slot().clone())), "");
+    let mut erased = open_on(other, stage.slot().clone());
+    let told = erased.draw();
+    assert_eq!(typed(&mut erased), "");
+    assert!(erased.draw() == told, "it says that the key is another one, and asks for no PIN");
+    assert_eq!(text(&erased), text(&stage));
 }
 
 #[test]

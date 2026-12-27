@@ -29,10 +29,11 @@ use oxiflipper_design::{
     View, step,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, End, Fault, Group, Language, License, NoKey, NoRandom, Note, Origin, Pitch,
-    Rgb, Right, Rights, Scene, Stroke, Through, Trouble, With,
+    About, Answer, App, Ask, Both, Change, End, Fault, Group, Language, License, NoKey, NoRandom, Note, Origin,
+    OtherKey, Pitch, Rgb, Right, Rights, Scene, Stroke, Through, Trouble, With,
 };
 use oxiflipper_qr::Code as Qr;
+use zeroize::Zeroizing;
 
 use codes::Code;
 use command::Session;
@@ -165,6 +166,7 @@ enum Done {
 enum Wrong {
     File(Fault),
     Key(NoKey),
+    OtherKey(OtherKey),
     NoRandom(NoRandom),
     /// Its secrets were locked by another device, or this one lost its key.
     OtherDevice,
@@ -204,6 +206,12 @@ impl From<NoKey> for Wrong {
     }
 }
 
+impl From<OtherKey> for Wrong {
+    fn from(other: OtherKey) -> Self {
+        Self::OtherKey(other)
+    }
+}
+
 impl From<NoRandom> for Wrong {
     fn from(none: NoRandom) -> Self {
         Self::NoRandom(none)
@@ -217,6 +225,7 @@ impl Wrong {
             Self::File(fault) => return show(&View::new(words.title, Content::Message(fault.message(language)))),
             Self::NoRandom(none) => return show(&View::new(words.title, Content::Message(none.message(language)))),
             Self::Key(none) => return show(&View::new(words.title, Content::Message(none.message(language)))),
+            Self::OtherKey(other) => return show(&View::new(words.title, Content::Message(other.message(language)))),
             Self::OtherDevice => (Icon::Lock, words.other_device),
             Self::OldKey => (Icon::Lock, words.old_key),
             Self::LongSecret => (Icon::Warning, words.long_secret),
@@ -334,12 +343,16 @@ impl Authenticator {
         self.book = Book::open(with.files)?;
         let settings = self.book.as_ref().map(|book| book.settings.clone()).unwrap_or_default();
         self.settings = settings;
-        let Settings { slot, mark, salt, has_pin, .. } = self.settings;
+        let Settings { slot, own, mark, salt, has_pin, .. } = self.settings;
         if mark.is_none() {
             return Ok(self.go(Screen::Welcome(0)));
         }
         if salt.is_none() || !slot.has_key(with.device)? {
             return Err(if slot.is_of_factory() { Wrong::OldKey } else { Wrong::OtherDevice });
+        }
+        if let (Slot::OWN, Some(mark)) = (slot, own) {
+            // No PIN opens it then, so none is asked for.
+            mark.check(&Zeroizing::new(with.device.own_key()?))?;
         }
         if has_pin {
             self.typed = Pin::default();
@@ -405,6 +418,7 @@ impl Authenticator {
         let settings = Settings {
             scheme: Scheme::Third,
             slot,
+            own: slot.mark(with.device)?,
             salt: Some(salt),
             mark: Some(mark),
             has_pin: !pin.is_empty(),

@@ -8,10 +8,11 @@ use oxiflipper_calls::{DESK, LONGEST_CARD, VERSION, Writer};
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{Over, Right, Rights, Trouble};
 use oxiflipper_modules::{Bytes, Moves};
-use oxiflipper_ports::{Desk, Files as Card, Slot, serve};
+use oxiflipper_ports::{Desk, Files as Card, Slot, Unkept, serve};
 use oxiflipper_pretend::{Device, Tasks, run};
 use oxiflipper_sandbox::{
-    Allowed, Checked, Files as _, Head, Home, List, Listed, Package, Piece, Pieces, Placed, Refusal, Sizes, load,
+    Allowed, Checked, Files as _, Head, Home, Kept, List, Listed, Package, Piece, Pieces, Placed, Refusal, Secret,
+    Sizes, Vault, load, own_key,
 };
 use oxiflipper_storage::Storage;
 
@@ -94,7 +95,7 @@ fn package(change: impl FnOnce(&mut Head)) -> Vec<u8> {
 
 fn check(file: &[u8]) -> Result<Allowed, Refusal<Infallible>> {
     let mut room = [0; LONGEST_CARD];
-    run(Checked::new(&mut File(file), &mut room)).map(|checked| checked.allow(checked.package().card.rights))
+    run(Checked::new(&mut File(file), &mut room)).map(|checked| checked.allow(checked.package().card.rights, None))
 }
 
 fn put(file: &[u8], allowed: &Allowed) -> (Result<Placed, Refusal<Infallible>>, Vec<u8>) {
@@ -173,12 +174,44 @@ fn what_a_person_allowed_is_one_file() {
     assert_eq!(put(&newer, &kept).0, Err(Refusal::NotAllowed));
 }
 
+/// What a device keeps whose secret was written long ago.
+struct Old;
+
+impl Vault for Old {
+    fn look(&self) -> Kept {
+        Kept::Safe(Secret::take(&mut [9; 32]).expect("it is whole"))
+    }
+
+    fn keep(&self, _: &[u8; 32]) -> Result<(), Unkept> {
+        Err(Unkept::Never)
+    }
+}
+
+/// All of these name the same app and the same folder, as anybody can.
+#[test]
+fn only_a_newer_version_that_the_person_said_yes_to_gets_the_same_key() {
+    let files = [0, 24, 32].map(|zeros| package(|head| head.sizes.zeros += zeros));
+    let allow = |file: &[u8], before: Option<&Allowed>| {
+        let mut room = [0; LONGEST_CARD];
+        let allowed = run(Checked::new(&mut File(file), &mut room)).expect("it is whole").allow(Rights::NONE, before);
+        Allowed::from_bytes(&allowed.to_bytes()).expect("it was just written")
+    };
+    let first = allow(&files[0], None);
+    let newer = allow(&files[1], Some(&first));
+    let newest = allow(&files[2], Some(&newer));
+    let key = own_key(&Old, &first);
+    assert!(key.is_ok());
+    assert_eq!([&newer, &newest].map(|app| own_key(&Old, app)), [key; 2]);
+    assert_eq!(own_key(&Old, &allow(&files[0], Some(&newest))), key, "back to the first one");
+    assert_ne!(own_key(&Old, &allow(&files[1], None)), key);
+}
+
 #[test]
 fn an_app_gets_no_right_that_it_did_not_ask_for() {
     let file = package(|_| {});
     let mut room = [0; LONGEST_CARD];
     let checked = run(Checked::new(&mut File(&file), &mut room)).expect("it is whole");
-    let given = checked.allow(Rights::NONE.with(Right::Pins).with(Right::AllFiles)).rights();
+    let given = checked.allow(Rights::NONE.with(Right::Pins).with(Right::AllFiles), None).rights();
     assert_eq!(given, Rights::NONE.with(Right::Pins));
 }
 

@@ -2901,6 +2901,7 @@ dependencies = [
  "oxiflipper-calls",
  "oxiflipper-counter",
  "oxiflipper-design",
+ "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-qrcode",
  "oxiflipper-tetris",
@@ -3301,6 +3302,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-felica",
  "oxiflipper-files",
+ "oxiflipper-hash",
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
@@ -3885,6 +3887,7 @@ dependencies = [
  "oxiflipper-trash",
  "oxiflipper-ui",
  "proptest",
+ "zeroize",
 ]
 
 [[package]]
