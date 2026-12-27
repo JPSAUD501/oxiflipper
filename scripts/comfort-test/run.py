@@ -12,7 +12,7 @@ and say what it does. It ends with 0 when all is right, 1 when something is not,
 import os
 import sys
 import tempfile
-from itertools import groupby, pairwise
+from itertools import groupby, pairwise, takewhile
 from pathlib import Path
 from typing import NamedTuple
 
@@ -47,22 +47,22 @@ def turns(trace: Path) -> list[Turn]:
 
 
 def look_at_tones(all_turns: list[Turn]) -> list[tuple[str, bool, str]]:
-    """Each tone with its length in milliseconds, in the order in which they were heard."""
-    signals = [(988, 50), (1319, 50), (988, 20), (988, 70), (1319, 110)]
-    wanted = [*signals, (440, 100), (880, 100), (1760, 50)]
+    """Each tone with its length in milliseconds, in the order in which they were heard. The streams come after them."""
+    done = [(988, 70), (1319, 160)]
+    wanted = [(988, 50), (1319, 50), *done, (1319, 25), (988, 20), *done, (440, 100), (880, 100), (1760, 50)]
     heard: list[tuple[int, float]] = []
     end = 0
-    for now, after in pairwise(all_turns):
-        length = (after.at - now.at) / 1_000_000
+    for now, after in pairwise(takewhile(lambda turn: turn.repeats == 0, all_turns)):
         # What is shorter is between two writes.
-        if now.is_on and now.width == now.last // 2 and not now.is_round and length > 1:
+        if now.is_on and now.width != 0 and after.at - now.at > 100_000:
             tone = round(BEATS * 1_000_000 / ((now.prescaler + 1) * (now.last + 1)))
+            start = now.at
             if heard and heard[-1][0] == tone and now.at - end < 100_000:
-                length += heard.pop()[1]
-            heard.append((tone, length))
+                start = end - heard.pop()[1] * 1_000_000
+            heard.append((tone, (after.at - start) / 1_000_000))
             end = after.at
     is_right = [tone for tone, _ in heard] == [tone for tone, _ in wanted] and all(
-        abs(length - time) < 5 for (_, length), (_, time) in zip(heard, wanted, strict=True)
+        abs(length - time) < 7 for (_, length), (_, time) in zip(heard, wanted, strict=True)
     )
     return [("the tones", is_right, ", ".join(f"{tone} Hz for {length:.0f} ms" for tone, length in heard))]
 

@@ -16,23 +16,25 @@ use crate::{
     motion::STEP,
     numerals::{NUMERAL_HEIGHT, Size, numerals_width},
     opening,
-    signal::{Color, Light, Pattern},
+    signal::{Color, LONG, Light, Pattern, SHORT},
     status::Status,
+    tone::{HOME, LOW, Tone},
 };
 
 /// What a [`Prompt`] looks and feels like when it comes up. It is not one of the signals a mod can give.
 pub const ASKING: Pattern = Pattern {
     color: Color::White,
     light: Light::Steady,
-    vibration: &[80, 80, 280],
-    tones: &[(1319, 150)],
+    vibration: &[SHORT, 80, LONG],
+    // It goes up and stays there, as a question does.
+    tones: &[Tone::new(LOW, 60), Tone::rest(80), Tone::new(LOW, 80).slides(HOME), Tone::new(HOME, 200).fades(20)],
     insists: false,
 };
 
 /// A key of a remote gave one command. The finger felt it already, so there is only a light, and it stays on while the
 /// key repeats.
 pub const COMMAND: Pattern =
-    Pattern { color: Color::Purple, light: Light::Once(&[150]), vibration: &[], tones: &[], insists: false };
+    Pattern { color: Color::Purple, light: Light::Once(&[300]), vibration: &[], tones: &[], insists: false };
 
 /// Who asks. The firmware knows it, and each has its own picture, so that a mod called "github.com" is still a mod.
 #[derive(Clone, Copy)]
@@ -327,6 +329,7 @@ impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         let whole = canvas.area();
+        canvas.feels().typed = Some(self.given);
         let x = whole.width / 2;
         const SLOT: i32 = 10;
         const GROWN: i32 = 16;

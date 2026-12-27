@@ -20,6 +20,7 @@ mod film;
 mod gallery;
 mod glides;
 mod sheet;
+mod sounds;
 
 use sheet::Sheet;
 
@@ -40,7 +41,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         }
         Some("brand") => brand::write(&root.join("assets/brand")),
         Some("film") => film::make(env::args().skip(2)),
-        _ => Err("say what to draw: screens, gallery, brand or a film".into()),
+        Some("sounds") => sounds::write(&root.join("target/sounds")),
+        _ => Err("say what to make: screens, gallery, brand, sounds or a film".into()),
     }
 }
 

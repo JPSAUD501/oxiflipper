@@ -10,6 +10,7 @@ use crate::{
     Drawing, Icon,
     action::Action,
     canvas::{Area, Canvas, Moment, Motion},
+    feel::Place,
     frame::Ink,
     glide::{Part, SLIDES},
     keys::{Key, Touch, Turn},
@@ -175,6 +176,7 @@ impl Launcher<'_> {
             return;
         }
         let selected = within(self.selected, self.count);
+        canvas.feels().at = Some(Place { at: selected, of: self.count });
         match self.style {
             Style::List => self.list(canvas, selected, canvas.height() / 3, Weight::Bold),
             Style::Wii => self.tiles(canvas, selected),

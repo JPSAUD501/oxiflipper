@@ -96,7 +96,11 @@ pub(super) fn charges(stage: &mut Stage<'_>, time: Time, percent: u8) {
     for column in 0..wide {
         let wave = |level: i32| {
             let is_level = level <= 0 || level >= high;
-            if is_level || time.rests() { level } else { level + swing(time.now + 110 * column as u32, 1_100, 1) }
+            if is_level || time.rests() {
+                level
+            } else {
+                level + swing(time.now % 1_100 + 110 * column as u32, 1_100, 1)
+            }
         };
         let (new, level) = (wave(new).clamp(0, high), wave(level).clamp(0, high));
         stage.dark(left + column, bottom - new, 1, new);

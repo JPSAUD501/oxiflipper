@@ -6,6 +6,7 @@ use crate::{
     canvas::{Area, Canvas},
     drawing,
     drawing::Drawing,
+    feel::Place,
     frame::{Ink, digest},
     glide::{Kept, Part, SLIDES, short_of},
     keys::{Key, Touch},
@@ -414,7 +415,10 @@ impl Detail<'_> {
         match self {
             Self::Text(text) | Self::Choice(text) if text.rule == Rule::Ours => canvas.aim_with_words(text.text),
             Self::Text(text) | Self::Choice(text) => canvas.aim_with(text.text),
-            Self::Switch(is_on) => canvas.aim_with(if *is_on { "on" } else { "off" }),
+            Self::Switch(is_on) => {
+                canvas.feels().switch = Some(*is_on);
+                canvas.aim_with(if *is_on { "on" } else { "off" });
+            }
             Self::None | Self::News(_) | Self::Chosen(_) | Self::More | Self::Carried | Self::Strength(_) => {}
         }
     }
@@ -661,6 +665,7 @@ impl List<'_> {
     #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(selected) = self.selected() else { return };
+        canvas.feels().at = Some(Place { at: selected, of: self.count });
         let room = Room::of(canvas);
         let Sight { is_whole, room, first, end, selected: tallest, top } = self.sight(selected, room);
         let mut kept = Kept { count: self.count, selected, first, top, ..Kept::default() };

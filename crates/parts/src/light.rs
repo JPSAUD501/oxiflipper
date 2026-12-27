@@ -23,7 +23,7 @@ pub const START: [Write; 7] = [
     [0x0f, 150],
     // On its own clock, saving power, and blinking too fast to be seen or heard.
     [0x08, 0b0110_0001],
-    // Each light goes by its register, and none by the small programs that the part can run.
+    // Each light goes by its register, until an engine of the part has something to do: see `engine`.
     [0x70, 0],
     // On, with steps of brightness that look even to the eye.
     [0x00, 0b1100_0000],
@@ -58,8 +58,25 @@ pub const fn display(level: u8) -> Write {
     [0x0e, level]
 }
 
-/// The next step of the display on its way to another brightness. From dark to full it takes ten.
-pub fn towards(level: u8, end: u8) -> u8 {
-    const STEP: u8 = 26;
-    end.clamp(level.saturating_sub(STEP), level.saturating_add(STEP))
+/// How the light of the display gets to another brightness.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Way {
+    /// Up from dark, or while it goes on and off: whoever waits for it sees something at once.
+    Quick,
+    /// Out, when nobody used a key for a while. Who still looks sees it go, and has the time to press one.
+    Slow,
+}
+
+impl Way {
+    /// How often the display takes a step, in milliseconds.
+    pub const STEP: u64 = 10;
+
+    /// The next step. From dark to full it takes 100 ms, and 640 ms to go out slowly.
+    pub fn towards(self, level: u8, end: u8) -> u8 {
+        let step = match self {
+            Self::Quick => 26,
+            Self::Slow => 4,
+        };
+        end.clamp(level.saturating_sub(step), level.saturating_add(step))
+    }
 }

@@ -5,6 +5,7 @@ use core::ops::Range;
 use crate::{
     action::{Action, Aside},
     drawing::Drawing,
+    feel::Feel,
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
     glide::Trail,
     keys::{Key, Turn},
@@ -413,6 +414,11 @@ impl<'f> Canvas<'f> {
     /// All of a long name went by. This is its [`digest`](crate::frame::digest).
     pub(crate) fn finish_name(&mut self, name: u32) {
         self.frame.finish_name(name);
+    }
+
+    /// Where the keys are on this picture, for how they feel.
+    pub(crate) const fn feels(&mut self) -> &mut Feel {
+        self.frame.feels()
     }
 
     /// Whether it did before, on another screen of the same thing.

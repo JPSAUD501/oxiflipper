@@ -6,6 +6,7 @@
 use crate::{
     action::{Action, ROW, draw_wait},
     canvas::{Area, Canvas},
+    feel::{self, Feel},
     frame::Ink,
     glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
@@ -568,6 +569,13 @@ impl Keyboard {
         let mut area = canvas.area();
         let field = area.take_top(12).inset(1, 0);
         canvas.answer();
+        let at = match self.place {
+            Place::Letter { row, column } => 1 + row * 16 + column,
+            Place::Command(at) => 256 + at,
+            Place::Field => 512 + self.cursor,
+        };
+        *canvas.feels() =
+            Feel { at: Some(feel::Place { at, of: 0 }), typed: Some(self.text.count()), ..Feel::default() };
         let mut hint = self.held(words.all);
         if let Some(Held::Clear(all)) = &hint {
             canvas.aim(self.text());

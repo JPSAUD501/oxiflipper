@@ -2,7 +2,7 @@
 
 //! What comes by itself over the screens, and what a work that goes on asks of the person.
 
-use oxiflipper_design::{Key, Signal, Touch};
+use oxiflipper_design::{Cue, Key, Signal, Touch};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 
 use super::{Call, Does, Scene, Shell};
@@ -281,6 +281,7 @@ impl<A: App> Shell<A> {
             // Whatever has no screen is not of the one that was there, so only this ends it.
             self.take_sides_from_program();
             self.scene = Some((Scene::Off, self.now));
+            self.cue(Cue::TurnsOff);
         }
     }
 

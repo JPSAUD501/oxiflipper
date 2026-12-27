@@ -26,6 +26,7 @@ You need [rustup](https://rustup.rs). It installs the right Rust by itself.
 ```sh
 cargo screens    # draws every screen into docs/screens, also what is only begun
 cargo gallery    # draws the design system into docs/design/gallery
+cargo sounds     # writes what the device sounds like into target/sounds
 cargo test
 cargo firmware   # builds for the Flipper, without installing anything
 cargo oxi simulate   # a Flipper with no hardware, for programs and agents to talk to

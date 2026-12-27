@@ -4,6 +4,7 @@ use core::ops::Range;
 
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
+    feel::Feel,
     keys::{Key, Touch},
     passage::Stage,
     scene::Past,
@@ -50,6 +51,7 @@ pub struct Frame {
     are_arrows_held: bool,
     stage: Stage,
     time: Time,
+    feel: Feel,
 }
 
 /// What a picture says of the time. Two that look and do the same are the same picture, whenever they were drawn.
@@ -132,6 +134,7 @@ pub(crate) struct Said {
     marks: [bool; 5],
     name_passed: Option<u8>,
     names_read: NamesRead,
+    feel: Feel,
     stage: Stage,
     time: Time,
 }
@@ -158,6 +161,7 @@ impl Frame {
             are_arrows_held: false,
             stage: Stage::NONE,
             time: Time { next_in: None, past: Past::NOTHING },
+            feel: Feel { at: None, switch: None, typed: None, values: 0 },
         }
     }
 
@@ -184,6 +188,15 @@ impl Frame {
 
     pub(crate) const fn pass_on(&mut self, past: Past) {
         self.time.past = past;
+    }
+
+    /// Where the keys are on it.
+    pub const fn feel(&self) -> Feel {
+        Feel { values: self.values, ..self.feel }
+    }
+
+    pub(crate) const fn feels(&mut self) -> &mut Feel {
+        &mut self.feel
     }
 
     pub fn fit(&self) -> Fit {
@@ -459,23 +472,25 @@ impl Frame {
             title,
             is_answered,
             are_arrows_held,
+            feel,
             stage,
             time,
         } = *self;
         let marks = [is_name_cut, are_words_unclear, has_named_target, is_answered, are_arrows_held];
         let digests = [target, values, names, title];
-        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, time }
+        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, feel, stage, time }
     }
 
     pub(crate) const fn say(&mut self, said: Said) {
-        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, stage, time } = said;
+        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, feel, stage, time } =
+            said;
         (self.fit, self.offer, self.waiting) = (fit, offer, waiting);
         (self.held, self.arrows) = (held, arrows);
         [self.target, self.values, self.names, self.title] = digests;
         [self.is_name_cut, self.are_words_unclear, self.has_named_target, self.is_answered, self.are_arrows_held] =
             marks;
         (self.name_passed, self.names_read) = (name_passed, names_read);
-        (self.stage, self.time) = (stage, time);
+        (self.feel, self.stage, self.time) = (feel, stage, time);
     }
 
     /// The strips from top to bottom.

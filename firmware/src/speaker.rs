@@ -82,15 +82,16 @@ impl<'s> Tones<'s> {
     pub fn play(&mut self, pitch: Pitch, push: impl FnOnce(u16) -> u16) {
         let Some(Wave { prescaler, last }) = Wave::of(pitch) else { return self.0.stop() };
         let timer = self.0.timer.regs_1ch_cmp();
+        // The wave that is there goes on to its end, and all three come with the next one. So a slide makes no clicks.
+        timer.cr1().modify(|w| w.set_udis(true));
         timer.ccr(0).write(|w| w.set_ccr(push(last / 2)));
-        if timer.cr1().read().cen() && (timer.psc().read(), timer.arr().read().arr()) == (prescaler, last) {
-            // The same tone gets louder or weaker, and its waves go on.
-            return;
-        }
         timer.psc().write_value(prescaler);
         timer.arr().write(|w| w.set_arr(last));
-        timer.egr().write(|w| w.set_ug(true));
-        self.0.start();
+        timer.cr1().modify(|w| w.set_udis(false));
+        if !timer.cr1().read().cen() {
+            timer.egr().write(|w| w.set_ug(true));
+            self.0.start();
+        }
     }
 }
 

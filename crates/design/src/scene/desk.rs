@@ -77,7 +77,7 @@ pub(super) fn computer(stage: &mut Stage<'_>, time: Time) {
     foot(stage);
     for dot in 0..3 {
         // One after the other, and then all of them rest.
-        let up = bow(part((time.now + ROUND - 130 * dot) % ROUND, 0, 420));
+        let up = bow(part((time.now % ROUND + ROUND - 130 * dot) % ROUND, 0, 420));
         stage.dark(-8 + 6 * dot as i32, -4 - mix(0, 3, up), 3, 3);
     }
 }

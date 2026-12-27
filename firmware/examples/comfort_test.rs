@@ -16,9 +16,13 @@ use embassy_executor::InterruptExecutor;
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Color, Frame, Signal};
+use oxiflipper_design::{Color, Frame, Light, Pattern, Signal};
 use oxiflipper_kit::{Note, Pitch, SAMPLES, Sound as _};
-use oxiflipper_parts::{identity::Panel, light::ADDRESS};
+use oxiflipper_parts::{
+    engine::{self, Program},
+    identity::Panel,
+    light::{ADDRESS, mix},
+};
 use oxiflipper_ports::{Backlight as _, Person as _};
 use oxiflipper_services::{
     colors::{Look, ORANGE},
@@ -163,6 +167,25 @@ async fn try_all(shared: &'static Shared, wires: display::Wires, panel: Panel) {
 /// Long enough for the light to get anywhere.
 const SETTLED: Duration = Duration::from_millis(300);
 
+/// Whether the engines of the part have this pattern, with so much of its color in percent, and are at it.
+async fn says(shared: &Shared, pattern: Pattern, strength: u16) -> bool {
+    let [mode] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x01).await);
+    let [by] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x70).await);
+    let mut is_right = [[0x01, mode], [0x70, by]] == [engine::READY, engine::BY_ENGINE];
+    for (engine, part) in (0..).zip(mix(pattern.color)) {
+        let program = Program::of(pattern.light, (u16::from(part) * strength / 100) as u8).unwrap_or(Program::DARK);
+        let ([register, commands @ ..], length) = program.bytes(engine);
+        let there: [u8; 32] = defmt::unwrap!(shared.bus.read(ADDRESS, register).await);
+        is_right &= there[..length - 1] == commands[..length - 1];
+    }
+    is_right
+}
+
+async fn display(shared: &Shared) -> u32 {
+    let [display] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x0e).await);
+    u32::from(display)
+}
+
 /// Red, green, blue and the display, as the part has them.
 async fn lights(shared: &Shared) -> [u8; 4] {
     let [blue, green, red] = defmt::unwrap!(shared.bus.read(ADDRESS, 0x02).await);
@@ -184,12 +207,16 @@ fn dimmer() -> Comfort {
 
 async fn see(shared: &Shared, found: &mut Findings) {
     apply(&Comfort::default());
-    light::wish(light::Wish { color: Some(Color::Green), is_display_lit: true });
+    let green = Pattern { color: Color::Green, light: Light::Steady, vibration: &[], tones: &[], insists: false };
+    let wish = light::Wish { says: Some(glow::Saying::of(&green, 0)), is_display_lit: true, is_calling: false };
+    light::wish(wish);
     Timer::after(SETTLED).await;
-    found.check("both lights at the start", number(lights(shared).await), number([0, 255, 0, 255]));
+    found.is("the light at the start", says(shared, green, 100).await);
+    found.check("and the display", display(shared).await, 255);
     apply(&dimmer());
     Timer::after(SETTLED).await;
-    found.check("both of them dimmed", number(lights(shared).await), number([0, 102, 0, 127]));
+    found.is("the light dimmed", says(shared, green, 40).await);
+    found.check("and the display too", display(shared).await, 127);
 
     let person = ports::person::Person::new();
     person.signal(Signal::Done);
@@ -197,18 +224,31 @@ async fn see(shared: &Shared, found: &mut Findings) {
     found.is("a job vibrates", is_vibrating());
     person.signal(Signal::Failed);
     Timer::after_millis(50).await;
-    found.check("a job says it over the screen", number(lights(shared).await), number([102, 0, 0, 127]));
-    drop(person);
+    found.is("a job says it over the screen", says(shared, Signal::Failed.pattern(), 40).await);
+    person.quiet();
     Timer::after_millis(50).await;
-    found.is("and all is quiet when it is gone", !is_vibrating());
-    found.check("with the light of the screen", number(lights(shared).await), number([0, 102, 0, 127]));
+    found.is("and all is quiet when it says no more", !is_vibrating());
+    found.is("with the light of the screen", says(shared, green, 40).await);
+    person.signal(Signal::Done);
+    Timer::after_millis(500).await;
+    let is_said = says(shared, Signal::Done.pattern(), 40).await;
+    Timer::after_millis(300).await;
+    found.is("what is over gives the light back", is_said && says(shared, green, 40).await);
+    let still = held::keep_still();
+    person.signal(Signal::Failed);
+    Timer::after_millis(30).await;
+    let is_quiet = !is_vibrating() && shared.speaker.try_take().is_some();
+    drop(still);
+    Timer::after_millis(30).await;
+    found.is("it is still while a radio needs that, and says it after", is_quiet && is_vibrating());
+    drop(person);
 
     light::lend(glow::Guest { color: Some([9, 8, 7].into()), display: Some(10), is_alone: true });
     Timer::after(SETTLED).await;
     found.check("a test has both lights to itself", number(lights(shared).await), number([9, 8, 7, 10]));
     light::lend(light::NO_GUEST);
     Timer::after(SETTLED).await;
-    found.check("and gives them back", number(lights(shared).await), number([0, 102, 0, 127]));
+    found.is("and gives them back", says(shared, green, 40).await && display(shared).await == 127);
 }
 
 /// What the display was told goes nowhere from where it could be read, so this is about when it is told.
@@ -256,7 +296,7 @@ async fn color(shared: &Shared, found: &mut Findings) {
     let sent = || strip::SENT.lock(|sent| *sent);
     let dimmed = look.map(|light| light.dimmed(127));
     found.is("the three LEDs show what was chosen", sent() == Some(dimmed));
-    found.check("in the place of the white one", number(lights(shared).await), number([0, 102, 0, 0]));
+    found.check("in the place of the white one", display(shared).await, 0);
     feedback::play(Signal::Done.pattern());
     Timer::after_millis(20).await;
     found.is("and their wire does not vibrate", !is_vibrating());

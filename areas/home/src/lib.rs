@@ -23,8 +23,8 @@ mod tabs;
 mod work;
 
 use oxiflipper_design::{
-    Action, Content, Details, Face, Icon, Key, Line, Message, Name, Picture, Portrait, Progress, Scroll, Signal, Style,
-    Text, Touch, Turn, View, system::cross, within,
+    Action, Content, Cue, Details, Face, Icon, Key, Line, Message, Name, Picture, Portrait, Progress, Scroll, Signal,
+    Style, Text, Touch, Turn, View, system::cross, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
@@ -623,9 +623,12 @@ impl Area for Home {
             Screen::Dolphin if self.stage.is_news() => {
                 Nature { end: Some(End::Mark(dolphin::SAYS_FOR)), ..Nature::STILL }
             }
-            Screen::Level { .. } => {
-                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CELEBRATES)), ..Nature::STILL }
-            }
+            Screen::Level { .. } => Nature {
+                says: Says::Signal(Signal::Done),
+                end: Some(End::Screen(CELEBRATES)),
+                cue: Some(Cue::LevelUp),
+                ..Nature::STILL
+            },
             Screen::Removed { .. } => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
             Screen::Problem { .. } => Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL },
             Screen::Start(start) => start.nature(),

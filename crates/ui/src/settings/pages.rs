@@ -21,6 +21,8 @@ options! {
         /// How long a key does, from 1 to 9. See [`KEYS_VIBRATE`].
         pub keys: Number<0, 9> = Number::near(0) => Both("Keys vibrate", "Teclas vibram"),
         pub when: KeysWhen = KeysWhen::Both => Both("When", "Quando"),
+        /// A very short one at the end of a list, and when a held key took.
+        pub ticks: bool = true => Both("Ticks", "Toques"),
     }
 }
 

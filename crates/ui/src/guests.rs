@@ -5,7 +5,7 @@
 //! comes, with what it is about and who asked. No room of an area is needed for it, so there is always place for one. The
 //! rules of which one is seen, and when, are here and in the shell, and no area has any of them.
 
-use oxiflipper_design::{Content, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
+use oxiflipper_design::{Content, Cue, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 
 use crate::{
@@ -72,6 +72,11 @@ pub trait Guest: Sync {
     /// What says that it is there to who is not looking. A question has its own.
     fn signal(&self) -> Signal {
         if self.rank() == Rank::Alarm { Signal::Alarm } else { Signal::Attention }
+    }
+
+    /// How it is said, where that is more than the signal is for. See [`Nature::cue`].
+    fn cue(&self) -> Option<Cue> {
+        None
     }
 
     /// How many rows there are to choose from. The last one is the yes. With one there is only OK, for the yes.
@@ -550,5 +555,5 @@ impl Guests {
 
 fn nature(guest: &dyn Guest) -> Nature {
     let says = if guest.rank() == Rank::Question { Says::Asking } else { Says::Signal(guest.signal()) };
-    Nature { says, ..Nature::STILL }
+    Nature { says, cue: guest.cue(), ..Nature::STILL }
 }

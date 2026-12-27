@@ -424,6 +424,7 @@ fn a_question_that_nobody_answered_waits_behind_the_lock() {
 fn the_lock_tells_what_came_behind_the_panel() {
     for is_locked_by_hand in [false, true] {
         let mut shell = shell(Screen::Home);
+        shell.settings.vibration.ticks = false;
         hold(&mut shell, Key::Back);
         open(&mut shell, Screen::Question);
         assert!(shell.light().is_none() && shell.started().is_none());
@@ -948,7 +949,7 @@ fn what_wants_the_person_back_calls_through_the_lock() {
     let mut shell = shell(Screen::Home);
     shell.lock();
     open(&mut shell, Screen::Alarm);
-    wait(&mut shell, 2900);
+    wait(&mut shell, 3000);
     assert_eq!((shell.light(), shell.is_waiting()), (Some(Color::Amber), true));
     shell.down(Key::Down, shell.now);
     assert_eq!((shell.light(), shell.is_waiting()), (None, true));
@@ -962,9 +963,9 @@ fn what_is_heard_is_said_over_the_work() {
     assert_eq!((shell.light(), shell.started()), (Some(Color::Green), Some(Signal::Done.pattern())));
     // Its light goes, that of the work is there again, and the work still ends in its time.
     wait(&mut shell, 600);
-    assert_eq!(shell.light(), None);
+    assert_eq!(shell.light(), Some(Color::Blue));
     wait(&mut shell, 200);
-    assert_eq!((shell.light(), shell.app), (None, Screen::Script));
+    assert_eq!((shell.light(), shell.app), (Some(Color::Blue), Screen::Script));
     wait(&mut shell, 100);
     assert_eq!(shell.app, Screen::Finished);
 }

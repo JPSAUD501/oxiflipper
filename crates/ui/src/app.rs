@@ -2,7 +2,7 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
-use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
+use oxiflipper_design::{Cue, Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
@@ -285,6 +285,8 @@ pub struct Nature {
     pub keeps: Option<Signal>,
     /// The screen shows what a notice would say, or has to be seen without a break. Those wait until it is gone.
     pub keeps_notices: bool,
+    /// How it is said, where that is more than the signal is for: somebody was paired, and not only "done".
+    pub cue: Option<Cue>,
 }
 
 impl Nature {
@@ -298,9 +300,13 @@ impl Nature {
         off_after: None,
         keeps: None,
         keeps_notices: false,
+        cue: None,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
+        if let Some(cue) = self.cue {
+            return Some(cue.pattern());
+        }
         match self.says {
             Says::Nothing => self.keeps.map(Signal::pattern),
             Says::Critical => Some(Signal::Working.pattern()),

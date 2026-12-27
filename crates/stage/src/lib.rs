@@ -154,6 +154,8 @@ impl Flipper {
         };
         let mut settings = Settings::new(spoken, turn);
         settings.lock.after = LockAfter::Never;
+        // What a key does by itself is not what an app is tried for.
+        settings.vibration.ticks = false;
         let (now, shell) = (START_TICK, Shell::begun(host, settings, START_TICK));
         let mut flipper = Self { shell, now, lit: now, held: Vec::new(), said: Vec::new() };
         flipper.shell.tick(now);

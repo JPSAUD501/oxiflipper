@@ -6,18 +6,19 @@ use core::convert::Infallible;
 
 use embassy_futures::{
     join::join,
-    select::{Either, select},
+    select::{Either3, select3},
 };
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
 };
-use embassy_time::Timer;
-use oxiflipper_design::{Pattern, Rhythm};
+use embassy_time::{Duration, Instant, Timer};
+use oxiflipper_design::{Pattern, Rhythm, SHORT, Tone};
 use oxiflipper_kit::Pitch;
 use oxiflipper_services::glow::Comfort;
 
 use crate::{
+    held::{is_still, stillness},
     light,
     shared::{Motor, Speaker},
     speaker::Tones,
@@ -27,7 +28,7 @@ use crate::{
 #[derive(Clone, Copy)]
 struct Part {
     vibration: Rhythm,
-    tones: &'static [(u16, u16)],
+    tones: &'static [Tone],
     /// Whatever the person chose.
     is_forced: bool,
 }
@@ -71,13 +72,9 @@ pub fn key(is_down: bool) {
 
 /// Once the melody of an alarm, as upstream has it.
 pub fn ring() {
-    const HIGH: u16 = 2093;
-    const LOW: u16 = 262;
-    NEXT.signal(Part {
-        vibration: &[250, 250, 250],
-        tones: &[(HIGH, 250), (LOW, 250), (HIGH, 250), (LOW, 250)],
-        is_forced: true,
-    });
+    const HIGH: Tone = Tone::new(2093, 250);
+    const LOW: Tone = Tone::new(262, 250);
+    NEXT.signal(Part { vibration: &[250, 250, 250], tones: &[HIGH, LOW, HIGH, LOW], is_forced: true });
 }
 
 /// Ends whatever goes on.
@@ -85,28 +82,46 @@ pub fn hush() {
     NEXT.signal(NOTHING);
 }
 
-/// One short push, to feel that the device turns off.
+/// One short push, to feel that the device turns off. What it sounds like came before, while the picture closed.
 pub fn say_goodbye() {
-    NEXT.signal(Part { vibration: &[50], ..NOTHING });
+    NEXT.signal(Part { vibration: &[SHORT], ..NOTHING });
 }
 
 #[embassy_executor::task]
 pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>) {
     let mut part = NOTHING;
     loop {
-        let comfort = if part.is_forced { Comfort::MOST } else { light::comfort() };
-        let can_vibrate = can_vibrate() || part.is_forced && !light::has_colors();
-        let rhythm = if can_vibrate { part.vibration } else { &[] };
-        let both = join(vibrate(motor, rhythm), sound(speaker, part.tones, comfort));
-        let all = async {
-            both.await;
-            feel_keys(motor).await
-        };
-        part = match select(NEXT.wait(), all).await {
-            Either::First(newer) => newer,
-            Either::Second(never) => match never {},
+        // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
+        part = match select3(stillness(), NEXT.wait(), say(part, motor, speaker)).await {
+            Either3::First(()) => wait_for_the_end().await,
+            Either3::Second(newer) => newer,
+            Either3::Third(never) => match never {},
         };
     }
+}
+
+async fn say(part: Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) -> Infallible {
+    let comfort = if part.is_forced { Comfort::MOST } else { light::comfort() };
+    let can_vibrate = can_vibrate() || part.is_forced && !light::has_colors();
+    let rhythm = if can_vibrate { part.vibration } else { &[] };
+    join(vibrate(motor, rhythm), sound(speaker, part.tones, comfort)).await;
+    feel_keys(motor).await
+}
+
+/// Something needs the device to be still. What is said just before the end of that is said after it, and what is older is
+/// about something that the person knows by then.
+async fn wait_for_the_end() -> Part {
+    const LATE: Duration = Duration::from_millis(400);
+    const PAUSE: Duration = Duration::from_millis(10);
+    let mut waiting = None;
+    while is_still() {
+        if let Some(part) = NEXT.try_take() {
+            waiting = Some((part, Instant::now()));
+        }
+        Timer::after(PAUSE).await;
+    }
+    let is_new = |(_, since): &(Part, Instant)| since.elapsed() < LATE;
+    waiting.filter(is_new).map_or(NOTHING, |(part, _)| part)
 }
 
 async fn feel_keys(motor: &Turns<Motor>) -> Infallible {
@@ -137,7 +152,7 @@ pub async fn vibrate(motor: &Turns<Motor>, rhythm: &[u16]) {
 }
 
 /// Nothing while an app or a radio has the speaker, as above.
-async fn sound(speaker: &Turns<Speaker>, tones: &[(u16, u16)], comfort: Comfort) {
+async fn sound(speaker: &Turns<Speaker>, tones: &[Tone], comfort: Comfort) {
     if tones.is_empty() || comfort.volume == 0 {
         return;
     }
@@ -145,8 +160,16 @@ async fn sound(speaker: &Turns<Speaker>, tones: &[(u16, u16)], comfort: Comfort)
     let parts = &mut *turn;
     let mut pin = parts.pin.lend();
     let mut playing = Tones::new(parts.timer.reborrow(), pin.pin());
-    for (hertz, time) in tones {
-        playing.play(Pitch::hertz((*hertz).into()), |most| comfort.push(most));
-        Timer::after_millis((*time).into()).await;
+    let mut began = Instant::now();
+    for tone in tones {
+        let time = u32::from(tone.time);
+        let mut age = 0;
+        while age < time {
+            let heard = tone.at(age);
+            playing.play(Pitch::hertz(heard.hertz.into()), |most| comfort.push_part(heard.loud, most));
+            age = if tone.is_even() { time } else { (age + Tone::STEP).min(time) };
+            Timer::at(began + Duration::from_millis(age.into())).await;
+        }
+        began += Duration::from_millis(time.into());
     }
 }

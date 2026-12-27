@@ -39,6 +39,7 @@ oxiflipper-pretend = { path = "../pretend" }
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
+oxiflipper-services.workspace = true
 oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-stage.workspace = true

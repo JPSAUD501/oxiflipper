@@ -155,7 +155,7 @@ pub(super) fn looks(stage: &mut Stage<'_>, time: Time) {
     let wide = stage.half.min(REACH) - 2;
     stage.icon(Icon::Bluetooth, 0, 0);
     for (behind, size) in [(320, 1), (240, 1), (160, 2), (80, 2), (0, 3)] {
-        let at = time.now + 2 * AROUND - behind;
+        let at = time.now % AROUND + AROUND - behind;
         let (x, y) = (swing(at, AROUND, wide), swing(at + AROUND / 4, AROUND, 6));
         if y > 0 || x.abs() > 7 {
             stage.fill(x - size / 2 - 1, y - size / 2 - 1, size + 2, size + 2, Ink::Clear);
