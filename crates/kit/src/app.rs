@@ -243,7 +243,8 @@ pub enum Ask {
     /// soon as [`App::answered`] is over. So the app takes what it needs there.
     Secret { title: &'static str, longest: usize },
     /// A name for a file, without `ends`, which every file of the app has: ".txt". The person is offered another when
-    /// it is taken, so a file is never lost to one with the same name. `name` is there to be changed. `own` is the file
+    /// it is taken, so a file is never lost to one with the same name. `name` is there to be taken with one key or to be
+    /// changed, and a new thing gets one from [`With::new_name`]. `own` is the file
     /// on the card that has it now, as [`Answer::File`] gave it, when there is one. The new name is looked for in the
     /// folder of that file, and not taken by it. For a new file outside of the folder of the app `own` is only the
     /// folder there, with a `/` at its end: `/ext/lfrfid/`. [`file_named`](crate::file_named) puts the file together.

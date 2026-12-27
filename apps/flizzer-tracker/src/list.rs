@@ -462,9 +462,9 @@ impl FlizzerTracker {
             }
             Item::Save => match self.file.clone() {
                 Some(file) => self.save_song(file, Over::Itself, with),
-                None => self.ask_song_name(words),
+                None => self.ask_song_name(words, with),
             },
-            Item::SaveAs => self.ask_song_name(words),
+            Item::SaveAs => self.ask_song_name(words, with),
             Item::New => self.replace_song(Doubt::New, with),
             Item::Example => self.replace_song(Doubt::Example, with),
             Item::Help => self.open(Place::Help, 0),
@@ -575,7 +575,10 @@ impl FlizzerTracker {
                 self.wish(Wish::OpenInstrument, Ask::File { title, ends: file::INSTRUMENT, empty })
             }
             Item::SaveInstrument => {
-                let name = line(format_args!("{}", self.shown_instrument().map_or("", Instrument::name)));
+                let name = match self.shown_instrument().map_or("", Instrument::name) {
+                    "" => with.new_name(words.instrument),
+                    name => line(format_args!("{name}")),
+                };
                 let own = Some(line(format_args!("{}", file::INSTRUMENTS)));
                 let ask = Ask::Name { title: words.name, ends: file::INSTRUMENT, name, own };
                 self.wish(Wish::SaveInstrument, ask)
@@ -627,9 +630,10 @@ impl FlizzerTracker {
         self.open(Place::Instrument, 0)
     }
 
-    fn ask_song_name(&mut self, words: &'static Words) -> Change {
+    fn ask_song_name(&mut self, words: &'static Words, with: &mut With<'_>) -> Change {
         let name = match &self.file {
             Some(file) => line(format_args!("{}", oxiflipper_kit::name_of(file.as_str(), file::SONG))),
+            None if self.song.name().is_empty() => with.new_name(words.song),
             None => line(format_args!("{}", self.song.name())),
         };
         self.wish(Wish::SaveSong, Ask::Name { title: words.name, ends: file::SONG, name, own: None })

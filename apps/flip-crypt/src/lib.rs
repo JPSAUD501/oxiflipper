@@ -418,7 +418,8 @@ impl FlipCrypt {
         match chosen {
             Use::Save => {
                 self.asked = Asked::Name;
-                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: None })
+                let name = with.new_name(job.method.name(with.language));
+                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: None })
             }
             Use::Code => match code_of(self.made.as_slice()) {
                 Some(code) => self.open_screen(Screen::Code { job, code }),

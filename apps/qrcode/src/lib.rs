@@ -343,7 +343,8 @@ impl App for QrCode {
                 let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
                 match shown.rows().get(*selected) {
                     Some(Detailed::Save) if is_ok => {
-                        Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: None })
+                        let name = with.new_name(words.title);
+                        Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: None })
                     }
                     Some(Detailed::Part(part)) if is_ok || is_sideways => {
                         let text = shown.text.bytes();
@@ -384,8 +385,9 @@ impl App for QrCode {
                 Ok(shown) => {
                     (self.shown, self.screen) = (Some(shown), Screen::Code);
                     // Without a name it is not saved, and the code is there all the same.
-                    let title = WORDS.of(with.language).name;
-                    Change::Ask(Ask::Name { title, ends: ENDS, name: Line::default(), own: None })
+                    let words = WORDS.of(with.language);
+                    let name = with.new_name(words.title);
+                    Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: None })
                 }
                 Err(problem) => {
                     self.screen = Screen::Problem(problem);
