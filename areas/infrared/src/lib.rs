@@ -168,21 +168,12 @@ impl Infrared {
         }
     }
 
-    fn with(mut self, options: &Options) -> Self {
-        self.goes_by(options);
-        self
-    }
-
     const fn goes_by(&mut self, options: &Options) {
         (self.through, self.hear_as, self.layer) = (options.through(self.takes_over), options.hear_as, options.layer);
     }
 
     fn is_sending(&self) -> bool {
         matches!(self.nature().says, Says::SendingWhileHeld | Says::Signal(Signal::Sending))
-    }
-
-    fn of(path: Line, then: Goal) -> Self {
-        Self { path, ..Self::new(Screen::Opening { then }, Keys::Saved(Names::default())) }
     }
 }
 
@@ -461,8 +452,7 @@ impl Area for Infrared {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        *self = Self::asked(request, around.options)?;
-        Ok(())
+        self.asked(request, around.options)
     }
 
     fn found(&self) -> JobFound<'_> {

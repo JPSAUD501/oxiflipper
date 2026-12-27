@@ -115,10 +115,11 @@ macro_rules! places {
                 }
             }
 
-            fn screen(self, row: usize, about: &str, around: &Around<'_, '_, Options>) -> Screen {
+            /// Puts its screen in place of this one. It is made where it stays, because the largest take too much of the stack.
+            fn opens(self, screen: &mut Screen, row: usize, about: &str, around: &Around<'_, '_, Options>) {
                 match self {
-                    Self::Start => Screen::Start(start::Start::new(row)),
-                    $(Self::$place => Screen::$place(($make)(row, about, around)),)*
+                    Self::Start => *screen = Screen::Start(start::Start::new(row)),
+                    $(Self::$place => *screen = Screen::$place(($make)(row, about, around)),)*
                 }
             }
         }
@@ -233,7 +234,7 @@ impl Default for Diagnostics {
 
 impl Diagnostics {
     fn go(&mut self, place: Place, row: usize, around: &Around<'_, '_, Options>) {
-        self.screen = place.screen(row, "", around);
+        place.opens(&mut self.screen, row, "", around);
         (self.place, self.limit, self.is_over) = (place, None, false);
     }
 
@@ -318,7 +319,7 @@ impl Area for Diagnostics {
         let To::Screen(At { entry, about, row }) = to else { return None };
         self.place = Place::named(entry)?;
         self.root = self.place;
-        self.screen = self.place.screen(row.unwrap_or(0), about, around);
+        self.place.opens(&mut self.screen, row.unwrap_or(0), about, around);
         Some(())
     }
 
@@ -423,7 +424,7 @@ impl Area for Diagnostics {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        (self.place, self.screen, self.limit) = ask::screen(request, around)?;
+        (self.place, self.limit) = ask::open(request, around, &mut self.screen)?;
         self.root = self.place;
         Ok(())
     }

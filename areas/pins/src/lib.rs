@@ -118,26 +118,28 @@ impl Current {
         each!(self, tool => tool)
     }
 
-    fn open(place: Place, options: &Options) -> Self {
+    /// This tool instead. Each is made where it stays, because the largest take too much of the stack.
+    fn opens(&mut self, place: Place, options: &Options) {
         match place {
-            Place::Serial => Self::Serial(Serial::started(options)),
-            Place::Control => Self::Control(Control::last(options)),
-            Place::Chips => Self::Chips(Chips::new()),
-            Place::Header => Self::Header(Header::first()),
-            Place::Monitor => Self::Monitor(Monitor::new(options)),
-            Place::Door => Self::Door(Door::new()),
-            Place::Sfp => Self::Sfp(Sfp::new()),
-            Place::Modules => Self::Modules(Modules::new()),
-            Place::Pin(pin) => Self::Control(Control::of(pin)),
+            Place::Serial => *self = Self::Serial(Serial::started(options)),
+            Place::Control => *self = Self::Control(Control::last(options)),
+            Place::Chips => *self = Self::Chips(Chips::new()),
+            Place::Header => *self = Self::Header(Header::first()),
+            Place::Monitor => *self = Self::Monitor(Monitor::new(options)),
+            Place::Door => *self = Self::Door(Door::new()),
+            Place::Sfp => *self = Self::Sfp(Sfp::new()),
+            Place::Modules => *self = Self::Modules(Modules::new()),
+            Place::Pin(pin) => *self = Self::Control(Control::of(pin)),
         }
     }
 
-    /// The list that leads here, with the row of this.
-    fn above(&self) -> Option<Self> {
-        Some(Self::Home(Home::at(match self {
-            Self::Home(_) => return None,
+    /// Goes to the list that leads here, on the row of this. It says whether there is one.
+    fn goes_back(&mut self) -> bool {
+        let row = match self {
+            Self::Home(_) => return false,
             Self::Control(control) if control.from_header => {
-                return Some(Self::Header(control.number().map_or_else(Header::first, Header::at)));
+                *self = Self::Header(control.number().map_or_else(Header::first, Header::at));
+                return true;
             }
             Self::Control(_) => Place::Control,
             Self::Header(_) => Place::Header,
@@ -147,7 +149,9 @@ impl Current {
             Self::Sfp(_) => Place::Sfp,
             Self::Door(_) => Place::Door,
             Self::Modules(_) => Place::Modules,
-        })))
+        };
+        *self = Self::Home(Home::at(row));
+        true
     }
 }
 
@@ -167,13 +171,15 @@ impl Pins {
             Went::Here(change) => change.into(),
             Went::Back => {
                 let is_from_header = matches!(&self.tool, Current::Control(control) if control.from_header);
-                let above = self.tool.above().filter(|_| !self.is_direct || is_from_header);
-                let Some(above) = above else { return Step::Leave };
-                (self.tool, self.takes_over) = (above, false);
+                if self.is_direct && !is_from_header || !self.tool.goes_back() {
+                    return Step::Leave;
+                }
+                self.takes_over = false;
                 Change::Returned.into()
             }
             Went::Open(place) => {
-                (self.tool, self.takes_over) = (Current::open(place, around.options), false);
+                self.tool.opens(place, around.options);
+                self.takes_over = false;
                 Change::Opened.into()
             }
             Went::NoPower(fault) => {
@@ -313,19 +319,19 @@ impl Area for Pins {
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
         let options = &*around.options;
         let To::Screen(At { entry, about: "", row }) = to else { return None };
-        self.tool = match entry {
-            "" => Current::Home(Home::new(row.unwrap_or(0))),
+        match entry {
+            "" => self.tool = Current::Home(Home::new(row.unwrap_or(0))),
             // Only a key that says so makes it begin.
-            "serial" => Current::Serial(Serial::new(options)),
-            "pin" => Current::open(Place::Control, options),
-            "chips" => Current::open(Place::Chips, options),
-            "header" => Current::Header(row.map_or_else(Header::first, Header::new)),
-            "monitor" => Current::open(Place::Monitor, options),
-            "door" => Current::open(Place::Door, options),
-            "sfp" => Current::open(Place::Sfp, options),
-            "modules" => Current::open(Place::Modules, options),
+            "serial" => self.tool = Current::Serial(Serial::new(options)),
+            "pin" => self.tool.opens(Place::Control, options),
+            "chips" => self.tool.opens(Place::Chips, options),
+            "header" => self.tool = Current::Header(row.map_or_else(Header::first, Header::new)),
+            "monitor" => self.tool.opens(Place::Monitor, options),
+            "door" => self.tool.opens(Place::Door, options),
+            "sfp" => self.tool.opens(Place::Sfp, options),
+            "modules" => self.tool.opens(Place::Modules, options),
             _ => return None,
-        };
+        }
         self.is_direct = !entry.is_empty();
         Some(())
     }
@@ -466,7 +472,7 @@ impl Area for Pins {
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
         let is_debug = around.settings().system.debug;
-        (self.tool, self.until) = agent::open(request, around.options, is_debug)?;
+        self.until = agent::open(request, around.options, is_debug, &mut self.tool)?;
         if let Request::PinsPower(PinsPower { is_on, rail: PinsPowerRail::FiveVolts }) = request {
             // The work of the screen says what came of it, and the switch keeps it so.
             around.turns(Beside::FiveVolts, *is_on);

@@ -52,17 +52,27 @@ fn lasts(asked: u32, usual: u32, most: u32) -> Result<u32, ProblemCode> {
     }
 }
 
-/// The screen for it, and after how many milliseconds it ends, when it does not know that itself.
-pub(crate) fn screen(
+/// Puts the screen for it in place of this one, and says where that is, and after how many milliseconds it ends, when it does
+/// not know that itself.
+pub(crate) fn open(
     request: &Request<'_>,
     around: &Around<'_, '_, Options>,
-) -> Result<(Place, Screen, Option<u32>), ProblemCode> {
+    screen: &mut Screen,
+) -> Result<(Place, Option<u32>), ProblemCode> {
     let byte = |number: u32| u8::try_from(number).map_err(|_| ProblemCode::Invalid);
-    let (place, screen, limit) = match request {
-        Request::RegistersRead(asked) => (Place::Registers, Screen::Registers(Registers::from(asked.first)), ONCE),
-        Request::MemoryRead => (Place::Memory, Screen::Memory(Memory::new(0)), ONCE),
+    let (place, limit) = match request {
+        Request::RegistersRead(asked) => {
+            *screen = Screen::Registers(Registers::from(asked.first));
+            (Place::Registers, ONCE)
+        }
+        Request::MemoryRead => {
+            *screen = Screen::Memory(Memory::new(0));
+            (Place::Memory, ONCE)
+        }
         Request::TasksRead(asked) => {
-            (Place::Tasks, Screen::Tasks(Tasks::from(asked.first)), lasts(asked.over_ms, ONCE, 5000)?)
+            let lasts = lasts(asked.over_ms, ONCE, 5000)?;
+            *screen = Screen::Tasks(Tasks::from(asked.first));
+            (Place::Tasks, lasts)
         }
         Request::LogRead(asked) => {
             let level = match asked.level {
@@ -73,17 +83,21 @@ pub(crate) fn screen(
                 LogReadLevel::Debug => Level::Debug,
             };
             let wait = lasts(asked.wait_ms, ONCE, MINUTE)?;
-            (Place::Live, Screen::Live(Live::read(asked.after, level)), wait)
+            *screen = Screen::Live(Live::read(asked.after, level));
+            (Place::Live, wait)
         }
         Request::LightSet(asked) => {
             let light = Rgb([byte(asked.red)?, byte(asked.green)?, byte(asked.blue)?]);
             let lamp = if asked.blinks { Lamp::Blinks(light) } else { Lamp::With(light, byte(asked.display)?) };
-            (Place::Light, Screen::Light(Light::asked(lamp)), lasts(asked.lasts_ms, 1000, MINUTE)?)
+            let lasts = lasts(asked.lasts_ms, 1000, MINUTE)?;
+            *screen = Screen::Light(Light::asked(lamp));
+            (Place::Light, lasts)
         }
         Request::VibrationSet(_) if is_silent(around.settings()) => return Err(ProblemCode::Silent),
         Request::VibrationSet(asked) => {
             let lasts = lasts(asked.lasts_ms, 500, 5000)?;
-            (Place::Vibration, Screen::Vibration(Vibration { is_on: true }), lasts)
+            *screen = Screen::Vibration(Vibration { is_on: true });
+            (Place::Vibration, lasts)
         }
         Request::SoundPlay(_) if Sound::is_silent(around.settings()) => return Err(ProblemCode::Silent),
         Request::SoundPlay(asked) => {
@@ -102,56 +116,74 @@ pub(crate) fn screen(
                 }
                 Melody::Text(Text::whole(asked.tune).ok_or(ProblemCode::Invalid)?)
             };
-            return Ok((Place::Sound, Screen::Sound(Sound::play(melody, volume)), None));
+            *screen = Screen::Sound(Sound::play(melody, volume));
+            return Ok((Place::Sound, None));
         }
         Request::KeysFollow(asked) => {
-            (Place::Keys, Screen::Keys(Keys::followed()), lasts(asked.longest_ms, MINUTE, MINUTE)?)
+            let lasts = lasts(asked.longest_ms, MINUTE, MINUTE)?;
+            *screen = Screen::Keys(Keys::followed());
+            (Place::Keys, lasts)
         }
         Request::DisplayTest(asked) => {
             let lasts = lasts(asked.lasts_ms, 10_000, MINUTE)?;
             if asked.pattern == DisplayTestPattern::Speed {
-                (Place::Speed, Screen::Speed(Speed::new()), lasts)
+                *screen = Screen::Speed(Speed::new());
+                (Place::Speed, lasts)
             } else {
                 let display = Display::asked(asked, around.options).ok_or(ProblemCode::Invalid)?;
-                (Place::Display, Screen::Display(display), lasts)
+                *screen = Screen::Display(display);
+                (Place::Display, lasts)
             }
         }
         Request::RadioListen(asked) => {
             let lasts = lasts(asked.longest_ms, MINUTE, MINUTE)?;
             if asked.radio == RadioUsed::Bluetooth {
-                (Place::Bluetooth, Screen::Bluetooth(Bluetooth::listen(asked)?), lasts)
+                *screen = Screen::Bluetooth(Bluetooth::listen(asked)?);
+                (Place::Bluetooth, lasts)
             } else {
-                (Place::Subghz, Screen::Subghz(Subghz::listen(asked)?), lasts)
+                *screen = Screen::Subghz(Subghz::listen(asked)?);
+                (Place::Subghz, lasts)
             }
         }
         Request::RadioSend(asked) => {
             let lasts = lasts(asked.longest_ms, MINUTE, MINUTE)?;
             if asked.radio == RadioUsed::Bluetooth {
-                (Place::Bluetooth, Screen::Bluetooth(Bluetooth::send(asked)?), lasts)
+                *screen = Screen::Bluetooth(Bluetooth::send(asked)?);
+                (Place::Bluetooth, lasts)
             } else {
-                (Place::Subghz, Screen::Subghz(Subghz::send(asked)?), lasts)
+                *screen = Screen::Subghz(Subghz::send(asked)?);
+                (Place::Subghz, lasts)
             }
         }
         Request::InfraredTest => {
-            return Ok((Place::Pin, Screen::Pin(Pin::asked()), None));
+            *screen = Screen::Pin(Pin::asked());
+            return Ok((Place::Pin, None));
         }
         Request::FieldSet(asked) => {
             let lasts = lasts(asked.longest_ms, 5 * MINUTE, 5 * MINUTE)?;
             if asked.is_nfc {
-                (Place::Nfc, Screen::Nfc(Nfc::asked(around.now, lasts)), lasts)
+                *screen = Screen::Nfc(Nfc::asked(around.now, lasts));
+                (Place::Nfc, lasts)
             } else {
-                (Place::Rfid, Screen::Rfid(Rfid::asked(asked, around.now, lasts)?), lasts)
+                *screen = Screen::Rfid(Rfid::asked(asked, around.now, lasts)?);
+                (Place::Rfid, lasts)
             }
         }
-        Request::UsbLook => (Place::Usb, Screen::Usb(Usb::new(0)), ONCE),
+        Request::UsbLook => {
+            *screen = Screen::Usb(Usb::new(0));
+            (Place::Usb, ONCE)
+        }
         Request::UsbSet(asked) => {
-            (Place::Usb, Screen::Usb(Usb::asked(asked)?), lasts(asked.lasts_ms, 10_000, 10 * MINUTE)?)
+            let lasts = lasts(asked.lasts_ms, 10_000, 10 * MINUTE)?;
+            *screen = Screen::Usb(Usb::asked(asked)?);
+            (Place::Usb, lasts)
         }
         Request::CardFollow(asked) => {
             let lasts = lasts(asked.longest_ms, 10 * MINUTE, 10 * MINUTE)?;
-            (Place::Card, Screen::Card(SmartCard::new(Slot::Card { takes_over: true })), lasts)
+            *screen = Screen::Card(SmartCard::new(Slot::Card { takes_over: true }));
+            (Place::Card, lasts)
         }
         _ => return Err(ProblemCode::Unsupported),
     };
-    Ok((place, screen, Some(limit)))
+    Ok((place, Some(limit)))
 }

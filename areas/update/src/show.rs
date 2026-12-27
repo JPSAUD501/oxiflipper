@@ -133,8 +133,7 @@ impl Update {
             Screen::Versions { selected } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(package) = self.packages.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
-                    let is_here =
-                        package.version().is_some() && package.version() == packages::version(self.here());
+                    let is_here = package.version().is_some() && package.version() == packages::version(self.here());
                     let icon = match package.wrong {
                         Some(_) => Icon::Warning,
                         None if is_here => Icon::Check,
