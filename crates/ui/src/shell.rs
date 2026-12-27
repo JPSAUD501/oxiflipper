@@ -288,15 +288,16 @@ impl<A: App> Shell<A> {
 
     /// The same where there is no room on the stack for one that is moved to its place. The app is made in there too.
     pub fn new_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
-        let shell = Self::put_in(place, app, settings);
+        // The app opens its first screen, and the shell is not on the stack yet while it does.
+        let shell = Self::put_in(place, app(), settings);
         shell.first_look();
         shell
     }
 
     /// What this takes on the stack is free again before the shell does anything.
     #[inline(never)]
-    fn put_in(place: &mut MaybeUninit<Self>, app: impl FnOnce() -> A, settings: Settings) -> &mut Self {
-        place.write(Self::closed(app(), settings, 0))
+    fn put_in(place: &mut MaybeUninit<Self>, app: A, settings: Settings) -> &mut Self {
+        place.write(Self::closed(app, settings, 0))
     }
 
     /// For the pictures of the documentation and the checks that go over all of them: with a scene in it, which may be of

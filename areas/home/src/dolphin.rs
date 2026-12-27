@@ -111,7 +111,7 @@ impl Stage {
             SdCard::Missing | SdCard::Bad(_) => {
                 self.was_out = true;
                 // The next card may have other files under the same names.
-                self.act = Act::new();
+                self.act.clear();
             }
             SdCard::Ready { .. } if self.was_out => {
                 (self.was_out, self.saying) = (false, Some(Saying::CardWorks));

@@ -456,7 +456,7 @@ impl Home {
         match self.instead(card, count) {
             Instead::Nothing => {}
             Instead::Failed => {
-                self.rows = Default::default();
+                self.rows.clear();
                 return Change::Moved.into();
             }
             Instead::NoCard | Instead::NotRead | Instead::Loading => return Change::Stay.into(),

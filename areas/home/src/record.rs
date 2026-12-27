@@ -70,10 +70,20 @@ impl Fact {
 }
 
 /// What was read of it so far. A line that is missing is not shown.
-#[derive(Default, Stays)]
+#[derive(Stays)]
 pub struct Record([Text<{ Fact::LONGEST }>; Fact::ALL.len()]);
 
+impl Default for Record {
+    fn default() -> Self {
+        Self([const { Text::new() }; Fact::ALL.len()])
+    }
+}
+
 impl Record {
+    pub fn clear(&mut self) {
+        self.0.iter_mut().for_each(|value| *value = Text::default());
+    }
+
     pub fn put(&mut self, fact: Fact, value: Text<{ Fact::LONGEST }>) {
         self.0[fact as usize] = value;
     }
