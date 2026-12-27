@@ -12,7 +12,7 @@ use core::{
 };
 
 use oxiflipper_design::Line;
-use oxiflipper_ports::{self as ports, Clock, Desk, Files, Path, Slot, serve};
+use oxiflipper_ports::{self as ports, Clock, DeskOf, Files, Path, Sheet, Slot, serve};
 use oxiflipper_storage::{BLOCK, Block, Blocks, Error, Fault, File, Stamp, Storage};
 
 use crate::CARD;
@@ -41,9 +41,10 @@ pub async fn open<T, E: From<Error>>(
     work: impl AsyncFnOnce(&dyn ports::Card) -> Result<T, E>,
 ) -> Result<T, E> {
     let storage = RefCell::new(Storage::new(Image { files: Files::new(card), path: image, file: None }));
-    let (desk, clock) = (Desk::new(), Still(clock));
+    let sheet = Sheet::new();
+    let (desk, clock) = (DeskOf::new(), Still(clock));
     let desks = [&desk];
-    let mut served = pin!(serve(async || storage.borrow_mut(), &desks, &clock));
+    let mut served = pin!(serve(async || storage.borrow_mut(), &desks, &sheet, &clock));
     let mut done = pin!(async {
         let mut slot = Slot::new(&desk);
         slot.mount().await?;

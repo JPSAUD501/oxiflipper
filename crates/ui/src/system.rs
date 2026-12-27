@@ -20,6 +20,7 @@ use crate::{
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     seat::{Lack, OnLine, Screens, Seat, Whose},
     settings::Settings,
+    shell::LentPicture,
     shown::Shown,
     ticket::{Kept, Ticket},
     words::Both,
@@ -1016,6 +1017,7 @@ fn parts(screen: &str) -> (&str, &str) {
 impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     type Work = Ticket;
     type Found = R::Found;
+    type Picture = M::Place<LentPicture>;
 
     fn nature(&self) -> Nature {
         if let Some(loading) = &self.loading {
@@ -1252,6 +1254,10 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         let step = self.on_top(device, |top, with| top.heard(&Whose::Front(work), told, with));
         let change = self.follow_here(step, device);
         self.done(change, device)
+    }
+
+    fn place_for_picture(&mut self) -> Option<M::Place<LentPicture>> {
+        self.memory.place().ok()
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {

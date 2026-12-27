@@ -96,7 +96,7 @@ impl World {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(card.clone()));
-                serve(async || storage.borrow_mut(), &[&desk], clock).await
+                serve(async || storage.borrow_mut(), &[&desk], Box::leak(Box::default()), clock).await
             });
             tasks.add(async {
                 // Without a card the work says so itself.
@@ -535,7 +535,7 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
     let mut tasks = Tasks::new();
     tasks.add(async {
         let storage = RefCell::new(Storage::new(card.clone()));
-        serve(async || storage.borrow_mut(), &[&desk], clock).await
+        serve(async || storage.borrow_mut(), &[&desk], Box::leak(Box::default()), clock).await
     });
     tasks.add(async {
         Slot::new(&desk).mount().await.expect("a card");

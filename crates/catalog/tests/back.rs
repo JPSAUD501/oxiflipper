@@ -88,6 +88,7 @@ impl Stage {
 impl App for Stage {
     type Work = Wanted;
     type Found = Found;
+    type Picture = &'static mut oxiflipper_ui::LentPicture;
 
     fn nature(&self) -> Nature {
         self.system.nature()

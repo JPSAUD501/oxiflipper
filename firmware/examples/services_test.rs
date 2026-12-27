@@ -64,6 +64,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/random.rs"]
 mod random;
 #[path = "../src/restart.rs"]

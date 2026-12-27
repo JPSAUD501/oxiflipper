@@ -52,8 +52,8 @@ mod whose;
 
 pub use doer::Waited;
 pub use kept::Unchanged;
-pub use lent::LENT_PICTURE;
 use lent::Lent;
+pub use lent::{LENT_PICTURE, LentPicture};
 use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
@@ -219,7 +219,7 @@ pub struct Shell<A: App> {
     /// A mod is on its way, or did not open.
     opening: Option<Opening>,
     /// A program has the display.
-    lent: Option<Lent>,
+    lent: Option<Lent<A::Picture>>,
     said_to_opening: Option<Said>,
     /// What the screen says, and since when.
     saying: Option<(Pattern, u32)>,
@@ -999,6 +999,12 @@ impl<A: App> Shell<A> {
             given.is_wanted = is_wanted;
         }
         is_wanted
+    }
+
+    /// Whether what [nobody wants](Self::wants) any more ends where it is, because the person said no to it. A key that was
+    /// only let go leaves the code that goes out whole.
+    pub fn ends_at_once(&self) -> bool {
+        self.is_locked() || self.fingers.is_down(Key::Back)
     }
 
     /// Whether the screen that is on wants this done, and nothing keeps it from it.

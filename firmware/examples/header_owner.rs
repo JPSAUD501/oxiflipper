@@ -19,6 +19,8 @@ use oxiflipper_header::{Line, Pin as Wired, Seen};
 use oxiflipper_ports::{Drives, Pin, PinSet, Pins, Power, Pull, Taken};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -67,6 +69,8 @@ mod ports {
     pub mod pins;
     pub mod power;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;
@@ -112,6 +116,7 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+use arena::Arena;
 use header::{
     five_volts, modules,
     owner::{Ask, Brings, Loan, Lost, Parts},
@@ -135,6 +140,8 @@ fn main() -> ! {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(modules::run(Which::Lpuart, shared)));
     modules::listen(Some(Which::Lpuart));

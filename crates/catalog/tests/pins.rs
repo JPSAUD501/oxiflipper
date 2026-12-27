@@ -118,7 +118,8 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &room.desks.each_ref(), &room.device.clock).await
+            serve(async || storage.borrow_mut(), &room.desks.each_ref(), Box::leak(Box::default()), &room.device.clock)
+                .await
         });
         tasks.add(async { Slot::new(&room.desks[2]).mount().await.map(|_| ()) });
         tasks.add(room.work(FRONT));

@@ -1041,6 +1041,7 @@ impl Asking {
 impl Screen for Host {
     type Work = NoWork;
     type Found = NoWork;
+    type Picture = &'static mut oxiflipper_ui::LentPicture;
 
     fn work(&self) -> Option<NoWork> {
         None

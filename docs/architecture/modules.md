@@ -37,7 +37,7 @@ Until every byte is right, nothing of the file runs, and after a refusal its mem
 
 ## Memory
 
-[`memory.x`](../../firmware/memory.x) gives the first 80 KB of RAM to what is always there, with the stack at their end. The other 112 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing gets the lowest gap that it fits in and stays there, because it has addresses of itself. Today what is always there takes 51 KB without the stack, and 22 of them are the shell with the first screen and room for the areas that are open. The deepest that the stack gets is while the shell is made, because it is there once more until it is in its place.
+[`memory.x`](../../firmware/memory.x) gives the first 56 KB of RAM to what is always there, with the stack at their end. The other 136 KB are the arena, for modules and for what an open area holds, whether its code is in flash or not. Each thing stays where it is, because it has addresses of itself. What the person opens gets the lowest gap that it fits in. What works beside it, such as a serial port or the session of a program, gets the highest, so that what they leave free stays in one piece. [What the border rests on](overview.md#decisions) says why it is there and not elsewhere.
 
 **The last 3 KB of the arena are the stack of who writes down a crash.** Nothing goes on after that, so it costs no memory of its own, and whatever was there is lost. An app can have closed that memory with the protection, and DMA can still write a signal there, so [`crash.rs`](../../firmware/src/crash.rs) turns off the protection and every channel of DMA before it puts anything on that stack.
 
@@ -45,7 +45,8 @@ The arena is where it is so that the memory protection of the chip can cover it 
 
 | Region | Size | Eighths that are left out | What it covers |
 | --- | --- | --- | --- |
-| `0x20010000` | 64 KB | the first two | 48 KB, from `0x20014000` |
+| `0x2000C000` | 16 KB | the first four | 8 KB, from `0x2000E000` |
+| `0x20010000` | 64 KB | none | 64 KB, from `0x20010000` |
 | `0x20020000` | 128 KB | the last four, which are the second core's | 64 KB, to `0x20030000` |
 
 With three, the arena can start at any multiple of 2 KB from `0x2000C000` to `0x20010000`, and of 4 KB from there to `0x20018000`.

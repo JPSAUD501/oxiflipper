@@ -78,6 +78,7 @@ impl Secrets {
     }
 
     /// Whether there is a key. It is the only way to know, because no slot can be read.
+    #[allow(dead_code, reason = "only a trial asks")]
     pub async fn has_key(&self, core: &SecondCore, slot: Slot) -> Result<bool, Fault> {
         match self.open(core, slot, Direction::Encrypt, &[0; 16]).await {
             Ok(cipher) => cipher.close().await.map(|()| true),

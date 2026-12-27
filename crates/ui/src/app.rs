@@ -2,6 +2,8 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
+use core::ops::DerefMut;
+
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
@@ -16,6 +18,7 @@ use crate::{
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
+    shell::LentPicture,
     shown::Shown,
     work::{Place, Told, Work},
 };
@@ -64,6 +67,8 @@ pub trait App {
     type Work: Work;
     /// What a work finds.
     type Found;
+    /// The place of a program's picture, which is free again when this is dropped.
+    type Picture: DerefMut<Target = LentPicture>;
 
     /// What the screen that is on is like. It is asked again whenever something changes.
     fn nature(&self) -> Nature;
@@ -185,6 +190,11 @@ pub trait App {
     /// its code is on its way it is [`ProblemCode::Busy`], and [`App::loading`] says so.
     fn ask(&mut self, _: &Request<'_>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// For a program that gets the display. None when there is no room for it now.
+    fn place_for_picture(&mut self) -> Option<Self::Picture> {
+        None
     }
 
     /// Opens a screen by its name, such as "infrared.learn", or the one for a file.

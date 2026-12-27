@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Runs the shell: keys and time go in, and what the person sees, hears and feels comes out.
+//! Runs the shell: keys, time and what the jobs say go in. What the person sees, hears and feels comes out, and what is to
+//! be done.
 
 use core::{
     future::{Future, pending},
@@ -9,9 +10,11 @@ use core::{
     sync::atomic::{AtomicBool, Ordering::Relaxed},
 };
 
-use embassy_futures::select::{Either3, select3};
+use embassy_futures::{
+    select::{Either, Either4, select, select4},
+    yield_now,
+};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_catalog::System;
 use oxiflipper_design::{Key, Signal};
 use oxiflipper_parts::{
     identity::Panel,
@@ -19,20 +22,26 @@ use oxiflipper_parts::{
 };
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
-use oxiflipper_ui::{
-    Ending, SdCard, Settings, Shell, Told,
-    oxi::ProblemCode,
-    settings::{Clock, Hours},
-};
+use oxiflipper_ui::{SdCard, Shell};
 
 use crate::{
+    areas::App,
     arena::Arena,
+    beside::beside,
     calendar,
+    card::Keeper,
     display::{self, Display},
     feedback,
     keys::{self, Keys},
     light::{self, Wish},
-    platform::condition,
+    platform::{
+        chosen::{self, Chosen, Keepers},
+        condition,
+        jobs::Foreman,
+        presence::Presence,
+        roles::Roles,
+    },
+    ports::store::Store,
     power,
     restart::restart,
     rooms::Rooms,
@@ -56,12 +65,26 @@ pub struct Wires {
     pub keys: keys::Wires,
 }
 
+/// Who hears of what the person does.
+pub struct Around {
+    pub foreman: &'static Foreman,
+    pub settings: Keepers,
+    pub keeper: &'static Keeper,
+    pub roles: &'static Roles,
+    pub arena: &'static Arena,
+}
+
 #[embassy_executor::task]
-pub async fn run(wires: Wires) {
+pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
+    let Around { foreman, settings, keeper, roles, arena } = around;
+    let store = settings.store;
     // Before the display, which waits several times until it is ready: to make this takes longer than any picture, and with
     // the first one in the same turn all other tasks would wait for both.
-    let shell = shell();
+    let shell = shell(defmt::unwrap!(beside!(Shell<App>, arena)), arena, store);
+    let mut chosen = Chosen::bring_back(shell, settings);
+    let mut presence = Presence::new(roles, keeper);
+    yield_now().await;
     let mut display = defmt::unwrap!(Display::start(display, bus, panel).await);
     let mut keys = Keys::new(keys);
     let (mut contacts, mut pace, mut wish) = (Contacts::default(), Pace::default(), Wish::default());
@@ -74,6 +97,10 @@ pub async fn run(wires: Wires) {
     let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
+        chosen.look(shell);
+        foreman.round(shell);
+        presence.look(shell);
+
         let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
         if new != wish {
             wish = new;
@@ -91,20 +118,39 @@ pub async fn run(wires: Wires) {
         }
         let mut next = pin!(Timer::at(now + Duration::from_millis(pace.wait(millis(now), is_busy).into())));
         // The bus can be the card's for a while. The keys go on then, and what is drawn after it is the newest picture.
-        while let Either3::First(mine) =
-            select3(only_if(shell.is_due(), turn.as_mut()), only_if(contacts.is_at_rest(), keys.close()), next.as_mut())
-                .await
-        {
+        let news = loop {
+            // The keys go before the news, or a job with much to say would keep them waiting.
+            let came = select4(
+                only_if(shell.is_due(), turn.as_mut()),
+                only_if(contacts.is_at_rest(), keys.close()),
+                next.as_mut(),
+                select(foreman.news(), only_if(!shell.is_locked(), chosen.news())),
+            );
+            let mine = match came.await {
+                Either4::First(mine) => mine,
+                Either4::Second(()) | Either4::Third(()) | Either4::Fourth(Either::Second(())) => break None,
+                Either4::Fourth(Either::First(news)) => break Some(news),
+            };
             if let Some(picture) = shell.picture() {
                 defmt::unwrap!(display.show(mine, picture));
                 trial.shows(Instant::now());
             }
             turn.set(bus.take());
+        };
+        if let Some(news) = news {
+            shell.tell(news.number, news.told);
+            shell.tick(millis(Instant::now()));
+            // The keys need their time between two looks, so they are read when it is over.
+            continue;
         }
         now = Instant::now();
         trial.goes_on(now);
 
         let mut touch = contacts.read(keys.closed());
+        if let Some((_, is_down)) = touch {
+            store.key_pressed();
+            feedback::key(is_down);
+        }
         match touch {
             Some((key, true)) => {
                 // The shell does not hear of the key that ends an alarm.
@@ -131,13 +177,9 @@ pub async fn run(wires: Wires) {
             shell.typed(millis(now));
         }
         power::used(now.checked_sub(Duration::from_millis(shell.unused_for().into())).unwrap_or(Instant::MIN));
-        // Nothing here writes to the flash yet, so the lock says that a wrong passcode could not be counted.
+        // Nobody keeps the record of the lock yet, so it says that a wrong passcode could not be counted.
         if let Some(record) = shell.lock_to_keep() {
             shell.lock_is_kept(&record, false);
-        }
-        // Nobody here does the works of the areas yet, and a screen that waits for one has to hear that.
-        if let Some(order) = shell.order(|_| Some(0)) {
-            shell.tell(order.number, Told::Over(Ending::Failed(ProblemCode::Unsupported)));
         }
         look_at_the_device(shell);
         let power = power::known();
@@ -147,6 +189,9 @@ pub async fn run(wires: Wires) {
         }
         had = has;
         if shell.is_off() {
+            // Nobody wants the job any more, and what was chosen last is written on the way out.
+            foreman.round(shell);
+            chosen.look(shell);
             power::turn_off();
         }
         if power::is_cut() {
@@ -162,19 +207,9 @@ pub async fn run(wires: Wires) {
 
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
 #[inline(never)]
-fn shell() -> &'static mut Shell<System<Rooms>> {
-    let kept = calendar::system();
-    let hours = if kept.has_twelve_hours() { Hours::H12 } else { Hours::H24 };
-    let settings = Settings {
-        sound: Some(true),
-        is_left_handed: kept.is_left_handed(),
-        clock: Clock { hours, ..Clock::default() },
-        ..Settings::default()
-    };
-    let place = defmt::unwrap!(cortex_m::singleton!(: MaybeUninit<Shell<System<Rooms>>> = MaybeUninit::uninit()));
-    let arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let shell = Shell::new_in(place, || System::new(Rooms(arena)), settings);
-    shell.has.turn_off = true;
+fn shell(place: &'static mut MaybeUninit<Shell<App>>, arena: &'static Arena, store: &Store) -> &'static mut Shell<App> {
+    let shell = Shell::new_in(place, || App::new(Rooms(arena)), chosen::first(store));
+    (shell.has.volume, shell.has.light, shell.has.turn_off) = (true, true, true);
     // No area gets the card yet.
     shell.sd_card(SdCard::Missing);
     shell
@@ -182,7 +217,7 @@ fn shell() -> &'static mut Shell<System<Rooms>> {
 
 /// Apart, because the text of the time is made in there.
 #[inline(never)]
-fn look_at_the_device(shell: &mut Shell<System<Rooms>>) {
+fn look_at_the_device(shell: &mut Shell<App>) {
     shell.condition = Some(condition::now(&shell.settings.clock));
 }
 

@@ -2862,6 +2862,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless",
+ "oxiflipper-app",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-bridge",
@@ -2882,6 +2883,7 @@ dependencies = [
  "oxiflipper-felica",
  "oxiflipper-files",
  "oxiflipper-firmware-modules",
+ "oxiflipper-foreman",
  "oxiflipper-header",
  "oxiflipper-hid",
  "oxiflipper-ibutton",
@@ -3072,6 +3074,18 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-stage",
  "oxiflipper-subghz",
+]
+
+[[package]]
+name = "oxiflipper-foreman"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
 ]
 
 [[package]]
