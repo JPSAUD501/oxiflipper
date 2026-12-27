@@ -6,4 +6,4 @@
 use oxiflipper_firmware_modules::entry::Brings;
 use oxiflipper_script::EXPRESSIONS;
 
-oxiflipper_firmware_modules::module!(brings Brings::Expressions(EXPRESSIONS));
+oxiflipper_firmware_modules::module!(brings Brings::Natives(EXPRESSIONS));

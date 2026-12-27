@@ -70,6 +70,7 @@ mod parser;
 mod reader;
 mod regexp;
 mod script;
+mod seldom;
 mod state;
 mod table;
 mod task;
@@ -79,7 +80,7 @@ mod view;
 mod word;
 
 pub use curves::curve;
-pub use device::{Code, Curves, Device, Loaded};
+pub use device::{Code, Curves, Device, EXPRESSIONS, Loaded, Natives, SELDOM, TABLES};
 pub use door::{
     Argument, Bytes, Choice, Class, ClassId, Classes, Fields, Function, Kept, List, Member, Object, OneOf, Text, Values,
 };
@@ -89,6 +90,5 @@ pub use language::{Grammar, JavaScript, Language, TypeScript};
 pub use library::{Part, compile};
 pub use memory::shrink;
 pub use reader::{File, PAGE, Reading};
-pub use regexp::{EXPRESSIONS, Expressions};
 pub use script::{CallId, Event, Place, Script, prepare};
 pub use value::{Kind, Value};

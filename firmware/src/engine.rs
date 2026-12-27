@@ -80,7 +80,7 @@ impl<'a> Engine<'a> {
         let left = arena.widest().checked_sub(place).filter(|left| *left > 0)?;
         let take = |size| arena.block(Layout::from_size_align(size, ALIGN).ok()?);
         let (block, place) = (take(left / ALIGN * ALIGN)?, take(place)?);
-        Some(Self { manifest, block, place, loaded: Loaded::default(), codes: [const { None }; Code::COUNT] })
+        Some(Self { manifest, block, place, loaded: Loaded::NONE, codes: [const { None }; Code::COUNT] })
     }
 
     /// The bytes that the script has.
@@ -131,7 +131,9 @@ impl<'a> Engine<'a> {
         let mut block = arena.block(layout).ok_or(Refusal::NoRoom)?;
         let (head, _) = block.load(self.manifest, code.module(), file).await?;
         match (code, head.brings) {
-            (Code::Expressions, Brings::Expressions(brought)) => self.loaded.expressions = Some(brought),
+            (Code::Expressions, Brings::Natives(brought)) => self.loaded.expressions = Some(brought),
+            (Code::Tables, Brings::Natives(brought)) => self.loaded.tables = Some(brought),
+            (Code::Seldom, Brings::Natives(brought)) => self.loaded.seldom = Some(brought),
             (Code::Curves, Brings::Curves(brought)) => self.loaded.curves = Some(brought),
             _ => return Err(Refusal::Unknown),
         }

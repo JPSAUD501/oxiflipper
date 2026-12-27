@@ -3,6 +3,7 @@
 //! The names that the engine knows by heart. A script finds a method, a global function or the answer of `typeof` here,
 //! so none of them takes memory of the script.
 
+use crate::device::Code;
 use crate::table::{Table, table};
 
 macro_rules! words {
@@ -300,6 +301,17 @@ impl Word {
     /// Whether [`Machine::do_math`](crate::machine::Machine::do_math) does it.
     pub fn is_of_math(self) -> bool {
         self >= Self::Abs && self <= Self::Trunc
+    }
+
+    /// The code that does it, if that is a file of its own.
+    pub fn code(self) -> Option<Code> {
+        Some(match self {
+            Self::Pattern | Self::Match | Self::Read => Code::Expressions,
+            Self::Add | Self::Clear | Self::Delete | Self::Get | Self::Has | Self::Set | Self::Step => Code::Tables,
+            Self::Change | Self::Seat | Self::Peek | Self::Poke | Self::Parse => Code::Seldom,
+            Self::ToFixed | Self::ToPrecision | Self::ToExponential | Self::For | Self::KeyFor => Code::Seldom,
+            _ => return None,
+        })
     }
 
     pub fn is_of_the_library(self) -> bool {

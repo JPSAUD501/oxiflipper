@@ -12,6 +12,7 @@
 //! copies them from the card.
 
 use crate::code::FILE_NAME;
+use crate::device::Code;
 use crate::fault::{Fault, Raised};
 use crate::language::JavaScript;
 use crate::machine::Machine;
@@ -209,6 +210,12 @@ impl Machine<'_> {
     /// The step begins again once this part is there.
     pub fn lacks(&mut self, part: Part) -> Raised {
         self.needs = Some(part);
+        self.memory.raise(Fault::Busy)
+    }
+
+    /// The step begins again once this code is there.
+    pub fn lacks_code(&mut self, code: Code) -> Raised {
+        self.needs_code = Some(code);
         self.memory.raise(Fault::Busy)
     }
 

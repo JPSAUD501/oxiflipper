@@ -43,6 +43,16 @@ name = "script_runner"
 test = false
 bench = false
 
+[[bin]]
+name = "script_seldom"
+test = false
+bench = false
+
+[[bin]]
+name = "script_tables"
+test = false
+bench = false
+
 [lib]
 test = false
 bench = false

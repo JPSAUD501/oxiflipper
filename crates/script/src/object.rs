@@ -343,26 +343,31 @@ impl Machine<'_> {
         }
         let value = self.text_from(value)?;
         let value = self.as_letters(value)?;
+        Ok(self.key_in(value))
+    }
+
+    /// The same for a text of letters.
+    pub fn key_in(&self, value: Value) -> Value {
         let text = self.text(value).unwrap_or_default();
         let (negative, digits) = match text {
             [b'-', digits @ ..] => (true, digits),
             _ => (false, text),
         };
         match digits {
-            [b'0'] if !negative => return Ok(Value::int(0)),
+            [b'0'] if !negative => return Value::int(0),
             [b'1'..=b'9', ..] if digits.len() <= 10 && digits.iter().all(u8::is_ascii_digit) => {
                 let number = digits.iter().fold(0i64, |number, digit| number * 10 + (digit - b'0') as i64);
                 let number = if negative { -number } else { number };
                 if Value::fits(number) {
-                    return Ok(Value::int(number as i32));
+                    return Value::int(number as i32);
                 }
             }
             _ => {}
         }
         // A text of the code was looked up when it was read.
         match value.tag() {
-            Tag::Block(_) => Ok(Word::find(text).map_or(value, Value::known)),
-            _ => Ok(value),
+            Tag::Block(_) => Word::find(text).map_or(value, Value::known),
+            _ => value,
         }
     }
 

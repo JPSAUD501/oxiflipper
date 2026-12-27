@@ -7,8 +7,8 @@
 //! | flags, groups, registers, names | where the code starts | each name: its group, its size, its letters | code |
 //! ```
 //!
-//! What this takes is [code of its own](crate::Code), which is loaded when a script uses the first expression. The machine only knows
-//! [`Expressions`], and the rest of what a `RegExp` is is in `library/expressions.js`.
+//! What this takes is [code of its own](crate::Code), which is loaded when a script uses the first expression. The rest
+//!  of what a `RegExp` is is in `library/expressions.js`.
 //!
 //! Both halves work in a room in the memory of the script and keep everything there: how far they came, and what is left to
 //! try. So they stop wherever a turn is over, and go on in the next one. When the room is full, the machine gives them one
@@ -26,14 +26,8 @@ use crate::fault::Fault;
 use crate::memory::{COPIED, WORD};
 use crate::text::Letters;
 
-/// What the part brings, for [`Classes::bring`](crate::Classes::bring).
-#[derive(Clone, Copy)]
-pub struct Expressions {
-    read: fn(&Work, &mut [u8], &mut u32) -> Progress,
-    run: fn(&Work, &mut [u8], &mut u32) -> Progress,
-}
-
-pub const EXPRESSIONS: Expressions = Expressions { read: reader::read, run: matcher::run };
+/// One of the two halves.
+type Act = fn(&Work, &mut [u8], &mut u32) -> Progress;
 
 /// What a turn works on: the expression and its flags, or a text and the program that is run on it.
 struct Work<'w> {

@@ -8,7 +8,7 @@ use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::Shape;
 use crate::number::{self, Digits};
-use crate::object::{ARRAY_HEAD, Lets};
+use crate::object::ARRAY_HEAD;
 use crate::text::Skipped;
 use crate::value::{Kind, Value};
 use crate::word::Word;
@@ -99,7 +99,7 @@ impl Machine<'_> {
                 if changed.is_wrong {
                     return self.wrong_json(text, changed.end);
                 }
-                let key = self.key(changed.value)?;
+                let key = self.key_in(changed.value);
                 self.memory.set(list, ARRAY_HEAD + length - 1, key);
                 (changed.end + 1, A_COLON)
             }
@@ -166,8 +166,22 @@ impl Machine<'_> {
         };
         let [around, key] = [0, 1].map(|index| self.memory.get(list, ARRAY_HEAD + last + index));
         match self.kind(around) {
-            Kind::Array => self.append(around, value),
-            _ => self.define_plain(around, key, value, Lets::ALL),
+            Kind::Array => {
+                let (array, length) = (around.as_block().unwrap_or_default(), self.array_length(around).unwrap_or(0));
+                self.grow_array(array, length + 1)?;
+                self.memory.set(array, ARRAY_HEAD + length, value);
+                self.memory.set(array, 0, Value::int(length as i32 + 1));
+                Ok(())
+            }
+            // It is new, so nothing above it or on it has a say in this.
+            _ => {
+                let object = around.as_block().unwrap_or_default();
+                match self.find_field(object, key)? {
+                    Some(place) => self.memory.set(object, place, value),
+                    None => self.add_field(object, key, value)?,
+                }
+                Ok(())
+            }
         }
     }
 }

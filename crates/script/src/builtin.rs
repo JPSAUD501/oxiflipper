@@ -7,17 +7,17 @@ use core::ops::RangeInclusive;
 use crate::fault::{Fault, Missing, Raised};
 use crate::machine::{Hint, Machine};
 use crate::memory::{HEADROOM, Root, Shape};
-use crate::number::{self, Count, Digits};
-use crate::object::{Lets, Own, Symbol};
+use crate::number::{self, Digits};
+use crate::object::{Lets, Own};
 use crate::text::OBJECT;
 use crate::value::{Kind, Value};
 use crate::word::Word;
 
 /// The call that a function answers: `this` and the arguments, on the stack.
 #[derive(Clone, Copy)]
-struct Call {
-    this: usize,
-    count: usize,
+pub(crate) struct Call {
+    pub this: usize,
+    pub count: usize,
 }
 
 /// What an argument of a function becomes when it is an object, before the function is called.
@@ -62,18 +62,18 @@ fn clamp(position: i64, length: usize) -> usize {
 }
 
 impl Machine<'_> {
-    fn given(&self, call: Call, index: usize) -> Option<Value> {
+    pub fn given(&self, call: Call, index: usize) -> Option<Value> {
         (index < call.count)
             .then(|| self.memory.stack(call.this + 2 + index))
             .filter(|value| *value != Value::UNDEFINED)
     }
 
     /// An argument, or `undefined`.
-    fn argument_of(&self, call: Call, index: usize) -> Value {
+    pub fn argument_of(&self, call: Call, index: usize) -> Value {
         self.given(call, index).unwrap_or(Value::UNDEFINED)
     }
 
-    fn wanted(&self, call: Call, index: usize, wanted: Kind) -> Result<Value, Raised> {
+    pub fn wanted(&self, call: Call, index: usize, wanted: Kind) -> Result<Value, Raised> {
         let value = self.given(call, index).ok_or_else(|| self.memory.raise(Fault::MissingArgument(index as u8)))?;
         let given = self.kind(value);
         if given == wanted {
@@ -92,7 +92,7 @@ impl Machine<'_> {
     }
 
     /// The first argument, if it is given: a number of this range.
-    fn number_of(&self, call: Call, range: RangeInclusive<i64>) -> Result<Option<usize>, Raised> {
+    pub fn number_of(&self, call: Call, range: RangeInclusive<i64>) -> Result<Option<usize>, Raised> {
         if self.given(call, 0).is_none() {
             return Ok(None);
         }
@@ -100,7 +100,7 @@ impl Machine<'_> {
         if range.contains(&number) { Ok(Some(number as usize)) } else { Err(self.memory.raise(Fault::BadArgument(0))) }
     }
 
-    fn this_of(&self, call: Call, wanted: Kind) -> Result<Value, Raised> {
+    pub fn this_of(&self, call: Call, wanted: Kind) -> Result<Value, Raised> {
         let this = self.unboxed(self.memory.stack(call.this));
         let given = self.kind(this);
         if given == wanted { Ok(this) } else { Err(self.memory.raise(Fault::WrongThis { wanted, given })) }
@@ -108,6 +108,12 @@ impl Machine<'_> {
 
     pub fn call_native(&mut self, word: Word, count: usize) -> Result<Value, Raised> {
         let call = Call { this: self.memory.depth - count - 2, count };
+        if let Some(code) = word.code() {
+            // The step gives up when that has to come first.
+            let Some(natives) = self.classes.native(code) else { return Err(self.lacks_code(code)) };
+            self.needs_code = None;
+            return (natives.0)(self, word, call);
+        }
         match word {
             Word::Chr => {
                 let number = self.given(call, 0).and_then(|value| self.number(value)).map(number::whole);
@@ -195,24 +201,6 @@ impl Machine<'_> {
                 };
                 self.new_symbol(description, 0)
             }
-            Word::For => {
-                let name = self.key(self.argument_of(call, 0))?;
-                let symbols = self.root_object(Root::Symbols)?;
-                if let Some(place) = self.find_field(symbols, name)? {
-                    return Ok(self.memory.get(symbols, place));
-                }
-                let text = self.key_text(name)?;
-                let symbol = self.new_symbol(text, Symbol::SHARED)?;
-                self.add_field(symbols, name, symbol)?;
-                Ok(symbol)
-            }
-            Word::KeyFor => {
-                let symbol = self.wanted(call, 0, Kind::Symbol)?;
-                match symbol.as_block().filter(|block| self.memory.detail(*block) & Symbol::SHARED != 0) {
-                    Some(block) => Ok(self.memory.get(block, 0)),
-                    None => Ok(Value::UNDEFINED),
-                }
-            }
 
             Word::HasOwnProperty | Word::PropertyIsEnumerable => {
                 let key = self.key(self.argument_of(call, 0))?;
@@ -233,10 +221,6 @@ impl Machine<'_> {
 
             Word::Clock | Word::Curve => self.do_math(word, call.this + 2, count),
             word if word.is_of_math() => self.do_math(word, call.this + 2, count),
-            Word::Add | Word::Clear | Word::Delete | Word::Get | Word::Has | Word::Set => {
-                let [key, value] = [0, 1].map(|index| self.argument_of(call, index));
-                self.use_table(word, self.memory.stack(call.this), key, value)
-            }
 
             // What only the library calls.
             Word::Own => {
@@ -284,42 +268,17 @@ impl Machine<'_> {
                 Ok(object)
             }
 
-            Word::Pattern | Word::Match | Word::Read => {
-                let given = [0, 1, 2, 3].map(|index| self.argument_of(call, index));
-                self.call_expressions(word, call.this, given)
-            }
-            // `$change(text or bytes, how)`
-            Word::Change => {
-                let how = self.argument_of(call, 1).as_int().unwrap_or(0);
-                self.change_for(self.argument_of(call, 0), how)
-            }
             // What makes the values of the kind of this one, whatever the script did to it.
             Word::Kin => Ok(match self.argument_of(call, 0) {
                 value if self.is_plain(value) || self.is_of_the_host(value) => Value::UNDEFINED,
                 value if self.trace_of(value).is_some() => Value::native(Word::Error),
                 value => Value::native(self.maker(value)),
             }),
-            Word::Step => self.step_on(self.argument_of(call, 0)),
-            // `$seat(view, buffer)`
-            Word::Seat => {
-                let view = self.argument_of(call, 0);
-                self.seat_all(view, self.argument_of(call, 1));
-                Ok(view)
-            }
             // `$copy(view, list or view, from which element on)`
             Word::Copy => {
                 let [view, from, first] = [0, 1, 2].map(|index| self.argument_of(call, index));
                 self.write_elements(view, from, first.as_int().unwrap_or(0) as usize).map(Value::bool)
             }
-            // `$peek(view, at, kind, is little)` and `$poke(view, at, value, kind, is little)`
-            Word::Peek | Word::Poke => {
-                let is_new = word == Word::Poke;
-                let more = is_new as usize;
-                let [view, at, kind, is_little] = [0, 1, 2 + more, 3 + more].map(|index| self.argument_of(call, index));
-                let new = is_new.then(|| self.argument_of(call, 2));
-                self.look_at(view, at, kind.as_int().unwrap_or(0) as u8, self.is_true(is_little), new)
-            }
-            Word::Parse => self.parse_json(self.argument_of(call, 0)),
 
             Word::ObjectToString => {
                 let this = self.memory.stack(call.this);
@@ -361,28 +320,6 @@ impl Machine<'_> {
                 this if this.is_nothing() => Err(self.no_object(this)),
                 this => Ok(this),
             },
-            Word::ToFixed | Word::ToPrecision | Word::ToExponential => {
-                let this = self.this_of(call, Kind::Number)?;
-                let number = self.number(this).unwrap_or(0.0);
-                if word != Word::ToFixed && !number.is_finite() {
-                    return self.text_from(this);
-                }
-                let least = (word == Word::ToPrecision) as i64;
-                let count = self.number_of(call, least..=100)?;
-                self.memory.add_work(Digits::WORK);
-                let count = match word {
-                    Word::ToFixed if number.abs() >= 1e21 => None,
-                    Word::ToFixed => Some(Count::Places(count.unwrap_or(0))),
-                    Word::ToPrecision => count.map(Count::All),
-                    _ => count.map(|places| Count::WithTens(places + 1)),
-                };
-                let digits = match count {
-                    Some(count) => Digits::counted(number, count),
-                    None if word == Word::ToExponential => Digits::shortest(number, true),
-                    None => Digits::of(number),
-                };
-                self.new_text(digits.text())
-            }
 
             Word::At => {
                 let this = self.this_of(call, Kind::Text)?;

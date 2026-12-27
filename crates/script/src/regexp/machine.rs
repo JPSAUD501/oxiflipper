@@ -4,7 +4,7 @@
 //! `library/expressions.js`, which gives it only what it takes.
 
 use super::*;
-use crate::device::Code;
+use crate::builtin::Call;
 use crate::fault::Raised;
 use crate::machine::Machine;
 use crate::task::TURN;
@@ -19,8 +19,9 @@ impl Machine<'_> {
     /// - `$pattern(source, flags)`: its program as a list of bytes, or `null` when it makes no sense.
     /// - `$match(program, text, from, flags)`: the room as a list of numbers with the places from [`PLACES`] on, or `null`.
     /// - `$read(program, from, to)`: the bytes of a name as a text.
-    pub fn call_expressions(&mut self, word: Word, this: usize, given: [Value; 4]) -> Result<Value, Raised> {
-        let [first, text, from, flags] = given;
+    pub fn call_expressions(&mut self, word: Word, call: Call) -> Result<Value, Raised> {
+        let [first, text, from, flags] = [0, 1, 2, 3].map(|index| self.argument_of(call, index));
+        let this = call.this;
         if word == Word::Read {
             let mut name = [0; LONGEST_NAME];
             let [from, to] = [text, from].map(|place| place.as_int().unwrap_or(0) as usize);
@@ -28,14 +29,9 @@ impl Machine<'_> {
             name.iter_mut().zip(bytes).for_each(|(place, byte)| *place = *byte);
             return self.new_text(name.get(..bytes.len()).unwrap_or_default());
         }
-        let Some(part) = self.classes.expressions() else {
-            self.needs_code = Some(Code::Expressions);
-            return Err(self.memory.raise(Fault::Busy));
-        };
-        self.needs_code = None;
         let (act, text, program, flags) = match word {
-            Word::Pattern => (part.read, first, Value::UNDEFINED, text),
-            _ => (part.run, text, first, flags),
+            Word::Pattern => (reader::read as Act, first, Value::UNDEFINED, text),
+            _ => (matcher::run as Act, text, first, flags),
         };
         // The room stands in the place of `this`, where the next turn finds it.
         let Some(room) = self.memory.stack(this).as_block() else {

@@ -42,10 +42,8 @@ fn last(source: &str, classes: &Classes) -> Result<String, Fault> {
         match script.run(50) {
             Event::Paused { .. } => {}
             Event::Needs(part) => turns::load_part(&mut script, part, &mut Steps(50))?,
-            Event::NeedsCode(Code::Expressions) => {
-                classes.bring(Loaded { expressions: Loaded::ALL.expressions, curves: None })
-            }
             Event::NeedsCode(Code::Curves) => script.end(Fault::Module(1)),
+            Event::NeedsCode(_) => classes.bring(Loaded { curves: None, ..Loaded::ALL }),
             Event::Returned(call, value) if call == file => {
                 let values = script.values().ok_or(Fault::Busy)?;
                 let text = values.read_as::<Text>(value).expect("it is a text");
@@ -86,6 +84,6 @@ fn a_device_can_lack_what_a_script_asks_for() {
     let bare = classes(None);
     assert_eq!(last("'' + Date.now()", &bare), Err(Fault::Unsupported(Missing::NotYet)));
     // What needs no curve goes on without them. Else it is over, and no script catches that.
-    assert_eq!(last("'' + Math.max(2 ** 10, Math.hypot(3, 4))", &bare).as_deref(), Ok("1024"));
+    assert_eq!(last("'' + Math.max(2 ** 10, Math.round(3.5))", &bare).as_deref(), Ok("1024"));
     assert_eq!(last("try { Math.sin(1); } catch { }", &bare), Err(Fault::Module(1)));
 }

@@ -13,6 +13,7 @@
 //!
 //! The weak ones keep their keys like the others: nothing can see the difference but the memory.
 
+use crate::builtin::Call;
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Shape, WORD};
@@ -186,6 +187,15 @@ impl Machine<'_> {
         }
         self.memory.task.finish(Value::EMPTY);
         Ok(new)
+    }
+
+    /// Does what is of [`Code::Tables`](crate::device::Code::Tables).
+    pub fn call_tables(&mut self, word: Word, call: Call) -> Result<Value, Raised> {
+        let [key, value] = [0, 1].map(|index| self.argument_of(call, index));
+        match word {
+            Word::Step => self.step_on(key),
+            _ => self.use_table(word, self.memory.stack(call.this), key, value),
+        }
     }
 
     /// `add`, `set`, `get`, `has`, `delete` or `clear` of a table.

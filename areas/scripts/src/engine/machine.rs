@@ -91,13 +91,7 @@ impl Library for Shelf {
 
 impl<const BLOCK: usize, const SCRATCH: usize> AtHand<BLOCK, SCRATCH> {
     pub const fn new(library: fn(Part) -> &'static [u8]) -> Self {
-        Self {
-            block: [0; BLOCK],
-            scratch: [0; SCRATCH],
-            size: 0,
-            library,
-            loaded: Loaded { expressions: None, curves: None },
-        }
+        Self { block: [0; BLOCK], scratch: [0; SCRATCH], size: 0, library, loaded: Loaded::NONE }
     }
 }
 
@@ -163,6 +157,8 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
         match code {
             Code::Expressions => self.loaded.expressions = Loaded::ALL.expressions,
             Code::Curves => self.loaded.curves = Loaded::ALL.curves,
+            Code::Tables => self.loaded.tables = Loaded::ALL.tables,
+            Code::Seldom => self.loaded.seldom = Loaded::ALL.seldom,
         }
         Ok(())
     }
@@ -172,6 +168,6 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
     }
 
     fn free(&mut self) {
-        (self.size, self.loaded) = (0, Loaded::default());
+        (self.size, self.loaded) = (0, Loaded::NONE);
     }
 }

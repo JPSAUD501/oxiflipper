@@ -9,7 +9,7 @@ const place = (at) => {
 };
 
 function getUint8(at) {
-  return $peek(this, at, 0);
+  return $peek(this, +at, 0);
 }
 
 function setUint8(at, value) {
@@ -17,7 +17,7 @@ function setUint8(at, value) {
 }
 
 function getInt8(at) {
-  return $peek(this, at, 1);
+  return $peek(this, +at, 1);
 }
 
 function setInt8(at, value) {
@@ -25,7 +25,7 @@ function setInt8(at, value) {
 }
 
 function getUint16(at, isLittle = false) {
-  return $peek(this, at, 3, isLittle);
+  return $peek(this, +at, 3, isLittle);
 }
 
 function setUint16(at, value, isLittle = false) {
@@ -33,7 +33,7 @@ function setUint16(at, value, isLittle = false) {
 }
 
 function getInt16(at, isLittle = false) {
-  return $peek(this, at, 4, isLittle);
+  return $peek(this, +at, 4, isLittle);
 }
 
 function setInt16(at, value, isLittle = false) {
@@ -41,7 +41,7 @@ function setInt16(at, value, isLittle = false) {
 }
 
 function getUint32(at, isLittle = false) {
-  return $peek(this, at, 5, isLittle);
+  return $peek(this, +at, 5, isLittle);
 }
 
 function setUint32(at, value, isLittle = false) {
@@ -49,7 +49,7 @@ function setUint32(at, value, isLittle = false) {
 }
 
 function getInt32(at, isLittle = false) {
-  return $peek(this, at, 6, isLittle);
+  return $peek(this, +at, 6, isLittle);
 }
 
 function setInt32(at, value, isLittle = false) {
@@ -57,7 +57,7 @@ function setInt32(at, value, isLittle = false) {
 }
 
 function getFloat32(at, isLittle = false) {
-  return $peek(this, at, 7, isLittle);
+  return $peek(this, +at, 7, isLittle);
 }
 
 function setFloat32(at, value, isLittle = false) {
@@ -65,7 +65,7 @@ function setFloat32(at, value, isLittle = false) {
 }
 
 function getFloat64(at, isLittle = false) {
-  return $peek(this, at, 8, isLittle);
+  return $peek(this, +at, 8, isLittle);
 }
 
 function setFloat64(at, value, isLittle = false) {

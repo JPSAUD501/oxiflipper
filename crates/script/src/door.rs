@@ -7,13 +7,12 @@
 
 use core::cell::Cell;
 
-use crate::device::{Curves, Device, Loaded};
+use crate::device::{Code, Curves, Device, Loaded, Natives};
 use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
 use crate::number;
 use crate::object::Walked;
-use crate::regexp::Expressions;
 use crate::text::Letters;
 use crate::value::{Kind, Tag, Value};
 use crate::word::Word;
@@ -72,7 +71,7 @@ impl Classes {
     /// The first of these classes has the names that a script finds without a module, such as `print`.
     pub const fn new(first: &'static [Class]) -> Self {
         let tables = [const { Cell::new([].as_slice()) }; TABLES];
-        let loaded = Loaded { expressions: None, curves: None };
+        let loaded = Loaded::NONE;
         let classes = Self { tables, device: Cell::new(None), loaded: Cell::new(loaded) };
         classes.tables[0].replace(first);
         classes
@@ -113,8 +112,14 @@ impl Classes {
         self.device.get()
     }
 
-    pub(crate) fn expressions(&self) -> Option<Expressions> {
-        self.loaded.get().expressions
+    pub(crate) fn native(&self, code: Code) -> Option<Natives> {
+        let loaded = self.loaded.get();
+        match code {
+            Code::Expressions => loaded.expressions,
+            Code::Tables => loaded.tables,
+            Code::Seldom => loaded.seldom,
+            Code::Curves => None,
+        }
     }
 
     pub(crate) fn curves(&self) -> Option<Curves> {

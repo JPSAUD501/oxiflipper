@@ -12,7 +12,7 @@ use core::panic::{Location, PanicInfo};
 use core::pin::Pin;
 use core::ptr::NonNull;
 
-use oxiflipper_script::{Curves, Expressions};
+use oxiflipper_script::{Curves, Natives};
 
 use crate::door::{Area, Desk, Door, Opened, live};
 use crate::ports::Ports;
@@ -44,7 +44,7 @@ pub enum Brings {
     Reader(Reader),
     Runner(Runner),
     /// What the engine has beside them, for the scripts that use it.
-    Expressions(Expressions),
+    Natives(Natives),
     Curves(Curves),
 }
 

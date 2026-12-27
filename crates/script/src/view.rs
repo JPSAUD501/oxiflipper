@@ -279,7 +279,7 @@ impl Machine<'_> {
         usize::try_from(size).map_err(|_| self.memory.raise(Fault::BadArgument(0)))
     }
 
-    /// Reads a number of a kind from a `DataView`, or writes this one there.
+    /// Reads a number of a kind from a `DataView`, or writes this one there. The library made numbers of both.
     pub fn look_at(
         &mut self,
         view: Value,
@@ -291,10 +291,11 @@ impl Machine<'_> {
         if self.view(view).is_none_or(|view| view.kind != DATA_VIEW) {
             return Err(self.unknown(Value::known(Word::DataView), Fault::WrongObject));
         }
-        let at = self.size_from(at)?;
+        let place = number::whole(self.number(at).unwrap_or(0.0));
+        let at = usize::try_from(place).map_err(|_| self.memory.raise(Fault::BadArgument(0)))?;
         let is_there = match new {
             Some(new) => {
-                let bits = self.view_bits(kind, new)?;
+                let bits = bits_of(kind, self.number(new).unwrap_or(f64::NAN));
                 self.write_at(view, kind, at, bits, !is_little)
             }
             None => match self.number_at(view, kind, at, !is_little) {
