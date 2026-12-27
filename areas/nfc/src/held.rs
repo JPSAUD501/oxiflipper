@@ -5,8 +5,8 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_known_cards::{Money, calypso};
 use oxiflipper_design::Text;
+use oxiflipper_known_cards::{Money, calypso};
 use oxiflipper_nfc::blocks::{CardA, CardB};
 use oxiflipper_nfc::{Cycles, Frame, a, b};
 use oxiflipper_slix::Slix;

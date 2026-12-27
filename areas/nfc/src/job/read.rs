@@ -2,8 +2,8 @@
 
 //! Finds a card on the back, and reads it as the kind that gives most, or as the one that the person chose.
 
-use oxiflipper_known_cards::{calypso, type4::tmoney};
 use oxiflipper_desfire::Memory;
+use oxiflipper_known_cards::{calypso, type4::tmoney};
 use oxiflipper_nfc::blocks::{Asking, Ats, CardA, CardB};
 use oxiflipper_nfc::{Trouble as Loss, a, b};
 use oxiflipper_ports::Near;

@@ -5,8 +5,8 @@
 
 use core::fmt::{self, Write as _};
 
-use oxiflipper_known_cards::{Date, Moment, Money, Number, Time};
 use oxiflipper_design::Text;
+use oxiflipper_known_cards::{Date, Moment, Money, Number, Time};
 use oxiflipper_ui::{
     Both, Language, Stays,
     settings::{Clock, DateOrder, Hours, Midnight, Settings},

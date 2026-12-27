@@ -9,6 +9,8 @@
 
 use core::fmt;
 
+use oxiflipper_design::{Line, Text};
+use oxiflipper_felica::{Kind, LiteBlock};
 use oxiflipper_known_cards::{
     Date, Known as Card, Memory, Moment, Time,
     calypso::{Calypso, navigo, opus, ravkav},
@@ -18,8 +20,6 @@ use oxiflipper_known_cards::{
     st25tb::{intertic, mykey::MyKey},
     ultralight::{all_in_one, sonicare, ventra},
 };
-use oxiflipper_design::{Line, Text};
-use oxiflipper_felica::{Kind, LiteBlock};
 use oxiflipper_ndef::{Area, Field, LinkKind, Meaning, Record};
 use oxiflipper_type4::Tag;
 use oxiflipper_ui::{Both, Language, Stays};
