@@ -4,7 +4,7 @@
 
 use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
-use oxiflipper_ui::{Area as _, Around, Door, Nature, Returned, Shown, Sight, Spot, Step, To, Told};
+use oxiflipper_ui::{Area as _, Around, Door, Nature, NewNames, Returned, Shown, Sight, Spot, Step, To, Told};
 
 use crate::{Found, Options, Rfid, Work};
 
@@ -29,8 +29,14 @@ impl<P: Does + Sync> Door<Rfid> for Rest<P> {
         self.0.open(area, to, around)
     }
 
-    fn ask(&self, area: &mut Rfid, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+    fn ask(
+        &self,
+        area: &mut Rfid,
+        request: &Request<'_>,
+        around: &mut Around<'_, '_, Options>,
+    ) -> Result<(), ProblemCode> {
         area.asked = request.operation();
+        area.names = NewNames::of(around.settings());
         self.0.asked(area, request)
     }
 

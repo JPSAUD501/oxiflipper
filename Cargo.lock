@@ -3970,6 +3970,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-ui",
 ]

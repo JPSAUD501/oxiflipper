@@ -20,8 +20,8 @@ use oxiflipper_tags::{
     Wrong,
 };
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Door, End, Ending, Entry, Errand, Kinds, Language, Lead,
-    Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, Whole,
+    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Door, End, Ending, Entry, Errand, Kinds, Lead, Nature,
+    NewNames, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, Whole,
     options,
 };
 
@@ -42,7 +42,9 @@ pub use card::{InHand, Kind};
 pub use job::{Ports, work, work_copying, work_tools};
 use rest::Rest;
 use screen::{Hand, Part, Place, Recordings, Screen, Then, Way};
-pub use work::{Done, First, Found, Half, Listen, Looked, Raw, Recording, Saved, Unlocked, Ways, What, Work, Written};
+pub use work::{
+    Done, First, Found, Half, Listen, Looked, Raw, Recording, Saved, Stem, Unlocked, Ways, What, Work, Written,
+};
 
 options! {
     pub struct Options {
@@ -82,8 +84,8 @@ pub struct Rfid {
     new: t5577::Password,
     /// A card whose numbers are being typed.
     draft: Option<Badge>,
-    /// The names that are offered are in it.
-    language: Language,
+    /// How the person wants what is new to be called.
+    names: NewNames,
     /// What a paired program asked for here, until the person does something. None is the person.
     asked: Option<Operation>,
     /// The number of a card that was read, as a program gets it: "04A1B2C3".
@@ -104,7 +106,7 @@ impl Default for Rfid {
 
 impl Rfid {
     const fn new(hand: Hand, screen: Screen) -> Self {
-        let (way, listen, language) = (Way::START, Listen::Turns, Language::English);
+        let (way, listen, names) = (Way::START, Listen::Turns, NewNames::START);
         Self {
             hand,
             screen,
@@ -113,7 +115,7 @@ impl Rfid {
             old: None,
             new: None,
             draft: None,
-            language,
+            names,
             asked: None,
             id: Text::new(),
             done: Done::Nothing,
@@ -236,9 +238,9 @@ impl Rfid {
         Some(Thing { path, name: self.hand.name(), parts: Kinds::of(ends) })
     }
 
-    fn wanted(&self, language: Language) -> Wanted {
+    fn wanted(&self, names: NewNames) -> Wanted {
         let kind = self.hand.card().map(InHand::kind).unwrap_or_default();
-        Wanted { sort: InHand::SORT, kind: Text::of(kind.as_str()), language }
+        Wanted { sort: InHand::SORT, kind: Text::of(kind.as_str()), names }
     }
 
     fn touch_menu(&mut self, chosen: Chosen<Does>, around: &mut Around<'_, '_, Options>) -> Step {
@@ -340,7 +342,7 @@ impl Rfid {
 
     /// Once the person does anything, this is their screen, not the one a program asked for.
     fn is_touched(&mut self, touch: Touch, around: &Around<'_, '_, Options>) {
-        self.language = around.settings().language;
+        self.names = NewNames::of(around.settings());
         if touch != Touch::Press(Key::Back) {
             self.asked = None;
         }
@@ -617,7 +619,7 @@ impl Area for Rfid {
         let (turn, now) = (around.settings().turn, around.now);
         self.is_touched(touch, around);
         // Whoever types a name has a Back of their own.
-        let wanted = self.wanted(self.language);
+        let wanted = self.wanted(self.names);
         if let Screen::Naming { naming, saving, .. } = &mut self.screen {
             return match naming.touch(&wanted, touch, is_ok, turn, now) {
                 Pressed::Here(change) => change.into(),
@@ -724,7 +726,7 @@ impl Area for Rfid {
             Screen::Naming { saving: Some(name), .. } => {
                 Work::Save { name: name.clone(), card: hand?.card, password: hand?.password, by: Saved::Person }
             }
-            Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted(self.language) },
+            Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted(self.names) },
             Screen::Details { is_asking: true, .. } => {
                 let hand = hand.filter(|hand| hand.country.as_str().is_empty())?;
                 Work::Country { code: hand.country_code()? }
@@ -740,7 +742,7 @@ impl Area for Rfid {
             (Work::Listen { .. }, Screen::Read { hearing }) => *hearing = Hearing::Nothing,
             (Work::Use { .. }, Screen::Use { reader, .. }) => *reader = Reader::Unknown,
             (Work::Send { .. }, Screen::Sending { skips, .. }) => *skips = false,
-            (Work::Record { .. }, Screen::Record { percent }) => *percent = 0,
+            (Work::Record { .. }, Screen::Record { percent, .. }) => *percent = 0,
             (Work::Unlock { .. }, Screen::Unlocking { done, total, .. }) => (*done, *total) = (0, 0),
             (Work::Recordings { first }, Screen::Recordings(recordings)) => recordings.window.begins(*first),
             _ => {}
@@ -787,22 +789,21 @@ impl Area for Rfid {
             (Work::Listen { .. }, Told::Found(Found::Card { card, .. })) => self.found(InHand::new(card)),
             (Work::Listen { .. }, Told::Over(Ending::Failed(code))) => self.fail(Broken::Elsewhere(code)),
             (Work::Names { .. }, Told::Found(Found::Free(free))) => {
-                if let Screen::Naming { naming, is_known, .. } = &mut self.screen {
+                if let Screen::Naming { naming, .. } = &mut self.screen {
                     naming.know(free);
-                    *is_known = true;
                 }
                 Change::Corrected.into()
             }
-            (Work::Names { .. }, Told::Over(Ending::Failed(_))) => {
+            (Work::Names { .. }, Told::Over(_)) => {
                 if let Screen::Naming { is_known, .. } = &mut self.screen {
                     *is_known = true;
                 }
                 Change::Stay.into()
             }
-            (Work::Save { .. }, Told::Found(Found::Taken(number))) => {
+            (Work::Save { .. }, Told::Found(Found::Taken(free))) => {
                 let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
                 *saving = None;
-                naming.is_taken(number).into()
+                naming.is_taken(&free).into()
             }
             (Work::Save { name, .. }, Told::Found(Found::Saved(path))) => {
                 if let Hand::Card(hand) = &mut self.hand {
@@ -890,8 +891,9 @@ impl Area for Rfid {
         self.is_only_here() || matches!(self.screen, Screen::Naming { .. })
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
         self.asked = request.operation();
+        self.names = NewNames::of(around.settings());
         self.ask_reading(request)
     }
 

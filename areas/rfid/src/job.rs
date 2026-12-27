@@ -45,7 +45,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
     let done = match work {
         Work::Open { path } => stop.race(|| files_group::open(path.as_str(), files, tell)).await,
         Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
-        Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, tell)).await,
+        Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, clock, tell)).await,
         Work::Save { name, card, password, by } => {
             saved(stop.race(|| files_group::save(name.as_str(), card, *password, *by, files, tell)).await, tell).await
         }
@@ -98,7 +98,7 @@ pub async fn work_tools(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<
         Work::Kinds => Ok(Ok(())),
         Work::Recordings { first } => stop.race(|| files_group::recordings(*first, files, tell)).await,
         Work::Record { stem, seconds, ways } => {
-            Ok(hearing::record(stem.as_ref(), *seconds, *ways, coil, clock, files, stop, tell).await)
+            Ok(hearing::record(stem, *seconds, *ways, coil, clock, files, stop, tell).await)
         }
         Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
         Work::Send { path, seconds } => {

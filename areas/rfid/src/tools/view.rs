@@ -57,7 +57,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             to.view("bytes", &View::new(sight.say(BYTES), Content::Keyboard { keyboard, words }));
         }
         Screen::Recordings(recordings) => show_recordings(recordings, to, sight),
-        Screen::Record { percent } => {
+        Screen::Record { percent, .. } => {
             let half = if *percent < 50 { FIRST_OF_2 } else { SECOND_OF_2 };
             let message = Message {
                 progress: Some(Progress::Known(*percent)),

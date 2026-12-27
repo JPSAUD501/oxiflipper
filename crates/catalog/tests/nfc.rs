@@ -24,7 +24,7 @@ use oxiflipper_protocol::oxi::{
     Request, ScreenContent, TagContents, TagCopy, TagCopyPart, TagCopyResultEnd, TagCopyResultWhy, TagEdit, TagFacts,
     TagRead, TagReadTechnology, TagSave, TagUse,
 };
-use oxiflipper_storage::Storage;
+use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_type4::Tag;
 use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Ticket, Told, Work as _};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Secret, Writing, password};
@@ -34,6 +34,8 @@ mod device;
 use device::{Device, Held, System};
 
 const FOX: &str = "/ext/nfc/Fox.nfc";
+/// Where a card that was read waits for its name.
+const DRAFT: &str = "nfc/.draft.nfc";
 
 /// What lives in a `static` of the firmware.
 struct Room {
@@ -358,7 +360,7 @@ fn a_card_that_was_read_waits_for_the_sd_card() {
     stage.wait(1000);
     // To save writes, so it waits for the person, who still has the card in hand.
     stage.is_on("nfc.name", "");
-    assert!(!room.device.card.names("").contains(&"nfc".to_owned()), "nothing was saved yet");
+    assert_eq!(room.device.card.names("nfc"), [".draft.nfc"], "it has no name yet");
     stage.press(Key::Ok);
     stage.wait(1000);
     let [name] = &room.device.card.names("nfc")[..] else { panic!("one card was saved") };
@@ -393,7 +395,9 @@ fn only_the_tag_that_was_there_at_ok_becomes_the_copy() {
 fn a_card_that_nobody_saved_waits_and_nothing_takes_its_place_without_a_question() {
     let room = Room::new();
     room.put(tag(3));
-    let mut stage = Stage::new(&room, "nfc.read", None);
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.wait(500);
+    stage.choose("Read a card");
     stage.wait(3000);
     stage.press(Key::Back);
     stage.is_on("nfc.home", "Unsaved");
@@ -414,6 +418,85 @@ fn a_card_that_nobody_saved_waits_and_nothing_takes_its_place_without_a_question
     stage.wait(3000);
     let [name] = &room.device.card.names("nfc")[..] else { panic!("one card was saved") };
     assert_eq!(room.saved(&format!("nfc/{name}")).map(|card| pages(&card)), Some(pages(&tag(3))));
+}
+
+#[test]
+fn a_card_that_nobody_saved_is_still_there_after_a_restart() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.wait(500);
+    stage.choose("Read a card");
+    stage.wait(3000);
+    stage.is_on("nfc.found", "NTAG213");
+    room.device.near.take_away();
+    assert_eq!(room.saved(DRAFT).map(|card| pages(&card)), Some(pages(&tag(3))));
+
+    let mut stage = Stage::new(&room, "", Some("/ext/nfc/.draft.nfc"));
+    stage.wait(2000);
+    stage.is_on("nfc.found", "NTAG213");
+    stage.choose("Save");
+    stage.is_on("nfc.name", "");
+    stage.press(Key::Ok);
+    stage.wait(3000);
+    stage.is_on("nfc.ready", "");
+    let [name] = &room.device.card.names("nfc")[..] else { panic!("it has one file, with its name") };
+    assert!(!name.starts_with('.'), "{name}");
+    let saved = room.saved(&format!("nfc/{name}")).expect("it opens");
+    assert_eq!((saved.identity, pages(&saved)), (tag(3).identity, pages(&tag(3))));
+}
+
+#[test]
+fn a_card_that_may_go_leaves_nothing_and_the_next_one_takes_its_place() {
+    let room = Room::new();
+    room.put(tag(3));
+    let mut stage = Stage::new(&room, "nfc", None);
+    stage.wait(500);
+    stage.choose("Read a card");
+    stage.wait(3000);
+    room.device.near.take_away();
+    stage.choose("More");
+    stage.choose("Read again");
+    stage.is_on("nfc.losing", "Save");
+    assert!(room.saved(DRAFT).is_some(), "nobody answered yet");
+    stage.press(Key::Down);
+    stage.press(Key::Ok);
+    stage.wait(1000);
+    stage.is_on("nfc.read", "");
+    assert_eq!(room.device.card.names("nfc"), [""; 0]);
+    room.put(tag(5));
+    stage.wait(3000);
+    stage.is_on("nfc.found", "NTAG213");
+    assert_eq!(room.saved(DRAFT).map(|card| pages(&card)), Some(pages(&tag(5))));
+}
+
+#[test]
+fn an_sd_card_that_leaves_in_the_middle_never_has_half_a_card() {
+    let read = |room: &Room, seed: u8, writes: Option<usize>| {
+        room.put(tag(seed));
+        let mut stage = Stage::new(room, "nfc.read", None);
+        if let Some(writes) = writes {
+            room.device.card.fail_after(writes, Fault::Gone);
+        }
+        stage.wait(3000);
+        stage.is_on("nfc.found", "NTAG213");
+    };
+    let [old, new] = [3, 5].map(|seed| pages(&tag(seed)));
+    let mut is_whole = false;
+    for writes in 0..200 {
+        let room = Room::new();
+        read(&room, 3, None);
+        read(&room, 5, Some(writes));
+        room.device.card.heal();
+        // Whatever is there opens, and is one of the two.
+        let there = room.saved(DRAFT).map(|card| pages(&card));
+        is_whole = there.as_ref() == Some(&new);
+        assert!(is_whole || there.is_none() || there.as_ref() == Some(&old), "after {writes}");
+        if is_whole {
+            break;
+        }
+    }
+    assert!(is_whole, "it is written when nothing fails");
 }
 
 #[test]

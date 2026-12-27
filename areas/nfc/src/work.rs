@@ -496,6 +496,10 @@ pub enum Work {
     Keep {
         path: Line,
     },
+    /// Writes the card in hand where it waits for a name. It only says whether it is there, and never fails.
+    Draft,
+    /// The same card is not wanted, and goes from there.
+    Throw,
     Make {
         new: New,
     },
@@ -623,6 +627,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Names { .. }
             | Self::Save { .. }
             | Self::Keep { .. }
+            | Self::Draft
+            | Self::Throw
             | Self::Make { .. }
             | Self::Change { .. }
             | Self::TakeAny { .. }
@@ -649,6 +655,9 @@ impl oxiflipper_ui::Work for Work {
             | Self::Bytes { .. }
             | Self::Log { .. }
             | Self::Kinds
+            // It touches nothing that has a name.
+            | Self::Draft
+            | Self::Throw
             // It is in no file yet.
             | Self::Change { path: None, .. }
             | Self::TakeAny { path: None, .. } => Effect::Reads,
@@ -683,6 +692,8 @@ impl oxiflipper_ui::Work for Work {
             Self::Names { .. } => "nfc.names",
             Self::Save { .. } | Self::Store { .. } => "nfc.save",
             Self::Keep { .. } => "nfc.keep",
+            Self::Draft => "nfc.draft",
+            Self::Throw => "nfc.throw",
             Self::Make { .. } => "nfc.make",
             Self::Change { .. } | Self::Edit { .. } | Self::TakeAny { .. } => "nfc.edit",
             Self::Kinds => "nfc.kinds",
@@ -785,13 +796,15 @@ pub enum Found {
         is_kept: bool,
     },
     Free(Free),
-    /// Something has the name already, and this number makes it free. Nothing was saved.
-    Taken(u8),
+    /// Something has the name already, and this one is free. Nothing was saved.
+    Taken(Line),
     /// Where the new file is.
     Saved {
         path: Line,
         revision: u32,
     },
+    /// Whether the draft has the card in hand. Without an SD card it has not.
+    Drafted(bool),
     Lines(Lines),
     Count(u16),
     Row {

@@ -10,17 +10,19 @@ use oxiflipper_rfid::{Card, Chunk, Demodulation, RawHeader, RawReader, Reader, W
 use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_storage::Error;
 use oxiflipper_tags::Hearing;
+use oxiflipper_ui::{Both, NewNames, first_free};
 
 use super::{
     Trouble,
     files_group::{SAVED_IN, exists},
     place,
 };
-use crate::{Found, Half, Listen, Looked, Recording, Ways};
+use crate::{Found, Half, Listen, Looked, Recording, Stem, Ways};
 
 /// How long each half of a recording is by default, in seconds, and the most it can be.
 const DEFAULT: u64 = 5;
 const LONGEST: u64 = 55;
+const RECORDING: Both = Both("Recording", "Gravação");
 /// How many pulses a driver gives at a time.
 const ROOM: usize = 64;
 
@@ -142,13 +144,13 @@ pub async fn look(coil: &mut dyn Coil, clock: &dyn Clock, tell: &Tell<'_, Found>
 }
 
 /// Makes the halves of a new recording, each of `seconds` after the field is steady. An old recording is never
-/// replaced, and nothing half made is kept when it is stopped. With no stem, the next free "Record N".
+/// replaced, and nothing half made is kept when it is stopped.
 #[allow(
     clippy::too_many_arguments,
     reason = "a recording touches the coil, the clock, the files, the stop and the program's answer"
 )]
 pub async fn record(
-    stem: Option<&Line>,
+    stem: &Stem,
     seconds: u64,
     ways: Ways,
     coil: &mut dyn Coil,
@@ -161,7 +163,7 @@ pub async fn record(
     let halves = ways.halves();
     let stem = match stem {
         // A program names it: nothing it would make may be there already.
-        Some(given) => {
+        Stem::Given(given) => {
             for half in halves {
                 if exists(files, Line::from_format(format_args!("{}{}", given.as_str(), half.end())).as_str()).await? {
                     return Err(Error::Exists.into());
@@ -169,7 +171,7 @@ pub async fn record(
             }
             given.clone()
         }
-        None => free_stem(files).await?,
+        Stem::New(names) => free_stem(*names, files, clock).await?,
     };
     match record_halves(stem.as_str(), millis, halves, coil, clock, files, stop, tell).await {
         Ok(Some(pulses)) => {
@@ -376,20 +378,18 @@ async fn in_half(recording: &Recording, half: Half, files: &mut Files<'_>) -> Re
     Ok(looked)
 }
 
-/// The first "Record N" that no recording has, as a whole path without an ending.
-async fn free_stem(files: &mut Files<'_>) -> Result<Line, Trouble> {
-    for number in 1..=u16::MAX {
-        let stem = Line::from_format(format_args!("{SAVED_IN}Record {number}"));
-        let mut taken = false;
+/// A name that no recording has, as a whole path without an ending.
+async fn free_stem(names: NewNames, files: &mut Files<'_>, clock: &dyn Clock) -> Result<Line, Trouble> {
+    let name = names.name(RECORDING.of(names.language()), clock.date(), clock.now());
+    let wanted = Line::from_format(format_args!("{SAVED_IN}{}", name.as_str()));
+    let stem = first_free(wanted.as_str(), async |stem| {
+        let mut is_taken = false;
         for half in Half::ALL {
-            let file = Line::from_format(format_args!("{}{}", stem.as_str(), half.end()));
-            taken |= exists(files, file.as_str()).await?;
+            is_taken |= exists(files, Line::from_format(format_args!("{stem}{}", half.end())).as_str()).await?;
         }
-        if !taken {
-            return Ok(stem);
-        }
-    }
-    Err(Trouble::Card(Error::Exists))
+        Ok::<_, Trouble>(is_taken)
+    });
+    stem.await?.ok_or(Trouble::Card(Error::Exists))
 }
 
 /// Feeds what the field says to the reader, and gives the card to believe once the field has settled.

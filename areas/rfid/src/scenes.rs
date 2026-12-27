@@ -7,6 +7,7 @@ use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Scroll, Text};
 use oxiflipper_protocol::oxi::{ProblemCode, TagCopyResultEnd};
 use oxiflipper_rfid::{Card, Protocol};
 use oxiflipper_tags::{Broken, Chip, Copied, Copying, Doors, Flaw, Hearing, Naming, Reader, Ready, There, Wrong};
+use oxiflipper_ui::NewNames;
 
 use crate::{
     Done, Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
@@ -49,7 +50,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("use", saved(Screen::At(Place::Found(1))));
     give("animal", of(pet.clone(), Screen::At(Place::Found(2))));
     give("", read(Screen::At(Place::More(0))));
-    let naming = |row| Screen::Naming { naming: Naming::on_row(row), is_known: true, saving: None };
+    let naming =
+        |row| Screen::Naming { naming: Naming::on_row(row, "EM4100 25-12-2026 14.32"), is_known: true, saving: None };
     give("", read(naming(0)));
     give("type", read(naming(3)));
     give("", read(naming(5)));
@@ -148,8 +150,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     let one = |has, screen| Rfid::new(Hand::Recording(recording("Gravação 1", has)), screen);
     let both = [true, true];
     give("", nothing(Screen::At(Place::RecordReady)));
-    give("", nothing(Screen::Record { percent: 30 }));
-    give("second", nothing(Screen::Record { percent: 70 }));
+    give("", nothing(Screen::Record { names: NewNames::START, percent: 30 }));
+    give("second", nothing(Screen::Record { names: NewNames::START, percent: 70 }));
     give("", one(both, Screen::Recorded { problem: None }));
     for (words, code) in [("slow", ProblemCode::TooLong), ("failed", ProblemCode::Failed)] {
         give(words, nothing(Screen::Recorded { problem: Some(code) }));

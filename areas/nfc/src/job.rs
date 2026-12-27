@@ -17,6 +17,7 @@ use oxiflipper_tags::{Broken, Wrong};
 use oxiflipper_ui::{Ending, Permit, Work as _, card_code};
 
 use crate::{
+    DRAFT,
     card::{InHand, New, Numbers, common_maker},
     facts::Style,
     held::{Dump, Held, Log},
@@ -235,22 +236,27 @@ async fn go<N: Near>(
             act::be_it(&mut air, permit, &mut files, path, held, seed, (*language, until)).await?;
         }
         Work::Names { wanted } => {
-            let mut free = [1; oxiflipper_tags::Wanted::COUNT];
-            for (row, number) in free.iter_mut().enumerate() {
-                *number = file::free(&mut files, 1, |number| wanted.name(row, number)).await?;
+            let first = wanted.first(clock);
+            air.say(Found::Free(first.clone())).await;
+            let free =
+                wanted.free(first.clone(), async |name| file::is_there(&mut files, file::path_of(name).as_str()).await);
+            let free = free.await?;
+            if free != first {
+                air.say(Found::Free(free)).await;
             }
-            air.say(Found::Free(free)).await;
         }
         Work::Save { name } => {
             let path = file::path_of(name.as_str());
             if file::is_there(&mut files, path.as_str()).await? {
-                let numbered =
-                    |number| oxiflipper_design::Line::from_format(format_args!("{} {number}", name.as_str()));
-                let number = file::free(&mut files, 2, numbered).await?;
-                air.say(Found::Taken(number)).await;
+                let free = file::free_name(&mut files, name.as_str()).await?;
+                air.say(Found::Taken(free)).await;
                 return Ok(());
             }
-            file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            if file::is_drafted(&mut files, &mut held.dump).await {
+                files.rename(file::place(DRAFT)?, file::place(path.as_str())?).await?;
+            } else {
+                file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            }
             held.is_unkept = false;
             let revision = file::revision(&mut files, &path).await?;
             air.say(Found::Saved { path, revision }).await;
@@ -261,6 +267,19 @@ async fn go<N: Near>(
             let path = path.clone();
             let revision = file::revision(&mut files, &path).await?;
             air.say(Found::Saved { path, revision }).await;
+        }
+        // Both go on to their end when the person is on another screen by then. A stop would only bring them here again.
+        Work::Draft => {
+            let is_there = file::is_drafted(&mut files, &mut held.dump).await
+                || file::write(&mut files, DRAFT, &mut held.dump).await.is_ok();
+            air.say(Found::Drafted(is_there)).await;
+        }
+        Work::Throw => {
+            // Another one may have taken its place.
+            if file::is_drafted(&mut files, &mut held.dump).await {
+                // One that stays does no harm.
+                let _ = files.delete(file::place(DRAFT)?).await;
+            }
         }
         Work::Store { path, new, uid, is_numbered } => {
             if let Some(card) = given::store(*new, *uid, held) {

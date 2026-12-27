@@ -288,7 +288,7 @@ fn a_card_is_read_from_the_coil_and_saved_to_a_file() {
     port.wait(800);
     assert_eq!(port.screen(), "rfid.saved", "{}", port.screen());
     port.wait(1500);
-    let file = port.file("lfrfid/Office.rfid").expect("the card is on the SD card");
+    let file = port.file("lfrfid/EM4100 25-12-2026 12.30.rfid").expect("the card is on the SD card");
     assert!(file.contains("Key type: EM4100"), "{file}");
     assert!(file.contains("Data: 12 34 56 78 9A"), "{file}");
 }
@@ -314,7 +314,7 @@ fn a_card_that_was_read_waits_for_the_sd_card_and_is_saved_then() {
     assert_eq!(port.screen(), "rfid.name");
     port.press(&[Key::Ok]);
     port.wait(800);
-    assert!(port.has("lfrfid/Office.rfid"), "{}", port.screen());
+    assert!(port.has("lfrfid/EM4100 25-12-2026 12.30.rfid"), "{}", port.screen());
 }
 
 #[test]
@@ -411,8 +411,8 @@ fn a_recording_is_made_in_both_halves_and_kept() {
     port.start_recording();
     // Both halves, five seconds each after the field settles.
     port.wait(13000);
-    assert!(port.has("lfrfid/Record 1.ask.raw"), "the first half is on the card");
-    assert!(port.has("lfrfid/Record 1.psk.raw"), "the second half is on the card");
+    assert!(port.has("lfrfid/Recording 25-12-2026 12.30.ask.raw"), "the first half is on the card");
+    assert!(port.has("lfrfid/Recording 25-12-2026 12.30.psk.raw"), "the second half is on the card");
     assert_ne!(port.screen(), "rfid.not.recorded", "it did not fail");
 }
 
@@ -422,12 +422,12 @@ fn a_recording_stopped_in_the_second_half_keeps_nothing() {
     port.start_recording();
     // Far enough that the first half is whole and the second one is under way.
     port.wait(7000);
-    assert!(port.has("lfrfid/Record 1.ask.raw"), "the first half was written");
+    assert!(port.has("lfrfid/Recording 25-12-2026 12.30.ask.raw"), "the first half was written");
     // Back stops it, and nothing half done is kept.
     port.press(&[Key::Back]);
     port.wait(1500);
-    assert!(!port.has("lfrfid/Record 1.ask.raw"), "the first half is taken away");
-    assert!(!port.has("lfrfid/Record 1.psk.raw"), "the second half is taken away");
+    assert!(!port.has("lfrfid/Recording 25-12-2026 12.30.ask.raw"), "the first half is taken away");
+    assert!(!port.has("lfrfid/Recording 25-12-2026 12.30.psk.raw"), "the second half is taken away");
     assert_eq!(port.screen(), "rfid.record.ready", "it goes back to the ready screen: {}", port.screen());
 }
 
@@ -599,15 +599,15 @@ fn a_program_records_and_sends_a_recording() {
     port.world.hold(a_card(), false);
     let record = Request::RfidRecord(RfidRecord { path: "", seconds: 2, way: TagReadWay::Most });
     let JobFound::RfidRecord(result) = port.ask(&record, 9000).expect("it records") else { panic!("not a record") };
-    assert_eq!(result.path, "/ext/lfrfid/Record 1");
+    assert_eq!(result.path, "/ext/lfrfid/Recording 25-12-2026 12.30");
     assert!(result.pulses > 0, "it kept some waves");
-    assert!(port.has("lfrfid/Record 1.ask.raw"), "the file is on the card");
+    assert!(port.has("lfrfid/Recording 25-12-2026 12.30.ask.raw"), "the file is on the card");
     // Let the record screen go before the next operation opens over it.
     port.wait(1500);
 
     // A reader's field is there to receive what is sent, so the pulses go out and the time passes.
     port.world.room.pretend.coil.set_reader(true);
-    let send = Request::RfidSend(RfidSend { path: "/ext/lfrfid/Record 1.ask.raw", seconds: 1 });
+    let send = Request::RfidSend(RfidSend { path: "/ext/lfrfid/Recording 25-12-2026 12.30.ask.raw", seconds: 1 });
     let JobFound::RfidSend(result) = port.ask(&send, 4000).expect("it sends") else { panic!("not a send") };
     assert!(result.played > 0, "it played for a while");
 }

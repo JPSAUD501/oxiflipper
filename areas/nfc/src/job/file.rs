@@ -14,6 +14,7 @@ use oxiflipper_ports::{Files, Folder, Path, Saving};
 use oxiflipper_slix::Slix;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_type4::Tag;
+use oxiflipper_ui::{Language, first_free};
 
 use super::{
     Trouble,
@@ -21,7 +22,7 @@ use super::{
     read::classic_of,
 };
 use crate::{
-    FOLDER,
+    DRAFT, FOLDER,
     card::{InHand, Kind},
     held::{BLOCKS, Dump, Held, Log, MESSAGE, ROOM},
     said,
@@ -29,7 +30,7 @@ use crate::{
 
 /// Made when it is missing. Whatever is somewhere else has a folder already.
 const CARDS: Folder = Folder::new("nfc");
-pub(super) const ENDING: &str = ".nfc";
+const ENDING: &str = ".nfc";
 const CHANGES: &str = ".shd";
 
 pub(super) fn place(path: &str) -> Result<Path<'_>, Error> {
@@ -44,9 +45,9 @@ pub(super) fn path_of(name: &str) -> Line {
     Line::from_format(format_args!("{FOLDER}/{name}{ENDING}"))
 }
 
-/// Where the changes of a card are. None for a file that is one itself.
+/// Where the changes of a card are. None for a file that is one itself, and for the draft, which is always the last one.
 fn changes_of(path: &str) -> Option<Line> {
-    path.strip_suffix(ENDING).map(|path| Line::from_format(format_args!("{path}{CHANGES}")))
+    path.strip_suffix(ENDING).filter(|_| path != DRAFT).map(|path| Line::from_format(format_args!("{path}{CHANGES}")))
 }
 
 pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, Trouble> {
@@ -57,14 +58,15 @@ pub(super) async fn is_there(files: &mut Files<'_>, path: &str) -> Result<bool, 
     }
 }
 
-/// The first number from this one on whose name no card has.
-pub(super) async fn free(files: &mut Files<'_>, first: u8, name: impl Fn(u8) -> Line) -> Result<u8, Trouble> {
-    for number in first..100 {
-        if !is_there(files, path_of(name(number).as_str()).as_str()).await? {
-            return Ok(number);
-        }
-    }
-    Err(Error::Exists.into())
+/// This name of a card, or the next one that no card has.
+pub(super) async fn free_name(files: &mut Files<'_>, name: &str) -> Result<Line, Trouble> {
+    let free = first_free(name, async |name| is_there(files, path_of(name).as_str()).await).await?;
+    free.ok_or(Trouble::Card(Error::Exists))
+}
+
+/// The same for a path with its ending.
+pub(super) async fn free_path(files: &mut Files<'_>, path: &str) -> Result<Line, Trouble> {
+    first_free(path, async |path| is_there(files, path).await).await?.ok_or(Trouble::Card(Error::Exists))
 }
 
 /// Reads a card into the memory, with what was changed of it.
@@ -307,6 +309,27 @@ pub(super) async fn keep(files: &mut Files<'_>, path: &Line, held: &mut Held) ->
     Ok(())
 }
 
+/// Whether the draft has the card that is in the memory, as it is now. Whoever wrote it, it is the file that counts.
+pub(super) async fn is_drafted(files: &mut Files<'_>, dump: &mut Dump) -> bool {
+    let Ok(path) = place(DRAFT) else { return false };
+    let Ok(file) = files.open(path).await else { return false };
+    digest_of(files, file).await.is_ok_and(|there| there.0 == sum(dump))
+}
+
+/// The [`sum`] of what is in a file.
+async fn digest_of(files: &mut Files<'_>, mut file: File) -> Result<Digest, Error> {
+    let (mut digest, mut piece, mut at) = (Digest::NEW, [0; 256], 0);
+    loop {
+        match files.read(&mut file, at, &mut piece).await? {
+            0 => return Ok(digest),
+            count => {
+                digest.add(&piece[..count]);
+                at += count as u64;
+            }
+        }
+    }
+}
+
 /// A number that is another one when anything changed that a file keeps.
 pub(super) fn sum(dump: &mut Dump) -> u64 {
     let mut digest = Digest::NEW;
@@ -329,20 +352,12 @@ pub(super) async fn revision(files: &mut Files<'_>, path: &Line) -> Result<u32, 
             Err(error) => return Err(error.into()),
         };
     }
-    let mut file = match file {
+    let file = match file {
         Some(file) => file,
         None => files.open(place(path.as_str())?).await?,
     };
-    let (mut digest, mut piece, mut at) = (Digest::NEW, [0; 256], 0);
-    loop {
-        match files.read(&mut file, at, &mut piece).await? {
-            0 => return Ok(((digest.0 >> 32) as u32 ^ digest.0 as u32).max(1)),
-            count => {
-                digest.add(&piece[..count]);
-                at += count as u64;
-            }
-        }
-    }
+    let sum = digest_of(files, file).await?.0;
+    Ok(((sum >> 32) as u32 ^ sum as u32).max(1))
 }
 
 /// Forgets the changes.
@@ -355,19 +370,10 @@ pub(super) async fn undo(files: &mut Files<'_>, path: &Line) -> Result<(), Troub
 
 /// The log next to the cards, in a file with a name that is free.
 pub(super) async fn write_log(files: &mut Files<'_>, name: &str, log: &Log) -> Result<(), Trouble> {
-    for number in 1..100 {
-        let path = match number {
-            1 => Line::from_format(format_args!("{FOLDER}/{name}.log")),
-            number => Line::from_format(format_args!("{FOLDER}/{name} {number}.log")),
-        };
-        if is_there(files, path.as_str()).await? {
-            continue;
-        }
-        let mut saving = files.save(place(path.as_str())?).await?;
-        for line in log.lines(oxiflipper_ui::Language::English) {
-            saving.write(line.as_str().as_bytes()).await?;
-        }
-        return Ok(saving.finish().await?);
+    let path = free_path(files, Line::from_format(format_args!("{FOLDER}/{name}.log")).as_str()).await?;
+    let mut saving = files.save(place(path.as_str())?).await?;
+    for line in log.lines(Language::English) {
+        saving.write(line.as_str().as_bytes()).await?;
     }
-    Err(Error::Exists.into())
+    Ok(saving.finish().await?)
 }

@@ -9,11 +9,11 @@ use oxiflipper_design::{
 use oxiflipper_felica::LiteBlock;
 use oxiflipper_ports::NearFault;
 use oxiflipper_tags::{Doors, Hearing, Menu, Menus, Reader, Reading, Sort, Wanted, commands, show_saved, why};
-use oxiflipper_ui::{Area, Both, Language, NoOptions, Shown, Sight, Target, words::common};
+use oxiflipper_ui::{Area, Both, Language, NewNames, NoOptions, Shown, Sight, Target, words::common};
 use oxiflipper_ultralight::{Model, Outcome};
 
 use crate::{
-    Home, InHand, Inside, Nfc, Opener,
+    Hand, Home, InHand, Inside, Nfc, Opener,
     card::{Acts, Felica, Find, Hex, Kind, Lacks, New, Second, Uid},
     facts::{Style, What},
     folder_of,
@@ -268,7 +268,11 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
     let language = sight.language();
     let style = Style::of(sight.settings);
     let name = area.hand.name(style);
-    let name = name.as_str();
+    let name = match (&area.hand, name.as_str()) {
+        // The one in the draft has no name.
+        (Hand::File(_), "") => sight.say(NFC),
+        (_, name) => name,
+    };
     match &area.screen {
         Screen::At(place) => show_place(area, *place, name, to, sight),
         Screen::Read { hearing } => show_read(*hearing, to, sight),
@@ -286,7 +290,9 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             stoppable("reading", View::new(sight.say(READING), Content::Message(message)), to, sight);
         }
-        Screen::Naming { naming, .. } => naming.show(&Wanted { language, ..area.wanted() }, to),
+        Screen::Naming { naming, .. } => {
+            naming.show(&Wanted { names: NewNames::of(sight.settings), ..area.wanted() }, to);
+        }
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
         Screen::Opening | Screen::Editing { .. } => {
             to.view("opening", &View::new(Name(name), Content::Loading(sight.say(common::OPENING))));
