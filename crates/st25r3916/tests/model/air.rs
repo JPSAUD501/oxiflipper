@@ -26,6 +26,8 @@ enum Event {
     Measured,
     /// The next byte leaves the FIFO.
     Byte(usize),
+    /// A card says what is in the FIFO. The first bytes are enough to be told to, and the SPI is far ahead of the air.
+    Answer,
     Sent,
     NoAnswer,
     Question(usize),
@@ -176,7 +178,10 @@ impl World {
             None => {}
             Some(Act::StartCrystal) => self.plan(who, self.now + CRYSTAL_STARTS, Event::CrystalRuns),
             Some(Act::Measure) => self.plan(who, self.now + MEASURES, Event::Measured),
-            Some(Act::Send) if self.chips[who].is_card() => self.send_answer(who),
+            Some(Act::Send) if self.chips[who].is_card() => {
+                assert!(self.chips[who].left() > 0, "the first byte is there");
+                self.plan(who, self.now, Event::Answer);
+            }
             Some(Act::Send) => {
                 assert!(self.chips[who].has_field(), "a reader needs its field");
                 self.sent.insert(who, Vec::new());
@@ -219,6 +224,7 @@ impl World {
             }
             Event::Measured => self.chips[who].happen(now, chip::DONE),
             Event::Byte(at) => self.send_byte(who, at),
+            Event::Answer => self.send_answer(who),
             Event::Sent => {
                 let chip = &mut self.chips[who];
                 chip.is_sending = false;

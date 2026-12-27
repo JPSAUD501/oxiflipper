@@ -41,7 +41,7 @@ pub enum Color {
     White,
 }
 
-/// Milliseconds on and off, by turns.
+/// Milliseconds on and off, by turns. The light keeps a color for 100 ms, so no part that is on is shorter.
 pub type Rhythm = &'static [u16];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -87,7 +87,7 @@ impl Signal {
         const HIGH: u16 = 1319;
         /// Two octaves apart, so that who does not hear the one hears the other.
         const BELL: &[(u16, u16)] = &[(2093, 250), (262, 250)];
-        const BLINK: Rhythm = &[40, 60];
+        const BLINK: Rhythm = &[100, 60];
         let (color, light, vibration, tones): (_, _, Rhythm, &[_]) = match self {
             Self::Done => (Color::Green, Light::Once(&[600]), &[80], &[(LOW, 70), (HIGH, 110)]),
             Self::DoneQuietly => (Color::Green, Light::Once(&[600]), &[80], &[]),

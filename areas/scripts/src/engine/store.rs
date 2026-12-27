@@ -63,7 +63,7 @@ impl Why {
                 Error::Protected => "This can only be read. Use another one",
                 Error::Inside => "A folder cannot go into itself. Use another place",
                 Error::TooLarge => "No file on this card can be so long. Use a second one",
-                Error::InUse => "Something else has the SD card for too long. Try again",
+                Error::InUse | Error::Unfinished => "Something else has the SD card for too long. Try again",
                 Error::Changed => "The file is not what it was. Open it again",
             },
             Self::NotWhole => "The path has to begin with /ext",

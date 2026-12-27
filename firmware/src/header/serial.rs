@@ -536,20 +536,67 @@ impl Hears {
     }
 }
 
+/// The pins that a serial line can have beside its two.
+#[derive(Clone, Copy, Default)]
+pub struct Beside {
+    /// As [`Speaks::take_turns`].
+    pub turns: Option<(Pin, Level)>,
+    /// RTS and DTR.
+    pub lines: Option<[Pin; 2]>,
+}
+
+impl Beside {
+    pub fn parts(self) -> Parts {
+        let turns = self.turns.map(|(pin, _)| pin);
+        let all = turns.into_iter().chain(self.lines.into_iter().flatten());
+        all.fold(Parts::NOTHING, |parts, pin| parts.and(Parts::pin(pin)))
+    }
+}
+
 /// A port for who is no future that could borrow it, and is only asked now and then: it has its loan with it. It hears, and
 /// has nothing to do with the pin that sends until there is something to send.
 pub struct Own {
     /// Dropped first, so that the port is off before its pin lets go.
     port: Port<'static, Hears, ()>,
     out: Option<Loose<'static>>,
+    turns: Option<(Loose<'static>, Level)>,
+    lines: Option<[Loose<'static>; 2]>,
     /// How many bytes are on their way out.
     going: usize,
     loan: Loan,
 }
 
 impl Own {
-    fn new(loan: Loan, which: Which, line: Line) -> Result<Self, Closed> {
-        Ok(Self { port: Port::that_hears(&loan, which, line)?, out: None, going: 0, loan })
+    fn new(loan: Loan, which: Which, line: Line, beside: Beside) -> Result<Self, Closed> {
+        let turns = match beside.turns {
+            Some((pin, level)) => {
+                let mut pin = loan.pin(pin)?;
+                pin.drive(other(level));
+                Some((pin, level))
+            }
+            None => None,
+        };
+        let port = Port::that_hears(&loan, which, line)?;
+        Ok(Self { port, out: None, turns, lines: None, going: 0, loan })
+    }
+
+    /// RTS and DTR are at these from here on.
+    fn tell(&mut self, pins: [Pin; 2], levels: [Level; 2]) -> Result<(), Refusal> {
+        let lines = match &mut self.lines {
+            Some(lines) => lines,
+            none => none.insert([self.loan.pin(pins[0])?, self.loan.pin(pins[1])?]),
+        };
+        lines.iter_mut().zip(levels).for_each(|(line, level)| line.drive(level));
+        Ok(())
+    }
+
+    /// Says who talks, and gives the turn back in the interrupt of the last bit.
+    fn take_turn(&mut self) {
+        let after = self.turns.as_mut().map(|(pin, level)| {
+            pin.set(*level);
+            (pin.pin(), other(*level))
+        });
+        self.port.open.which.state().after.lock(|place| place.set(after));
     }
 
     /// As [`Hears::poll_hear`].
@@ -599,6 +646,7 @@ impl Own {
                     to.store(*from, Relaxed);
                 }
                 self.going = now.len();
+                self.take_turn();
                 start_out(which, now.len());
             }
             let port = which.registers();
@@ -606,6 +654,10 @@ impl Own {
             if !is_out {
                 cortex_m::interrupt::free(|_| port.cr1().modify(|w| w.set_tcie(true)));
                 return Poll::Pending;
+            }
+            // The interrupt may not have been asked for it.
+            if let Some((pin, level)) = which.state().after.lock(|after| after.take()) {
+                set(pin, level);
             }
             let count = core::mem::take(&mut self.going);
             if count == now.len() && out.iter().zip(now).all(|(was, is)| was.load(Relaxed) == *is) {
@@ -623,6 +675,9 @@ pub struct Seat {
     by: &'static str,
     /// It lets go for whoever asks, and not only for who takes over.
     is_beside: bool,
+    beside: Beside,
+    /// What RTS and DTR were told last, so that they are the same when the port is back.
+    told: Option<[Level; 2]>,
     stage: Stage,
 }
 
@@ -639,16 +694,38 @@ pub const AWAY: Duration = Duration::from_millis(200);
 impl Seat {
     /// For a job that asked, by its name.
     pub const fn new(wish: Wish, which: Which, line: Line, by: &'static str) -> Self {
-        Self { which, line, by, is_beside: false, stage: Stage::Comes(wish) }
+        let stage = Stage::Comes(wish);
+        Self { which, line, by, is_beside: false, beside: Beside { turns: None, lines: None }, told: None, stage }
+    }
+
+    /// With more pins, which the wish is for too.
+    #[must_use]
+    pub fn with(mut self, beside: Beside) -> Self {
+        self.beside = beside;
+        self
     }
 
     /// For what listens beside a job. It takes the port from what works there in the background, and not from another job.
     pub const fn beside(which: Which, line: Line, by: &'static str) -> Self {
-        Self { which, line, by, is_beside: true, stage: Stage::Away(Instant::MIN) }
+        let stage = Stage::Away(Instant::MIN);
+        Self { which, line, by, is_beside: true, beside: Beside { turns: None, lines: None }, told: None, stage }
     }
 
     pub const fn which(&self) -> Which {
         self.which
+    }
+
+    /// All that it asks for.
+    pub fn parts(&self) -> Parts {
+        self.which.parts().and(self.beside.parts())
+    }
+
+    /// Raises RTS and DTR to these levels, now or when it has the port.
+    pub fn tell(&mut self, levels: [Level; 2]) {
+        self.told = Some(levels);
+        if let Stage::Has(own) = &mut self.stage {
+            tell_lines(own, self.beside, self.told);
+        }
     }
 
     /// The port, while this has it. Else the waker hears when to look again. Who gives none comes back by itself.
@@ -662,7 +739,7 @@ impl Seat {
                     return None;
                 }
                 Stage::Away(_) => {
-                    let asked = Ask::again(self.by, self.which.parts());
+                    let asked = Ask::again(self.by, self.parts());
                     self.stage = asked.map_or_else(|_| Stage::Away(Instant::now() + AWAY), Stage::Comes);
                 }
                 Stage::Comes(wish) => {
@@ -671,11 +748,15 @@ impl Seat {
                         if self.is_beside {
                             loan.stay_behind(true);
                         }
-                        let own = Own::new(loan, self.which, self.line);
+                        let own = Own::new(loan, self.which, self.line, self.beside);
                         own.inspect_err(|why| {
                             defmt::warn!("a serial port does not open: {}", defmt::Debug2Format(why));
                         })
                         .ok()
+                    });
+                    let own = own.map(|mut own| {
+                        tell_lines(&mut own, self.beside, self.told);
+                        own
                     });
                     self.stage = own.map_or_else(|| Stage::Away(Instant::now() + AWAY), Stage::Has);
                 }
@@ -696,6 +777,13 @@ impl Seat {
         {
             defmt::warn!("a serial port stays as it is: {}", defmt::Debug2Format(&why));
         }
+    }
+}
+
+fn tell_lines(own: &mut Own, beside: Beside, told: Option<[Level; 2]>) {
+    let (Some(pins), Some(levels)) = (beside.lines, told) else { return };
+    if let Err(why) = own.tell(pins, levels) {
+        defmt::warn!("RTS and DTR are not driven: {}", why);
     }
 }
 

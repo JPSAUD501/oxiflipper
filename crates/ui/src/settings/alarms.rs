@@ -4,7 +4,7 @@ use oxiflipper_design::Text;
 use oxiflipper_stays::Stays;
 
 use crate::{
-    options::{Counts, Kind, Options, Setting, Unset, Value, give, read},
+    options::{Counts, Described, Kind, Options, Setting, Unset, Value, give, read},
     words::Both,
     work::By,
 };
@@ -139,20 +139,32 @@ impl Value for Kept {
     }
 }
 
+impl Described for Alarms {
+    const ALL: &'static [Setting<'static>] = &{
+        let first = Setting {
+            key: Self::KEYS[0],
+            words: Both("Alarm", "Alarme"),
+            kind: Kept::KIND,
+            is_only_for_person: false,
+            page: Self::PAGE,
+            counts: Counts::AtOnce,
+            now: "",
+            first: "",
+        };
+        let mut all = [first; Self::MOST];
+        let mut at = 1;
+        while at < Self::MOST {
+            all[at].key = Self::KEYS[at];
+            at += 1;
+        }
+        all
+    };
+}
+
 impl Options for Alarms {
     fn each(&self, to: &mut dyn FnMut(&Setting<'_>)) {
-        for (key, alarm) in Self::KEYS.into_iter().zip(self.0) {
-            let setting = Setting {
-                key,
-                words: Both("Alarm", "Alarme"),
-                kind: Kept::KIND,
-                is_only_for_person: false,
-                page: Self::PAGE,
-                counts: Counts::AtOnce,
-                now: "",
-                first: "",
-            };
-            give(&setting, &Kept(alarm), &Kept(None), to);
+        for (setting, alarm) in Self::ALL.iter().zip(self.0) {
+            give(setting, &Kept(alarm), &Kept(None), to);
         }
     }
 

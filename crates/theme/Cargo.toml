@@ -1,0 +1,25 @@
+[package]
+name = "oxiflipper-theme"
+description = "The theme that the person chose, from the card to the flash, and from there to the screens"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+embassy-futures.workspace = true
+embassy-sync.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-kept.workspace = true
+oxiflipper-packs.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-rescue.workspace = true
+oxiflipper-stays.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-pretend.workspace = true
+
+[lints]
+workspace = true

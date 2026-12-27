@@ -86,6 +86,8 @@ mod strip;
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
 #[path = "../src/watch.rs"]
@@ -130,7 +132,9 @@ impl Report {
     /// Not in the frame of `main`, where what the record has of the stack would get into the next one.
     #[inline(never)]
     fn tell(&mut self, start: u32) {
-        let Some((last, record)) = crash::last() else { return };
+        let Some(last) = crash::last() else { return };
+        let record = crash::waiting().map(|(record, _)| record);
+        crash::is_written();
         // The year says whether the date went on through the restart.
         self.say(Text::<32>::from_format(format_args!("{start} {last:?} {}", calendar::now().year)).as_str());
         for part in record.iter().flat_map(|record| record.lines()) {

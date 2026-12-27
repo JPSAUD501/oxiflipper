@@ -19,6 +19,7 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::join::join;
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
+use oxiflipper_choices::AFTER_RESET;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{
     Files, Folder, Path, Permit,
@@ -68,12 +69,20 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
-#[path = "../src/placed.rs"]
-mod placed;
-#[path = "../src/platform/mod.rs"]
-mod platform;
-#[path = "../src/ports/mod.rs"]
-mod ports;
+#[path = "../src/platform"]
+mod platform {
+    pub mod card;
+    pub mod condition;
+    pub mod ending;
+}
+#[path = "../src/ports"]
+mod ports {
+    pub mod built;
+    pub mod clock;
+    pub mod files;
+    pub mod machine;
+    pub mod store;
+}
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -102,6 +111,9 @@ mod strip;
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+#[expect(dead_code, reason = "no radio is a card here")]
+mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
 #[path = "../src/watch.rs"]
@@ -230,8 +242,9 @@ async fn begin(parts: Parts) {
     let Parts { shared, keeper, identity, mailbox } = parts;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let machine: &Machine =
-        defmt::unwrap!(cortex_m::singleton!(: Machine = Machine::new(identity, keeper, shared.bluetooth, arena)));
+    let machine: &Machine = defmt::unwrap!(
+        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared))
+    );
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -307,7 +320,9 @@ async fn walk(tasks: Spawner, shared: &'static Shared, store: &'static Store, ma
             let wiped = ending::wiped();
             report.same("everything was erased", wiped, Some(Wiped::Whole));
             report.check("and that is told once", ending::wiped().is_none());
-            report.check("no setting is left", store.read(&SETTINGS, &mut [0; 64]).is_none());
+            let mut setting = [0; 128];
+            let length = store.read(&SETTINGS, &mut setting).unwrap_or_default();
+            report.check("no setting is left, and those of a card do not come", &setting[..length] == AFTER_RESET);
             report.check("the date goes on", calendar::now().year == DATE.year);
             card(&whole).await;
             let gone: Result<Info, Error> = Files::new(device.card()).stat(path("gone.txt")).await;
@@ -367,8 +382,9 @@ async fn look_around(report: &mut Report, machine: &Machine, whole: &Whole<'_>) 
 
 async fn take_out_and_format(report: &mut Report, whole: &Whole<'_>) {
     let nothing = &mut |_, _| {};
-    report.same("the card is let go", whole.ask(Ask::Release, nothing).await, Ok(Told::Done));
-    report.same("and it says so", whole.ask(Ask::Card, nothing).await, Ok(Told::Card(CardIs::Released)));
+    let released = Ok(Told::Card(CardIs::Released { is_power_needed: false }));
+    report.same("the card is let go", whole.ask(Ask::Release, nothing).await, released.clone());
+    report.same("and it says so", whole.ask(Ask::Card, nothing).await, released);
     let Ok(Told::Card(CardIs::InUse(card))) = whole.ask(Ask::TakeBack, nothing).await else {
         return report.check("the same card again", false);
     };

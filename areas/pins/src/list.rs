@@ -6,7 +6,7 @@
 use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, List, Name, Picture, Row, Scroll, Signal, Touch, View, leap,
 };
-use oxiflipper_protocol::oxi::PinsLookResultHole;
+use oxiflipper_protocol::oxi::{PinsLookResultHole, ProblemCode};
 use oxiflipper_ui::{Both, CardTrouble, Change, Ending, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
@@ -26,6 +26,9 @@ const BREAKS: Both = Both("It can break the Flipper", "Pode estragar o Flipper")
 const USES_IT: Both = Both("The Flipper uses this pin itself", "O próprio Flipper usa este pino");
 const CARD_TOO: Both = Both("The SD card turns off too", "O cartão SD desliga junto");
 const UNTIL_ON: Both = Both("Until 3.3 V is on again", "Até os 3,3 V voltarem");
+const STAYS_ON: Both = Both("3.3 V stays on", "Os 3,3 V ficam ligados");
+const MODULE_USES_IT: Both = Both("Something on the pins uses it. Unplug it first", "Algo nos pinos usa. Tire antes");
+const COMES: Both = Both("Turning on", "Ligando");
 
 /// The number of the 3.3 V.
 const LOW_RAIL: u8 = 9;
@@ -49,6 +52,8 @@ enum Page {
     About(Scroll),
     /// What can go wrong with this one, each time before it is controlled.
     Warning,
+    /// 3.3 V did not go off.
+    StaysOn,
 }
 
 /// How many places there are to see.
@@ -151,6 +156,12 @@ impl Header {
         to.view("header.warning", &View { action: Some(action), ..view });
     }
 
+    fn show_stays_on(to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let title = label(LOW_RAIL, sight);
+        let content = message(Picture::Icon(Icon::Pins), sight.say(STAYS_ON), sight.say(MODULE_USES_IT));
+        to.view("header.stays-on", &View::new(Name(title.as_str()), content));
+    }
+
     /// What OK does on the page about one of them.
     fn control(&mut self, is_debug: bool) -> Went {
         match self.pin() {
@@ -174,10 +185,15 @@ impl Tool for Header {
             Page::List => {}
             Page::About(scroll) => return self.show_about(scroll, to, sight),
             Page::Warning => return self.show_warning(to, sight),
+            Page::StaysOn => return Self::show_stays_on(to, sight),
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let name = label(at as u8 + 1, sight);
-            let words = sight.say(words_of(self.look.uses.get(at).copied().unwrap_or_default()));
+            let words = match self.look.uses.get(at) {
+                Some(_) if at == 0 && self.look.supply == Supply::Comes => COMES,
+                now => words_of(now.copied().unwrap_or_default()),
+            };
+            let words = sight.say(words);
             let open = Action::press(sight.say(common::OPEN));
             show(Row::new(name.as_str(), open).detail(Detail::News(words.into())));
         };
@@ -190,7 +206,7 @@ impl Tool for Header {
         if is_back(touch) {
             self.page = match self.page {
                 Page::List => return Went::Back,
-                Page::About(_) => Page::List,
+                Page::About(_) | Page::StaysOn => Page::List,
                 Page::Warning => Page::About(Scroll::default()),
             };
             return Change::Returned.into();
@@ -209,7 +225,7 @@ impl Tool for Header {
                 (self.page, self.rail) = (Page::List, Some(false));
                 return Change::Opened.into();
             }
-            Page::Warning => return Change::Stay.into(),
+            Page::Warning | Page::StaysOn => return Change::Stay.into(),
             Page::List => {}
         }
         let count = places(is_debug);
@@ -248,6 +264,10 @@ impl Tool for Header {
             Told::Found(Found::LowRail(is_on)) => self.see_low_rail(is_on),
             Told::Over(ending) if matches!(does, Does::LowRail { .. }) => {
                 self.rail = None;
+                if ending == Ending::Failed(ProblemCode::Busy) {
+                    self.page = Page::StaysOn;
+                    return Change::Opened.into();
+                }
                 if let Ending::Failed(code) = ending
                     && let Some(trouble) = CardTrouble::of(code)
                 {
@@ -283,5 +303,6 @@ impl Header {
         give("", warning(Pin::B7.number()));
         give("speaker", warning(Pin::B8.number()));
         give("power", warning(LOW_RAIL));
+        give("", Self { page: Page::StaysOn, ..Self::at(LOW_RAIL) });
     }
 }

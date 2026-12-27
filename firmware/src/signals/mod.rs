@@ -57,7 +57,7 @@ impl Rings<'static> {
     /// 8 bytes for each place.
     pub fn new<const LENGTH: usize>(memory: &'static mut [[AtomicU32; LENGTH]; 2]) -> Self {
         const {
-            assert!(LENGTH.is_multiple_of(2), "DMA says when it is halfway");
+            assert!(LENGTH.is_multiple_of(8), "DMA says when it is halfway, and an answer of NFC is made in eighths");
             assert!(LENGTH >= 64, "a look takes 32 of them");
             assert!(LENGTH <= u16::MAX as usize / 2, "DMA counts no further");
         }
@@ -66,13 +66,18 @@ impl Rings<'static> {
     }
 }
 
-impl Rings<'_> {
+impl<'b> Rings<'b> {
     pub fn reborrow(&mut self) -> Rings<'_> {
         Rings { first: self.first, second: self.second }
     }
 
     const fn length(&self) -> usize {
         self.first.len()
+    }
+
+    /// The one of the first channel.
+    pub(crate) const fn first(&self) -> &'b [AtomicU32] {
+        self.first
     }
 }
 
@@ -166,7 +171,7 @@ unsafe fn write<'b, A, W: Word>(
 /// # Safety
 ///
 /// As with [`write`], for a register that loses nothing when it is read.
-unsafe fn read<'b>(
+pub(crate) unsafe fn read<'b>(
     mut channel: Channel<'b>,
     request: Request,
     from: Reg<u32, RW>,

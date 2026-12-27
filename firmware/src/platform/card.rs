@@ -22,9 +22,12 @@ pub fn start(tasks: Spawner, keeper: &'static Keeper, clock: &'static dyn Clock)
 
 #[embassy_executor::task]
 async fn answer(keeper: &'static Keeper, desks: All, clock: &'static dyn Clock) {
+    // What the device keeps waits for its turn, however long that takes: nobody looks at it meanwhile, and a file that was
+    // written by halves would need more than another try.
+    let [in_a_hurry @ .., _device] = &desks;
     join(
         serve(async || keeper.files().await, &desks, clock),
-        refuse_late(&desks, clock, || keeper.state() == State::Starting),
+        refuse_late(in_a_hurry, clock, || keeper.state() == State::Starting),
     )
     .await;
 }

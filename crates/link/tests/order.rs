@@ -53,7 +53,7 @@ enum Did {
 }
 
 struct Device {
-    link: Link<2>,
+    link: Link<'static, 2>,
     now: u64,
     /// The number of the last question.
     question: u32,
@@ -61,7 +61,8 @@ struct Device {
 
 impl Device {
     fn new() -> Self {
-        Self { link: Link::new(AREAS, [None; MOST_PAIRINGS], 7), now: 1_000, question: 0 }
+        let room = Box::leak(Box::default());
+        Self { link: Link::new(room, AREAS, [None; MOST_PAIRINGS], 7), now: 1_000, question: 0 }
     }
 
     fn connect(&mut self) -> SessionId {

@@ -25,7 +25,7 @@ impl<const MOST: usize> Shelf<MOST> {
         if self.count == MOST {
             return None;
         }
-        let (at, range) = self.gaps().enumerate().find_map(|(at, gap)| {
+        let (at, range) = self.between().enumerate().find_map(|(at, gap)| {
             let start = gap.start.checked_next_multiple_of(align)?;
             let range = start..start.checked_add(size)?;
             (range.end <= gap.end).then_some((at, range))
@@ -57,7 +57,7 @@ impl<const MOST: usize> Shelf<MOST> {
     /// The most that one thing can still get.
     pub fn widest(&self, align: usize) -> usize {
         let width = |gap: Range<usize>| Some(gap.end.saturating_sub(gap.start.checked_next_multiple_of(align)?));
-        self.gaps().filter_map(width).max().unwrap_or(0)
+        self.between().filter_map(width).max().unwrap_or(0)
     }
 
     /// How much is free, all together.
@@ -65,8 +65,17 @@ impl<const MOST: usize> Shelf<MOST> {
         self.whole.len() - self.taken().iter().map(Range::len).sum::<usize>()
     }
 
+    pub fn size(&self) -> usize {
+        self.whole.len()
+    }
+
+    /// Where there is something free, the lowest first.
+    pub fn gaps(&self) -> impl Iterator<Item = Range<usize>> {
+        self.between().filter(|gap| !gap.is_empty())
+    }
+
     /// What nobody has, one before the first thing, one after each, and any of them may be empty.
-    fn gaps(&self) -> impl Iterator<Item = Range<usize>> {
+    fn between(&self) -> impl Iterator<Item = Range<usize>> {
         let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
         let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
         starts.zip(ends).map(|(start, end)| start..end)

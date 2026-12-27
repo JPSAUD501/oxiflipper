@@ -30,11 +30,15 @@ embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
+oxiflipper-bridge.workspace = true
 oxiflipper-calls.workspace = true
 oxiflipper-card.workspace = true
 oxiflipper-catalog.workspace = true
 oxiflipper-cc1101 = { path = "../crates/cc1101" }
+oxiflipper-choices.workspace = true
+oxiflipper-console.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-device.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-header.workspace = true
@@ -42,28 +46,38 @@ oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-kept.workspace = true
 oxiflipper-kit.workspace = true
+oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-sandbox.workspace = true
 oxiflipper-second-core.workspace = true
 oxiflipper-services.workspace = true
+oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-speaker.workspace = true
 oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
+oxiflipper-theme.workspace = true
 oxiflipper-turns.workspace = true
+oxiflipper-typist.workspace = true
+oxiflipper-u2f = { path = "../protocols/u2f" }
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 oxiflipper-usb.workspace = true
 oxiflipper-whole.workspace = true
 
-# What only the examples use. Embassy brings the first one anyway.
+# What only the examples use.
 [dev-dependencies]
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
+embedded-hal = "1.0.0"
 heapless = "0.9.4"
 oxiflipper-barcode = { path = "../apps/barcode" }
+oxiflipper-chat.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }
@@ -80,6 +94,7 @@ oxiflipper-st25tb = { path = "../protocols/st25tb" }
 oxiflipper-tetris = { path = "../apps/tetris" }
 oxiflipper-type4 = { path = "../protocols/type4" }
 oxiflipper-ultralight = { path = "../protocols/ultralight" }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 panic-probe = { version = "1.0.0", features = ["print-defmt"] }
 
 [lints]

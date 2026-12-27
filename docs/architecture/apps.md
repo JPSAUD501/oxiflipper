@@ -1,6 +1,6 @@
 # External apps
 
-Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. The [sandbox](sandbox.md) that runs them is there, on trial. The screen that lists them, and what opens one from the card, are not. This page is about writing one: a crate that runs on a computer, and that the sandbox runs as it is.
+Momentum ships 234 external apps, and all of them are written again here, on a platform of our own. The [sandbox](sandbox.md) that runs them and opens them from the card is there, on trial. The screen that lists them is not. This page is about writing one: a crate that runs on a computer, and that the sandbox runs as it is.
 
 ## The shape
 
@@ -20,7 +20,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A text is asked for as what it is.** `Ask::Text` is a name or a sentence, and loses the spaces that nobody sees. `Ask::Exact` keeps them all, for a text that goes into something else, and makes visible those that nobody would see. `Ask::Secret` is a password: nobody reads it on the display, and the firmware wipes its copy as soon as the app has heard it. What the app keeps of it is the app's to wipe. `Ask::Optional` can be saved empty, as the phone of a contact. A number may have a sign, and goes as far as an `i32`.
 
-**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. What the device is for something else, a pin that it drives or a serial port, goes on after Back. An app that does not answer is closed by the next Back. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
+**The firmware has the last word on the keys.** A held Back never reaches an app. A short one is `App::back`, in which the app goes one step back or says that there is none, and then it closes. While something is sent, typed or written, Back stops that first, and the app only hears that it was stopped. What the device is for something else, a pin that it drives or a serial port, goes on after Back. An app that does not answer it for half a second is closed by the next one. It saves in `leave`, or as it happens, and not on the way back, because it may not get that far.
 
 **What is too large for the state goes in `With::room`,** as many bytes as `App::ROOM` says. To unpack an archive of anybody takes the last 32 KB of what came out, `archive::WINDOW`, and a value of that size would go over the stack each time that it is made. The room is zeros when the app opens, and none of it is in its package.
 
@@ -36,7 +36,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 **A game gives a `Content::Drawing`.** Then the canvas is all its own, and so is the work: it looks at the size and draws well in both ways to hold the device. In a package it crosses as the dots of one moment, so what moves in it by itself stands still until the app is called again: such an app says when with `App::wakes`. The picture of a `Message` and of a row crosses as an `Animation` with all of its drawings, and moves without the app. The shell knows nothing of what is there, so OK does what the app says and the picture has no mark for it. Its title is all that an agent can read of it, so it says what counts, such as the lines so far. What is around the game, from the pause to the end, is lists again.
 
-**A game asks for its keys with `App::is_playing`.** Everywhere else OK counts as it comes up, because it can also be held, and nobody hears that an arrow came up: too late for a game. While `is_playing` is true, each key but Back is a `Press` as it goes down, a `Repeat` while it stays there and a `Release` as it comes up, and two of them can be down at once. It is true while the game runs, and false in its pause and at its end, where the lists want the keys as usual. Back stays `App::back`. `stage` does this for the tests. **The shell of the firmware does not yet,** and has to before it opens an app.
+**A game asks for its keys with `App::is_playing`.** Everywhere else OK counts as it comes up, because it can also be held, and nobody hears that an arrow came up: too late for a game. While `is_playing` is true, each key but Back is a `Press` as it goes down, a `Repeat` while it stays there and a `Release` as it comes up, and two of them can be down at once. It is true while the game runs, and false in its pause and at its end, where the lists want the keys as usual. Back stays `App::back`. `stage` does this for the tests, and [`Game`](../../crates/sandbox/src/beside.rs) in the firmware.
 
 **A game says when it goes on, with `App::wakes`,** and is not called before that. Time is a number in `With::now`, from a clock that goes round. When something covers the screen, `App::pause` says so, and a game does not go on by itself.
 
@@ -70,7 +70,7 @@ Momentum ships 234 external apps, and all of them are written again here, on a p
 
 ## When something else is on the screen
 
-The panel and the lock cover an app at any time, and its own questions do when it asks. What the app sees is the same in the three cases, and `stage` does what the platform will:
+The panel and the lock cover an app at any time, and its own questions do when it asks. What the app sees is the same in the three cases, in `stage` and on the platform:
 
 | | While it is covered |
 | --- | --- |
@@ -88,7 +88,7 @@ The panel and the lock cover an app at any time, and its own questions do when i
 
 The light that goes off covers nothing. Nothing says that the person is back, because no app needed it so far: a game waits for a key, and what beats, such as a metronome, plays its next beat when it wakes.
 
-**The shell of the firmware lacks four things for this.** It has no way to say that it no longer covers an app: `stage` finds out because it draws again. It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. Nobody hears the clock being set. And nobody tells an app that the card came or went.
+**The shell of the firmware lacks two things for this.** It locks by itself after a time without a key, also over an app that works or keeps the light on, and Momentum does not lock while an app is open. And nobody tells an app that the card came or went. `Ask::Type` is not there either: the app hears that no computer came.
 
 ## Sound
 
@@ -365,11 +365,11 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 **Several files are one question.** `Ask::Several` lets the person tick up to 32 of them, in any folder, and the app hears of each by itself, in the order in which they were chosen, and may read it meanwhile. So no app needs room for all of their paths.
 
-**What an older version left elsewhere is taken over once.** `About::old_folder` is for a whole folder, and `App::OLD_FILE` for one file, such as `apps/Games/game15.save`. The platform moves it before the app opens, and only when the app does not have the new one. When that goes wrong the app opens as a new one, and the old file is still there for the next time.
+**What an older version left elsewhere is taken over once.** `About::old_folder` is for a whole folder, and `App::OLD_FILE` for one file, such as `apps/Games/game15.save`. The platform moves it before the app opens, and only when the app does not have the new one. It does so for the places in [`old.rs`](../../crates/sandbox/src/shelf/old.rs) and no others, because a package could name any: an app that needs a new place adds it there. When that goes wrong the app opens as a new one, and the old file is still there for the next time.
 
-**Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, `make`, which gives a new file its size at once, for the image of a disk or for pieces that come in any order, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
+**Nobody loses a file.** A save says whether it may take the place of something: `Over::Nothing` or `Over::Itself`. When it cannot be written whole, the one from before is still there, also when the card goes away in the middle. What is too large to be written at once has more calls, and `Files` says for each what is there after the card went away: `add` to the end, as a log does, `write` over a part, as a hex editor does, `lengthen`, which gives a file more room with zeros in it, a part for each call, for the image of a disk or for pieces that come in any order, and `replace`, which puts a file that was made piece by piece in the place of another. Only `write` can leave a file half new and half old, and it says where the one ends and the other begins. Whoever converts a file makes a new one with `add`, and gives it the name at the end.
 
-**What takes many calls of the card is a value that goes in pieces.** `Walk` looks through a folder and those in it, and asks before it goes into each. `Copying` copies a file or a whole folder, `Erasing` deletes one, and `NewDisk` makes the image of an empty disk for a computer. An app does one `step` in each `wake`, so the screen says how far it is, Back stops it at any moment, and after a trouble the next `step` goes on where it was. A copy puts nothing in the place of anything: a folder that is there gets the new files beside its own, and a name that is taken gets a number. Until a copy or an image is whole its file ends in `.part`, and `stop` takes that one away. `Files::delete` never takes a folder that has something in it, so nobody deletes one by a slip.
+**What takes many calls of the card is a value that goes in pieces.** `Walk` looks through a folder and those in it, and asks before it goes into each. `Copying` copies a file or a whole folder, `Erasing` deletes one, and `NewDisk` makes the image of an empty disk for a computer. An app does one `step` in each `wake`, so the screen says how far it is, Back stops it at any moment, and after a trouble the next `step` goes on where it was. A copy puts nothing in the place of anything: a folder that is there gets the new files beside its own, and a name that is taken gets a number. Until a copy or an image is whole it is a hidden file in the folder of the app, and `stop` takes that one away. When the power goes in the middle, [the device does](jobs.md#the-card). `Files::delete` never takes a folder that has something in it, so nobody deletes one by a slip.
 
 **A new file has a good name before anybody types one.** `With::new_name` makes it as the person chose for the whole device: with the date or with two words, and with the word of the app before or after. It goes into `Ask::Name` to be changed, or through `free_file` when nobody is asked.
 
@@ -379,7 +379,7 @@ They are in one constant of the app, `Both<Words>`: a struct with a field for ea
 
 - **Who the card is.** An app reads how much room it has and how much is free. The label, the maker and the serial number would tell one person from another, and the file system and the size of its blocks change nothing that an app can do. The person sees who the card is in the terminal of the device.
 - **What is inside the image of a disk.** An app makes one and gives it to a computer, which opens it. To look into one on the device is for the area of the files, which has all kinds of files for it.
-- **The cause below a trouble.** An app hears a `Trouble`, which has a sentence and something to do. Which command of the card failed helps only whoever repairs the firmware, so its place is a log of the firmware.
+- **The cause below a trouble.** An app hears a `Trouble`, which has a sentence and something to do. Which command of the card failed, at which block and with which answer helps only whoever repairs the firmware or doubts the card, so it is in the log of the device, once for each cause and never with the name of a file. Diagnostics and a paired agent read it there. That the card or the file is in use is a `Trouble` of its own, because the person can do something about it.
 - **The settings of the person,** also as one file. To save them and to bring them back is for the firmware.
 
 ## The log

@@ -41,8 +41,6 @@ const RANGE: Both = Both("From 1 to 200000", "De 1 a 200000");
 
 /// How many measures the graph has room for in landscape.
 const MEASURES: usize = 24;
-/// In hundredths of a volt, from where on the end of the scale is all that can be said.
-const END: u16 = 325;
 /// How many times between two changes a program gets.
 const STAYS: usize = 64;
 pub(crate) const HERTZ: core::ops::RangeInclusive<u32> = 1..=200_000;
@@ -163,7 +161,7 @@ impl Voltage {
             self.count -= 1;
         }
         if let Some(sample) = self.samples.get_mut(self.count) {
-            *sample = (u32::from(volts.min(330)) * 100 / 330) as u8;
+            *sample = (u32::from(volts.min(Pin::MOST_VOLTS)) * 100 / u32::from(Pin::MOST_VOLTS)) as u8;
             self.count += 1;
         }
     }
@@ -172,6 +170,11 @@ impl Voltage {
 /// `1.65`.
 pub(crate) fn volts(hundredths: u16) -> Text<8> {
     Text::from_format(format_args!("{}.{:02}", hundredths / 100, hundredths % 100))
+}
+
+/// What is on a pin. At the end of the scale it may be more.
+fn measured(hundredths: u16) -> Text<8> {
+    if hundredths < Pin::MOST_VOLTS { volts(hundredths) } else { Text::of("2.5+") }
 }
 
 fn hertz(hertz: u32) -> Text<16> {
@@ -371,7 +374,7 @@ impl Control {
                 }
                 Shows::Voltage => {
                     let now = reading.and_then(|reading| reading.volts);
-                    let now = now.map(|now| Text::<12>::from_format(format_args!("{} V", volts(now).as_str())));
+                    let now = now.map(|now| Text::<12>::from_format(format_args!("{} V", measured(now).as_str())));
                     let open = guarded(Action::press(sight.say(common::OPEN)), is_driving);
                     let volts = now.unwrap_or_default();
                     show(Row::new(sight.say(words::VOLTAGE), open).detail(Detail::News(volts.as_str().into())));
@@ -592,11 +595,7 @@ impl Tool for Control {
             Page::More { selected } => self.show_more(*selected, to, sight, title),
             Page::Level { selected, .. } => self.show_level(*selected, to, sight, title),
             Page::Voltage(voltage) => {
-                let number = match voltage.now {
-                    None => Text::of("-"),
-                    Some(END..) => Text::of("3.2+"),
-                    Some(now) => volts(now),
-                };
+                let number = voltage.now.map_or(Text::of("-"), measured);
                 let samples = voltage.samples.get(..voltage.count).unwrap_or_default();
                 let graph = Graph { number: number.as_str(), unit: "V", samples, threshold: 100, marks: None };
                 let action = Action::press(sight.say(if voltage.is_paused { GO_ON } else { PAUSE }));
@@ -735,7 +734,7 @@ impl Control {
         give("", on(five, Page::Shorted(Pin::B3)));
         give("", on(two, Page::More { selected: 0 }));
         give("all", on(At::All, Page::More { selected: 2 }));
-        give("", on(three, level(2, Reading { is_high: true, changes: 1204, volts: Some(312) })));
+        give("", on(three, level(2, Reading { is_high: true, changes: 1204, volts: Some(Pin::MOST_VOLTS) })));
         give("digital", on(five, level(0, Reading { is_high: false, changes: 3, volts: None })));
         let mut voltage = Voltage::new(Pull::None);
         for at in 0..MEASURES as u16 {
@@ -743,7 +742,7 @@ impl Control {
         }
         give("", on(three, Page::Voltage(voltage)));
         let mut voltage = Voltage::new(Pull::None);
-        voltage.see(330);
+        voltage.see(Pin::MOST_VOLTS);
         voltage.is_paused = true;
         give("paused", on(three, Page::Voltage(voltage)));
         give("", on(two, Page::Wave { selected: 1 }));

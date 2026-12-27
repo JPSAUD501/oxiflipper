@@ -1,6 +1,6 @@
 # Asset packs and animations
 
-An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. No screen draws with one yet.
+An asset pack is a folder on the card that changes how the device looks: its animations, its icons and its letters. The animations that come with the firmware have the same files. [`crates/packs`](../../crates/packs/src/lib.rs) reads all of them and decides which animation plays. [`areas/look`](../../areas/look/src/lib.rs) lists them, prepares one and has it as a setting. [`crates/theme`](../../crates/theme/src/lib.rs) has the letters and the icons of the chosen one, and every screen is drawn with them. Only examples start it, in the emulator, and no screen plays an animation yet.
 
 What is written here was **read** in Momentum and compared with its own code on a computer, with the two packs of its release and with damaged ones ([the oracle](../../tools/oracle/README.md)). None of it was tried on a device.
 
@@ -19,23 +19,33 @@ What is written here was **read** in Momentum and compared with its own code on 
 ```
 
 - **Every part can be missing,** and then ours stays. With a `manifest.txt` the animations are those of the pack alone, and without one the original ones. A folder whose name starts with a dot is not a pack.
-- **Packs of the first versions** were in `/ext/dolphin_custom`. Each moves to the new place at the start. One whose name is taken there stays where it is, whole, and is not in the list until a person renames it. This rule is ours. [`move_old`](../../areas/look/src/prepare.rs) does it, and the firmware does not call it yet. Momentum puts the two folders together and gives a number to each file whose name is taken, so nothing asks for it, and what one pack does not have comes from the other.
+- **Packs of the first versions** were in `/ext/dolphin_custom`. Each moves to the new place at the start. One whose name is taken there stays where it is, whole, and is not in the list until a person renames it. This rule is ours, and [`move_old`](../../crates/theme/src/old.rs) does it whenever a card comes. Momentum puts the two folders together and gives a number to each file whose name is taken, so nothing asks for it, and what one pack does not have comes from the other.
 - **A picture** (`.bm`) is one byte that says if it is packed, and the dots: a row starts on a byte, and its first dot is the lowest bit. A packed one has a byte that means nothing and its length in two bytes, and then heatshrink with a window of 8 bits and a length of 4. It does not say its own size. An icon has it before the picture, in two numbers of four bytes, and the pictures of an animation have the size in their text file.
 - **The pictures of an animation are `frame_0.bm`, and those of an icon `frame_00.bm`.** Momentum's document has the first for both, and its packer makes the right ones. So a pack made by hand can have the other, and [`Frame`](../../crates/packs/src/folder.rs) can name both.
 - **There is no file for an icon called `.icon`.** The nearest thing is the folder of an icon that moves, whose `meta` has the width, the height, the pictures in a second and how many there are.
 - **Slides** (`hdgr`) are several pictures in one file, for a person to go through. The firmware shows them after an update.
+
+## Prepared once, and kept in the flash
+
+A pack has hundreds of files, and a start may read none of them. So its letters and icons go through two places:
+
+1. **One file in the folder of the pack,** `.oxi.theme`. [`areas/look`](../../areas/look/src/prepare.rs) makes it when the person chooses the pack, with everything in it checked. [`prepared.rs`](../../crates/theme/src/prepared.rs) says how it lies there. It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use. Animations are not in it, only how many can play: they are read from their own files as they play.
+2. **The 20 KB of the flash that are for a theme.** What a screen can use goes there, as letters and icons that are drawn from where they are. So they take no memory, and are there before a card is read and without one. [`worn.rs`](../../crates/theme/src/worn.rs) says how they lie there.
+
+[`Wardrobe`](../../crates/theme/src/wardrobe.rs) decides what the screens have:
+
+- **The name that the person chose is in the settings, and the flash only has what it looks like.** When the two do not agree, the screens have ours until the card with the chosen one is there. A card with other packs changes nothing.
+- **Whole, or ours.** The first piece has the sum of all the others and is written last. So after a loss of power, and with a bit that changed, everything is ours, and the theme comes from the card again.
+- **It writes only when the flash does not have the theme that was chosen,** which is after a choice, after another firmware took the pages, or after an update whose icons are others. An erase stops the processor for some 22 ms. So it waits until no key was pressed for two seconds and nothing goes on whose time counts, and starts again when that begins in the middle. Until it is there, the screens have ours.
+- **A pack that has too many letters goes without some of its faces.** Those of the keys and of the battery go first, and the letters of lists last. The three of WatchDogs and its icons take 4.5 KB.
+
+[`theme-test`](../../scripts/theme-test/run.py) takes the power away while a theme is written, in the emulator.
 
 ## Read in pieces
 
 Momentum keeps the whole pack in memory, and each picture of the animation that plays. The largest animation of its release takes 49 KB that way. We keep what the text file says, the bubble that shows, the letters, and one picture or two: at most 1 KB each. [`Playing`](../../crates/packs/src/playing.rs) says which picture comes next, so that it is read before it has to show.
 
 A packed picture only repeats what came up to 256 bytes before, and that is still in the picture. So it needs no other memory, wherever the pieces are cut.
-
-## Prepared once
-
-A pack has hundreds of files, and a start may not read all of them. So the first time that a person uses one, every file is checked, and what has a place here goes to one file in its folder, [`.oxi.theme`](../../areas/look/src/theme.rs). It starts with a digest of the names, the sizes and the dates of all the files: with the same ones the pack is in use at once, and with others it is prepared again. It is written whole or not at all, so to stop halfway leaves the pack that was in use.
-
-Animations are not in it, only how many can play. They are read from their own files as they play.
 
 ## What is too large, or damaged
 
@@ -76,21 +86,20 @@ What a person would notice next to Momentum:
 
 ## What a pack replaces
 
-For whoever changes `crates/design`: what of Momentum has a place there, and what does not. The names are in [`pieces.rs`](../../crates/packs/src/pieces.rs).
+What of Momentum has a place here, and what does not. The names are in [`pieces.rs`](../../crates/packs/src/pieces.rs).
 
 | In the pack | Here |
 | --- | --- |
 | `Fonts/Primary` | the bold letters |
 | `Fonts/Secondary` | the regular letters |
 | `Fonts/BigNumbers` | the numerals |
-| `Fonts/Keyboard`, `Fonts/BatteryPercent` | the regular letters in these two places. We have none of their own |
+| `Fonts/Keyboard`, `Fonts/BatteryPercent` | the letters on the keys of the keyboard, and the number of the battery. Without them, `Secondary` is there too |
 | 17 icons of up to 10 by 10 dots | 14 of our 46 icons |
 | the other 255 icons, and the 15 that move | nothing |
 | `Anims` | nothing yet: the home screen has no dolphin |
 
 - **Our other 32 icons have none in Momentum,** such as Gate, Car, Pencil and Trash. With a pack they stay ours, next to those that changed.
-- **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** A row and a column have to go, or the lists have to make room.
+- **Ours are 9 by 9 dots, and most of Momentum's lists have 10 by 10.** Of a larger one stays the part with the most dark dots, and a smaller one is in the middle.
 - **Most of Momentum's icons are pictures for one screen of its own,** such as the 96 for its infrared panels, the pictures next to a question and the 14 dot icons of its main menu. Our screens are laid out in another way, so these have nowhere to go today. A main menu, a passport or a lock that has a place for a picture of a pack needs one more kind of place in `pieces.rs`, which only knows our small `Icon`s.
-- **A `Drawing` is only made in the code,** and is `'static`. A picture of a pack is in memory that can be used again, so the pieces that draw icons need one that is borrowed. [`Picture`](../../crates/packs/src/picture.rs) has its rows in the same order of bits.
-- **The letters of design have a fixed height,** and a place for an accent. Those of a pack say their own line, above and below, and can be higher than a row. A letter that a pack does not have is best drawn as ours, since a font made for English has no "ã".
+- **The letters stand on the same row as ours.** Those of a pack can be higher than a row of ours. One that is does not count, and what is written with it is in ours. What decides that for a whole text is in [Interface](../design/interface.md#themes).
 - **A bubble has no size in the file.** It is as wide as its text in the letters that are in use, and its place is that of its corner.

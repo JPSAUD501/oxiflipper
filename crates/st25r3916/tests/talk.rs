@@ -9,11 +9,13 @@ mod model;
 use std::mem::ManuallyDrop;
 use std::pin::{Pin, pin};
 
-use model::{Answers, Door, Echo, Script, Shared, beside, chip, frame, meet, pass, run, started, step, text, world};
+use model::{
+    Answers, Door, Echo, OSCILLATOR, Script, Shared, beside, chip, frame, meet, pass, run, started, step, text, world,
+};
 use oxiflipper_nfc::a::{self, Identity, Uid};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Ats, Introduced, Message, Next, Talk, Work};
 use oxiflipper_nfc::{Checksum, Cycles, Frame, Reader, Receive, Technology, Trouble, b};
-use oxiflipper_st25r3916::{Guise, Radio};
+use oxiflipper_st25r3916::{Fault, Guise, Radio};
 use proptest::prelude::*;
 
 const FOUR: Uid = Uid::Four([0xDE, 0xAD, 0xBE, 0xEF]);
@@ -359,6 +361,40 @@ fn the_field_of_somebody_else_is_seen() {
     assert!(door.is_at_rest() && other_door.is_at_rest());
 }
 
+/// A reader can take hours to come, and a chip that is gone never says that it did.
+#[test]
+fn whoever_waits_for_a_reader_is_told_when_the_chip_is_gone() {
+    for has_field in [false, true] {
+        let world = world();
+        let (door, other_door) = (chip(&world), chip(&world));
+        let mut radio = started(&door);
+        let mut other = started(&other_door);
+        let mut reading = other.reading();
+        if has_field {
+            let mut reader = Script::new(Technology::B, [frame("050000")]);
+            run(&world, pin!(reading.talk(&mut reader)), &mut []).expect("it goes on");
+        }
+        let mut watching = run(&world, pin!(radio.watch()), &mut []).expect("it watches");
+        assert_eq!(run(&world, pin!(watching.change()), &mut []), Ok(has_field));
+        door.with(|chip| chip.is_gone = true);
+        assert_eq!(run(&world, pin!(watching.change()), &mut []), Err(Fault::WrongChip));
+        drop(watching);
+        assert_eq!(run(&world, pin!(radio.watch()), &mut []).err(), Some(Fault::WrongChip));
+
+        for guise in [Guise::A(identity(FOUR)), Guise::V] {
+            door.with(|chip| chip.is_gone = false);
+            let mut card = Answers::new(Cycles(4352), []);
+            let mut wires = door.clone();
+            let mut emulating = pin!(radio.emulate(&guise, &mut card, &mut wires));
+            for _ in 0..50 {
+                assert!(step(&world, emulating.as_mut(), &mut []).is_none(), "{guise:?}");
+            }
+            door.with(|chip| chip.is_gone = true);
+            assert_eq!(run(&world, emulating, &mut []), Err(Fault::WrongChip), "{guise:?}");
+        }
+    }
+}
+
 /// A call can be dropped wherever it waits, by a person who leaves. The field is off then, and all goes on from there.
 #[test]
 fn what_is_dropped_halfway_leaves_the_chip_at_rest() {
@@ -444,6 +480,17 @@ fn drop_card_after(steps: usize, guise: &Guise, technology: Technology, question
     run(&world, pin!(reader_radio.reading().talk(&mut again)), others).expect("it goes on");
     assert_ne!(again.heard.last().map(String::as_str), Some("silence"), "after {steps} steps");
     !is_done
+}
+
+/// The oscillator can say that it runs between the two transfers that stop the chip.
+#[test]
+fn what_was_said_to_a_dropped_job_is_not_for_the_next_one() {
+    let world = world();
+    let door = chip(&world);
+    let mut radio = started(&door);
+    let now = world.borrow().now;
+    door.with(|chip| chip.happen(now, OSCILLATOR));
+    assert!(run(&world, pin!(radio.watch()), &mut []).is_ok());
 }
 
 /// The processor can start again in the middle of a job, and the chip goes on with it: nobody was there to drop anything.

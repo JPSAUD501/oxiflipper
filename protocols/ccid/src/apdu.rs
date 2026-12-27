@@ -16,6 +16,21 @@ pub struct Command<'a> {
     pub expects: Option<u32>,
 }
 
+impl<'a> Command<'a> {
+    /// All of it, as a program sends one: with lengths of one byte where they are enough.
+    pub fn bytes(&self) -> impl Iterator<Item = u8> + use<'a> {
+        let is_long = self.data.len() > 255 || self.expects.is_some_and(|expects| expects > 256);
+        let head = [self.class, self.instruction, self.parameters[0], self.parameters[1]];
+        // The highest number does not fit, and is a zero.
+        let number = move |number: u32| number.to_be_bytes().into_iter().skip(if is_long { 2 } else { 3 });
+        // The first zero says that the numbers are long, and there is one of them.
+        let mark = is_long.then_some(0);
+        let length = (!self.data.is_empty()).then(|| number(self.data.len() as u32)).into_iter().flatten();
+        let expects = self.expects.map(number).into_iter().flatten();
+        head.into_iter().chain(mark).chain(length).chain(self.data.iter().copied()).chain(expects)
+    }
+}
+
 /// The two bytes at the end of an answer.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Status(pub u16);

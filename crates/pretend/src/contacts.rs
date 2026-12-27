@@ -7,7 +7,7 @@ use std::rc::Rc;
 use std::task::Poll;
 
 use oxiflipper_ibutton::{Dallas, Exchange, Host, Job, Key, Rom, Slave, Speed};
-use oxiflipper_ports::{self as ports, Answering, Contact, Hold, Late, Permit, contact::Pull};
+use oxiflipper_ports::{self as ports, Answering, Contact, Fault, Hold, Late, Permit, contact::Pull};
 use oxiflipper_signal::{Level, Pulse};
 
 use crate::Ear;
@@ -34,6 +34,8 @@ pub struct AtPins {
     pub read: Vec<Rom>,
     /// What went out by itself.
     pub said: Vec<Pulse>,
+    /// Why there are no 5 V.
+    pub fault: Option<Fault>,
     is_key: bool,
 }
 
@@ -192,5 +194,9 @@ impl Contact for Contacts {
 
     fn ear(&mut self) -> &mut dyn ports::Ear {
         &mut self.ear
+    }
+
+    fn fault(&self) -> Option<Fault> {
+        self.pins.borrow().fault
     }
 }

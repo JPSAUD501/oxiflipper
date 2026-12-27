@@ -100,7 +100,7 @@ pub struct Dolphin {
     /// Of today, for its mood.
     calmed: u8,
     flags: u32,
-    /// Points that came while a level waits for the person. The file has no place for them.
+    /// Points that came while a level waits for the person. The file has them where the other firmware has nothing.
     waiting: u32,
     /// When something was last done, in seconds since 1970. 0 when nobody knew the time.
     last: u64,
@@ -230,13 +230,15 @@ impl Dolphin {
         let four = |at: usize| u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]]);
         let mut today = [0; _];
         today.copy_from_slice(&bytes[..Group::ALL.len()]);
+        let points = four(12).min(Self::MOST);
+        let is_ours = ENDS.contains(&points) && four(20) >> 16 == !points & 0xffff;
         Self {
-            points: four(12).min(Self::MOST),
+            points,
             anger: four(16).min(u32::from(Self::ANGRIEST)) as u8,
             today,
             calmed: bytes[7].min(MOST_OF_DAY),
             flags: four(8),
-            waiting: 0,
+            waiting: if is_ours { four(20) & 0xffff } else { 0 },
             last: u64::from(four(24)) | u64::from(four(28)) << 32,
             is_new: false,
         }
@@ -249,6 +251,12 @@ impl Dolphin {
         bytes[8..12].copy_from_slice(&self.flags.to_le_bytes());
         bytes[12..16].copy_from_slice(&self.points.to_le_bytes());
         bytes[16..20].copy_from_slice(&u32::from(self.anger).to_le_bytes());
+        // Four bytes that only fill the state up there (Assumed: what the other firmware writes to them is by chance). With
+        // the points beside them they say of which level they are, so none of another one count.
+        if self.waiting > 0 {
+            let ours = self.waiting.min(0xffff) | (!self.points & 0xffff) << 16;
+            bytes[20..24].copy_from_slice(&ours.to_le_bytes());
+        }
         bytes[24..].copy_from_slice(&self.last.to_le_bytes());
         bytes
     }
@@ -271,6 +279,8 @@ mod tests {
             dolphin.did(Deed::Saved(Group::Rfid), MORNING + DAY - 1);
         }
         assert_eq!((dolphin.points(), dolphin.level(), dolphin.is_ready()), (100, 1, true));
+        // The device was off in the meantime.
+        dolphin = Dolphin::read(&dolphin.write());
         assert!(dolphin.go_up());
         assert_eq!((dolphin.level(), dolphin.progress()), (2, Some((39, 100))));
         dolphin.did(Deed::Saved(Group::Nfc), MORNING + DAY);

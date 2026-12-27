@@ -11,7 +11,8 @@
 //! Every wait can be dropped, because Back stops whatever goes on. What a job borrowed rests again when it drops it, and
 //! nothing here has to be closed by hand.
 //!
-//! All sides of a port run on one executor, so nothing here is made for two threads.
+//! All sides of a port run on one executor, so nothing here is made for two threads. The one thing that a driver takes out
+//! of there is the card in [`Near::act`], and that asks for [`Send`].
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -27,6 +28,7 @@ pub mod codes;
 mod coil;
 pub mod computer;
 pub mod contact;
+pub mod disk;
 mod ear;
 pub mod ears;
 mod emitter;
@@ -59,7 +61,7 @@ pub use card::{
     refuse_late, serve, with_image,
 };
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
-pub use clock::Clock;
+pub use clock::{Clock, Ticks};
 pub use coil::{Blanking, Coil, Loading, Reading};
 pub use contact::{Answering, Contact, Hold};
 pub use ear::{Ear, Heard, Listening};
@@ -79,7 +81,7 @@ pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, Unheard};
 pub use person::{Battery, Charge, Person, Sign};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
-pub use reader::{AtDoor, DoorCode, DoorReader};
+pub use reader::{AtDoor, DoorCode, DoorNews, DoorReader, Unread};
 pub use serial::{
     Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,
     SerialLine, SerialListening, StopBits, Uart,

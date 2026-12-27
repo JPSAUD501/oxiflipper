@@ -22,6 +22,8 @@
 
 #![forbid(unsafe_code)]
 
+use critical_section as _;
+
 mod air;
 mod cable;
 mod card;
@@ -30,6 +32,7 @@ mod clock;
 mod coil;
 mod computer;
 mod contacts;
+mod disk;
 mod gps;
 mod header;
 mod keyboard;
@@ -50,6 +53,7 @@ pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Other, Told};
 pub use contacts::{AtPins, Contacts, HeldKey};
+pub use disk::Disk;
 pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
@@ -79,6 +83,7 @@ pub struct Device {
     pub random: Random,
     pub person: Person,
     pub battery: Battery,
+    pub disk: Disk,
     pub cable: Cable,
     pub machine: Machine,
     pub beacons: Beacons,
@@ -107,6 +112,7 @@ impl Device {
             random: Random::new(),
             person: Person::new(),
             battery: Battery::new(),
+            disk: Disk::new(),
             cable: Cable::new(),
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(),

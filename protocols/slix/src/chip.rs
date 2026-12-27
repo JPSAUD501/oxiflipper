@@ -426,6 +426,10 @@ impl Maker for Nxp<'_> {
         self.is_quiet = false;
     }
 
+    fn stir(&mut self, random: u64) {
+        self.seed = random as u32 | 1;
+    }
+
     fn field_lost(&mut self) {
         self.said = 0;
         self.random = [0; 2];

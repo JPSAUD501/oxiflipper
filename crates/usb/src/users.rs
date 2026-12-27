@@ -220,6 +220,11 @@ impl<R: Copy> Users<R> {
         self.until(|table| table.is_closed.then_some(())).await;
     }
 
+    /// The same, for when that port may be back.
+    pub async fn opened(&self) {
+        self.until(|table| (!table.is_closed).then_some(())).await;
+    }
+
     /// For the role that is there: ends when it has to go. It has [`ENDS_WITHIN`](crate::ENDS_WITHIN) for its last words.
     pub async fn recalled(&self) {
         self.until(|table| (table.wanted().map(|(act, _)| act) != table.on).then_some(())).await;

@@ -3,23 +3,21 @@
 //! Whom the person stopped with Back. It is no lock: what protects the person is that a program hears that this was their
 //! decision, so each one is told, however late it comes.
 
-use core::array;
+use core::mem::MaybeUninit;
 
-use oxiflipper_protocol::oxi::{ActorWay, Problem, ProblemCode};
+use oxiflipper_protocol::{
+    REFUSED_FOR,
+    oxi::{ActorWay, Problem, ProblemCode},
+};
 
 use crate::{
     SEEN_FOR, SessionId, WAYS,
     pairings::{MOST_PAIRINGS, Paired},
     problem,
+    room::fill,
 };
 
-/// How long a program that Back stopped can do no more than read, in milliseconds.
-///
-/// What tries again by itself, with pauses of 1, 2 and 4 seconds, has given up by then, and the person had the time to see
-/// who it was. Whoever tells an agent to go on needs about as long to type it, so they do not notice.
-pub const REFUSED_FOR: u64 = 10_000;
-
-const PLACES: usize = MOST_PAIRINGS + WAYS;
+pub(crate) const PLACES: usize = MOST_PAIRINGS + WAYS;
 
 /// A program as the person can stop it: a pairing, whichever way it comes by, or all that nobody paired and that come the
 /// same way, as nothing tells those apart.
@@ -40,7 +38,7 @@ impl Place {
 }
 
 #[derive(Clone, Copy)]
-struct Stop {
+pub(crate) struct Stop {
     at: u64,
     /// The only session that it is about, as far as that is known.
     only: Option<SessionId>,
@@ -53,16 +51,15 @@ struct Stop {
 
 impl Stop {
     fn left(&self, now: u64) -> u64 {
-        (self.at + REFUSED_FOR).saturating_sub(now)
+        (self.at + u64::from(REFUSED_FOR)).saturating_sub(now)
     }
 }
 
-pub(crate) struct Stops([Option<Stop>; PLACES]);
+pub(crate) struct Stops<'a>([&'a mut Option<Stop>; PLACES]);
 
-impl Stops {
-    /// Not a constant, or its empty places would be in flash.
-    pub fn new() -> Self {
-        Self(array::from_fn(|_| None))
+impl<'a> Stops<'a> {
+    pub fn new(places: &'a mut [MaybeUninit<Option<Stop>>; PLACES]) -> Self {
+        Self(fill(places, || None))
     }
 
     /// The person pressed Back on what a session does.
@@ -86,7 +83,7 @@ impl Stops {
                 (stop.at, stop.event) = (own.at, own.event);
             }
         }
-        self.0[place.0] = Some(stop);
+        *self.0[place.0] = Some(stop);
     }
 
     /// One that is not over: its time runs, or its program does not know of it.
@@ -129,7 +126,7 @@ impl Stops {
     }
 
     pub fn clear(&mut self, place: Place) {
-        self.0[place.0] = None;
+        *self.0[place.0] = None;
     }
 
     /// The number of the event that says it, and when that was.

@@ -146,7 +146,7 @@ async fn feel_keys(motor: &Turns<Motor>) -> Infallible {
 }
 
 /// Not when the person does not want it, or has the wire of other lights in the place of the motor.
-fn can_vibrate() -> bool {
+pub fn can_vibrate() -> bool {
     light::comfort().vibrates && !light::has_colors()
 }
 

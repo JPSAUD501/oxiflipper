@@ -217,14 +217,17 @@ class Signals(Trial):
         """Goes on with keys that no trial wants."""
         end = time.monotonic() + PATIENCE
         while True:
+            start = self.report().millis
             for key in keys:
                 self.touch(key)
+            # The emulator keeps the touches that it had no time for, and the next OK would wait behind all of them. One
+            # takes as long after it as it was held.
+            self.until(lambda report: is_so() or report.millis >= start + 60 * len(keys), "time")
             if is_so():
                 return
             self.check()
             if time.monotonic() > end:
                 raise Stuck(f"{what} did not come to an end")
-            time.sleep(0.02)
 
     def pass_time(self, millis: int) -> Report:
         """With some keys that no trial wants."""

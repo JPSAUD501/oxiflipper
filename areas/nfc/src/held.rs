@@ -154,7 +154,7 @@ pub(crate) enum Side {
 ///
 /// A frame is a byte with its side and how much of it is here, the time since the one before in tenths of a millisecond,
 /// and the bytes.
-#[derive(Stays)]
+#[derive(Clone, Stays)]
 pub(crate) struct Log {
     bytes: [u8; Self::ROOM],
     start: usize,

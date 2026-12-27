@@ -44,7 +44,7 @@ use embedded_hal::spi::SpiDevice;
 use oxiflipper_nfc::frame::LONGEST_STREAM;
 use oxiflipper_nfc::{Cycles, Frame};
 
-use bus::Bus;
+use bus::{Bus, Waiting};
 use registers::{Command, Interrupts, Register, display, operation};
 
 pub use card::Guise;
@@ -65,9 +65,6 @@ pub enum Fault {
     Stuck,
 }
 
-/// The top five bits of [`Register::Identity`]. The others are the revision.
-const IDENTITY: u8 = 0b00101;
-
 /// When the supply is below this, the regulators have to know that it is not the 5 V one. It is 3.6 V, in steps of
 /// 23.4 mV.
 const LOW_SUPPLY: u8 = 154;
@@ -75,6 +72,9 @@ const LOW_SUPPLY: u8 = 154;
 /// The longest that the chip takes for a measurement. The data sheet says 5 ms.
 const MEASURED_WITHIN: Cycles = Cycles::millis(100);
 const STARTS_WITHIN: Cycles = Cycles::millis(10);
+
+/// How often whoever waits for a reader looks whether the chip is still there. One that is gone or broken pulls no line.
+const LOOK: Cycles = Cycles::millis(1000);
 
 /// How often the line can be high with nothing to tell, before it is not the chip that holds it.
 const RIDDLES: usize = 8;
@@ -88,6 +88,14 @@ pub struct Radio<S: SpiDevice, L: Line> {
     /// For what goes to the FIFO and comes from it.
     room: [u8; LONGEST_STREAM],
     is_set_up: bool,
+}
+
+/// What the line rose for.
+#[derive(Clone, Copy)]
+struct Event<R> {
+    happened: Interrupts,
+    at: R,
+    waiting: Waiting,
 }
 
 impl<S: SpiDevice, L: Line> Radio<S, L> {
@@ -104,15 +112,25 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     }
 
     /// Waits for one of the interrupts that pull the line. Nothing is when the other moment came first.
-    async fn next(&mut self, until: Option<Moment>) -> Result<Option<(Interrupts, Moment)>, Fault> {
+    async fn next(&mut self, until: Moment) -> Result<Option<Event<L::Rise>>, Fault> {
         for _ in 0..RIDDLES {
             let Some(at) = self.line.rise(until).await else { return Ok(None) };
-            let happened = self.bus.interrupts()?;
+            let (happened, waiting) = self.bus.interrupts()?;
             if happened != Interrupts::NONE {
-                return Ok(Some((happened, at)));
+                return Ok(Some(Event { happened, at, waiting }));
             }
         }
         Err(Fault::Stuck)
+    }
+
+    /// The same for whoever waits for a reader, which may never come. Nothing is when the chip is there and had nothing to
+    /// tell for a while.
+    async fn attend(&mut self) -> Result<Option<Event<L::Rise>>, Fault> {
+        let event = self.next(self.line.now().plus(LOOK)).await?;
+        if event.is_none() {
+            self.bus.identify()?;
+        }
+        Ok(event)
     }
 
     /// Starts the oscillator and whatever else is asked for.
@@ -120,11 +138,10 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         self.bus.listen_for(Interrupts::OSCILLATOR)?;
         self.bus.write(Register::Operation, &[operation::ON | parts])?;
         // As a card, the chip starts it by itself when a field comes. It can have said so together with that, and says it
-        // only once.
-        if !self.is_running()? {
-            let until = self.line.now().plus(STARTS_WITHIN);
-            self.next(Some(until)).await?;
-            if !self.is_running()? {
+        // only once. What it says first can also be about the job before, which was dropped while this went on.
+        let until = self.line.now().plus(STARTS_WITHIN);
+        while !self.is_running()? {
+            if self.next(until).await?.is_none() && !self.is_running()? {
                 return Err(Fault::Oscillator);
             }
         }
@@ -143,7 +160,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     async fn measure(&mut self, command: Command) -> Result<(), Fault> {
         self.bus.command(command)?;
         let until = self.line.now().plus(MEASURED_WITHIN);
-        self.next(Some(until)).await?.map(drop).ok_or(Fault::Stuck)
+        self.next(until).await?.map(drop).ok_or(Fault::Stuck)
     }
 }
 
@@ -152,10 +169,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 pub fn rest(spi: impl SpiDevice) -> Result<(), Fault> {
     let mut bus = Bus::new(spi);
     bus.rest()?;
-    let [identity] = bus.read(Register::Identity)?;
-    if identity >> 3 != IDENTITY {
-        return Err(Fault::WrongChip);
-    }
+    bus.identify()?;
     let [operation] = bus.read(Register::Operation)?;
     if operation == 0 { Ok(()) } else { Err(Fault::Stuck) }
 }
@@ -166,11 +180,12 @@ struct Job<'a, S: SpiDevice, L: Line>(&'a mut Radio<S, L>);
 impl<S: SpiDevice, L: Line> Job<'_, S, L> {
     /// What every job begins with. One that was dropped in here leaves it to the next.
     async fn prepare(&mut self) -> Result<(), Fault> {
-        if !self.0.is_set_up {
-            self.set_up().await?;
-            self.0.bus.rest()?;
-            self.0.is_set_up = true;
+        if self.0.is_set_up {
+            return self.0.bus.identify();
         }
+        self.set_up().await?;
+        self.0.bus.rest()?;
+        self.0.is_set_up = true;
         Ok(())
     }
 
@@ -182,10 +197,7 @@ impl<S: SpiDevice, L: Line> Job<'_, S, L> {
         // No clock for the processor, which has its own. The pins of the chip are strong, because the wires are fast.
         const STRONG: u8 = 0x04;
         radio.bus.write(Register::Pins, &[0x07, STRONG])?;
-        let [identity] = radio.bus.read(Register::Identity)?;
-        if identity >> 3 != IDENTITY {
-            return Err(Fault::WrongChip);
-        }
+        radio.bus.identify()?;
         settings::prepare(&mut radio.bus)?;
         radio.bus.interrupts()?;
 

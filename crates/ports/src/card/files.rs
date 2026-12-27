@@ -4,7 +4,7 @@ use core::future::poll_fn;
 use core::ops::{ControlFlow, Range};
 
 use oxiflipper_files::{self as text, Line, Part, Piece, Reader, Writer};
-use oxiflipper_storage::{Error, File, Info, Place, Space, System};
+use oxiflipper_storage::{Blank, Error, File, Info, Place, Space, System};
 
 use crate::{Answer, Ask, Card, Folder, Listed, Path, ROOM};
 
@@ -13,8 +13,9 @@ const MIXED_UP: Error = Error::Corrupt;
 
 /// The files of the card, for one job.
 ///
-/// Dropping any call at any point leaves the card as if it was done or was never made. [`Error::InUse`] is that somebody
-/// else had the card for too long. Nothing was done then, and it can be asked again.
+/// Dropping any call at any point leaves the card as if it was done or was never made. A call that takes long goes in
+/// pieces, and others have the card in between. [`Error::InUse`] is that somebody else has the file for itself, as a
+/// computer that it is a disk for, or had the card for too long. Nothing was done then, and it can be asked again.
 pub struct Files<'p> {
     card: &'p dyn Card,
 }
@@ -121,6 +122,49 @@ impl<'p> Files<'p> {
     /// Takes away what the file has after this size.
     pub async fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
         self.ask(Ask::Shorten { file, size }).await.map(drop)
+    }
+
+    /// Makes a new file that is the image of a disk with nothing on it, for a [`Disk`](crate::Disk). The serial is any number
+    /// that another one is not likely to have. A size that no disk has is [`Error::Unknown`].
+    ///
+    /// All of it is written, so a large one takes long: a computer that writes far into it does not have to wait for what is
+    /// before that. An error leaves no file. When this is dropped there can be one that is not ready.
+    pub async fn create_image(&mut self, path: Path<'_>, size: u64, serial: u32) -> Result<(), Error> {
+        let blank = Blank::new(u32::try_from(size / ROOM as u64).map_err(|_| Error::TooLarge)?, "", serial)?;
+        let mut file = self.create(path).await?;
+        let result = self.lay_image(&mut file, size, &blank).await;
+        if result.is_err() {
+            // What went wrong first is what the person has to know.
+            _ = self.delete(path).await;
+        }
+        result
+    }
+
+    async fn lay_image(&mut self, file: &mut File, size: u64, blank: &Blank) -> Result<(), Error> {
+        /// How much of it becomes zeros for one question, so that none has too many parts.
+        const STRIDE: u64 = 16 * 1024 * 1024;
+
+        while self.lengthen(file, size).await? < size {}
+        // With exFAT that only took the room.
+        let mut end = 0;
+        while end < size {
+            end = size.min(end + STRIDE);
+            self.write(file, end - 1, &[0]).await?;
+        }
+        for (block, bytes) in blank.blocks() {
+            self.write(file, u64::from(block) * ROOM as u64, &bytes).await?;
+        }
+        Ok(())
+    }
+
+    /// Makes a file longer, up to this size, and says how long it is now. A call only does a part, so that whoever waits
+    /// can see how far it is, and is made again until that is the size. What the file gets reads as zeros. When it is given
+    /// up in between, the file stays as long as it is by then.
+    ///
+    /// On a card with exFAT it is fast, however large the size. With FAT it takes as long as to write all of it.
+    pub async fn lengthen(&mut self, file: &mut File, size: u64) -> Result<u64, Error> {
+        self.ask(Ask::Lengthen { file, size }).await?;
+        Ok(file.size())
     }
 
     /// As [`Slot::space`].

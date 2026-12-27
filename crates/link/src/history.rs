@@ -2,14 +2,14 @@
 
 //! What was done from outside. It is the only trace that a person has of what an agent did while nobody looked.
 
-use core::iter;
+use core::{iter, mem::MaybeUninit};
 
 use oxiflipper_protocol::oxi::{Actor, HistoryReadResultEntry, ProblemCode};
 
-use crate::{pairings::Who, words::Words};
+use crate::{pairings::Who, room::fill, words::Words};
 
 /// How many are in memory. The device can take each one to the card before it is gone.
-const MOST: usize = 12;
+pub(crate) const MOST: usize = 12;
 /// How many go in one answer. `HistoryReadResult.entries` says the same.
 pub(crate) const PAGE: usize = 6;
 
@@ -32,16 +32,16 @@ pub struct Entry {
     pub problem: ProblemCode,
 }
 
-pub(crate) struct History {
+pub(crate) struct History<'a> {
     /// The oldest one is the first to go.
-    entries: [Option<Entry>; MOST],
+    entries: [&'a mut Option<Entry>; MOST],
     last: u32,
     last_change: u32,
 }
 
-impl History {
-    pub fn new() -> Self {
-        Self { entries: [None; MOST], last: 0, last_change: 0 }
+impl<'a> History<'a> {
+    pub fn new(places: &'a mut [MaybeUninit<Option<Entry>>; MOST]) -> Self {
+        Self { entries: fill(places, || None), last: 0, last_change: 0 }
     }
 
     /// Writes down what is about to be done, and gives its number.
@@ -61,7 +61,7 @@ impl History {
         self.last += 1;
         let problem = ProblemCode::None;
         let entry = Entry { number: self.last, change, at: now, who, operation, target, times: 1, problem };
-        self.entries[self.last as usize % MOST] = Some(entry);
+        *self.entries[self.last as usize % MOST] = Some(entry);
         self.last
     }
 
@@ -80,7 +80,7 @@ impl History {
     /// The ones that changed after a change, in the order in which they did.
     pub fn changed_after(&self, change: u32) -> impl Iterator<Item = &Entry> {
         let next = move |change| {
-            let newer = self.entries.iter().flatten().filter(|entry| entry.change > change);
+            let newer = self.entries.iter().filter_map(|entry| entry.as_ref()).filter(|entry| entry.change > change);
             newer.min_by_key(|entry| entry.change)
         };
         iter::successors(next(change), move |entry| next(entry.change))

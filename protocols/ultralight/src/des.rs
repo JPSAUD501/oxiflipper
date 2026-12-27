@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Triple DES with a key of 16 bytes, as small as it can be. A block takes some hundred microseconds on the device.
+//! Triple DES with a key of 16 bytes, small, and not slow: a card works it out in an interrupt, and everything else waits
+//! for it meanwhile.
 
 use core::array::from_fn;
 
@@ -40,6 +41,22 @@ const ROUND_KEY: [u8; 48] = [
     40, 51, 45, 33, 48, 44, 49, 39, 56, 34, 53, 46, 42, 50, 36, 29, 32,
 ];
 
+/// What each number of each box becomes when its bits go to their places.
+const MIXED: [[u32; 16]; 8] = {
+    let mut mixed = [[0; 16]; 8];
+    let mut to = 0;
+    while to < 32 {
+        let from = MIX[to] as usize - 1;
+        let mut number = 0;
+        while number < 16 {
+            mixed[from / 4][number] |= (number as u32 >> (3 - from % 4) & 1) << (31 - to);
+            number += 1;
+        }
+        to += 1;
+    }
+    mixed
+};
+
 fn pick(value: u64, width: u32, places: impl Iterator<Item = u8>) -> u64 {
     places.fold(0, |out, at| out << 1 | value >> (width - u32::from(at)) & 1)
 }
@@ -62,21 +79,28 @@ fn schedule(key: [u8; 8]) -> Schedule {
 }
 
 fn round(half: u32, key: u64) -> u32 {
-    let mixed = BOXES.iter().zip(0..).fold(0, |out, (rows, at)| {
+    BOXES.iter().zip(&MIXED).zip(0..).fold(0, |out, ((rows, mixed), at)| {
         // Six bits: four of its own, and one of each neighbor.
         let bits = half.rotate_left(4 * at).rotate_right(1) >> 26 ^ (key >> (42 - 6 * at)) as u32 & 0x3F;
         let row = rows[(bits >> 4 & 2 | bits & 1) as usize];
-        out << 4 | row >> (60 - 4 * (bits >> 1 & 0xF)) & 0xF
-    });
-    pick(mixed, 32, MIX.into_iter()) as u32
+        out | mixed[(row >> (60 - 4 * (bits >> 1 & 0xF)) & 0xF) as usize]
+    })
 }
 
-fn des(block: u64, keys: impl Iterator<Item = u64>) -> u64 {
+/// The 16 rounds, without what comes before the first and after the last. That would cancel out between two of these.
+fn rounds(halves: (u32, u32), keys: impl Iterator<Item = u64>) -> (u32, u32) {
+    let (left, right) = keys.fold(halves, |(left, right), key| (right, left ^ round(right, key)));
+    (right, left)
+}
+
+fn split(block: u64) -> (u32, u32) {
     let whole = pick(block, 64, (0..64).map(start));
-    let (left, right) =
-        keys.fold(((whole >> 32) as u32, whole as u32), |(left, right), key| (right, left ^ round(right, key)));
-    let whole = u64::from(right) << 32 | u64::from(left);
-    // The way back: each bit goes to where it came from.
+    ((whole >> 32) as u32, whole as u32)
+}
+
+/// Each bit goes back to where it came from.
+fn join((left, right): (u32, u32)) -> u64 {
+    let whole = u64::from(left) << 32 | u64::from(right);
     (0..64).fold(0, |out, at| out | (whole >> (63 - at) & 1) << (64 - start(at)))
 }
 
@@ -88,15 +112,15 @@ impl Tdes {
     }
 
     fn encrypt_block(&self, block: u64) -> u64 {
-        let block = des(block, self.first.into_iter());
-        let block = des(block, self.second.into_iter().rev());
-        des(block, self.first.into_iter())
+        let halves = rounds(split(block), self.first.into_iter());
+        let halves = rounds(halves, self.second.into_iter().rev());
+        join(rounds(halves, self.first.into_iter()))
     }
 
     fn decrypt_block(&self, block: u64) -> u64 {
-        let block = des(block, self.first.into_iter().rev());
-        let block = des(block, self.second.into_iter());
-        des(block, self.first.into_iter().rev())
+        let halves = rounds(split(block), self.first.into_iter().rev());
+        let halves = rounds(halves, self.second.into_iter());
+        join(rounds(halves, self.first.into_iter().rev()))
     }
 
     /// Blocks that hang together, each with the one before it. `before` is the one before the first, and then the last.

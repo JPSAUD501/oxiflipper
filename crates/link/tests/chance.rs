@@ -13,7 +13,7 @@ use oxiflipper_client::{
     pb_app, pb_gui, pb_storage as storage, result,
 };
 use oxiflipper_link::{
-    Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, SessionId, Ticket, Who,
+    Area, Areas, Asked, Decision, End, Link, MOST_PAIRINGS, Manners, NotSaid, Order, Room, SessionId, Ticket, Who,
 };
 use oxiflipper_protocol::{
     app::AppState,
@@ -82,8 +82,8 @@ enum What {
     },
 }
 
-struct World {
-    link: Link<4>,
+struct World<'r> {
+    link: Link<'r, 4>,
     chance: Chance,
     now: u64,
     programs: [Program; 4],
@@ -107,8 +107,8 @@ struct World {
     acts: u32,
 }
 
-impl World {
-    fn new(seed: u64) -> Self {
+impl<'r> World<'r> {
+    fn new(room: &'r mut Room<4>, seed: u64) -> Self {
         let areas = [Area::Device, Area::Storage, Area::Keys, Area::Mirror, Area::Display, Area::Apps];
         let areas = areas.into_iter().chain([Area::Tags, Area::Signals]).fold(Areas::NONE, Areas::with);
         let program = |name, way| Program {
@@ -123,7 +123,7 @@ impl World {
             stopped: None,
         };
         Self {
-            link: Link::new(areas, [None; MOST_PAIRINGS], 7),
+            link: Link::new(room, areas, [None; MOST_PAIRINGS], 7),
             chance: Chance(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15)),
             now: 1_000,
             programs: [
@@ -564,8 +564,10 @@ impl World {
 #[test]
 fn back_and_the_lock_hold_in_any_order() {
     let mut acts = 0;
+    // What the link before left there is nothing to the next one.
+    let mut room = Box::new(Room::new());
     for seed in 1..=RUNS {
-        let mut world = World::new(seed);
+        let mut world = World::new(&mut room, seed);
         for _ in 0..STEPS {
             world.step();
         }

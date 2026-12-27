@@ -2,6 +2,8 @@
 
 //! The slot of the SD card, on the wires that the display uses too. What is done with a card is in `crates/card`.
 
+use core::sync::atomic::Ordering::Relaxed;
+
 use embassy_futures::yield_now;
 use embassy_stm32::{
     Peri,
@@ -17,12 +19,13 @@ use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_card::Outside;
 use oxiflipper_storage::{
     Fault, Stamp,
-    sd::{self, Pace, Slot},
+    sd::{self, Cause, Pace, Slot},
 };
 
 use crate::{
     calendar,
     interrupts::Interrupts,
+    log,
     shared::{DisplayAndCard, Shared, Supply},
     turns::{Turn, Turns},
 };
@@ -30,7 +33,7 @@ use crate::{
 pub type Keeper = oxiflipper_card::Keeper<CriticalSectionRawMutex, Socket, Device>;
 
 pub fn keeper(contact: Peri<'static, PC10>, shared: &'static Shared) -> Keeper {
-    Keeper::new(socket(contact, shared), Device)
+    Keeper::new(socket(contact, shared), Device(shared))
 }
 
 pub fn socket(mut contact: Peri<'static, PC10>, shared: &'static Shared) -> Socket {
@@ -65,6 +68,7 @@ async fn wait(micros: u32) -> Result<(), Fault> {
 
 impl Slot for Socket {
     type Turn<'a> = OnBus<'a>;
+    type Reason = sd::Detail;
 
     async fn turn(&mut self) -> OnBus<'_> {
         // The other tasks run in between, also with a card that never lets us wait. The one of the emulator is like that.
@@ -100,6 +104,10 @@ impl Slot for Socket {
 
     async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
         wait(micros).await
+    }
+
+    fn went_wrong(&mut self, cause: Cause) {
+        log::say!(oxiflipper_services::log::Level::Warning, "card", "{cause}");
     }
 }
 
@@ -214,7 +222,7 @@ fn failed(error: Error) -> Fault {
 }
 
 /// The rest of what the keeper needs to know.
-pub struct Device;
+pub struct Device(&'static Shared);
 
 impl Outside for Device {
     fn has_card(&self) -> bool {
@@ -232,5 +240,9 @@ impl Outside for Device {
 
     async fn wait(&self, millis: u32) {
         Timer::after(Duration::from_millis(millis.into())).await;
+    }
+
+    fn has_open_app(&self) -> bool {
+        self.0.has_open_app.load(Relaxed)
     }
 }

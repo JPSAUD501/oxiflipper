@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::ControlFlow;
+use core::{num::NonZeroU32, ops::ControlFlow};
+
 use oxiflipper_stays::Stays;
 
 use crate::{
@@ -9,13 +10,13 @@ use crate::{
     cache::Cache,
     entry::{
         ARCHIVE, BITMAP, CARD_LABEL, CASES, ENTRY, ERASED, FOLDER, Found, HIDDEN, LABEL, NewSet, READ_ONLY, Raw,
-        SYSTEM, asleep, raw,
+        SYSTEM, Span, asleep, raw,
     },
     folder::{Folder, set_exfat_place, set_fat_place},
     names::{self, PLAN, from_code_page, to_code_page},
     plan::Plan,
     shape::{Chain, Shape, System, long, partitions, wide},
-    table::{Freeing, Loose},
+    table::{Counting, Freeing, Linked, Loose},
 };
 
 /// The files of a card.
@@ -31,21 +32,49 @@ pub struct Storage<B> {
     pub(crate) freeing: Freeing,
     /// How many clusters are free, once someone counted them.
     pub(crate) free: Option<u32>,
+    pub(crate) counting: Counting,
     count: Count,
-    /// Where to look for free clusters first.
+    /// Where to look for free clusters first, and how many before it are known to be in use.
     pub(crate) near: u32,
+    pub(crate) seen: u32,
     /// Someone looked for a free cluster everywhere, and there was none.
     pub(crate) is_full: bool,
     /// The block where a plan waits, or why the card has no file for it. While there is one, nobody sees that file.
     pub(crate) note: Result<u32, Error>,
     /// Moves on when a change is done or given up, so that an open file knows when to look again.
     pub(crate) changes: u32,
+    /// The file that one user has for itself.
+    pub(crate) held: Option<Held>,
+    /// How many times one was held, which tells the user from another one.
+    pub(crate) holds: u32,
     /// The end of the file that is being saved, which does not fill a block yet. One is saved at a time, and here nobody who
     /// waits for that has to hold it.
     pub(crate) begun: Block,
+    /// Moves on when a file gets shorter or other clusters. Until then the clusters that it had stay in their places.
+    pub(crate) cuts: u32,
+    pub(crate) linked: Linked,
+    /// The next cluster of a folder.
+    pub(crate) spare: Option<Spare>,
+    pub(crate) in_pieces: bool,
+    /// What the card had done when the call began.
+    pub(crate) began: u32,
+    /// Somebody makes the card ready for files.
+    pub(crate) is_formatting: bool,
     /// The name of the entry that was read last.
     pub(crate) name: [u16; names::LONGEST_NAME + 1],
     pub(crate) now: Stamp,
+}
+
+pub(crate) struct Held {
+    pub hold: NonZeroU32,
+    pub span: Span,
+}
+
+/// A cluster that is taken for a folder, and how many of its blocks are zeros already.
+#[derive(Clone, Copy)]
+pub(crate) struct Spare {
+    pub cluster: u32,
+    pub clean: u32,
 }
 
 /// What FAT32 itself says about how many clusters are free. It has to go before the next change.
@@ -124,12 +153,22 @@ impl<B: Blocks> Storage<B> {
             loose: Loose::NOTHING,
             freeing: Freeing::NOTHING,
             free: None,
+            counting: Counting::NOTHING,
             count: Count::Hidden,
             near: 0,
+            seen: 0,
             is_full: false,
             note: Err(Error::NotFound),
             changes: 0,
+            held: None,
+            holds: 0,
             begun: [0; BLOCK],
+            cuts: 0,
+            linked: Linked::NOTHING,
+            spare: None,
+            in_pieces: false,
+            began: 0,
+            is_formatting: false,
             name: [0; names::LONGEST_NAME + 1],
             now: Stamp::EARLIEST,
         }
@@ -140,9 +179,41 @@ impl<B: Blocks> Storage<B> {
         &mut self.card
     }
 
+    /// Whether somebody [holds](Self::hold) a file.
+    pub fn is_held(&self) -> bool {
+        self.held.is_some()
+    }
+
     /// The date that files get from now on.
     pub fn set_now(&mut self, now: Stamp) {
         self.now = now;
+    }
+
+    /// Whether the calls from now on are short. One that takes long then does a part, gives [`Error::Unfinished`], and goes
+    /// on from there when it is called again. Others can use the card in between: that hurts neither, and until the last
+    /// part nothing of it can be seen, except in a [`Storage::write`] far past the end of a file.
+    ///
+    /// Two calls hold the card for as long as they take: a [`Save`](crate::Save), and [`Storage::unmount`]. To find a name
+    /// takes as long as its folder is.
+    pub fn in_pieces(&mut self, in_pieces: bool) {
+        self.in_pieces = in_pieces;
+    }
+
+    /// Whether clusters are left to give back, as those of a large file that is deleted already. The next call that
+    /// changes something does that first, so it is faster when somebody did it before with [`Storage::tidy`].
+    pub fn has_more(&self) -> bool {
+        !self.freeing.is_empty() || !self.loose.is_empty()
+    }
+
+    /// Gives clusters back, in pieces some of them.
+    pub async fn tidy(&mut self) -> Result<(), Error> {
+        self.began = self.cache.work;
+        let result = self.settle().await;
+        self.end(result).await
+    }
+
+    pub(crate) fn mounted(&self) -> Result<Shape, Error> {
+        self.shape.ok_or(if self.is_formatting { Error::InUse } else { Error::Gone })
     }
 
     /// Finds the files of the card that is in the slot, and completes the change that the power cut short, if there
@@ -246,6 +317,9 @@ impl<B: Blocks> Storage<B> {
         (self.loose, self.freeing) = (Loose::NOTHING, Freeing::NOTHING);
         (self.free, self.count, self.near) = (None, Count::Hidden, 0);
         (self.is_full, self.note) = (false, Err(Error::NotFound));
+        self.held = None;
+        (self.counting, self.seen) = (Counting::NOTHING, 0);
+        (self.linked, self.spare, self.is_formatting) = (Linked::NOTHING, None, false);
         self.changes = self.changes.wrapping_add(1);
     }
 
@@ -294,6 +368,7 @@ impl<B: Blocks> Storage<B> {
     /// use it. From then on every call gives [`Error::Gone`], until [`Storage::mount`]. When this gives an error, the
     /// card is let go of too, and it is as after a power cut.
     pub async fn unmount(&mut self) -> Result<(), Error> {
+        self.in_pieces = false;
         let result = self.rest().await;
         self.forget_card();
         result
@@ -302,13 +377,23 @@ impl<B: Blocks> Storage<B> {
     /// Completes what a dropped call left, and leaves the count of what is free on the card. For when nobody has used
     /// the card for a while.
     pub async fn rest(&mut self) -> Result<(), Error> {
+        self.began = self.cache.work;
         let result = self.rest_inside().await;
         self.end(result).await
     }
 
     async fn rest_inside(&mut self) -> Result<(), Error> {
         self.settle().await?;
-        let shape = self.shape.ok_or(Error::Gone)?;
+        let shape = self.mounted()?;
+        if !self.has_more()
+            && let Some(Spare { cluster, .. }) = self.spare.take()
+        {
+            self.freeing.step = Some((cluster, 1, Chain::NONE));
+            self.free_all(&shape).await?;
+        }
+        if self.has_more() {
+            return Err(Error::Unfinished);
+        }
         if let Some(free) = self.free
             && self.count != Count::Shown
             && shape.count_at.is_some()
@@ -321,14 +406,16 @@ impl<B: Blocks> Storage<B> {
 
     /// Starts a call that only reads. A card that no longer takes a write is still good to read from.
     pub(crate) async fn begin_to_read(&mut self) -> Result<Shape, Error> {
-        match self.settle().await {
-            Ok(()) | Err(Error::Damaged | Error::Corrupt) => self.shape.ok_or(Error::Gone),
+        self.began = self.cache.work;
+        match self.finish_plan().await {
+            Ok(_) | Err(Error::Damaged | Error::Corrupt) => self.mounted(),
             Err(error) => self.failed(error),
         }
     }
 
     /// Starts a call that changes something.
     pub(crate) async fn begin(&mut self) -> Result<Shape, Error> {
+        self.began = self.cache.work;
         let result = self.begin_inside().await;
         match result {
             Ok(shape) => Ok(shape),
@@ -338,7 +425,10 @@ impl<B: Blocks> Storage<B> {
 
     async fn begin_inside(&mut self) -> Result<Shape, Error> {
         self.settle().await?;
-        let shape = self.shape.ok_or(Error::Gone)?;
+        let shape = self.mounted()?;
+        if self.has_more() {
+            return Err(Error::Unfinished);
+        }
         if self.note.is_err() {
             match self.make_note(&shape).await {
                 // A card that is full, or that has something else with that name, still has to let a person delete it.
@@ -471,8 +561,7 @@ impl<B: Blocks> Storage<B> {
         names::check(name)?;
         let mut folder = self.folder(shape, folder, None).await?;
         let (span, short) = self.make_room(shape, &mut folder, name, None).await?;
-        let (cluster, _) = self.take(shape, 0, 1).await?;
-        self.zero_cluster(shape, cluster).await?;
+        let cluster = self.take_clean(shape, 0, false).await?;
         let (mut head, mut stream) = self.new_entry(shape, FOLDER);
         set_place(shape, &mut head, &mut stream, self.loose.chain, shape.cluster());
         if !shape.is_exfat() {
@@ -504,6 +593,7 @@ impl<B: Blocks> Storage<B> {
 
     async fn delete_inside(&mut self, shape: &Shape, path: &str) -> Result<(), Error> {
         let found = self.at(shape, path).await?;
+        self.check_free(&found.span)?;
         if found.is_read_only() {
             return Err(Error::Protected);
         }
@@ -537,6 +627,7 @@ impl<B: Blocks> Storage<B> {
         names::check(name)?;
         let from_folder = self.folder(shape, from_folder, None).await?;
         let found = self.find(shape, from_folder, from_name).await?.ok_or(Error::NotFound)?;
+        self.check_free(&found.span)?;
         let mut folder = self.folder(shape, to_folder, Some(found.span)).await?;
         let chain = found.chain(shape)?;
         let mut over = None;
@@ -544,6 +635,7 @@ impl<B: Blocks> Storage<B> {
             over = self.find(shape, folder, name).await?.filter(|over| over.span != found.span);
         }
         if let Some(over) = over {
+            self.check_free(&over.span)?;
             if over.is_folder() || found.is_folder() {
                 return Err(Error::IsAFolder);
             }
@@ -577,9 +669,16 @@ impl<B: Blocks> Storage<B> {
     /// whole table.
     pub async fn space(&mut self) -> Result<Space, Error> {
         let shape = self.begin_to_read().await?;
-        match self.count_free(&shape).await {
+        let free = match self.settle().await {
+            Ok(()) if self.has_more() => Err(Error::Unfinished),
+            // A card that no longer takes a write has room all the same.
+            Ok(()) | Err(Error::Damaged | Error::Corrupt) => self.count_free(&shape).await,
+            Err(error) => Err(error),
+        };
+        match free {
             Ok(free) => {
                 let bytes = |clusters| u64::from(clusters) * shape.cluster();
+                let free = free + u32::from(self.spare.is_some());
                 Ok(Space { total: bytes(shape.clusters), free: bytes(free) })
             }
             Err(error) => self.failed(error),

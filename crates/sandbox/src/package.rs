@@ -198,6 +198,11 @@ impl<'a> Package<'a> {
         Ok(Self { card, head, layout })
     }
 
+    /// Whether this is the file that the person allowed, as far as its start says it. [`load`] looks at all of it.
+    pub fn is(&self, allowed: &Allowed) -> bool {
+        self.head.hash == allowed.hash
+    }
+
     /// The memory that it takes while it is open.
     pub fn memory(&self) -> Layout {
         self.layout

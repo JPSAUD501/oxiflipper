@@ -4611,7 +4611,7 @@ pub struct PinsWatchResult {
     pub is_high: bool,
     #[prost(uint32, tag = "2")]
     pub changes: u32,
-    /// 0 also when this pin cannot be measured.
+    /// 0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more.
     #[prost(uint32, tag = "3")]
     pub millivolts: u32,
     /// Before each of the last changes, the oldest first. Before the last one the level was the other one than `is_high`. There
@@ -4769,6 +4769,7 @@ pub struct SerialOpenResult {
 /// call, because what comes after it ended is lost.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SerialWrite {
+    /// It can be nothing when there are "steps".
     #[prost(bytes = "vec", tag = "1")]
     pub data: ::prost::alloc::vec::Vec<u8>,
     #[prost(enumeration = "serial_open::Port", tag = "2")]
@@ -4785,6 +4786,53 @@ pub struct SerialWrite {
     /// It ends earlier once something came and then nothing for this long. 0 is never.
     #[prost(uint32, tag = "6")]
     pub quiet_ms: u32,
+    /// For a transceiver of RS-485: pin 4 tells it who sends.
+    #[prost(enumeration = "serial_write::Direction", tag = "7")]
+    pub direction: i32,
+    /// Where RTS and DTR go. INVALID when the port needs one of these pins.
+    #[prost(enumeration = "serial_open::Lines", tag = "8")]
+    pub lines: i32,
+    /// What RTS and DTR do before the first byte goes out, up to 8 steps with a space between them. Each has the letters of
+    /// those that are raised, R and D, or "-" for none, and for how many milliseconds, up to 10000: "R100 D50 -0" makes an
+    /// ESP32 wait for a new program. They stay as the last step has them until the job is over, and then nobody drives them.
+    #[prost(string, tag = "9")]
+    pub steps: ::prost::alloc::string::String,
+    /// One that is raised is low, as on any adapter. With this it is high.
+    #[prost(bool, tag = "10")]
+    pub is_inverted: bool,
+}
+/// Nested message and enum types in `SerialWrite`.
+pub mod serial_write {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum Direction {
+        None = 0,
+        /// The pin is low while the Flipper sends.
+        SendsLow = 1,
+        SendsHigh = 2,
+    }
+    impl Direction {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::SendsLow => "SENDS_LOW",
+                Self::SendsHigh => "SENDS_HIGH",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "SENDS_LOW" => Some(Self::SendsLow),
+                "SENDS_HIGH" => Some(Self::SendsHigh),
+                _ => None,
+            }
+        }
+    }
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SerialWriteResult {
@@ -4797,6 +4845,9 @@ pub struct SerialWriteResult {
     /// How often something was wrong on the line. The speed or the format may be another one.
     #[prost(uint32, tag = "3")]
     pub broken: u32,
+    /// At least so many bytes came too fast to be read.
+    #[prost(uint32, tag = "4")]
+    pub lost: u32,
 }
 /// Listens on a serial pin of the header, and gives what came. It sends nothing. What comes between two of these is lost, so
 /// listen for as long as you need.
@@ -4825,6 +4876,9 @@ pub struct SerialReadResult {
     /// How often something was wrong on the line. The speed or the format may be another one.
     #[prost(uint32, tag = "2")]
     pub broken: u32,
+    /// At least so many bytes came too fast to be read.
+    #[prost(uint32, tag = "3")]
+    pub lost: u32,
 }
 /// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5020,6 +5074,8 @@ pub struct ModulesLookResult {
     /// Why the last one before is not here any more.
     #[prost(enumeration = "modules_look_result::End", tag = "5")]
     pub last_end: i32,
+    #[prost(enumeration = "pins_power_result::Fault", tag = "6")]
+    pub last_fault: i32,
 }
 /// Nested message and enum types in `ModulesLookResult`.
 pub mod modules_look_result {
@@ -5063,6 +5119,8 @@ pub mod modules_look_result {
         Garbled = 2,
         /// The person or a tool took its pins.
         LetGo = 3,
+        /// It asked for 5 V, and they did not come. "last_fault" says why.
+        NoPower = 4,
     }
     impl End {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -5075,6 +5133,7 @@ pub mod modules_look_result {
                 Self::Quiet => "QUIET",
                 Self::Garbled => "GARBLED",
                 Self::LetGo => "LET_GO",
+                Self::NoPower => "NO_POWER",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -5084,6 +5143,7 @@ pub mod modules_look_result {
                 "QUIET" => Some(Self::Quiet),
                 "GARBLED" => Some(Self::Garbled),
                 "LET_GO" => Some(Self::LetGo),
+                "NO_POWER" => Some(Self::NoPower),
                 _ => None,
             }
         }

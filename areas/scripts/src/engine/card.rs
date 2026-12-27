@@ -28,7 +28,7 @@ pub const fn problem(error: Error) -> ProblemCode {
         Error::Exists => ProblemCode::Exists,
         Error::Changed => ProblemCode::Changed,
         Error::TooLarge => ProblemCode::TooLong,
-        Error::InUse => ProblemCode::Busy,
+        Error::InUse | Error::Unfinished => ProblemCode::Busy,
         Error::BadName | Error::IsAFolder | Error::NotEmpty | Error::Inside => ProblemCode::Invalid,
     }
 }

@@ -3,17 +3,18 @@
 use core::ops::Range;
 
 use oxiflipper_design::Line;
-use oxiflipper_storage::{BLOCK, Blank};
+use oxiflipper_storage::{BLOCK, Blank, is_draft};
 
-use crate::{Files, Trouble, folders::above, free_file};
+use crate::{Files, Trouble, free_file};
 
-/// How many blocks of a disk are written in one piece.
-const PIECE: u32 = 8;
+const DRAFT: &str = ".oxiflip-disk.part";
+const _: () = assert!(is_draft(DRAFT));
 
 /// Makes the image of an empty disk, for a computer that gets it through the cable. It goes in pieces, as [`Copying`]
 /// does.
 ///
-/// Until it is ready the file has another name, so an image that is there is one that a computer can open.
+/// Until it is ready it is a hidden file in the folder of the app, so an image that is there is one that a computer can
+/// open.
 ///
 /// [`Copying`]: crate::Copying
 #[derive(Clone, Debug)]
@@ -23,7 +24,10 @@ pub struct NewDisk {
     name: Line,
     /// What it is called until then, once there is one.
     draft: Option<Line>,
-    done: u32,
+    /// How long that one is.
+    length: u32,
+    /// How many of its blocks have what an empty disk has in them.
+    done: usize,
     is_over: bool,
 }
 
@@ -38,11 +42,19 @@ impl NewDisk {
     pub fn new(name: &str, size: u32, label: &str, serial: u32) -> Option<Self> {
         let count = size / BLOCK as u32;
         let blank = Blank::new(count, label, serial).ok()?;
-        Some(Self { blank, size: count * BLOCK as u32, name: Line::whole(name)?, draft: None, done: 0, is_over: false })
+        Some(Self {
+            blank,
+            size: count * BLOCK as u32,
+            name: Line::whole(name)?,
+            draft: None,
+            length: 0,
+            done: 0,
+            is_over: false,
+        })
     }
 
-    /// Does the next piece, and says whether there is more to do. The first one makes the file, which takes as long as
-    /// [`Files::make`] does, and refuses a name that is taken. After a trouble, another call tries the same again.
+    /// Does the next piece, and says whether there is more to do. The first one refuses a name that is taken. After a
+    /// trouble, another call tries the same again.
     pub fn step(&mut self, files: &mut dyn Files) -> Result<bool, Trouble> {
         if self.is_over {
             return Ok(false);
@@ -53,28 +65,28 @@ impl NewDisk {
                 Err(trouble) => return Err(trouble),
                 Ok(_) => return Err(Trouble::Taken),
             }
-            let draft = free_file(files, above(self.name.as_str()).as_str(), "new disk.part")?;
-            files.make(draft.as_str(), self.size)?;
+            let draft = free_file(files, "", DRAFT)?;
+            files.add(draft.as_str(), &[])?;
             self.draft = Some(draft);
             return Ok(true);
         };
-        let count = self.blank.count();
-        if self.done == count {
+        if self.length < self.size {
+            self.length = files.lengthen(draft.as_str(), self.size)?;
+            return Ok(true);
+        }
+        let Some((block, bytes)) = self.blank.blocks().nth(self.done) else {
             files.rename(draft.as_str(), self.name.as_str())?;
             self.is_over = true;
             return Ok(false);
-        }
-        for number in self.done..count.min(self.done + PIECE) {
-            let (block, bytes) = self.blank.block(number);
-            files.write(draft.as_str(), block * BLOCK as u32, &bytes)?;
-            self.done = number + 1;
-        }
+        };
+        files.write(draft.as_str(), block * BLOCK as u32, &bytes)?;
+        self.done += 1;
         Ok(true)
     }
 
-    /// How far it is.
+    /// How far it is. Nearly all of the time goes into the room that it takes.
     pub fn percent(&self) -> u8 {
-        (u64::from(self.done) * 100 / u64::from(self.blank.count())) as u8
+        if self.is_over { 100 } else { (u64::from(self.length) * 99 / u64::from(self.size)) as u8 }
     }
 
     /// Takes away what there is of it, for when the person stops it before the last piece.
