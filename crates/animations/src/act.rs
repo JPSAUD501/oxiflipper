@@ -114,12 +114,15 @@ impl Act {
     }
 }
 
-/// A dot is dark when half of the four that it stands for are.
+/// A dot is as most of the four that it stands for. With two of each it is what the picture has less of, so that a line as
+/// thin as a dot stays: a dark one by day, and a light one by night.
 fn half(canvas: &mut Canvas<'_>, picture: &Drawing<'_>, x: i32, y: i32) {
+    let is_night = 2 * picture.dots().count() as i32 > picture.width() * picture.height();
+    let least = if is_night { 3 } else { 2 };
     for row in 0..picture.height() / 2 {
         for column in 0..picture.width() / 2 {
             let is_dark = |(dx, dy): &(i32, i32)| picture.is_dark(2 * column + dx, 2 * row + dy);
-            if [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter(|dot| is_dark(dot)).count() >= 2 {
+            if [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter(|dot| is_dark(dot)).count() >= least {
                 canvas.dot(x + column, y + row, Ink::Dark);
             }
         }

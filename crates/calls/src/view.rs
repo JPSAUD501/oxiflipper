@@ -3,10 +3,10 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Ending, Face, Fact,
-    Found, Frame, Graph, Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page,
-    Picture, Portrait, Progress, Question, ROW, Reached, Reading, Row, Scene, Scroll, Side, SideDoes, Tabs, Takes,
-    Text, Turn, Value, View, WIDTH, within,
+    Act, Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Ending, Face, Fact,
+    Found, Frame, Graph, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture,
+    Portrait, Progress, Question, ROW, Reached, Reading, Row, Scene, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn,
+    Value, View, WIDTH, within,
 };
 
 use crate::VERSION;
@@ -107,9 +107,9 @@ crosses_as!(Detail<'a> {
     8 => Strength(level),
 });
 crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown, 3 => Left(percent) });
-crosses_as!(Grown { 0 => Calf, 1 => Adult, 2 => Old });
+crosses_as!(Act { 0 => Cheers, 1 => Misses, 2 => Balances(icon), 3 => Celebrates, 4 => Floats });
 crosses_as!(Face { 0 => Happy, 1 => Calm, 2 => Angry });
-crosses_whole!(Portrait { grown, face });
+crosses_whole!(Portrait { level, face });
 crosses_as!(Scene {
     0 => SendsLight,
     1 => SeesLight,
@@ -357,6 +357,10 @@ fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
             to.put::<u8>(11);
             to.put(time);
         }
+        Picture::Act(act) => {
+            to.put::<u8>(12);
+            to.put(act);
+        }
     }
     to.put(message.heading);
     to.put(message.body);
@@ -388,6 +392,7 @@ enum Shown<'a> {
     Goes(Scene),
     Ended(Ending, Scene),
     Rings(&'a str),
+    Act(Act),
 }
 
 impl<'a> Told<'a> {
@@ -406,6 +411,7 @@ impl<'a> Told<'a> {
             9 => Shown::Goes(from.take()?),
             10 => Shown::Ended(from.take()?, from.take()?),
             11 => Shown::Rings(from.take()?),
+            12 => Shown::Act(from.take()?),
             _ => return Err(Bad),
         };
         Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
@@ -425,6 +431,7 @@ impl<'a> Told<'a> {
             Shown::Goes(scene) => Picture::Goes(*scene),
             Shown::Ended(ending, scene) => Picture::Ended(*ending, *scene),
             Shown::Rings(time) => Picture::Rings(time),
+            Shown::Act(act) => Picture::Act(*act),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }
     }

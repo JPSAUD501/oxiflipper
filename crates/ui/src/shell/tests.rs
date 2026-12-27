@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{
-    Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, STEP, Value, step, system::ASKING,
+    Axis, Graph, HOLD, Line, Message, Name, Pad, Picture, Progress, STEP, Value, Way, step, system::ASKING,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 
@@ -1473,4 +1473,37 @@ fn a_key_does_the_same_whatever_is_moving() {
         assert!(shown[0] == shown[1], "{round}");
     }
     assert!(moved > 1000 && turned > 0, "{moved} and {turned}: most keys came while something moved");
+}
+
+/// The light goes with the cover, unless something else wants it.
+#[test]
+fn the_light_goes_off_once_the_cover_is_down() {
+    let covered = |slides: bool| {
+        let mut shell = shell(Screen::Home);
+        (shell.settings.display.motion, shell.settings.lock_shows.slides) = (Motion::Full, slides);
+        wait(&mut shell, 100);
+        shell.lock();
+        shell
+    };
+    let mut down = covered(true);
+    assert!(down.is_locked() && down.is_lit());
+    wait(&mut down, Way::Shut.lasts() + 10);
+    assert!(!down.is_lit());
+    down.down(Key::Back, down.now + 10);
+    assert!(down.is_lit());
+
+    // It is there at once for who wants that.
+    assert!(!covered(false).is_lit());
+
+    // Something that calls the person keeps the light.
+    let mut called = covered(true);
+    open(&mut called, Screen::Question);
+    wait(&mut called, 1000);
+    assert!(called.is_locked() && called.is_lit());
+
+    // One that locks in the dark does not light for it.
+    let mut dark = shell(Screen::Home);
+    wait(&mut dark, LIT + 100);
+    dark.lock();
+    assert!(!dark.is_lit());
 }

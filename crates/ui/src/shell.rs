@@ -1130,6 +1130,7 @@ impl<A: App> Shell<A> {
         self.is_unseen |= is_waiting;
         self.quiet();
         self.cover(asks);
+        self.darken_behind_the_cover();
         if is_news {
             self.call_back();
         }
@@ -1873,6 +1874,7 @@ impl<A: App> Shell<A> {
         let mut trail = self.trail.try_borrow_mut().ok().filter(|_| self.settings.display.motion == Motion::Full);
         self.draw_in(frame, By::Person, trail.as_deref_mut());
     }
+
     /// What a program would see, or the person does. Names go by for the person only, and a program does not touch
     /// anything too early: it says which screen it read.
     fn draw_for(&self, by: By) -> Frame {

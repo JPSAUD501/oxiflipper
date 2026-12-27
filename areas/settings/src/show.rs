@@ -3,7 +3,7 @@
 //! The screens that are no list: what is known, what is asked, what goes on and what went wrong.
 
 use oxiflipper_design::{
-    Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
+    Act, Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
     Page as Text, Picture, Progress, Question, Row, Scroll, Turn, View,
 };
 use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Trouble};
@@ -36,6 +36,9 @@ const PUT_BACK: Both = Both("Put back", "Repor");
 const FAST_ENOUGH: u32 = 80_000;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
+/// Each version that brings something new has the name of a dolphin: see docs/design/brand.md. The boto is the one of the
+/// Amazon.
+const VERSION_NAME: &str = "Boto";
 
 const GUIDE: Both = Both(
     "It is made of the arrows and OK. It protects this Flipper, not the SD card: who takes the card out can read it.\n\n\
@@ -323,6 +326,14 @@ fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'
 
 const SERIAL: Both = Both("Serial", "Série");
 
+fn show_version(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    let version = short!("{} {VERSION}", sight.say(Both("Version", "Versão")));
+    let (picture, body) = (Picture::Act(Act::Floats), version.as_str());
+    let message = Message { picture, heading: VERSION_NAME, body, progress: None };
+    let more = Some(sight.say(common::DETAILS));
+    to.view("version", &View { more, ..View::new("Oxiflipper", Content::Message(message)) });
+}
+
 fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let say = |words| sight.say(words);
     let settings = sight.settings;
@@ -477,7 +488,8 @@ impl Settings {
             Screen::Typing(keyboard) => show_keyboard(keyboard, to, sight),
             Screen::Battery(scroll) => show_battery(&self.known, scroll, to, sight),
             Screen::Card(scroll) => show_card(&self.known, scroll, to, sight),
-            Screen::About(scroll) => show_about(&self.known, scroll, to, sight),
+            Screen::About(None) => show_version(to, sight),
+            Screen::About(Some(scroll)) => show_about(&self.known, scroll, to, sight),
             Screen::Out => {
                 let (icon, notice) = Lack::Released.notice();
                 notice.show(icon, None, to, language);

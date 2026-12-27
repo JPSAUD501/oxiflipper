@@ -6,9 +6,9 @@
 //! one, in place. So a passage that is cut goes on from what the person sees, and never jumps.
 
 use crate::{
-    canvas::{Area, Canvas, Motion},
+    canvas::{Area, Canvas},
     curve::{WHOLE, mix, part, settle},
-    frame::{Frame, HEIGHT, Ink, WIDTH},
+    frame::{Frame, HEIGHT, WIDTH},
     keys::Turn,
     motion::{FRAME, WAVES},
 };
@@ -20,8 +20,6 @@ use crate::{
 const LASTS: u32 = 4 * FRAME;
 /// The same for the start of the device, which nobody does again and again.
 const TIDE: u32 = 6 * FRAME;
-/// How long the picture takes to close when the device goes off, in milliseconds.
-pub const CLOSING: u32 = 9 * FRAME;
 
 /// A rectangle of the display as it is built, whichever way it is held.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -149,11 +147,21 @@ pub(crate) struct Stage {
     tab: Option<(u8, u8)>,
     is_sheet: bool,
     has_more: bool,
+    /// It brings itself in, so nothing else does.
+    comes_in: bool,
 }
 
 impl Stage {
-    pub const NONE: Self =
-        Self { body: Place::ALL, focus: None, ok: None, scene: None, tab: None, is_sheet: false, has_more: false };
+    pub const NONE: Self = Self {
+        body: Place::ALL,
+        focus: None,
+        ok: None,
+        scene: None,
+        tab: None,
+        is_sheet: false,
+        has_more: false,
+        comes_in: false,
+    };
 
     /// What OK opens comes out of here: the thing that is selected, or the words of OK.
     fn origin(&self) -> Option<Place> {
@@ -214,6 +222,11 @@ impl Canvas<'_> {
     /// Down opens more about it, from below.
     pub(crate) fn have_more(&mut self) {
         self.stage().has_more = true;
+    }
+
+    /// Something on it brings it in, as the dolphin does each step of the first start.
+    pub(crate) fn come_in(&mut self) {
+        self.stage().comes_in = true;
     }
 }
 
@@ -286,7 +299,8 @@ impl Way {
         })
     }
 
-    const fn lasts(self) -> u32 {
+    /// In milliseconds.
+    pub const fn lasts(self) -> u32 {
         match self {
             Self::Tide => TIDE,
             Self::Change => LASTS - FRAME,
@@ -498,35 +512,16 @@ fn swept(x: usize, gone: i32, is_clockwise: bool) -> u64 {
 }
 
 impl Frame {
+    /// Whether something on it brings it in, so that no [`Passage`] leads here.
+    pub const fn comes_in(&self) -> bool {
+        self.stage().comes_in
+    }
+
     fn mix(&mut self, next: &Self, rows: &dyn Fn(usize) -> Rows) -> &Self {
         for x in 0..WIDTH {
             let Rows { next: rows, dark, clear } = rows(x);
             self.set_column(x, (self.column(x) & !rows | next.column(x) & rows) & !clear | dark);
         }
         self
-    }
-}
-
-/// Closes the picture that is there, as the device goes off: to a line, to a dot, and to nothing.
-pub(crate) fn close(canvas: &mut Canvas<'_>, age: u32) {
-    /// Where the line is all that is left.
-    const TO_LINE: u32 = 5 * FRAME;
-    let (width, height) = (canvas.width(), canvas.height());
-    let left = |age: u32, lasts: u32, most: i32| most * (WHOLE - gone(age, lasts)) / WHOLE;
-    let open = if age < TO_LINE { left(age, TO_LINE, height).max(2) } else { 2 };
-    let across = match age.checked_sub(TO_LINE) {
-        None => width,
-        Some(age) if age < CLOSING - TO_LINE - FRAME => left(age, CLOSING - TO_LINE - FRAME, width).max(4),
-        Some(_) => 0,
-    };
-    let left = canvas.area().center(across, open);
-    canvas.fill(Area::new(0, 0, width, left.y), Ink::Clear);
-    canvas.fill(Area::new(0, left.bottom(), width, height - left.bottom()), Ink::Clear);
-    canvas.fill(Area::new(0, left.y, left.x, open), Ink::Clear);
-    canvas.fill(Area::new(left.right(), left.y, width - left.right(), open), Ink::Clear);
-    canvas.fill(Area { height: 1, ..left }, Ink::Dark);
-    canvas.fill(Area { y: left.bottom() - 1, height: 1, ..left }, Ink::Dark);
-    if canvas.moment().motion == Motion::Full {
-        canvas.moves(FRAME);
     }
 }

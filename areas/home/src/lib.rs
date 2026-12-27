@@ -11,6 +11,7 @@ mod crashes;
 mod dolphin;
 mod edit;
 mod fresh;
+mod gifts;
 mod guests;
 mod keypad;
 mod menu;
@@ -22,8 +23,8 @@ mod tabs;
 mod work;
 
 use oxiflipper_design::{
-    Action, Content, Details, Face, Grown, Icon, Key, Line, Message, Name, Picture, Portrait, Progress, Scroll, Signal,
-    Style, Text, Touch, Turn, View, within,
+    Action, Content, Details, Face, Icon, Key, Line, Message, Name, Picture, Portrait, Progress, Scroll, Signal, Style,
+    Text, Touch, Turn, View, system::cross, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{Action as Does, List, find, label};
@@ -47,7 +48,10 @@ use tabs::Tab;
 pub use agent::{Known, Lists, answer, read};
 pub use crashes::name_at as crash_name;
 pub use dolphin::SAYS_FOR;
-pub use guests::{ALARM, BATTERY_EMPTY, BATTERY_LOW, CRASH, Crash, NO_KEYS, Notice, OTHER_VERSION, crash};
+pub use gifts::gift;
+pub use guests::{
+    ALARM, BATTERY_EMPTY, BATTERY_LOW, BIRTHDAY, CRASH, Crash, FIRST, NO_KEYS, Notice, OTHER_VERSION, crash,
+};
 pub use news::{Changed, News};
 pub use record::Fact;
 pub use work::{Edge, Found, Shelf, Waits, Work, run};
@@ -115,6 +119,8 @@ pub struct Home {
     on_menu: usize,
     /// Where the tab was opened, when that is not the way that the tabs have by themselves.
     tabs_from: Option<Under>,
+    /// When the first start ended, and the dolphin leapt from it to here.
+    came: Option<u32>,
     /// How the device was held when something was last done here.
     turn: Turn,
     /// What came with an update was shown, and is still on the card.
@@ -213,6 +219,7 @@ impl Home {
             stage: Stage::new(),
             on_menu: 0,
             tabs_from: None,
+            came: None,
             turn: Turn::Landscape,
             sweeps: false,
         }
@@ -272,7 +279,7 @@ impl Home {
         self.record = Record::default();
         self.waits = Waits::default();
         self.editor = Editor::FIRST;
-        (self.led, self.on_menu, self.tabs_from, self.sweeps) = (None, 0, None, false);
+        (self.led, self.on_menu, self.tabs_from, self.came, self.sweeps) = (None, 0, None, None, false);
     }
 
     /// The first screen, once it is known which one that is, and what goes by the settings on any of them.
@@ -375,7 +382,7 @@ impl Home {
     fn touch_dolphin(&mut self, touch: Touch, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (key, is_held) = match touch {
             Touch::Press(Key::Ok) if self.stage.lacks_files(around.condition()) && around.has(REPAIR_PAGE) => {
-                self.stage.press();
+                self.stage.press(Key::Ok, around.now);
                 return Step::Go(Route::to(REPAIR_PAGE));
             }
             Touch::Press(Key::Ok) => {
@@ -386,14 +393,14 @@ impl Home {
                 return Change::Opened.into();
             }
             Touch::Hold(Key::Ok) => {
-                self.stage.wants_another();
+                self.stage.wants_another(around.now);
                 return Change::Stay.into();
             }
             Touch::Press(key) => (key, false),
             Touch::Hold(key) => (key, true),
             Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
         };
-        self.stage.press();
+        self.stage.press(key, around.now);
         // The dolphin says so on the screen.
         if (key, is_held) == (Key::Right, false) && around.home().dolphin.go_up() {
             return self.goes(Screen::Level { from: Under::Dolphin });
@@ -462,7 +469,7 @@ impl Home {
             picture: Picture::Portrait(portrait(dolphin)),
             heading: if is_ready { sight.say(NEW_LEVEL) } else { level.as_str() },
             body: if is_out && !shows_all { sight.say(card::MISSING) } else { body.as_str() },
-            progress: percent.filter(|_| !is_out).map(Progress::Known),
+            progress: percent.filter(|_| !is_out).map(Progress::Paused),
         };
         let name = sight.condition().map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
         let does = match (is_ready, shows_all) {
@@ -524,19 +531,14 @@ fn say_all(language: Language, points: u32) -> Line {
     }
 }
 
-/// It grows up in three pictures, ten levels for each, and the face is its mood.
+/// Each level has its own, and the face is its mood.
 fn portrait(dolphin: &Dolphin) -> Portrait {
-    let grown = match dolphin.level() {
-        0..=10 => Grown::Calf,
-        11..=20 => Grown::Adult,
-        _ => Grown::Old,
-    };
     let face = match dolphin.mood() {
         Mood::Happy => Face::Happy,
         Mood::Calm => Face::Calm,
         Mood::Angry => Face::Angry,
     };
-    Portrait { grown, face }
+    Portrait { level: dolphin.level(), face }
 }
 
 fn say_points(language: Language, mood: Mood, now: u32, all: u32) -> Line {
@@ -565,14 +567,14 @@ impl Area for Home {
             Entry { name: "dolphin", words: DOLPHIN },
             Entry { name: "clock", words: CLOCK },
             Entry { name: "passport", words: DOLPHIN },
-            Entry { name: "start.language", words: start::INTRO },
+            Entry { name: "start.greeting", words: start::INTRO },
             Entry { name: "edit.favorites", words: What::List(List::Favorites).title() },
             Entry { name: "edit.menu", words: What::List(List::Menu).title() },
             Entry { name: "edit.arrows", words: What::Arrows.title() },
         ],
         files: &[],
         operations: &[],
-        guests: &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &ALARM, &OTHER_VERSION, &NO_KEYS],
+        guests: &[&BATTERY_LOW, &BATTERY_EMPTY, &CRASH, &ALARM, &OTHER_VERSION, &NO_KEYS, &FIRST, &BIRTHDAY],
     };
     type Options = NoOptions;
     type Work = Work;
@@ -591,7 +593,7 @@ impl Area for Home {
             "passport" => Screen::Passport { from, shows_all: false },
             "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
             "start" => Screen::Start(Start::go_on(around)),
-            "start.language" => Screen::Start(Start::again(around)),
+            "start.greeting" => Screen::Start(Start::again(around)),
             "news" => Screen::Fresh(Fresh::new(around.settings().language, false)),
             name => {
                 edits = What::of(name);
@@ -688,6 +690,9 @@ impl Area for Home {
                 to.view("record", &View::new(sight.say(common::DETAILS), content));
             }
         }
+        if let Some(since) = self.came {
+            to.over(&|canvas| cross(canvas, canvas.moment().now.wrapping_sub(since), false));
+        }
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -696,6 +701,7 @@ impl Area for Home {
             self.screen = Screen::First;
         }
         self.begin(around);
+        self.came = None;
         let is_back = touch == Touch::Press(Key::Back);
         match &mut self.screen {
             Screen::First | Screen::Tabs => self.touch_tabs(touch, is_ok, around),
@@ -750,11 +756,13 @@ impl Area for Home {
                 start::Next::Goes(screen) => Step::Go(Route::to(screen)),
                 start::Next::IsOver if start.is_again() => {
                     self.begin_on(Screen::First);
+                    self.came = Some(around.now);
                     self.begin(around);
                     Change::Opened.into()
                 }
                 start::Next::IsOver => {
                     self.begin_on(Screen::Fresh(Fresh::new(around.settings().language, true)));
+                    self.came = Some(around.now);
                     Change::Opened.into()
                 }
             },
@@ -791,8 +799,12 @@ impl Area for Home {
                 self.screen = Screen::Passport { from, shows_all: false };
                 return Change::Returned.into();
             }
+            Screen::Start(start) => {
+                start.end_greeting(around);
+                return Change::Opened.into();
+            }
             Screen::Dolphin => {
-                self.stage.end_news();
+                self.stage.end_news(around.now);
                 return Change::Keys.into();
             }
             _ => {}
@@ -898,7 +910,7 @@ impl Area for Home {
             }
             Told::Found(Found::Things(has_some)) => {
                 if let Screen::Start(start) = &mut self.screen {
-                    start.knows(has_some);
+                    start.knows(has_some, around);
                 }
                 Change::Moved.into()
             }

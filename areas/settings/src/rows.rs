@@ -38,6 +38,8 @@ pub(crate) const NEW: Both = Both("New", "Novo");
 const NEW_ALARM: Both = Both("New alarm", "Novo alarme");
 pub(crate) const HOME: Both = Both("Home", "Início");
 pub(crate) const OFF: Both = Both("Off", "Desligado");
+/// The same, where the device is held upright and the whole word has no room.
+const OFF_SHORT: Both = Both("Off", "Não");
 const NONE: Both = Both("None", "Nenhum");
 const REPEATS: Both = Both("Repeats", "Repete");
 const NEW_PASSCODE: Both = Both("New passcode", "Novo código");
@@ -108,6 +110,7 @@ names! {
     LockShowsHint "lock_shows.hint"
     LockShowsDolphin "lock_shows.dolphin"
     LockShowsMotion "lock_shows.motion"
+    LockShowsSlides "lock_shows.slides"
     HomeOpensOn "home.opens_on"
     ClockHours "clock.hours"
     ClockMidnight "clock.midnight"
@@ -236,6 +239,7 @@ const CONTRAST: &str = "display.contrast";
 const KEYS_VIBRATE: &str = "vibration.keys";
 const ANGRIER_AFTER: &str = "dolphin.angrier_after";
 const LOCK_SECONDS: &str = "lock_shows.seconds";
+const LOCK_MOTION: &str = "lock_shows.motion";
 const DATE_ORDER: &str = "clock.date";
 const VIBRATION: &str = "vibration.on";
 
@@ -388,6 +392,7 @@ impl Page {
                 Item::Set(Named::LockShowsHint),
                 Item::Set(Named::LockShowsDolphin),
                 Item::Set(Named::LockShowsMotion),
+                Item::Set(Named::LockShowsSlides),
             ],
             Self::Passcode => &[Item::NewPasscode, Item::RemovePasscode],
             Self::Length => &[
@@ -642,6 +647,8 @@ fn short_name(item: Item) -> Option<Both> {
         Item::Set(Named::LockShowsLine) => Both("Status", "Status"),
         Item::Set(Named::LockShowsHint) => Both("Hint", "Dica"),
         Item::Set(Named::LockShowsDolphin) => Both("Dolphin", "Golfinho"),
+        Item::Set(Named::LockShowsMotion) => Both("It moves", "Se move"),
+        Item::Set(Named::LockShowsSlides) => Both("Cover", "Capa"),
         Item::Set(Named::LineDarkBand) => Both("Band", "Faixa"),
         Item::Set(Named::DolphinAngrierAfter) => Both("Angrier", "Mais bravo"),
         Item::Set(Named::DolphinAlwaysHappy) => Both("Happy", "Feliz"),
@@ -875,7 +882,9 @@ impl Rows<'_> {
                 Kind::Switch if name == VIBRATION && is_idle => {
                     show(Row::fact(words, self.sight.say(Both("Pin in use", "Pino em uso"))));
                 }
-                Kind::Switch if is_idle => show(Row::fact(words, self.sight.say(OFF))),
+                Kind::Switch if is_idle => {
+                    show(Row::fact(words, self.sight.say(if self.is_short { OFF_SHORT } else { OFF })));
+                }
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
                 Kind::Choice(give) => {
                     let value = (0..).map_while(give).find(|(key, _)| *key == setting.now);
@@ -902,6 +911,7 @@ impl Rows<'_> {
 pub(crate) fn is_idle(settings: &Device, name: &str) -> bool {
     match name {
         LOCK_SECONDS => !settings.lock_shows.time,
+        LOCK_MOTION => !settings.lock_shows.dolphin,
         ANGRIER_AFTER => settings.dolphin.always_happy,
         // The color light hangs on the pin of the motor.
         VIBRATION => settings.look.has_color,

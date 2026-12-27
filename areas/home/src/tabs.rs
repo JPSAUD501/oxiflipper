@@ -3,8 +3,8 @@
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, View, step,
-    within,
+    Act, Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, View,
+    step, within,
 };
 use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -27,8 +27,8 @@ pub const REMOTES: Both = TABS[2].words;
 pub const CARDS: Both = TABS[3].words;
 pub const MORE: Both = TABS[4].words;
 const NONE_YET: Both = Both("None yet", "Nenhum ainda");
-const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes dele");
-const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use um dos nossos");
+const MARK_ONE: Both = Both("Mark one in its details", "Marque um nos detalhes");
+const READ_ONE: Both = Both("Read one, or use one of ours", "Leia um, ou use os nossos");
 const READ_CARD: Both = Both("Read a card to keep it", "Leia um cartão para guardar");
 pub const EMPTY: Both = Both("Empty", "Vazio");
 const FILL_IT: Both = Both("Put in what you use", "Coloque o que você usa");
@@ -347,7 +347,7 @@ impl Home {
                 (Content::List(list), fill.filter(|_| count == 0).and_then(press))
             }
             Instead::NoCard => {
-                let message = message(Picture::Icon(Icon::SdCard), words::card::MISSING, words::card::PUT_ONE_IN);
+                let message = message(Picture::Act(Act::Misses), words::card::MISSING, words::card::PUT_ONE_IN);
                 (Content::Message(message), None)
             }
             Instead::NotRead => {

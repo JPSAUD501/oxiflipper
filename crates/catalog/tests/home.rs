@@ -414,6 +414,7 @@ fn an_update_that_did_not_work_is_told_after_the_first_start_and_one_that_did_is
         card.updated(result);
         let mut device = card.device();
         device.shell.welcome();
+        card.press(&mut device, &[Key::Ok]);
         assert_eq!(device.screen(), "home.start.language");
         card.press(&mut device, &[Key::Back]);
         device.wait_and(500, &mut |device| card.serve(device));

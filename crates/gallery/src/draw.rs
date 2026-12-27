@@ -138,7 +138,7 @@ impl Drawing<'_> {
         let count = self.flows.rows_in(tab);
         // Reading something does not make it a favorite, and the person chooses where to begin.
         let (empty, action) = if tab == 1 {
-            let how = self.say("Mark one in its details", "Marque um nos detalhes dele");
+            let how = self.say("Mark one in its details", "Marque um nos detalhes");
             (Message { body: how, ..self.none_yet() }, None)
         } else {
             (self.none_yet(), Some(Action::press(self.say("Read", "Ler"))))

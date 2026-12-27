@@ -197,6 +197,23 @@ fn one_that_cannot_be_read_gives_its_place_to_the_dolphin_of_the_firmware() {
 }
 
 #[test]
+fn ours_play_only_where_the_card_has_no_others() {
+    let ours = ("asset_packs/Oxi/Anims", "Leap", "3");
+    let original = ("dolphin", "Walk", "1");
+    for (on_card, column) in [(&[][..], None), (&[ours], Some(3)), (&[ours, original], Some(1))] {
+        let room = Room::new();
+        for (folder, name, order) in on_card {
+            room.put(folder, name, order, (1, 0), "Bubble slots: 0\n");
+            room.list(folder, &[name]);
+        }
+        let mut tasks = all_of(&room);
+        room.start(1, wanted());
+        tasks.settle();
+        assert_eq!(room.seen().0, column);
+    }
+}
+
+#[test]
 fn another_one_comes_when_it_is_time() {
     let room = Room::new();
     room.put("dolphin", "Walk", "1", (1, 0), "Bubble slots: 0\n");

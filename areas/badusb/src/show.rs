@@ -3,8 +3,8 @@
 //! What each screen of a script shows.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Icon, Label, Line, List, Message, Name, Page, Picture, Progress, Question,
-    Row, Scroll, Text, View,
+    Act, Action, Content, Detail, Details, Fact, Icon, Label, Line, List, Message, Name, Page, Picture, Progress,
+    Question, Row, Scroll, Text, View,
 };
 use oxiflipper_hid::{Name as Called, UsbIdentity};
 use oxiflipper_protocol::oxi::{BadusbTrouble, BadusbTroubleKind as Kind};
@@ -188,7 +188,7 @@ impl Badusb {
                 to.view("stopped", &View { action: close.filter(|_| is_own), right: other_keyboard, ..view(message) });
             }
             Screen::Done => {
-                let message = message(Picture::Dolphin, sight.say(FINISHED), sight.say(TO_THE_END));
+                let message = message(Picture::Act(Act::Cheers), sight.say(FINISHED), sight.say(TO_THE_END));
                 let action = Some(Action::press(sight.say(CLOSE)).commits());
                 to.view("done", &View { action, right: other_keyboard, ..view(message) });
             }

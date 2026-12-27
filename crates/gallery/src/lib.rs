@@ -17,6 +17,7 @@ use oxiflipper_ui::{
     Settings, Shell, Shown, Spot, Work, settings::LockAfter,
 };
 
+mod acts;
 mod child;
 mod draw;
 mod glides;
@@ -27,6 +28,7 @@ mod poses;
 mod scenes;
 mod shapes;
 
+pub use acts::{ACTS, Scene};
 pub use child::Child;
 use draw::Drawing;
 pub use glides::{GLIDES, MOMENTS};

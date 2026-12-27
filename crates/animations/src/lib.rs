@@ -6,6 +6,7 @@
 //! - [`play`] does it: it picks an animation, reads its pictures ahead and knows when each is due.
 //! - [`Act`] is what the screen has of it: the picture that shows, the next one, and what the dolphin says. It hears of
 //!   both in a [`Piece`] at a time.
+//! - [`Ours`] is the dolphin of the firmware, for when nothing plays.
 //!
 //! What the files say and which animation may play is in `oxiflipper-packs`.
 
@@ -13,6 +14,7 @@
 #![forbid(unsafe_code)]
 
 mod act;
+mod ours;
 mod play;
 
 use oxiflipper_design::Text;
@@ -20,6 +22,7 @@ use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size,
 use oxiflipper_stays::Stays;
 
 pub use act::{Act, balloon, balloon_size};
+pub use ours::{Does, Hour, Ours, Says, Thing, World};
 pub use play::{Bench, Tools, play};
 
 /// The name of an animation, which is its folder.

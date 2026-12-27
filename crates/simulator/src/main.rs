@@ -127,7 +127,9 @@ fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &s
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 29] = [
+const POSES: [Pose; 32] = [
+    ("at-rest", false, |hand| hand.leaves_dolphin(18_000)),
+    ("asleep", false, |hand| hand.leaves_dolphin(31_000)),
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -209,15 +211,10 @@ const POSES: [Pose; 29] = [
         hand.wait(1000);
         hand.press(Key::Down, TAP);
     }),
-    ("a-new-level", false, |hand| {
-        let dolphin = &mut hand.shell.home.dolphin;
-        dolphin.set_level(7);
-        // The last one of this level.
-        let left = dolphin.progress().map_or(0, |(now, all)| all - now);
-        dolphin.set_points(dolphin.points() + left);
-        _ = hand.shell.open("home.passport", None);
-        // Until nothing says that a program opened it.
-        hand.wait(5000);
+    ("a-new-level", false, |hand| hand.fills_level(7)),
+    ("grown-up", false, |hand| {
+        hand.fills_level(10);
+        hand.press(Key::Ok, TAP);
     }),
     ("", true, |hand| {
         hand.shell.has.turn_off = true;
@@ -318,6 +315,23 @@ impl Hand {
         self.wakes_after(9);
         self.shell.settings.lock.erase_after_ten = true;
         self.give_wrong();
+    }
+
+    /// Nobody touches a key while the dolphin is there.
+    fn leaves_dolphin(&mut self, milliseconds: u32) {
+        _ = self.shell.open("home.dolphin", None);
+        self.wait(milliseconds);
+    }
+
+    /// Its passport, with the last point that this level takes.
+    fn fills_level(&mut self, level: u8) {
+        let dolphin = &mut self.shell.home.dolphin;
+        dolphin.set_level(level);
+        let left = dolphin.progress().map_or(0, |(now, all)| all - now);
+        dolphin.set_points(dolphin.points() + left);
+        _ = self.shell.open("home.passport", None);
+        // Until nothing says that a program opened it.
+        self.wait(5000);
     }
 
     /// The beacon goes on, and there is no card.

@@ -343,7 +343,7 @@ The same few signals everywhere, so that a person can use the device without loo
 
 No signal is the only one to say something: the screen says it too. Silent mode turns off sound and vibration, never the light or the screen. The alarm is the exception, because the person asked to be called: its pattern `insists`, so its vibration and its notes come again with each round, and the display blinks with the light. No area has one yet.
 
-The light of the display goes off half a minute after the last key, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
+The light of the display goes off half a minute after the last key, or once the device is locked, and not while the person waits for work that has an end. Listening goes on in the dark, and so does a badge in use, until the person stops it. What a radio hears, a screen that opens by itself and what comes behind the lock light it again. A key lights it and does what it says, because the picture is there without the light: a gate opens in the dark. Only what `commits` waits, and while something goes on only what sends and Back do anything: who looks how far a script is does not end it.
 
 ## Motion
 
@@ -369,10 +369,9 @@ Motion says where a thing came from and where it went. Everything may move, in o
 | The quick panel | It comes down from above, and goes up again. What the device does by itself lives there |
 | A question, a notice, a keyboard, the passcode, the details that Down opens | They rise from below, where the keys are said, and sink again. What comes from there wants something from the person or tells more |
 | A result takes the place of its work | One becomes the other, dot by dot, because nobody went anywhere |
-| It locks, and opens | A heavy shutter falls, and is lifted |
+| It locks, and opens | A heavy shutter falls, and is lifted, unless the person turned that off. The light goes off once it is down |
 | It is held another way | Four blades turn the picture, the way that the device was turned |
 | The start is over | The sea rises to the top, and the first screen is under it. 0.2 s |
-| It is turned off | The picture closes to a line, and the line to nothing. 0.3 s |
 
 What begins to send, and an alarm, are there at once: neither is a moment for a show.
 
@@ -380,7 +379,8 @@ What begins to send, and an alarm, are there at once: neither is a moment for a 
 
 | When | What moves | For how long |
 | --- | --- | --- |
-| The device starts | The dolphin leaps over the sea and leaves the name behind it | 1.5 s, or until any key |
+| The device starts | A line of water comes out of the dark, and the dolphin leaps over it. The letters of the name fall out of it and float | 1.5 s, or until any key |
+| It is turned off | The picture closes to a line of water. The tail of the dolphin waves over it and goes down, and the water after it | 1 s |
 | An update, or another long job | A small dolphin leaps along the sea, and the water behind it fills | While it lasts |
 | Something is being looked for or loaded | A fin crosses the water | While it lasts, and only after 300 ms |
 | A job whose end is known | A glint goes through what is done, and then a gap along the edge of what is not, so nobody takes a slow one for one that stopped | While it lasts |
@@ -389,7 +389,8 @@ What begins to send, and an alarm, are there at once: neither is a moment for a 
 | OK is held on the passport | The dolphin goes down and up with the water, and blinks | While OK is held |
 | It worked | What went on folds into a line, the line becomes the check, and it shines | 0.6 s |
 | It did not, or the passcode is wrong | The line rises to the warning, which shakes. The passcode shakes where it is | 0.6 s, or 0.3 s |
-| The first start, an empty list, the end of a long job | The dolphin goes around its circle once | 0.4 s |
+| A step of the first start | The dolphin leaps over the display, and the next step is behind it. Nothing else brings that step in | 0.6 s |
+| One of [the dolphin's own moments](#the-dolphin) | A small act that says what the moment is | 1 to 2.5 s |
 
 It says something: waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.
 
@@ -417,7 +418,7 @@ If the person chose it, ten wrong passcodes in a row delete everything. The lock
 
 ## The first start
 
-A person who never saw Oxiflipper goes through six short pages: the language, how they hold it, that it is unofficial, what the arrows and OK do, what Back does, and where their things are. The clock is one more when nobody set it. The language is first, because all others are in it, and what they hold is second, because the pictures of the keys are turned with it.
+A person who never saw Oxiflipper sees the dolphin say hello in each language, and goes through six short pages: the language, how they hold it, that it is unofficial, what the arrows and OK do, what Back does, and where their things are. The clock is one more when nobody set it. The language is first, because all others are in it, and what they hold is second, because the pictures of the keys are turned with it.
 
 - **Back leaves all of it at once,** on every page, and it never comes back by itself. A person who turns the device off halfway goes on where they were.
 - **OK and Right go on, and Left goes back a page.**
@@ -428,9 +429,36 @@ What an update brought comes in the same way, once and with Back to leave it: se
 
 ## The dolphin
 
-It leaps when the device starts and along an update, and it is on the lock, at the first start, where a list is still empty, and at the end of a long job. Never beside a list, a failure or a question.
+It comes in seldom enough to stay a gift, and each time what it does says what the moment is. It is always the same animal: [one body](../../crates/design/src/dolphin.rs) of curves that bends, turns and looks, and lies in [water](../../crates/design/src/dolphin/water.rs) that answers to it. No act is a row of pictures, so it is as large as its place, upright too, and costs few bytes.
 
-It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far. It has [a portrait](../../crates/design/src/portrait.rs) there: a calf up to level 10, grown up to level 20, and then old, with a bite out of its fin. The eye and the mouth say whether it is happy, calm or angry, which the words say too. It lives in water, is a dark dolphin as the one of the mark, and faces right as that one. The portrait stands still until OK is held, because it is beside words.
+| Moment | What it does |
+| --- | --- |
+| The device starts, or is turned off | It leaves the name behind it, or waves with its tail |
+| The very first start | It comes up under the name and says hello in both languages, because nobody chose one yet. Then it leaps from each step to the next, with Back the other way, and out of the last one to home |
+| An empty list | It comes up out of empty water, looks to both sides, and then at the words |
+| No card | It looks up at the place where one would be |
+| A long job is done | It leaps for joy |
+| The first card, the first remote and the first gate ever saved | It throws it up and catches it on its nose, once for each of the three |
+| A new level | It leaps over the old number, and its wave makes it the new one |
+| Its birthday, a year after the first start | It has a hat on |
+| The page of the version | It swims by and breathes out. Each version has the name of a dolphin |
+| The lock | It sleeps afloat and breathes, under the moon as it is tonight. After three breaths it is still |
+
+- **It ends where the words need it:** at rest, beside them, for as long as the screen is there. That is the picture of `cargo screens`, of an agent, and of who wants less motion.
+- **It never stands between the person and what they do.** So it is not there while a badge is held to a reader, beside a list, a failure or a question, and no key waits for its act. A gift never comes over a job or a lock: it waits.
+- **What was there before does not count as a first.** Whoever brings a card full of things along is not told about their first remote.
+- **All acts are side by side** in [`cargo gallery`](gallery/acts.landscape.png), [upright](gallery/acts.portrait.png) too, from the first picture to the last.
+
+It also has a screen of its own at home, one Back behind the favorites, with nothing beside it but the line of the clock and the battery. There it plays what is on the card, and without that it lives there by itself, as said below. When something is wrong, the thing itself swims beside it, and it says what it is in two or three words. Each arrow opens what the person chose for it there, pressed and held. The first visit says so, because the picture cannot. What the person does with the device makes the dolphin grow, and its passport shows how far. It has [a photo](../../crates/design/src/act.rs) there, another one for each level: the dolphin is a little larger, and one more of the ten marks beside it is full. At level 11 it is grown up and the marks begin again, and from 21 it is old and has scars. The eye says whether it is happy, calm or angry, which the words say too. It comes up into the photo once, and is still until OK is held, because it is beside words.
+
+What it does without a card is ours to say, in [`ours.rs`](../../crates/animations/src/ours.rs):
+
+- **It knows the person.** It comes up out of the water when they come, looks where they press, and leaps when they are back from something that worked. OK held has it leap. It is slow and heavy after days without them, and warms itself at the charger.
+- **It knows the hour,** once the clock is set. It stretches in the morning, the sun goes down in the evening, and it falls asleep sooner at night.
+- **It never jumps from one pose to another.** A key turns it at once, from wherever it is just then, and the water answers all that it does.
+- **Two things are rare,** and nothing announces them. A person finds them.
+- **It sleeps before the light goes off.** 30 seconds after the last key nothing of it moves, so the dark costs nothing.
+- **With less motion** it is one still picture, and says the same.
 
 ## Words
 

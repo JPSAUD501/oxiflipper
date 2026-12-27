@@ -2,8 +2,8 @@
 
 use crate::{
     Animation, Drawing, Icon, Portrait,
+    act::{self, Act},
     action::{Action, ROW},
-    brand::MARK,
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     glide::{Part, RUNS},
@@ -41,8 +41,10 @@ pub enum Picture<'a> {
     Goes(Scene),
     /// How this ended, for what is over in a moment, such as a file that went into the trash.
     Ended(Ending, Scene),
-    /// For the moments that are ours: the first start, an empty list, the end of a long job.
+    /// An empty list: our dolphin comes up out of empty water and looks around.
     Dolphin,
+    /// For the few other moments in which it comes in, such as the end of a long job.
+    Act(Act),
     Large(&'a Drawing<'a>),
     /// The same for one that moves: what the person has to do with the device, or what it is doing now. It goes on for
     /// as long as it is there.
@@ -64,7 +66,7 @@ pub enum Progress {
     /// From 0 to 100. A glint goes through what is done, and then a gap along the edge of what is not, so that nobody
     /// takes a slow job for one that stopped.
     Known(u8),
-    /// The same for a job that stands still, because the person stopped it.
+    /// The same for what stands still: a job that the person stopped, or how far something is.
     Paused(u8),
     /// What is left of a time that goes by, from 100 to 0. It gets shorter, and nothing goes through it, because nothing
     /// is being done.
@@ -88,53 +90,63 @@ pub struct Journey<'a> {
 }
 
 /// What moves in a picture.
-enum Act {
+enum Happens {
     Goes(Scene),
     Ended(Ending, Option<Scene>),
 }
 
 impl Picture<'_> {
-    fn size(&self) -> (i32, i32) {
+    /// In a place that is this wide and this tall. A scene takes what there is, and all else is as large as it is.
+    fn size(&self, (room, tall): (i32, i32)) -> (i32, i32) {
         match self {
             Self::Icon(_) | Self::Emitting(_) | Self::Receiving(_) | Self::Goes(_) | Self::Ended(..) => {
                 (2 * Icon::SIZE, 2 * Icon::SIZE)
             }
-            Self::Dolphin => (MARK.width(), MARK.height()),
+            // The water ends before the words, and before the line at the foot.
+            Self::Dolphin | Self::Act(_) => (room.min(60) - 4, tall.clamp(28, 44) - 1),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
             Self::Moving(animation) => (animation.width(), animation.height()),
-            Self::Portrait(_) => (Portrait::SIZE, Portrait::SIZE),
+            Self::Portrait(_) => Portrait::SIZE,
             Self::Number(number) | Self::Rings(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
         }
     }
 
     /// What goes on, or how it ended, where the picture says so.
-    fn act(&self, progress: Option<Progress>) -> Option<Act> {
+    fn happens(&self, progress: Option<Progress>) -> Option<Happens> {
         Some(match self {
-            Self::Icon(Icon::Check) => Act::Ended(Ending::Done, None),
-            Self::Icon(Icon::Warning) => Act::Ended(Ending::Failed, None),
-            Self::Icon(Icon::Stop) => Act::Ended(Ending::Stopped, None),
-            Self::Icon(icon) => Act::Goes(progress.and_then(|_| Scene::worked_on(*icon))?),
-            Self::Emitting(icon) => Act::Goes(Scene::sent_by(*icon)),
-            Self::Receiving(icon) => Act::Goes(Scene::heard_by(*icon)),
-            Self::Goes(scene) => Act::Goes(*scene),
-            Self::Ended(ending, scene) => Act::Ended(*ending, Some(*scene)),
+            Self::Icon(Icon::Check) => Happens::Ended(Ending::Done, None),
+            Self::Icon(Icon::Warning) => Happens::Ended(Ending::Failed, None),
+            Self::Icon(Icon::Stop) => Happens::Ended(Ending::Stopped, None),
+            Self::Icon(icon) => Happens::Goes(progress.and_then(|_| Scene::worked_on(*icon))?),
+            Self::Emitting(icon) => Happens::Goes(Scene::sent_by(*icon)),
+            Self::Receiving(icon) => Happens::Goes(Scene::heard_by(*icon)),
+            Self::Goes(scene) => Happens::Goes(*scene),
+            Self::Ended(ending, scene) => Happens::Ended(*ending, Some(*scene)),
             _ => return None,
         })
     }
 
-    /// Its middle is in the middle of `place`, and in this row.
-    fn draw(&self, canvas: &mut Canvas<'_>, place: Area, middle: i32, progress: Option<Progress>) {
-        let (width, height) = self.size();
-        let (x, y) = (place.center(width, height).x, middle - height / 2);
-        match (self.act(progress), self) {
-            (Some(Act::Goes(what)), _) => scene::play(canvas, place, middle, what, progress),
-            (Some(Act::Ended(ending, of)), _) => scene::end(canvas, place, middle, ending, of),
+    /// It is as large as [`Self::size`] says. Its middle is in the middle of `place`, and in this row.
+    fn draw(
+        &self,
+        canvas: &mut Canvas<'_>,
+        place: Area,
+        (width, height): (i32, i32),
+        middle: i32,
+        progress: Option<Progress>,
+    ) {
+        let area = Area::new(place.center(width, height).x, middle - height / 2, width, height);
+        let Area { x, y, .. } = area;
+        match (self.happens(progress), self) {
+            (Some(Happens::Goes(what)), _) => scene::play(canvas, place, middle, what, progress),
+            (Some(Happens::Ended(ending, of)), _) => scene::end(canvas, place, middle, ending, of),
             (None, Self::Icon(icon)) => canvas.draw_large(icon.drawing(), x, y),
-            (None, Self::Dolphin) => motion::draw_mark(canvas, x, y),
+            (None, Self::Dolphin) => act::look_around(&mut canvas.part(area)),
+            (None, Self::Act(act)) => act.draw(&mut canvas.part(area)),
             (None, Self::Large(drawing)) => canvas.draw(drawing, x, y),
             (None, Self::Moving(animation)) => canvas.play_since(animation, canvas.moment().age, x, y),
-            (None, Self::Portrait(portrait)) => portrait.draw(canvas, x, y),
+            (None, Self::Portrait(portrait)) => portrait.draw(&mut canvas.part(area)),
             // They are over their words, and not beside them: see `Message::draw_under`.
             _ => {}
         }
@@ -219,7 +231,6 @@ impl Message<'_> {
 
     /// With this in the place of its body. `is_found` is for what was found just now.
     fn draw_about(&self, body: Label<'_>, is_found: bool, canvas: &mut Canvas<'_>) {
-        let (_, height) = self.picture.size();
         let lines = |width| count_lines(self.heading, width, Weight::Bold) + body.lines(width, Weight::Regular);
         // In landscape the words are in the middle of their height, beside the picture.
         let words = |canvas: &mut Canvas<'_>, mut area: Area, align| {
@@ -230,10 +241,10 @@ impl Message<'_> {
             area.take_top(heading * LINE);
             canvas.write_target(body, area, align, Weight::Regular);
         };
-        let draw = |canvas: &mut Canvas<'_>, place: Area, middle: i32| {
+        let draw = |canvas: &mut Canvas<'_>, place: Area, size: (i32, i32), middle: i32| {
             // Nothing that moves touches the words, or the edge of the display.
             let place = place.inset(3, 0);
-            self.picture.draw(canvas, place, middle, self.progress);
+            self.picture.draw(canvas, place, size, middle, self.progress);
             if is_found {
                 scene::shine(canvas, place, middle);
             }
@@ -243,11 +254,13 @@ impl Message<'_> {
         // The words matter more than the picture, so a long text gets its place.
         let alone = area.inset(Self::edge(canvas.is_portrait()), 0);
         if canvas.is_portrait() {
-            let left = area.height - height - 6 - lines(alone.width) * LINE;
+            let room = area.height - 6 - lines(alone.width) * LINE;
+            let (width, height) = self.picture.size((area.width, room));
+            let left = room - height;
             if left >= 0 {
                 let air = (left / 2).min(16);
                 let place = area.take_top(air + height + 6);
-                draw(canvas, Area { height: place.height - 1, ..place }, place.y + air + height / 2);
+                draw(canvas, Area { height: place.height - 1, ..place }, (width, height), place.y + air + height / 2);
                 return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center);
             }
         } else {
@@ -257,12 +270,14 @@ impl Message<'_> {
                 // What moves needs some room on each side.
                 Picture::Emitting(_) | Picture::Receiving(_) | Picture::Goes(_) => 32,
                 // Its beak would touch the words.
-                Picture::Portrait(_) => Portrait::SIZE + 6,
+                Picture::Portrait(_) => Portrait::SIZE.0 + 6,
+                Picture::Dolphin | Picture::Act(_) => 36,
                 _ => 28,
             });
+            let (width, height) = self.picture.size((place.width, area.height));
             beside.width -= 2;
             if height <= area.height && lines(beside.width) * LINE <= area.height {
-                draw(canvas, place, place.y + place.height / 2);
+                draw(canvas, place, (width, height), place.y + place.height / 2);
                 return words(canvas, beside, Align::Left);
             }
         }

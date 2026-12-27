@@ -17,6 +17,9 @@ use crate::{Name, Piece, Play};
 /// How long the dolphin of the firmware stands in for an animation that cannot be read, before another one is tried.
 const STANDS: u32 = 60_000;
 
+/// The theme that comes with this firmware. It plays where the card has no animations of its own.
+const OURS: &str = "Oxi";
+
 /// The memory that a picture is read with. There is nothing in it for the next work.
 pub struct Bench {
     picture: [u8; Size::MOST_BYTES],
@@ -87,17 +90,30 @@ struct Picked {
     name: Name,
     butthurt: Span,
     level: Span,
-    /// It is not of the theme.
-    is_original: bool,
+    from: Source,
+}
+
+/// Whose list it is from.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Source {
+    Theme,
+    Original,
+    Ours,
+}
+
+impl Source {
+    fn home(self, theme: &str) -> Home<'_> {
+        match self {
+            Self::Theme => Home::Pack(theme),
+            Self::Original => Home::Original,
+            Self::Ours => Home::Pack(OURS),
+        }
+    }
 }
 
 impl Picked {
-    fn new(entry: &Entry<'_>, is_original: bool) -> Self {
-        Self { name: Name::of(entry.name), butthurt: entry.butthurt, level: entry.level, is_original }
-    }
-
-    fn home<'a>(&self, theme: &'a str) -> Home<'a> {
-        if self.is_original { Home::Original } else { Home::Pack(theme) }
+    fn new(entry: &Entry<'_>, from: Source) -> Self {
+        Self { name: Name::of(entry.name), butthurt: entry.butthurt, level: entry.level, from }
     }
 
     fn may_stay(&self, play: &Play) -> bool {
@@ -158,15 +174,18 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         opened.map(Some).or_else(none_of)
     }
 
-    /// The list of the theme when it has one, and else the original one. Says which.
-    async fn list(&mut self) -> Result<Option<(File, bool)>, Error> {
+    /// The list of the theme when it has one, and else the original one, and else that of ours. Says which.
+    async fn list(&mut self) -> Result<Option<(File, Source)>, Error> {
         let theme = self.play.theme.clone();
-        if !theme.as_str().is_empty()
-            && let Some(file) = self.open(Path::Manifest(Home::Pack(theme.as_str()))).await?
-        {
-            return Ok(Some((file, false)));
+        for from in [Source::Theme, Source::Original, Source::Ours] {
+            if from == Source::Theme && theme.as_str().is_empty() {
+                continue;
+            }
+            if let Some(file) = self.open(Path::Manifest(from.home(theme.as_str()))).await? {
+                return Ok(Some((file, from)));
+            }
         }
-        Ok(self.open(Path::Manifest(Home::Original)).await?.map(|file| (file, true)))
+        Ok(None)
     }
 
     /// Goes through the list on the card, so that none of it has to be in memory.
@@ -193,9 +212,9 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
     /// The one with this name when it still may play, or one by chance. The animations that Momentum has inside its firmware
     /// are not in ours, so they are never among them.
     async fn pick(&mut self, wanted: Option<&str>) -> Result<Option<Picked>, Error> {
-        let Some((mut file, is_original)) = self.list().await? else { return Ok(None) };
+        let Some((mut file, from)) = self.list().await? else { return Ok(None) };
         if let Some(wanted) = wanted {
-            let is_it = |entry: &Entry<'_>| (entry.name == wanted).then(|| Picked::new(entry, is_original));
+            let is_it = |entry: &Entry<'_>| (entry.name == wanted).then(|| Picked::new(entry, from));
             if let Some(picked) = self.find(&mut file, is_it).await? {
                 return Ok(Some(picked));
             }
@@ -208,16 +227,15 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         };
         self.find(&mut file, count).await?;
         let Some(mut draw) = tally.draw(u32::from_le_bytes(self.chance())) else { return Ok(None) };
-        let takes = |entry: &Entry<'_>| {
-            draw.takes(entry.weight, entry.name == last.as_str()).then(|| Picked::new(entry, is_original))
-        };
+        let takes =
+            |entry: &Entry<'_>| draw.takes(entry.weight, entry.name == last.as_str()).then(|| Picked::new(entry, from));
         self.find(&mut file, takes).await
     }
 
     /// Plays one until it is time for another. Says whether all of it could be read.
     async fn perform(&mut self, picked: &Picked, stood: Option<oxiflipper_packs::Stood>) -> Result<bool, Error> {
         let theme = self.play.theme.clone();
-        let (home, name) = (picked.home(theme.as_str()), picked.name.as_str());
+        let (home, name) = (picked.from.home(theme.as_str()), picked.name.as_str());
         let Some(mut meta) = self.open(Path::Animation { home, name }).await? else { return Ok(false) };
         let mut reader = AnimationReader::new();
         let reading = self.tools.files.read_text(&mut meta, Place::START, |part| {

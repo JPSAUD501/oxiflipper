@@ -6,12 +6,15 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod act;
 mod action;
 mod animation;
 pub mod brand;
 mod canvas;
 mod color;
+mod cover;
 mod curve;
+pub mod dolphin;
 mod drawing;
 mod frame;
 mod glide;
@@ -26,14 +29,15 @@ mod message;
 mod motion;
 mod new_name;
 mod numerals;
+mod opening;
 mod pad;
 mod page;
 mod panel;
 mod passage;
 mod path;
 mod pins;
-mod portrait;
 mod scene;
+mod shape;
 mod shapes;
 mod signal;
 mod status;
@@ -45,6 +49,7 @@ mod value;
 mod view;
 mod words;
 
+pub use act::{Act, Face, LevelUp, Portrait};
 pub use action::{Action, Meaning, Needs, ROW, Takes};
 pub use animation::Animation;
 #[doc(hidden)]
@@ -72,7 +77,6 @@ pub use page::{Bytes, Page, Reading};
 pub use panel::{Button, Fixture, Panel};
 pub use passage::{From, Passage, Way, Went};
 pub use path::{inside, is_same_path};
-pub use portrait::{Face, Grown, Portrait};
 pub use scene::{Ending, Past, Scene};
 pub use signal::{Color, Light, Pattern, Rhythm, Signal};
 pub use status::{Battery, Gauge, Ground, Mark, Status};

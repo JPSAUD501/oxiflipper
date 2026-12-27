@@ -91,7 +91,8 @@ enum Screen {
     Typing(Keyboard),
     Battery(Scroll),
     Card(Scroll),
-    About(Scroll),
+    /// The version, and all that is known of the device once the person goes on.
+    About(Option<Scroll>),
     /// The person may take the card out.
     Out,
     /// How far it is, once it measures.
@@ -170,7 +171,7 @@ const LEAVES: [&str; 10] = [
 const FROM_INSIDE: &str = "inside";
 /// Screens of other areas that keys lead to from here.
 const REPAIR: &str = "update.repair";
-const INTRO: &str = "home.start.language";
+const INTRO: &str = "home.start.greeting";
 
 /// The longest name that phones and USB take.
 const NAME_LENGTH: usize = 8;
@@ -178,7 +179,7 @@ const YEARS: core::ops::RangeInclusive<u16> = 2000..=2099;
 
 impl Default for Settings {
     fn default() -> Self {
-        Self::new(Screen::About(Scroll::default()))
+        Self::new(Screen::About(None))
     }
 }
 
@@ -453,7 +454,7 @@ impl Settings {
         match item {
             Item::Open(page) => return self.open_page(page, around.settings()),
             Item::Area(area) => return Step::Go(Route::to(area.name())),
-            Item::About => return self.show_next(Screen::About(top())),
+            Item::About => return self.show_next(Screen::About(None)),
             Item::Language(language) => {
                 around.change_device().language = language;
                 return self.back(around.settings());
@@ -660,9 +661,16 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
-            Screen::About(_) if is_ok && around.has(INTRO) => Step::Go(Route::to(INTRO)),
+            Screen::About(None) if is_ok || touch == Touch::Press(Key::Down) => {
+                self.show_next(Screen::About(Some(Scroll::default())))
+            }
+            Screen::About(None) => stay,
+            Screen::About(Some(_)) if is_ok && around.has(INTRO) => Step::Go(Route::to(INTRO)),
             Screen::Ready { puts_back: true } if is_ok => Step::Go(Route::to(REPAIR)),
-            Screen::Battery(scroll) | Screen::Card(scroll) | Screen::About(scroll) | Screen::Speeds(_, scroll) => {
+            Screen::Battery(scroll)
+            | Screen::Card(scroll)
+            | Screen::About(Some(scroll))
+            | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay
             }
@@ -901,7 +909,7 @@ impl Area for Settings {
             "card.format" => Screen::Asks(Asks::Format, 0),
             "reset" => Screen::Asks(Asks::Reset, 0),
             "wipe" => Screen::Asks(Asks::Wipe, 0),
-            "about" => Screen::About(Scroll::default()),
+            "about" => Screen::About(Some(Scroll::default())),
             entry => {
                 let page = Page::of(entry)?;
                 let item = row.and_then(|row| page.items(settings.clock.date).get(row).copied());
@@ -1184,6 +1192,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", asks(Asks::EraseAfterTen));
     give("", list(Page::LockShows));
     give("seconds", on(Page::LockShows, Item::Set(Named::LockShowsSeconds)));
+    give("cover", on(Page::LockShows, Item::Set(Named::LockShowsSlides)));
     give("", Settings::new(Screen::Guide(top())));
     give("", list(Page::Length));
     give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));
@@ -1199,9 +1208,10 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", Settings::new(Screen::Points(Dial::new("0120"))));
 
     give("", on(Page::Language, Item::Language(Language::English)));
-    give("", known(Settings::new(Screen::About(top()))));
-    give("rest", known(Settings::new(Screen::About(Scroll::down(24)))));
-    give("unknown", Settings::new(Screen::About(top())));
+    give("", Settings::new(Screen::About(None)));
+    give("", known(Settings::new(Screen::About(Some(top())))));
+    give("rest", known(Settings::new(Screen::About(Some(Scroll::down(24))))));
+    give("unknown", Settings::new(Screen::About(Some(top()))));
 }
 
 fn made_up_power() -> Power {

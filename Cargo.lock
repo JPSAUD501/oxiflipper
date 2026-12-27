@@ -2366,6 +2366,7 @@ dependencies = [
  "object",
  "oxiflipper-archive",
  "oxiflipper-rescue",
+ "oxiflipper-themes",
  "oxiflipper-update",
 ]
 
@@ -2668,6 +2669,17 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-dolphin"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-animations",
+ "oxiflipper-design",
+ "oxiflipper-gallery",
+ "oxiflipper-ui",
+ "png",
 ]
 
 [[package]]

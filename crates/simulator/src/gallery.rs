@@ -6,7 +6,7 @@ use std::{error::Error, path::Path};
 
 use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Motion, Turn, Weight};
 use oxiflipper_gallery::{
-    EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PASSAGES, PICTURES, PIECES, Pose, SCENES, SCREENS, SHAPES,
+    ACTS, EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PASSAGES, PICTURES, PIECES, Pose, SCENES, SCREENS, SHAPES,
 };
 use oxiflipper_ui::Language;
 
@@ -14,6 +14,8 @@ use crate::sheet::Sheet;
 
 /// How many pictures there are of each thing that moves.
 const MOMENTS: usize = 10;
+/// The same for what the dolphin does, after the first one.
+const OF_AN_ACT: u32 = 15;
 
 /// Draws them, and refuses a screen with words that cannot be read.
 pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
@@ -66,6 +68,25 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
             }
         }
         Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("scenes.{name}.png")))?;
+        let mut frames = Vec::new();
+        for (act, lasts, draw) in ACTS {
+            for moment in 0..=OF_AN_ACT {
+                let age = lasts * moment / OF_AN_ACT;
+                let mut frame = Frame::new();
+                draw(
+                    &mut Canvas::new(
+                        &mut frame,
+                        turn,
+                        Moment { now: age, age, motion: Motion::Full, ..Moment::default() },
+                    ),
+                    Language::English,
+                );
+                check(&format!("{act} in {name}, after {age} ms"), &frame, Fit::Shortened)?;
+                frames.push(frame);
+            }
+        }
+        Sheet { scale: 2, columns: OF_AN_ACT as usize + 1, turn }
+            .save(&frames, &folder.join(format!("acts.{name}.png")))?;
     }
     let sketch = |draw: fn(&mut Canvas<'_>), time: u32| {
         let mut frame = Frame::new();

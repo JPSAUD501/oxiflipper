@@ -106,16 +106,6 @@ pub const PASSAGES: &[Passage] = &[
         },
         then: |gallery| gallery.tap(Key::Ok),
     },
-    Passage {
-        name: "off",
-        before: |mut gallery| {
-            gallery = gallery.hold(Key::Back).press_slowly(&[Key::Up]);
-            let ok = gallery.turn().pressed(Key::Ok);
-            gallery.down(ok);
-            gallery.after(HOLD - 10)
-        },
-        then: |gallery| gallery.pass(10),
-    },
 ];
 
 /// The quick panel comes with the next hundredth of a second.

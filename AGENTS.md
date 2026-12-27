@@ -64,6 +64,7 @@ cargo firmware                                  # links only if it fits beside t
 cargo budget                                    # what it takes, and that no part from the card is too large
 cargo modules --example module_test             # what is loaded from the card, and a firmware that loads it
 cargo screens && cargo gallery && cargo brand   # must leave no difference in git
+cargo dolphin                                   # the same, for the dolphin that moves and its theme
 cargo protocol                                  # the same, for the types made from the .proto files
 ```
 

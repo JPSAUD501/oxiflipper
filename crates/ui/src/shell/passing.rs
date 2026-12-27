@@ -5,7 +5,7 @@
 
 use oxiflipper_design::{FRAME, Frame, From, Key, Motion, Passage, Past, STEP, Turn, Way, Went};
 
-use super::{BLINK, Scene, Shell};
+use super::{BLINK, LIT, Scene, Shell};
 use crate::{
     app::{App, Change},
     beside::Beside,
@@ -81,6 +81,14 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// The person is done with the device, so its light goes off once the cover is down. What lights it from here on keeps
+    /// it as always, and one that is off already stays so.
+    pub(super) fn darken_behind_the_cover(&mut self) {
+        let comes_down = self.settings.display.motion == Motion::Full && self.settings.lock_shows.slides;
+        let left = if comes_down { Way::Shut.lasts() } else { 0 };
+        self.lit = self.lit.filter(|_| self.is_awake()).map(|_| self.now.wrapping_sub(LIT - left));
+    }
+
     /// What the picture before this one showed of the same thing.
     pub(super) fn past(&self) -> Past {
         let is_uncovered = self.passing.layer != Layer::Area && self.layer() == Layer::Area;
@@ -106,6 +114,13 @@ impl<A: App> Shell<A> {
         }
         // Where it only says something else, the way that it is on leads there.
         let way = if held != turn { Some(Way::turn(held, turn)) } else { way(from, layer, went, before, after) };
+        // Something on the new picture may bring it in, or the person wants the cover to be simply there.
+        let is_there =
+            after.comes_in() || matches!(way, Some(Way::Shut | Way::Lift)) && !self.settings.lock_shows.slides;
+        if is_there {
+            self.passing.passage = None;
+            return;
+        }
         let Some(way) = way else { return };
         self.set_out(before, way);
         let (Some(passage), Some(after)) = (&self.passing.passage, &self.shown) else { return };

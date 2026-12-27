@@ -3,7 +3,7 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Icon, Journey, Line, List, Message, Name, Page, Picture, Progress,
+    Act, Action, Content, Detail, Details, Fact, Icon, Journey, Line, List, Message, Name, Page, Picture, Progress,
     Question, Row, Text, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -100,7 +100,7 @@ impl Update {
                 let action = if is_without { Some(Action::press(say(REPAIR)).commits()) } else { close };
                 to.view(
                     "done",
-                    &View { action, more, ..View::new(title, message(Picture::Dolphin, say(UPDATED), body)) },
+                    &View { action, more, ..View::new(title, message(Picture::Act(Act::Cheers), say(UPDATED), body)) },
                 );
             }
             Screen::Last { scroll } => match &self.last {
