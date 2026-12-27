@@ -2,6 +2,7 @@
 
 /// The hash of FIPS 180-4 that is no longer safe to sign with, for the codes and the files that still have it. It does not
 /// branch on what it is given.
+#[derive(Clone)]
 pub struct Sha1 {
     state: [u32; 5],
     block: [u8; 64],

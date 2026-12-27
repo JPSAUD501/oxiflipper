@@ -168,6 +168,7 @@ impl Authenticator {
         }
     }
 
+    #[inline(never)]
     pub(crate) fn save_settings(&mut self, with: &mut With<'_>) -> Change {
         match &self.book {
             Some(book) if book.settings != self.settings => {

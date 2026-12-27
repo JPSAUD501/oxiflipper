@@ -14,7 +14,7 @@ use core::{cell::RefCell, fmt::Write as _};
 use oxiflipper_design::{Line, Turn};
 use oxiflipper_kit::{
     Answer as Known, App, Ask, BatteryDetails, Block, Bytes, Change, Crypt, Deed, Device, Entry, Fact, Files, Glow,
-    Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, SAMPLES,
+    Language, LogLevel, MOST_FACTS, Modules, News, NoKey, NoRandom, Note, Over, Part, Random, Rgb, Right, Rights, SAMPLES,
     STROKES, Sound, Space, Stroke, Trouble, Typed, With, bluetooth::Name, is_closed_known,
 };
 
@@ -135,8 +135,8 @@ impl<A: App> Inside<A> {
                 return if is_for_it { Ok(air::pulses(app, part, most, with, firmware)) } else { Err(TooMuch) };
             }
             (Kept::News, Some(app)) => {
-                // An app without rights only hears of letters, and then the others take no room in it.
-                let has_none = const { A::RIGHTS.bits() == 0 && !A::IS_LED };
+                // An app that uses nothing of the hardware only hears of letters, and then the others take no room in it.
+                let has_none = const { uses_no_hardware::<A>() && !A::IS_LED };
                 let raw =
                     if const { A::RIGHTS.has(Right::Radio) } { air::raw(app, length, with, firmware) } else { None };
                 let did = match raw {
@@ -356,6 +356,13 @@ fn news<A: App, const MOST: usize>(
     let told: Told<'_> = told.open().map_err(|Bad| TooMuch)?;
     let did = told.tell::<A, _>(|news| app.news(news, with)).map_err(|Bad| TooMuch)?;
     Ok(did.unwrap_or(Change::Stay))
+}
+
+/// Whether its rights are only about what is in the device, or about keys that the firmware types for it.
+const fn uses_no_hardware<A: App>() -> bool {
+    let quiet = Rights::NONE.with(Right::Identity);
+    let quiet = if A::HAS_LINKS { quiet } else { quiet.with(Right::Keyboard) };
+    A::RIGHTS.and(quiet).bits() == A::RIGHTS.bits()
 }
 
 /// What a person typed on a computer.

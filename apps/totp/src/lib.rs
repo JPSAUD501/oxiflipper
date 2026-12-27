@@ -11,6 +11,7 @@
 mod draw;
 mod editor;
 mod faces;
+mod hash;
 mod icon;
 mod options;
 mod scenes;
@@ -610,7 +611,10 @@ impl Authenticator {
         }
     }
 
+    // What makes a job is not a part of what calls it: a job is a kilobyte, and it would be on the stack for every key.
+
     /// The next code of an account that counts its uses.
+    #[inline(never)]
     fn count_on(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let mut account = self.shown.account.clone();
@@ -619,27 +623,30 @@ impl Authenticator {
         Ok(self.run(job, After::Show(self.index), Way::Home))
     }
 
+    #[inline(never)]
     fn shift(&mut self, after: After, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let job = Job::shift(with.files, book, self.index, self.place)?;
         Ok(self.run(job, after, Way::Home))
     }
 
+    #[inline(never)]
     fn delete(&mut self, index: usize, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let job = Job::delete(with.files, book, index)?;
         Ok(self.run(job, After::Deleted, Way::Home))
     }
 
-    fn keys(&self) -> impl Iterator<Item = Stroke> {
-        let Settings { layout, delay, .. } = self.settings;
-        let ends = self.shown.account.ends;
-        self.shown.code.into_iter().flat_map(move |code| strokes(code, layout, ends, delay))
+    fn give_strokes(&self, give: &mut dyn FnMut(Stroke)) {
+        if let Some(code) = self.shown.code {
+            strokes(code, self.settings.layout, self.shown.account.ends, self.settings.delay, give);
+        }
     }
 
     fn type_code(&mut self, through: Through, with: &With<'_>) -> Change {
         self.is_typing = true;
-        let count = self.keys().count() as u32;
+        let mut count = 0;
+        self.give_strokes(&mut |_| count += 1);
         Change::Ask(Ask::Type { title: WORDS.of(with.language).type_it, through, count })
     }
 
@@ -653,6 +660,7 @@ impl Authenticator {
         }
     }
 
+    #[inline(never)]
     fn show_qr(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(lock) = &self.lock else { return Ok(Change::Stay) };
         let account = &self.shown.account;
@@ -952,6 +960,8 @@ impl App for Authenticator {
     /// The lock of the secrets has the number of the chip in it.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard).with(Right::Identity);
 
+    const HAS_LINKS: bool = false;
+
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
@@ -1166,7 +1176,14 @@ impl App for Authenticator {
                 with.sound.play(&[74, 64, 53].map(|key| Note::new(Pitch::key(key), 50)));
             }
         }
-        into.iter_mut().zip(self.keys().skip(from as usize)).map(|(place, stroke)| *place = stroke).count()
+        let (mut at, mut count) = (0, 0);
+        self.give_strokes(&mut |stroke| {
+            if at >= from && let Some(place) = into.get_mut(count) {
+                (*place, count) = (stroke, count + 1);
+            }
+            at += 1;
+        });
+        count
     }
 
     fn wakes(&self) -> Option<u32> {

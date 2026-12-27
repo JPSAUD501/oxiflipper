@@ -402,8 +402,8 @@ fn read_folder(
 }
 
 /// A file, byte by byte.
-struct Source<'a> {
-    files: &'a mut dyn Files,
+pub struct Source<'a> {
+    pub(crate) files: &'a mut dyn Files,
     name: &'a str,
     /// Where the next piece starts.
     from: u32,

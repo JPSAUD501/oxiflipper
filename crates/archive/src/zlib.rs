@@ -59,7 +59,7 @@ impl Zlib {
                         return Err(ZlibFault::NoRoom);
                     }
                     let count = self.inflate.step(input, window, from..window.len()).map_err(|Damaged| {
-                        if self.inflate.looks_past(window) { ZlibFault::NoRoom } else { ZlibFault::Damaged }
+                        if self.inflate.past(window).is_some() { ZlibFault::NoRoom } else { ZlibFault::Damaged }
                     })?;
                     self.at = (from + count) % window.len();
                     if self.inflate.is_over() {
@@ -93,6 +93,22 @@ impl Zlib {
                 }
             }
         }
+    }
+
+    /// After [`ZlibFault::NoRoom`], for who kept what was in the window before: how far back the copy is from, counted from
+    /// the end of all that came, and how many bytes of it [`Zlib::give`] takes next.
+    pub fn wants(&self, window: &[u8]) -> Option<(usize, usize)> {
+        self.inflate.past(window).map(|(back, count)| (back, count.min(window.len() - self.at)))
+    }
+
+    /// Goes on with the start of what [`Zlib::wants`]. The bytes are the next ones, as those of [`Zlib::next`].
+    pub fn give(&mut self, bytes: &[u8], window: &mut [u8]) {
+        for (place, byte) in window[self.at..].iter_mut().zip(bytes) {
+            *place = *byte;
+        }
+        self.sum.add(bytes);
+        self.inflate.came(bytes.len());
+        self.at = (self.at + bytes.len()) % window.len().max(1);
     }
 
     /// Whether all of it came, with the sum at its end.

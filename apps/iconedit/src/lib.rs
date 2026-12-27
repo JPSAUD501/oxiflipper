@@ -243,28 +243,6 @@ impl Player {
 }
 
 impl IconEdit {
-    fn new(language: Language) -> Self {
-        Self {
-            album: Album::default(),
-            name: line(WORDS.of(language).new_name),
-            is_named: false,
-            place: Line::default(),
-            own: Own::default(),
-            is_unsaved: false,
-            draft: None,
-            is_kept: false,
-            pen: Pen::new(Tool::Dots, Size::FIRST),
-            screen: Screen::Menu,
-            tab: DRAW,
-            rows: [0; TABS.len()],
-            size_row: 1,
-            other_size: Size::FIRST,
-            format_row: 0,
-            zoom: None,
-            piece: Piece::NONE,
-        }
-    }
-
     fn change(&mut self) {
         (self.is_unsaved, self.is_kept) = (true, false);
     }
@@ -302,16 +280,16 @@ impl IconEdit {
     }
 
     /// Another picture is in the album, and the pen goes to its first place.
-    fn begin(&mut self, name: &str, place: &str) {
+    fn begin_with(&mut self, name: &str, place: &str) {
         (self.name, self.place) = (line(name), line(place));
-        (self.own, self.zoom) = (Own::default(), None);
+        (self.own, self.zoom) = (Own::NONE, None);
         (self.pen, self.tab) = (Pen::new(self.pen.tool, self.album.size()), DRAW);
     }
 
     fn start(&mut self, size: Size, with: &mut With<'_>) -> Change {
         self.settle(with);
         self.album.clear(size);
-        self.begin(WORDS.of(with.language).new_name, "");
+        self.begin_with(WORDS.of(with.language).new_name, "");
         self.is_named = false;
         self.draw_on()
     }
@@ -345,7 +323,7 @@ impl IconEdit {
         let name = name_of(file, "");
         let place = cut(file, ..file.len() - name.len());
         let end = name.rfind('.').filter(|end| *end > 0 && !opened.is_folder).unwrap_or(name.len());
-        self.begin(cut(name, ..end), place);
+        self.begin_with(cut(name, ..end), place);
         self.is_named = true;
         if is_here && opened.is_ours && opened.is_whole {
             let count = self.album.count();
@@ -357,7 +335,7 @@ impl IconEdit {
 
     /// The picture that is in the album now was not saved the last time.
     fn restore(&mut self, draft: Draft, name: &str) -> Change {
-        self.begin(name, "");
+        self.begin_with(name, "");
         let is_new = |words: &Words| words.new_name == name;
         self.is_named = !is_new(&WORDS.english) && !is_new(&WORDS.portuguese);
         self.draft = Some(draft);
@@ -367,7 +345,7 @@ impl IconEdit {
 
     fn rename(&mut self, name: &str) {
         if self.name.as_str() != name {
-            (self.name, self.own) = (line(name), Own::default());
+            (self.name, self.own) = (line(name), Own::NONE);
             self.change();
         }
         self.is_named = true;
@@ -910,11 +888,32 @@ impl App for IconEdit {
 
     /// It types the picture on a computer.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);
+    const HAS_LINKS: bool = false;
 
     const SCENES: &'static [Scene] = SCENES;
 
-    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        Self::new(with.language)
+    const CLOSED: Option<Self> = Some(Self {
+        album: Album::NEW,
+        name: Line::new(),
+        is_named: false,
+        place: Line::new(),
+        own: Own::NONE,
+        is_unsaved: false,
+        draft: None,
+        is_kept: false,
+        pen: Pen::new(Tool::Dots, Size::FIRST),
+        screen: Screen::Menu,
+        tab: DRAW,
+        rows: [0; TABS.len()],
+        size_row: 1,
+        other_size: Size::FIRST,
+        format_row: 0,
+        zoom: None,
+        piece: Piece::NONE,
+    });
+
+    fn begin(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.name = line(WORDS.of(with.language).new_name);
     }
 
     fn opened(&mut self, file: Option<&str>, with: &mut With<'_>) {

@@ -266,6 +266,7 @@ impl Authenticator {
         Change::Ask(ask)
     }
 
+    #[inline(never)]
     fn save_draft(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let words = WORDS.of(with.language);
         let (Some(book), Some(lock)) = (&self.book, &self.lock) else { return Ok(Change::Stay) };
