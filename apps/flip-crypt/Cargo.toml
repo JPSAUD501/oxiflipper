@@ -8,7 +8,6 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-aes = { version = "0.9", default-features = false, features = ["zeroize"] }
 md2 = { version = "0.11", default-features = false }
 oxiflipper-design.workspace = true
 oxiflipper-hash.workspace = true
@@ -19,8 +18,10 @@ rc4 = { version = "0.2", default-features = false, features = ["zeroize"] }
 zeroize = { version = "1.9", default-features = false }
 
 [dev-dependencies]
+aes = { version = "0.9", default-features = false }
 oxiflipper-golden.workspace = true
 oxiflipper-stage.workspace = true
+proptest.workspace = true
 
 [lints]
 workspace = true

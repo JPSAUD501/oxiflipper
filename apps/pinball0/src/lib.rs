@@ -25,12 +25,11 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, AtEnd, Both, Change, Files, GameOver, Glow, Group, Language, NotSaved, Origin, Rgb, Scene,
-    Trouble, With, file_named, name_of,
+    Shipped, Trouble, With, file_named, name_of,
 };
 
 use game::{Event, Game, Phase, TURN};
-use json::Source;
-use ours::{GAMES, OURS, Ours};
+use ours::{GAMES, OURS, Ours, TABLES};
 use point::Point;
 use settings::Settings;
 use table::{Side, Wrong};
@@ -131,10 +130,15 @@ fn count(number: u32) -> Line {
 
 impl Table {
     fn read(&self, game: &mut Game, files: &mut dyn Files) -> Result<(), Wrong> {
-        game.table.read(match self {
-            Self::Ours(at) => Source::Ours(OURS[*at].text),
-            Self::Card(file) => Source::File(files, file.as_str()),
-        })
+        let ours;
+        let file = match self {
+            Self::Ours(at) => {
+                ours = Line::from_format(format_args!("/assets/{}.json", OURS[*at].id));
+                &ours
+            }
+            Self::Card(file) => file,
+        };
+        game.table.read(&mut |from, piece| files.read(file.as_str(), from, piece))
     }
 
     /// What the person calls it. Two digits at the start of a file only give the order of Momentum's list.
@@ -556,6 +560,7 @@ impl App for Pinball0 {
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
+    const FILES: &'static [Shipped] = &TABLES;
 
     const CLOSED: Option<Self> = Some(Self {
         screen: Screen::Menu,

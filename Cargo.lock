@@ -2889,6 +2889,7 @@ dependencies = [
  "oxiflipper-ndef",
  "oxiflipper-qr",
  "oxiflipper-stage",
+ "proptest",
  "rc4",
  "zeroize",
 ]
