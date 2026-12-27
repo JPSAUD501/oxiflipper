@@ -250,7 +250,7 @@ impl Lock<'_> {
         let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 + if is_beside { 0 } else { LINE } };
         if !portrait {
             // A time with its seconds needs more room than the dolphin does.
-            area.take_left(56.min(whole.width - time - 2));
+            area.take_left(56.min(whole.width - time - 2).max(0));
         }
         let words = [(self.date, Weight::Regular), (self.note, Weight::Bold), (self.hint, Weight::Regular)];
         // Over a picture they have a line around them.
@@ -296,7 +296,7 @@ impl Lock<'_> {
             let up = if words == self.hint { nods } else { 0 };
             canvas.write_lines(words, Area { y: area.y + up, ..area }, Align::Center, weight);
         }
-        let width = Weight::Regular.width(self.hint) + 4;
+        let width = Weight::Regular.width_or_more(self.hint) + 4;
         let hint = Area::new(area.x + (area.width - width) / 2, y + tall - LINE - 1, width, ROW);
         let full = canvas.filled(width, self.down_for);
         canvas.fill_to(hint, full);

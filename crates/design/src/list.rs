@@ -210,11 +210,15 @@ impl<'a> Row<'a> {
         Places { name, has_label, is_label_last, is_under }
     }
 
+    /// How many lines the name takes where the action comes after the last of them, and how wide that one is.
+    fn shape(&self, places: &Places) -> Option<(i32, i32)> {
+        places.is_label_last.then(|| self.name.shape(places.name.width, Weight::Regular))
+    }
+
     /// Whether the action has a line of its own, when the name has this many at most.
-    fn needs_line(&self, places: &Places, most: i32) -> bool {
-        let (count, last) = self.name.shape(places.name.width, Weight::Regular);
+    fn needs_line(&self, places: &Places, shape: Option<(i32, i32)>, most: i32) -> bool {
         let label = self.told().map_or(0, |action| action.width() + 7);
-        places.is_label_last && (count > most || last + label > places.name.width)
+        shape.is_some_and(|(count, last)| count > most || last + label > places.name.width)
     }
 
     /// The action whose words have to be there: with two of them, the one that is held.
@@ -247,8 +251,10 @@ impl<'a> Row<'a> {
     fn lines(&self, width: i32, portrait: bool) -> i32 {
         let places = self.places(width, portrait, true);
         let value = if places.is_under { self.detail.lines(width, true) } else { 0 };
-        let own = i32::from(self.needs_line(&places, i32::MAX));
-        self.name.lines(places.name.width, Weight::Regular).max(1) + own + value
+        let shape = self.shape(&places);
+        let own = i32::from(self.needs_line(&places, shape, i32::MAX));
+        let count = shape.map_or_else(|| self.name.lines(places.name.width, Weight::Regular), |(count, _)| count);
+        count.max(1) + own + value
     }
 
     /// The same upright for the others, whose names would all look alike on one line. A longer one has its middle cut.
@@ -303,10 +309,11 @@ impl<'a> Row<'a> {
         // A long name and a long value share the lines, and both go by. What OK does keeps its place beside them.
         let all = (canvas.height() - 1) / LINE;
         let least = self.name.lines_up_to((all - i32::from(is_label_last)) / 2, name.width, Weight::Regular).max(1);
-        let most_value = all - least - i32::from(self.needs_line(&places, least));
+        let shape = self.shape(&places);
+        let most_value = all - least - i32::from(self.needs_line(&places, shape, least));
         let value = if is_under { self.detail.lines(width, true).min(most_value) } else { 0 };
         let most = all - value;
-        let own = i32::from(self.needs_line(&places, most));
+        let own = i32::from(self.needs_line(&places, shape, most));
         // What a press does is there beside what a held key does, when the name leaves room for both.
         let press = self
             .action
@@ -618,8 +625,8 @@ impl List<'_> {
             && (0..self.count).map(|at| self.tall_of(at, selected, room)).sum::<i32>() <= height;
         let room = Room { width: room.width - if is_whole { 0 } else { BAR }, ..room };
         let tall = |index| self.tall_of(index, selected, room);
-        let own = tall(selected).min(height);
-        let free = height - own;
+        let own = self.height_of(selected, selected, room);
+        let free = height - (own + room.air_under(own)).min(height);
         let (mut first, mut end) = (selected, selected + 1);
         let (mut above, mut below) = (0, 0);
         // The selected row stays in the middle, so what comes next is always in sight. Where the list ends there is more
@@ -648,20 +655,20 @@ impl List<'_> {
         // A row of several lines may not fit in what is left, and then it has one.
         let left = free - above - below;
         end += usize::from(end < self.count && left >= ROW);
-        Sight { room, is_whole, first, end, top: (left - 1).min(0) }
+        Sight { room, is_whole, first, end, selected: own, top: (left - 1).min(0) }
     }
 
     #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
         let Some(selected) = self.selected() else { return };
         let room = Room::of(canvas);
-        let Sight { is_whole, room, first, end, top } = self.sight(selected, room);
+        let Sight { is_whole, room, first, end, selected: tallest, top } = self.sight(selected, room);
         let mut kept = Kept { count: self.count, selected, first, top, ..Kept::default() };
         canvas.draws_row(selected);
         let mut own = Area::new(0, 0, room.width, 0);
         let mut y = top;
         for index in first..end {
-            let tall = self.height_of(index, selected, room);
+            let tall = if index == selected { tallest } else { self.height_of(index, selected, room) };
             let place = Area::new(0, y, room.width, tall.min(room.height - y));
             (self.row)(index, &mut |row| {
                 if let Some(name) = kept.names.get_mut(index - first) {
@@ -686,7 +693,7 @@ impl List<'_> {
             let bar = canvas.area().take_right(BAR);
             scroll_bar(&mut canvas.part(bar), first as i32, (end - first) as i32, self.count as i32);
         }
-        kept.more = self.tall_of(selected, selected, room) - self.tall_of(selected, NONE, room);
+        kept.more = tallest + room.air_under(tallest) - self.tall_of(selected, NONE, room);
         let under = |other: usize| {
             let (from, to) = (other.min(first), other.max(first));
             let mut far = 0;
@@ -770,6 +777,8 @@ struct Sight {
     first: usize,
     /// The one after the last of them.
     end: usize,
+    /// How tall the selected one is.
+    selected: i32,
     /// Where the first one starts.
     top: i32,
 }

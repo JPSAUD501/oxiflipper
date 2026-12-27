@@ -768,7 +768,8 @@ impl Lines for Known<'_> {
         let Some(fact) = self.facts.get(of / 2) else { return (LINE, None) };
         if of.is_multiple_of(2) {
             let tall = ROW + self.air(start);
-            if Details::beside(fact, self.width, self.is_exact).is_some() {
+            // One that goes on has no room for a value.
+            if start == 0 && Details::beside(fact, self.width, self.is_exact).is_some() {
                 return (tall, following());
             }
             if let Some(next) = self.cut_name(fact, start).next {
@@ -839,7 +840,7 @@ impl Known<'_> {
     }
 
     fn draw_name(&self, canvas: &mut Canvas<'_>, fact: &Fact<'_>, start: usize, y: i32) {
-        let value = Details::beside(fact, self.width, self.is_exact);
+        let value = if start == 0 { Details::beside(fact, self.width, self.is_exact) } else { None };
         let name = if value.is_some() { fact.name } else { &fact.name[start..][..self.cut_name(fact, start).end] };
         let line = Area::new(2, y + 1, self.width - 4 - value.map_or(0, |value| value + 4), LINE);
         canvas.write_lines(name.trim_end(), line, Align::Left, Weight::Regular);

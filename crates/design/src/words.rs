@@ -3,6 +3,8 @@
 //! Text with more than one kind of letter: some of its words in another weight, or turned over, and letters that an app
 //! brings.
 
+use core::str::CharIndices;
+
 use crate::{
     Drawing,
     canvas::{Area, Canvas},
@@ -48,12 +50,32 @@ struct Row {
     is_split: bool,
 }
 
-fn letters<'a>(spans: &'a [Span<'a>], from: Place) -> impl Iterator<Item = (Place, char)> {
-    spans.iter().enumerate().skip(from.0).flat_map(move |(at, span)| {
-        let start = if at == from.0 { from.1 } else { 0 };
-        let rest = span.text.get(start..).unwrap_or("");
-        rest.char_indices().map(move |(byte, letter)| ((at, start + byte), letter))
-    })
+/// The letters of all the spans from a place on, each with its own.
+struct Letters<'a> {
+    spans: &'a [Span<'a>],
+    at: usize,
+    start: usize,
+    rest: CharIndices<'a>,
+}
+
+fn letters<'a>(spans: &'a [Span<'a>], (at, start): Place) -> Letters<'a> {
+    let rest = spans.get(at).and_then(|span| span.text.get(start..)).unwrap_or("");
+    Letters { spans, at, start, rest: rest.char_indices() }
+}
+
+impl Iterator for Letters<'_> {
+    type Item = (Place, char);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some((byte, letter)) = self.rest.next() {
+                return Some(((self.at, self.start + byte), letter));
+            }
+            let span = self.spans.get(self.at + 1)?;
+            (self.at, self.start, self.rest) = (self.at + 1, 0, span.text.char_indices());
+        }
+    }
 }
 
 /// The lines of a text no wider than this. A line ends where that of our words does.
