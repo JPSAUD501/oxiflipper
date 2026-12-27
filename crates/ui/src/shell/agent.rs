@@ -163,6 +163,8 @@ impl<A: App> Shell<A> {
     /// When its code comes from the card first, it is [`ProblemCode::Busy`], and [`Shell::waited`] says when to ask again,
     /// with the same number.
     ///
+    /// It may take more than one work. The others come from [`Shell::order`], and [`Shell::is_unfinished`] says when it is over.
+    ///
     /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
     /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
@@ -186,8 +188,9 @@ impl<A: App> Shell<A> {
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
         let work = work.ok_or(ProblemCode::Failed)?;
+        self.rest = None;
         let order = self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false });
-        self.given.iter_mut().for_each(|given| given.is_by_name = true);
+        self.given.iter_mut().for_each(|given| (given.is_by_name, given.lets) = (true, effect));
         Ok(order)
     }
 

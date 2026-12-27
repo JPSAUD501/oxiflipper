@@ -148,6 +148,7 @@ impl<A: App> Shell<A> {
             self.gives_up(ProblemCode::StoppedByPerson);
         }
         self.askers.forget_program();
+        self.rest = self.rest.filter(|rest| rest.by() != By::Agent);
         if let Some(given) = self.given.as_mut().filter(|given| given.by == By::Agent) {
             given.is_wanted = false;
         }

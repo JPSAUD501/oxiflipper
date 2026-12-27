@@ -486,8 +486,8 @@ impl InHand {
     }
 
     fn titled(&self, style: Style, number: fmt::Arguments<'_>) -> Line {
-        if let Some(title) = self.known.title(style) {
-            return title;
+        if let Some(title) = self.known.title() {
+            return title.clone();
         }
         let kind = self.kind.name(style.language);
         // The number of a bank card is private, and what it says before is made up each time.
@@ -511,7 +511,8 @@ impl InHand {
             // Where many cards share a number there are many names, and one of them is enough here.
             Some(name) => {
                 let name = name.of(language);
-                Text::of(file_name(name.split_once(" / ").map_or(name, |(first, _)| first)).as_str())
+                let end = name.as_bytes().windows(3).position(|between| between == b" / ").unwrap_or(name.len());
+                Text::of(file_name(&name[..end]).as_str())
             }
             None => self.kind.short(language),
         }

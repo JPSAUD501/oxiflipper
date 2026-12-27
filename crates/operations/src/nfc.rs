@@ -167,7 +167,7 @@ impl<'s> NfcDoor<'s> {
 
     fn read(&mut self, stage: Stage, ways: As) {
         (self.sees, self.since) = (Sees::Nobody, self.clock.now());
-        self.go_on(stage, Work::Read { ways, goes_on: false, language: Language::English });
+        self.go_on(stage, Work::read(ways));
     }
 
     /// Asks the card, and goes on with the job that has it when there is one.
@@ -589,7 +589,7 @@ impl Antenna for NfcDoor<'_> {
     async fn load(&mut self, path: &str) -> Result<Kind, NotLoaded> {
         self.path = Some(Line::whole(path).ok_or(NotLoaded::NoFile)?);
         let Some(path) = self.path.clone() else { return Err(NotLoaded::NoFile) };
-        match self.ask(Work::Open { path, facts: None }).await {
+        match self.ask(Work::Open { path }).await {
             Ok(Heard::Card(kind)) => kind_in_file(kind).ok_or(NotLoaded::BadFile),
             Err(Ending::Failed(ProblemCode::NotFound | ProblemCode::NoCard)) => Err(NotLoaded::NoFile),
             _ => Err(NotLoaded::BadFile),

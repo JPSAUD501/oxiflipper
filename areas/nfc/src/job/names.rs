@@ -17,6 +17,7 @@ use crate::{
     facts::{Fact, Style, Value, What},
     held::Dump,
     known::{About, Known, Missing, Said, each, name},
+    part::{Cards, Family, takes},
     said,
     terms::{Name, Term},
     work::{Lines, Told},
@@ -43,9 +44,9 @@ impl<'a, 'f> Names<'a, 'f> {
     }
 
     /// The fact at this place, of those that are wanted. It has its name when there is one.
-    async fn get(&mut self, at: usize, is_wanted: impl Fn(&Said) -> bool) -> Option<Said> {
+    async fn get<C: Cards>(&mut self, at: usize, is_wanted: impl Fn(&Said) -> bool) -> Option<Said> {
         let (mut found, mut count) = (None, 0);
-        each(self.dump, self.now, &mut |said| {
+        each::<C>(self.dump, self.now, &mut |said| {
             if is_wanted(&said) {
                 if count == at {
                     found = Some(said);
@@ -55,14 +56,14 @@ impl<'a, 'f> Names<'a, 'f> {
         });
         let mut said = found?;
         if let Some(lookup) = said.find.take()
-            && let Some(name) = self.find(lookup).await
+            && let Some(name) = self.find::<C>(lookup).await
         {
             said.fact.value = Value::Text(name);
         }
         Some(said)
     }
 
-    async fn find(&mut self, mut lookup: Lookup) -> Option<Text<48>> {
+    async fn find<C: Cards>(&mut self, mut lookup: Lookup) -> Option<Text<48>> {
         let list = lookup.list();
         if self.missing.has(list) {
             return None;
@@ -72,7 +73,7 @@ impl<'a, 'f> Names<'a, 'f> {
             return None;
         }
         Some(match list {
-            List::Japan => {
+            List::Japan if const { takes::<C>(Family::Felica) } => {
                 let station = lookup.found_in_japan()?;
                 Text::from_format(format_args!("{}, {}", station.name, station.line))
             }
@@ -94,16 +95,27 @@ impl<'a, 'f> Names<'a, 'f> {
 }
 
 /// Who makes the chips with this number, by the list or by what is known without it.
-pub(super) async fn maker(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, code: u8) -> Option<Text<48>> {
-    let listed = Names::new(files, dump, clock).find(Lookup::maker(code)).await;
+pub(super) async fn maker<C: Cards>(
+    files: &mut Files<'_>,
+    dump: &mut Dump,
+    clock: &dyn Clock,
+    code: u8,
+) -> Option<Text<48>> {
+    let listed = Names::new(files, dump, clock).find::<C>(Lookup::maker(code)).await;
     listed.or_else(|| common_maker(code).map(Text::of))
 }
 
 /// The name of the card, its first facts and what else there is of it. `maker` is the number of one whose name only the
 /// list has.
-pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, maker: Option<u8>) -> Known {
-    let mut known = Known::of(name(dump));
-    each(dump, now(clock), &mut |said| match said.about {
+pub(super) async fn known<C: Cards>(
+    files: &mut Files<'_>,
+    dump: &mut Dump,
+    clock: &dyn Clock,
+    maker: Option<u8>,
+    style: Style,
+) -> Known {
+    let mut known = Known::of(name::<C>(dump));
+    each::<C>(dump, now(clock), &mut |said| match said.about {
         About::Card => known.has_more |= !said.is_first,
         About::Ticket(_) => known.has_tickets = true,
         About::Use(_) => known.has_uses = true,
@@ -111,20 +123,21 @@ pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Cl
     let mut names = Names::new(files, dump, clock);
     // One more than there is room for says that there is more.
     for at in 0..=Known::MOST {
-        match names.get(at, |said| said.is_first).await {
+        match names.get::<C>(at, |said| said.is_first).await {
             Some(said) => known.push(said.fact),
             None => break,
         }
     }
     if let Some(code) = maker {
-        known.maker = names.find(Lookup::maker(code)).await;
+        known.maker = names.find::<C>(Lookup::maker(code)).await;
     }
     known.missing = names.missing;
+    known.write_title(style);
     known
 }
 
 /// All facts of one part, for a person.
-pub(super) async fn lines(
+pub(super) async fn lines<C: Cards>(
     files: &mut Files<'_>,
     dump: &mut Dump,
     clock: &dyn Clock,
@@ -135,7 +148,7 @@ pub(super) async fn lines(
     let mut names = Names::new(files, dump, clock);
     // The last line is for the lists.
     for at in 0..Lines::MOST - 1 {
-        let Some(Said { fact: Fact { what, value }, .. }) = names.get(at, |said| said.about == about).await else {
+        let Some(Said { fact: Fact { what, value }, .. }) = names.get::<C>(at, |said| said.about == about).await else {
             break;
         };
         lines.push(what, format_args!("{}", value.say(style)));
@@ -147,14 +160,14 @@ pub(super) async fn lines(
 }
 
 /// The facts from this one on, as many as fit, for a program.
-pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, from: u32) -> Told {
+pub(super) async fn told<C: Cards>(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, from: u32) -> Told {
     let mut told = Told {
-        name: name(dump).map(|name| Text::of(name.of(Language::English))).unwrap_or_default(),
+        name: name::<C>(dump).map(|name| Text::of(name.of(Language::English))).unwrap_or_default(),
         ..Told::default()
     };
     let mut names = Names::new(files, dump, clock);
     let mut at = from;
-    while let Some(Said { about, fact, .. }) = names.get(at as usize, |_| true).await {
+    while let Some(Said { about, fact, .. }) = names.get::<C>(at as usize, |_| true).await {
         if !told.push(line_of(about, fact).as_str()) {
             told.next = at;
             break;
@@ -163,7 +176,7 @@ pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clo
     }
     let missing = names.missing;
     if told.next == 0 {
-        of_the_chip(dump, now(clock), from, &mut told).await;
+        of_the_chip::<C>(dump, now(clock), from, &mut told).await;
     }
     told.miss(&missing);
     told
@@ -182,11 +195,11 @@ fn line_of(about: About, Fact { what, value }: Fact) -> Text<128> {
 
 /// What a person reads as the technical details, after all that somebody knows of the card. What its signature proves takes
 /// the longest, so that comes first of these, and only once.
-async fn of_the_chip(dump: &mut Dump, now: Moment, from: u32, told: &mut Told) {
+async fn of_the_chip<C: Cards>(dump: &mut Dump, now: Moment, from: u32, told: &mut Told) {
     let mut before = 0;
-    each(dump, now, &mut |_| before += 1);
+    each::<C>(dump, now, &mut |_| before += 1);
     if from <= before
-        && let Some(is_right) = signature::check(dump).await
+        && let Some(is_right) = signature::check::<C>(dump).await
     {
         let Said { about, fact, .. } = signature::said(is_right);
         if !told.push(line_of(about, fact).as_str()) {
@@ -194,10 +207,10 @@ async fn of_the_chip(dump: &mut Dump, now: Moment, from: u32, told: &mut Told) {
             return;
         }
     }
-    let is_told = signature::of(dump).is_some();
+    let is_told = signature::of::<C>(dump).is_some();
     let (mut chip, mut rules) = (Lines::default(), Lines::default());
-    said::technical(dump, &mut chip, None, Language::English);
-    said::rules_of_card(dump, &mut rules, Language::English);
+    said::technical::<C>(dump, &mut chip, None, Language::English);
+    said::rules_of_card::<C>(dump, &mut rules, Language::English);
     let chip = chip
         .iter()
         .filter(|(name, _)| !is_told || *name != Name::Term(Term::Signature))

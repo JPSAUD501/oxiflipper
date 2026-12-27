@@ -7,7 +7,7 @@ use core::cell::{Cell, RefCell};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use oxiflipper_desfire::NumberOnly;
 use oxiflipper_design::Line;
-use oxiflipper_nfc::blocks::{Answering, CardA};
+use oxiflipper_nfc::blocks::Answering;
 use oxiflipper_nfc::{Card, Frame, Reply, a};
 use oxiflipper_ports::{Files, Guise, Near, NearFault, Ticks};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -19,6 +19,7 @@ use oxiflipper_ultralight::Emulated;
 use super::{Air, Either, Trouble, either, file};
 use crate::{
     held::{Dump, Held, Log, Side, Tenths},
+    part::{Cards, Family, only, takes},
     work::Found,
 };
 
@@ -88,7 +89,7 @@ impl<N: Near> Air<'_, N> {
         guise: Guise,
         card: &mut (dyn Card + Send),
         log: &mut Log,
-        say: (Language, Option<u64>),
+        say: Say,
     ) -> End {
         let (language, until) = say;
         let before = log.total;
@@ -122,83 +123,115 @@ impl<N: Near> Air<'_, N> {
     }
 }
 
+/// In what language to say it, and until when.
+type Say = (Language, Option<u64>);
+
+impl<N: Near> Air<'_, N> {
+    /// A card of type A that says who it is, and refuses all the rest.
+    async fn be_number(&mut self, permit: &Permit, dump: &mut Dump, log: &mut Log, say: Say) -> Option<End> {
+        let (identity, ats) = match dump {
+            Dump::A(card) => {
+                let mut chip = a::Chip::new(*card, ());
+                return Some(self.act(permit, Guise::A(*card), &mut chip, log, say).await);
+            }
+            Dump::Blocks(card) | Dump::TMoney { card, .. } | Dump::Desfire { card, .. } => {
+                (card.identity, card.ats.clone())
+            }
+            Dump::Type4 { rest, .. } => (rest.identity, rest.ats.clone()),
+            _ => return None,
+        };
+        let mut chip = a::Chip::new(identity, Answering::new(ats, NumberOnly::default()));
+        Some(self.act(permit, Guise::A(identity), &mut chip, log, say).await)
+    }
+
+    async fn be_type_4(&mut self, permit: &Permit, dump: &mut Dump, log: &mut Log, say: Say) -> Option<End> {
+        let Dump::Type4 { rest, memory } = dump else { return None };
+        let mut tag = Tag::with(memory, rest.clone());
+        let application = oxiflipper_type4::Emulated::new(&mut tag);
+        let mut chip = a::Chip::new(rest.identity, Answering::new(rest.ats.clone(), application));
+        let end = self.act(permit, Guise::A(rest.identity), &mut chip, log, say).await;
+        *rest = tag.rest();
+        Some(end)
+    }
+
+    async fn be_ultralight(&mut self, permit: &Permit, dump: &mut Dump, log: &mut Log, say: Say) -> Option<End> {
+        let Dump::Ultralight(card) = dump else { return None };
+        let identity = card.identity;
+        let mut chip = a::Chip::new(identity, Emulated::new(card, UNSTIRRED.into()));
+        Some(self.act(permit, Guise::A(identity), &mut chip, log, say).await)
+    }
+
+    async fn be_felica(&mut self, permit: &Permit, dump: &mut Dump, log: &mut Log, say: Say) -> Option<End> {
+        let Dump::Felica(card) = dump else { return None };
+        let identity = card.identity;
+        let mut chip = oxiflipper_felica::Chip::new(card, UNSTIRRED);
+        let system = chip.system().unwrap_or(0xFFFF).to_be_bytes();
+        let guise = Guise::F { system, number: identity.idm, abilities: identity.pmm };
+        Some(self.act(permit, guise, &mut chip, log, say).await)
+    }
+
+    async fn be_v(&mut self, permit: &Permit, dump: &mut Dump, log: &mut Log, say: Say) -> Option<End> {
+        let Dump::V { card, slix } = dump else { return None };
+        Some(match (Model::of(card.uid), slix) {
+            (Some(model), Some(slix)) => {
+                let mut chip = oxiflipper_slix::Chip::with(card, Nxp::new(model, slix, UNSTIRRED));
+                self.act(permit, Guise::V, &mut chip, log, say).await
+            }
+            _ => {
+                let mut chip = oxiflipper_iso15693::Chip::new(card);
+                self.act(permit, Guise::V, &mut chip, log, say).await
+            }
+        })
+    }
+}
+
 /// It goes on until somebody stops it, or until this time. What a reader writes is kept whenever that is quiet.
-pub(super) async fn be_it<N: Near>(
+pub(super) async fn be_it<C: Cards, N: Near>(
     air: &mut Air<'_, N>,
     permit: &Permit,
     files: &mut Files<'_>,
     path: Option<&Line>,
     held: &mut Held,
-    say: (Language, Option<u64>),
+    say: Say,
 ) -> Result<(), Trouble> {
     // What a reader wrote the last time may be nowhere but here. Without an SD card it goes on being so.
     if let Some(path) = path
         && held.is_unkept
-        && file::keep(files, path, held).await.is_ok()
+        && file::keep::<C>(files, path, held).await.is_ok()
     {
         air.say(Found::Wrote { is_kept: true }).await;
     }
-    let mut before = file::sum(&mut held.dump);
+    let mut before = file::sum::<C>(&mut held.dump);
     loop {
         let Held { dump, log, .. } = &mut *held;
         let end = match dump {
-            Dump::A(card) => {
-                let mut chip = a::Chip::new(*card, ());
-                air.act(permit, Guise::A(*card), &mut chip, log, say).await
-            }
-            Dump::Blocks(card) | Dump::TMoney { card, .. } | Dump::Desfire { card, .. } => {
-                let CardA { identity, ats } = &*card;
-                let mut chip = a::Chip::new(*identity, Answering::new(ats.clone(), NumberOnly::default()));
-                air.act(permit, Guise::A(*identity), &mut chip, log, say).await
+            Dump::A(_) | Dump::Blocks(_) | Dump::TMoney { .. } | Dump::Desfire { .. } => {
+                only!(takes::<C>(Family::Plain) || takes::<C>(Family::Blocks), air.be_number(permit, dump, log, say))
+                    .flatten()
             }
             Dump::Type4 { rest, .. } if rest.container.is_none() => {
-                let mut chip = a::Chip::new(rest.identity, Answering::new(rest.ats.clone(), NumberOnly::default()));
-                air.act(permit, Guise::A(rest.identity), &mut chip, log, say).await
+                only!(takes::<C>(Family::Plain) || takes::<C>(Family::Blocks), air.be_number(permit, dump, log, say))
+                    .flatten()
             }
-            Dump::Type4 { rest, memory } => {
-                let mut tag = Tag::with(memory, rest.clone());
-                let application = oxiflipper_type4::Emulated::new(&mut tag);
-                let mut chip = a::Chip::new(rest.identity, Answering::new(rest.ats.clone(), application));
-                let end = air.act(permit, Guise::A(rest.identity), &mut chip, log, say).await;
-                *rest = tag.rest();
-                end
+            Dump::Type4 { .. } => only!(takes::<C>(Family::Type4), air.be_type_4(permit, dump, log, say)).flatten(),
+            Dump::Ultralight(_) => {
+                only!(takes::<C>(Family::Ultralight), air.be_ultralight(permit, dump, log, say)).flatten()
             }
-            Dump::Ultralight(card) => {
-                let identity = card.identity;
-                let mut chip = a::Chip::new(identity, Emulated::new(card, UNSTIRRED.into()));
-                air.act(permit, Guise::A(identity), &mut chip, log, say).await
-            }
-            Dump::Felica(card) => {
-                let identity = card.identity;
-                let mut chip = oxiflipper_felica::Chip::new(card, UNSTIRRED);
-                let system = chip.system().unwrap_or(0xFFFF).to_be_bytes();
-                let guise = Guise::F { system, number: identity.idm, abilities: identity.pmm };
-                air.act(permit, guise, &mut chip, log, say).await
-            }
-            Dump::V { card, slix } => match (Model::of(card.uid), slix) {
-                (Some(model), Some(slix)) => {
-                    let mut chip = oxiflipper_slix::Chip::with(card, Nxp::new(model, slix, UNSTIRRED));
-                    air.act(permit, Guise::V, &mut chip, log, say).await
-                }
-                _ => {
-                    let mut chip = oxiflipper_iso15693::Chip::new(card);
-                    air.act(permit, Guise::V, &mut chip, log, say).await
-                }
-            },
+            Dump::Felica(_) => only!(takes::<C>(Family::Felica), air.be_felica(permit, dump, log, say)).flatten(),
+            Dump::V { .. } => only!(takes::<C>(Family::V), air.be_v(permit, dump, log, say)).flatten(),
             Dump::Nothing
             | Dump::B(_)
             | Dump::BlocksB(_)
             | Dump::Calypso { .. }
             | Dump::St25tb(_)
-            | Dump::Bank { .. } => {
-                return Err(Trouble::Code(ProblemCode::Unsupported));
-            }
+            | Dump::Bank { .. } => None,
         };
-        let now = file::sum(dump);
+        let end = end.ok_or(Trouble::Code(ProblemCode::Unsupported))?;
+        let now = file::sum::<C>(dump);
         if now != before {
             before = now;
             let kept = match path {
-                Some(path) => file::keep(files, path, held).await,
+                Some(path) => file::keep::<C>(files, path, held).await,
                 None => Ok(()),
             };
             air.say(Found::Wrote { is_kept: kept.is_ok() }).await;

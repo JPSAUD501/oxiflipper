@@ -63,6 +63,8 @@ impl From<files::Found> for Fact {
 struct Room {
     device: pretend::Device,
     jobs: Runner<Order<Work>, Fact, 2>,
+    /// The part of the area that does the next work.
+    part: Cell<u8>,
     desks: [Desk; 2],
     /// Of the last job that came to its end.
     result: Cell<Option<Ending>>,
@@ -77,7 +79,7 @@ impl Room {
         let device = pretend::Device::new();
         let desks = [Desk::new(), Desk::new()];
         let (result, held, typed) = (Cell::new(None), RefCell::new(None), Cell::new(None));
-        Self { device, jobs: Runner::new(), desks, result, held, typed }
+        Self { device, jobs: Runner::new(), part: Cell::new(0), desks, result, held, typed }
     }
 
     fn put(&self, tag: Card) {
@@ -153,7 +155,8 @@ async fn works(room: &Room) {
         }
         let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, ticks: clock.ticks(), random };
         let tell = running.tell();
-        let ended = running.run(clock, || nfc::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;
+        let ended =
+            running.run(clock, || nfc::work(room.part.get(), &work, permit.as_ref(), ports, held, stop, &tell)).await;
         room.held.replace(Some(lent));
         room.result.set(ended);
     }
@@ -293,6 +296,7 @@ fn begin(room: &Room, device: &mut Device, order: Order<Work>) {
     give_back(room, device);
     let held = device.shell.lend(order.place).expect("nobody else has it");
     room.held.replace(Some((order.place, held)));
+    room.part.set(device.part);
     let (number, effect) = (order.number, order.work.effect());
     room.jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).expect("nothing else runs");
 }
@@ -957,7 +961,7 @@ fn a_program_goes_on_with_the_last_card_that_was_read() {
 
     // A command has the memory for a while, and the card is there again after it.
     room.put(tag(7));
-    let read = nfc::Work::Read { ways: nfc::As::Best, goes_on: false, language: Language::English };
+    let read = nfc::Work::read(nfc::As::Best);
     room.typed.set(Some(read));
     let Ok(JobFound::TagContents(part)) = stage.ask(&contents, 3000) else { panic!("it is read") };
     assert_eq!((room.typed.take(), &part.contents[..4]), (None, &[5, 4, 7, 1][..]));

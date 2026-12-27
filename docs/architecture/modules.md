@@ -78,7 +78,7 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 ## What crosses
 
-**Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time`, no `defmt` and no critical section of its own, and gets time, files and radios lent, as ports.
+**Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time` and no `defmt`, and gets time, files and radios lent, as ports. A critical section it may have: on one core that is a register of the processor and no `static`, so two copies of the code keep out the same interrupts.
 
 **A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built once too, from two small modules that are gone, and then thrown away (bytes on the card):
 

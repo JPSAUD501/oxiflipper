@@ -269,7 +269,8 @@ static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// Where the shell is made, because it is too large to be moved there.
 type Room = MaybeUninit<Shell<System<Rooms>>>;
 /// A work, with the memory of its area.
-type Given = (Order<Work>, Held<Rooms>);
+/// With the number of the part that does it.
+type Given = (Order<Work>, u8, Held<Rooms>);
 type Jobs = Runner<Given, Found, 2>;
 
 /// What the last work had of its area, on the way back.
@@ -365,7 +366,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
     );
     let mut rings = Rings::new(defmt::unwrap!(memory));
     loop {
-        let (running, (Order { work, permit, place, .. }, mut held)) = jobs.next().await;
+        let (running, (Order { work, permit, place, .. }, part, mut held)) = jobs.next().await;
         DROP.reset();
         let (stop, clock) = (running.stop(), &Ticking);
         let ending = match (&work, &mut held) {
@@ -375,7 +376,7 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
                 let job = || {
                     let permit = permit.as_ref();
                     let lent = jobs::nfc::Lent { shared, rings: &mut rings, random, files, held };
-                    weighed(jobs::nfc::work(work, permit, lent, stop, &tell))
+                    weighed(jobs::nfc::work(part, work, permit, lent, stop, &tell))
                 };
                 match select(running.run(clock, job), DROP.wait()).await {
                     Either::First(ending) => ending,
@@ -537,6 +538,7 @@ fn ask(shell: &mut Shell<System<Rooms>>, number: &mut u32) -> Option<Order<Ticke
         Ok(()) => match shell.ask(*number + 1, &request, None) {
             Ok(order) => {
                 *number += 1;
+                REPORT.began.fetch_add(1, Relaxed);
                 REPORT.found.write(|_| {});
                 Some(order)
             }
@@ -574,6 +576,8 @@ fn hear(shell: &mut Shell<System<Rooms>>, over: &Over, number: u32, news: News<F
         }
     };
     shell.tell(number, told);
+    // Another work of the same job may come.
+    let is_over = is_over && !shell.is_unfinished(number);
     REPORT.found.write(|pen| _ = write!(pen, "{:?}", shell.found()));
     if is_over {
         REPORT.over.fetch_add(1, Relaxed);
@@ -592,16 +596,24 @@ fn go_on(shell: &mut Shell<System<Rooms>>, jobs: &Jobs, number: &mut u32, waitin
     let next = *number + 1;
     let order = waiting.take().or_else(|| {
         let order = shell.order(|_| Some(next))?;
-        *number = next;
+        // The next work of what a program asked for has the number of that.
+        if order.number == next {
+            *number = next;
+            REPORT.began.fetch_add(1, Relaxed);
+        }
         Some(order)
     });
-    // Its screen can be gone by now.
-    let Some(order) = order.and_then(|order| shell.whole(order)) else { return };
+    let Some(order) = order else { return };
+    let part = order.work.part.part;
+    let Some(order) = shell.whole(order) else {
+        // Its screen is gone by now.
+        REPORT.over.fetch_add(1, Relaxed);
+        return;
+    };
     let held = defmt::unwrap!(shell.lend(order.place), "somebody else has it");
     let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
     ENDING.reset();
-    REPORT.began.fetch_add(1, Relaxed);
-    if jobs.start(Job { number, effect, needs, work: (order, held) }).is_err() {
+    if jobs.start(Job { number, effect, needs, work: (order, part, held) }).is_err() {
         shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
     }
 }

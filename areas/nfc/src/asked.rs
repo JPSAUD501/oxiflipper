@@ -21,6 +21,7 @@ use crate::{
     Risk, Secret, Source, Talked, There, Uid, Unlocked, Unread, Where, Window, Written,
     card::stem,
     job::line::WITHIN,
+    part::{Cut, Group, has},
     screen::{Place, Screen, Undoing},
     view,
 };
@@ -29,6 +30,8 @@ use crate::{
 #[derive(Stays)]
 pub(crate) struct Asked {
     operation: Operation,
+    /// The part that takes what programs ask for did that, and another one goes on with it.
+    pub has_begun: bool,
     /// A card that is in no file, by what it is.
     pub new: Option<(New, Uid)>,
     /// The tag that a copy may go to. Any other stays as it is.
@@ -53,18 +56,9 @@ pub(crate) struct Asked {
 }
 
 impl Asked {
-    pub fn is_list(&self) -> bool {
-        self.operation == Operation::NfcKinds
-    }
-
-    /// From where on the facts of the card are wanted, when they are.
-    pub fn facts_from(&self) -> Option<u32> {
-        (self.operation == Operation::TagFacts).then_some(self.from)
-    }
-
-    /// The same for the card in hand, until they were told.
-    pub fn facts_of_hand(&self) -> Option<u32> {
-        self.facts_from().filter(|_| self.is_of_hand && !self.is_told)
+    /// From where on the facts of the card are wanted, until they were told.
+    pub fn wants_facts(&self) -> Option<u32> {
+        (self.operation == Operation::TagFacts && !self.is_told).then_some(self.from)
     }
 
     /// For how many seconds to look for every way in which a card answers, when that is wanted.
@@ -192,7 +186,10 @@ impl Nfc {
         is_known && is_saved && is_of_hand(request) && matches!(request, Request::TagSave(_))
     }
 
-    pub(crate) fn asked(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+    pub(crate) fn asked<C: Cut>(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        if const { !has::<C>(Group::Begins) } {
+            return Err(ProblemCode::Unsupported);
+        }
         if !self.is_about_hand(request) {
             if self.is_saved_already(request) {
                 return Err(ProblemCode::NotFound);
@@ -218,6 +215,7 @@ impl Nfc {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let mut asked = Asked {
             operation,
+            has_begun: false,
             new: None,
             over: None,
             from: 0,
@@ -246,7 +244,9 @@ impl Nfc {
             Request::TagSave(request) => {
                 let new = if asked.is_of_hand { None } else { Some(new(request.kind, request.uid)?) };
                 asked.new = new;
-                (Hand::Nothing, Screen::Storing { path: file(request.path)?, new, is_numbered: request.is_numbered })
+                // The last one that was read, from before the area was closed.
+                let hand = if asked.is_of_hand && !is_here { Hand::File(Line::of(DRAFT)) } else { Hand::Nothing };
+                (hand, Screen::Storing { path: file(request.path)?, new, is_numbered: request.is_numbered })
             }
             Request::TagEdit(request) => {
                 let edit = match (request.uid, request.contents) {
@@ -384,12 +384,15 @@ impl Nfc {
         }
     }
 
-    pub(crate) fn gives(&self) -> JobFound<'_> {
+    pub(crate) fn gives<C: Cut>(&self) -> JobFound<'_> {
         let Some(asked) = &self.asked else { return JobFound::Unknown };
-        self.gives_of(asked).unwrap_or(JobFound::Unknown)
+        self.gives_of::<C>(asked).unwrap_or(JobFound::Unknown)
     }
 
-    fn gives_of<'a>(&'a self, asked: &'a Asked) -> Option<JobFound<'a>> {
+    fn gives_of<'a, C: Cut>(&'a self, asked: &'a Asked) -> Option<JobFound<'a>> {
+        if matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) {
+            return None;
+        }
         let hand = self.hand.card();
         Some(match asked.operation {
             Operation::TagRead => {
@@ -410,7 +413,7 @@ impl Nfc {
             Operation::TagEdit => JobFound::TagEdit(facts(hand?, Some(self.file()?), asked)),
             Operation::NfcEdit => JobFound::NfcEdit(facts(hand?, Some(self.file()?), asked)),
             Operation::NfcUndo => JobFound::NfcUndo(facts(hand?, Some(self.file()?), asked)),
-            Operation::TagContents => {
+            Operation::TagContents if const { has::<C>(Group::Inside) } => {
                 let window = match &self.screen {
                     Screen::Data { window: Some(window), .. } => window,
                     Screen::Contents(_) => {
@@ -440,7 +443,7 @@ impl Nfc {
             }
             // The chip answers who it is by itself. Only what a reader says after that is heard.
             Operation::TagUse => JobFound::TagUse(TagUseResult { asked: self.frames.min(1) }),
-            Operation::TagCopy => {
+            Operation::TagCopy if const { has::<C>(Group::Copy) } => {
                 let Screen::Copying { to, done, total, over, .. } = &self.screen else { return None };
                 let memory = hand.map_or(0, |hand| hand.memory);
                 let so_far = (u64::from(memory) * u64::from(*done) / u64::from((*total).max(1))) as u32;
@@ -477,8 +480,10 @@ impl Nfc {
                     why,
                 })
             }
-            Operation::NfcKinds => JobFound::NfcKinds(NfcKindsResult { kinds: &KINDS }),
-            Operation::NfcOpen => {
+            Operation::NfcKinds if const { has::<C>(Group::New) } => {
+                JobFound::NfcKinds(NfcKindsResult { kinds: &KINDS })
+            }
+            Operation::NfcOpen if const { has::<C>(Group::Unlock) } => {
                 let end = match &self.screen {
                     Screen::Unlocked(unlocked) => match unlocked {
                         Unlocked::All { .. } | Unlocked::Some { .. } | Unlocked::Shown(_) => NfcOpenResultEnd::Opened,
@@ -506,7 +511,7 @@ impl Nfc {
             Operation::NfcListen => JobFound::NfcListen(NfcListenResult {
                 password: if let Method::Reader(password) = &self.method { password } else { &[] },
             }),
-            Operation::NfcScan => JobFound::NfcScan(NfcScanResult {
+            Operation::NfcScan if const { has::<C>(Group::Program) } => JobFound::NfcScan(NfcScanResult {
                 speaks: asked.told.facts.as_str(),
                 end: match self.screen {
                     Screen::Speaks { .. } => NfcScanResultEnd::Answered,
@@ -514,7 +519,7 @@ impl Nfc {
                     _ => NfcScanResultEnd::None,
                 },
             }),
-            Operation::NfcSend => {
+            Operation::NfcSend if const { has::<C>(Group::Program) } => {
                 let Screen::Talking { exchange, over: Some((uid, answers, talked)) } = &self.screen else {
                     return None;
                 };
@@ -533,8 +538,8 @@ impl Nfc {
                     total: exchange.commands.count.into(),
                 })
             }
-            Operation::PageRead => JobFound::PageRead(self.page()?),
-            Operation::PageWrite => JobFound::PageWrite(self.page()?),
+            Operation::PageRead if const { has::<C>(Group::Program) } => JobFound::PageRead(self.page()?),
+            Operation::PageWrite if const { has::<C>(Group::Program) } => JobFound::PageWrite(self.page()?),
             _ => return None,
         })
     }

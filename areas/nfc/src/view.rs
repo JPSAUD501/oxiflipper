@@ -17,6 +17,7 @@ use crate::{
     card::{Acts, Felica, Find, Hex, Kind, Lacks, New, Second, Uid},
     facts::{Style, What},
     folder_of,
+    part::{Cut, Group, any, has},
     screen::{Place, Purpose, Rows, SaveLog, Screen, Undoing},
     work::{Answers, Exchange, Paged, Talked, Unlocked, Wants, Window, Written},
     work::{As, Copied, Data, Entry, Level, Lines, LogWindow, Method, Note, Part, Place as Where, Risk, Secret, There},
@@ -266,7 +267,7 @@ fn percent(done: u32, total: u32) -> Progress {
     }
 }
 
-pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+pub(crate) fn show<C: Cut>(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let language = sight.language();
     let style = Style::of(sight.settings);
     let name = area.hand.name(style);
@@ -275,10 +276,14 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         (Hand::File(_), "") => sight.say(NFC),
         (_, name) => name,
     };
+    // This part only finds out what is needed next, and the screen of that comes with another one.
+    if !has::<C>(area.screen.group()) && !(has::<C>(Group::Reads) && matches!(area.screen, Screen::Unlocking { .. })) {
+        return to.view("opening", &View::new(Name(name), Content::Loading(sight.say(common::OPENING))));
+    }
     match &area.screen {
-        Screen::At(place) => show_place(area, *place, name, to, sight),
-        Screen::Read { hearing } => show_read(*hearing, to, sight),
-        Screen::Reading { place, done, total, .. } => {
+        Screen::At(place) => show_place::<C>(area, *place, name, to, sight),
+        Screen::Read { hearing } if const { has::<C>(Group::Read) } => show_read(*hearing, to, sight),
+        Screen::Reading { place, done, total, .. } if const { has::<C>(Group::Read) } => {
             let count = if *total > 0 { parts(*done, *total, language) } else { Text::default() };
             let (heading, body) = match place {
                 Where::Here => (DO_NOT_TAKE, count.as_str()),
@@ -292,18 +297,24 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             stoppable("reading", View::new(sight.say(READING), Content::Message(message)), to, sight);
         }
-        Screen::Naming { naming, .. } => {
+        Screen::Naming { naming, .. } if const { has::<C>(Group::Names) } => {
             naming.show(&Wanted { names: NewNames::of(sight.settings), ..area.wanted() }, to);
         }
-        Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
+        Screen::Saved { name, problem } if const { has::<C>(Group::Names) } => {
+            show_saved(name.as_str(), *problem, to, language)
+        }
         Screen::Opening | Screen::Editing { .. } | Screen::Finding { .. } => {
             to.view("opening", &View::new(Name(name), Content::Loading(sight.say(common::OPENING))));
         }
-        Screen::Keeping => to.view("keeping", &View::new(Name(name), Content::Loading(sight.say(LOADING)))),
-        Screen::Storing { new: None, .. } => {
+        Screen::Keeping if const { has::<C>(Group::Names) } => {
+            to.view("keeping", &View::new(Name(name), Content::Loading(sight.say(LOADING))))
+        }
+        Screen::Storing { new: None, .. } if const { has::<C>(Group::Names) } => {
             to.view("making", &View::new(Name(name), Content::Loading(sight.say(LOADING))));
         }
-        Screen::Making(new) | Screen::Storing { new: Some((new, _)), .. } => {
+        Screen::Making(new) | Screen::Storing { new: Some((new, _)), .. }
+            if const { any::<C>(&[Group::New, Group::Names]) } =>
+        {
             to.view("making", &View::new(new.label(), Content::Loading(sight.say(LOADING))));
         }
         Screen::NotYet => {
@@ -311,27 +322,33 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(NOT_YET), kind.as_str()));
             to.view("not.yet", &View::new(sight.say(NFC), content));
         }
-        Screen::Use { log, shown: Some(scroll), .. } => {
+        Screen::Use { log, shown: Some(scroll), .. } if const { has::<C>(Group::Use) } => {
             let close = Action::press(sight.say(common::CLOSE));
             // Back is not the way out of the log alone: it ends what sends, here as on the screen under it.
             show_log(Some(log), scroll, Some(sight.say(common::STOP)), close, "use.log", to, sight);
         }
-        Screen::Use { reader, wrote, .. } => show_use(area, *reader, *wrote, name, to, sight),
-        Screen::Details { scroll } => {
+        Screen::Use { reader, wrote, .. } if const { has::<C>(Group::Use) } => {
+            show_use(area, *reader, *wrote, name, to, sight)
+        }
+        Screen::Details { scroll } if const { has::<C>(Group::Details) } => {
             if let Some(hand) = area.hand.card() {
                 hand.details(style).show(name, folder_of(hand), scroll, to, language);
             }
         }
-        Screen::Inside { selected, .. } => show_inside(area, *selected, name, to, sight),
-        Screen::Part { part, lines, scroll } => show_part(*part, lines.as_ref(), scroll, name, to, sight),
-        Screen::Contents(rows) => show_contents(rows, to, sight),
-        Screen::Data { data, window, scroll, is_text } => {
+        Screen::Inside { selected, .. } if const { has::<C>(Group::Inside) } => {
+            show_inside(area, *selected, name, to, sight)
+        }
+        Screen::Part { part, lines, scroll } if const { has::<C>(Group::Inside) } => {
+            show_part(*part, lines.as_ref(), scroll, name, to, sight)
+        }
+        Screen::Contents(rows) if const { has::<C>(Group::Inside) } => show_contents(rows, to, sight),
+        Screen::Data { data, window, scroll, is_text } if const { has::<C>(Group::Inside) } => {
             show_data(area, *data, window.as_ref(), scroll, *is_text, to, sight);
         }
-        Screen::Log { window, scroll } => {
+        Screen::Log { window, scroll } if const { has::<C>(Group::Log) } => {
             show_log(window.as_ref(), scroll, None, Action::press(sight.say(SAVE)), "log", to, sight);
         }
-        Screen::SaveLog(saving) => {
+        Screen::SaveLog(saving) if const { has::<C>(Group::Log) } => {
             let save = Some(Action::press(sight.say(SAVE)).commits());
             let again = Some(Action::press(sight.say(common::TRY_AGAIN)).commits());
             let content = |icon, heading, body| Content::Message(message(Picture::Icon(icon), heading, body));
@@ -343,9 +360,9 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             to.view("log.save", &View { action, ..View::new(Name(name), content) });
         }
-        Screen::Undoing(undoing) => {
+        Screen::Undoing(undoing) if const { has::<C>(Group::Numbers) } => {
             let (icon, heading, body) = match undoing {
-                Undoing::Going(_) => {
+                Undoing::Going(_) | Undoing::Opening => {
                     let content = Content::Loading(sight.say(LOADING));
                     return to.view("undo.over", &View::new(Name(name), content));
                 }
@@ -357,17 +374,23 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
                 matches!(undoing, Undoing::Failed(_)).then(|| Action::press(sight.say(common::TRY_AGAIN)).commits());
             to.view("undo.over", &View { action, ..View::new(Name(name), content) });
         }
-        Screen::Numbers { selected, .. } => show_numbers(area, *selected, name, to, sight),
-        Screen::Bytes { keyboard, number } => {
+        Screen::Numbers { selected, .. } if const { has::<C>(Group::Numbers) } => {
+            show_numbers(area, *selected, name, to, sight)
+        }
+        Screen::Bytes { keyboard, number } if const { has::<C>(Group::Numbers) } => {
             let words = commands(language, DONE, NOT_RIGHT);
             to.view("bytes", &View::new(sight.say(number.words()), Content::Keyboard { keyboard, words }));
         }
-        Screen::CopyReady { there, is_looking } => show_copy_ready(area, *there, *is_looking, name, to, sight),
-        Screen::Copying { to: There { uid, .. }, over: None, .. } if uid.bytes().is_empty() => {
+        Screen::CopyReady { there, is_looking } if const { has::<C>(Group::Copy) } => {
+            show_copy_ready(area, *there, *is_looking, name, to, sight)
+        }
+        Screen::Copying { to: There { uid, .. }, over: None, .. }
+            if const { has::<C>(Group::Copy) } && uid.bytes().is_empty() =>
+        {
             let message = message(Picture::Emitting(Icon::Card), sight.say(TO_BACK), sight.say(THEN_STILL));
             stoppable("copy", View::new(Name(name), Content::Message(message)), to, sight);
         }
-        Screen::Copying { place, done, total, over: None, .. } => {
+        Screen::Copying { place, done, total, over: None, .. } if const { has::<C>(Group::Copy) } => {
             let (picture, heading, body) = match place {
                 Where::Here | Where::Unclear => (Picture::Emitting(Icon::Card), COPYING, HOLD_STILL),
                 Where::Away => (Picture::Receiving(Icon::Card), PUT_BACK, GOES_ON),
@@ -379,21 +402,25 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             stoppable("copy", View::new(Name(name), Content::Message(message)), to, sight);
         }
-        Screen::Copying { over: Some(copied), .. } => show_copied(*copied, name, to, sight),
-        Screen::Password { keyboard, purpose } => {
+        Screen::Copying { over: Some(copied), .. } if const { has::<C>(Group::Copy) } => {
+            show_copied(*copied, name, to, sight)
+        }
+        Screen::Password { keyboard, purpose } if const { has::<C>(Group::Password) } => {
             let is_key = *purpose == Purpose::Open && area.hand.card().is_some_and(|hand| crate::has_key(hand.kind));
             let title = sight.say(if is_key { KEY } else { PASSWORD });
             let words = commands(language, NEXT, NOT_RIGHT);
             to.view("password.type", &View::new(title, Content::Keyboard { keyboard, words }));
         }
-        Screen::Listening { says_nothing, .. } => {
+        Screen::Listening { says_nothing, .. } if const { has::<C>(Group::Listen) } => {
             let (heading, body) =
                 if *says_nothing { (DID_NOT_SAY, TAKE_IT_OFF) } else { (TO_ITS_READER, READER_SAYS_IT) };
             let message = message(Picture::Emitting(Icon::Badge), sight.say(heading), sight.say(body));
             stoppable("listen", View::new(Name(name), Content::Message(message)), to, sight);
         }
-        Screen::OpenReady { prepared, .. } => show_open_ready(area, *prepared, name, to, sight),
-        Screen::Unlocking { is_here, .. } => {
+        Screen::OpenReady { prepared, .. } if const { has::<C>(Group::Unlock) } => {
+            show_open_ready(area, *prepared, name, to, sight)
+        }
+        Screen::Unlocking { is_here, .. } if const { any::<C>(&[Group::Unlock, Group::Reads]) } => {
             let message = match is_here {
                 true => Message {
                     progress: Some(Progress::Unknown),
@@ -403,22 +430,26 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             };
             stoppable("opening.tag", of_tag(name, Content::Message(message), sight), to, sight);
         }
-        Screen::Unlocked(unlocked) => show_unlocked(area, *unlocked, name, to, sight),
-        Screen::Speaks { lines, scroll } => {
+        Screen::Unlocked(unlocked) if const { has::<C>(Group::Unlock) } => {
+            show_unlocked(area, *unlocked, name, to, sight)
+        }
+        Screen::Speaks { lines, scroll } if const { has::<C>(Group::Program) } => {
             show_facts("speaks", View::new(sight.say(SPEAKS), Content::Loading("")), lines, scroll, to, sight);
         }
-        Screen::NoTag => {
+        Screen::NoTag if const { has::<C>(Group::Program) } => {
             let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(NO_CARD_THERE), ""));
             to.view("speaks.none", &View::new(sight.say(NFC), content));
         }
-        Screen::Talking { over: None, .. } => {
+        Screen::Talking { over: None, .. } if const { has::<C>(Group::Program) } => {
             let message = message(Picture::Emitting(Icon::Card), sight.say(TO_BACK), sight.say(THEN_STILL));
             stoppable("talk", View::new(sight.say(NFC), Content::Message(message)), to, sight);
         }
-        Screen::Talking { exchange, over: Some((_, answers, talked)) } => {
+        Screen::Talking { exchange, over: Some((_, answers, talked)) } if const { has::<C>(Group::Program) } => {
             show_talked(exchange, answers, *talked, to, sight);
         }
-        Screen::Page { page, write, over } => show_page(*page, *write, over.as_ref(), to, sight),
+        Screen::Page { page, write, over } if const { has::<C>(Group::Program) } => {
+            show_page(*page, *write, over.as_ref(), to, sight)
+        }
         Screen::Failed { details: None, .. } => {
             let message = message(Picture::Icon(Icon::Warning), sight.say(NO_ANSWER), sight.say(OFF_AND_ON));
             let action = Some(Action::press(sight.say(common::TRY_AGAIN)));
@@ -439,6 +470,8 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Broken { broken, details: Some(scroll) } => {
             broken.show_details(Name(name).into(), scroll, to, language)
         }
+        // The screen of another part, which is seen to above.
+        _ => {}
     }
 }
 
@@ -526,12 +559,12 @@ fn show_read(hearing: Hearing, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
     Reading { sort: Sort::Card, hearing, has_pins: false }.show(to, sight.language());
 }
 
-fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+fn show_place<C: Cut>(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     let language = sight.language();
     let open = Action::press(sight.say(common::OPEN));
     let choose = Action::press(sight.say(CHOOSE));
     match place {
-        Place::Home(selected) => {
+        Place::Home(selected) if const { has::<C>(Group::Home) } => {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                 let Some(row) = area.homes().get(at) else { return };
                 let (words, icon) = match row {
@@ -557,7 +590,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             let content = Content::List(list(area.homes().len(), selected, &row));
             to.view("home", &View::new(sight.say(Nfc::CARD.title), content));
         }
-        Place::Kinds { of_card, row: selected } => {
+        Place::Kinds { of_card, row: selected } if const { has::<C>(Group::Home) } => {
             let kinds = kinds(area.hand.card().filter(|_| of_card).map(|hand| hand.kind));
             let read = Action::press(sight.say(READ));
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -572,12 +605,12 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             };
             to.view("kind", &View::new(sight.say(READ_AS), Content::List(list(kinds.len(), selected, &row))));
         }
-        Place::Found(selected) => {
+        Place::Found(selected) if const { has::<C>(Group::Card) } => {
             if let Some(hand) = area.hand.card() {
                 show_found(hand, selected, to, sight);
             }
         }
-        Place::Ready => {
+        Place::Ready if const { has::<C>(Group::Card) } => {
             let is_number = area.hand.card().is_some_and(|hand| hand.kind.acts() == Acts::Number);
             let (heading, body) = if is_number { (ONLY_NUMBER, ITS_BACK) } else { (PRESS_OK, THEN_HOLD) };
             let content = Content::Invite(message(Picture::Icon(Icon::Card), sight.say(heading), sight.say(body)));
@@ -587,7 +620,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
                 &View { more: Some(sight.say(common::DETAILS)), action, ..View::new(Name(name), content) },
             );
         }
-        Place::More(selected) | Place::Edit(selected) => {
+        Place::More(selected) | Place::Edit(selected) if const { has::<C>(Group::Card) } => {
             let Some(hand) = area.hand.card() else { return };
             let is_favorite =
                 area.thing().is_some_and(|thing| sight.favorites.row(&Target::Thing(thing.path)).is_some());
@@ -597,7 +630,7 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             };
             Menus::of(hand, menu).show(view, name, selected, is_favorite, to, language);
         }
-        Place::Add(selected) => {
+        Place::Add(selected) if const { has::<C>(Group::New) } => {
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                 let Some(new) = New::ALL.get(at) else { return };
                 let name = new.label();
@@ -636,8 +669,10 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             let question = Question { icon: Icon::Card, thing: Name(name), words, by: "", answers: &answers, selected };
             to.view("losing", &View::new(sight.say(SAVE_FIRST), Content::Question(question)));
         }
-        Place::Unlocks(selected) => Doors::Unlock.show(sight.menu(), selected, to, language),
-        Place::Open(selected) => {
+        Place::Unlocks(selected) if const { has::<C>(Group::Unlock) } => {
+            Doors::Unlock.show(sight.menu(), selected, to, language)
+        }
+        Place::Open(selected) if const { has::<C>(Group::Unlock) } => {
             let openers = area.openers();
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                 let Some(opener) = openers.get(at) else { return };
@@ -658,18 +693,8 @@ fn show_place(area: &Nfc, place: Place, name: &str, to: &mut Shown<'_>, sight: &
             };
             to.view("open", &View::new(sight.say(title), Content::List(list(openers.len(), selected, &row))));
         }
-        // Those that have more on them are screens of their own.
-        Place::Read
-        | Place::Naming
-        | Place::Details
-        | Place::Inside(_)
-        | Place::Part(_)
-        | Place::Contents(..)
-        | Place::Data(_)
-        | Place::Log
-        | Place::Numbers(_)
-        | Place::CopyReady
-        | Place::OpenReady => {}
+        // Those that have more on them are screens of their own, and another part has the rest.
+        _ => {}
     }
 }
 

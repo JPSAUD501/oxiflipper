@@ -252,6 +252,10 @@ pub struct Nature {
     /// What goes on under this screen, as the listening that its options lie over does. Its light stays, and it keeps the
     /// device open, but Back here is only the way back to it.
     pub beneath: Option<Signal>,
+    /// The works that it wants one after the other are of one job, until the last of them is over: a file is opened, and
+    /// then the device is what is in it. What the touch or the program let the first one do holds for the others too, so
+    /// this is only for a screen that wants nothing but what was asked for.
+    pub is_one_job: bool,
 }
 
 impl Nature {
@@ -263,6 +267,7 @@ impl Nature {
         is_only_for_person: false,
         stays_open: false,
         beneath: None,
+        is_one_job: false,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {

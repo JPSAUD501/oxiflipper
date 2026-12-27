@@ -31,8 +31,15 @@ pub struct Lent<'a> {
 
 /// Does one work of the area, from the moment that it is its turn. The antenna rests again when this is dropped.
 ///
-/// `permit` is the one of the order, and `stop` and `tell` are of the job.
-pub async fn work(work: &Work, permit: Option<&Permit>, lent: Lent<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
+/// `part` is the one of the area that does it, `permit` is that of the order, and `stop` and `tell` are of the job.
+pub async fn work(
+    part: u8,
+    work: &Work,
+    permit: Option<&Permit>,
+    lent: Lent<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
     let Lent { shared, rings, random, files, held } = lent;
     let mut turn = None;
     if work.needs() != Needs::NOTHING {
@@ -66,7 +73,7 @@ pub async fn work(work: &Work, permit: Option<&Permit>, lent: Lent<'_>, stop: &S
         })
     }));
     let ports = Ports { files, near: &mut near, clock: &Ticking, ticks: &Ticking, random };
-    area::work(work, permit, ports, held, stop, tell).await
+    area::work(part, work, permit, ports, held, stop, tell).await
 }
 
 /// The antenna, for a work that needs it. One that only reads files does not wait for whoever has it.

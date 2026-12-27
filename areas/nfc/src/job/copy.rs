@@ -14,6 +14,7 @@ use super::{Air, Trouble, raw::PATIENCE, read::Losing};
 use crate::{
     card::{Lacks, Uid},
     held::{Dump, Held, Stayed},
+    part::Copies,
     said::lacks,
     work::{Copied, Found, There},
 };
@@ -77,7 +78,7 @@ pub(super) async fn copy_to<N: Near>(
     held: &mut Held,
 ) -> Result<Copied, Trouble> {
     // Half a message is none.
-    let is_cut = matches!(held.dump, Dump::Type4 { .. }) && lacks(&mut held.dump) != Lacks::Nothing;
+    let is_cut = matches!(held.dump, Dump::Type4 { .. }) && lacks::<Copies>(&mut held.dump) != Lacks::Nothing;
     if is_cut || !matches!(held.dump, Dump::Ultralight(_) | Dump::Type4 { .. }) {
         return Err(Trouble::Code(ProblemCode::Unsupported));
     }

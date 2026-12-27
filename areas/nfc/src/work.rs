@@ -15,7 +15,9 @@ use oxiflipper_ultralight::{Model, Outcome};
 use crate::{
     card::{InHand, New, Numbers, Uid},
     facts::Style,
-    known::Missing,
+    known::About,
+    known::{Known, Missing},
+    part::Family,
     terms::{Name, Term},
 };
 
@@ -465,17 +467,24 @@ pub struct There {
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
 pub enum Work {
+    /// A program asked for something that takes no file. Its answer is there already, or another work goes on with it.
+    Begin,
     /// Reads a file, or the one with what a reader changed.
     Open {
         path: Line,
-        /// A program wants the facts too, from this one on.
-        facts: Option<u32>,
+    },
+    /// Finds out what the card in hand is to people, and what the lists on the SD card have of it.
+    Know {
+        style: Style,
     },
     /// Reads the card that is there, or goes on with the one in hand.
     Read {
         ways: As,
         goes_on: bool,
-        language: Language,
+        /// Of which family the card is, when something of it was seen: each part of the area reads some of them.
+        family: Family,
+        /// As in [`Work::Listen`].
+        seconds: u32,
     },
     /// Says what there is of a card whose reading was stopped.
     Sum,
@@ -525,17 +534,23 @@ pub enum Work {
     Edit {
         path: Line,
         edit: Edit,
-        /// Of the card that it is about, or 0 for any.
-        revision: u32,
     },
     Undo {
         path: Line,
-        /// As in [`Work::Edit`].
-        revision: u32,
     },
-    /// Says which kinds there are, which nobody has to look up.
-    Kinds,
+    /// What people know of the card, or of one of its tickets or uses.
     Tell {
+        about: About,
+        style: Style,
+    },
+    /// The tickets on the card, or its uses, from this row on.
+    Uses {
+        level: Level,
+        first: u16,
+        style: Style,
+    },
+    /// What is in the memory of the card.
+    Show {
         part: Part,
         style: Style,
     },
@@ -545,7 +560,6 @@ pub enum Work {
         style: Style,
     },
     Bytes {
-        of: Source,
         data: Data,
         from: u32,
     },
@@ -555,7 +569,6 @@ pub enum Work {
     },
     /// What is at this place of the card, as a program says it: bytes, or more places.
     Contents {
-        of: Source,
         part: Text<16>,
         from: u32,
     },
@@ -593,7 +606,7 @@ pub enum Work {
         /// Of the card in hand, whose file gets what was closed.
         path: Option<Line>,
     },
-    /// Both of these in one go, for a program. The tag is that of the file, or the first one that comes.
+    /// Both of these in one go, for a program. The tag is the one in hand, or the first SLIX-L that comes.
     OpenIt {
         of: Source,
         method: Method,
@@ -631,6 +644,42 @@ pub enum Work {
     },
 }
 
+impl Part {
+    /// What people know of it, when it is something of that.
+    pub(crate) const fn about(self) -> Option<About> {
+        match self {
+            Self::Known => Some(About::Card),
+            Self::Ticket(at) => Some(About::Ticket(at)),
+            Self::Use(at) => Some(About::Use(at)),
+            _ => None,
+        }
+    }
+}
+
+impl Level {
+    /// Whether its rows are what people know of the card, and not what is in its memory.
+    pub(crate) const fn is_known(self) -> bool {
+        matches!(self, Self::Tickets | Self::History)
+    }
+}
+
+impl Work {
+    /// Reads a card from its beginning, for as long as it takes one to come.
+    pub const fn read(ways: As) -> Self {
+        Self::Read { ways, goes_on: false, family: ways.family(), seconds: 0 }
+    }
+
+    /// The card that it is about, when it says that.
+    pub(crate) fn of(&self) -> Option<&Source> {
+        match self {
+            Self::Use { of, .. } | Self::CopyTo { of, .. } | Self::OpenIt { of, .. } | Self::Listen { of, .. } => {
+                Some(of)
+            }
+            _ => None,
+        }
+    }
+}
+
 impl oxiflipper_ui::Work for Work {
     fn needs(&self) -> Needs {
         match self {
@@ -646,7 +695,9 @@ impl oxiflipper_ui::Work for Work {
             | Self::Page { .. }
             | Self::Field => Needs::NFC,
             Self::Use { .. } | Self::Listen { .. } => Needs::NFC_CARD,
-            Self::Open { .. }
+            Self::Begin
+            | Self::Open { .. }
+            | Self::Know { .. }
             | Self::Sum
             | Self::Names { .. }
             | Self::Save { .. }
@@ -659,8 +710,9 @@ impl oxiflipper_ui::Work for Work {
             | Self::Store { .. }
             | Self::Edit { .. }
             | Self::Undo { .. }
-            | Self::Kinds
             | Self::Tell { .. }
+            | Self::Uses { .. }
+            | Self::Show { .. }
             | Self::List { .. }
             | Self::Bytes { .. }
             | Self::Facts { .. }
@@ -675,17 +727,20 @@ impl oxiflipper_ui::Work for Work {
 
     fn effect(&self) -> Effect {
         match self {
-            Self::Open { .. }
+            Self::Begin
+            | Self::Open { .. }
+            | Self::Know { .. }
             | Self::Sum
             | Self::Names { .. }
             | Self::Make { .. }
             | Self::Tell { .. }
+            | Self::Uses { .. }
+            | Self::Show { .. }
             | Self::List { .. }
             | Self::Bytes { .. }
             | Self::Facts { .. }
             | Self::Contents { .. }
             | Self::Log { .. }
-            | Self::Kinds
             | Self::Chip
             | Self::Room { .. }
             | Self::Maker { .. }
@@ -719,7 +774,9 @@ impl oxiflipper_ui::Work for Work {
 
     fn name(&self) -> &'static str {
         match self {
+            Self::Begin => "nfc.begin",
             Self::Open { .. } => "nfc.open.file",
+            Self::Know { .. } => "nfc.know",
             Self::Read { .. } => "nfc.read",
             Self::Sum => "nfc.sum",
             Self::Use { .. } => "nfc.use",
@@ -730,9 +787,9 @@ impl oxiflipper_ui::Work for Work {
             Self::Throw => "nfc.throw",
             Self::Make { .. } => "nfc.make",
             Self::Change { .. } | Self::Edit { .. } | Self::TakeAny { .. } => "nfc.edit",
-            Self::Kinds => "nfc.kinds",
             Self::Undo { .. } => "nfc.undo",
-            Self::Tell { .. } => "nfc.tell",
+            Self::Tell { .. } | Self::Uses { .. } => "nfc.tell",
+            Self::Show { .. } => "nfc.show",
             Self::List { .. } | Self::Contents { .. } => "nfc.contents",
             Self::Facts { .. } => "nfc.facts",
             Self::Bytes { .. } => "nfc.data",
@@ -864,8 +921,13 @@ pub struct Chip {
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the texts in")]
 pub enum Found {
+    /// What the memory says of it. The names come with [`Found::Known`].
     Card(InHand),
-    /// Of the card that comes next.
+    /// A card is there that another part of the area reads.
+    Near(Family),
+    /// Somebody else had the memory, so the file of the card in hand has to be read again. Nothing was done.
+    Gone,
+    Known(Known),
     Facts(Told),
     /// Nothing is in hand, or nothing came.
     NoCard,

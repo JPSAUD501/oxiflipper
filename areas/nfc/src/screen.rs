@@ -228,6 +228,8 @@ pub(crate) enum SaveLog {
 pub(crate) enum Undoing {
     /// With the number of the card that it is about, or 0 for any.
     Going(u32),
+    /// The card is read once more, as it was before.
+    Opening,
     Done,
     Failed(ProblemCode),
 }

@@ -11,6 +11,7 @@ use oxiflipper_files::{Error as FileError, Place, Writer};
 use oxiflipper_nfc::file::{Head, HeadReader, Load, save};
 use oxiflipper_nfc::{Protocol, a, b, blocks};
 use oxiflipper_ports::{Files, Folder, Path, Saving};
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_slix::Slix;
 use oxiflipper_storage::{Error, File};
 use oxiflipper_type4::Tag;
@@ -25,6 +26,7 @@ use crate::{
     DRAFT, FOLDER,
     card::{InHand, Kind},
     held::{BLOCKS, Dump, Held, Log, MESSAGE, ROOM},
+    part::{Cards, Every, Family, takes},
     said,
     work::Room,
 };
@@ -102,7 +104,7 @@ pub(super) async fn open(files: &mut Files<'_>, path: &Line, held: &mut Held) ->
         None => read(files, path.as_str(), &mut held.dump).await,
     };
     let kind = kind.inspect_err(|_| held.dump = Dump::Nothing)?;
-    let card = said::sum(&mut held.dump).ok_or(Trouble::Card(Error::NotFound))?;
+    let card = said::sum::<Every>(&mut held.dump).ok_or(Trouble::Card(Error::NotFound))?;
     held.is_in(Some(path));
     let revision = revision(files, path).await?;
     Ok(InHand { is_changed, kind: kind.unwrap_or(card.kind), path: Some(path.clone()), revision, ..card })
@@ -238,27 +240,29 @@ macro_rules! with_text {
         match $dump {
             Dump::Nothing => {}
             Dump::A(card) => with_text!(@ card, $writer => $then),
-            Dump::Blocks(card) => with_text!(@ card, $writer => $then),
+            Dump::Blocks(card) if const { takes::<C>(Family::Blocks) } => with_text!(@ card, $writer => $then),
             Dump::B(card) => with_text!(@ card, $writer => $then),
-            Dump::BlocksB(card) => with_text!(@ card, $writer => $then),
-            Dump::TMoney { card, balance } => with_text!(@ &TMoney(card, *balance), $writer => $then),
-            Dump::Calypso { card, memory } => with_text!(@ &Calypso(card, memory), $writer => $then),
-            Dump::Ultralight(card) => with_text!(@ card, $writer => $then),
-            Dump::Type4 { rest, memory } => {
+            Dump::BlocksB(card) if const { takes::<C>(Family::Blocks) } => with_text!(@ card, $writer => $then),
+            Dump::TMoney { card, balance } if const { takes::<C>(Family::Blocks) } => with_text!(@ &TMoney(card, *balance), $writer => $then),
+            Dump::Calypso { card, memory } if const { takes::<C>(Family::Blocks) } => with_text!(@ &Calypso(card, memory), $writer => $then),
+            Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => with_text!(@ card, $writer => $then),
+            Dump::Type4 { rest, memory } if const { takes::<C>(Family::Type4) } => {
                 let tag = Tag::with(memory, rest.clone());
                 with_text!(@ &tag, $writer => $then);
             }
-            Dump::Desfire { card, used, memory } => {
+            Dump::Desfire { card, used, memory } if const { takes::<C>(Family::Desfire) } => {
                 let memory = Memory::kept(memory, *used);
                 with_text!(@ &SavedDesfire(card, &memory), $writer => $then);
             }
-            Dump::Bank { card, data } => with_text!(@ &oxiflipper_emv::Saved(card, data), $writer => $then),
-            Dump::St25tb(card) => with_text!(@ card, $writer => $then),
-            Dump::Felica(card) => with_text!(@ &oxiflipper_felica::Saving::new(card), $writer => $then),
-            Dump::V { card, slix } => match slix.as_ref().and_then(|slix| oxiflipper_slix::Saving::new(card, slix)) {
+            Dump::Bank { card, data } if const { takes::<C>(Family::Bank) } => with_text!(@ &oxiflipper_emv::Saved(card, data), $writer => $then),
+            Dump::St25tb(card) if const { takes::<C>(Family::St25tb) } => with_text!(@ card, $writer => $then),
+            Dump::Felica(card) if const { takes::<C>(Family::Felica) } => with_text!(@ &oxiflipper_felica::Saving::new(card), $writer => $then),
+            Dump::V { card, slix } if const { takes::<C>(Family::V) } => match slix.as_ref().and_then(|slix| oxiflipper_slix::Saving::new(card, slix)) {
                 Some(saving) => with_text!(@ &saving, $writer => $then),
                 None => with_text!(@ &oxiflipper_iso15693::Saving::new(card), $writer => $then),
             },
+            // Whoever asks for the text knows such cards.
+            _ => debug_assert!(false, "this part does not write such a card"),
         }
     };
     (@ $card:expr, $writer:ident => $then:expr) => {{
@@ -302,31 +306,35 @@ impl Digest {
     }
 }
 
-pub(super) async fn write(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<(), Trouble> {
+pub(super) async fn write<C: Cards>(files: &mut Files<'_>, path: &str, dump: &mut Dump) -> Result<(), Trouble> {
+    // A file with nothing in it would be the end of the card that was there.
+    if !dump.is_of::<C>() {
+        return Err(Trouble::Code(ProblemCode::Unsupported));
+    }
     let mut saving = files.save(place(path)?).await?;
     with_text!(dump, text => put(text, &mut saving).await?);
     Ok(saving.finish().await?)
 }
 
 /// Keeps what is in the memory next to the file, which stays as it is.
-pub(super) async fn write_change(files: &mut Files<'_>, path: &Line, dump: &mut Dump) -> Result<(), Trouble> {
+pub(super) async fn write_change<C: Cards>(files: &mut Files<'_>, path: &Line, dump: &mut Dump) -> Result<(), Trouble> {
     let changes = changes_of(path.as_str());
-    write(files, changes.as_ref().unwrap_or(path).as_str(), dump).await
+    write::<C>(files, changes.as_ref().unwrap_or(path).as_str(), dump).await
 }
 
 /// The same for what is in hand, which goes on being unkept when the SD card does not take it.
-pub(super) async fn keep(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<(), Trouble> {
+pub(super) async fn keep<C: Cards>(files: &mut Files<'_>, path: &Line, held: &mut Held) -> Result<(), Trouble> {
     held.is_unkept = true;
-    write_change(files, path, &mut held.dump).await?;
+    write_change::<C>(files, path, &mut held.dump).await?;
     held.is_unkept = false;
     Ok(())
 }
 
 /// Whether the draft has the card that is in the memory, as it is now. Whoever wrote it, it is the file that counts.
-pub(super) async fn is_drafted(files: &mut Files<'_>, dump: &mut Dump) -> bool {
+pub(super) async fn is_drafted<C: Cards>(files: &mut Files<'_>, dump: &mut Dump) -> bool {
     let Ok(path) = place(DRAFT) else { return false };
     let Ok(file) = files.open(path).await else { return false };
-    digest_of(files, file).await.is_ok_and(|there| there.0 == sum(dump))
+    digest_of(files, file).await.is_ok_and(|there| there.0 == sum::<C>(dump))
 }
 
 /// The [`sum`] of what is in a file.
@@ -343,9 +351,13 @@ async fn digest_of(files: &mut Files<'_>, mut file: File) -> Result<Digest, Erro
     }
 }
 
-/// A number that is another one when anything changed that a file keeps.
-pub(super) fn sum(dump: &mut Dump) -> u64 {
+/// A number that is another one when anything changed that a file keeps. A card that this part does not know does not
+/// change here.
+pub(super) fn sum<C: Cards>(dump: &mut Dump) -> u64 {
     let mut digest = Digest::NEW;
+    if !dump.is_of::<C>() {
+        return digest.0;
+    }
     let mut piece = [0; 64];
     with_text!(dump, text => while let count @ 1.. = text.fill(&mut piece) {
         digest.add(&piece[..count]);

@@ -11,6 +11,7 @@ use oxiflipper_felica::{Kind as FelicaKind, Node, Purse, Service, Sort, System};
 
 use crate::{
     held::Dump,
+    part::{Cards, Family, takes},
     said::{self, file_bytes, find_file},
     work::{Data, Found, Level, Window},
 };
@@ -67,11 +68,11 @@ impl Rows {
 }
 
 /// What is at this place. None is when the card has no such place.
-pub(super) fn look(dump: &mut Dump, part: &str, from: u32) -> Option<Found> {
+pub(super) fn look<C: Cards>(dump: &mut Dump, part: &str, from: u32) -> Option<Found> {
     let way = Way::of(part)?;
     let mut rows = Rows { lines: Text::default(), from, next: 0, total: 0 };
     let level = match dump {
-        Dump::Desfire { used, memory, .. } => {
+        Dump::Desfire { used, memory, .. } if const { takes::<C>(Family::Desfire) } => {
             let card = Memory::kept(memory, *used);
             match way.steps() {
                 [] => {
@@ -101,54 +102,58 @@ pub(super) fn look(dump: &mut Dump, part: &str, from: u32) -> Option<Found> {
                             }
                             Level::Records(at, place)
                         }
-                        [] if file_bytes(&file).is_some() => return Some(within(dump, Data::File(at, place), from)),
+                        [] if file_bytes(&file).is_some() => {
+                            return Some(within::<C>(dump, Data::File(at, place), from));
+                        }
                         [] => {
                             rows.add(format_args!("{at}.{place} {}", OfFile(&file)));
                             Level::Application(at)
                         }
                         [number, ..] => {
                             file.records().nth((*number).into())?;
-                            return Some(within(dump, Data::Record(at, place, *number), from));
+                            return Some(within::<C>(dump, Data::Record(at, place, *number), from));
                         }
                     }
                 }
             }
         }
-        Dump::Felica(card) if card.kind() != FelicaKind::Lite => match way.steps() {
-            [] => {
-                for (at, system) in card.systems().enumerate() {
-                    let count = system.services().count();
-                    rows.add(format_args!("{at} system {:04X} services={count}", system.code));
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } && card.kind() != FelicaKind::Lite => {
+            match way.steps() {
+                [] => {
+                    for (at, system) in card.systems().enumerate() {
+                        let count = system.services().count();
+                        rows.add(format_args!("{at} system {:04X} services={count}", system.code));
+                    }
+                    Level::Top
                 }
-                Level::Top
-            }
-            [at] => {
-                let system = card.systems().nth((*at).into())?;
-                for (place, node) in system.nodes().enumerate() {
+                [at] => {
+                    let system = card.systems().nth((*at).into())?;
+                    for (place, node) in system.nodes().enumerate() {
+                        rows.add(format_args!("{at}.{place} {}", OfNode(&system, &node)));
+                    }
+                    Level::System(u8::try_from(*at).ok()?)
+                }
+                [at, place] => {
+                    let system = card.systems().nth((*at).into())?;
+                    let node = system.nodes().nth((*place).into())?;
+                    let (at, place) = (u8::try_from(*at).ok()?, u8::try_from(*place).ok()?);
+                    if matches!(&node, Node::Service(service) if size(&system, service) > 0) {
+                        return Some(within::<C>(dump, Data::Service(at, place), from));
+                    }
                     rows.add(format_args!("{at}.{place} {}", OfNode(&system, &node)));
+                    Level::System(at)
                 }
-                Level::System(u8::try_from(*at).ok()?)
+                _ => return None,
             }
-            [at, place] => {
-                let system = card.systems().nth((*at).into())?;
-                let node = system.nodes().nth((*place).into())?;
-                let (at, place) = (u8::try_from(*at).ok()?, u8::try_from(*place).ok()?);
-                if matches!(&node, Node::Service(service) if size(&system, service) > 0) {
-                    return Some(within(dump, Data::Service(at, place), from));
-                }
-                rows.add(format_args!("{at}.{place} {}", OfNode(&system, &node)));
-                Level::System(at)
-            }
-            _ => return None,
-        },
-        _ if way.count == 0 => return Some(within(dump, Data::Whole, from)),
+        }
+        _ if way.count == 0 => return Some(within::<C>(dump, Data::Whole, from)),
         _ => return None,
     };
     Some(Found::Parts { level, lines: rows.lines, next: rows.next, total: rows.total })
 }
 
-fn within(dump: &mut Dump, data: Data, from: u32) -> Found {
-    Found::Within(data, said::bytes(dump, data, Window::start(from)))
+fn within<C: Cards>(dump: &mut Dump, data: Data, from: u32) -> Found {
+    Found::Within(data, said::bytes::<C>(dump, data, Window::start(from)))
 }
 
 /// How many bytes of a service were read.

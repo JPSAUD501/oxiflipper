@@ -39,6 +39,7 @@ use crate::{
 mod agent;
 mod behind;
 mod doer;
+mod job;
 mod kept;
 mod over;
 mod side;
@@ -138,6 +139,8 @@ struct Given<W> {
     is_command: bool,
     /// A program asked for it by the name of the operation.
     is_by_name: bool,
+    /// What the job that it is of may do.
+    lets: Effect,
     /// How far it said last that it is.
     done: u32,
     /// It was still wanted whenever somebody asked. One that was not is over, also when the same is wanted again.
@@ -191,6 +194,8 @@ pub struct Shell<A: App> {
     /// What a program asked for, which waits for the same.
     asked_for: Option<doer::AskedFor>,
     given: Option<Given<A::Work>>,
+    /// What comes after the last work, of the same job.
+    rest: Option<job::Rest>,
     askers: Askers,
     /// When a program last did something.
     acted: Option<u32>,
@@ -320,6 +325,7 @@ impl<A: App> Shell<A> {
             tapped: None,
             named: now,
             allowed: None,
+            rest: None,
             sends_with_arrows: false,
             pending: None,
             awaited: None,
@@ -710,6 +716,7 @@ impl<A: App> Shell<A> {
                 needs_permit(&work)
                     && (work.effect() != Effect::Sends || self.app.nature().is_sending() && self.allowed.is_none())
                     && !self.is_going(&work)
+                    && self.rest_with(&work).is_none()
             });
         if is_stuck {
             self.stop_here();
@@ -874,7 +881,8 @@ impl<A: App> Shell<A> {
     /// [`Shell::tell`]. The last thing it says is [`Told::Over`], also when nobody wants it any more.
     ///
     /// `begin` gives the job its number. When it cannot begin yet, because another job still ends, it gives none, and
-    /// what is to be done waits for as long as its screen says that it is done.
+    /// what is to be done waits for as long as its screen says that it is done. The next work of a job that a program asked
+    /// for has the number of that job, and not this one: see [`Shell::is_unfinished`].
     ///
     /// A work that sends or changes anything only comes from a touch whose picture said so: an [`Action::sends`], a key
     /// whose arrow does the same, or an [`Action::commits`]. What is given for one touch of a remote is one command,
@@ -885,6 +893,7 @@ impl<A: App> Shell<A> {
         if let Some(number) = self.given.as_ref().map(|given| given.number) {
             self.wants(number);
         }
+        self.forget_rest();
         let next = match self.pending.take() {
             Some(pending) if pending.is_command => pending,
             // Its value may be another by now.
@@ -896,10 +905,12 @@ impl<A: App> Shell<A> {
                     self.allowed = None;
                 }
                 let work = self.app.work()?;
-                if needs_permit(&work) || !self.is_wanted(&work) || self.is_going(&work) {
+                let rest = self.rest_with(&work);
+                if needs_permit(&work) && rest.is_none() || !self.is_wanted(&work) || self.is_going(&work) {
                     return None;
                 }
-                Pending { work, by: self.asker()?, is_command: false, is_asked_for: false }
+                let by = rest.map_or_else(|| self.asker(), |rest| Some(rest.by()))?;
+                Pending { work, by, is_command: false, is_asked_for: false }
             }
         };
         match begin(&next.work) {
@@ -918,8 +929,21 @@ impl<A: App> Shell<A> {
         self.app.begins(&work);
         self.is_stale = true;
         let place = self.app.place();
-        let given =
-            Given { number, work: work.clone(), place, by, is_command, is_by_name: false, done: 0, is_wanted: true };
+        let rest = self.rest_with(&work).filter(|rest| !is_command && rest.by() == by);
+        self.rest = None;
+        let of_program = rest.and_then(|rest| rest.number());
+        let number = of_program.unwrap_or(number);
+        let given = Given {
+            number,
+            work: work.clone(),
+            place,
+            by,
+            is_command,
+            is_by_name: of_program.is_some(),
+            lets: rest.map_or(work.effect(), |rest| rest.lets),
+            done: 0,
+            is_wanted: true,
+        };
         self.given = Some(given);
         let permit = needs_permit(&work).then(|| Permit::new(by, work.effect()));
         Order { number, work, by, permit, place, beside: None }
@@ -1000,7 +1024,10 @@ impl<A: App> Shell<A> {
         let is_heard = is_command || is_wanted;
         let is_over = matches!(told, Told::Over(_));
         if is_over {
-            self.given = None;
+            let given = self.given.take();
+            if let Some(given) = given.filter(|_| !matches!(told, Told::Over(crate::Ending::Failed(_)))) {
+                self.leaves_rest(&given);
+            }
             self.answered = None;
         }
         if is_heard {
@@ -1009,6 +1036,7 @@ impl<A: App> Shell<A> {
         } else if is_over && self.app.place() == place {
             self.go_on_with(|app, device| app.stopped(&work, done, device));
         }
+        self.forget_rest();
         // The mark of a key stays for its time after the command is over, and the same may have begun again since: with a
         // key, or by itself when it needs none.
         let is_mark = is_command && !self.app.nature().is_at_work();
@@ -1033,10 +1061,12 @@ impl<A: App> Shell<A> {
             && self.given.as_ref().is_some_and(|given| {
                 given.number == number && (!given.is_command || nature.is_at_work()) && self.is_going_on(given)
             });
-        if is_going {
+        let is_between = self.rest.is_some_and(|rest| rest.number() == Some(number));
+        if is_going || is_between {
+            self.rest = None;
             self.go_on_with(A::stop);
         }
-        is_going
+        is_going || is_between
     }
 
     /// Takes back what a touch began, unless it is there to stay.
@@ -1072,7 +1102,10 @@ impl<A: App> Shell<A> {
         );
         if is_allowed && (is_command || !self.is_going(&work)) {
             self.app.keeps();
+            self.rest = None;
             self.pending = Some(Pending { work, by, is_command, is_asked_for: false });
+        } else if !needs_permit(&work) {
+            self.begins_before(does, by);
         }
     }
 
@@ -1347,7 +1380,7 @@ impl<A: App> Shell<A> {
         self.allowed =
             if starts { Some(nature.says) } else { self.allowed.filter(|says| is_same && *says == nature.says) };
         self.allowed = self.allowed.filter(|_| nature.is_sending());
-        if nature.is_sending() && self.is_let() {
+        if nature.is_sending() && (self.is_let() || self.is_in_what_sends()) {
             self.allowed = Some(nature.says);
         }
         // Only the person starts to send, so it does not begin by itself, or go on after what came over it.

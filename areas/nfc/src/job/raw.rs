@@ -16,6 +16,7 @@ use super::{
 use crate::{
     card::{Hex, Kind, Uid},
     held::Dump,
+    part::Every,
     said,
     terms::Term,
     work::{Answers, As, Exchange, How, Lines, Paged, Talked, Written},
@@ -50,7 +51,7 @@ pub(super) async fn scan<N: Near>(
         };
         let is_there = match way {
             Some(way) => {
-                let root = air.look(way).await?.ok().flatten();
+                let root = air.look::<Every>(way).await?.ok().flatten();
                 let uid = root.as_ref().map(|root| match root {
                     Root::A(identity) => Uid::new(identity.uid.bytes()),
                     Root::B(identity) => Uid::new(&identity.uid),
@@ -164,10 +165,9 @@ impl<N: Near> Air<'_, N> {
             | Protocol::Slix
             | Protocol::St25tb => return Ok(false),
         };
-        let is_read = matches!(self.read_a(card, ways, dump).await?, End::Read(_));
-        let is_it = is_read
-            && (protocol != Protocol::Ntag4xx
-                || said::sum(dump).is_some_and(|hand| matches!(hand.kind, Kind::Ntag4xx(_))));
+        let is_read = matches!(self.read_a::<Every>(card, ways, dump).await?, End::Read(_));
+        let is_it =
+            is_read && (protocol != Protocol::Ntag4xx || matches!(said::kind_of::<Every>(dump), Kind::Ntag4xx(_)));
         *dump = Dump::Nothing;
         Ok(is_it)
     }
@@ -254,7 +254,7 @@ pub(super) async fn talk<N: Near>(
         let course = Course { exchange, answers: &mut answers, loss: None };
         let (card, result) = match exchange.how {
             Some(how) => air.say_all(how, true, course).await?,
-            None => match (air.look(Way::A).await?, air.look(Way::B).await?) {
+            None => match (air.look::<Every>(Way::A).await?, air.look::<Every>(Way::B).await?) {
                 (Ok(Some(Root::A(card))), _) if card.has_blocks() => air.say_all(How::BlocksA, true, course).await?,
                 (_, Ok(Some(Root::B(card)))) if card.has_blocks() => air.say_all(How::BlocksB, true, course).await?,
                 (Ok(Some(Root::A(card))), _) => (Some(card.into()), Err(Loss::OtherKind)),

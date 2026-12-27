@@ -13,7 +13,7 @@ use oxiflipper_slix::Slix;
 use oxiflipper_type4::Rest;
 use oxiflipper_ui::{Language, Stays};
 
-use crate::{DRAFT, work::LogWindow};
+use crate::work::LogWindow;
 
 /// How much of a DESFire or of a FeliCa there is room for. What a larger one has besides is missing, and the screens say so.
 pub(crate) const ROOM: usize = 2880;
@@ -45,25 +45,22 @@ impl Held {
         }
     }
 
-    /// The screens want their card again. It says which file that is in when it has to be read once more.
-    pub(crate) fn give_back(&mut self) -> Option<Line> {
-        if !self.is_lent {
-            return None;
+    /// The screens want their card again. It says whether there was one, which has to be opened once more then.
+    pub(crate) fn give_back(&mut self) -> bool {
+        let has_gone = self.is_lent && self.path.is_some();
+        if self.is_lent {
+            *self = Self::default();
         }
-        let path = self.path.take();
-        *self = Self::default();
-        path
+        has_gone
     }
 
-    /// This file is gone.
-    pub(crate) fn leaves(&mut self, path: &str) {
-        self.path.take_if(|own| own.as_str() == path);
+    /// This file goes. It says whether it was that of the card in hand.
+    pub(crate) fn leaves(&mut self, path: &str) -> bool {
+        self.path.take_if(|own| own.as_str() == path).is_some()
     }
 
-    /// Whether there is a card, and something of it is nowhere else. The draft is not a file that a person has.
-    pub(crate) fn is_unsaved(&self) -> bool {
-        let is_saved = self.path.as_ref().is_some_and(|path| path.as_str() != DRAFT);
-        !matches!(self.dump, Dump::Nothing) && (self.is_unkept || !is_saved)
+    pub(crate) fn is_empty(&self) -> bool {
+        matches!(self.dump, Dump::Nothing)
     }
 
     /// The card in hand is this file now, or none.
