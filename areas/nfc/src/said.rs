@@ -158,7 +158,7 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
                 contents: total > 0,
                 secrets: if slix.is_some() { Secrets::Passwords } else { Secrets::None },
                 takes_any: slix.as_ref().map(|slix| slix.takes_any_password),
-                is_locked: slix.is_some() && !card.is_whole(),
+                is_locked: slix.is_some() && card.missing().next().is_some(),
             };
             (total - card.missing().count() as u16, total, has)
         }

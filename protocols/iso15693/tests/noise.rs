@@ -3,9 +3,12 @@
 //! Our reader and our tags with each other, through air that loses and damages what they say. That they agree proves
 //! nothing about other tags: `momentum.rs` is for that.
 
-use oxiflipper_iso15693::{Card, Chip, Everyone, Identity, Order, Orders, Outcome, Reader, Reading, Refusal, Writing};
+use oxiflipper_iso15693::{
+    Card, Chip, Everyone, Identity, Loading, Order, Orders, Outcome, Reader, Reading, Refusal, Saving, Writing,
+};
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::{Dialog, Frame, Technology, Trouble};
+use oxiflipper_nfc::file::{load, save};
+use oxiflipper_nfc::{Checksum, Dialog, Frame, Protocol, Reply, Technology, Trouble};
 use proptest::prelude::*;
 
 type Tag = Card<[u8; 2048]>;
@@ -38,6 +41,137 @@ fn harm() -> impl Strategy<Value = Harm> {
     prop_oneof![Just(Harm::Lose), Just(Harm::Break), (0..400_usize).prop_map(Harm::Flip)]
 }
 
+/// A tag that does not say how much memory it has. It refuses the question, or is silent, and then it is also silent about a
+/// block that it does not have.
+struct Quiet<'a> {
+    chip: Chip<'a>,
+    is_silent: bool,
+    refusal: Frame,
+}
+
+const INFO: u8 = 0x2B;
+const LONG_INFO: u8 = 0x3B;
+const READ: u8 = 0x20;
+const SECURITY: u8 = 0x2C;
+
+impl oxiflipper_nfc::Card for Quiet<'_> {
+    fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        let is_about_it = matches!(frame.bytes().get(1), Some(&(INFO | LONG_INFO)));
+        let reply = self.chip.heard(frame);
+        let Reply::Send { frame, after, .. } = reply else { return reply };
+        if !is_about_it && frame.bytes().first().is_none_or(|flags| flags & 1 == 0) {
+            return reply;
+        }
+        if self.is_silent {
+            return Reply::Silence;
+        }
+        self.refusal.clear();
+        self.refusal.extend(&[1, 0x0F]);
+        self.refusal.push_checksum(Checksum::B);
+        Reply::Send { frame: &self.refusal, after, is_last: false }
+    }
+
+    fn field_lost(&mut self) {
+        self.chip.field_lost();
+    }
+}
+
+fn read_quiet(card: &mut Card, tag: &mut Tag, is_silent: bool, harm: impl FnMut(&Frame) -> Harm) {
+    let mut quiet = Quiet { chip: Chip::new(tag), is_silent, refusal: Frame::new() };
+    let mut reader = Reader::new(Reading::new(card));
+    assert!(meet(&mut reader, &mut [(Technology::V, &mut quiet)], harm, 50_000));
+}
+
+/// Breaks what comes after each question that starts like this and ends like that, before its checksum.
+fn breaking(command: u8, last: Option<u8>) -> impl FnMut(&Frame) -> Harm {
+    let mut is_next = false;
+    move |frame| {
+        if core::mem::take(&mut is_next) {
+            return Harm::Break;
+        }
+        let question = frame.bytes();
+        is_next = question.get(1) == Some(&command)
+            && question.len() > 10
+            && last.is_none_or(|last| question[question.len() - 3] == last);
+        Harm::None
+    }
+}
+
+fn text(card: &Card) -> String {
+    let saving = Saving::new(card);
+    let mut writer = save(&saving);
+    let mut text = Vec::new();
+    let mut piece = [0; 64];
+    loop {
+        match writer.fill(&mut piece) {
+            0 => return String::from_utf8(text).expect("a file is text"),
+            count => text.extend_from_slice(&piece[..count]),
+        }
+    }
+}
+
+/// What is called whole is all that the tag gave, and the file says the same.
+fn check(card: &Card, tag: &Tag) {
+    let mut again = Tag::new();
+    load(text(card).as_bytes(), Protocol::Iso15693_3, &mut Loading::new(&mut again)).expect("it is ours");
+    assert_eq!((again.is_whole(), text(&again)), (card.is_whole(), text(card)));
+    if card.is_whole() {
+        let mut tag = tag.clone();
+        (tag.dsfid, tag.afi, tag.ic) = (card.dsfid, card.afi, card.ic);
+        assert_eq!(*card, *tag);
+    }
+}
+
+#[test]
+fn a_block_that_was_lost_is_not_the_end_of_the_tag() {
+    let mut tag = tag(UID, 8, 4);
+    let mut card = Tag::new();
+    read_quiet(&mut card, &mut tag, false, breaking(READ, Some(3)));
+    assert_eq!((card.blocks(), card.missing().collect::<Vec<_>>()), (8, vec![3]));
+    check(&card, &tag);
+}
+
+/// One that is large leaves out how large it is until it is asked another way.
+#[test]
+fn a_tag_that_says_nothing_about_itself_is_not_the_same_as_one_that_was_not_heard() {
+    let mut tags = [tag(UID, 300, 4)];
+    let mut card = Tag::new();
+    talk(Reading::new(&mut card), &mut tags, breaking(LONG_INFO, None));
+    assert_eq!((card.blocks(), card.missing().count(), card.is_whole()), (256, 0, false));
+    check(&card, &tags[0]);
+    for is_silent in [false, true] {
+        let mut tag = tag(UID, 9, 4);
+        read_quiet(&mut card, &mut tag, is_silent, |_| Harm::None);
+        assert_eq!((card.blocks(), card.is_whole()), (9, true));
+    }
+}
+
+#[test]
+fn locks_that_were_lost_are_not_open() {
+    let mut tags = [tag(UID, 40, 4)];
+    let mut card = Tag::new();
+    talk(Reading::new(&mut card), &mut tags, breaking(SECURITY, None));
+    assert_eq!((card.missing().count(), card.is_whole()), (0, false));
+    check(&card, &tags[0]);
+}
+
+#[test]
+fn a_tag_that_leaves_is_not_whole() {
+    let mut tag = tag(UID, 20, 4);
+    for leaves in 0..50 {
+        let mut card = Tag::new();
+        let mut chip = Chip::new(&mut tag);
+        let mut reader = Reader::new(Reading::new(&mut card));
+        if !meet(&mut reader, &mut [(Technology::V, &mut chip)], |_| Harm::None, leaves) {
+            assert!(meet(&mut reader, &mut [], |_| Harm::None, 1000));
+        }
+        let is_found = reader.identity().is_some();
+        if is_found {
+            check(&card, &tag);
+        }
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
@@ -64,6 +198,34 @@ proptest! {
         for at in 0..card.kept() {
             let ours = card.block(at).expect("it is kept");
             prop_assert!(!ours.is_read || tags[0].block(at).is_some_and(|block| block.data == ours.data));
+        }
+    }
+
+    /// The harms are fewer than the times that a question is asked: nobody can tell a tag that is silent from one of which
+    /// every answer is lost.
+    #[test]
+    fn a_loss_is_no_answer(
+        blocks in 1..=40_u16,
+        is_silent in prop::option::of(any::<bool>()),
+        harms in prop::collection::vec((0..100_usize, harm()), 0..6),
+        leaves in prop::option::of(0..100_usize),
+    ) {
+        let mut tags = [tag(UID, blocks, 4)];
+        let mut card = Tag::new();
+        let mut at = 0;
+        let harm = |_: &Frame| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        };
+        match is_silent {
+            Some(is_silent) => read_quiet(&mut card, &mut tags[0], is_silent, harm),
+            None => { talk(Reading::new(&mut card), &mut tags, harm); }
+        }
+        if card.uid == UID {
+            check(&card, &tags[0]);
         }
     }
 

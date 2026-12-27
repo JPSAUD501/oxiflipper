@@ -14,9 +14,9 @@ const NO_ANSWER: Cycles = Cycles::micros(1500);
 
 /// How often a question is asked in all, when nothing comes back that makes sense.
 const TRIES: u8 = 3;
-/// The same for what tells the models apart, where silence is an answer too. One that was only bad air would leave a card with
-/// the wrong model.
-const TRIES_TO_FIND: u8 = 5;
+/// The same for a question to which silence is an answer too. One that was only bad air would leave a card with the wrong model,
+/// or without what it has.
+const TRIES_OF_SILENCE: u8 = 5;
 
 /// What opens a tag.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -61,6 +61,8 @@ pub enum Said<'a> {
 pub struct Link {
     is_awake: bool,
     losses: u8,
+    /// What came in one of the losses, and made no sense. Then the silence of the others is no answer.
+    heard: Option<Trouble>,
     /// None is when it is not sure any more. Not every tag goes back to the first one when it is chosen again: Momentum's
     /// does not.
     sector: Option<u8>,
@@ -94,6 +96,7 @@ impl Link {
         Self {
             is_awake: false,
             losses: 0,
+            heard: None,
             sector: Some(0),
             is_new_there: false,
             refusals: 0,
@@ -195,8 +198,8 @@ impl Link {
         Ask::Send(Question::new(ANSWER))
     }
 
-    pub fn told<'a>(&mut self, told: Told<'a>, is_finding: bool) -> Said<'a> {
-        let tries = if is_finding { TRIES_TO_FIND } else { TRIES };
+    pub fn told<'a>(&mut self, told: Told<'a>, can_be_silent: bool) -> Said<'a> {
+        let tries = if can_be_silent { TRIES_OF_SILENCE } else { TRIES };
         let doing = mem::replace(&mut self.doing, Doing::Question);
         let said = match told {
             Told::Checked(bytes) => Said::Bytes(bytes),
@@ -204,6 +207,8 @@ impl Link {
                 [command::YES] => Said::Yes,
                 // It heard something else, so it is asked again. Some say this to a command that they do not know.
                 [command::NOT_UNDERSTOOD] if self.losses + 1 < tries => Said::Lost(Trouble::Damaged),
+                // One bit away from a yes, which is no refusal that a tag has.
+                [2 | 8 | 0x0B | 0x0E] => Said::Lost(Trouble::Damaged),
                 _ => Said::No,
             },
             Told::Raw(_) | Told::Broken => Said::Lost(Trouble::Damaged),
@@ -225,19 +230,19 @@ impl Link {
             (_, Said::Lost(trouble)) => return self.lose(doing, trouble, tries),
             (Doing::Password | Doing::Key | Doing::Proof(_), _) => {
                 self.login = Login::Wrong;
-                (self.is_awake, self.losses) = (false, 0);
+                (self.is_awake, self.losses, self.heard) = (false, 0, None);
             }
             (_, Said::No) if self.is_new_there && self.refusals + 1 < tries => {
                 self.refusals += 1;
                 (self.is_awake, self.sector, self.is_new_there) = (false, None, false);
             }
             (_, Said::No) => {
-                (self.is_awake, self.losses, self.refusals) = (false, 0, 0);
+                (self.is_awake, self.losses, self.heard, self.refusals) = (false, 0, None, 0);
                 return Said::No;
             }
             (Doing::Sector(_) | Doing::SectorEnd(_), _) => return self.lose(doing, Trouble::Unexpected, tries),
             (_, said) => {
-                (self.losses, self.refusals, self.is_new_there) = (0, 0, false);
+                (self.losses, self.heard, self.refusals, self.is_new_there) = (0, None, 0, false);
                 return said;
             }
         }
@@ -277,11 +282,15 @@ impl Link {
     fn lose<'a>(&mut self, doing: Doing, trouble: Trouble, tries: u8) -> Said<'a> {
         self.is_awake = false;
         self.losses += 1;
+        if trouble != Trouble::Silent {
+            self.heard = Some(trouble);
+        }
         let is_login = matches!(doing, Doing::Password | Doing::Key | Doing::Proof(_)) && self.login != Login::Right;
         if self.losses < tries && (!is_login || self.may_repeat) {
             return Said::NotYet;
         }
         (self.losses, self.refusals) = (0, 0);
+        let trouble = self.heard.take().unwrap_or(trouble);
         if is_login {
             self.login = Login::Unheard;
             return Said::NotYet;

@@ -15,6 +15,7 @@ pub struct Rest {
     pub version: Option<Version>,
     pub container: Option<Container>,
     length: u16,
+    is_length_told: bool,
     known: u16,
 }
 
@@ -30,6 +31,8 @@ pub struct Tag<'a> {
     pub(crate) memory: &'a mut [u8],
     /// Of the message, as the card says it.
     pub(crate) length: u16,
+    /// Without it nobody knows whether there is a message.
+    pub(crate) is_length_told: bool,
     /// How much of its file is in the memory, which can be more than the message.
     pub(crate) known: u16,
 }
@@ -44,33 +47,35 @@ impl<'a> Tag<'a> {
             container: None,
             memory,
             length: 0,
+            is_length_told: false,
             known: 0,
         }
     }
 
     /// The tag of before, with the memory that it had.
     pub fn with(memory: &'a mut [u8], rest: Rest) -> Self {
-        let Rest { identity, ats, version, container, length, known } = rest;
+        let Rest { identity, ats, version, container, length, is_length_told, known } = rest;
         let known = known.min(memory.len().min(u16::MAX.into()) as u16);
-        Self { identity, ats, version, container, memory, length, known }
+        Self { identity, ats, version, container, memory, length, is_length_told, known }
     }
 
     /// What has to be kept beside the memory.
     pub fn rest(&self) -> Rest {
-        let Self { identity, ats, version, container, length, known, .. } = self;
+        let Self { identity, ats, version, container, length, is_length_told, known, .. } = self;
         Rest {
             identity: *identity,
             ats: ats.clone(),
             version: *version,
             container: *container,
             length: *length,
+            is_length_told: *is_length_told,
             known: *known,
         }
     }
 
     pub fn clear(&mut self) {
         (self.version, self.container) = (None, None);
-        (self.length, self.known) = (0, 0);
+        (self.length, self.is_length_told, self.known) = (0, false, 0);
     }
 
     pub fn is_empty(&self) -> bool {
@@ -85,6 +90,7 @@ impl<'a> Tag<'a> {
         // Frames of 256 bytes, no other bit rate, 77 ms for an answer, and it takes numbers.
         self.ats = Ats::new(&[6, 0x78, 0x00, 0x81, 0x02, 0x80]).unwrap_or_default();
         self.container = Some(Container::DEFAULT);
+        self.is_length_told = true;
     }
 
     /// The message, or the start of it when the rest is missing.
@@ -98,7 +104,7 @@ impl<'a> Tag<'a> {
     }
 
     pub fn is_whole(&self) -> bool {
-        self.container.is_some() && self.known >= self.length
+        self.container.is_some() && self.is_length_told && self.known >= self.length
     }
 
     /// Whether the message is longer than the room for it here, so that no reading gets all of it.
@@ -114,7 +120,7 @@ impl<'a> Tag<'a> {
     /// Lets something write a message, and takes as many bytes of it as that says.
     pub fn write_message(&mut self, write: impl FnOnce(&mut [u8]) -> usize) {
         let length = write(self.memory).min(self.room().into()) as u16;
-        (self.length, self.known) = (length, length);
+        (self.length, self.is_length_told, self.known) = (length, true, length);
     }
 
     /// Keeps the next part of the message.

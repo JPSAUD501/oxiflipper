@@ -144,9 +144,9 @@ fn replay(case: &Case, mut card: Card, other: &mut Vec<String>) -> Card {
     card
 }
 
-/// The lines that say something.
+/// The lines that say something and that both can have. What was not read is only in ours.
 fn lines(file: &str) -> impl Iterator<Item = &str> {
-    file.lines().filter(|line| !line.starts_with('#'))
+    file.lines().filter(|line| !line.starts_with('#') && !line.contains(" not read"))
 }
 
 /// Of two files, the lines that are not the same.

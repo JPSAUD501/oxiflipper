@@ -34,6 +34,8 @@ const MISSING: &str = "Blocks not read";
 const UNREAD: &str = "Services not read";
 /// Whether there can be more areas and services than these.
 const IS_CUT: &str = "List not complete";
+/// The same for the systems.
+const HAS_MORE_SYSTEMS: &str = "Systems not complete";
 
 const NOW: u32 = 2;
 /// Every card was a Lite in this one.
@@ -292,7 +294,10 @@ impl<'a> Saving<'a> {
             _ => {
                 let mut at = at - 2;
                 let line = self.card.systems().find_map(|system| self.system(system, &mut at));
-                line.or_else(|| (at == 0 && self.card.is_cut()).then_some(Line::Comment(NO_ROOM)))
+                let cut = self.card.is_cut().then_some(Line::Comment(NO_ROOM));
+                let more = Line::Field(Key::Named(HAS_MORE_SYSTEMS), Data::Switch(true));
+                let more = self.card.has_more_systems.then_some(more);
+                line.or_else(|| cut.into_iter().chain(more).nth(at))
             }
         }
     }
@@ -492,6 +497,10 @@ impl<'a> Loading<'a> {
             self.systems = self.systems.or(Some(count));
             return Ok(true);
         }
+        if key == HAS_MORE_SYSTEMS {
+            self.card.has_more_systems |= value.switches().one()?;
+            return Ok(true);
+        }
         let hex = |prefix: &str| u16::from_str_radix(key.strip_prefix(prefix)?, 16).ok();
         if let Some(index) = hex(SYSTEM) {
             let there = self.card.systems().count();
@@ -555,7 +564,7 @@ impl<'a> Loading<'a> {
     /// Not all blocks of a service of this system are there.
     fn leave_unread(&mut self, code: u16) {
         let last = self.card.systems().last();
-        let place = last.and_then(|system| system.place_of(code));
+        let place = last.and_then(|system| system.place_of_read(code));
         if let Some(at) = place {
             self.card.change(at, Record::Service(Service { code, is_read: false }));
         }
