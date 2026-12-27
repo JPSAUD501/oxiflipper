@@ -4,11 +4,12 @@
 
 use core::cell::{Cell, RefCell};
 
+use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use oxiflipper_desfire::NumberOnly;
 use oxiflipper_design::Line;
 use oxiflipper_nfc::blocks::{Answering, CardA};
 use oxiflipper_nfc::{Card, Frame, Reply, a};
-use oxiflipper_ports::{Clock, Files, Guise, Near, NearFault};
+use oxiflipper_ports::{Files, Guise, Near, NearFault, Ticks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_slix::{Model, Nxp};
 use oxiflipper_type4::Tag;
@@ -26,28 +27,45 @@ const TICK: u64 = 250;
 /// After a reader was quiet for so long, what it wrote is kept.
 const QUIET: u64 = 1000;
 
+/// What the card gets for its random numbers until the port stirs it, which is before any reader comes.
+const UNSTIRRED: u32 = 1;
+
+/// The card runs in an interrupt, and the job reads this meanwhile. So each looks at it only for a moment.
+type Shared<T> = CriticalSectionMutex<T>;
+
+/// What a reader and the card said, and when the last of it was.
+struct Talk<'l> {
+    log: RefCell<&'l mut Log>,
+    last: Cell<Option<u64>>,
+}
+
 /// A card with somebody who listens to it.
 struct Overheard<'a, 'l> {
-    card: &'a mut dyn Card,
-    log: &'a RefCell<&'l mut Log>,
-    clock: &'a dyn Clock,
-    last: &'a Cell<Option<u64>>,
+    card: &'a mut (dyn Card + Send),
+    talk: &'a Shared<Talk<'l>>,
+    ticks: &'a dyn Ticks,
 }
 
 impl Card for Overheard<'_, '_> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
-        let now = self.clock.now();
-        let since = now - self.last.replace(Some(now)).unwrap_or(now);
-        self.log.borrow_mut().push(Side::Reader, Tenths::of_milliseconds(since), frame);
+        let now = self.ticks.now();
+        self.talk.lock(|talk| {
+            let since = now - talk.last.replace(Some(now)).unwrap_or(now);
+            talk.log.borrow_mut().push(Side::Reader, Tenths::of_milliseconds(since), frame);
+        });
         let reply = self.card.heard(frame);
         if let Reply::Send { frame, after, .. } = reply {
-            self.log.borrow_mut().push(Side::Card, Tenths::of(after), frame);
+            self.talk.lock(|talk| talk.log.borrow_mut().push(Side::Card, Tenths::of(after), frame));
         }
         reply
     }
 
     fn chosen(&mut self) {
         self.card.chosen();
+    }
+
+    fn stir(&mut self, random: u64) {
+        self.card.stir(random);
     }
 
     fn field_lost(&mut self) {
@@ -68,27 +86,27 @@ impl<N: Near> Air<'_, N> {
         &mut self,
         permit: &Permit,
         guise: Guise,
-        card: &mut dyn Card,
+        card: &mut (dyn Card + Send),
         log: &mut Log,
         say: (Language, Option<u64>),
     ) -> End {
         let (language, until) = say;
         let before = log.total;
-        let last = Cell::new(None);
-        let log = RefCell::new(log);
+        let talk = Shared::new(Talk { log: RefCell::new(log), last: Cell::new(None) });
         let (clock, tell) = (self.clock, self.tell);
-        let mut card = Overheard { card, log: &log, clock, last: &last };
+        let mut card = Overheard { card, talk: &talk, ticks: self.ticks };
         let watch = async {
             let mut told = before;
             loop {
                 clock.sleep(TICK).await;
-                let total = log.borrow().total;
+                let (total, last) = talk.lock(|talk| (talk.log.borrow().total, talk.last.get()));
                 if total != told {
                     told = total;
                     tell.fact(Found::Spoke(total)).await;
-                    let window = log.borrow().window(u32::MAX, language);
+                    // To write it down takes too long for a reader that waits, and to copy it does not.
+                    let window = talk.lock(|talk| talk.log.borrow().clone()).window(u32::MAX, language);
                     tell.fact(Found::Log(window)).await;
-                } else if last.get().is_some_and(|last| clock.now() - last >= QUIET) {
+                } else if last.is_some_and(|last| clock.now() - last >= QUIET) {
                     return;
                 }
                 if until.is_some_and(|until| clock.now() >= until) {
@@ -111,7 +129,6 @@ pub(super) async fn be_it<N: Near>(
     files: &mut Files<'_>,
     path: Option<&Line>,
     held: &mut Held,
-    seed: u64,
     say: (Language, Option<u64>),
 ) -> Result<(), Trouble> {
     // What a reader wrote the last time may be nowhere but here. Without an SD card it goes on being so.
@@ -124,7 +141,6 @@ pub(super) async fn be_it<N: Near>(
     let mut before = file::sum(&mut held.dump);
     loop {
         let Held { dump, log, .. } = &mut *held;
-        let short = seed as u32;
         let end = match dump {
             Dump::A(card) => {
                 let mut chip = a::Chip::new(*card, ());
@@ -149,19 +165,19 @@ pub(super) async fn be_it<N: Near>(
             }
             Dump::Ultralight(card) => {
                 let identity = card.identity;
-                let mut chip = a::Chip::new(identity, Emulated::new(card, seed));
+                let mut chip = a::Chip::new(identity, Emulated::new(card, UNSTIRRED.into()));
                 air.act(permit, Guise::A(identity), &mut chip, log, say).await
             }
             Dump::Felica(card) => {
                 let identity = card.identity;
-                let mut chip = oxiflipper_felica::Chip::new(card, short);
+                let mut chip = oxiflipper_felica::Chip::new(card, UNSTIRRED);
                 let system = chip.system().unwrap_or(0xFFFF).to_be_bytes();
                 let guise = Guise::F { system, number: identity.idm, abilities: identity.pmm };
                 air.act(permit, guise, &mut chip, log, say).await
             }
             Dump::V { card, slix } => match (Model::of(card.uid), slix) {
                 (Some(model), Some(slix)) => {
-                    let mut chip = oxiflipper_slix::Chip::with(card, Nxp::new(model, slix, short));
+                    let mut chip = oxiflipper_slix::Chip::with(card, Nxp::new(model, slix, UNSTIRRED));
                     air.act(permit, Guise::V, &mut chip, log, say).await
                 }
                 _ => {
@@ -200,20 +216,33 @@ pub(super) async fn be_it<N: Near>(
 /// A tag that only waits for the password.
 struct Listening<'a> {
     chip: a::Chip<Emulated<'a>>,
-    clock: &'a dyn Clock,
-    said: &'a Cell<Option<[u8; 4]>>,
-    first: &'a Cell<Option<u64>>,
+    ticks: &'a dyn Ticks,
+    heard: &'a Shared<Cell<Heard>>,
+}
+
+#[derive(Clone, Copy, Default)]
+struct Heard {
+    password: Option<[u8; 4]>,
+    /// When the reader said its first word.
+    first: Option<u64>,
 }
 
 impl Card for Listening<'_> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
-        self.first.set(self.first.get().or(Some(self.clock.now())));
-        self.said.set(password_in(frame).or(self.said.get()));
+        self.heard.lock(|heard| {
+            let Heard { password, first } = heard.get();
+            let first = first.or_else(|| Some(self.ticks.now()));
+            heard.set(Heard { password: password_in(frame).or(password), first });
+        });
         self.chip.heard(frame)
     }
 
     fn chosen(&mut self) {
         self.chip.chosen();
+    }
+
+    fn stir(&mut self, random: u64) {
+        self.chip.stir(random);
     }
 
     fn field_lost(&mut self) {
@@ -235,7 +264,6 @@ pub(super) async fn listen<N: Near>(
     air: &mut Air<'_, N>,
     permit: &Permit,
     dump: &mut Dump,
-    seed: u64,
     seconds: u32,
 ) -> Result<[u8; 4], Trouble> {
     /// A reader that says nothing for so long will not say it later.
@@ -244,23 +272,24 @@ pub(super) async fn listen<N: Near>(
     if card.model().settings().is_none() {
         return Err(Trouble::Code(ProblemCode::Unsupported));
     }
-    let (said, first) = (Cell::new(None), Cell::new(None));
+    let heard = Shared::new(Cell::default());
     let guise = Guise::A(card.identity);
     let (clock, tell) = (air.clock, air.tell);
-    let chip = a::Chip::new(card.identity, Emulated::new(card, seed));
-    let mut card = Listening { chip, clock, said: &said, first: &first };
+    let chip = a::Chip::new(card.identity, Emulated::new(card, UNSTIRRED.into()));
+    let mut card = Listening { chip, ticks: air.ticks, heard: &heard };
     let until = (seconds > 0).then(|| clock.now() + u64::from(seconds) * 1000);
     let watch = async {
         let mut is_told = false;
         loop {
             clock.sleep(50).await;
-            if let Some(password) = said.get() {
-                return Some(password);
+            let Heard { password, first } = heard.lock(|heard| heard.get());
+            if password.is_some() {
+                return password;
             }
             if until.is_some_and(|until| clock.now() >= until) {
                 return None;
             }
-            if !is_told && first.get().is_some_and(|first| clock.now() - first >= PATIENCE) {
+            if !is_told && first.is_some_and(|first| clock.now() - first >= PATIENCE) {
                 is_told = true;
                 tell.fact(Found::SaysNothing).await;
             }

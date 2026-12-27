@@ -3,6 +3,8 @@
 //! Which pin and which peripheral does what. This is the only place that takes the chip apart, and it does so once.
 //! What nobody uses yet waits here for its driver.
 
+use core::sync::atomic::AtomicBool;
+
 use embassy_stm32::{
     Peri,
     gpio::{Level, Output, OutputOpenDrain, Speed},
@@ -28,6 +30,7 @@ use crate::{
     shared::{DisplayAndCard, Motor, Shared, Speaker, Supply},
     time,
     turns::Turns,
+    urgent::Urgent,
     usb::{self, Cable},
     watch,
 };
@@ -136,6 +139,7 @@ impl Board {
                     ibutton: p.PB14,
                     line_14: p.EXTI14,
                     line_14_interrupt: Direct::new(),
+                    urgent: Urgent::new(),
                 }),
                 cable: Cable::new(usb::Wires { port: p.USB, minus: p.PA11, plus: p.PA12, quiet_since: Instant::now() }),
                 speaker: Turns::new(Speaker { timer: p.TIM16, dma: p.DMA1_CH2, pin: Silent::new(p.PB8) }),
@@ -157,6 +161,7 @@ impl Board {
                 random: Random::new(p.RNG),
                 bluetooth: defmt::unwrap!(cortex_m::singleton!(: Bluetooth = Bluetooth::new())),
                 bus: Bus::new(bus::Wires { i2c: p.I2C1, clock: p.PA9, data: p.PA10 }, bus_speed(&identity)),
+                has_open_app: AtomicBool::new(false),
             },
             identity,
             display: display::Wires {

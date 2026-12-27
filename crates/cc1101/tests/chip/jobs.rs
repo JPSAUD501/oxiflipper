@@ -192,6 +192,26 @@ fn what_an_earlier_job_left_in_the_chip_is_not_a_packet() {
     assert_eq!(bench.chip().sent, [b"\x05Whole"]);
 }
 
+/// It is asked again and again whether a packet came, and one that does not listen would have none for ever.
+#[test]
+fn a_chip_that_stops_to_listen_says_so() {
+    for (fault, trouble) in
+        [(Fault::Mute, Trouble::Stuck), (Fault::Shorted, Trouble::Stuck), (Fault::Absent, Trouble::Absent)]
+    {
+        let bench = Bench::new(None);
+        let tuned = bench.radio("inside").tune(&Preset::GFSK, at(433_920_000)).expect("it tunes");
+        let mut receiving = tuned.receive().expect("it listens");
+        let mut buffer = [0; LONGEST_PACKET];
+        for is_whole in [0, 0x80] {
+            bench.chip().hear(b"Last", 0, is_whole);
+            assert_eq!(poll(receiving.next(&mut buffer), 5).is_some(), is_whole != 0);
+        }
+        bench.chip().hear(b"More", 0, 0);
+        bench.chip().fault = Some(fault);
+        assert_eq!(run(receiving.next(&mut buffer)), Err(trouble), "{fault:?}");
+    }
+}
+
 /// Another job may have the processor for as long as a frame takes, and a packet can be over before anybody looks.
 #[test]
 fn a_packet_is_gone_when_send_says_so_however_late_it_looks() {
@@ -344,6 +364,40 @@ fn a_module_that_lost_its_power_does_not_go_on_as_if_nothing_was() {
     assert_eq!(failed(tuned.retune(at(434_420_000))).0, Trouble::Absent);
 }
 
+/// Also between a question to it and the answer, where the line says nothing but ones.
+#[test]
+fn a_module_that_is_pulled_out_at_any_moment_is_missed() {
+    let mut buffer = [0; LONGEST_PACKET];
+    for after in 0.. {
+        let (bench, airtime) = (Bench::new(None), unused());
+        let tuned = bench.radio("module").tune(&Preset::GFSK, at(433_920_000)).expect("it tunes");
+        let mut receiving = tuned.receive().expect("it listens");
+        assert!(poll(receiving.next(&mut buffer), 5).is_none());
+        bench.chip().hear(b"Last", 0, 0x80);
+        bench.chip().leaves_after = Some(after);
+        let mut heard = poll(receiving.next(&mut buffer), 20);
+        if matches!(heard, Some(Ok(_))) {
+            heard = poll(receiving.next(&mut buffer), 20);
+        }
+        if heard.is_none() {
+            assert!(after > 20, "{after} transfers were all");
+            break;
+        }
+        assert_eq!(heard, Some(Err(Trouble::Absent)), "after {after} transfers");
+        drop(receiving);
+
+        bench.chip().fault = None;
+        bench.chip().leaves_after = None;
+        let tuned = bench.radio("module").tune(&Preset::AM650, at(433_920_000)).expect("it tunes");
+        bench.chip().leaves_after = Some(after);
+        let missed = match tuned.send(&europe(), &airtime) {
+            Err(failed) => Some(failed.trouble),
+            Ok(mut sending) => (0..=after).find_map(|_| sending.confirm().err()),
+        };
+        assert_eq!(missed, Some(Trouble::Absent), "while it sends, after {after} transfers");
+    }
+}
+
 /// With an amplifier that went on for it, which is ours to turn off.
 #[test]
 fn a_module_that_is_pulled_out_while_it_sends_costs_little() {
@@ -364,7 +418,9 @@ fn a_chip_that_does_not_stop_is_reset() {
     let tuned = bench.radio("amplifier").tune(&Preset::AM650, at(433_920_000)).expect("it tunes");
     let sending = tuned.send(&europe(), &airtime).expect("it sends");
     bench.chip().fault = Some(Fault::Stubborn);
+    let since = bench.chip().now;
     assert_eq!(failed(sending.stop()).0, Trouble::Stuck);
+    assert!(bench.chip().now - since < 3_000, "nobody waits for it twice");
     bench.chip().assert_rest();
 }
 

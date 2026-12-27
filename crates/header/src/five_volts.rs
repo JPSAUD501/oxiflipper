@@ -12,6 +12,8 @@ pub struct FiveVolts {
     shares: u16,
     /// How many faults there were. A share from before the last one counts for nothing.
     faults: u32,
+    /// What the last one was.
+    fault: Why,
     /// How often it was told in vain.
     tries: u8,
     /// There was a fault. A cable that was just put in makes one too, so the next look says which it was.
@@ -66,7 +68,15 @@ const LOW: u16 = 3_100;
 
 impl FiveVolts {
     pub const fn new() -> Self {
-        Self { is_on: false, shares: 0, faults: 0, tries: 0, is_in_doubt: false, state: State::Off }
+        Self {
+            is_on: false,
+            shares: 0,
+            faults: 0,
+            fault: Why::Charger,
+            tries: 0,
+            is_in_doubt: false,
+            state: State::Off,
+        }
     }
 
     /// The person's switch, which stays as it is until somebody turns it or there is a fault.
@@ -91,6 +101,11 @@ impl FiveVolts {
         }
     }
 
+    /// Why this share counts for nothing any more, once there was a fault.
+    pub fn lost(&self, share: &Share) -> Option<Why> {
+        (share.faults != self.faults).then_some(self.fault)
+    }
+
     /// Nobody looked while nobody wanted them, so what was seen last says nothing any more.
     const fn wake_up(&mut self) {
         if self.is_done() {
@@ -107,8 +122,12 @@ impl FiveVolts {
         self.is_on || self.shares > 0
     }
 
+    /// Nobody looks at a cable for who wants nothing, so it may be gone by now.
     pub const fn state(&self) -> State {
-        self.state
+        match self.state {
+            State::FromCable if self.is_done() => State::Off,
+            state => state,
+        }
     }
 
     /// Whether somebody has to go on looking. Nobody has to when nobody wants them and they are off.
@@ -141,7 +160,11 @@ impl FiveVolts {
                 self.state = State::FromBattery;
                 None
             }
-            (true, false) => self.try_again().then_some(Do::Feed),
+            (true, false) => {
+                // Also when a cable or the battery had them on until now.
+                self.state = State::Off;
+                self.try_again().then_some(Do::Feed)
+            }
             (false, feeds) => {
                 if !matches!(self.state, State::Failed(_)) {
                     self.state = State::Off;
@@ -164,6 +187,7 @@ impl FiveVolts {
         self.is_on = false;
         self.shares = 0;
         self.faults = self.faults.wrapping_add(1);
+        self.fault = why;
         self.tries = 0;
         self.state = State::Failed(why);
     }

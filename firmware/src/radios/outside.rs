@@ -5,6 +5,9 @@
 //! of [`SubGhz`](crate::ports::radio::SubGhz). What it is powered with goes with it, so nobody has to remember to turn that
 //! off: whatever state it is dropped in, the chip is put to sleep and nothing drives the pins any more.
 //!
+//! There is a radio whether somebody answers or not, so the job finds a module that is plugged in later. Until then every
+//! step ends with [`Trouble::Absent`].
+//!
 //! A job asks the owner of the header for [`Select::pins`]. It asks without the 5 V, because [`open`] turns them on: a loan
 //! with them is lost when they fail, and a module that lives on the 3.3 V works all the same. While it has the module it
 //! also waits for [`Loan::lost`](crate::header::owner::Loan::lost), and drops everything here when that comes.
@@ -18,7 +21,6 @@ use embassy_stm32::{
     gpio::{Level, Output, Speed},
     pac,
     peripherals::{PA4, PA6, PA7, PB2, PB3, PC3},
-    spi,
 };
 use embassy_time::{Duration, Instant, Timer, with_timeout};
 use embedded_hal::{
@@ -138,11 +140,12 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const STARTS_WITHIN: Duration = Duration::from_millis(50);
 const PAUSE: Duration = Duration::from_millis(5);
 
-/// Turns the 5 V on, looks for the module, and gives its chip at rest. Nothing goes on the air. The bus is the second one of
-/// [`Wires::for_both`](super::spi::Wires::for_both).
+/// Turns the 5 V on, looks for the module, and gives its chip at rest, with what answered. Nothing goes on the air. The bus
+/// is the second one of [`Wires::for_both`](super::spi::Wires::for_both).
 ///
 /// A module that lives on the 3.3 V is found too, also when the 5 V fail: that only matters when nobody answers. With no
-/// module it takes as long as the 5 V do and [`STARTS_WITHIN`] more. Dropped halfway, it leaves nothing on.
+/// module it takes as long as the 5 V do and [`STARTS_WITHIN`] more. Its power stays on, for one that is plugged in after
+/// that. Dropped halfway, it leaves nothing on.
 ///
 /// Nobody may turn the 3.3 V off meanwhile, so it takes the turn with them too.
 pub async fn open<'b>(
@@ -150,7 +153,7 @@ pub async fn open<'b>(
     pins: &'b mut SelectPins<'_>,
     data: Peri<'_, PB2>,
     supply: &'b mut Supply,
-) -> Result<(Radio<Outside<'b>>, Identity), Problem> {
+) -> (Radio<Outside<'b>>, Result<Identity, Problem>) {
     const SPEED: Speed = Speed::Low;
     let pin_4 = Output::new(pins.a4.pin(), Level::High, SPEED);
     let (select, amplifier, quiet) = match &mut pins.pin_7 {
@@ -168,8 +171,8 @@ pub async fn open<'b>(
     let end = Instant::now() + STARTS_WITHIN;
     loop {
         match radio.check(&mut data) {
-            Ok(identity) => return Ok((radio, identity)),
-            Err(trouble) if Instant::now() > end => return Err(Problem::of(trouble)),
+            Ok(identity) => return (radio, Ok(identity)),
+            Err(trouble) if Instant::now() > end => return (radio, Err(Problem::of(trouble))),
             Err(_) => Timer::after(PAUSE).await,
         }
     }
@@ -218,27 +221,27 @@ impl<'b> Power<'b> {
 }
 
 impl ErrorType for Line<'_> {
-    type Error = spi::Error;
+    type Error = Infallible;
 }
 
 impl SpiBus for Line<'_> {
-    fn read(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
+    fn read(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
         self.bus.read(bytes)
     }
 
-    fn write(&mut self, bytes: &[u8]) -> Result<(), spi::Error> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Infallible> {
         self.bus.write(bytes)
     }
 
-    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), spi::Error> {
+    fn transfer(&mut self, read: &mut [u8], write: &[u8]) -> Result<(), Infallible> {
         self.bus.transfer(read, write)
     }
 
-    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), spi::Error> {
+    fn transfer_in_place(&mut self, bytes: &mut [u8]) -> Result<(), Infallible> {
         self.bus.transfer_in_place(bytes)
     }
 
-    fn flush(&mut self) -> Result<(), spi::Error> {
+    fn flush(&mut self) -> Result<(), Infallible> {
         self.bus.flush()
     }
 }

@@ -105,7 +105,7 @@ async fn works(room: &Room) {
         let (stop, tell, permit) = (running.stop(), running.tell(), permit);
         let pretend::Device { clock, random, near, .. } = &room.device;
         let mut near = near.clone();
-        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, random };
+        let ports = Ports { files: Files::new(&room.desks[0]), near: &mut near, clock, ticks: clock.ticks(), random };
         let mut lent = room.held.take().expect("the shell lends it");
         let Held::Nfc(held) = &mut lent.1 else { panic!("it is of another area") };
         let ended = running.run(clock, || nfc::work(&work, permit.as_ref(), ports, held, stop, &tell)).await;

@@ -24,13 +24,13 @@ use super::device::SESSIONS;
 const TODAY: Stamp = Stamp { year: 2027, month: 1, day: 1, hour: 12, minute: 0, second: 0 };
 
 pub struct People<'a> {
-    link: RefCell<&'a mut Link<SESSIONS>>,
+    link: RefCell<&'a mut Link<'static, SESSIONS>>,
     /// In milliseconds, by the clock of the simulated device.
     now: u64,
 }
 
 impl<'a> People<'a> {
-    pub const fn new(link: &'a mut Link<SESSIONS>, now: u64) -> Self {
+    pub const fn new(link: &'a mut Link<'static, SESSIONS>, now: u64) -> Self {
         Self { link: RefCell::new(link), now }
     }
 

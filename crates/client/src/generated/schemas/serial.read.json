@@ -64,11 +64,18 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "How often something was wrong on the line. The speed or the format may be another one."
+      },
+      "lost": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "At least so many bytes came too fast to be read."
       }
     },
     "required": [
       "data",
-      "broken"
+      "broken",
+      "lost"
     ]
   }
 }

@@ -3,6 +3,8 @@
 //! The BQ27220, which counts what goes in and out of the battery. It has to know the battery to say how full it is, and
 //! forgets that when it has no power.
 
+use core::fmt;
+
 pub const ADDRESS: u8 = 0x55;
 
 /// What [`DATA`] says after [`order::NUMBER`].
@@ -33,6 +35,8 @@ pub const HEALTH: u8 = 0x2e;
 pub const OPERATION: u8 = 0x3a;
 /// The address of what to read or write in its memory.
 pub const SELECT: u8 = 0x3e;
+/// How much the battery held when it was new.
+pub const DESIGN: u8 = 0x3c;
 /// What was selected, or the answer to an order.
 pub const DATA: u8 = 0x40;
 
@@ -41,6 +45,8 @@ pub mod order {
     pub const NUMBER: u16 = 0x0001;
     pub const SEAL: u16 = 0x0030;
     pub const RESET: u16 = 0x0041;
+    /// [`DATA`](super::DATA) then has a [`Gauging`](super::Gauging).
+    pub const GAUGING: u16 = 0x0056;
     /// To [`SELECT`](super::SELECT).
     pub const BEGIN_UPDATE: u16 = 0x0090;
     pub const END_UPDATE: u16 = 0x0091;
@@ -89,6 +95,36 @@ impl Flags {
 
     pub const fn has_battery(self) -> bool {
         self.0 & 1 << 3 != 0
+    }
+}
+
+/// How the counting goes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Gauging(pub u16);
+
+impl Gauging {
+    /// The battery should go from full to empty once, for the gauge to measure it again.
+    pub const fn needs_conditioning(self) -> bool {
+        self.0 & 1 << 7 != 0
+    }
+
+    /// At the end of this discharge it learns again how much fits.
+    pub const fn is_learning(self) -> bool {
+        self.0 & 1 << 15 != 0
+    }
+}
+
+/// With all of its bits, for whoever looks for a fault.
+impl fmt::Debug for Gauging {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "{:#06x}", self.0)?;
+        if self.needs_conditioning() {
+            f.write_str(", needs conditioning")?;
+        }
+        if self.is_learning() {
+            f.write_str(", learns how much fits")?;
+        }
+        Ok(())
     }
 }
 

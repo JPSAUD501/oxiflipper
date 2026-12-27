@@ -281,6 +281,6 @@ impl<A: App> Shell<A> {
     }
 
     pub(super) fn acts(&mut self) {
-        (self.acted, self.lit, self.is_stale) = (Some(self.now), Some(self.now), true);
+        (self.acted, self.used, self.lit, self.is_stale) = (Some(self.now), self.now, Some(self.now), true);
     }
 }

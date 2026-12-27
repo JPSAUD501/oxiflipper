@@ -13,9 +13,10 @@ use oxiflipper_ui::{
 
 use crate::{
     options::{Listen, Options, TvColor, same, turned},
+    over::no_power,
     tool::{Near, Tool, Went, change, is_back, is_move, turn},
     words,
-    work::{Connected, Does, Expansion, Found, color, hex},
+    work::{Connected, Does, Expansion, Fault, Found, ModuleEnd, color, hex},
 };
 
 const LISTEN_ON: Both = Both("Listen on", "Ouvir em");
@@ -24,6 +25,7 @@ const NRF24: Both = Both("nRF24 radio", "Rádio nRF24");
 const RADIO_AND_GPS: Both = same("Sub-GHz, GPS");
 const CONNECTED: Both = Both("Connected", "Conectado");
 const TV_COLORS: Both = Both("TV colors", "Cores da TV");
+const NO_POWER: Both = Both("No 5 V", "Sem 5 V");
 const YES: Both = Both("Yes", "Sim");
 const OFF: Both = Both("Off", "Desligado");
 const DRAWING: Both = Both("Drawing", "Desenho");
@@ -47,9 +49,18 @@ pub(crate) struct Modules {
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the keyboard or the name in")]
 #[derive(Stays)]
 enum Page {
-    List { selected: usize },
-    Tv { selected: usize },
-    Color { part: Part, keyboard: Keyboard },
+    List {
+        selected: usize,
+    },
+    /// Why the last one that wanted 5 V is not here.
+    NoPower(Fault),
+    Tv {
+        selected: usize,
+    },
+    Color {
+        part: Part,
+        keyboard: Keyboard,
+    },
 }
 
 /// What of a drawing the color is for.
@@ -108,6 +119,9 @@ impl Modules {
                 Shows::Wifi => choice(WIFI, options.modules_wifi.words()),
                 Shows::Nrf24 => choice(NRF24, options.modules_nrf24.words()),
                 Shows::Radio => open(RADIO_AND_GPS),
+                Shows::Connected if self.fault(options).is_some() => {
+                    open(CONNECTED).detail(Detail::News(sight.say(NO_POWER).into()))
+                }
                 Shows::Connected => {
                     let connected = match self.now {
                         _ if options.modules_listen == Listen::Off => sight.say(OFF),
@@ -121,6 +135,14 @@ impl Modules {
         };
         let list = List { count: rows.clone().count(), selected, row: &row, empty: None };
         to.view("modules", &View::new(sight.say(words::MODULES), Content::List(list)));
+    }
+
+    /// Why there is none, when that is the 5 V.
+    fn fault(&self, options: &Options) -> Option<Fault> {
+        match self.now.filter(|_| options.modules_listen != Listen::Off)? {
+            Expansion { connected: None, last_end: Some(ModuleEnd::NoPower(fault)) } => Some(fault),
+            _ => None,
+        }
     }
 
     fn show_tv(selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -145,11 +167,16 @@ impl Modules {
 }
 
 impl Modules {
+    fn at(shows: Shows, has_radio: bool) -> Page {
+        Page::List { selected: rows(has_radio).position(|row| row == shows).unwrap_or(0) }
+    }
+
     /// One page up.
     fn up(&mut self, has_radio: bool) -> Went {
         self.page = match &self.page {
             Page::List { .. } => return Went::Back,
-            Page::Tv { .. } => Page::List { selected: rows(has_radio).position(|row| row == Shows::Tv).unwrap_or(0) },
+            Page::Tv { .. } => Self::at(Shows::Tv, has_radio),
+            Page::NoPower(_) => Self::at(Shows::Connected, has_radio),
             Page::Color { part, .. } => Page::Tv { selected: if *part == Part::Drawing { 2 } else { 3 } },
         };
         Change::Returned.into()
@@ -171,6 +198,10 @@ impl Tool for Modules {
         match &self.page {
             Page::List { selected } => self.show_list(*selected, to, sight),
             Page::Tv { selected } => Self::show_tv(*selected, to, sight),
+            Page::NoPower(fault) => {
+                let view = View::new(sight.say(words::MODULES), no_power(*fault, sight));
+                to.view("modules.no-power", &view);
+            }
             Page::Color { part, keyboard } => {
                 let title = if *part == Part::Drawing { DRAWING_TITLE } else { BACKGROUND_TITLE };
                 let words = commands(common::USE, "", sight);
@@ -208,7 +239,7 @@ impl Tool for Modules {
         let (selected, count) = match &self.page {
             Page::Tv { selected } => (*selected, 4),
             Page::List { selected } => (*selected, rows.clone().count()),
-            Page::Color { .. } => return Change::Stay.into(),
+            Page::NoPower(_) | Page::Color { .. } => return Change::Stay.into(),
         };
         let is_tv = matches!(self.page, Page::Tv { .. });
         if let Some(by) = turn(touch, is_ok) {
@@ -220,6 +251,11 @@ impl Tool for Modules {
                 (Some(Shows::Radio), _) if is_ok => return Went::Go(RADIO),
                 (Some(Shows::Tv), _) if is_ok => {
                     self.page = Page::Tv { selected: 0 };
+                    return Change::Opened.into();
+                }
+                (Some(Shows::Connected), _) if is_ok => {
+                    let Some(fault) = self.fault(options) else { return Change::Stay.into() };
+                    self.page = Page::NoPower(fault);
                     return Change::Opened.into();
                 }
                 (Some(_), _) => return Change::Stay.into(),
@@ -276,6 +312,9 @@ impl Modules {
         let one = Expansion { connected: Some(Connected { speed: 230_400, seconds: 12 }), ..none };
         give("", Self { now: Some(none), ..Self::new() });
         give("connected", Self { now: Some(one), page: Page::List { selected: 4 }, ..Self::new() });
+        let fault = Expansion { last_end: Some(ModuleEnd::NoPower(Fault::BatteryLow)), ..none };
+        give("no-power", Self { now: Some(fault), page: Page::List { selected: 4 }, ..Self::new() });
+        give("", Self { page: Page::NoPower(Fault::BatteryLow), ..Self::new() });
         give("", Self { page: Page::Tv { selected: 0 }, ..Self::new() });
         give("", Self::typing(Part::Drawing, &options));
         give("background", Self::typing(Part::Background, &options));

@@ -26,7 +26,7 @@ const PART: usize = 512;
 
 /// The session of a module is one like any other, except for the way it came.
 struct Linked {
-    link: Link<2>,
+    link: Link<'static, 2>,
     id: Option<SessionId>,
     manners: Manners,
     has_display: bool,
@@ -42,7 +42,7 @@ impl Linked {
             .into_iter()
             .fold(Areas::NONE, Areas::with);
         Self {
-            link: Link::new(areas, [None; MOST_PAIRINGS], 7),
+            link: Link::new(Box::leak(Box::default()), areas, [None; MOST_PAIRINGS], 7),
             id: None,
             // Whether a module is asked for is for the person to choose, and the host does not know of it.
             manners: Manners { asks: false, works_locked: false },

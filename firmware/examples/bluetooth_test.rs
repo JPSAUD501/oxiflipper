@@ -390,7 +390,7 @@ async fn person(keys: Keys, parts: &'static Parts, roles: &'static Roles) {
                     let mut pressed = Keyboard::default();
                     pressed.keys.press(Key::A);
                     for keyboard in [pressed, Keyboard::default()] {
-                        bluetooth.reports.send(Pressed::Keyboard(keyboard)).await;
+                        bluetooth.report(Pressed::Keyboard(keyboard)).await;
                     }
                 }
                 _ => {

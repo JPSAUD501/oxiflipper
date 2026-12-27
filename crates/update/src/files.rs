@@ -238,7 +238,7 @@ async fn sum_of<F: Files>(files: &mut F, path: &str, work: &mut Workspace) -> Re
     }
 }
 
-async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
+pub(crate) async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     match files.make_folder(path).await {
         Ok(()) | Err(Error::Exists) => Ok(()),
         Err(error) => Err(Reason::writing(error)),
@@ -246,7 +246,7 @@ async fn make_folder<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> 
 }
 
 /// Makes the folders that something is in.
-async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
+pub(crate) async fn make_folders<F: Files>(files: &mut F, path: &str) -> Result<(), Reason> {
     for (at, _) in path.match_indices('/') {
         make_folder(files, &path[..at]).await?;
     }

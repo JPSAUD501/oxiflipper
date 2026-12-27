@@ -7,7 +7,7 @@
 //! the middle of something whose time counts. Whatever else waits has its turn after each page, and after each piece that
 //! is written.
 
-use core::ops::Range;
+use core::{ops::Range, slice};
 
 use cortex_m::asm;
 use embassy_futures::yield_now;
@@ -25,6 +25,7 @@ use embassy_sync::{
 use embassy_time::{Duration, Instant, Timer};
 pub use oxiflipper_kept::Piece;
 use oxiflipper_kept::{NotWritten, Pages, Torn};
+use oxiflipper_theme::Shelf;
 
 use crate::{
     second_core::{self, Line, SecondCore},
@@ -33,6 +34,7 @@ use crate::{
 
 const START: u32 = 0x0800_0000;
 pub const PAGE: u32 = 4096;
+const PIECES: usize = PAGE as usize / size_of::<Piece>();
 
 /// In beats of the core.
 const MICROSECOND: u32 = 64;
@@ -106,16 +108,65 @@ pub struct KeptPages;
 /// The same, with the right to write them.
 pub struct KeptWriter<'f>(pub Writer<'f>);
 
+/// The pages of the theme, to read them and to draw from them. They are where they are for the same reasons.
+#[derive(Clone, Copy)]
+pub struct ThemePages;
+
+/// The same, with the right to write them.
+pub struct ThemeWriter<'f>(pub Writer<'f>);
+
+/// One of these pages, by its place among them.
+fn one_of(pages: Range<u8>, at: usize) -> Result<Page, NotWritten> {
+    pages.map(Page).nth(at).ok_or(NotWritten)
+}
+
 impl KeptPages {
     const ALL: Range<u8> = oxiflipper_rescue::Page::STORE;
+}
 
-    fn page(at: usize) -> Result<Page, NotWritten> {
-        Self::ALL.map(Page).nth(at).ok_or(NotWritten)
+impl ThemePages {
+    const ALL: Range<u8> = oxiflipper_rescue::Page::THEME;
+}
+
+impl Pages for ThemePages {
+    const COUNT: usize = Self::ALL.end as usize - Self::ALL.start as usize;
+
+    fn read(&self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
+        read(Self::ALL.start as u32 * PAGE + from as u32, into)
+    }
+}
+
+impl Shelf for ThemePages {
+    fn bytes(&self) -> &'static [u8] {
+        unsafe extern "C" {
+            /// From memory.x.
+            static _theme_start: u8;
+        }
+        // SAFETY: memory.x gives these pages to nobody else, and they are always there. Only a `Wardrobe` asks for them, when
+        // it read every byte that it draws from. It has them written only after whoever drew from them let go.
+        unsafe { slice::from_raw_parts(&raw const _theme_start, Self::COUNT * PAGE as usize) }
+    }
+}
+
+impl oxiflipper_kept::Writer for ThemeWriter<'_> {
+    type Pages = ThemePages;
+
+    fn pages(&self) -> &ThemePages {
+        &ThemePages
+    }
+
+    async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
+        self.0.erase([one_of(ThemePages::ALL, page)?]).await.map_err(|_| NotWritten)
+    }
+
+    async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
+        let page = one_of(ThemePages::ALL, piece / PIECES)?;
+        self.0.write(page, (piece % PIECES) as u32, &[*bytes]).await.map_err(|_| NotWritten)
     }
 }
 
 impl Pages for KeptPages {
-    const COUNT: usize = (Self::ALL.end - Self::ALL.start) as usize;
+    const COUNT: usize = Self::ALL.end as usize - Self::ALL.start as usize;
 
     fn read(&self, from: usize, into: &mut [u8]) -> Result<(), Torn> {
         read(Self::ALL.start as u32 * PAGE + from as u32, into)
@@ -130,12 +181,11 @@ impl oxiflipper_kept::Writer for KeptWriter<'_> {
     }
 
     async fn erase(&mut self, page: usize) -> Result<(), NotWritten> {
-        self.0.erase([KeptPages::page(page)?]).await.map_err(|_| NotWritten)
+        self.0.erase([one_of(KeptPages::ALL, page)?]).await.map_err(|_| NotWritten)
     }
 
     async fn write(&mut self, piece: usize, bytes: &Piece) -> Result<(), NotWritten> {
-        const PIECES: usize = PAGE as usize / size_of::<Piece>();
-        let page = KeptPages::page(piece / PIECES)?;
+        let page = one_of(KeptPages::ALL, piece / PIECES)?;
         self.0.write(page, (piece % PIECES) as u32, &[*bytes]).await.map_err(|_| NotWritten)
     }
 }

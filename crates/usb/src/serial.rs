@@ -73,6 +73,16 @@ pub struct Wanted {
     pub asks_to_send: bool,
 }
 
+/// Two lines that the program raises and lets fall by hand. Behind an adapter they are pins, and what is plugged in there
+/// may start over by the order in which they change.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+pub struct Raised {
+    /// DTR.
+    pub is_ready: bool,
+    /// RTS.
+    pub asks_to_send: bool,
+}
+
 /// From when a program opens the port to when it closes it.
 pub struct Visit<'d> {
     signals: Signals<'d>,
@@ -89,13 +99,23 @@ struct Port {
     wanted: Cell<Wanted>,
     /// How many times a program opened it, so that nobody misses that one left and another came.
     visits: Cell<u32>,
+    /// What was raised, one after the other, until somebody takes it. The oldest is first.
+    raised: Cell<([Raised; CHANGES], usize)>,
 }
+
+/// The computer asks for the next change once it heard that the one before is done. So more than one waits only when
+/// nobody follows them, and then the last is what counts.
+const CHANGES: usize = 4;
 
 impl<const PORTS: usize> Default for SerialState<PORTS> {
     fn default() -> Self {
         let coding = LineCoding::new(115_200, StopBits::One, ParityType::None, 8);
         let wanted = Wanted { coding, is_ready: false, asks_to_send: false };
-        let ports = array::from_fn(|_| Port { wanted: Cell::new(wanted), visits: Cell::new(0) });
+        let ports = array::from_fn(|_| Port {
+            wanted: Cell::new(wanted),
+            visits: Cell::new(0),
+            raised: Cell::new(([Raised::default(); _], 0)),
+        });
         Self { name: Name::EMPTY, number: Name::EMPTY, ports }
     }
 }
@@ -212,6 +232,24 @@ impl Port {
             self.visits.set(self.visits.get().wrapping_add(1));
         }
         self.wanted.set(now);
+        let (mut changes, count) = self.raised.get();
+        changes[count.min(CHANGES - 1)] = now.raised();
+        self.raised.set((changes, CHANGES.min(count + 1)));
+    }
+
+    fn take_raised(&self) -> Option<Raised> {
+        let (mut changes, count) = self.raised.get();
+        let left = count.checked_sub(1)?;
+        let first = changes[0];
+        changes.rotate_left(1);
+        self.raised.set((changes, left));
+        Some(first)
+    }
+}
+
+impl Wanted {
+    const fn raised(self) -> Raised {
+        Raised { is_ready: self.is_ready, asks_to_send: self.asks_to_send }
     }
 }
 
@@ -252,6 +290,21 @@ impl<'d> Signals<'d> {
     /// Waits for the program to want something else.
     pub async fn other_than(&self, known: Wanted) -> Wanted {
         self.line.until(|| Some(self.wanted()).filter(|wanted| *wanted != known)).await
+    }
+
+    /// Every time that the program raises a line or lets it fall, in their order, for one who follows them. The first is
+    /// how they are now, and forgets what was before.
+    pub async fn follow_raised(&self, mut follow: impl FnMut(Raised)) -> ! {
+        while self.port.take_raised().is_some() {}
+        follow(self.wanted().raised());
+        loop {
+            follow(self.line.until(|| self.port.take_raised()).await);
+        }
+    }
+
+    /// Waits until the computer is there, and awake.
+    pub async fn here(&self) {
+        self.line.here().await;
     }
 
     /// Whether anybody listens: a program has the port open, and the computer is awake.

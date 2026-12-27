@@ -10,8 +10,9 @@ use oxiflipper_subghz::Radio;
 use crate::song::{Notes, Song};
 use crate::tone::Tone;
 
-/// Where the recording is until all of it is there. A list of signals does not show it.
-const UNFINISHED: &str = "/ext/subghz/Flip.part";
+/// Where the recording is until all of it is there. One that is left goes when the card comes again.
+const UNFINISHED: &str = ".oxiflip-flip.part";
+const _: () = assert!(oxiflipper_kit::is_draft(UNFINISHED));
 /// How much is written in one go. The card takes about as long for less.
 const PIECE: usize = 2048;
 

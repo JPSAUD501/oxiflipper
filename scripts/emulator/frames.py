@@ -35,10 +35,10 @@ def frame(technology: str, data: bytes) -> str:
     return bits(data + checksum(technology, data))
 
 
-def choosing(*numbers: bytes, atqa: bytes, sak: int) -> Iterator[str]:
+def choosing(*numbers: bytes, atqa: bytes, sak: int, level: int = 0x93) -> Iterator[str]:
     """What cards of type A with these numbers of four bytes answer until one is chosen, whichever way a reader goes. All
     of them answer at once, so they collide where they differ. None remembers what was said to it: a card that was sent to
-    sleep answers again."""
+    sleep answers again. `level` is what the reader asks with: a number of seven bytes has a second half, at 0x95."""
     for question in ("7 26", "7 52"):
         yield f"a {question} > {bits(atqa)}"
     whole = []
@@ -50,8 +50,8 @@ def choosing(*numbers: bytes, atqa: bytes, sak: int) -> Iterator[str]:
         for start in sorted(starts):
             there = [each for each in whole if (bits(each, 0, known) if known else "") == start]
             count = bytes([0x20 + known // 8 * 0x10 + known % 8])
-            question = b"\x93" + count + there[0][: (known + 7) // 8]
+            question = bytes([level]) + count + there[0][: (known + 7) // 8]
             answers = " + ".join(bits(each, known) for each in there)
             yield f"a {bits(question, 0, 16 + known)} > {answers}"
     for each in whole:
-        yield f"a {frame('a', bytes([0x93, 0x70]) + each)} > {frame('a', bytes([sak]))}"
+        yield f"a {frame('a', bytes([level, 0x70]) + each)} > {frame('a', bytes([sak]))}"

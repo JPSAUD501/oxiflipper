@@ -567,8 +567,8 @@ impl Files for Card<'_, '_> {
         self.act(Request::Shorten { name, size })
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        self.act(Request::Make { name, size })
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        ask(&mut **self.0.borrow_mut(), Request::Lengthen { name, size })?.take().map_err(odd)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {

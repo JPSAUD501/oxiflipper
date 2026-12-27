@@ -2,7 +2,7 @@
 
 How a program outside the device talks to it, and what it may do. `crates/protocol` has the messages and their framing, and `crates/link` decides who acts and in which order. Both are state machines: bytes and time go in, bytes and orders come out. `crates/client` is the other end, a library for a program on a computer, and `tools/oxi` is that program.
 
-The firmware does not use them yet, and nothing here was tried on a device or against a real app. The simulated device of `oxi` uses them all. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
+The firmware has them on the cable, in `platform/console.rs`, but does not start them yet, and nothing here was tried on a device or against a real app. The simulated device of `oxi` uses them all. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
 
 ## One protocol, and ours inside it
 
@@ -34,7 +34,9 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | micropb 0.8.0 | 44.5 KB | 6,584 bytes |
 | Ours | 16.3 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 45.7 KB, in a test program that calls everything, and 9.4 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.1 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 45.7 KB, in a test program that calls everything, and 12.2 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.1 KB off.
+
+**A link is made in the memory where it stays.** Whoever has the memory gives a `Room`, and `Link::new` makes each part in its place there. A link that is given back by value takes 15 KB of stack while it is made. This way it takes less than 1 KB, by the frames in the code for the chip.
 
 ## Who may act
 
@@ -147,7 +149,13 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **A file that comes in messages is written beside the old one,** hidden in the root of the card, and gets its name with the last part. So a cable that is pulled out leaves the old file and not half of the new one, and the card needs room for both. `storage write_chunk` cannot do that, as nothing says which one is the last: scripts send a file in pieces that are commands of their own, and check its MD5 at the end.
 
-**What was only read.** No program was run against ours: not qFlipper, not a phone app. What qFlipper waits for was read in its source, at `1d26683f`, and `storage.py` of upstream is played back in a test. The answers about keys, the display and the alert are from our reading of upstream.
+**The card is taken in turns with the person.** What a program asks of a file takes the card like any job of the device, and waits for it for 3 seconds, without counting the time that a card needs to start. After that the program is told that the file is already open, as `ERROR_STORAGE_ALREADY_OPEN` or in the words of the command line, which the old programs know. So a cable never takes a file away from what the person does, and never hangs on it either.
+
+**The port only carries bytes.** One task with a long life reads them, and goes from one program to the next. So when a program closes the port, what it sent before is still done, and a half-written file is put in order before the next one is heard. Only a cable that is out ends the yes of the person. A restart, or turning off, waits until its answer went out.
+
+**What needs a part that is not there says no.** An update or a factory reset that comes in the old messages is answered as not there, and the facts about the radio's second core are left out as if it did not answer.
+
+**What was tried, and what was only read.** [`run.py`](../../scripts/console-test/run.py) plays the computer for the firmware in the emulator: a person who types, every old message in `old_messages.txt`, a cable that is pulled out in the middle and a restart. No real program was run against ours: not qFlipper, not a phone app. What qFlipper waits for was read in its source, at `1d26683f`, and `storage.py` of upstream is played back in a test. The answers about keys, the display and the alert are from our reading of upstream.
 
 ## The screen, for an agent
 

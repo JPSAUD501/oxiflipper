@@ -148,7 +148,7 @@ impl Firmware for Outside<'_> {
                 put_found(to, self.files.write(name, at, bytes).map(|count| count as u16));
             }
             Request::Add { name, bytes } => put_reply(to, self.files.add(name, bytes)),
-            Request::Make { name, size } => put_reply(to, self.files.make(name, size)),
+            Request::Lengthen { name, size } => put_found(to, self.files.lengthen(name, size)),
             Request::MakeFolder { name } => put_reply(to, self.files.make_folder(name)),
             Request::Shorten { name, size } => put_reply(to, self.files.shorten(name, size)),
             Request::AddFrom { name, from, at, most } => {

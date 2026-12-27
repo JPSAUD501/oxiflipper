@@ -68,7 +68,6 @@ class Module(Trial):
                 self.give("", "header", "PA6=0")
                 self.press("right")
             case "it waits with the module":
-                self.rest(0)
                 self.give("", "header", "PA6=z")
                 self.plug("none")
                 self.press("right")

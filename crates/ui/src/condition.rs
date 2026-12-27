@@ -13,7 +13,8 @@ use crate::{
 /// Whoever has the clock and the battery fills it in, and what nobody knows is left as it comes.
 #[derive(Clone, Default)]
 pub struct Condition {
-    /// Without the seconds, as the person wants it: "14:32". Empty while the clock was never set.
+    /// Without the seconds, as the person wants it: "14:32", or "~14:32" when the clock is not exact. Empty while it was
+    /// never set.
     pub time: Text<8>,
     pub seconds: u8,
     /// For a clock of 12 hours.

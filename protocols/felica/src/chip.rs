@@ -417,6 +417,10 @@ impl oxiflipper_nfc::Card for Chip<'_> {
         Reply::Send { frame: &self.answer, after, is_last: false }
     }
 
+    fn stir(&mut self, random: u64) {
+        self.seed = random as u32 | 1;
+    }
+
     fn field_lost(&mut self) {
         self.forget();
     }

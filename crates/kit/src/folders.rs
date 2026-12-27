@@ -6,6 +6,7 @@
 use core::cell::{Cell, RefCell};
 
 use oxiflipper_design::{Line, free_name, inside};
+use oxiflipper_storage::is_draft;
 
 use crate::{Entry, Files, Trouble};
 
@@ -18,6 +19,8 @@ const PIECE: u32 = 8 * 1024;
 const TOP: &str = "/ext";
 /// Where the folder of every app is.
 const APPS: &str = "/ext/apps_data";
+const DRAFT: &str = ".oxiflip-copy.part";
+const _: () = assert!(is_draft(DRAFT));
 
 /// The file or the folder with this name in this folder, as [`Files`] takes it. The folder of the app is "". One that is
 /// too long is refused.
@@ -204,7 +207,8 @@ impl Erasing {
 /// Copies a file, or a folder with all that is in it. Nothing is lost by it: what is there stays, and a file whose name
 /// is taken gets a number, as in [`free_file`]. A folder that is there gets the copies beside what it has.
 ///
-/// A file has the name `copy.part` until it is whole, so none that looks whole is not.
+/// Until a file is whole it is a hidden one in the folder of the app, so none that looks whole is not. When nobody goes on
+/// with that one, because the power went, the device deletes it.
 #[derive(Clone, Debug)]
 pub struct Copying {
     from: Line,
@@ -232,8 +236,6 @@ enum At {
         draft: Line,
         /// How much of it is there.
         done: u32,
-        /// After a trouble there may be more in it.
-        is_sure: bool,
     },
     End,
 }
@@ -284,17 +286,14 @@ impl Copying {
                 let folder = above(to.as_str());
                 let name = to.as_str().rsplit('/').next().unwrap_or_default();
                 let to = free_file(files, folder.as_str(), name)?;
-                let draft = free_file(files, folder.as_str(), "copy.part")?;
+                let draft = free_file(files, "", DRAFT)?;
                 files.add(draft.as_str(), &[])?;
-                self.at = At::Copies { from: from.clone(), to, draft, done: 0, is_sure: true };
+                self.at = At::Copies { from: from.clone(), to, draft, done: 0 };
             }
-            At::Copies { from, to, draft, done, is_sure } => {
-                if !*is_sure {
-                    files.shorten(draft.as_str(), *done)?;
-                }
-                *is_sure = false;
+            At::Copies { from, to, draft, done } => {
+                // After a trouble there may be more in it. And without it the rest would look like all of the file.
+                files.shorten(draft.as_str(), *done)?;
                 let count = files.add_from(draft.as_str(), from.as_str(), *done, PIECE)?;
-                *is_sure = true;
                 *done += count;
                 self.bytes += u64::from(count);
                 if count == PIECE {

@@ -74,7 +74,7 @@ pub mod front {
 
         /// What is on the right is for the person alone.
         fn nature(&self) -> Nature {
-            Nature { is_only_for_person: self.tab == 1, ..Nature::STILL }
+            Nature { is_only_for_person: self.tab == 1, keeps_notices: self.tab == 1, ..Nature::STILL }
         }
 
         fn show(&self, to: &mut Shown<'_>, _: &Sight<'_, NoOptions>) {
