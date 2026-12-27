@@ -141,7 +141,7 @@ print.apply(null, [1, 2]);
 
 //--
 let f = function() {}; show(f.call);
-//> undefined
+//> foreign_ptr
 //> = undefined
 
 //--

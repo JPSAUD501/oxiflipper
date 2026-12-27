@@ -325,6 +325,8 @@ show(chr(65, 66), isNaN(1, 2), isNaN({}), isNaN(undefined), isNaN(null));
 
 //--
 show(Object.defineProperty());
+//> = thrown: TypeError: it is not an object
+//> at s.js:1
 
 //--
 let o = {}; Object.defineProperty(o, "a", {enumerable: true}); show(o.a);

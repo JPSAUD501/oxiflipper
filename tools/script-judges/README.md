@@ -62,8 +62,8 @@ where every test fails.
 - `taken.txt` has the files that make no sense and are taken all the same. An engine that does not know classes refuses every
   wrong class, so this list grows with the grammar before it gets shorter.
 
-The harness of test262 needs functions with fields, `new` and `try` before the first test runs. So there is a small one of
-ours, in the language that the engine has had from the start, in `tests/test262/harness`. A test gets only the pieces that it
+The harness of test262 needs `Math`, `JSON` and other parts of the library before the first test runs. So there is a small
+one of ours, in what the engine has had from the start and in `Object`, in `tests/test262/harness`. A test gets only the pieces that it
 uses, and `assert.sameValue(` becomes `assert_sameValue(` before it runs. Its other files are taken as test262 has them. The
 moment theirs runs on our engine, ours can go.
 

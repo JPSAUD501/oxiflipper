@@ -8,7 +8,7 @@ use core::{alloc::Layout, marker::PhantomData, panic::Location, ptr::NonNull};
 use cortex_m::asm;
 use oxiflipper_firmware_modules::{
     door::Door,
-    entry::{Entry, Head},
+    entry::{Brings, Entry, Head},
     ports::Ports,
 };
 use oxiflipper_modules::{ALIGN, Bytes, Manifest, Refusal, read};
@@ -39,12 +39,32 @@ impl Arena {
         let listed = manifest.find(name).ok_or(Refusal::Unknown)?;
         let layout = Layout::from_size_align(listed.room(), ALIGN).map_err(|_| Refusal::NoRoom)?;
         let mut block = self.block(layout).ok_or(Refusal::NoRoom)?;
-        let base = block.start().addr().get() as u32;
-        read(listed, manifest.build, file, block.bytes(), base).await?;
+        block.load(manifest, name, file).await?;
+        Ok(Module(block))
+    }
+}
+
+impl Block<'_> {
+    /// Reads a module of this build into a place that somebody has, and keeps. What was there before is gone, also when the
+    /// file is refused. It gives the module, and what is left of the place behind it.
+    pub async fn load<B: Bytes>(
+        &mut self,
+        manifest: &Manifest,
+        name: &str,
+        file: &mut B,
+    ) -> Result<(&Head, &mut [u8]), Refusal<B::Error>> {
+        let listed = manifest.find(name).ok_or(Refusal::Unknown)?;
+        let base = self.start().addr().get() as u32;
+        let (module, rest) = self.bytes().split_at_mut_checked(listed.room()).ok_or(Refusal::NoRoom)?;
+        read(manifest, listed, file, module, base).await?;
         // What was just written has to be there before the core fetches it as code.
         asm::dsb();
         asm::isb();
-        Ok(Module(block))
+        // SAFETY: these are the bytes that `cargo modules` made for this firmware from the same sources, and what it puts
+        // first is a `Head`. A block starts at a multiple of `ALIGN`, and these bytes are borrowed for as long as the head.
+        let head = unsafe { NonNull::from(module).cast::<Head>().as_ref() };
+        head.tell_panics_to(panicked);
+        Ok((head, rest))
     }
 }
 
@@ -53,14 +73,13 @@ impl<'a> Module<'a> {
         self.0.start()
     }
 
-    /// Opens the area that it brings, which may use what `ports` lend until it is closed. None when there is no memory for
-    /// what the area holds.
+    /// Opens the area that it brings, which may use what `ports` lend until it is closed. None when it brings none, or when
+    /// there is no memory for what the area holds.
     pub fn open<'p>(self, ports: Ports<'p>) -> Option<Open<'a, 'p, Self>> {
         // SAFETY: only `Arena::load` makes one, so these are the bytes that `cargo modules` made for this firmware from the
         // same sources, and what it puts first is a `Head`. It stays there for as long as `self`.
         let head = unsafe { self.start().cast::<Head>().as_ref() };
-        head.tell_panics_to(panicked);
-        let entry = head.entry;
+        let Brings::Area(entry) = head.brings else { return None };
         let arena = self.0.arena();
         Open::new(arena, entry, self, ports)
     }

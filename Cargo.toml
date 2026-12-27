@@ -169,3 +169,7 @@ opt-level = "z"
 [profile.rescue]
 inherits = "release"
 opt-level = "z"
+
+# The reader of scripts is there once for each language, so it is compiled where it is used, and that is here.
+[profile.release.package.oxiflipper-firmware-modules]
+opt-level = "z"

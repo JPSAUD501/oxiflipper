@@ -13,6 +13,7 @@ use oxiflipper_area_scripts::{END, Found, Refusal, Run, Said, Uses, Work, Wrong}
 use oxiflipper_design::Line;
 use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks, run};
+use oxiflipper_script_library::code;
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{Ending, Language, Work as _};
 
@@ -56,7 +57,7 @@ impl Room {
 /// The task of the device that has the scripts.
 async fn works(room: &Room) {
     let mut printed = vec![0; 8 * 1024];
-    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(), &mut printed);
+    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &mut printed);
     let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;
@@ -70,7 +71,6 @@ async fn works(room: &Room) {
             person,
             name: "Oxi",
             language: Language::English,
-            library: "/ext/.int/script",
             console: &room.console,
         };
         let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
@@ -89,11 +89,6 @@ const SCRIPT: &str = "/ext/apps/Scripts/x.js";
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room, source: &str, files: &[(&str, &[u8])]) -> Self {
-        for name in ["lists.js", "texts.js"] {
-            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/script/library");
-            let bytes = std::fs::read(format!("{folder}/{name}")).expect("the engine has it");
-            room.device.card.put(&format!(".int/script/{name}"), &bytes);
-        }
         room.device.card.put("apps/Scripts/x.js", source.as_bytes());
         for (path, bytes) in files {
             room.device.card.put(path, bytes);

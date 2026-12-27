@@ -1054,7 +1054,7 @@ impl<G: Grammar> Parser<'_, G> {
             }
             (Open::Return, _) => {
                 self.close();
-                self.start_return(memory)?;
+                self.start_return(memory, true)?;
                 return Ok(Next::Again);
             }
             (Open::Throw, _) => {

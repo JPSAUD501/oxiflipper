@@ -45,9 +45,13 @@ words! {
     ObjectType "object"
     Function "function"
 
-    // What every object of a kind is as a text.
-    ObjectText "[object Object]"
-    BufferText "[object ArrayBuffer]"
+    SymbolType "symbol"
+    This "this"
+    Super "super"
+    Default "default"
+    // What `Object.prototype.toString` calls these two.
+    TagUndefined "Undefined"
+    TagNull "Null"
 
     // From here to `Value`, what a script finds without an object.
     Global "global"
@@ -58,6 +62,8 @@ words! {
     ToNumber "Number"
     ToText "String"
     ToBoolean "Boolean"
+    FunctionType "Function"
+    Symbol "Symbol"
     IsFinite "isFinite"
     ParseFloat "parseFloat"
     Chr "chr"
@@ -80,12 +86,33 @@ words! {
     EvalError "EvalError"
     UriError "URIError"
     AggregateError "AggregateError"
+    Promise "Promise"
+    QueueMicrotask "queueMicrotask"
 
     Value "value"
-    Create "create"
-    DefineProperty "defineProperty"
+    Writable "writable"
+    Enumerable "enumerable"
+    Configurable "configurable"
+    Get "get"
+    Set "set"
     Apply "apply"
+    Call "call"
+    Bind "bind"
+    HasOwnProperty "hasOwnProperty"
+    IsPrototypeOf "isPrototypeOf"
+    PropertyIsEnumerable "propertyIsEnumerable"
+    Iterator "iterator"
+    AsyncIterator "asyncIterator"
+    HasInstance "hasInstance"
+    ToPrimitive "toPrimitive"
+    ToStringTag "toStringTag"
+    For "for"
+    KeyFor "keyFor"
+    Description "description"
     ToString "toString"
+    // The ones of other prototypes. A script finds the first of these three by the name.
+    ObjectToString "toString"
+    ErrorToString "toString"
     ToLocaleString "toLocaleString"
     ToFixed "toFixed"
     ToPrecision "toPrecision"
@@ -110,6 +137,46 @@ words! {
     Errors "errors"
     Stack "stack"
     ValueOf "valueOf"
+    Next "next"
+    Return "return"
+    Throw "throw"
+    // Those of an `async` generator, which a script never finds by the name.
+    AsyncNext "next"
+    AsyncReturn "return"
+    AsyncThrow "throw"
+    Keys "keys"
+    Values "values"
+    Entries "entries"
+    Raw "raw"
+    Done "done"
+    // What is above every iterator of the engine, above the generators, and above the `async` ones.
+    IteratorType "Iterator"
+    Generator "Generator"
+    AsyncGenerator "AsyncGenerator"
+    RegExp "RegExp"
+
+    // What only the files of the [library](crate::library) find, up to `Ffi`.
+    Own "$own"
+    Define "$define"
+    Walk "$walk"
+    Level "$level"
+    Parent "$parent"
+    Link "$link"
+    // What no iterator gives, and is there when it has ended.
+    End "$end"
+    Job "$job"
+    Last "$last"
+    Resume "$resume"
+    State "$state"
+    Help "$help"
+    Give "$give"
+    // What a function of the host came to that had given a promise. Only the machine calls it.
+    Settle "$settle"
+    // The object with what texts need from the file of the expressions, and what that needs from its part of the engine.
+    Expressions "$expressions"
+    Pattern "$pattern"
+    Match "$match"
+    Read "$read"
 
     // From here on, what reaches into the firmware on Momentum, and is not here.
     Ffi "ffi"
@@ -140,6 +207,25 @@ impl Word {
         self >= Self::Error && self <= Self::AggregateError
     }
 
+    /// Whether it is in a file of the [library](crate::library) and has no object there that a script asks.
+    pub fn is_of_promises(self) -> bool {
+        matches!(self, Self::Promise | Self::QueueMicrotask)
+    }
+
+    /// Whether it makes values of a kind, and has a prototype for them.
+    pub fn is_maker(self) -> bool {
+        self >= Self::Object && self <= Self::Symbol || self >= Self::ArrayBuffer && self <= Self::AggregateError
+    }
+
+    /// Whether it names a symbol that the language gives a meaning.
+    pub fn is_symbol(self) -> bool {
+        self >= Self::Iterator && self <= Self::ToStringTag
+    }
+
+    /// What makes the typed arrays.
+    pub const VIEWS: [Self; 6] =
+        [Self::Uint8Array, Self::Int8Array, Self::Uint16Array, Self::Int16Array, Self::Uint32Array, Self::Int32Array];
+
     /// The bytes of an element, and whether it has a sign, if it makes typed arrays.
     pub fn view(self) -> Option<(u8, bool)> {
         Some(match self {
@@ -151,6 +237,10 @@ impl Word {
             Self::Int32Array => (4, true),
             _ => return None,
         })
+    }
+
+    pub fn is_of_the_library(self) -> bool {
+        self >= Self::Own && self < Self::Ffi
     }
 
     pub fn is_of_the_firmware(self) -> bool {

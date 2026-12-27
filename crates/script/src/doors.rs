@@ -23,6 +23,7 @@ pub trait ScriptDoor {
     fn ready_to_read(&mut self) -> bool;
     fn start(&mut self) -> CallId;
     fn offer(&mut self, part: Part, is_there: bool);
+    fn room_for_part(&mut self, size: usize) -> Result<Option<&mut [u8]>, Fault>;
     fn start_part(&mut self, part: Part);
 
     fn run(&mut self, steps: u32) -> Event;
@@ -33,6 +34,8 @@ pub trait ScriptDoor {
     fn answer(&mut self, call: CallId, value: Value) -> bool;
     fn fail(&mut self, call: CallId, fault: Fault) -> bool;
     fn park(&mut self, call: CallId) -> bool;
+    fn promise(&mut self, call: CallId) -> bool;
+    fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> Result<bool, Fault>;
     fn end(&mut self, fault: Fault);
     fn call(&mut self, function: Function, this: Value, arguments: &[Value]) -> Result<CallId, Fault>;
 
@@ -62,6 +65,10 @@ impl ScriptDoor for Script<'_> {
 
     fn offer(&mut self, part: Part, is_there: bool) {
         self.offer(part, is_there);
+    }
+
+    fn room_for_part(&mut self, size: usize) -> Result<Option<&mut [u8]>, Fault> {
+        self.room_for_part(size)
     }
 
     fn start_part(&mut self, part: Part) {
@@ -97,6 +104,14 @@ impl ScriptDoor for Script<'_> {
 
     fn park(&mut self, call: CallId) -> bool {
         self.park(call)
+    }
+
+    fn promise(&mut self, call: CallId) -> bool {
+        self.promise(call)
+    }
+
+    fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> Result<bool, Fault> {
+        self.settle(call, result)
     }
 
     fn end(&mut self, fault: Fault) {

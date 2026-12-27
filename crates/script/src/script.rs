@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::code::FILE_NAME;
+use crate::device::Code;
 use crate::door::{ClassId, Classes, Function, Values};
 use crate::fault::Fault;
 use crate::library::Part;
@@ -22,19 +23,24 @@ pub enum Event {
     /// The script calls a function of the host, which is the one at that place in the class. It waits for
     /// [`Script::answer`] or [`Script::fail`]. With [`Script::park`] the host can call functions of the script meanwhile.
     Call(CallId, ClassId, u8),
-    /// The file, or the function that the host called, is done.
+    /// The file, or the function that the host called, is done. What it left to be done later goes on with the next runs, up
+    /// to [`Event::Idle`]. An `async` function comes to a promise at once, and a file that waits at its top to its end.
     Returned(CallId, Value),
     /// An error went past this call to whoever catches it. If the script waited for the host, it waits no more. If the
     /// host started it, it does not return.
     Left(CallId),
     /// No script reaches an object of the host any more: its class, and its number there.
     Dropped(ClassId, u32),
-    /// The script uses a method of this part of the library. The host reads that file as any other, and then
-    /// [starts](Script::start_part) it, or [says](Script::offer) that it has none.
+    /// The script uses a method of this part of the library. The host puts its code into the [place](Script::room_for_part)
+    /// for it and [starts](Script::start_part) it, or [says](Script::offer) that it has none.
     Needs(Part),
+    /// The script uses code for the chip that is a file of its own. The host loads it, [gives](Classes::bring) it to the
+    /// classes for as long as the script lives, and runs on. Without it the host [ends](Script::end) the script.
+    NeedsCode(Code),
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
     Failed(Fault),
-    /// There is nothing to run until the host answers, or calls a function.
+    /// There is nothing to run until the host answers, or calls a function. If the script waits for neither an answer nor a
+    /// [promise](Script::promise), and nobody is going to call it, that is its end.
     Idle,
 }
 
@@ -85,9 +91,10 @@ impl<'m> Script<'m> {
     // Files.
 
     /// Whether a [`File`](crate::File) can be read now: no code of the script runs, and what it does not reach any more was
-    /// thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it.
+    /// thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it. With
+    /// [`Event::NeedsCode`] it says the same about [cutting](crate::shrink) the block.
     pub fn ready_to_read(&mut self) -> bool {
-        (self.machine.is_still() || self.machine.needs.is_some()) && self.is_tidy()
+        (self.machine.needs_code.is_some() || self.machine.is_still()) && self.is_tidy()
     }
 
     /// Whether there is a file for a part of the library. A new script has none, and then its methods are not there.
@@ -95,7 +102,18 @@ impl<'m> Script<'m> {
         self.machine.offer(part, is_there);
     }
 
-    /// Goes on with a script that [needs](Event::Needs) this part, which is the file that was read last.
+    /// The place for a part that the script [needs](Event::Needs), whose [code](crate::compile) has so many bytes. If there
+    /// is none, a [run](Self::run) gets nearer to it, as for [`Self::room_for`].
+    ///
+    /// What is written there has to be that code, byte for byte, of this version of the engine.
+    pub fn room_for_part(&mut self, size: usize) -> Result<Option<&mut [u8]>, Fault> {
+        if !self.room_for(size, 1)? {
+            return Ok(None);
+        }
+        self.machine.place_part(size).map(Some)
+    }
+
+    /// Goes on with a script that needs this part, whose code is in the place for it.
     pub fn start_part(&mut self, part: Part) {
         self.machine.start_part(part);
     }
@@ -140,6 +158,7 @@ impl<'m> Script<'m> {
             Ok(Stop::Returned(id, value)) => Event::Returned(CallId(id), value),
             Ok(Stop::Left(id)) => Event::Left(CallId(id)),
             Ok(Stop::Needs(part)) => Event::Needs(part),
+            Ok(Stop::NeedsCode(code)) => Event::NeedsCode(code),
             Ok(Stop::Idle) => Event::Idle,
             Err(fault) => {
                 // What the last step was at is given up.
@@ -193,8 +212,8 @@ impl<'m> Script<'m> {
     }
 
     // The three ways in which a function of the host answers. It is done at once or in a while, and the script stands still
-    // up to then. It is done in a while, and the script can be called meanwhile. Or it gives the script something at once
-    // that it hears the end of later, such as a promise.
+    // up to then. It is done in a while, and the script can be called meanwhile. Or it gives the script a promise at once,
+    // and the script goes on.
 
     /// Gives the script what a function that it called came to, now or any time later. It says whether that call waits.
     pub fn answer(&mut self, call: CallId, value: impl Into<Value>) -> bool {
@@ -207,12 +226,27 @@ impl<'m> Script<'m> {
         self.machine.fail(call.0, fault)
     }
 
-    /// One of the two, by how something ended that the script waits for.
-    pub fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> bool {
-        match result {
+    /// The function that the script called gives it a promise, which the host [settles](Self::settle) later. It says whether
+    /// that call waits.
+    pub fn promise(&mut self, call: CallId) -> bool {
+        self.machine.promise(call.0)
+    }
+
+    /// How something ended that the script waits for: one of the two, or the promise that it was given. For a promise the
+    /// script has to be at rest and to have room, as for [`Self::call`]. It says whether the call or the promise is there;
+    /// a promise that nobody holds any more is.
+    pub fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> Result<bool, Fault> {
+        let is_answered = match result {
             Ok(value) => self.answer(call, value),
             Err(fault) => self.fail(call, fault),
+        };
+        if is_answered || self.machine.memory.root(Root::Promises).as_spot().is_none() {
+            return Ok(is_answered);
         }
+        if !self.machine.is_at_rest() {
+            return Err(Fault::Busy);
+        }
+        self.machine.attempt(|machine| machine.settle_later(call.0, result)).map(|()| true)
     }
 
     /// The script can be [called](Self::call) while it waits for this answer, as in the loop that brings it its events. It

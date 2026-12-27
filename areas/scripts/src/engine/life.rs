@@ -7,17 +7,19 @@
 
 use oxiflipper_design::Line;
 use oxiflipper_ports::{Battery, Random};
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{
-    CallId, Event, Fault, Function, Kept, List, Object, OneOf, Part, ScriptDoor, Text, Value, Values,
+    CallId, Code, Event, Fault, Function, Kept, List, Object, OneOf, Part, ScriptDoor, Text, Value, Values,
 };
 
+use super::Library;
 use super::checks;
 use super::devices::{Called, Devices, Held, Which};
 use super::gui::Gui;
 use super::host::{self, Call, Module, Often, Thing, has_feature};
 use super::paths::Where;
 use super::texts::{Printed, cut};
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{CardTrouble, Language};
 
 use crate::name_of;
 use crate::work::{Act, Fits, Refusal, Short, Spot, Use, Uses, Wrong};
@@ -131,6 +133,8 @@ pub enum Wants {
     Console,
     /// A part of the library of the engine.
     Part(Part),
+    /// Code for the chip that is a file of its own.
+    Code(Code),
     /// The bytes of a picture. It is no code, so nobody reads it but this.
     Picture(Line, CallId),
 }
@@ -142,6 +146,8 @@ pub enum Read {
     Later,
     Due,
     Done,
+    /// There is no memory for it.
+    NoRoom,
 }
 
 /// Something that can happen, by where that is kept.
@@ -403,6 +409,14 @@ pub fn refuse(values: &mut dyn Values, why: Refusal, about: &str) -> Fault {
     why.fault()
 }
 
+/// Ends a script whose engine is not whole.
+fn is_not_whole(script: &mut dyn ScriptDoor, file: &str) {
+    if let Some(values) = script.values() {
+        values.blame(file);
+    }
+    script.end(Refusal::NoEngineFile.fault());
+}
+
 /// All that was given to the function that the script called.
 fn arguments(values: &dyn Values) -> impl Iterator<Item = Value> + use<'_> {
     (0..).map_while(|at| values.given(at))
@@ -461,9 +475,13 @@ impl Life {
         if core::mem::take(&mut self.is_given_up) {
             self.gives_up(script);
         }
-        if self.read == Read::Done {
-            self.read = Read::Later;
-            self.goes_on(script);
+        match core::mem::replace(&mut self.read, Read::Later) {
+            Read::Done => self.goes_on(script),
+            Read::NoRoom => {
+                self.wants = None;
+                return Err(Fault::Memory);
+            }
+            Read::Later | Read::Due => {}
         }
         Ok(())
     }
@@ -490,13 +508,7 @@ impl Life {
         let is_unopened = core::mem::take(&mut self.is_unopened);
         let runs = match self.wants.take() {
             None => return,
-            Some(Wants::Part(part)) if is_unopened => {
-                if let Some(values) = script.values() {
-                    values.blame(part.file());
-                }
-                return script.end(Refusal::NoEngineFile.fault());
-            }
-            Some(Wants::Part(part)) => return script.start_part(part),
+            Some(Wants::Code(code)) => return is_not_whole(script, code.module()),
             Some(Wants::Script { path, load: Some((call, kept)), .. }) if is_unopened => {
                 if let Some(values) = script.values() {
                     kept.into_iter().for_each(|kept| values.release(kept));
@@ -508,8 +520,8 @@ impl Life {
             Some(Wants::Script { load: Some((call, kept)), .. }) => Runs::File(call, kept),
             Some(Wants::Line(call)) => Runs::File(call, None),
             Some(Wants::Script { load: None, .. } | Wants::Console) => Runs::Main,
-            Some(picture @ Wants::Picture(..)) => {
-                self.wants = Some(picture);
+            Some(within @ (Wants::Part(_) | Wants::Picture(..))) => {
+                self.wants = Some(within);
                 return;
             }
         };
@@ -517,6 +529,36 @@ impl Life {
         if let Err(fault) = self.frames.push(Frame { id, runs }) {
             script.end(fault);
         }
+    }
+
+    /// Copies the code of a part into the script, or goes on to where there is room for it. A problem is one of the card.
+    pub async fn takes_part(
+        &mut self,
+        script: &mut dyn ScriptDoor,
+        library: &mut impl Library,
+        part: Part,
+    ) -> Result<(), ProblemCode> {
+        let Some(size) = library.size(part) else {
+            is_not_whole(script, part.file());
+            return Ok(());
+        };
+        let place = match script.room_for_part(size) {
+            Ok(Some(place)) => place,
+            Ok(None) => {
+                (self.wants, self.is_looking) = (Some(Wants::Part(part)), true);
+                return Ok(());
+            }
+            Err(fault) => {
+                script.end(fault);
+                return Ok(());
+            }
+        };
+        match library.read(part, place).await {
+            Ok(()) => script.start_part(part),
+            Err(code) if CardTrouble::of(code).is_some() => return Err(code),
+            Err(_) => is_not_whole(script, part.file()),
+        }
+        Ok(())
     }
 
     pub fn wait(&self) -> Option<&Wait> {
@@ -580,6 +622,11 @@ impl Life {
                 Ok(false) => {}
                 Err(fault) => script.end(fault),
             },
+            Some(Wants::Part(_)) => {
+                if !core::mem::take(&mut self.is_looking) && script.values().is_some() {
+                    return Step::Wants;
+                }
+            }
             Some(_) if script.ready_to_read() => return Step::Wants,
             _ => {}
         }
@@ -635,6 +682,7 @@ impl Life {
                 }
             }
             Event::Needs(part) => self.wants = Some(Wants::Part(part)),
+            Event::NeedsCode(code) => self.wants = Some(Wants::Code(code)),
             Event::Failed(why) => return Ok(Step::Over(Some(self.wrong(script, why, reach.printed.count() > 0)))),
             Event::Idle if self.tidies > 0 => self.tidies -= 1,
             // It looked for room, and somebody else has to do something now.

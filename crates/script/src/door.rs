@@ -12,6 +12,7 @@ use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
 use crate::number;
 use crate::object::Walked;
+use crate::regexp::Expressions;
 use crate::text::Letters;
 use crate::value::{Kind, Tag, Value};
 
@@ -61,13 +62,14 @@ const TABLES: usize = 32;
 /// The classes of the host and of its modules. They stay for as long as a script runs that can reach them.
 pub struct Classes {
     tables: [Cell<&'static [Class]>; TABLES],
+    expressions: Cell<Option<Expressions>>,
 }
 
 impl Classes {
     /// The first of these classes has the names that a script finds without a module, such as `print`.
     pub const fn new(first: &'static [Class]) -> Self {
         let tables = [const { Cell::new([].as_slice()) }; TABLES];
-        let classes = Self { tables };
+        let classes = Self { tables, expressions: Cell::new(None) };
         classes.tables[0].replace(first);
         classes
     }
@@ -91,6 +93,15 @@ impl Classes {
             first += table.get().len();
         }
         None
+    }
+
+    /// Says where the code is that a script [needs](crate::Event::NeedsCode), or that it is not there any more.
+    pub fn bring(&self, expressions: Option<Expressions>) {
+        self.expressions.set(expressions);
+    }
+
+    pub(crate) fn expressions(&self) -> Option<Expressions> {
+        self.expressions.get()
     }
 
     pub(crate) fn get(&self, class: u8) -> Option<&'static Class> {
@@ -421,15 +432,20 @@ impl Values for Machine<'_> {
 
     fn get(&mut self, object: Object, name: &str) -> Result<Value, Fault> {
         self.make(|machine| {
-            let name = machine.key_of(name)?;
-            machine.get(object.0, name)
+            let key = machine.key_of(name)?;
+            let value = machine.get(object.0, key)?;
+            // The host cannot wait for a function of the script.
+            if machine.getter(value).is_some() { Err(machine.unknown(key, Fault::BadField)) } else { Ok(value) }
         })
     }
 
     fn set(&mut self, object: Object, name: &str, value: Value) -> Result<(), Fault> {
         self.attempt(|machine| {
             let name = machine.key_of(name)?;
-            machine.set(object.0, name, value)
+            match machine.set(object.0, name, value)? {
+                Some(_) => Err(machine.unknown(name, Fault::BadField)),
+                None => Ok(()),
+            }
         })
     }
 
@@ -491,7 +507,7 @@ impl Values for Machine<'_> {
     }
 
     fn new_object(&mut self) -> Result<Object, Fault> {
-        self.make(|machine| machine.new_object(Value::NULL)).map(Object)
+        self.make(|machine| machine.new_object(Value::prototype(crate::word::Word::Object))).map(Object)
     }
 
     fn new_list(&mut self) -> Result<List, Fault> {

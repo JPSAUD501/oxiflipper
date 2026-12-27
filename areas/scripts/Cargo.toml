@@ -21,6 +21,7 @@ oxiflipper-ui.workspace = true
 
 [dev-dependencies]
 oxiflipper-pretend = { path = "../../crates/pretend" }
+oxiflipper-script-library = { path = "../../crates/script-library" }
 
 [lints]
 workspace = true

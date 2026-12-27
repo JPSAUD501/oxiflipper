@@ -57,8 +57,10 @@ pub(crate) enum Tag {
     Function(Spot),
     /// A number of the host that a script can only pass on.
     Handle(u32),
-    /// What the errors of a kind have in common.
+    /// What the values of a kind have in common, such as `Array.prototype`.
     Prototype(Word),
+    /// One of the symbols that the language gives a meaning, such as `Symbol.iterator`.
+    Symbol(Word),
     /// A place in an array that was never written, the end of the fields of an object, or a mark of the machine.
     Empty,
 }
@@ -119,8 +121,12 @@ impl Value {
         Self::small(6, word as u32)
     }
 
-    pub(crate) const fn prototype(error: Word) -> Self {
-        Self::small(9, error as u32)
+    pub(crate) const fn prototype(kind: Word) -> Self {
+        Self::small(9, kind as u32)
+    }
+
+    pub(crate) const fn symbol(name: Word) -> Self {
+        Self::small(10, name as u32)
     }
 
     /// A whole number that fits in 31 bits. [`Values::new_number`](crate::Values::new_number) takes any.
@@ -167,6 +173,7 @@ impl Value {
                 match self.to_bits() >> 3 & 0b1111 {
                     8 => Tag::Constant(Word::from_index(bits)),
                     9 => Tag::Prototype(Word::from_index(bits)),
+                    10 => Tag::Symbol(Word::from_index(bits)),
                     1 => Tag::Native(Word::from_index(bits)),
                     2 => Tag::Host((bits >> 8) as u8, bits as u8),
                     3 => Tag::Class(bits as u8),
@@ -219,6 +226,7 @@ pub enum Kind {
     View,
     /// Something of the host that a script can only pass on. Its functions are, too.
     Foreign,
+    Symbol,
 }
 
 impl Kind {
@@ -236,11 +244,12 @@ impl Kind {
             Self::Buffer => "an ArrayBuffer",
             Self::View => "a typed array",
             Self::Foreign => "of the device",
+            Self::Symbol => "a symbol",
         }
     }
 
     pub(crate) fn from_index(index: u32) -> Self {
-        const KINDS: [Kind; 11] = [
+        const KINDS: [Kind; 12] = [
             Kind::Undefined,
             Kind::Null,
             Kind::Boolean,
@@ -252,6 +261,7 @@ impl Kind {
             Kind::Buffer,
             Kind::View,
             Kind::Foreign,
+            Kind::Symbol,
         ];
         KINDS.get(index as usize).copied().unwrap_or(Kind::Undefined)
     }

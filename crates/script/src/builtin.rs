@@ -4,10 +4,12 @@
 
 use core::ops::RangeInclusive;
 
-use crate::fault::{Fault, Raised};
+use crate::fault::{Fault, Missing, Raised};
 use crate::machine::{Hint, Machine};
 use crate::memory::{HEADROOM, Root, WORD};
 use crate::number::{self, Count, Digits};
+use crate::object::{Lets, Own, Symbol};
+use crate::text::OBJECT;
 use crate::value::{Kind, Value};
 use crate::word::Word;
 
@@ -21,10 +23,15 @@ struct Call {
 /// What an argument of a function becomes when it is an object, before the function is called.
 pub(crate) fn hint(word: Word, index: usize) -> Option<Hint> {
     let (number, text) = (Some(Hint::Number), Some(Hint::Text));
-    let [first, second] = match word {
-        Word::ToText | Word::ParseFloat => [text, None],
-        Word::ParseInt | Word::IndexOf => [text, number],
-        Word::Slice | Word::Splice => [number, number],
+    let hints = match word {
+        Word::ToText
+        | Word::ParseFloat
+        | Word::Symbol
+        | Word::For
+        | Word::HasOwnProperty
+        | Word::PropertyIsEnumerable => [text, None, None],
+        Word::ParseInt | Word::IndexOf => [text, number, None],
+        Word::Slice | Word::Splice => [number, number, None],
         Word::ToNumber
         | Word::IsNan
         | Word::IsFinite
@@ -34,12 +41,13 @@ pub(crate) fn hint(word: Word, index: usize) -> Option<Hint> {
         | Word::ToFixed
         | Word::ToPrecision
         | Word::ToExponential
-        | Word::ArrayBuffer => [number, None],
-        Word::AggregateError => [None, text],
-        word if word.is_error() => [text, None],
-        _ => [None, None],
+        | Word::ArrayBuffer => [number, None, None],
+        Word::AggregateError | Word::Own | Word::Define => [None, text, None],
+        Word::ErrorToString => [None, text, text],
+        word if word.is_error() => [text, None, None],
+        _ => [None, None, None],
     };
-    if index == 0 { first } else { second }
+    hints.get(index).copied().flatten()
 }
 
 /// A place in a list or a text, counted from its end when it is negative, and never outside.
@@ -94,7 +102,7 @@ impl Machine<'_> {
     }
 
     fn this_of(&self, call: Call, wanted: Kind) -> Result<Value, Raised> {
-        let this = self.memory.stack(call.this);
+        let this = self.unboxed(self.memory.stack(call.this));
         let given = self.kind(this);
         if given == wanted { Ok(this) } else { Err(self.memory.raise(Fault::WrongThis { wanted, given })) }
     }
@@ -126,7 +134,10 @@ impl Machine<'_> {
             Word::ToNumber if count == 0 => Ok(Value::int(0)),
             Word::ToNumber => self.number_value(self.argument_of(call, 0)),
             Word::ToText if count == 0 => Ok(Value::known(Word::Empty)),
-            Word::ToText => self.text_from(self.argument_of(call, 0)),
+            Word::ToText => match self.argument_of(call, 0) {
+                symbol if self.kind(symbol) == Kind::Symbol => self.symbol_text(symbol),
+                value => self.text_from(value),
+            },
             Word::ToBoolean => Ok(Value::bool(self.is_true(self.argument_of(call, 0)))),
             Word::ParseInt => {
                 let base = self.bits(self.argument_of(call, 1))?;
@@ -156,39 +167,144 @@ impl Machine<'_> {
 
             word if word.is_error() => self.make_error(word, [0, 1, 2].map(|index| self.argument_of(call, index))),
             Word::Object => match self.given(call, 0) {
-                None | Some(Value::NULL) => self.new_object(Value::NULL),
+                None | Some(Value::NULL) => self.new_object(Value::prototype(Word::Object)),
                 Some(value) if !self.is_plain(value) => Ok(value),
-                Some(_) => Err(self.memory.raise(Fault::BadArgument(0))),
+                Some(value) => self.new_boxed(value),
             },
+            Word::FunctionType => Err(self.unknown(Value::known(word), Fault::Unsupported(Missing::Eval))),
+            Word::Bind => {
+                let function = self.memory.stack(call.this);
+                if !self.is_function(function) {
+                    return Err(self.unknown(Value::UNDEFINED, Fault::NotCallable));
+                }
+                let mut of_function = [Value::UNDEFINED; 2];
+                for (place, word) in of_function.iter_mut().zip([Word::Name, Word::Length]) {
+                    *place = self.own(function, Value::known(word))?.map_or(Value::UNDEFINED, |own| own.value);
+                }
+                let [name, length] = of_function;
+                let name = self.wrapped(b"bound ", name, b"")?;
+                let given = count.saturating_sub(1);
+                let length = Value::int((length.as_int().unwrap_or(0) - given as i32).max(0));
+                self.new_bound([function, self.argument_of(call, 0), name, length], call.this + 3, given)
+            }
 
-            Word::Create => {
-                let parent = self.given(call, 0).ok_or_else(|| self.memory.raise(Fault::MissingArgument(0)))?;
-                match self.kind(parent) {
-                    Kind::Object if parent != Value::native(Word::Object) => self.new_object(parent),
-                    given => Err(self.memory.raise(Fault::WrongArgument { index: 0, wanted: Kind::Object, given })),
+            Word::Symbol => {
+                let description = match self.given(call, 0) {
+                    Some(value) => self.text_from(value)?,
+                    None => Value::UNDEFINED,
+                };
+                self.new_symbol(description, 0)
+            }
+            Word::For => {
+                let name = self.key(self.argument_of(call, 0))?;
+                let symbols = self.root_object(Root::Symbols)?;
+                if let Some(place) = self.find_field(symbols, name)? {
+                    return Ok(self.memory.get(symbols, place));
+                }
+                let text = self.key_text(name)?;
+                let symbol = self.new_symbol(text, Symbol::SHARED)?;
+                self.add_field(symbols, name, symbol)?;
+                Ok(symbol)
+            }
+            Word::KeyFor => {
+                let symbol = self.wanted(call, 0, Kind::Symbol)?;
+                match symbol.as_block().filter(|block| self.memory.detail(*block) & Symbol::SHARED != 0) {
+                    Some(block) => Ok(self.memory.get(block, 0)),
+                    None => Ok(Value::UNDEFINED),
                 }
             }
-            // The code that a bundler writes calls it for things that need nothing done, so it is never an error.
-            Word::DefineProperty => {
-                let [object, key, what] = [0, 1, 2].map(|index| self.argument_of(call, index));
-                let is_field = [(object, Kind::Object), (key, Kind::Text), (what, Kind::Object)];
-                if object.as_block().is_some() && is_field.iter().all(|(value, kind)| self.kind(*value) == *kind) {
-                    let key = self.key(key)?;
-                    let value = self.get(what, Value::known(Word::Value))?;
-                    if value != Value::UNDEFINED {
-                        self.set(object, key, value)?;
-                    }
+
+            Word::HasOwnProperty | Word::PropertyIsEnumerable => {
+                let key = self.key(self.argument_of(call, 0))?;
+                let this = self.memory.stack(call.this);
+                if this.is_nothing() {
+                    return Err(self.unknown(key, Fault::NoMember));
                 }
+                let own = self.own(this, key)?;
+                Ok(Value::bool(own.is_some_and(|own| word == Word::HasOwnProperty || own.lets & Lets::SHOW != 0)))
+            }
+            Word::IsPrototypeOf => {
+                let (this, value) = (self.memory.stack(call.this), self.argument_of(call, 0));
+                match self.is_plain(value) {
+                    false if this.is_nothing() => Err(self.no_object(this)),
+                    is_plain => Ok(Value::bool(!is_plain && !self.is_plain(this) && self.climb(value, this)? == this)),
+                }
+            }
+
+            // What only the library calls.
+            Word::Own => {
+                let key = self.key(self.argument_of(call, 1))?;
+                self.describe(self.argument_of(call, 0), key)
+            }
+            // `$define(object, key, value or getter, setter, bits)`
+            Word::Define => {
+                let object = self.argument_of(call, 0);
+                let key = self.key(self.argument_of(call, 1))?;
+                let [value, setter, lets] = [2, 3, 4].map(|index| self.argument_of(call, index));
+                let lets = lets.as_int().unwrap_or(0) as u8;
+                self.define(object, key, Own { value, setter, lets }, false)?;
+                Ok(object)
+            }
+            Word::Walk => {
+                let keys = self.argument_of(call, 1).as_int().unwrap_or(0);
+                self.new_walk(self.argument_of(call, 0), keys as u8)
+            }
+            Word::Level => {
+                let object = self.argument_of(call, 0);
+                if let Some(level) = self.given(call, 1).and_then(Value::as_int) {
+                    self.close(object, level as u8)?;
+                }
+                Ok(Value::int(self.level(object) as i32))
+            }
+            // `$job(function, up to four arguments)`
+            Word::Job => {
+                let arguments = [1, 2, 3, 4].map(|index| self.argument_of(call, index));
+                let count = count.saturating_sub(1).min(arguments.len());
+                self.add_job(self.argument_of(call, 0), arguments.get(..count).unwrap_or_default())?;
+                Ok(Value::UNDEFINED)
+            }
+            Word::Last => {
+                self.memory.set_root(Root::Last, self.argument_of(call, 0));
+                Ok(Value::UNDEFINED)
+            }
+            Word::State => Ok(self.body_state(self.argument_of(call, 0))),
+            // `$help(place)`: how one file of the library has a function of another one.
+            Word::Help => self.help_at(self.argument_of(call, 0).as_int().unwrap_or(0) as usize),
+            Word::Parent => Ok(self.parent_of(self.argument_of(call, 0))),
+            Word::Link => {
+                let object = self.argument_of(call, 0);
+                self.set_parent(object, self.argument_of(call, 1))?;
                 Ok(object)
             }
 
-            Word::ToString | Word::ToLocaleString => {
+            Word::Pattern | Word::Match | Word::Read => {
+                let given = [0, 1, 2, 3].map(|index| self.argument_of(call, index));
+                self.call_expressions(word, call.this, given)
+            }
+
+            Word::ObjectToString => {
                 let this = self.memory.stack(call.this);
-                if let Some((name, message)) = self.error_parts(this)? {
-                    let (name, message) = (self.text_from(name)?, self.text_from(message)?);
-                    return self.error_text(name, message);
+                let tag = match self.argument_of(call, 1) {
+                    tag if self.kind(tag) == Kind::Text => tag,
+                    _ if this == Value::UNDEFINED => Value::known(Word::TagUndefined),
+                    _ if this == Value::NULL => Value::known(Word::TagNull),
+                    _ if self.trace_of(this).is_some() => Value::known(Word::Error),
+                    _ => Value::known(self.maker(this)),
+                };
+                self.wrapped(OBJECT, tag, b"]")
+            }
+            Word::ErrorToString => {
+                let name = self.given(call, 1).unwrap_or(Value::known(Word::Error));
+                let message = self.given(call, 2).unwrap_or(Value::known(Word::Empty));
+                let (name, message) = (self.text_from(name)?, self.text_from(message)?);
+                self.error_text(name, message)
+            }
+            Word::ToString => {
+                let this = self.unboxed(self.memory.stack(call.this));
+                if self.kind(this) == Kind::Symbol {
+                    return self.symbol_text(this);
                 }
-                let base = if word == Word::ToString { self.number_of(call, 2..=36)? } else { None };
+                let base = self.number_of(call, 2..=36)?;
                 match (self.number(this).filter(|number| number.is_finite()), base) {
                     (Some(number), Some(base)) if base != 10 => {
                         // There can be a thousand digits.
@@ -198,7 +314,10 @@ impl Machine<'_> {
                     _ => self.text_from(this),
                 }
             }
-            Word::ValueOf => Ok(self.memory.stack(call.this)),
+            Word::ValueOf => match self.unboxed(self.memory.stack(call.this)) {
+                this if this.is_nothing() => Err(self.no_object(this)),
+                this => Ok(this),
+            },
             Word::ToFixed | Word::ToPrecision | Word::ToExponential => {
                 let this = self.this_of(call, Kind::Number)?;
                 let number = self.number(this).unwrap_or(0.0);
@@ -250,7 +369,7 @@ impl Machine<'_> {
                 self.index_of(this, wanted, from)
             }
             Word::Slice => {
-                let this = self.memory.stack(call.this);
+                let this = self.unboxed(self.memory.stack(call.this));
                 let length = match self.kind(this) {
                     Kind::Text => self.text_length(this)?,
                     Kind::Buffer => self.bytes(this).len(),

@@ -8,13 +8,17 @@
 //! this | function | arguments | where to go on, frame before | scope | trap | names of the function | values
 //! ```
 //!
-//! What the host started has one word more below `this`: the number of that call. A function of the host has no scope: see
-//! [`SCOPE`]. A `try` puts a trap among the values, which says where an error goes from there. See [`Machine::throw_on`] for
-//! how it gets there.
+//! What the host started has one word more below `this`: the number of that call. So has what `new` started: the function
+//! that its object is for, and a generator or an `async` function: its [body](crate::bodies). A function of the host has no
+//! scope: see [`SCOPE`]. A `try` puts a trap among the values, which says where an error goes from there. See
+//! [`Machine::throw_on`] for how it gets there. An [iterator](crate::iteration) that has to be closed is one as well.
 //!
 //! The reader has worked out where each name is, so a step finds it by its place. A name that a function inside uses is not
 //! in the frame but in a [scope](crate::memory::Shape::Scope), which lives for as long as something reaches it. Only what a
 //! file does not have itself is looked for by its name: at the top of the other files, and then among the global names.
+//!
+//! A constructor, and a method with an arrow in it, can have a *cell* in the place of `this`: a scope with `this`, or
+//! [`Value::EMPTY`] as long as no `super()` gave it, the function, and what `new.target` is. The arrows have the same one.
 //!
 //! What a step does that takes long is cut in [tasks](crate::task), and so is what goes on between two steps. So a turn of
 //! the machine is always short, and in between the script is its block and nothing else.
@@ -22,14 +26,20 @@
 use core::cell::Cell;
 use core::cmp::Ordering;
 
+use crate::bodies::Body;
 use crate::builtin::hint;
-use crate::code::{Count, FILE_NAME, IS_CONSTANT, IS_HIDDEN, NAME, NAMES_HEAD, Step, TEXT_HEAD, name_value};
+use crate::code::{
+    Count, FILE_NAME, Function, GETTER, IS_CONSTANT, IS_HIDDEN, METHOD, NAME, NAMES_HEAD, SETTER, Step, TEXT_HEAD,
+    name_value,
+};
+use crate::device::Code;
 use crate::door::Classes;
 use crate::fault::{Fault, Missing, Raised};
+use crate::iteration::Help;
 use crate::library::Part;
 use crate::memory::{End, HEADROOM, Memory, PIECE, Root, Shape, UnitWord, WORD};
 use crate::number::{self, Digits};
-use crate::object::{FUNCTION_WORDS, Search, Walked};
+use crate::object::{BODY_KIND, FUNCTION_HOME, FUNCTION_WORDS, Keys, Kin, Lets, Search, Symbol};
 use crate::text::Mark;
 use crate::value::{Kind, Spot, Tag, Value};
 use crate::word::Word;
@@ -45,51 +55,88 @@ pub(crate) enum Stop {
     Left(u32),
     /// The step waits for a part of the library.
     Needs(Part),
+    /// The step waits for code that is a file of its own.
+    NeedsCode(Code),
     /// There is nothing to do until the host does something.
     Idle,
 }
 
 /// Where the scope is in a frame. For a function of the host that is the number of the call while the script waits for it,
-/// [`Value::EMPTY`] when it has its answer, and [`Value::NULL`] when it failed. Then the answer or the [`Fault`] is in the
-/// place of `this`.
+/// [`Value::EMPTY`] when it has its answer, [`Value::NULL`] when it failed, and [`Value::TRUE`] when it gives a promise.
+/// Then the answer, the [`Fault`] or the number of the call is in the place of `this`.
 const SCOPE: usize = 2;
 /// Where the innermost trap is, counted from the frame, or 0. For a function of the host that is `true` when the script is
 /// parked there, and what it is about when it failed.
-const TRAP: usize = 3;
+pub(crate) const TRAP: usize = 3;
 /// Where the names of the function start.
 const LOCALS: usize = 4;
 /// The words of a trap: where to go, the scope there, and the trap before it. The error takes the place of the first one.
+/// The trap of an iterator has two: a list with the iterator, and the trap before it.
 const TRAP_WORDS: usize = 3;
 
-/// The frame was started by the host.
+/// What becomes of the value that a call gives, in four bits of its flags. Without any it goes on the stack.
+const AFTER: i32 = 15 << 24;
+/// The host started it, and gets the value.
 const FROM_HOST: i32 = 1 << 24;
-/// It makes an object, which is its `this`.
-const IS_NEW: i32 = 1 << 25;
-/// It turns an operand into a value without fields. Below `this` is a note: which operand it is, how many ways were tried,
-/// and whether a text is wanted. Below that is the call that goes on after it, or `undefined` when a step begins again.
-const CONVERTS: i32 = 1 << 26;
-/// Nothing is called yet: the next way to do that has to be found for the object on the stack, which is above the note.
-const SEEKS: i32 = 1 << 27;
 /// It is a part of the library, which runs below the step that needs it. Nobody hears that it is done.
-const IS_PART: i32 = 1 << 28;
-const FLAGS: i32 = FROM_HOST | IS_NEW | CONVERTS | SEEKS | IS_PART;
-/// The first way that was tried, in a note, and that a text is wanted.
+const IS_PART: i32 = 2 << 24;
+/// It turns an operand into a value without fields. Below `this` is a note: which operand it is, how many ways were tried,
+/// and what is wanted. Below that is the call that goes on after it, or `undefined` when a step begins again.
+const CONVERTS: i32 = 3 << 24;
+/// Nothing is called yet: the next way to do that has to be found for the object on the stack, which is above the note. If
+/// it has an argument, that is the way, and a getter gave it.
+const SEEKS: i32 = 4 << 24;
+/// Nobody wants the value.
+pub(crate) const DROPS: i32 = 5 << 24;
+/// It is an operand, whatever it is. A note and a call are below `this`, as above.
+const TAKES: i32 = 6 << 24;
+/// It is `this` of the constructor that called it, with `super()`.
+const BINDS: i32 = 7 << 24;
+/// It is an iterator that was opened.
+pub(crate) const OPENS: i32 = 8 << 24;
+/// It is what an iterator came to, for the step that asked it, where the script stands again.
+pub(crate) const STEPS: i32 = 9 << 24;
+/// Nobody wants the value. The error or the `return` goes on that is below `this`, with its trace.
+const RETHROWS: i32 = 10 << 24;
+/// The same after waiting for the value, if there is one. Without an argument it is there, and is waited for next.
+const QUITS: i32 = 11 << 24;
+/// It is what the inner iterator of a `yield*` came to.
+pub(crate) const RELAYS: i32 = 12 << 24;
+/// It makes an object. As long as `this` is [`Value::EMPTY`], that is still to come.
+const IS_NEW: i32 = 1 << 28;
+const FLAGS: i32 = AFTER | IS_NEW;
+/// The frame is that of a [body](crate::bodies), which is below `this`. Only a frame has this one.
+pub(crate) const IS_BODY: i32 = 1 << 29;
+/// The first way that was tried, in a note, that a text is wanted, and that nobody says what is.
 const TRIED: i32 = 1 << 16;
 const WANTS_TEXT: i32 = 1 << 18;
+const WANTS_ANY: i32 = 1 << 19;
+/// What a cell has.
+const CELL_THIS: usize = 0;
+const CELL_FUNCTION: usize = 1;
+const CELL_TARGET: usize = 2;
+const CELL_WORDS: usize = 3;
 /// What a step takes by itself, in the measure of [`Memory::add_work`].
 pub(crate) const STEP: u32 = 8;
 /// More arguments than the word of a frame has room for.
 const MOST_ARGUMENTS: usize = 1 << 14;
+/// The numbers that calls have, before they start again.
+const MOST_CALLS: u32 = 1 << 29;
 /// The words that are free when a function of the host is called, so that it can make some small things without asking.
 pub(crate) const SMALL: usize = 64;
-/// The number of a call that waits for its turn, `this`, the function and its arguments are behind the next such call.
+/// The number of a call that waits for its turn, `this`, the function and its arguments are behind the next such call. A
+/// job has no number.
 const CALL_HEAD: usize = 4;
+/// Where the first and the last one are of what waits.
+type Queue = [Root; 2];
+const CALLS: Queue = [Root::FirstCall, Root::LastCall];
+const JOBS: Queue = [Root::FirstJob, Root::LastJob];
 
 /// A function on the stack that is to be called: how many arguments are above it, and the flags of its frame.
 #[derive(Clone, Copy)]
-struct Call {
-    count: usize,
-    flags: i32,
+pub(crate) struct Call {
+    pub count: usize,
+    pub flags: i32,
 }
 
 /// What an object is asked for first, where a value without fields is needed.
@@ -97,6 +144,8 @@ struct Call {
 pub(crate) enum Hint {
     Number,
     Text,
+    /// Whatever it wants to be.
+    Any,
 }
 
 /// What [`Machine::carry`] writes for one that did nothing yet.
@@ -111,18 +160,23 @@ impl Call {
     fn from_value(value: Value) -> Option<Self> {
         value.as_int().map(|bits| Self { count: (bits & !FLAGS) as usize, flags: bits & FLAGS })
     }
+
+    /// The words that it has on the stack.
+    fn words(self) -> usize {
+        self.count + if self.flags & AFTER == SEEKS { 1 } else { 2 } + (self.flags & IS_NEW != 0) as usize
+    }
 }
 
 pub(crate) struct Machine<'m> {
     pub memory: Memory<'m>,
-    pc: usize,
-    unit: u8,
+    pub pc: usize,
+    pub unit: u8,
     /// Where the frame is on the stack, or 0.
-    frame: usize,
+    pub frame: usize,
     /// Whether the frame is one with code, and not a call of the host or none.
     has_code: bool,
     /// What the next step calls, instead of what the code says.
-    next: Option<Call>,
+    pub next: Option<Call>,
     /// The number that the last call has, to the host or from it, and that of the file which starts next, or 0.
     last_id: u32,
     file: u32,
@@ -134,6 +188,7 @@ pub(crate) struct Machine<'m> {
     pub is_over: bool,
     /// What the last step gave up for.
     pub needs: Option<Part>,
+    pub needs_code: Option<Code>,
 
     pub classes: &'m Classes,
     /// Some members of the classes that were met: the key, the class, and the place there. It is empty after a collection,
@@ -144,7 +199,7 @@ pub(crate) struct Machine<'m> {
 }
 
 /// Where a name was found.
-enum Found {
+enum Named {
     /// At the top of a file.
     Top(Top),
     /// In an object, and where its value is there.
@@ -161,10 +216,13 @@ struct Top {
     flags: u8,
 }
 
+/// The name and the `length` that `bind` keeps before the arguments.
+pub(crate) const BOUND_HEAD: usize = 2;
+
 /// Nothing has this key.
 const NOT_MET: (Value, u8, u8) = (Value::EMPTY, 0, 0);
 
-fn number_of(value: Value) -> usize {
+pub(crate) fn number_of(value: Value) -> usize {
     value.as_int().unwrap_or(0) as usize
 }
 
@@ -184,6 +242,7 @@ impl<'m> Machine<'m> {
             look: 0,
             is_over: false,
             needs: None,
+            needs_code: None,
             classes,
             met: [NOT_MET; 8],
             mark: Cell::new(Mark::NONE),
@@ -226,7 +285,7 @@ impl<'m> Machine<'m> {
 
     fn new_id(&mut self) -> u32 {
         // It fits in a value, and is never 0.
-        self.last_id = self.last_id % (1 << 29) + 1;
+        self.last_id = self.last_id % MOST_CALLS + 1;
         self.last_id
     }
 
@@ -240,7 +299,7 @@ impl<'m> Machine<'m> {
     }
 
     /// Takes the operands of a step away, and puts its value there.
-    fn replace(&mut self, count: usize, value: Value) {
+    pub fn replace(&mut self, count: usize, value: Value) {
         self.memory.depth -= count - 1;
         self.set_below(0, value);
     }
@@ -252,38 +311,52 @@ impl<'m> Machine<'m> {
         if arguments.len() >= MOST_ARGUMENTS {
             return Err(self.memory.raise(Fault::TooLarge));
         }
-        let block = self.memory.allocate(Shape::Scope, (CALL_HEAD + arguments.len()) * WORD)?;
-        let id = self.new_id();
-        for (index, &value) in [Value::int(id as i32), this, function].iter().chain(arguments).enumerate() {
-            self.memory.set(block, 1 + index, value);
-        }
-        match self.memory.root(Root::LastCall).as_block() {
-            Some(last) => self.memory.set(last, 0, Value::block(block)),
-            None => self.memory.set_root(Root::FirstCall, Value::block(block)),
-        }
-        self.memory.set_root(Root::LastCall, Value::block(block));
+        let id = self.last_id % MOST_CALLS + 1;
+        self.wait_in(CALLS, [Value::int(id as i32), this, function], arguments)?;
+        self.last_id = id;
         Ok(id)
     }
 
-    /// Has the next step call what waits for longest.
-    fn enter(&mut self, call: u16) -> Result<(), Raised> {
-        let words = self.memory.words(call) - 1;
+    /// Has a function called before anything else that waits, but after the other jobs. Nobody hears what it came to.
+    pub fn add_job(&mut self, function: Value, arguments: &[Value]) -> Result<(), Raised> {
+        self.wait_in(JOBS, [Value::EMPTY, Value::UNDEFINED, function], arguments)
+    }
+
+    fn wait_in(&mut self, [first, last]: Queue, head: [Value; 3], arguments: &[Value]) -> Result<(), Raised> {
+        let block = self.memory.allocate(Shape::Scope, (CALL_HEAD + arguments.len()) * WORD)?;
+        for (index, &value) in head.iter().chain(arguments).enumerate() {
+            self.memory.set(block, 1 + index, value);
+        }
+        match self.memory.root(last).as_block() {
+            Some(last) => self.memory.set(last, 0, Value::block(block)),
+            None => self.memory.set_root(first, Value::block(block)),
+        }
+        self.memory.set_root(last, Value::block(block));
+        Ok(())
+    }
+
+    /// Has the next step call what waits for longest, if anything does.
+    fn enter(&mut self, [first, last]: Queue, flags: i32) -> Result<bool, Raised> {
+        let Some(call) = self.memory.root(first).as_block() else { return Ok(false) };
+        // Only the host has to be told which one it was.
+        let start = if flags == FROM_HOST { 1 } else { 2 };
+        let words = self.memory.words(call) - start;
         self.memory.need(words + HEADROOM)?;
         let depth = self.memory.depth;
         while let Some(piece) = self.memory.task.piece(words, PIECE)? {
             self.memory.add_work(piece.len());
             for index in piece {
-                self.memory.set_stack(depth + index, self.memory.get(call, 1 + index));
+                self.memory.set_stack(depth + index, self.memory.get(call, start + index));
             }
         }
         self.memory.depth = depth + words;
-        self.next = Some(Call { count: words + 1 - CALL_HEAD, flags: FROM_HOST });
+        self.next = Some(Call { count: words + start - CALL_HEAD, flags });
         let next = self.memory.get(call, 0);
-        self.memory.set_root(Root::FirstCall, next);
+        self.memory.set_root(first, next);
         if next == Value::EMPTY {
-            self.memory.set_root(Root::LastCall, next);
+            self.memory.set_root(last, next);
         }
-        Ok(())
+        Ok(true)
     }
 
     /// Runs the file that was read last as soon as no code of the script runs.
@@ -306,7 +379,7 @@ impl<'m> Machine<'m> {
         Ok(())
     }
 
-    /// Runs a part of the library where the script stands. Whoever reads a file leaves the room for this.
+    /// Runs a part of the library where the script stands. Whoever made the place for it left the room for this.
     pub fn enter_part(&mut self, file: Value) {
         // A step that calls something, or looks for a method to call, goes on with that.
         self.memory.push(Call::to_value(self.next.take()));
@@ -346,7 +419,7 @@ impl<'m> Machine<'m> {
         self.stand_on(frame);
     }
 
-    fn stand_on(&mut self, frame: usize) {
+    pub fn stand_on(&mut self, frame: usize) {
         (self.frame, self.has_code) = (frame, frame != 0 && !self.is_host(frame));
     }
 
@@ -366,7 +439,7 @@ impl<'m> Machine<'m> {
         self.memory.set_stack(self.frame + SCOPE, scope);
     }
 
-    fn go(&mut self, spot: Spot) {
+    pub fn go(&mut self, spot: Spot) {
         self.pc = spot.at as usize;
         if self.unit != spot.unit {
             self.unit = spot.unit;
@@ -375,17 +448,17 @@ impl<'m> Machine<'m> {
     }
 
     /// How many arguments the frame has.
-    fn count(&self, frame: usize) -> usize {
+    pub fn count(&self, frame: usize) -> usize {
         number_of(self.memory.stack(frame + 1)) >> 16
     }
 
-    fn function(&self, frame: usize) -> Value {
+    pub fn function(&self, frame: usize) -> Value {
         self.memory.stack(frame - self.count(frame) - 1)
     }
 
     /// Whether the frame is a function of the host whose arguments are still there.
     fn is_asked(&self) -> bool {
-        self.frame != 0 && !self.has_code && self.scope() != Value::EMPTY
+        self.waits(self.frame).is_some()
     }
 
     /// `this` of a function of the host, while the script waits for it.
@@ -403,7 +476,51 @@ impl<'m> Machine<'m> {
         self.memory.stack(self.this_place(self.frame))
     }
 
-    fn this_place(&self, frame: usize) -> usize {
+    /// The cell in the place of `this`, if there is one.
+    fn cell(&self) -> Option<u16> {
+        self.block_of(self.this(), Shape::Scope)
+    }
+
+    /// `this`, as the code of the script sees it.
+    fn seen_this(&mut self) -> Result<Value, Raised> {
+        match self.cell() {
+            Some(cell) => self.checked(self.memory.get(cell, CELL_THIS), Value::known(Word::This)),
+            None => Ok(self.this()),
+        }
+    }
+
+    /// The function that the code is in, as `super` and `new.target` see it: the one around an arrow.
+    fn main_function(&self) -> Value {
+        self.cell().map_or(self.function(self.frame), |cell| self.memory.get(cell, CELL_FUNCTION))
+    }
+
+    /// Where `super.name` is looked for.
+    fn above(&self) -> Value {
+        let function = self.block_of(self.main_function(), Shape::Function);
+        match function.map_or(Value::EMPTY, |function| self.memory.get(function, FUNCTION_HOME)) {
+            Value::EMPTY => Value::NULL,
+            home => self.parent_of(home),
+        }
+    }
+
+    fn new_target(&self) -> Value {
+        let is_new = number_of(self.memory.stack(self.frame)) as i32 & IS_NEW != 0;
+        match self.cell() {
+            Some(cell) => self.memory.get(cell, CELL_TARGET),
+            None if is_new => self.memory.stack(self.this_place(self.frame) - 1),
+            None => Value::UNDEFINED,
+        }
+    }
+
+    fn new_cell(&mut self, this: Value, function: Value, target: Value) -> Result<Value, Raised> {
+        let cell = self.memory.allocate(Shape::Scope, CELL_WORDS * WORD)?;
+        for (index, value) in [this, function, target].into_iter().enumerate() {
+            self.memory.set(cell, index, value);
+        }
+        Ok(Value::block(cell))
+    }
+
+    pub fn this_place(&self, frame: usize) -> usize {
         frame - self.count(frame) - 2
     }
 
@@ -412,7 +529,7 @@ impl<'m> Machine<'m> {
     }
 
     /// The number of the call, if it is one of the host that has no answer yet.
-    fn waits(&self, frame: usize) -> Option<u32> {
+    pub fn waits(&self, frame: usize) -> Option<u32> {
         if frame == 0 || !self.is_host(frame) {
             return None;
         }
@@ -431,20 +548,38 @@ impl<'m> Machine<'m> {
     /// Gives a call of the host its answer, and says whether it waits. The script goes on with it once what was called
     /// after it is done.
     pub fn answer(&mut self, id: u32, value: Value) -> bool {
-        self.end_call(id, value, Value::EMPTY)
+        self.end_call(id, value, Value::EMPTY).is_some()
     }
 
     /// The same with an error, about what the [subject](Root::Subject) says now.
     pub fn fail(&mut self, id: u32, fault: Fault) -> bool {
-        self.end_call(id, Value::int(fault.pack() as i32), Value::NULL)
+        let frame = self.end_call(id, Value::int(fault.pack() as i32), Value::NULL);
+        if let Some(frame) = frame {
+            self.memory.set_stack(frame + TRAP, self.memory.root(Root::Subject));
+        }
+        frame.is_some()
     }
 
-    fn end_call(&mut self, id: u32, value: Value, state: Value) -> bool {
-        let Some(frame) = self.waiting(id) else { return false };
+    /// Has it give the script a promise.
+    pub fn promise(&mut self, id: u32) -> bool {
+        self.end_call(id, Value::int(id as i32), Value::TRUE).is_some()
+    }
+
+    fn end_call(&mut self, id: u32, value: Value, state: Value) -> Option<usize> {
+        let frame = self.waiting(id)?;
         self.memory.set_stack(self.this_place(frame), value);
         self.memory.set_stack(frame + SCOPE, state);
-        self.memory.set_stack(frame + TRAP, self.memory.root(Root::Subject));
-        true
+        Some(frame)
+    }
+
+    /// What a function of the host came to that gave a promise.
+    pub fn settle_later(&mut self, id: u32, result: Result<Value, Fault>) -> Result<(), Raised> {
+        let (value, fault) = match result {
+            Ok(value) => (value, Value::EMPTY),
+            Err(fault) => (Value::UNDEFINED, Value::int(fault.pack() as i32)),
+        };
+        let subject = self.memory.root(Root::Subject);
+        self.add_job(Value::native(Word::Settle), &[Value::int(id as i32), value, fault, subject])
     }
 
     /// Lets functions of the script run while it waits for this call.
@@ -456,56 +591,134 @@ impl<'m> Machine<'m> {
         frame.is_some()
     }
 
-    /// Takes the frame off the stack, with the function and its arguments. What is left is why it was called: the flags.
-    fn drop_frame(&mut self) -> i32 {
+    /// The body that the frame is of.
+    pub fn body(&self) -> Option<u16> {
+        let is_body = number_of(self.memory.stack(self.frame)) as i32 & IS_BODY != 0;
+        is_body.then(|| self.memory.stack(self.this_place(self.frame) - 1).as_block()).flatten()
+    }
+
+    /// Takes the frame off the stack, with the function and its arguments. What is left is why it was called: the flags. A
+    /// body that was in it is over.
+    pub fn drop_frame(&mut self) -> i32 {
         let back = number_of(self.memory.stack(self.frame));
         let before = self.before(self.frame);
+        let body = self.body();
         self.memory.depth = self.this_place(self.frame);
+        if let Some(body) = body {
+            self.memory.pop();
+            self.set_body(body, Body::OVER, Value::NULL);
+        }
         self.stand_on(before);
         self.go(Spot { unit: (back >> 16) as u8, at: back as u16 });
         back as i32 & FLAGS
     }
 
     /// Leaves the frame, with a value for who called it.
-    fn leave(&mut self, value: Value) -> Option<Stop> {
-        let this = self.this();
+    fn leave(&mut self, mut value: Value) -> Result<Option<Stop>, Raised> {
+        if self.body().is_some_and(|body| self.memory.detail(body) & Body::WRAPS != 0) {
+            value = self.new_result(value, true)?;
+        } else if number_of(self.memory.stack(self.frame)) as i32 & IS_NEW != 0 && self.is_plain(value) {
+            let kind = self.code_part(self.function(self.frame), BODY_KIND);
+            if value != Value::UNDEFINED && kind & Function::DERIVED != 0 {
+                return Err(self.no_object(value));
+            }
+            value = self.seen_this()?;
+        }
         let flags = self.drop_frame();
-        self.hand(if flags & IS_NEW != 0 && self.is_plain(value) { this } else { value }, flags)
+        self.hand(value, flags)
     }
 
-    /// Hands a value to who made a call that is off the stack.
-    fn hand(&mut self, value: Value, flags: i32) -> Option<Stop> {
-        if flags & FROM_HOST != 0 {
-            return Some(self.give(value));
-        }
-        if flags & IS_PART != 0 {
-            self.next = Call::from_value(self.memory.pop());
-            return None;
-        }
-        if flags & CONVERTS == 0 {
-            self.memory.push(value);
-            return None;
-        }
-        let note = self.below(0).as_int().unwrap_or(0);
-        let operand = (note & (TRIED - 1)) as usize;
-        if self.is_plain(value) {
+    /// Hands a value to who made a call that is off the stack, but for the word below `this`.
+    pub fn hand(&mut self, value: Value, flags: i32) -> Result<Option<Stop>, Raised> {
+        if flags & IS_NEW != 0 {
             self.memory.pop();
-            self.next = Call::from_value(self.memory.pop());
-            self.set_below(operand, value);
-        } else {
-            self.set_below(0, Value::int(note + TRIED));
-            self.memory.push(self.below(operand + 2));
-            self.next = Some(Call { count: 0, flags: SEEKS });
         }
-        None
+        match flags & AFTER {
+            FROM_HOST => return Ok(Some(self.give(value))),
+            IS_PART => self.next = Call::from_value(self.memory.pop()),
+            DROPS => {}
+            CONVERTS | TAKES => {
+                let note = self.below(0).as_int().unwrap_or(0);
+                let operand = (note & (TRIED - 1)) as usize;
+                if flags & AFTER == TAKES || self.is_plain(value) {
+                    self.memory.pop();
+                    self.next = Call::from_value(self.memory.pop());
+                    self.set_below(operand, value);
+                } else if (note / TRIED) & 3 == 0 {
+                    return Err(self.memory.raise(Fault::NotPlain));
+                } else {
+                    let object = self.below(operand + 2);
+                    self.memory.pop();
+                    self.seek_next(note, object);
+                }
+            }
+            BINDS => {
+                let Some(cell) = self.cell() else { return Err(self.memory.raise(Fault::Busy)) };
+                if self.memory.get(cell, CELL_THIS) != Value::EMPTY {
+                    return Err(self.unknown(Value::known(Word::Super), Fault::NotDefined));
+                }
+                self.memory.set(cell, CELL_THIS, value);
+                self.memory.push(value);
+                self.make_own(self.memory.get(cell, CELL_FUNCTION), value);
+            }
+            OPENS => self.opened_iterator(value),
+            STEPS => self.stepped(value),
+            RELAYS => self.relayed(value),
+            QUITS if value != Value::native(Word::End) => {
+                self.memory.push(value);
+                self.next = Some(Call { count: 0, flags: QUITS });
+            }
+            RETHROWS | QUITS => self.rethrow(),
+            _ => self.memory.push(value),
+        }
+        Ok(None)
     }
 
-    /// The step that each open call stands at, from the innermost one.
+    /// Has the fields of a new object made that its class has, if it has some.
+    fn make_own(&mut self, class: Value, object: Value) {
+        if let Some(maker) = self.field_maker(class) {
+            self.memory.push(object);
+            self.memory.push(maker);
+            self.next = Some(Call { count: 0, flags: DROPS });
+        }
+    }
+
+    /// Puts what was found on the stack, or has the getter called that gives it.
+    pub fn put(&mut self, found: Value, this: Value) {
+        match self.getter(found) {
+            None => self.memory.push(found),
+            Some(getter) => {
+                self.memory.push(this);
+                self.memory.push(getter);
+                self.next = Some(Call { count: 0, flags: 0 });
+            }
+        }
+    }
+
+    /// Has the setter called that something was written to, if there is one.
+    fn call_setter(&mut self, setter: Option<Value>, this: Value, value: Value) {
+        if let Some(setter) = setter {
+            for value in [this, setter, value] {
+                self.memory.push(value);
+            }
+            self.next = Some(Call { count: 1, flags: DROPS });
+        }
+    }
+
+    /// Has an operand become what a getter gives. After that this call goes on, or the step begins again if there is none.
+    fn ask(&mut self, operand: usize, this: Value, getter: Value, again: Option<Call>) {
+        for value in [Call::to_value(again), Value::int(operand as i32), this, getter] {
+            self.memory.push(value);
+        }
+        self.next = Some(Call { count: 0, flags: TAKES });
+    }
+
+    /// The step that each open call stands at, from the innermost one. Those of the library are no business of the script.
     pub fn place(&self, mut index: usize) -> Option<Spot> {
         let mut spot = Spot { unit: self.unit, at: self.pc as u16 };
         let mut frame = self.frame;
         while frame != 0 {
-            if !self.is_host(frame) {
+            if !self.is_host(frame) && !self.is_library(spot.unit) {
                 if index == 0 {
                     return Some(spot);
                 }
@@ -545,17 +758,28 @@ impl<'m> Machine<'m> {
     }
 
     /// Calls the function below its arguments.
-    fn call(&mut self, Call { count, flags }: Call) -> Result<Option<Stop>, Raised> {
-        match self.below(count).tag() {
+    fn call(&mut self, call: Call) -> Result<Option<Stop>, Raised> {
+        let Call { count, flags } = call;
+        let function = self.below(count);
+        if flags & IS_NEW != 0 && self.below(count + 1) == Value::EMPTY {
+            return self.construct(call);
+        }
+        match function.tag() {
             Tag::Block(block) if self.memory.shape(block) == Shape::Function => {
                 let [code, scope, this] = [0, 1, 2].map(|index| self.memory.get(block, index));
-                if this != Value::EMPTY {
-                    self.set_below(count + 1, this);
+                match self.memory.detail(block) {
+                    Kin::PLAIN => {}
+                    Kin::ARROW => self.set_below(count + 1, this),
+                    _ => {
+                        let count = self.unbind(block, count)?;
+                        self.next = Some(Call { count, flags });
+                        return Ok(None);
+                    }
                 }
-                self.call_function(code.as_spot().unwrap_or(Spot { unit: 0, at: 0 }), scope, count, flags)?
+                self.call_function(code.as_spot().unwrap_or(Spot { unit: 0, at: 0 }), scope, call)?;
             }
             // One of the library, which is nothing but its code.
-            Tag::Function(spot) => self.call_function(spot, Value::UNDEFINED, count, flags)?,
+            Tag::Function(spot) => self.call_function(spot, Value::UNDEFINED, call)?,
             Tag::Host(class, item) => {
                 self.memory.need_places()?;
                 self.memory.need(SMALL + HEADROOM)?;
@@ -565,98 +789,335 @@ impl<'m> Machine<'m> {
                 self.memory.set_root(Root::Subject, Value::UNDEFINED);
                 return Ok(Some(Stop::Call(id, class, item)));
             }
-            // What it calls is a step of its own, because that can be `apply` again, without an end.
-            Tag::Native(Word::Apply) => self.next = Some(Call { count: self.spread(count)?, flags }),
+            // What these call is a step of its own, because that can be one of them again, without an end.
+            Tag::Native(Word::Apply) => {
+                let list = self.passed(count, 1);
+                let first = self.memory.depth - count;
+                let this = [self.passed(count, 0), self.below(count + 1)];
+                self.next = Some(Call { count: self.spread(first, list, this)?, flags });
+            }
+            Tag::Native(Word::Call) => {
+                let place = self.memory.depth - count - 2;
+                let this = self.memory.task.keep(self.passed(count, 0));
+                let function = self.memory.task.keep(self.below(count + 1));
+                let left = count.saturating_sub(1);
+                self.move_stack(place + 3, place + 2, left)?;
+                self.memory.set_stack(place, this);
+                self.memory.set_stack(place + 1, function);
+                self.memory.depth = place + 2 + left;
+                self.next = Some(Call { count: left, flags });
+            }
+            Tag::Native(word @ (Word::ObjectToString | Word::ErrorToString)) if !self.is_prepared(word, count) => {
+                self.prepare(word, call)?;
+            }
+            Tag::Native(word @ (Word::Next | Word::Return | Word::Throw | Word::Resume)) => {
+                return self.resume(word, call);
+            }
+            Tag::Native(word @ (Word::AsyncNext | Word::AsyncReturn | Word::AsyncThrow)) => {
+                let ask = self.help(Help::Ask)?;
+                let mode = match word {
+                    Word::AsyncNext => Body::NEXT,
+                    Word::AsyncReturn => Body::RETURN,
+                    _ => Body::THROW,
+                };
+                let arguments = [self.below(count + 1), Value::int(mode), self.passed(count, 0)];
+                self.memory.depth -= count + 2;
+                self.call_with(ask, &arguments, flags);
+            }
+            Tag::Native(Word::Give) => {
+                let (id, value) = (number_of(self.passed(count, 0)) as u32, self.passed(count, 1));
+                self.memory.depth -= count + 2;
+                self.memory.set_root(Root::Returned, value);
+                self.hand(Value::UNDEFINED, flags)?;
+                return Ok(Some(Stop::Returned(id, value)));
+            }
+            Tag::Native(Word::Settle) => {
+                let settled = self.help(Help::Settled)?;
+                let [id, value, fault, subject] = [0, 1, 2, 3].map(|index| self.passed(count, index));
+                let fault = fault.as_int().and_then(|bits| Fault::unpack(bits as u32));
+                let value = match fault {
+                    Some(fault) => {
+                        self.memory.set_root(Root::Subject, subject);
+                        self.new_error_of(fault)?
+                    }
+                    None => value,
+                };
+                self.memory.depth -= count + 2;
+                self.call_with(settled, &[id, value, Value::bool(fault.is_some())], flags);
+            }
+
             Tag::Native(word) => {
-                for (index, operand) in (0..count).rev().enumerate().take(2) {
+                for (index, operand) in (0..count).rev().enumerate().take(3) {
                     if let Some(hint) = hint(word, index)
-                        && self.converts(operand, hint, Some(Call { count, flags }))
+                        && self.converts(operand, hint, Some(call))
                     {
                         return Ok(None);
                     }
                 }
-                let value = self.call_native(word, count)?;
+                let errors = self.passed(count, 0);
+                if word == Word::AggregateError && self.kind(errors) != Kind::Array {
+                    // They can come from anything that a loop goes over.
+                    let gather = self.help(Help::Gather)?;
+                    let list = self.new_array()?;
+                    self.memory.push(Call::to_value(Some(call)));
+                    self.memory.push(Value::int(count as i32 - 1));
+                    self.call_with(gather, &[list, errors], TAKES);
+                    return Ok(None);
+                }
+                let this = self.below(count + 1);
+                let mut value = self.call_native(word, count)?;
+                if flags & IS_NEW != 0 {
+                    if self.is_plain(value) {
+                        value = self.new_boxed(value)?;
+                    }
+                    if this != Value::UNDEFINED {
+                        self.adopt(value, this)?;
+                    }
+                }
                 self.memory.depth -= count + 2;
-                return Ok(self.hand(value, flags));
+                return self.hand(value, flags);
             }
             _ => return Err(self.unknown(self.memory.root(Root::Subject), Fault::NotCallable)),
         }
         Ok(None)
     }
 
-    fn call_function(&mut self, spot: Spot, scope: Value, count: usize, flags: i32) -> Result<(), Raised> {
+    fn call_function(&mut self, spot: Spot, scope: Value, Call { count, flags }: Call) -> Result<(), Raised> {
         let body = self.memory.unit_start(spot.unit) + spot.at as usize;
-        let wanted = self.memory.at(body + 1..body + 2).first().copied().unwrap_or(0) as usize;
+        let [wanted, kind] = [1, BODY_KIND].map(|index| self.memory.byte_at(body + index));
+        if kind & Function::CONSTRUCTOR != 0 && flags & IS_NEW == 0 {
+            let name = self.name_of(self.below(count))?;
+            return Err(self.unknown(name, Fault::NeedsNew));
+        }
+        let wanted = wanted as usize;
         self.memory.need(wanted + HEADROOM)?;
         for _ in count..wanted {
             self.memory.push(Value::EMPTY);
         }
-        self.push_frame(count.max(wanted), flags, scope);
+        let count = count.max(wanted);
+        self.push_frame(count, flags, scope);
         self.go(spot);
+        if kind & (Function::CONSTRUCTOR | Function::DERIVED) == Function::CONSTRUCTOR {
+            self.make_own(self.function(self.frame), self.this());
+        }
         Ok(())
     }
 
     /// Makes a function whose code is there.
-    fn new_function(&mut self, at: u16, this: Value) -> Result<(), Raised> {
+    fn new_function(&mut self, at: u16, kin: u8, this: Value) -> Result<(), Raised> {
         let block = self.memory.allocate(Shape::Function, FUNCTION_WORDS * WORD)?;
         self.memory.set(block, 0, Value::function(Spot { unit: self.unit, at }));
         self.memory.set(block, 1, if self.is_part() { Value::UNDEFINED } else { self.scope() });
         self.memory.set(block, 2, this);
+        self.memory.set_detail(block, kin);
         self.memory.push(Value::block(block));
         Ok(())
     }
 
-    /// `new f(...)`: puts a new object below the function, as its `this`, and has it called.
-    fn construct(&mut self, count: usize) -> Result<(), Raised> {
-        let function = self.below(count);
-        let (this, flags) = match function.tag() {
-            Tag::Block(block) if self.memory.shape(block) == Shape::Function && !self.is_arrow(block) => {
-                let parent = self.get(function, Value::known(Word::Prototype))?;
-                let parent = if self.kind(parent) == Kind::Object { parent } else { Value::NULL };
-                (self.new_object(parent)?, IS_NEW)
-            }
-            // These make a new object in any case.
-            Tag::Native(Word::Object | Word::Array | Word::ArrayBuffer) => (Value::UNDEFINED, 0),
-            Tag::Native(word) if word.is_error() || word.view().is_some() => (Value::UNDEFINED, 0),
-            Tag::Native(Word::ToNumber | Word::ToText | Word::ToBoolean) => {
-                self.memory.set_root(Root::Subject, function);
-                return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet)));
-            }
-            _ => {
-                self.memory.set_root(Root::Subject, Value::UNDEFINED);
-                return Err(self.memory.raise(Fault::NotConstructor));
-            }
-        };
-        self.memory.add_work(count / 4);
-        self.memory.push(this);
-        for index in 0..=count {
-            self.set_below(index, self.below(index + 1));
+    /// Finds `this` for a function that `new` or `super()` calls. The function that the object is for is below that.
+    fn construct(&mut self, Call { count, flags }: Call) -> Result<Option<Stop>, Raised> {
+        let (function, target) = (self.below(count), self.below(count + 2));
+        if !self.is_maker(function) {
+            return Err(self.unknown(Value::UNDEFINED, Fault::NotConstructor));
         }
-        self.set_below(count + 1, this);
+        let mut count = count;
+        if let Some(bound) = self.bound(function) {
+            let inner = self.memory.get(bound, 0);
+            count = self.unbind(bound, count)?;
+            self.set_below(count + 1, Value::EMPTY);
+            if target == function {
+                self.set_below(count + 2, inner);
+            }
+        } else if self.code_part(function, BODY_KIND) & Function::DERIVED != 0 {
+            let cell = self.new_cell(Value::EMPTY, function, target)?;
+            self.set_below(count + 1, cell);
+        } else {
+            let kind = if let Tag::Native(word) = function.tag() { Some(word) } else { None };
+            let is_own = kind.is_some() && target == function;
+            let parent = if is_own { Value::UNDEFINED } else { self.get(target, Value::known(Word::Prototype))? };
+            let is_parent = !self.is_plain(parent) && self.getter(parent).is_none();
+            let parent = if is_parent { parent } else { Value::prototype(kind.unwrap_or(Word::Object)) };
+            match kind {
+                _ if is_own => self.set_below(count + 1, Value::UNDEFINED),
+                Some(word) if word == Word::ArrayBuffer || word.view().is_some() => {
+                    return Err(self.unknown(Value::known(word), Fault::Unsupported(Missing::NotYet)));
+                }
+                Some(word) if word != Word::Object => self.set_below(count + 1, parent),
+                _ => {
+                    let object = self.new_object(parent)?;
+                    if kind.is_some() {
+                        self.memory.depth -= count + 2;
+                        return self.hand(object, flags);
+                    }
+                    self.set_below(count + 1, object);
+                }
+            }
+        }
         self.next = Some(Call { count, flags });
+        Ok(None)
+    }
+
+    /// Has the next step call a function that is not on the stack yet, with a few arguments.
+    pub fn call_with(&mut self, function: Value, arguments: &[Value], flags: i32) {
+        self.memory.push(Value::UNDEFINED);
+        self.memory.push(function);
+        for &value in arguments {
+            self.memory.push(value);
+        }
+        self.next = Some(Call { count: arguments.len(), flags });
+    }
+
+    /// An argument of a call that has so many on the stack.
+    pub fn passed(&self, count: usize, index: usize) -> Value {
+        if index < count { self.below(count - 1 - index) } else { Value::UNDEFINED }
+    }
+
+    /// Moves so many words of the stack, up or down.
+    fn move_stack(&mut self, from: usize, to: usize, count: usize) -> Result<(), Raised> {
+        while let Some(piece) = self.memory.task.piece(count, PIECE)? {
+            self.memory.add_work(piece.len());
+            for index in piece {
+                let index = if to > from { count - 1 - index } else { index };
+                self.memory.set_stack(to + index, self.memory.stack(from + index));
+            }
+        }
         Ok(())
     }
 
-    /// `value instanceof class`
-    fn is_made_by(&mut self, value: Value, class: Value) -> Result<bool, Raised> {
-        match class.tag() {
-            Tag::Block(block) if self.memory.shape(block) == Shape::Function && !self.is_arrow(block) => {
-                let prototype = self.get(class, Value::known(Word::Prototype))?;
-                Ok(prototype.as_block().is_some() && self.climb(value, prototype)? == prototype && value != prototype)
-            }
-            Tag::Native(word) if word.is_error() => {
-                let above = self.climb(value, Value::prototype(word))?;
-                // Every kind of error is an `Error`, and so is the prototype of each.
-                let is_one = |kind| kind == word || word == Word::Error;
-                let is_itself = matches!(value.tag(), Tag::Prototype(kind) if kind == word);
-                Ok(matches!(above.tag(), Tag::Prototype(kind) if is_one(kind)) && !is_itself)
-            }
-            Tag::Native(Word::Object) => Ok(!self.is_plain(value)),
-            Tag::Native(Word::Array) => Ok(self.kind(value) == Kind::Array),
-            Tag::Native(Word::ArrayBuffer) => Ok(self.kind(value) == Kind::Buffer),
-            Tag::Native(word) if word.view().is_some() => Ok(self.is_view(value, word)),
-            _ => Err(self.memory.raise(Fault::NotCallable)),
+    /// Puts what `bind` got in the place of the function that it made: the function, `this` and the first arguments. It
+    /// says how many arguments there are now.
+    fn unbind(&mut self, bound: u16, count: usize) -> Result<usize, Raised> {
+        let [function, list, this] = [0, 1, 2].map(|index| self.memory.get(bound, index));
+        let more = self.array_length(list).unwrap_or(BOUND_HEAD) - BOUND_HEAD;
+        if count + more >= MOST_ARGUMENTS {
+            return Err(self.memory.raise(Fault::TooLarge));
         }
+        self.memory.need(more + HEADROOM)?;
+        let first = self.memory.depth - count;
+        self.move_stack(first, first + more, count)?;
+        self.put_elements(list, BOUND_HEAD, first, more)?;
+        self.memory.depth += more;
+        self.memory.set_stack(first - 1, function);
+        self.memory.set_stack(first - 2, this);
+        Ok(count + more)
+    }
+
+    /// Puts so many elements of a list on the stack, from one on.
+    fn put_elements(&mut self, list: Value, from: usize, to: usize, count: usize) -> Result<(), Raised> {
+        while let Some(piece) = self.memory.task.piece(count, PIECE)? {
+            self.memory.add_work(piece.len());
+            for index in piece {
+                let element = self.element_at(list.as_block().unwrap_or_default(), from + index);
+                self.memory.set_stack(to + index, element);
+            }
+        }
+        Ok(())
+    }
+
+    /// Puts the elements of a list on the stack from a place on, where the last word is now, and `below` them two others. It
+    /// says how many elements there are.
+    fn spread(&mut self, first: usize, list: Value, below: [Value; 2]) -> Result<usize, Raised> {
+        // The elements are written over all three.
+        let list = self.memory.task.keep(list);
+        let below = below.map(|value| self.memory.task.keep(value));
+        let length = self.array_length(list).unwrap_or(0);
+        if length >= MOST_ARGUMENTS {
+            return Err(self.memory.raise(Fault::TooLarge));
+        }
+        self.memory.need(length + HEADROOM)?;
+        self.put_elements(list, 0, first, length)?;
+        self.memory.set_stack(first - 2, below[0]);
+        self.memory.set_stack(first - 1, below[1]);
+        self.memory.depth = first + length;
+        Ok(length)
+    }
+
+    /// `super(...)`: what is called, and which function the object is for.
+    fn parent_call(&mut self) -> Result<[Value; 2], Raised> {
+        let parent = self.parent_of(self.main_function());
+        if self.is_maker(parent) {
+            Ok([parent, self.new_target()])
+        } else {
+            Err(self.unknown(Value::known(Word::Super), Fault::NotConstructor))
+        }
+    }
+
+    /// Whether what the `toString` of an object or of an error reads is there, in the place of the arguments.
+    fn is_prepared(&self, word: Word, count: usize) -> bool {
+        count == if word == Word::ErrorToString { 3 } else { 2 } && self.below(count - 1) == Value::EMPTY
+    }
+
+    /// Reads the next part of that. It can have a getter.
+    fn prepare(&mut self, word: Word, Call { count, flags }: Call) -> Result<(), Raised> {
+        let this = self.below(count + 1);
+        if count == 0 || self.below(count - 1) != Value::EMPTY {
+            if word == Word::ErrorToString && self.is_plain(this) {
+                return Err(self.no_object(this));
+            }
+            self.memory.depth -= count;
+            // No script can give this one.
+            self.memory.push(Value::EMPTY);
+            self.next = Some(Call { count: 1, flags });
+            return Ok(());
+        }
+        let key = match (word, count) {
+            (Word::ObjectToString, _) => Value::symbol(Word::ToStringTag),
+            (_, 1) => Value::known(Word::Name),
+            _ => Value::known(Word::Message),
+        };
+        let value = if this.is_nothing() { Value::UNDEFINED } else { self.get(this, key)? };
+        self.memory.push(value);
+        self.next = Some(Call { count: count + 1, flags });
+        if let Some(getter) = self.getter(value) {
+            self.set_below(0, Value::UNDEFINED);
+            self.ask(0, this, getter, self.next);
+        }
+        Ok(())
+    }
+
+    /// `value instanceof class`. The step begins again after what it asks of the script, and then the answer is in the place
+    /// of the class, and nothing in that of the value.
+    fn is_made_by(&mut self, start: usize) -> Result<(), Raised> {
+        let (value, class) = (self.below(1), self.below(0));
+        if value == Value::EMPTY {
+            self.replace(2, Value::bool(self.is_true(class)));
+            return Ok(());
+        }
+        if self.is_plain(class) {
+            return Err(self.unknown(Value::UNDEFINED, Fault::NotCallable));
+        }
+        let method = self.get(class, Value::symbol(Word::HasInstance))?;
+        if !method.is_nothing() {
+            self.memory.need(2 * HEADROOM)?;
+            self.set_below(1, Value::EMPTY);
+            for word in [Value::UNDEFINED, Value::int(0), class, method, value] {
+                self.memory.push(word);
+            }
+            self.pc = start;
+            self.next = Some(Call { count: 1, flags: TAKES });
+            if let Some(getter) = self.getter(method) {
+                self.ask(1, class, getter, self.next);
+            }
+            return Ok(());
+        }
+        if let Some(bound) = self.bound(class) {
+            self.set_below(0, self.memory.get(bound, 0));
+            self.pc = start;
+            return Ok(());
+        }
+        if !self.is_function(class) {
+            return Err(self.unknown(Value::UNDEFINED, Fault::NotCallable));
+        }
+        let mut is_one = false;
+        if !self.is_plain(value) {
+            let prototype = self.get(class, Value::known(Word::Prototype))?;
+            if self.is_plain(prototype) || self.getter(prototype).is_some() {
+                return Err(self.no_object(prototype));
+            }
+            is_one = self.climb(value, prototype)? == prototype;
+        }
+        self.replace(2, Value::bool(is_one));
+        Ok(())
     }
 
     /// Has an operand that is an object of any kind turned into a plain value, by a function that can be one of the script.
@@ -667,10 +1128,40 @@ impl<'m> Machine<'m> {
             return false;
         }
         self.memory.push(Call::to_value(again));
-        self.memory.push(Value::int(operand as i32 | if hint == Hint::Text { WANTS_TEXT } else { 0 }));
+        let wants = match hint {
+            Hint::Number => 0,
+            Hint::Text => WANTS_TEXT,
+            Hint::Any => WANTS_ANY,
+        };
+        self.memory.push(Value::int(operand as i32 | wants));
         self.memory.push(object);
         self.next = Some(Call { count: 0, flags: SEEKS });
         true
+    }
+
+    /// The same for the key or the number that a step is about.
+    fn converts_for(&mut self, step: Step) -> Result<bool, Raised> {
+        let (operand, hint) = match step {
+            Step::Count | Step::Plus | Step::Negate | Step::BitNot => (0, Hint::Number),
+            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete | Step::GetSuper | Step::MethodSuper => {
+                (0, Hint::Text)
+            }
+            _ => (1, Hint::Text),
+        };
+        let other = self.below(1 - operand);
+        // What cannot have a field is told before its key is asked for a text.
+        if step == Step::In && self.is_plain(other) {
+            return Err(self.no_object(other));
+        }
+        if self.is_plain(self.below(operand)) {
+            // A typed list takes numbers.
+            let is_view = step == Step::SetIndex && self.kind(self.below(2)) == Kind::View;
+            return Ok(is_view && self.converts(0, Hint::Number, None));
+        }
+        if matches!(step, Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete) && other.is_nothing() {
+            return Err(self.unknown(Value::UNDEFINED, Fault::NoMember));
+        }
+        Ok(self.converts(operand, hint, None))
     }
 
     /// The same for the first one of so many operands, for a step that begins again.
@@ -679,55 +1170,49 @@ impl<'m> Machine<'m> {
         (0..operands).rev().any(|operand| self.converts(operand, hint, None))
     }
 
-    /// Finds what turns the object on the stack into a plain value: `valueOf` and `toString`, the one that is wanted first.
-    fn seek(&mut self) -> Result<Option<Stop>, Raised> {
-        let (note, object) = (self.below(1).as_int().unwrap_or(0), self.below(0));
-        let name = match ((note / TRIED) & 3, note & WANTS_TEXT != 0) {
-            (0, false) | (1, true) => Word::ValueOf,
-            (0, true) | (1, false) => Word::ToString,
+    /// Finds what turns the object on the stack into a plain value: `Symbol.toPrimitive`, and then `valueOf` and `toString`,
+    /// the one that is wanted first.
+    fn seek(&mut self, count: usize) -> Result<Option<Stop>, Raised> {
+        let (note, object) = (self.below(count + 1).as_int().unwrap_or(0), self.below(count));
+        let way = (note / TRIED) & 3;
+        let name = match (way, note & WANTS_TEXT != 0) {
+            (0, _) => Value::symbol(Word::ToPrimitive),
+            (1, false) | (2, true) => Value::known(Word::ValueOf),
+            (1, true) | (2, false) => Value::known(Word::ToString),
             _ => return Err(self.memory.raise(Fault::NotPlain)),
         };
-        let method = match self.kind(object) {
-            Kind::Object | Kind::Array | Kind::Function => self.get(object, Value::known(name))?,
-            _ => Value::UNDEFINED,
-        };
-        let flags = if self.type_word(method) == Word::Function {
-            self.memory.push(method);
-            CONVERTS
-        } else if name == Word::ToString && method == Value::UNDEFINED {
-            let text = self.text_from(object)?;
-            self.memory.pop();
-            return Ok(self.hand(text, CONVERTS));
-        } else {
-            self.set_below(1, Value::int(note + TRIED));
-            SEEKS
-        };
-        self.next = Some(Call { count: 0, flags });
+        let method = if count == 0 { self.get(object, name)? } else { self.below(0) };
+        if let Some(getter) = self.getter(method) {
+            self.memory.push(Value::EMPTY);
+            self.ask(0, object, getter, Some(Call { count: 1, flags: SEEKS }));
+            return Ok(None);
+        }
+        if !self.is_function(method) {
+            if way == 0 && !method.is_nothing() {
+                return Err(self.unknown(Value::UNDEFINED, Fault::NotCallable));
+            }
+            self.memory.depth -= count + 2;
+            self.seek_next(note, object);
+            return Ok(None);
+        }
+        self.memory.depth -= count;
+        self.memory.push(method);
+        if way == 0 {
+            self.memory.push(Value::known(match note & (WANTS_TEXT | WANTS_ANY) {
+                0 => Word::Number,
+                WANTS_TEXT => Word::String,
+                _ => Word::Default,
+            }));
+        }
+        self.next = Some(Call { count: (way == 0) as usize, flags: CONVERTS });
         Ok(None)
     }
 
-    /// `f.apply(object, list)`: puts `object`, `f` and the elements of the list in the place of the call.
-    fn spread(&mut self, count: usize) -> Result<usize, Raised> {
-        let base = self.memory.depth - count - 2;
-        let given = |index| if index < count { self.memory.stack(base + 2 + index) } else { Value::UNDEFINED };
-        // The elements are written over both.
-        let (this, list) = (self.memory.task.keep(given(0)), self.memory.task.keep(given(1)));
-        let length = self.array_length(list).unwrap_or(0);
-        if length >= MOST_ARGUMENTS {
-            return Err(self.memory.raise(Fault::TooLarge));
-        }
-        self.memory.need(length + HEADROOM)?;
-        while let Some(piece) = self.memory.task.piece(length, PIECE)? {
-            self.memory.add_work(piece.len());
-            for index in piece {
-                let element = self.element_at(list.as_block().unwrap_or_default(), index);
-                self.memory.set_stack(base + 2 + index, element);
-            }
-        }
-        self.memory.set_stack(base + 1, self.memory.stack(base));
-        self.memory.set_stack(base, this);
-        self.memory.depth = base + 2 + length;
-        Ok(length)
+    /// The next way is looked for.
+    fn seek_next(&mut self, note: i32, object: Value) {
+        self.memory.push(Value::int(note + TRIED));
+        self.memory.push(object);
+        self.next = Some(Call { count: 0, flags: SEEKS });
     }
 
     // Names.
@@ -752,7 +1237,7 @@ impl<'m> Machine<'m> {
         Top { unit, index, entry, name, flags }
     }
 
-    fn top_value(&self, unit: u8, index: usize) -> Value {
+    pub fn top_value(&self, unit: u8, index: usize) -> Value {
         let names = self.memory.unit_word(unit, UnitWord::Names).as_block().unwrap_or_default();
         self.memory.get(names, 1 + index)
     }
@@ -810,18 +1295,27 @@ impl<'m> Machine<'m> {
         Ok(found.as_int().map(|place| self.top_value(unit, (place & 0xffff) as usize)))
     }
 
-    fn find(&self, name: Value) -> Result<Option<Found>, Raised> {
+    /// The name with this number among those. What the part has for itself is `undefined`, and behind the last one is
+    /// nothing.
+    pub fn exported_name(&self, unit: u8, index: usize) -> Option<Value> {
+        let is_there = index < self.tops(unit).1;
+        is_there
+            .then(|| self.top(unit, index))
+            .map(|top| if top.flags & IS_CONSTANT == 0 { top.name } else { Value::UNDEFINED })
+    }
+
+    fn find_name(&self, name: Value) -> Result<Option<Named>, Raised> {
         let names = self.memory.unit_word(self.unit, UnitWord::Names).as_block();
         if let Some(own) = names.filter(|&names| self.memory.shape(names) == Shape::Object)
-            && let Ok(place) = self.find_field(own, name)?
+            && let Some(place) = self.find_field(own, name)?
         {
-            return Ok(Some(Found::Field(own, place)));
+            return Ok(Some(Named::Field(own, place)));
         }
         if let Some(top) = self.find_top(name, None)? {
-            return Ok(Some(Found::Top(top)));
+            return Ok(Some(Named::Top(top)));
         }
         let global = self.memory.root(Root::Global).as_block().unwrap_or_default();
-        Ok(self.find_field(global, name)?.ok().map(|place| Found::Field(global, place)))
+        Ok(self.find_field(global, name)?.map(|place| Named::Field(global, place)))
     }
 
     /// What a script has under a name that is at the top of a file.
@@ -857,11 +1351,20 @@ impl<'m> Machine<'m> {
         self.look_up(name)?.ok_or_else(|| self.unknown(name, Fault::NotDefined))
     }
 
-    /// The value of a name that the file does not have itself, if there is one.
+    /// The value of a name that the file does not have itself, if there is one, or the slot with its getter.
     fn look_up(&mut self, name: Value) -> Result<Option<Value>, Raised> {
-        match self.find(name)? {
-            Some(Found::Top(top)) => self.checked(self.top_value(top.unit, top.index), name).map(Some),
-            Some(Found::Field(object, place)) => Ok(Some(self.memory.get(object, place))),
+        if let Tag::Known(word) = name.tag()
+            && word.is_of_the_library()
+            && self.is_library(self.unit)
+        {
+            return match word {
+                Word::Expressions => self.method(Part::Expressions, name),
+                _ => Ok(Some(Value::native(word))),
+            };
+        }
+        match self.find_name(name)? {
+            Some(Named::Top(top)) => self.checked(self.top_value(top.unit, top.index), name).map(Some),
+            Some(Named::Field(object, place)) => Ok(Some(self.opened(self.memory.get(object, place)))),
             None => self.global(name),
         }
     }
@@ -872,7 +1375,9 @@ impl<'m> Machine<'m> {
             Tag::Known(Word::Global) => Ok(Some(self.memory.root(Root::Global))),
             Tag::Known(Word::NaN) => self.new_number(f64::NAN).map(Some),
             Tag::Known(Word::Infinity) => self.new_number(f64::INFINITY).map(Some),
+            Tag::Known(word) if word.is_of_promises() => self.method(Part::Promises, name),
             Tag::Known(word) if word.is_global() => Ok(Some(Value::native(word))),
+            Tag::Known(Word::RegExp) => self.method(Part::Expressions, name),
             _ => self.host_member(0, name),
         }
     }
@@ -880,16 +1385,23 @@ impl<'m> Machine<'m> {
     /// Gives the value on the stack to a name.
     fn store(&mut self, name: Value) -> Result<(), Raised> {
         let value = self.below(0);
-        match self.find(name)? {
-            Some(Found::Top(top)) => self.write_top(top, value),
-            Some(Found::Field(object, place)) => {
-                self.memory.set(object, place, value);
-                Ok(())
+        let global = self.memory.root(Root::Global);
+        match self.find_name(name)? {
+            Some(Named::Top(top)) => return self.write_top(top, value),
+            Some(Named::Field(object, place)) => {
+                if self.block_of(self.memory.get(object, place), Shape::Slot).is_none() && self.memory.level(object) < 3
+                {
+                    self.memory.set(object, place, value);
+                    return Ok(());
+                }
             }
-            None if self.global(name)?.is_none() => Err(self.unknown(name, Fault::NotDefined)),
+            None if self.global(name)?.is_none() => return Err(self.unknown(name, Fault::NotDefined)),
             // From here on it is one of the script, and hides what the engine or the host has.
-            None => self.set_field(self.memory.root(Root::Global).as_block().unwrap_or_default(), name, value),
+            None => {}
         }
+        let setter = self.set(global, name, value)?;
+        self.call_setter(setter, global, value);
+        Ok(())
     }
 
     /// Hides the name of this file in the ones before it.
@@ -939,6 +1451,24 @@ impl<'m> Machine<'m> {
         if self.is_host(frame) { 0 } else { number_of(self.memory.stack(frame + TRAP)) }
     }
 
+    pub fn set_trap(&mut self, trap: Value) {
+        self.memory.set_stack(self.frame + TRAP, trap);
+    }
+
+    /// This is thrown where the script stands now, which is not where the step began.
+    pub fn throw_now(&mut self, value: Value, trace: Value) {
+        self.memory.set_root(Root::Thrown, value);
+        self.memory.set_root(Root::Trace, trace);
+        self.start_throw(Fault::Thrown);
+    }
+
+    /// Goes on with what was thrown before an iterator was closed, which is on the stack with its trace.
+    pub fn rethrow(&mut self) {
+        let trace = self.memory.pop();
+        let value = self.memory.pop();
+        self.throw_now(value, trace);
+    }
+
     /// Goes on with an error, in turns:
     ///
     /// 1. It looks for a trap from frame to frame, and changes nothing. If there is none, the script ends with every frame
@@ -946,8 +1476,21 @@ impl<'m> Machine<'m> {
     /// 2. What went wrong in the machine becomes an object. What is no error gets a trace beside it, because a `finally`
     ///    throws it again.
     /// 3. The frames above the trap end, one after the other, and the host hears of its calls among them.
-    /// 4. The script goes on at the trap.
+    /// 4. The script goes on at the trap. If that is of an iterator, this one is closed, and then the error goes on.
+    ///
+    /// The `return` of a generator goes the same way when somebody asked for it from outside, but only within its frame and
+    /// past every `catch`: see [`Machine::returned`].
     fn throw_on(&mut self, fault: Fault) -> Result<Option<Stop>, Raised> {
+        let thrown = self.memory.root(Root::Thrown);
+        let returned = if fault == Fault::Thrown { self.returned(thrown) } else { None };
+        if let Some(value) = returned.filter(|_| self.trap(self.frame) == 0) {
+            self.thrown = None;
+            let result = self.leave(value);
+            if result.is_err() && !matches!(self.memory.end(), End::Wrong(_)) {
+                self.thrown = Some(fault);
+            }
+            return result;
+        }
         while self.look != 0 && self.trap(self.look) == 0 {
             self.look = self.before(self.look);
             self.memory.add_work(1);
@@ -965,8 +1508,9 @@ impl<'m> Machine<'m> {
             self.thrown = Some(Fault::Thrown);
             return Ok(None);
         }
-        let value = self.memory.root(Root::Thrown);
-        if self.memory.root(Root::Trace) == Value::UNDEFINED && self.trace_of(value).is_none() {
+        let value = thrown;
+        let has_trace = returned.is_some() || self.trace_of(value).is_some();
+        if self.memory.root(Root::Trace) == Value::UNDEFINED && !has_trace {
             let trace = self.new_trace(None, Value::UNDEFINED)?;
             self.memory.set_root(Root::Trace, trace);
             return Ok(None);
@@ -977,9 +1521,9 @@ impl<'m> Machine<'m> {
             self.memory.forget_wrong();
             return Ok(Some(Stop::Left(core::mem::take(&mut self.file))));
         }
-        if let Some(Call { count, flags }) = self.next.take() {
-            // It did not get a frame yet. What is looked for has only its object there.
-            return Ok(self.left_call(flags, if flags & SEEKS != 0 { 1 } else { count + 2 }));
+        if let Some(call) = self.next.take() {
+            // It did not get a frame yet.
+            return Ok(self.left_call(call.flags, call.words()));
         }
         if self.frame != self.look {
             if let Some(id) = self.waits(self.frame) {
@@ -987,34 +1531,56 @@ impl<'m> Machine<'m> {
                 return Ok(Some(Stop::Left(id)));
             }
             let flags = self.drop_frame();
-            return Ok(self.left_call(flags, 0));
+            return Ok(self.left_call(flags, (flags & IS_NEW != 0) as usize));
         }
 
         let trap = self.frame + self.trap(self.frame);
         let [place, scope, before] = [0, 1, 2].map(|index| self.memory.stack(trap + index));
+        let Some(place) = place.as_int() else {
+            // It is what an iterator is in.
+            let is_async = self.array_length(place) == Some(3);
+            let close = self.help(match (is_async, returned.is_some()) {
+                (false, false) => Help::Quit,
+                (false, true) => Help::Close,
+                (true, false) => Help::QuitAsync,
+                (true, true) => Help::CloseAsync,
+            })?;
+            self.memory.need(HEADROOM)?;
+            self.memory.depth = trap;
+            self.set_trap(scope);
+            self.memory.push(value);
+            self.memory.push(self.memory.root(Root::Trace));
+            self.call_with(close, &[place], if is_async { QUITS } else { RETHROWS });
+            self.forget_error();
+            return Ok(None);
+        };
+        let is_finally = Step::from_byte(self.memory.code_byte(place as usize)) == Step::Aside;
+        self.set_trap(before);
+        if returned.is_some() && !is_finally {
+            return Ok(None);
+        }
         self.memory.depth = trap;
         self.set_scope(scope);
-        self.memory.set_stack(self.frame + TRAP, before);
         self.memory.push(value);
-        self.pc = number_of(place);
+        self.pc = place as usize;
         self.thrown = None;
         for root in [Root::Thrown, Root::Subject] {
             self.memory.set_root(root, Value::UNDEFINED);
         }
-        if Step::from_byte(self.memory.code_byte(self.pc)) != Step::Aside {
+        if !is_finally {
             self.memory.set_root(Root::Trace, Value::UNDEFINED);
         }
         Ok(None)
     }
 
     /// The call of the host that ends with one that has these flags and so many words on the stack: that one itself, or the
-    /// one that waits for it to turn an argument into a plain value.
-    fn left_call(&self, flags: i32, words: usize) -> Option<Stop> {
-        let (flags, words) = match Call::from_value(self.below(words + 1)) {
-            Some(call) if flags & (CONVERTS | SEEKS) != 0 => (call.flags, words + 2 + call.count + 2),
-            _ => (flags, words),
-        };
-        (flags & FROM_HOST != 0).then(|| Stop::Left(number_of(self.below(words)) as u32))
+    /// one that waits for what it gives.
+    fn left_call(&self, mut flags: i32, mut words: usize) -> Option<Stop> {
+        while matches!(flags & AFTER, CONVERTS | SEEKS | TAKES) {
+            let call = Call::from_value(self.below(words + 1))?;
+            (flags, words) = (call.flags, words + 2 + call.words());
+        }
+        (flags & AFTER == FROM_HOST).then(|| Stop::Left(number_of(self.below(words)) as u32))
     }
 
     /// Nobody catches it. What became an object on its way through a `finally` is what it was before.
@@ -1067,6 +1633,10 @@ impl<'m> Machine<'m> {
                             End::Again => {}
                             End::Lack(words) => self.memory.start_collection(words, 0, false),
                             End::Wrong(fault) => {
+                                if let Some(code) = self.needs_code {
+                                    self.memory.task.end();
+                                    return Ok(Stop::NeedsCode(code));
+                                }
                                 if let Some(part) = self.needs {
                                     self.memory.task.end();
                                     return Ok(Stop::Needs(part));
@@ -1112,7 +1682,7 @@ impl<'m> Machine<'m> {
         }
     }
 
-    /// No code runs: goes on with what the host did.
+    /// No code runs: goes on with what the host did, and with what waits, the jobs first.
     fn go_on(&mut self) -> Result<Option<Stop>, Raised> {
         if self.file != 0
             && let Some(file) = self.memory.root(Root::File).as_spot()
@@ -1120,10 +1690,24 @@ impl<'m> Machine<'m> {
             self.enter_file(file.unit)?;
             return Ok(None);
         }
+        self.memory.need(HEADROOM)?;
         if self.frame != 0 {
             let detail = self.memory.stack(self.frame + TRAP);
+            // What was called while the script waited left them, so they come before what follows that wait.
+            let has_jobs = detail == Value::TRUE && self.memory.root(Root::FirstJob) != Value::EMPTY;
             match self.scope() {
-                Value::EMPTY => return Ok(self.leave(self.this())),
+                Value::EMPTY if !has_jobs => {
+                    let answer = self.this();
+                    let flags = self.drop_frame();
+                    return self.hand(answer, flags);
+                }
+                Value::TRUE => {
+                    let promised = self.help(Help::Promised)?;
+                    let id = self.this();
+                    let flags = self.drop_frame();
+                    self.call_with(promised, &[id], flags);
+                    return Ok(None);
+                }
                 Value::NULL => {
                     self.memory.set_root(Root::Subject, detail);
                     let fault = self.this().as_int().and_then(|bits| Fault::unpack(bits as u32));
@@ -1133,10 +1717,16 @@ impl<'m> Machine<'m> {
                 _ => {}
             }
         }
-        match self.memory.root(Root::FirstCall).as_block() {
-            Some(call) => self.enter(call).map(|()| None),
-            None => Ok(Some(Stop::Idle)),
+        if self.enter(JOBS, DROPS)? {
+            return Ok(None);
         }
+        let last = self.memory.root(Root::Last);
+        if last != Value::UNDEFINED {
+            self.memory.set_root(Root::Last, Value::UNDEFINED);
+            self.call_with(last, &[], DROPS);
+            return Ok(None);
+        }
+        Ok(if self.enter(CALLS, FROM_HOST)? { None } else { Some(Stop::Idle) })
     }
 
     /// Does one step, or as much of it as a turn has time for. As long as it can still give up, it takes nothing off the
@@ -1145,8 +1735,11 @@ impl<'m> Machine<'m> {
         self.memory.is_clean = false;
         self.memory.need(HEADROOM)?;
         if let Some(call) = self.next.take() {
-            if call.flags & SEEKS != 0 {
-                return self.seek();
+            if call.flags & AFTER == SEEKS {
+                return self.seek(call.count);
+            }
+            if call.flags & AFTER == QUITS && call.count == 0 {
+                return self.wait(Body::QUITS);
             }
             return self.call(call);
         }
@@ -1160,9 +1753,10 @@ impl<'m> Machine<'m> {
         match step {
             Step::End => {
                 let result = self.memory.root(Root::Result);
-                return Ok(self.leave(result));
+                return self.leave(result);
             }
             Step::Text | Step::WideText | Step::RawText => self.pc += self.memory.code_half(at + 2) as usize,
+            Step::Texts => self.pc += byte as usize * 4,
             Step::Line | Step::Lines => {}
             Step::Body => {
                 let count = (half >> 8) as usize;
@@ -1197,7 +1791,7 @@ impl<'m> Machine<'m> {
             Step::True => self.memory.push(Value::TRUE),
             Step::False => self.memory.push(Value::FALSE),
             Step::This => {
-                let this = self.this();
+                let this = self.seen_this()?;
                 self.memory.push(this);
             }
             Step::Byte => self.memory.push(Value::int(byte as i32)),
@@ -1249,7 +1843,7 @@ impl<'m> Machine<'m> {
             Step::InitFile => self.set_top(self.unit, half as usize, self.below(0)),
             Step::Global => {
                 let value = self.load(name)?;
-                self.memory.push(value);
+                self.put(value, self.memory.root(Root::Global));
             }
             Step::SetGlobal => self.store(name)?,
             Step::TypeofGlobal => {
@@ -1258,8 +1852,8 @@ impl<'m> Machine<'m> {
             }
             Step::Declare => {
                 let names = self.memory.unit_word(self.unit, UnitWord::Names).as_block().unwrap_or_default();
-                if self.find_field(names, name)?.is_err() {
-                    self.set_field(names, name, Value::UNDEFINED)?;
+                if self.find_field(names, name)?.is_none() {
+                    self.add_field(names, name, Value::UNDEFINED)?;
                 }
             }
             Step::Itself => self.memory.push(self.function(self.frame)),
@@ -1305,38 +1899,69 @@ impl<'m> Machine<'m> {
                 self.memory.push(list);
             }
 
-            Step::Get => {
-                let value = self.get(self.below(0), name)?;
-                self.set_below(0, value);
-            }
-            Step::GetKeep => {
-                let value = self.get(self.below(0), name)?;
-                self.memory.push(value);
-            }
-            Step::Method => {
-                let value = self.get(self.below(0), name)?;
-                self.memory.push(value);
-                self.expect_call(value, name);
-            }
-            Step::Set => {
-                let value = self.below(0);
-                self.set(self.below(1), name, value)?;
-                self.replace(2, value);
-            }
-            Step::In if self.is_plain(self.below(0)) => return Err(self.no_object(self.below(0))),
-            // What has no members is told before its key is asked for a text.
-            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete
-                if self.below(1).is_nothing() && !self.is_plain(self.below(0)) =>
+            // The key is a text or a number, whatever becomes of the rest, and so are the operands of these.
+            Step::Index
+            | Step::IndexKeep
+            | Step::MethodIndex
+            | Step::Delete
+            | Step::GetSuper
+            | Step::MethodSuper
+            | Step::SetIndex
+            | Step::FieldIndex
+            | Step::In
+            | Step::SetSuper
+            | Step::GetterIndex
+            | Step::SetterIndex
+            | Step::ClassMethodIndex
+            | Step::Count
+            | Step::Plus
+            | Step::Negate
+            | Step::BitNot
+                if self.converts_for(step)? =>
             {
-                return Err(self.unknown(Value::UNDEFINED, Fault::NoMember));
-            }
-            // The key is a text or a number, whatever becomes of the rest.
-            Step::Index | Step::IndexKeep | Step::MethodIndex | Step::Delete if self.converts(0, Hint::Text, None) => {
                 self.pc = at - 1;
             }
-            Step::SetIndex | Step::FieldIndex | Step::In if self.converts(1, Hint::Text, None) => self.pc = at - 1,
-            Step::SetIndex if self.kind(self.below(2)) == Kind::View && self.converts(0, Hint::Number, None) => {
-                self.pc = at - 1;
+            Step::Get
+            | Step::GetKeep
+            | Step::Method
+            | Step::Index
+            | Step::IndexKeep
+            | Step::MethodIndex
+            | Step::GetSuper
+            | Step::MethodSuper => {
+                let is_named = matches!(step, Step::Get | Step::GetKeep | Step::Method);
+                let key = if is_named { name } else { self.key(self.below(0))? };
+                let (this, value) = if matches!(step, Step::GetSuper | Step::MethodSuper) {
+                    let this = self.seen_this()?;
+                    (this, self.get_from(self.above(), this, key)?)
+                } else {
+                    let object = self.below(!is_named as usize);
+                    (object, self.get(object, key)?)
+                };
+                match step {
+                    Step::Index => self.memory.depth -= 2,
+                    Step::Get | Step::GetSuper | Step::MethodIndex => self.memory.depth -= 1,
+                    Step::IndexKeep => self.set_below(0, key),
+                    Step::MethodSuper => self.set_below(0, this),
+                    _ => {}
+                }
+                if matches!(step, Step::Method | Step::MethodIndex | Step::MethodSuper) {
+                    self.expect_call(value, key);
+                }
+                self.put(value, this);
+            }
+            Step::Set | Step::SetIndex | Step::SetSuper => {
+                let value = self.below(0);
+                let key = if step == Step::Set { name } else { self.key(self.below(1))? };
+                let (target, setter) = if step == Step::SetSuper {
+                    let this = self.seen_this()?;
+                    (this, self.set_from(self.above(), this, key, value)?)
+                } else {
+                    let target = self.below(if step == Step::Set { 1 } else { 2 });
+                    (target, self.set(target, key, value)?)
+                };
+                self.replace(if step == Step::SetIndex { 3 } else { 2 }, value);
+                self.call_setter(setter, target, value);
             }
             Step::Delete => {
                 let key = self.key(self.below(0))?;
@@ -1348,35 +1973,78 @@ impl<'m> Machine<'m> {
                 let value = Value::bool(self.has(self.below(0), key)?);
                 self.replace(2, value);
             }
-            Step::FieldIndex => {
-                let key = self.key(self.below(1))?;
-                self.set(self.below(2), key, self.below(0))?;
+            Step::Field
+            | Step::FieldIndex
+            | Step::Getter
+            | Step::Setter
+            | Step::GetterIndex
+            | Step::SetterIndex
+            | Step::ClassMethod
+            | Step::ClassMethodIndex => {
+                let is_named = matches!(step, Step::Field | Step::Getter | Step::Setter | Step::ClassMethod);
+                let key = self.key(if is_named { name } else { self.below(1) })?;
+                let (target, value) = (self.below(1 + !is_named as usize), self.below(0));
+                let is_of_class = matches!(step, Step::ClassMethod | Step::ClassMethodIndex);
+                let what = match step {
+                    Step::ClassMethod => self.memory.code_byte(at + 2),
+                    Step::ClassMethodIndex => byte,
+                    Step::Field | Step::FieldIndex => METHOD,
+                    Step::Getter | Step::GetterIndex => GETTER,
+                    _ => SETTER,
+                };
+                let shown = if is_of_class { 0 } else { Lets::SHOW };
+                if what == METHOD {
+                    self.define_plain(target, key, value, Lets::HIDDEN | shown)?;
+                } else {
+                    self.define_accessor(target, key, value, what == SETTER, Lets::CHANGE | shown)?;
+                }
+                if is_of_class {
+                    self.set_home(target, value);
+                }
+                self.memory.depth -= 1 + !is_named as usize;
+            }
+
+            Step::PrivateKey => {
+                let key = self.new_symbol(name, Symbol::PRIVATE)?;
+                self.memory.push(key);
+            }
+            Step::GetPrivate | Step::GetPrivateKeep | Step::MethodPrivate => {
+                let object = self.below(1);
+                let (fields, place) = self.private(object, self.below(0))?;
+                let value = self.memory.get(fields, place);
+                let found = self.opened(value);
+                if found == Value::UNDEFINED && found != value && self.is_accessor(value) {
+                    return Err(self.memory.raise(Fault::NotWritable));
+                }
+                match step {
+                    Step::GetPrivate => self.memory.depth -= 2,
+                    Step::MethodPrivate => {
+                        self.memory.pop();
+                        self.expect_call(found, Value::UNDEFINED);
+                    }
+                    _ => {}
+                }
+                self.put(found, object);
+            }
+            Step::SetPrivate => {
+                let (target, value) = (self.below(2), self.below(0));
+                let setter = self.set_private(target, self.below(1), value)?;
+                self.replace(3, value);
+                self.call_setter(setter, target, value);
+            }
+            Step::AddPrivate => {
+                self.add_private(self.below(2), self.below(1), self.below(0), byte)?;
                 self.memory.depth -= 2;
             }
-            Step::Index | Step::IndexKeep | Step::MethodIndex => {
-                let key = self.key(self.below(0))?;
-                let value = self.get(self.below(1), key)?;
-                match step {
-                    Step::Index => self.replace(2, value),
-                    Step::IndexKeep => {
-                        self.set_below(0, key);
-                        self.memory.push(value);
-                    }
-                    _ => {
-                        self.set_below(0, value);
-                        self.expect_call(value, key);
-                    }
+            Step::HasPrivate => {
+                let object = self.below(0);
+                if self.is_plain(object) {
+                    return Err(self.no_object(object));
                 }
+                let is_there = self.find_private(object, self.below(1))?.is_some();
+                self.replace(2, Value::bool(is_there));
             }
-            Step::SetIndex => {
-                let key = self.key(self.below(1))?;
-                let value = self.below(0);
-                self.set(self.below(2), key, value)?;
-                self.replace(3, value);
-            }
-            Step::Count | Step::Plus | Step::Negate | Step::BitNot if self.converts(0, Hint::Number, None) => {
-                self.pc = at - 1;
-            }
+
             Step::Count => {
                 let count = Count::from_byte(byte);
                 let old = self.number_value(self.below(0))?;
@@ -1419,7 +2087,7 @@ impl<'m> Machine<'m> {
             | Step::BitOr
             | Step::Power => {
                 let (left, right) = (self.below(1), self.below(0));
-                if self.converts_some(2, Hint::Number) {
+                if self.converts_some(2, if step == Step::Add { Hint::Any } else { Hint::Number }) {
                     self.pc = at - 1;
                 } else if step == Step::Add && [left, right].iter().any(|value| self.kind(*value) == Kind::Text) {
                     self.join_operands(2, at - 1)?;
@@ -1452,17 +2120,14 @@ impl<'m> Machine<'m> {
                 // An object is only turned into something else next to what is none.
                 let is_mixed = self.is_plain(left) != self.is_plain(right);
                 if is_mixed && !left.is_nothing() && !right.is_nothing() {
-                    self.converts_some(2, Hint::Number);
+                    self.converts_some(2, Hint::Any);
                     self.pc = at - 1;
                 } else {
                     let is_same = self.is_nearly_same(left, right)?;
                     self.replace(2, Value::bool(is_same == (step == Step::LooseEqual)));
                 }
             }
-            Step::InstanceOf => {
-                let value = Value::bool(self.is_made_by(self.below(1), self.below(0))?);
-                self.replace(2, value);
-            }
+            Step::InstanceOf => self.is_made_by(at - 1)?,
 
             Step::Jump => self.pc = half as usize,
             Step::JumpUnless => {
@@ -1506,20 +2171,81 @@ impl<'m> Machine<'m> {
                 self.set_below(1, Value::UNDEFINED);
             }
             Step::Call => return self.call(Call { count: byte as usize, flags: 0 }),
-            Step::New => self.construct(byte as usize)?,
+            Step::CallAll => {
+                let count = self.spread(self.memory.depth - 1, self.below(0), [self.below(2), self.below(1)])?;
+                self.next = Some(Call { count, flags: 0 });
+            }
+            Step::NewAll => {
+                // The function stays below as what the object is for.
+                let place = self.memory.depth - 2;
+                let count = self.spread(place + 3, self.below(0), [Value::EMPTY, self.below(1)])?;
+                self.next = Some(Call { count, flags: IS_NEW });
+            }
+            Step::Gather => {
+                let count = byte as usize;
+                let list = self.new_array()?;
+                self.append_all(list.as_block().unwrap_or_default(), self.memory.depth - count, count)?;
+                self.memory.depth -= count;
+                self.memory.push(list);
+            }
+            Step::New | Step::SuperCall => {
+                let count = byte as usize;
+                self.memory.add_work(count / 4);
+                // `new` has its function there already.
+                let has_function = step == Step::New;
+                let ([function, target], flags) = match has_function {
+                    true => ([self.below(count); 2], IS_NEW),
+                    false => (self.parent_call()?, IS_NEW | BINDS),
+                };
+                let more = if has_function { 2 } else { 3 };
+                for _ in 0..more {
+                    self.memory.push(Value::EMPTY);
+                }
+                for index in 0..count {
+                    self.set_below(index, self.below(index + more));
+                }
+                for (index, value) in [function, Value::EMPTY, target].into_iter().enumerate() {
+                    self.set_below(count + index, value);
+                }
+                self.next = Some(Call { count, flags });
+            }
+            Step::SuperCallAll => {
+                let [function, target] = self.parent_call()?;
+                let target = self.memory.task.keep(target);
+                let place = self.memory.depth - 1;
+                let count = self.spread(place + 3, self.below(0), [Value::EMPTY, function])?;
+                self.memory.set_stack(place, target);
+                self.next = Some(Call { count, flags: IS_NEW | BINDS });
+            }
+            Step::NewTarget => self.memory.push(self.new_target()),
             Step::Return => {
                 let value = self.below(0);
-                return Ok(self.leave(value));
+                return self.leave(value);
             }
-            Step::Function | Step::Arrow => {
-                let this = if step == Step::Arrow { self.this() } else { Value::EMPTY };
-                self.new_function(self.pc as u16, this)?;
+            Step::Function => {
+                self.new_function(self.pc as u16, Kin::PLAIN, Value::EMPTY)?;
+                self.pc = half as usize;
+            }
+            Step::Arrow => {
+                let mut this = self.this();
+                let function = self.function(self.frame);
+                let has_cell = self.block_of(function, Shape::Function).is_some_and(|block| {
+                    self.memory.detail(block) == Kin::PLAIN
+                        && (self.new_target() != Value::UNDEFINED
+                            || self.memory.get(block, FUNCTION_HOME) != Value::EMPTY)
+                });
+                let is_new = has_cell && self.cell().is_none();
+                if self.memory.task.keep(Value::bool(is_new)) == Value::TRUE {
+                    this = self.new_cell(this, function, self.new_target())?;
+                }
+                self.new_function(self.pc as u16, Kin::ARROW, this)?;
+                self.memory.set_stack(self.this_place(self.frame), this);
                 self.pc = half as usize;
             }
             Step::Closure if self.is_part() => {
                 self.memory.push(Value::function(Spot { unit: self.unit, at: half }));
             }
-            Step::Closure => self.new_function(half, Value::EMPTY)?,
+            Step::Closure => self.new_function(half, Kin::PLAIN, Value::EMPTY)?,
 
             Step::Array => {
                 let array = self.new_array()?;
@@ -1529,38 +2255,75 @@ impl<'m> Machine<'m> {
                 self.append(self.below(1), self.below(0))?;
                 self.memory.pop();
             }
+            Step::AppendAll => {
+                let (list, value) = (self.below(1), self.below(0));
+                if self.kind(value) == Kind::Array && self.is_listed(value)? {
+                    self.append_list(list, value)?;
+                    self.memory.pop();
+                } else {
+                    self.call_help(Help::Gather, 2, 0)?;
+                }
+            }
             Step::Object => {
-                let object = self.new_object(Value::NULL)?;
+                let object = self.new_object(Value::prototype(Word::Object))?;
                 self.memory.push(object);
             }
-            Step::Field => {
-                let name = self.key(name)?;
-                self.set(self.below(1), name, self.below(0))?;
+            Step::Fields => self.call_help(Help::Fields, 2, 0)?,
+            Step::FieldsBut => self.call_help(Help::FieldsBut, byte as usize + 1, 0)?,
+            Step::Tagged => {
+                let texts = self.template(half)?;
+                self.memory.push(texts);
+            }
+            Step::Proto => {
+                let (object, parent) = (self.below(1), self.below(0));
+                if parent == Value::NULL || !self.is_plain(parent) {
+                    self.set_parent(object, parent)?;
+                }
+                self.memory.pop();
+            }
+            Step::Home => self.set_home(self.below(1), self.below(0)),
+            Step::Class => {
+                let function = self.below(0);
+                let prototype = self.make_class(function.as_block().unwrap_or_default(), self.below(1))?;
+                self.set_below(1, function);
+                self.set_below(0, prototype);
+            }
+            Step::ClassFields => {
+                self.set_field_maker(self.below(1), self.below(0));
                 self.memory.pop();
             }
 
-            // The cursor, and how many keys there are now: a loop that adds some does not come to them.
+            // The library makes one itself, for the keys that it wants.
+            Step::Walk if self.block_of(self.below(0), Shape::Scope).is_some() => self.memory.push(self.below(0)),
             Step::Walk => {
-                let walk = self.memory.allocate(Shape::Scope, 3 * WORD)?;
-                let Walked { elements, fields } = self.walked(self.below(0));
-                for (index, count) in [0, elements, fields].into_iter().enumerate() {
-                    self.memory.set(walk, index, Value::int(count as i32));
-                }
-                self.memory.push(Value::block(walk));
+                let walk = self.new_walk(self.below(0), Keys::ABOVE)?;
+                self.memory.push(walk);
             }
-            Step::NextKey => {
-                let walk = self.below(0).as_block().unwrap_or_default();
-                let [elements, fields] = [1, 2].map(|index| number_of(self.memory.get(walk, index)));
-                let next = self.next_key(self.below(1), self.memory.get(walk, 0), Walked { elements, fields })?;
-                match next {
-                    Some((key, _, cursor)) => {
-                        let key = self.key_text(key)?;
-                        self.memory.set(walk, 0, cursor);
-                        self.memory.push(key);
-                    }
-                    None => self.pc = half as usize,
+            Step::NextKey => match self.walk_on(self.below(0).as_block().unwrap_or_default())? {
+                Some(Value::NULL) => self.pc = half as usize,
+                Some(key) => self.memory.push(key),
+                None => self.pc = at - 1,
+            },
+
+            Step::Iterate => self.iterate(byte != 0)?,
+            Step::Next | Step::NextPromise | Step::NextResult => self.advance(step, at - 1, 0)?,
+            Step::Element | Step::Others => self.advance(step, at - 1, byte as usize)?,
+            Step::CloseIterator => self.close_iterator(false)?,
+            Step::CloseAsync => self.close_iterator(true)?,
+            Step::Closed => {
+                let value = self.below(0);
+                if self.is_plain(value) {
+                    return Err(self.no_object(value));
                 }
+                self.memory.pop();
             }
+
+            Step::Start => return self.start_body(),
+            Step::Yield => return self.yield_value(),
+            Step::YieldAll => return self.yield_all(at - 1),
+            // Nothing was closed.
+            Step::Await if self.below(0) == Value::native(Word::End) => {}
+            Step::Await => return self.wait(Body::AWAITS),
 
             Step::Drop => {
                 self.memory.pop();
@@ -1577,6 +2340,11 @@ impl<'m> Machine<'m> {
                 self.set_below(0, self.below(1));
                 self.set_below(1, self.below(2));
                 self.set_below(2, value);
+                // The two can be an iterator.
+                let trap = self.trap(self.frame);
+                if self.frame + trap == self.memory.depth - 3 {
+                    self.set_trap(Value::int(trap as i32 + 1));
+                }
             }
             Step::Nothing => self.memory.push(Value::EMPTY),
             Step::Result => {
@@ -1626,19 +2394,29 @@ impl<'m> Machine<'m> {
                     _ => Fault::MisplacedReturn,
                 }));
             }
+            Step::Regex => {
+                let Some(class) = self.method(Part::Expressions, Value::known(Word::RegExp))? else {
+                    return Err(self.unknown(Value::known(Word::RegExp), Fault::Unsupported(Missing::NotYet)));
+                };
+                let flags = name_value(self.memory.code_half(at + 2), self.unit);
+                for value in [class, Value::EMPTY, class, name, flags] {
+                    self.memory.push(value);
+                }
+                self.next = Some(Call { count: 2, flags: IS_NEW });
+            }
             // The reader writes them already.
             _ => return Err(self.memory.raise(Fault::Unsupported(Missing::NotYet))),
         }
         Ok(None)
     }
 
-    fn throw(&mut self, value: Value) -> Raised {
+    pub fn throw(&mut self, value: Value) -> Raised {
         self.memory.set_root(Root::Thrown, value);
         self.memory.raise(Fault::Thrown)
     }
 
     /// Something that is no object stands where one has to be.
-    fn no_object(&mut self, value: Value) -> Raised {
+    pub fn no_object(&mut self, value: Value) -> Raised {
         let name = if let Tag::Constant(word) = value.tag() { Value::known(word) } else { Value::UNDEFINED };
         self.memory.set_root(Root::Subject, name);
         self.memory.raise(Fault::NoObject)
@@ -1646,7 +2424,7 @@ impl<'m> Machine<'m> {
 
     /// A member is about to be called. When that cannot be, the script ends there, and its name is what the error is about.
     fn expect_call(&mut self, member: Value, name: Value) {
-        if !matches!(self.kind(member), Kind::Function | Kind::Foreign) {
+        if !self.is_function(member) {
             self.memory.set_root(Root::Subject, name);
         }
     }
@@ -1655,7 +2433,10 @@ impl<'m> Machine<'m> {
 
     /// Whether a value is no object of any kind.
     pub fn is_plain(&self, value: Value) -> bool {
-        matches!(self.kind(value), Kind::Undefined | Kind::Null | Kind::Boolean | Kind::Number | Kind::Text)
+        matches!(
+            self.kind(value),
+            Kind::Undefined | Kind::Null | Kind::Boolean | Kind::Number | Kind::Text | Kind::Symbol
+        )
     }
 
     pub fn number(&self, value: Value) -> Option<f64> {
@@ -1809,7 +2590,8 @@ impl<'m> Machine<'m> {
         if left.is_nothing() || right.is_nothing() {
             return Ok(left.is_nothing() && right.is_nothing());
         }
-        if self.kind(left) == self.kind(right) || !self.is_plain(left) {
+        let is_symbol = [left, right].iter().any(|value| self.kind(*value) == Kind::Symbol);
+        if self.kind(left) == self.kind(right) || !self.is_plain(left) || is_symbol {
             return self.is_same(left, right);
         }
         Ok(self.to_number(left)? == self.to_number(right)?)

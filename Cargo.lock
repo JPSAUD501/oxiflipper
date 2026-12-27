@@ -2213,6 +2213,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-protocol",
  "oxiflipper-script",
+ "oxiflipper-script-library",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
@@ -2506,6 +2507,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-rescue",
  "oxiflipper-rfid",
+ "oxiflipper-script-library",
  "oxiflipper-shortcuts",
  "oxiflipper-signal",
  "oxiflipper-storage",
@@ -2865,6 +2867,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-rfid",
  "oxiflipper-sandbox",
+ "oxiflipper-script",
  "oxiflipper-second-core",
  "oxiflipper-services",
  "oxiflipper-signal",
@@ -2906,6 +2909,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-script",
  "oxiflipper-signal",
  "oxiflipper-ui",
 ]
@@ -3586,6 +3590,7 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
+ "oxiflipper-script-library",
 ]
 
 [[package]]
@@ -3925,8 +3930,16 @@ name = "oxiflipper-script"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
+ "oxiflipper-script-library",
  "oxiflipper-stays",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-script-library"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-script",
 ]
 
 [[package]]

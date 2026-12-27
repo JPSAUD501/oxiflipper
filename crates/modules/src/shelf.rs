@@ -25,12 +25,10 @@ impl<const MOST: usize> Shelf<MOST> {
         if self.count == MOST {
             return None;
         }
-        let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
-        let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
-        let (at, range) = starts.zip(ends).enumerate().find_map(|(at, (start, end))| {
-            let start = start.checked_next_multiple_of(align)?;
+        let (at, range) = self.gaps().enumerate().find_map(|(at, gap)| {
+            let start = gap.start.checked_next_multiple_of(align)?;
             let range = start..start.checked_add(size)?;
-            (range.end <= end).then_some((at, range))
+            (range.end <= gap.end).then_some((at, range))
         })?;
         self.taken[at..=self.count].rotate_right(1);
         self.taken[at] = range.clone();
@@ -46,9 +44,32 @@ impl<const MOST: usize> Shelf<MOST> {
         }
     }
 
+    /// Leaves whoever has this range only its first `size` bytes, and gives back the rest. None when it has fewer.
+    pub fn shrink(&mut self, range: &Range<usize>, size: usize) -> Option<Range<usize>> {
+        let taken = self.taken[..self.count].iter_mut().find(|taken| *taken == range)?;
+        if size > taken.len() {
+            return None;
+        }
+        taken.end = taken.start + size;
+        Some(taken.clone())
+    }
+
+    /// The most that one thing can still get.
+    pub fn widest(&self, align: usize) -> usize {
+        let width = |gap: Range<usize>| Some(gap.end.saturating_sub(gap.start.checked_next_multiple_of(align)?));
+        self.gaps().filter_map(width).max().unwrap_or(0)
+    }
+
     /// How much is free, all together.
     pub fn free(&self) -> usize {
         self.whole.len() - self.taken().iter().map(Range::len).sum::<usize>()
+    }
+
+    /// What nobody has, one before the first thing, one after each, and any of them may be empty.
+    fn gaps(&self) -> impl Iterator<Item = Range<usize>> {
+        let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
+        let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
+        starts.zip(ends).map(|(start, end)| start..end)
     }
 
     fn taken(&self) -> &[Range<usize>] {

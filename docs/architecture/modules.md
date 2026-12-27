@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads nothing yet: the driver of the card is not there. The two modules that exist, infrared and BadUSB, are for the trial.
+It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads nothing yet: the driver of the card is not there. The modules that exist, infrared, BadUSB and those of the script engine, are for trials.
 
 ## How to use it
 
@@ -10,9 +10,11 @@ It runs in the [emulator](emulator.md), and was never tried on a device. The fir
 cargo modules                                   # makes them, and prints what each takes
 cargo modules --example module_test             # also a firmware that can load these, and no others
 scripts/module-test/run.py target/thumbv7em-none-eabihf/release/examples/module_test EMULATOR
+cargo modules --example script_test             # the same for the script engine
+scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_test EMULATOR
 ```
 
-A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which names an area. The files for the card end up in `target/modules`.
+A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which says what it brings: an area, or half of the script engine. The files for the card end up in `target/modules`.
 
 ## Only from the same build
 
@@ -48,6 +50,27 @@ The arena is where it is so that the memory protection of the chip can cover it 
 
 With three, the arena can start at any multiple of 2 KB from `0x2000C000` to `0x20010000`, and of 4 KB from there to `0x20018000`.
 
+### The script engine takes turns
+
+One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take more than 100 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
+
+The half that reads is there twice, made from one source: for files in JavaScript, and for those in TypeScript, where it also has to know types to skip them. The one without types is 11.6 KB smaller, and a script gets that memory. Which one reads a file is in the end of its name, `.ts`, `.mts` or `.cts`. The language is a type parameter of the reader and not a feature of its crate, for the reason [above](#only-from-the-same-build). The place for the halves is as large as the first file of a script needs it, and a script in JavaScript can still load a file with types, which then has less memory to be read in.
+
+If each half were loaded where there is room, the first one would leave two gaps when it goes, and none large enough for the other. So [`engine.rs`](../../firmware/src/engine.rs) takes one place for both and keeps it, and a module can be loaded into a place that is held already:
+
+```text
+| area | block of the script ................ | reader, and what it works in |    while files are read
+| area | block | what the script needs ...... | runner                       |    while it runs
+```
+
+At first the block takes all that is left, because nobody knows how large the files are. When they are read, it gets smaller, and what the script needs beside it goes into the gap. That is the only thing here that changes its size, and it never moves.
+
+When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
+
+Most of what a list or a text can do, all that `Object` has, iterators, promises and `RegExp` are JavaScript of ours, in [seven files](../../crates/script/library) beside the engine. `cargo modules` compiles each of them with the reader of the engine, and the manifest has them like the modules. The runner does not know the names in them. When a script asks a list for something that it does not have, the code for lists is copied from the card into the block of the script, and the step begins again. No reader has to come for that, because the code has no address in it. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
+
+What reads and runs a regular expression is code for the chip that most scripts do without, so it is a module of its own, `script_regexp`. It comes when a script first uses an expression, and stands in the gap beside the block. If the gap is too small, the block gets smaller by so much.
+
 ## How it is moved to where there is room
 
 A module is linked as if it started at 0. The linker leaves a note for each address in it, and [`tools/modules`](../../tools/modules/src/lib.rs) turns these into a list of two bytes for most of them. While the list is read, the loader adds where the module is.
@@ -57,6 +80,8 @@ Nobody has to trust that this finds every address: the tool links each module a 
 ## What crosses
 
 **Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time`, no `defmt` and no critical section of its own, and gets time, files and radios lent, as ports.
+
+**What the compiler calls by itself is lent.** These are copying, and arithmetic that the chip does not have, such as an `f64`. They have no state, so one of each is enough, and it is in flash. In a module there is a jump of 8 bytes in the place of each ([`lent.rs`](../../firmware/modules/src/lent.rs)). The file has only the number of the function there, and the loader writes the address. `cargo modules` finds out which functions the modules want, and makes the firmware's list from that. Their names in that order are a part of the build that a module names in its header, so one that was made with another list is `OtherBuild`, and a number that is not in the list is `Changed`.
 
 **A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built once too, from the same two areas, and then thrown away (bytes on the card):
 
@@ -90,7 +115,8 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 ## What it costs
 
-- **In flash:** the loader takes 3,352 bytes. 642 of them are the SHA-256 of `crates/hash`, which others use too.
+- **In flash:** the loader takes 3,352 bytes. 642 of them are the SHA-256 of `crates/hash`, which others use too. What it lends is 31 functions, and 4.9 KB of them are for `f64`, which nothing else in the firmware uses today. The list of their addresses is 124 bytes.
 - **In time:** 2.5 million instructions for infrared, so at least 40 ms on the chip, and then the card, which nobody has measured.
 - **In RAM:** infrared takes 25 KB for itself and 10 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
 - **To open it again** it is loaded again, because the first time changed its data.
+- **The script engine:** the reader takes 58.3 KB for JavaScript and 69.9 for TypeScript, with 16 more to work in, and the runner 80.8. So a script has 52.5 KB for its files while they are read, or 47.0 if it is in TypeScript. The code for regular expressions takes 13.2 KB more, in a script that uses one. For one file that a running script loads, both are loaded, which takes at least 184 ms, and then the card. A part of the library takes 6 ms at most, and then the card. It stays in the block of the script: 3.9 KB for lists, 2.3 for texts, 3.7 for `Object`, 2.3 for iterators, 4.5 for promises, 3.4 more for `async` generators and `for await`, and 5.6 for `RegExp`. What holds the place of the halves takes 1.5 KB of flash.

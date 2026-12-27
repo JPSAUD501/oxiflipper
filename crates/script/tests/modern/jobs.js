@@ -126,3 +126,21 @@ const f = async (a = (() => { throw new Error("default"); })()) => a; f().catch(
 
 //-- microtasks from microtasks come before timers
 setTimeout(() => print("timer")); let n = 0; const again = () => { if (++n < 5) queueMicrotask(again); else print("fifth"); }; queueMicrotask(again);
+
+//-- a promise of a class of ours
+class P extends Promise { hi() { return "hi"; } } const p = P.resolve(3); const q = p.then(x => x + 1); print(p instanceof P, q instanceof P, q.hi(), await q, P.all([1]) instanceof P, (await P.all([1, p])).join());
+
+//-- for await that is left waits for the end
+const it = { [Symbol.asyncIterator]() { let i = 0; return { next: async () => ({ value: i++, done: false }), async return() { print("closing"); await null; print("closed"); return {}; } }; } };
+for await (const x of it) { print(x); if (x === 1) break; } print("after"); try { for await (const x of it) throw new TypeError("mine"); } catch (error) { print(error.message); }
+//> as Node
+
+//-- an async generator inside another
+async function* a() { try { yield 1; yield 2; } finally { print("a is over"); } } async function* b() { yield* a(); yield* [Promise.resolve(3), 4]; } for await (const x of b()) print(x); for await (const x of b()) break; print("end");
+//> as Node
+
+//-- await in finally keeps what was on its way
+const f = async () => { try { return "value"; } finally { await null; print("late"); } }; print(await f()); const g = async () => { try { throw new Error("one"); } finally { await null; print("late again"); } }; await g().catch(error => print(error.message));
+
+//-- the turns of an async generator
+let left = 12; const tick = () => { print("tick"); if (--left) queueMicrotask(tick); }; queueMicrotask(tick); async function* g() { yield 1; yield 2; return 3; } const it = g(); for (const name of ["a", "b", "c", "d"]) it.next().then(({ value }) => print(name, value));

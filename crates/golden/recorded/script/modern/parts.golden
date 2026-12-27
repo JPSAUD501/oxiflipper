@@ -43,6 +43,15 @@ node: "/a\\/b/g \\/ (?:) i true\n"
 [expressions that are wrong]
 node: "SyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\nSyntaxError\n"
 
+[what groups keep, and loops that get nowhere]
+node: ", zaacbbbcac,z,ac,a,,c , aba,a ,1,053 d, ab,\n"
+
+[letters that are the same without their case, and halves of letters]
+node: "false true true false 3 true true false true false 2 3 4\n"
+
+[what stands in the place of a match]
+node: "a[a|bc|d|cb|$3|b|b0|$|$<x>]d ab,b,,1,abab,bab,b,,3,abab,b baa A,,B,x,/,B,y a,b\nTypeError\n"
+
 [a card number, a time and a color]
 node: "true true 30,144,255\n"
 

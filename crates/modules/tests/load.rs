@@ -6,10 +6,12 @@
 
 use embassy_futures::block_on;
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, Bytes, HEADER, Listed, Moves, Refusal, header, read};
+use oxiflipper_modules::{Build, Bytes, HEADER, Listed, Manifest, Moves, Refusal, header, read};
 
 const BASE: u32 = 0x2001_E008;
 const BUILD: Build = Build([7; 16]);
+/// It lends two functions. The tests bring the module.
+const FIRMWARE: Manifest = Manifest { build: BUILD, lent: &[0x0800_1235, 0x0800_4321], modules: &[] };
 
 /// A card that gives up to `most` bytes at a time, and is pulled out at `gone`.
 struct Card<'a> {
@@ -36,14 +38,17 @@ impl Bytes for Card<'_> {
     }
 }
 
-/// An address at the start and one so far from it that a single step does not get there.
+/// An address at the start, the number of a function of the firmware, and an address so far from it that a single step does
+/// not get there.
 fn module() -> (Listed, Vec<u8>) {
     let mut image = vec![0xA5; 40_008];
     image[0..4].copy_from_slice(&0x10u32.to_le_bytes());
+    image[8..12].copy_from_slice(&1u32.to_le_bytes());
     image[40_000..40_004].copy_from_slice(&0x24u32.to_le_bytes());
     let mut moves = Vec::new();
     Moves::Whole.write(0, |word| moves.extend(word.to_le_bytes()));
-    Moves::Whole.write(40_000, |word| moves.extend(word.to_le_bytes()));
+    Moves::Lent.write(8, |word| moves.extend(word.to_le_bytes()));
+    Moves::Whole.write(39_992, |word| moves.extend(word.to_le_bytes()));
     let file = [&header(BUILD)[..], &image, &moves].concat();
     let hash = sha256(&[&file]);
     let listed = Listed { name: "test", hash, image: image.len() as u32, zeros: 24, moves: moves.len() as u32 };
@@ -53,7 +58,7 @@ fn module() -> (Listed, Vec<u8>) {
 fn load(listed: &Listed, card: Card<'_>) -> Result<Vec<u8>, Refusal<Gone>> {
     let mut memory = vec![0xFF; listed.room()];
     let mut card = card;
-    block_on(read(listed, BUILD, &mut card, &mut memory, BASE)).map(|()| memory)
+    block_on(read(&FIRMWARE, listed, &mut card, &mut memory, BASE)).map(|()| memory)
 }
 
 fn whole(file: &[u8]) -> Card<'_> {
@@ -67,7 +72,8 @@ fn a_module_is_the_same_however_small_the_pieces_are() {
         let memory = load(&listed, Card { most, ..whole(&file) }).unwrap();
         let word = |at: usize| u32::from_le_bytes(memory[at..at + 4].try_into().unwrap());
         assert_eq!([word(0), word(40_000)], [BASE + 0x10, BASE + 0x24]);
-        assert!(memory[4..40_000].iter().all(|byte| *byte == 0xA5));
+        assert_eq!(word(8), FIRMWARE.lent[1]);
+        assert!(memory[12..40_000].iter().all(|byte| *byte == 0xA5));
         assert_eq!(memory[40_008..], [0; 24]);
     }
 }

@@ -16,6 +16,7 @@ use oxiflipper_ports::{Desk, Files, ImageSlot, Sign, Slot, serve};
 use oxiflipper_pretend::{Device, Said as Told, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{Fault, Missing};
+use oxiflipper_script_library::code;
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Work as _};
 
@@ -33,13 +34,10 @@ struct Room {
     console: Console,
 }
 
-/// Where the files of the engine are on the card.
-const LIBRARY: &str = "/ext/.int/script";
-
 /// The task of the device that has the scripts.
 async fn works(room: &Room) {
     let mut printed = vec![0; 8 * 1024];
-    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(), &mut printed);
+    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &mut printed);
     let Device { clock, battery, random, person, .. } = &room.device;
     loop {
         let (running, work) = room.jobs.next().await;
@@ -54,7 +52,6 @@ async fn works(room: &Room) {
             person,
             name: "Oxi",
             language: room.language.get(),
-            library: LIBRARY,
             console: &room.console,
         };
         if room.wants_memory.take() {
@@ -79,11 +76,6 @@ const SCRIPT: &str = "/ext/apps/Scripts/x.js";
 
 impl<'r> Stage<'r> {
     fn new(room: &'r Room, files: &[(&str, &[u8])]) -> Self {
-        for name in ["lists.js", "texts.js"] {
-            let folder = concat!(env!("CARGO_MANIFEST_DIR"), "/../../crates/script/library");
-            let bytes = std::fs::read(format!("{folder}/{name}")).expect("the engine has it");
-            room.device.card.put(&format!(".int/script/{name}"), &bytes);
-        }
         for (path, bytes) in files {
             room.device.card.put(path, bytes);
         }
@@ -527,9 +519,9 @@ fn the_card_is_read_a_part_at_a_time() {
 
 #[test]
 fn a_paused_script_gives_its_memory_to_others_and_goes_on_where_it_was() {
-    let source = "let n = 0; let loop = require(\"event_loop\");\nloop.subscribe(loop.timer(\"periodic\", 100), function () { print([1, 2].map((one) => one + n++)); });\nloop.run();";
+    let source = "let n = 0; let loop = require(\"event_loop\");\nloop.subscribe(loop.timer(\"periodic\", 100), function () { print([1, 2].map((one) => (one + n++).toString().replace(/^[1-9]$/, (all) => all + \"!\"))); });\nloop.run();";
     let room = room();
-    let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes())]);
+    let mut stage = Stage::new(&room, &[(ON_CARD, source.as_bytes()), (".int/kept", b"")]);
     stage.begin(true);
     stage.wait(250);
     stage.pause();
@@ -541,7 +533,7 @@ fn a_paused_script_gives_its_memory_to_others_and_goes_on_where_it_was() {
     assert_eq!((listed.paused.as_str(), listed.paths(), listed.next), (SCRIPT, "/ext/apps/Scripts/x.js\n", 0));
     stage.begin(false);
     stage.wait(200);
-    assert_eq!(stage.text().0, "1,3\n3,5\n5,7\n7,9");
+    assert_eq!(stage.text().0, "1!,3!\n3!,5!\n5!,7!\n7!,9!");
 
     // What is not as it was is no script any more.
     stage.pause();

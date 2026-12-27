@@ -14,7 +14,7 @@ use crate::code::{Count, FILE_NAME, Step, TEXT_HEAD};
 use crate::language::{Grammar, JavaScript, Language, TypeScript};
 use crate::memory::Memory;
 use crate::reader::{File, PAGE, Reader, Reading};
-use crate::{Classes, Event, Fault, Script};
+use crate::{Classes, Code, EXPRESSIONS, Event, Fault, Part, Script};
 
 /// What there is before a step: values, and scopes that were entered.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -437,12 +437,8 @@ fn a_turn_of_the_reader_is_short() {
     }
 }
 
-/// Runs a script one step at a time, up to its end or for so many steps. It gives what the longest one did, and the name
-/// of what it ended with.
-fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
-    let mut memory = vec![0; memory];
-    let classes = Classes::new(&[]);
-    let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+/// Reads a file into a script, which is then at rest.
+fn read_in<'m>(mut script: Script<'m>, classes: &'m Classes, source: &str) -> Script<'m> {
     while !script.ready_to_read() {
         script.run(1);
     }
@@ -455,14 +451,42 @@ fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
             Reading::Done => break,
         }
     }
-    let mut script = Script::resume(file.close(), &classes).expect("there is a script");
+    Script::resume(file.close(), classes).expect("there is a script")
+}
+
+/// Runs a script one step at a time, up to its end or for so many steps. It gives what the longest one did, and the name
+/// of what it ended with.
+fn run(source: &str, memory: usize, steps: usize) -> (u32, Event) {
+    let mut memory = vec![0; memory];
+    let classes = Classes::new(&[]);
+    let mut script = Script::new(&mut memory, &classes).expect("there is memory");
+    for part in Part::ALL {
+        script.offer(part, true);
+    }
+    script = read_in(script, &classes, source);
     script.start();
     let mut longest = 0;
     for _ in 0..steps {
         let event = script.run(1);
         longest = longest.max(script.work());
-        if !matches!(event, Event::Paused { .. }) {
-            return (longest, event);
+        match event {
+            // What it left to be done later comes after that.
+            Event::Paused { .. } | Event::Returned(..) => {}
+            Event::NeedsCode(Code::Expressions) => classes.bring(Some(EXPRESSIONS)),
+            Event::Needs(part) => {
+                let code = oxiflipper_script_library::code(part.file());
+                loop {
+                    match script.room_for_part(code.len()) {
+                        Ok(Some(place)) => break place.copy_from_slice(code),
+                        Ok(None) => {}
+                        Err(fault) => return (longest, Event::Failed(fault)),
+                    }
+                    script.run(1);
+                    longest = longest.max(script.work());
+                }
+                script.start_part(part);
+            }
+            event => return (longest, event),
         }
     }
     (longest, Event::Paused { at_rest: false })
@@ -477,7 +501,7 @@ fn a_step_of_the_machine_is_short() {
         let (name, source) = script.split_once('\n').unwrap_or_default();
         for kilobytes in [2, 8, 48, 256] {
             let (longest, end) = run(source, kilobytes * 1024, 2_000_000);
-            let is_right = matches!(end, Event::Paused { .. } | Event::Returned(..) | Event::Failed(Fault::Memory));
+            let is_right = matches!(end, Event::Paused { .. } | Event::Idle | Event::Failed(Fault::Memory));
             assert!(is_right, "{name} in {kilobytes} KB: {end:?}");
             assert!(longest <= MOST_WORK, "{name} in {kilobytes} KB: {longest}");
         }

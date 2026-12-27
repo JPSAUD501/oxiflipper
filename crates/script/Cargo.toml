@@ -12,6 +12,7 @@ oxiflipper-stays.workspace = true
 
 [dev-dependencies]
 oxiflipper-golden.workspace = true
+oxiflipper-script-library = { path = "../script-library" }
 proptest.workspace = true
 
 [lints]

@@ -203,6 +203,16 @@ impl Task {
         self.work.get() >= self.most.get()
     }
 
+    /// The step made something that it needed first, and begins again as if it had always been there. It changed nothing
+    /// else yet. What is done in one go only goes on.
+    pub fn start_over(&self) -> Result<(), Raised> {
+        if self.is_whole() {
+            return Ok(());
+        }
+        self.end();
+        Err(self.give_up())
+    }
+
     fn give_up(&self) -> Raised {
         self.is_again.set(true);
         Raised

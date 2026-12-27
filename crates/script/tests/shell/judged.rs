@@ -7,11 +7,13 @@ use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
 use oxiflipper_golden::{Golden, unquote};
-use oxiflipper_script::{CallId, Classes, Event, Fault, Object, PAGE, Part, Script, Value};
+use oxiflipper_script::{
+    CallId, Class, Classes, Event, Fault, Function, Kept, Member, Object, PAGE, Part, Script, Value, Values,
+};
 
 use super::cases::{self, Case};
 use super::turns::{self, Names, Source, Steps};
-use super::{CLASSES, SCRATCH, console, show};
+use super::{SCRATCH, console, show};
 
 /// The files of `tests/modern`.
 pub const TOPICS: &[&str] =
@@ -22,6 +24,32 @@ pub const AS_NODE: &str = "as Node\n";
 pub const TYPES: &str = "types";
 pub const FIXTURES: &str = "types/ts-blank-space";
 pub const PROGRAMS: &str = "programs";
+
+static CLASSES: &[Class] = &[
+    Class {
+        name: "",
+        members: &[
+            ("print", Member::Function),
+            ("require", Member::Function),
+            ("setTimeout", Member::Function),
+            ("setInterval", Member::Function),
+            ("clearTimeout", Member::Function),
+            ("clearInterval", Member::Function),
+        ],
+        is_owned: false,
+    },
+    Class {
+        name: "console",
+        members: &[
+            ("log", Member::Function),
+            ("info", Member::Function),
+            ("warn", Member::Function),
+            ("error", Member::Function),
+            ("debug", Member::Function),
+        ],
+        is_owned: false,
+    },
+];
 
 const MEMORY: usize = 128 * 1024;
 /// Where a run ends that would go on for ever.
@@ -74,11 +102,6 @@ fn text(path: &Path) -> String {
     std::fs::read_to_string(path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
 }
 
-/// A file of the library.
-pub fn library(part: Part) -> String {
-    text(&Path::new(env!("CARGO_MANIFEST_DIR")).join("library").join(part.file()))
-}
-
 /// The cases of a topic, such as `modern/values.js` or `types/table.ts`.
 pub fn cases(path: &str) -> Vec<Case> {
     cases::split(&text(&folder(path)))
@@ -125,19 +148,96 @@ fn add(all: &mut Vec<Judged>, place: &str, file: &str, scripts: Vec<Case>) {
     }
 }
 
+/// The timers of a script. Time only passes when nothing runs.
+#[derive(Default)]
+struct Timers {
+    now: f64,
+    last: u32,
+    waiting: Vec<Timer>,
+}
+
+struct Timer {
+    id: u32,
+    at: f64,
+    every: Option<f64>,
+    act: Kept,
+    arguments: Vec<Kept>,
+}
+
+impl Timers {
+    fn start(&mut self, values: &mut dyn Values, is_again: bool) -> Result<Value, Fault> {
+        let act: Function = values.argument(0)?;
+        let time = values.argument::<f64>(1).unwrap_or(0.0).max(1.0);
+        let act = values.keep(act.into())?;
+        let mut arguments = Vec::new();
+        for value in show::arguments(values).into_iter().skip(2) {
+            arguments.push(values.keep(value)?);
+        }
+        self.last += 1;
+        let (id, at) = (self.last, self.now + time);
+        self.waiting.push(Timer { id, at, every: is_again.then_some(time), act, arguments });
+        values.new_number(f64::from(id))
+    }
+
+    fn stop(&mut self, values: &mut dyn Values) {
+        let id = values.argument::<u32>(0).unwrap_or(0);
+        if let Some(index) = self.waiting.iter().position(|timer| timer.id == id) {
+            self.waiting.remove(index).release(values);
+        }
+    }
+
+    /// Lets the next one ring, if there is one.
+    fn next(&mut self, script: &mut Script) -> Result<bool, Fault> {
+        let next = self.waiting.iter().enumerate().min_by(|a, b| a.1.at.total_cmp(&b.1.at)).map(|next| next.0);
+        let Some(index) = next else { return Ok(false) };
+        let mut timer = self.waiting.remove(index);
+        self.now = timer.at;
+        let values = script.values().ok_or(Fault::Busy)?;
+        let act = values.read_as::<Function>(values.kept(&timer.act)).ok_or(Fault::NotCallable)?;
+        let arguments: Vec<Value> = timer.arguments.iter().map(|value| values.kept(value)).collect();
+        script.call(act, Value::UNDEFINED, &arguments)?;
+        match timer.every {
+            Some(every) => {
+                timer.at += every;
+                self.waiting.push(timer);
+            }
+            None => timer.release(script.values().ok_or(Fault::Busy)?),
+        }
+        Ok(true)
+    }
+}
+
+impl Timer {
+    fn release(self, values: &mut dyn Values) {
+        values.release(self.act);
+        self.arguments.into_iter().for_each(|value| values.release(value));
+    }
+}
+
 /// What a script printed, and why it stopped if it did not come to its end.
 pub struct Run {
     pub printed: String,
     pub failure: Option<Fault>,
     /// The name of what it threw, or that itself if it has none.
     thrown: Option<String>,
+    timers: Timers,
+    /// It came to the end of its file. What fails after that is a promise that nobody took, or a timer.
+    pub has_returned: bool,
     pub is_too_long: bool,
 }
 
 impl Run {
     /// Runs a file that has `print`, `console` and `require` from the device.
     pub fn new(name: &str, source: &[u8], memory: usize) -> Self {
-        let mut run = Self { printed: String::new(), failure: None, thrown: None, is_too_long: false };
+        let timers = Timers::default();
+        let mut run = Self {
+            printed: String::new(),
+            failure: None,
+            thrown: None,
+            timers,
+            has_returned: false,
+            is_too_long: false,
+        };
         run.failure = run.go(name, source, &mut vec![0; memory]).err();
         run
     }
@@ -159,17 +259,24 @@ impl Run {
             }
             match script.run(STEPS) {
                 Event::Paused { .. } | Event::Left(_) => {}
+                Event::Returned(..) => self.has_returned = true,
                 Event::Call(call, class, item) => {
                     let (class, member) = turns::name_of(CLASSES, class, item);
                     if let Err(fault) = self.call(&mut script, call, class, member) {
                         script.fail(call, fault);
                     }
                 }
+                Event::NeedsCode(code) => turns::bring(&classes, code),
                 Event::Needs(part) => {
-                    let source = library(part);
-                    script = turns::load_part(script, &classes, part, source.as_bytes(), SCRATCH, &mut Steps(STEPS));
+                    if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(STEPS)) {
+                        script.end(fault);
+                    }
                 }
-                Event::Returned(..) => return Ok(()),
+                Event::Idle => {
+                    if !self.timers.next(&mut script)? {
+                        return Ok(());
+                    }
+                }
                 Event::Failed(fault) => {
                     self.thrown = thrown(&mut script);
                     return Err(fault);
@@ -194,7 +301,11 @@ impl Run {
                 values.set(module, "name", name)?;
                 module.into()
             }
-            _ => Value::UNDEFINED,
+            (_, "setTimeout" | "setInterval") => self.timers.start(values, member == "setInterval")?,
+            _ => {
+                self.timers.stop(values);
+                Value::UNDEFINED
+            }
         };
         script.answer(call, value);
         Ok(())

@@ -15,9 +15,14 @@ pub const ALIGN: usize = 8;
 pub struct Build(pub [u8; 16]);
 
 impl Build {
-    /// `hashes` are of what comes after the header, in the order of the [`Manifest`].
-    pub fn of<'a>(hashes: impl IntoIterator<Item = &'a [u8; 32]>) -> Self {
+    /// `hashes` are of what comes after the header, in the order of the [`Manifest`], and `lent` are the names of the
+    /// functions that the firmware lends. A module only has their numbers, so with another list it is of another build.
+    pub fn of<'a>(hashes: impl IntoIterator<Item = &'a [u8; 32]>, lent: impl IntoIterator<Item = &'a str>) -> Self {
         let mut all = Sha256::new();
+        for name in lent {
+            all.update(name.as_bytes());
+            all.update(b"\n");
+        }
         for hash in hashes {
             all.update(hash);
         }
@@ -32,6 +37,8 @@ impl Build {
 #[derive(Clone, Copy, Debug)]
 pub struct Manifest {
     pub build: Build,
+    /// The addresses of the functions that the firmware lends, by the number that the modules have for them.
+    pub lent: &'static [u32],
     pub modules: &'static [Listed],
 }
 

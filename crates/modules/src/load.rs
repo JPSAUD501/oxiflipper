@@ -6,7 +6,7 @@ use embassy_futures::yield_now;
 use oxiflipper_hash::Sha256;
 
 use crate::file::build_of;
-use crate::{Build, HEADER, Listed, Mover, NotAMove};
+use crate::{HEADER, Listed, Manifest, Mover, NotAMove};
 
 /// How much is read and hashed before everything else gets a turn, in bytes. To hash it takes 50,000 instructions, which
 /// is 0.8 ms or a little more.
@@ -43,8 +43,8 @@ pub enum Refusal<E> {
 ///
 /// `into` has [`Listed::room`] bytes, and `base` is the address of the first of them.
 pub async fn read<B: Bytes>(
+    manifest: &Manifest,
     listed: &Listed,
-    build: Build,
     file: &mut B,
     into: &mut [u8],
     base: u32,
@@ -57,12 +57,12 @@ pub async fn read<B: Bytes>(
     fill(file, &mut header, &mut hash).await?;
     match build_of(&header) {
         None => return Err(Refusal::Changed),
-        Some(other) if other != build => return Err(Refusal::OtherBuild),
+        Some(other) if other != manifest.build => return Err(Refusal::OtherBuild),
         Some(_) => {}
     }
 
     fill(file, image, &mut hash).await?;
-    let mut mover = Mover::new(base);
+    let mut mover = Mover::new(base, |number| manifest.lent.get(number as usize).copied());
     let mut is_right = true;
     let mut left = listed.moves as usize;
     let mut piece = [0; 128];

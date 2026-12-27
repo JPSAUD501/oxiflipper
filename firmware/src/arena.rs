@@ -11,7 +11,7 @@ use core::{
     sync::atomic::{AtomicBool, Ordering},
 };
 
-use oxiflipper_modules::Shelf;
+use oxiflipper_modules::{ALIGN, Shelf};
 
 /// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
 const MOST: usize = 32;
@@ -50,6 +50,12 @@ impl Arena {
         Some(Block { arena: self, range })
     }
 
+    /// The most bytes that a block could have now.
+    #[allow(dead_code, reason = "only a script takes all that there is")]
+    pub fn widest(&self) -> usize {
+        self.shelf.borrow().widest(ALIGN)
+    }
+
     /// In bytes, all together.
     pub fn free(&self) -> usize {
         self.shelf.borrow().free()
@@ -72,6 +78,16 @@ impl<'a> Block<'a> {
         // SAFETY: only this has the range. The arena is outside of the program, so what is there before anyone writes it is
         // some number, and never undefined.
         unsafe { NonNull::slice_from_raw_parts(self.start(), self.range.len()).as_mut() }
+    }
+}
+
+impl Block<'_> {
+    /// Keeps only so many bytes, and gives back what comes after them. A block that has fewer stays as it is.
+    #[allow(dead_code, reason = "only a script takes more than it needs")]
+    pub fn shrink(&mut self, size: usize) {
+        if let Some(range) = self.arena.shelf.borrow_mut().shrink(&self.range, size) {
+            self.range = range;
+        }
     }
 }
 

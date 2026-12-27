@@ -139,6 +139,7 @@ fn show_at(values: &mut dyn Values, value: Value, name: Names, depth: usize, out
         }
         Kind::Function => "function",
         Kind::Foreign => "foreign_ptr",
+        Kind::Symbol => "symbol",
     };
     *out += word;
     Ok(())
@@ -178,6 +179,7 @@ fn kind_word(kind: Kind) -> &'static str {
         Kind::Buffer => "array_buf",
         Kind::View => "data_view",
         Kind::Foreign => "foreign_ptr",
+        Kind::Symbol => "symbol",
     }
 }
 
@@ -206,6 +208,8 @@ pub fn words(fault: &Fault, subject: &str) -> String {
         Fault::OfTheFirmware => format!("[{subject}] reaches into the firmware, which a script cannot do here"),
         Fault::NotCallable => "calling non-callable".to_owned(),
         Fault::NotConstructor => "calling non-constructor with new".to_owned(),
+        Fault::NeedsNew => format!("class [{subject}] needs new"),
+        Fault::Running => "the generator runs already".to_owned(),
         Fault::Thrown => "thrown".to_owned(),
         Fault::NoMember => "type error".to_owned(),
         Fault::NotWritable => "unsupported object type".to_owned(),

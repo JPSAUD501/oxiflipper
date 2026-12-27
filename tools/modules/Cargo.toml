@@ -13,6 +13,7 @@ oxiflipper-calls.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-sandbox.workspace = true
+oxiflipper-script-library = { path = "../../crates/script-library" }
 
 [lints]
 workspace = true

@@ -128,6 +128,8 @@ show("abc".slice(1, "a"));
 
 //--
 show(Object.create);
+//> function
+//> = undefined
 
 //--
 show(Object.foo);
@@ -137,6 +139,8 @@ let x = 5; x.y = 1;
 
 //--
 let a = [1,2,3]; a.push = 5; show(a.push);
+//> 5
+//> = undefined
 
 //--
 let f = function(a) { a = 5; return a; }; show(f(1), f());

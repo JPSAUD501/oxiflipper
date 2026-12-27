@@ -242,6 +242,8 @@ impl Test {
         if let Some(negative) = &self.negative {
             return (end != Some(negative.kind.as_str())).then(|| format!("{} is missing", negative.kind));
         }
+        // The standard leaves a promise that failed for nobody to the host, and test262 counts on it that this is no end.
+        let end = end.filter(|_| !run.has_returned || run.is_too_long);
         let failed = text.lines().find(|line| line.starts_with("FAIL"));
         let is_waiting = self.flags.iter().any(|flag| flag == "async") && !run.printed.contains(DONE);
         failed.or(end).or(is_waiting.then_some("it did not end")).map(str::to_owned)
@@ -298,6 +300,9 @@ impl Harness {
             return all + &test.source;
         }
         add(self.ours.join("assert.js"));
+        for file in test.includes.iter().filter(|file| *file == "propertyHelper.js") {
+            add(self.ours.join(file));
+        }
         let theirs: String = test
             .includes
             .iter()

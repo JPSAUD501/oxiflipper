@@ -17,7 +17,7 @@ use core::hint::black_box;
 use core::panic::PanicInfo;
 
 use oxiflipper_script::{
-    Choice, Class, ClassId, Classes, Event, Fault, File, Function, List, Member, Object, OneOf, Reading, Script, Text,
+    Choice, Class, ClassId, Classes, Code, Event, Fault, File, Function, List, Member, Object, OneOf, Reading, Script, Text,
     TypeScript, Value, Values,
 };
 
@@ -109,7 +109,9 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 }
                 Err(fault) => {
                     script.park(call);
-                    script.fail(call, fault);
+                    if script.promise(call) {
+                        script.settle(call, Err(fault)).ok()?;
+                    }
                 }
             },
             Event::Returned(call, value) => {
@@ -135,8 +137,10 @@ fn run(memory: &mut [u8], scratch: &mut [u8], source: &[u8]) -> Option<()> {
                 script.end(Fault::Busy);
             }
             Event::Paused { .. } => {}
+            Event::NeedsCode(Code::Expressions) => classes.bring(black_box(None)),
             Event::Needs(part) => {
                 script.offer(part, black_box(false));
+                script.room_for_part(black_box(1000)).ok()??.copy_from_slice(black_box(&[0; 1000]));
                 script.start_part(part);
             }
             Event::Idle => return Some(()),

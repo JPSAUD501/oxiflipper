@@ -9,6 +9,8 @@ const pass = (all, at, by) => {
   while (at >= 0 && at < all.length && isSpace(all.charCodeAt(at))) at += by;
   return at;
 };
+// Only what can be an expression takes the file of those.
+const isObject = (value) => typeof value === "object" && value !== null;
 const padding = (length, by) => (length > 0 && by.length > 0 ? by.repeat(length / by.length + 1).slice(0, length) : "");
 
 function charAt(at = 0) {
@@ -36,6 +38,14 @@ function lastIndexOf(part, start = this.length) {
   return found;
 }
 
+function match(by) {
+  return $expressions.match(`${this}`, by);
+}
+
+function matchAll(by) {
+  return $expressions.matchAll(`${this}`, by);
+}
+
 function padEnd(length, by = " ") {
   return this + padding(length - this.length, by);
 }
@@ -56,11 +66,13 @@ function repeat(count) {
 }
 
 function replace(part, by) {
+  if (isObject(part)) return $expressions.replace(`${this}`, part, by, false);
   const at = this.indexOf(part);
   return at < 0 ? this : `${this.slice(0, at)}${typeof by === "function" ? by(part, at, this) : by}${this.slice(at + part.length)}`;
 }
 
 function replaceAll(part, by) {
+  if (isObject(part)) return $expressions.replace(`${this}`, part, by, true);
   const pieces = this.split(part);
   let all = pieces[0];
   let at = all.length;
@@ -71,7 +83,12 @@ function replaceAll(part, by) {
   return all;
 }
 
+function search(by) {
+  return $expressions.search(`${this}`, by);
+}
+
 function split(by, most = 0xffffffff) {
+  if (isObject(by)) return $expressions.split(`${this}`, by, most);
   if (by === undefined) return [this];
   const pieces = [];
   if (by.length === 0) {

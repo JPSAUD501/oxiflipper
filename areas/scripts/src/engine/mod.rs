@@ -54,7 +54,7 @@ mod things;
 
 pub(crate) use card::uses_of;
 pub use console::{Console, Say};
-pub use machine::{AtHand, Machine};
+pub use machine::{AtHand, Library, Machine, Shelf};
 
 /// What the jobs ask of the device.
 pub struct Ports<'p> {
@@ -69,8 +69,6 @@ pub struct Ports<'p> {
     /// What the person calls the device.
     pub name: &'p str,
     pub language: oxiflipper_ui::Language,
-    /// The folder of the card with the files of the engine that are scripts themselves: see [`Part`](oxiflipper_script::Part).
-    pub library: &'p str,
     /// Where a command line reads what a script prints.
     pub console: &'p Console,
 }
@@ -330,7 +328,7 @@ impl<'p, M: Machine> Engine<'p, M> {
             let Self { machine, classes, life: Some(life), .. } = self else { return Ending::Done };
             let wrong = match read_file(machine, life, ports, stop, tell).await {
                 Ok(true) => {
-                    let look = async |script: &mut dyn ScriptDoor| {
+                    let look = async |script: &mut dyn ScriptDoor, _: &mut M::Library| {
                         // What is wrong with a file comes when it is started. Whatever else it does then goes no further than
                         // its own memory, because nobody answers its calls.
                         script.start();
@@ -457,7 +455,14 @@ impl<'p, M: Machine> Engine<'p, M> {
             life.is_given_up = true;
         }
         let over = loop {
-            if life.read == Read::Due {
+            if let Some(Wants::Code(code)) = life.wants {
+                match machine.bring(code).await {
+                    Ok(()) => (life.wants, life.read) = (None, Read::Later),
+                    Err(code) if CardTrouble::of(code).is_some() => return Ending::Failed(code),
+                    Err(ProblemCode::Full) => life.read = Read::NoRoom,
+                    Err(_) => (life.is_unopened, life.read) = (true, Read::Done),
+                }
+            } else if life.read == Read::Due {
                 match read_file(machine, life, ports, stop, tell).await {
                     Ok(true) => life.read = Read::Done,
                     Ok(false) => return Ending::Stopped,
@@ -471,7 +476,7 @@ impl<'p, M: Machine> Engine<'p, M> {
                 }
             }
             let console = ports.console;
-            let came = machine.run(classes, async |script| {
+            let came = machine.run(classes, async |script, library| {
                 if let Err(fault) = life.takes_up(script) {
                     script.end(fault);
                 }
@@ -503,6 +508,13 @@ impl<'p, M: Machine> Engine<'p, M> {
                                 }
                                 Err(_) => life.takes_picture(script, call, &path, None),
                             },
+                            Some(Wants::Part(part)) => {
+                                if let Err(code) = life.takes_part(script, library, part).await {
+                                    life.wants = Some(Wants::Part(part));
+                                    life.stands = life.line(script);
+                                    return Came::Ended(Ending::Failed(code));
+                                }
+                            }
                             wants => {
                                 (life.wants, life.read) = (wants, Read::Due);
                                 return Came::Wants;
@@ -718,8 +730,7 @@ async fn read_file(
     let mut path = Line::default();
     match &life.wants {
         Some(Wants::Script { path: file, names: own, .. }) => (path, names) = (file.clone(), *own),
-        Some(Wants::Part(part)) => path = Line::from_format(format_args!("{}/{}", ports.library, part.file())),
-        Some(Wants::Line(_) | Wants::Console | Wants::Picture(..)) | None => {}
+        Some(Wants::Line(_) | Wants::Console | Wants::Part(_) | Wants::Code(_) | Wants::Picture(..)) | None => {}
     }
     let mut bytes = if path.as_str().is_empty() {
         Bytes::Text(if matches!(life.wants, Some(Wants::Console)) { host::CONSOLE } else { life.line.as_str() })

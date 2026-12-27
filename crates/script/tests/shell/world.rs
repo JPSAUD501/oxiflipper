@@ -34,8 +34,6 @@ pub struct Session {
     events: VecDeque<(u32, String, Data)>,
     /// When the person stops the script.
     stop: Option<u32>,
-    /// The folder of the library, if the script has it.
-    library: Option<String>,
 }
 
 struct Answer {
@@ -86,7 +84,6 @@ impl Session {
                 }),
                 "event" => session.events.push_back((number(word()), word().to_owned(), data(word()))),
                 "stop" => session.stop = Some(number(word())),
-                "library" => session.library = Some(word().to_owned()),
                 _ => panic!("what is this? {line}"),
             }
         }
@@ -337,13 +334,8 @@ pub struct World {
 pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], pace: &mut dyn Pace) -> Record {
     let main = session.files.first().map(|file| file.0.clone()).expect("a session has a script");
     let files = session.files.into_iter().map(|(path, real)| (path, open(&real))).chain(session.texts).collect();
-    let Session { answers, events, stop, library, .. } = session;
+    let Session { answers, events, stop, .. } = session;
     let mut world = World { files, answers, events, stop, ..World::default() };
-    let parts = if library.is_some() { &Part::ALL[..] } else { &[] };
-    let parts = parts.iter().zip(library.iter().cycle());
-    world
-        .files
-        .extend(parts.map(|(part, folder)| (part.file().to_owned(), open(&format!("{folder}/{}", part.file())))));
     let classes = Classes::new(CLASSES);
     let started =
         Script::new(memory, &classes).and_then(|mut script| World::set_up(&mut script, &main).map(|()| script));
@@ -352,7 +344,7 @@ pub fn run(session: Session, open: &dyn Fn(&str) -> Vec<u8>, memory: &mut [u8], 
         Err(fault) => return Record { end: show::words(&fault, ""), ..Record::default() },
     };
     for part in Part::ALL {
-        script.offer(part, library.is_some());
+        script.offer(part, true);
     }
     let source = world.file(&main).cloned().unwrap_or_default();
     script = world.read(script, &classes, &main, &source, Names::Global, pace);
@@ -393,6 +385,8 @@ impl World {
     }
 
     fn go<'m>(&mut self, mut script: Script<'m>, classes: &'m Classes, pace: &mut dyn Pace) -> (Script<'m>, String) {
+        // What the script came to. After that there are only jobs.
+        let mut end = None;
         loop {
             if self.is_stopped {
                 return (script, "(stopped)".to_owned());
@@ -443,14 +437,16 @@ impl World {
                     None => {
                         let mut text = String::new();
                         let result = self.show(&mut script, value, &mut text);
-                        return (script, result.map_or_else(|fault| show::words(&fault, ""), |()| text));
+                        end = Some(result.map_or_else(|fault| show::words(&fault, ""), |()| text));
+                        Ok(())
                     }
                 },
-                Event::Needs(part) => {
-                    let source = self.file(part.file()).cloned().unwrap_or_default();
-                    script = turns::load_part(script, classes, part, &source, SCRATCH, pace);
+                Event::NeedsCode(code) => {
+                    turns::bring(classes, code);
                     Ok(())
                 }
+                Event::Needs(part) => turns::load_part(&mut script, part, pace),
+                Event::Idle if end.is_some() => return (script, end.unwrap_or_default()),
                 Event::Idle => match self.next(&mut script, pace) {
                     Ok(true) => Ok(()),
                     Ok(false) => return (script, "(waits)".to_owned()),

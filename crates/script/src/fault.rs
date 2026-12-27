@@ -40,6 +40,8 @@ pub enum Fault {
     NotCallable,
     /// `new` of something that makes no objects.
     NotConstructor,
+    /// The class in the subject was called without `new`.
+    NeedsNew,
     /// The script threw something, which is [there](crate::Script::thrown), and nobody caught it.
     Thrown,
     /// The value has no member with the name in the subject.
@@ -50,6 +52,8 @@ pub enum Fault {
     NotPlain,
     /// Something that is no object stands where one has to be. The subject is its name, if it is `undefined` or `null`.
     NoObject,
+    /// A generator is asked for its next value by the code that makes that.
+    Running,
     MisplacedBreak,
     MisplacedContinue,
     MisplacedReturn,
@@ -123,7 +127,7 @@ const MISSING: [Missing; 11] = [
 ];
 
 /// The faults that are nothing but their name.
-const PLAIN: [Fault; 23] = [
+const PLAIN: [Fault; 25] = [
     Fault::Syntax,
     Fault::TooLarge,
     Fault::TooManyFiles,
@@ -147,6 +151,8 @@ const PLAIN: [Fault; 23] = [
     Fault::MissingField,
     Fault::BadField,
     Fault::Died,
+    Fault::NeedsNew,
+    Fault::Running,
 ];
 /// The code of the first one of them, behind [`Fault::Busy`].
 const FIRST_PLAIN: u32 = 9;
@@ -231,11 +237,13 @@ impl Fault {
             Self::OfTheFirmware => "$ reaches into another firmware",
             Self::NotCallable => "$ is not a function",
             Self::NotConstructor => "$ is not a constructor",
+            Self::NeedsNew => "Class constructor $ cannot be invoked without 'new'",
             Self::Thrown => "thrown",
             Self::NoMember => "Cannot read property '$'",
             Self::NotWritable => "Cannot write here",
             Self::NotPlain => "Cannot convert object to primitive value",
             Self::NoObject => "$ is not an object",
+            Self::Running => "Generator is already running",
             Self::MisplacedBreak => "break outside of a loop",
             Self::MisplacedContinue => "continue outside of a loop",
             Self::MisplacedReturn => "return outside of a function",

@@ -65,7 +65,7 @@ impl Letters {
 }
 
 /// The bytes of a letter in UTF-8, by its first one.
-fn size_of(first: u8) -> usize {
+pub(crate) fn size_of(first: u8) -> usize {
     match first {
         0xf0.. => 4,
         0xe0.. => 3,
@@ -75,12 +75,12 @@ fn size_of(first: u8) -> usize {
 }
 
 /// Whether a byte is one of a letter behind its first.
-fn is_inside(byte: u8) -> bool {
+pub(crate) fn is_inside(byte: u8) -> bool {
     byte & 0xc0 == 0x80
 }
 
 /// The letter that starts at a place, and nothing at the end.
-fn letter_at(bytes: &[u8], at: usize) -> u32 {
+pub(crate) fn letter_at(bytes: &[u8], at: usize) -> u32 {
     let first = bytes.get(at).copied().unwrap_or(0);
     let size = size_of(first);
     let after = bytes.get(at + 1..at + size).unwrap_or_default();
@@ -89,7 +89,7 @@ fn letter_at(bytes: &[u8], at: usize) -> u32 {
 }
 
 /// The two units of a letter that takes two, and else the one and nothing.
-fn halves(letter: u32) -> (u16, Option<u16>) {
+pub(crate) fn halves(letter: u32) -> (u16, Option<u16>) {
     match letter.checked_sub(0x1_0000) {
         Some(rest) => (0xd800 + (rest >> 10) as u16, Some(0xdc00 + (rest & 0x3ff) as u16)),
         None => (letter as u16, None),
@@ -173,8 +173,17 @@ const MOST_SHOWN: usize = 4096;
 /// A function as a text. Its code is not kept as it was written.
 const BEFORE_NAME: &[u8] = b"function ";
 const BEHIND_NAME: &[u8] = b"() { [code] }";
+/// An object as a text, up to what it is.
+pub(crate) const OBJECT: &[u8] = b"[object ";
+const SYMBOL: &[u8] = b"Symbol(";
 /// Where the name of a function is in its [`Step::Body`].
 const FUNCTION_NAME: usize = 5;
+
+fn show_object(kind: Word, write: &mut dyn FnMut(&[u8])) {
+    write(OBJECT);
+    write(kind.text().as_bytes());
+    write(b"]");
+}
 
 impl Machine<'_> {
     fn text_place(&self, value: Value) -> Option<Place> {
@@ -200,6 +209,11 @@ impl Machine<'_> {
             Place::Fixed(text) => Some(text),
             Place::Memory(span) => Some(self.memory.at(span)),
         }
+    }
+
+    /// The bytes of a text that is no part of the memory.
+    pub fn fixed_text(&self, value: Value) -> Option<&'static [u8]> {
+        if let Some(Place::Fixed(text)) = self.text_place(value) { Some(text) } else { None }
     }
 
     pub fn letters(&self, value: Value) -> Letters {
@@ -269,7 +283,7 @@ impl Machine<'_> {
     }
 
     /// Where a unit is, which byte, and whether it is the second one of the letter there.
-    fn unit_place(&self, value: Value, unit: usize) -> Result<(usize, bool), Raised> {
+    pub fn unit_place(&self, value: Value, unit: usize) -> Result<(usize, bool), Raised> {
         if self.letters(value) != Letters::Wide {
             return Ok((unit.min(self.text_size(value)), false));
         }
@@ -718,6 +732,7 @@ impl Machine<'_> {
             (Some(number), _) => Ok(number),
             (_, Tag::Constant(Word::Undefined) | Tag::Empty) => Ok(f64::NAN),
             (_, Tag::Constant(word)) => Ok(if word == Word::True { 1.0 } else { 0.0 }),
+            _ if self.kind(value) == Kind::Symbol => Err(self.memory.raise(Fault::NotPlain)),
             _ => self.number_in(value),
         }
     }
@@ -776,27 +791,41 @@ impl Machine<'_> {
         match (value.tag(), self.kind(value)) {
             (Tag::Constant(word), _) => Ok(Value::known(word)),
             (_, Kind::Text) => Ok(value),
-            (_, Kind::Function | Kind::Foreign) => self.function_text(value),
-            (_, Kind::Buffer) => Ok(Value::known(Word::BufferText)),
-            _ => Ok(Value::known(Word::ObjectText)),
+            (_, Kind::Function | Kind::Foreign) => {
+                let name = self.name_of(value)?;
+                self.wrapped(BEFORE_NAME, name, BEHIND_NAME)
+            }
+            _ => Err(self.memory.raise(Fault::NotPlain)),
         }
     }
 
-    fn function_text(&mut self, function: Value) -> Result<Value, Raised> {
-        let name = self.function_name(function);
-        let (size, letters) = match name {
-            Ok(name) => (self.text_size(name), self.letters(name)),
-            Err(name) => (name.len(), Letters::Ascii),
-        };
-        let block = self.new_letters(letters, BEFORE_NAME.len() + size + BEHIND_NAME.len())?;
+    /// A text between two others. What is no text is an empty one.
+    pub fn wrapped(&mut self, before: &[u8], text: Value, after: &[u8]) -> Result<Value, Raised> {
+        let size = self.text_size(text);
+        let block = self.new_letters(self.letters(text), before.len() + size + after.len())?;
         let to = self.memory.span(block).start;
-        self.memory.write(to, BEFORE_NAME);
-        match name {
-            Ok(name) => self.put_text(name, 0..size, to + BEFORE_NAME.len())?,
-            Err(name) => self.memory.write(to + BEFORE_NAME.len(), name.as_bytes()),
-        }
-        self.memory.write(to + BEFORE_NAME.len() + size, BEHIND_NAME);
+        self.memory.write(to, before);
+        self.put_text(text, 0..size, to + before.len())?;
+        self.memory.write(to + before.len() + size, after);
         Ok(Value::block(block))
+    }
+
+    /// What a script gave a symbol for a name, or `undefined`.
+    pub fn description(&mut self, symbol: Value) -> Result<Value, Raised> {
+        match symbol.tag() {
+            Tag::Symbol(word) => self.wrapped(b"Symbol.", Value::known(word), b""),
+            _ => Ok(self.block_of(symbol, Shape::Symbol).map_or(Value::UNDEFINED, |block| self.memory.get(block, 0))),
+        }
+    }
+
+    pub fn symbol_text(&mut self, symbol: Value) -> Result<Value, Raised> {
+        let description = self.description(symbol)?;
+        self.wrapped(SYMBOL, description, b")")
+    }
+
+    /// The name of a function, as a value.
+    pub fn name_of(&mut self, function: Value) -> Result<Value, Raised> {
+        self.function_name(function).or_else(|name| self.new_text(name.as_bytes()))
     }
 
     /// The name of a function: a value of the script, or what the host calls it.
@@ -807,7 +836,10 @@ impl Machine<'_> {
                 let member = self.classes.get(class).and_then(|class| class.members.get(item as usize));
                 return Err(member.map_or("", |member| member.0));
             }
-            Tag::Block(block) => self.memory.get(block, 0),
+            Tag::Block(block) => match self.bound(function) {
+                Some(_) => return Ok(self.element(self.memory.get(block, 1), 0)),
+                None => self.memory.get(block, 0),
+            },
             _ => function,
         };
         let name = code.as_spot().and_then(|spot| {
@@ -874,7 +906,21 @@ impl Machine<'_> {
                     }
                     write(BEHIND_NAME);
                 }
-                (_, Kind::Buffer) => write(Word::BufferText.text().as_bytes()),
+                (_, Kind::Buffer) => show_object(Word::ArrayBuffer, write),
+                (_, Kind::Symbol) => {
+                    write(SYMBOL);
+                    match value.tag() {
+                        Tag::Symbol(word) => {
+                            write(b"Symbol.");
+                            write(word.text().as_bytes());
+                        }
+                        _ => {
+                            let name = value.as_block().map_or(value, |symbol| self.memory.get(symbol, 0));
+                            self.show_text(name, self.text(name).unwrap_or_default(), write);
+                        }
+                    }
+                    write(b")");
+                }
                 (_, Kind::View) => {
                     for index in 0..MOST_SHOWN {
                         let Some(number) = self.view_element(value, index) else { break };
@@ -889,7 +935,7 @@ impl Machine<'_> {
                         write(if is_both { b": " } else { b"" });
                         self.show_part(message, write);
                     }
-                    None => write(Word::ObjectText.text().as_bytes()),
+                    None => show_object(Word::Object, write),
                 },
             }
         }
@@ -903,7 +949,7 @@ impl Machine<'_> {
             (_, Tag::Constant(word)) => write(word.text().as_bytes()),
             _ => match self.number(value) {
                 Some(number) => write(Digits::of(number).text()),
-                None => write(Word::ObjectText.text().as_bytes()),
+                None => show_object(Word::Object, write),
             },
         }
     }

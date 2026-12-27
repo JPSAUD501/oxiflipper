@@ -8,8 +8,20 @@
 
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_script::{
-    Classes, File, FileDoor, JavaScript, Language, Object, Script, ScriptDoor, TypeScript, prepare,
+    Classes, Code, EXPRESSIONS, File, FileDoor, JavaScript, Language, Object, Part, Script, ScriptDoor, TypeScript,
+    prepare,
 };
+
+/// The methods of a script that are files of their own. They come as code, which has to be of the same version as the
+/// engine, so it is the machine that has them.
+#[allow(async_fn_in_trait, reason = "one task has it, and nothing here goes to another thread")]
+pub trait Library {
+    /// How many bytes a part is, if it is there.
+    fn size(&self, part: Part) -> Option<usize>;
+
+    /// Copies a part to the place that the script [made](ScriptDoor::room_for_part) for it.
+    async fn read(&mut self, part: Part, into: &mut [u8]) -> Result<(), ProblemCode>;
+}
 
 /// The memory of one script, and the engine for it.
 ///
@@ -17,6 +29,8 @@ use oxiflipper_script::{
 /// anywhere. A call that is dropped halfway puts it down too, so that it goes on from there.
 #[allow(async_fn_in_trait, reason = "one task has it, and nothing here goes to another thread")]
 pub trait Machine {
+    type Library: Library;
+
     /// Takes the memory for a new script, whose first file is in this language, and gives the block. It is
     /// [prepared](oxiflipper_script::prepare). What was there before is gone.
     async fn begin(&mut self, language: Language) -> Result<(), ProblemCode>;
@@ -37,8 +51,12 @@ pub trait Machine {
     async fn run<T>(
         &mut self,
         classes: &Classes,
-        with: impl AsyncFnOnce(&mut dyn ScriptDoor) -> T,
+        with: impl AsyncFnOnce(&mut dyn ScriptDoor, &mut Self::Library) -> T,
     ) -> Result<T, ProblemCode>;
+
+    /// Loads the code that the script [needs](oxiflipper_script::Event::NeedsCode), and keeps it for as long as it has the
+    /// script. [`ProblemCode::Full`] when there is no memory for it.
+    async fn bring(&mut self, code: Code) -> Result<(), ProblemCode>;
 
     /// The script that was put down, as it goes to the card. Nothing when there is none.
     fn block(&mut self) -> &mut [u8];
@@ -54,17 +72,27 @@ pub struct AtHand<const BLOCK: usize, const SCRATCH: usize> {
     scratch: [u8; SCRATCH],
     /// How much of the block the script has.
     size: usize,
+    library: fn(Part) -> &'static [u8],
+    has_expressions: bool,
 }
 
-impl<const BLOCK: usize, const SCRATCH: usize> Default for AtHand<BLOCK, SCRATCH> {
-    fn default() -> Self {
-        Self::new()
+/// The code of the parts at hand, which is nothing for one that is not there.
+pub struct Shelf(fn(Part) -> &'static [u8]);
+
+impl Library for Shelf {
+    fn size(&self, part: Part) -> Option<usize> {
+        Some((self.0)(part).len()).filter(|size| *size > 0)
+    }
+
+    async fn read(&mut self, part: Part, into: &mut [u8]) -> Result<(), ProblemCode> {
+        into.iter_mut().zip((self.0)(part)).for_each(|(place, byte)| *place = *byte);
+        Ok(())
     }
 }
 
 impl<const BLOCK: usize, const SCRATCH: usize> AtHand<BLOCK, SCRATCH> {
-    pub const fn new() -> Self {
-        Self { block: [0; BLOCK], scratch: [0; SCRATCH], size: 0 }
+    pub const fn new(library: fn(Part) -> &'static [u8]) -> Self {
+        Self { block: [0; BLOCK], scratch: [0; SCRATCH], size: 0, library, has_expressions: false }
     }
 }
 
@@ -80,6 +108,8 @@ impl<T, F: FnMut(T)> Drop for Open<T, F> {
 }
 
 impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH> {
+    type Library = Shelf;
+
     async fn begin(&mut self, _: Language) -> Result<(), ProblemCode> {
         self.size = BLOCK;
         prepare(&mut self.block).map_err(|_| ProblemCode::Failed)
@@ -116,11 +146,19 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
     async fn run<T>(
         &mut self,
         classes: &Classes,
-        with: impl AsyncFnOnce(&mut dyn ScriptDoor) -> T,
+        with: impl AsyncFnOnce(&mut dyn ScriptDoor, &mut Self::Library) -> T,
     ) -> Result<T, ProblemCode> {
+        classes.bring(self.has_expressions.then_some(EXPRESSIONS));
         let script = Script::resume(self.block.get_mut(..self.size).unwrap_or_default(), classes);
         let mut script = Open(script, |script| _ = Script::pause(script));
-        Ok(with(script.0.as_mut().ok_or(ProblemCode::Failed)?).await)
+        Ok(with(script.0.as_mut().ok_or(ProblemCode::Failed)?, &mut Shelf(self.library)).await)
+    }
+
+    async fn bring(&mut self, code: Code) -> Result<(), ProblemCode> {
+        match code {
+            Code::Expressions => self.has_expressions = true,
+        }
+        Ok(())
     }
 
     fn block(&mut self) -> &mut [u8] {
@@ -128,6 +166,6 @@ impl<const BLOCK: usize, const SCRATCH: usize> Machine for AtHand<BLOCK, SCRATCH
     }
 
     fn free(&mut self) {
-        self.size = 0;
+        (self.size, self.has_expressions) = (0, false);
     }
 }

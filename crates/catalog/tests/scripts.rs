@@ -19,6 +19,7 @@ use oxiflipper_pretend::{Device as Hardware, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, ScriptRun, ScriptRunResult, ScriptRunResultEnd as End,
 };
+use oxiflipper_script_library::code;
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{By, Ending, Language, Told, Work as _};
 
@@ -52,7 +53,7 @@ struct Room {
 /// The task of the device that has the scripts.
 async fn works(room: &Room) {
     let mut printed = vec![0; 8 * 1024];
-    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(), &mut printed);
+    let mut engine = Engine::new(AtHand::<{ 48 * 1024 }, { 16 * 1024 }>::new(|part| code(part.file())), &mut printed);
     let Hardware { clock, battery, random, person, .. } = &room.hardware;
     loop {
         let (running, work) = room.jobs.next().await;
@@ -67,7 +68,6 @@ async fn works(room: &Room) {
             person,
             name: "Oxi",
             language,
-            library: "/ext/.int/script",
             console: &room.console,
         };
         let ending = running.run(clock, || engine.work(work, &mut ports, || changes.take(), stop, &tell)).await;
@@ -89,10 +89,6 @@ struct Stage<'r> {
 impl<'r> Stage<'r> {
     fn new(room: &'r Room, script: &str) -> Self {
         room.hardware.card.put(PATH.trim_start_matches("/ext/"), script.as_bytes());
-        for name in ["lists.js", "texts.js"] {
-            let path = format!("{}/../script/library/{name}", env!("CARGO_MANIFEST_DIR"));
-            room.hardware.card.put(&format!(".int/script/{name}"), &std::fs::read(path).expect("the engine has it"));
-        }
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.hardware.card.clone()));

@@ -5,8 +5,7 @@
 //! What goes wrong in the machine is a [`Fault`], which takes no memory. It becomes such an object when a `catch` or a
 //! `finally` gets it, and the object knows which fault it was. So the script can end with that fault after all.
 //!
-//! The prototypes of the kinds of errors are no objects in the memory: [`Tag::Prototype`]. What an object finds there is
-//! here.
+//! The prototypes of the kinds of errors are no objects in the memory: [`Tag::Prototype`].
 
 use core::ops::Range;
 
@@ -15,6 +14,7 @@ use crate::fault::{Fault, Raised};
 use crate::machine::Machine;
 use crate::memory::{Root, Shape, WORD};
 use crate::number::Digits;
+use crate::object::Found;
 use crate::reader::Wrong;
 use crate::text::Letters;
 use crate::value::{Kind, Spot, Tag, Value};
@@ -138,6 +138,7 @@ impl Machine<'_> {
             self.memory.set(block, at + 1, value);
             at += 2;
         }
+        self.memory.set_detail(block, 1 + count as u8);
         Ok(Value::block(block))
     }
 
@@ -148,7 +149,10 @@ impl Machine<'_> {
             (_, [message, options, _]) => [Value::UNDEFINED, message, options],
         };
         let cause = match self.kind(options) {
-            Kind::Object => self.get(options, Value::known(Word::Cause))?,
+            Kind::Object => {
+                let cause = self.get(options, Value::known(Word::Cause))?;
+                self.settled(cause)
+            }
             _ => Value::UNDEFINED,
         };
         let errors = match self.block_of(errors, Shape::Array) {
@@ -160,38 +164,23 @@ impl Machine<'_> {
         self.new_error(kind, trace, &[(Word::Message, message), (Word::Cause, cause), (Word::Errors, errors)])
     }
 
-    /// What an error has from the prototype of its kind.
-    pub fn error_member(&mut self, error: Value, kind: Word, key: Word) -> Result<Value, Raised> {
-        Ok(match key {
-            Word::Name => Value::known(kind),
-            Word::Message => Value::known(Word::Empty),
-            Word::Constructor => Value::native(kind),
-            Word::ToString | Word::ToLocaleString => Value::native(key),
-            Word::Stack => match self.find_above(error, TRACE)? {
-                (holder, Some(_)) => match self.trace_of(holder) {
-                    Some(trace) => self.stack_text(trace)?,
-                    None => Value::UNDEFINED,
-                },
-                _ => Value::UNDEFINED,
-            },
-            _ => Value::UNDEFINED,
-        })
-    }
-
     /// The name and the message of an error, or nothing if the value is none.
     pub fn error_parts(&self, value: Value) -> Result<Option<(Value, Value)>, Raised> {
-        let part = |key| -> Result<Option<Value>, Raised> {
-            let (holder, place) = self.find_above(value, Value::known(key))?;
-            Ok(match (holder.tag(), place) {
-                (Tag::Block(holder), Some(place)) => Some(self.memory.get(holder, place)),
-                (Tag::Prototype(kind), _) => Some(Value::known(if key == Word::Name { kind } else { Word::Empty })),
-                _ => None,
-            })
-        };
-        if !matches!(self.climb(value, Value::EMPTY)?.tag(), Tag::Prototype(_)) {
+        let error = Value::prototype(Word::Error);
+        if self.is_plain(value) || self.climb(value, error)? != error {
             return Ok(None);
         }
-        Ok(part(Word::Name)?.zip(part(Word::Message)?))
+        let part = |key| -> Result<Value, Raised> {
+            Ok(match self.find(value, Value::known(key))? {
+                Found::Field(holder, place) => self.settled(self.memory.get(holder, place)),
+                Found::Member(holder) => match holder.tag() {
+                    Tag::Prototype(kind) if key == Word::Name => Value::known(kind),
+                    _ => Value::known(Word::Empty),
+                },
+                Found::Nowhere => Value::UNDEFINED,
+            })
+        };
+        Ok(Some((part(Word::Name)?, part(Word::Message)?)))
     }
 
     /// `name: message`, as a new text.
@@ -214,7 +203,7 @@ impl Machine<'_> {
     }
 
     /// One line for each call: `(file:line)`.
-    fn stack_text(&mut self, trace: u16) -> Result<Value, Raised> {
+    pub fn stack_text(&mut self, trace: u16) -> Result<Value, Raised> {
         self.find_lines(trace)?;
         let parts = |machine: &Self, index| -> Option<(Range<usize>, Digits)> {
             let (unit, line) = machine.place_in(trace, index)?;

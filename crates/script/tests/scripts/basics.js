@@ -19,6 +19,7 @@ let p = {x: 1}; let c = Object.create(p); c.y = 2; show(c); print(c.x); for (let
 //> {"y": 2}
 //> 1
 //> y
+//> x
 //> 5
 //> 5
 //> undefined
