@@ -48,6 +48,7 @@ jobs:
           persist-credentials: false
       - uses: ./.github/actions/rust
       - run: cargo firmware --locked
+      - run: cargo libraries
       # What the last run on main wrote down, so that the summary of this one says what changed.
       - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
@@ -65,7 +66,6 @@ jobs:
         with:
           path: ${{ runner.temp }}/budget.json
           key: budget-${{ github.sha }}
-      - run: cargo libraries
       # Fails when the part that always stays in the flash outgrows its pages.
       - run: cargo bundle --files target/card
       - run: cargo modules --example module_test

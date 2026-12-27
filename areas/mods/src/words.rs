@@ -11,6 +11,7 @@ pub const ALL: Both = Both("All", "Todos");
 pub const FIND: Both = Both("Find", "Procurar");
 pub const FIND_A_MOD: Both = Both("Find a mod", "Procurar mod");
 pub const ALL_MODS: Both = Both("All mods", "Todos os mods");
+pub const OPEN_WITH: Both = Both("Open with", "Abrir com");
 pub const SPACE: Both = Both("Space", "Espaço");
 pub const ERASE: Both = Both("Erase", "Apagar");
 pub const EVERYTHING: Both = Both("All", "Tudo");
@@ -73,6 +74,17 @@ pub const fn right(right: Right) -> Both {
         Right::Radio => Both("Radio", "Rádio"),
         Right::Card => Both("Card", "Cartão"),
         Right::Internet => Both("Internet", "Internet"),
+        Right::Accessory => Both("Accessory", "Acessório"),
+        Right::Terminal => Both("Terminal", "Terminal"),
+        Right::Identity => Both("Knows which Flipper", "Sabe qual Flipper é"),
+    }
+}
+
+/// The same in a list that is held upright, where only the selected row has room for more than a word or two.
+pub const fn short_right(name: Right) -> Both {
+    match name {
+        Right::Identity => Both("Which one", "Qual é"),
+        name => right(name),
     }
 }
 

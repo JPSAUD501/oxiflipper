@@ -78,7 +78,7 @@ impl<'a> Page<'a> {
             canvas.write_lines(self.state, foot.inset(2, 0), Align::Center, Weight::Regular);
         }
         // Its lines are one text, and it is read letter by letter.
-        let canvas = &mut canvas.part(area).wearing(None);
+        let canvas = &mut canvas.part(area).in_theme(None);
         match self.reading {
             Reading::Bytes(bytes) => {
                 if is_exact || !self.notes.is_empty() {

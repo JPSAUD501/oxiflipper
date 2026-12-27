@@ -1,5 +1,6 @@
 These files are the work of others, who recorded the remotes of many devices. They are free under the GNU General Public
-License, version 3, as the rest of this repository, and are here as they were found, letter by letter.
+License, version 3, as the rest of this repository, and are here as they were found, letter by letter. Only the signals
+that a library had twice are gone.
 
 They come from the infrared app of the Flipper Zero firmware, in the form that Momentum
 (https://github.com/Next-Flip/Momentum-Firmware) ships with its version 012, in applications/main/infrared/resources.

@@ -142,7 +142,8 @@ impl<'a> Theme<'a> {
         if matches!(face, Face::Keys | Face::Percent) { own.or(self.alphabets[Face::Regular as usize]) } else { own }
     }
 
-    fn icon(&self, icon: Icon) -> Option<Drawing<'a>> {
+    /// None when it stays ours.
+    pub fn icon(&self, icon: Icon) -> Option<Drawing<'a>> {
         let bit = 1 << Icon::ALL.iter().position(|other| *other == icon)?;
         if self.has & bit == 0 {
             return None;
@@ -166,20 +167,11 @@ pub(crate) struct Room {
 }
 
 impl<'f> Canvas<'f> {
-    /// From here on, in the letters and with the icons of this theme.
-    #[cfg(feature = "themes")]
-    pub const fn in_theme(self, theme: Option<&'f Theme<'f>>) -> Self {
-        self.wearing(theme)
-    }
-
-    pub(crate) const fn wearing(mut self, theme: Option<&'f Theme<'f>>) -> Self {
+    /// From here on, in the letters and with the icons of this theme. `crates/theme` has the feature for it, and a program
+    /// without that crate has no theme.
+    pub const fn in_theme(mut self, theme: Option<&'f Theme<'f>>) -> Self {
         self.theme = theme;
         self
-    }
-
-    /// The compiler cannot see that nobody gave one, so this says it.
-    pub(crate) fn worn(&self) -> Option<&'f Theme<'f>> {
-        if cfg!(feature = "themes") { self.theme } else { None }
     }
 
     /// All of this part, in our letters and with our icons whatever the person chose.
@@ -189,17 +181,21 @@ impl<'f> Canvas<'f> {
 
     pub(crate) fn plain_if(&mut self, is_plain: bool) -> Canvas<'_> {
         let theme = if is_plain { None } else { self.theme };
-        self.part(self.area()).wearing(theme)
+        self.part(self.area()).in_theme(theme)
     }
 
     /// The one of the theme, or ours. Both are as large.
     pub fn icon(&self, icon: Icon) -> Drawing<'f> {
-        self.worn().and_then(|theme| theme.icon(icon)).unwrap_or(*icon.drawing())
+        self.theme().and_then(|theme| theme.icon(icon)).unwrap_or(*icon.drawing())
+    }
+
+    pub(crate) const fn theme(&self) -> Option<&'f Theme<'f>> {
+        if cfg!(feature = "themes") { self.theme } else { None }
     }
 
     /// Another ink is for what is dark already. Where it is not, nobody would see the letters, and only ours say so.
     fn alphabet(&self, face: Face) -> Option<Alphabet<'f>> {
-        self.worn().filter(|_| self.ink() == Ink::Dark)?.alphabet(face)
+        self.theme().filter(|_| self.ink() == Ink::Dark)?.alphabet(face)
     }
 
     /// Whether the theme has all letters of a line, and they have room. What cannot be in sight has none, however large its

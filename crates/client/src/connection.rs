@@ -21,6 +21,7 @@ use crate::{
     Error, Problem, Stream,
     oxi::{self, message::Body, reply, request},
     pb::{CommandStatus, Main, StopSession, main::Content},
+    pb_gui::SendInputEventRequest,
     shell::is_nothing,
 };
 
@@ -58,6 +59,8 @@ struct Waiting {
     last: u32,
     answers: HashMap<u32, Sender<Main>>,
     followers: Vec<Sender<oxi::Event>>,
+    /// Whoever has the display of the device, and gets its keys.
+    keys: Vec<Sender<SendInputEventRequest>>,
 }
 
 impl Shared {
@@ -69,7 +72,7 @@ impl Shared {
     fn end(&self) {
         self.is_over.store(true, Ordering::Relaxed);
         let mut waiting = self.waiting();
-        drop((mem::take(&mut waiting.answers), mem::take(&mut waiting.followers)));
+        drop((mem::take(&mut waiting.answers), mem::take(&mut waiting.followers), mem::take(&mut waiting.keys)));
         drop(waiting);
         drop(lock(&self.write).take());
     }
@@ -102,6 +105,10 @@ impl Shared {
         let mut waiting = self.waiting();
         if let Some(Content::Oxi(oxi::Message { body: Some(Body::Event(event)) })) = main.content {
             waiting.followers.retain(|follower| follower.send(event.clone()).is_ok());
+            return;
+        }
+        if let Some(Content::GuiSendInputEventRequest(key)) = main.content {
+            waiting.keys.retain(|keys| keys.send(key).is_ok());
             return;
         }
         let (id, is_last) = (main.command_id, !main.has_next);
@@ -223,6 +230,22 @@ impl Connection {
             self.shared.waiting().followers.push(follower);
         }
         events
+    }
+
+    /// The keys of the device from now on, while a program has its display.
+    pub fn keys(&self) -> Receiver<SendInputEventRequest> {
+        let (sender, keys) = mpsc::channel();
+        if !self.is_over() {
+            self.shared.waiting().keys.push(sender);
+        }
+        keys
+    }
+
+    /// Says something of every Flipper that has no answer, or whose answer changes nothing. It waits while an old
+    /// message is on its way.
+    pub fn tell(&self, content: Content) -> Result<(), Error> {
+        let _one = lock(&self.old);
+        self.send(0, false, content)
     }
 
     fn expect(&self) -> Result<(u32, Receiver<Main>), Error> {

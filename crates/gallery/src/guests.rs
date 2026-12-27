@@ -30,10 +30,6 @@ enum Kind {
     Alarm,
 }
 
-const fn message<'a>(icon: Icon, heading: &'a str, body: &'a str) -> Content<'a> {
-    Content::Message(Message { picture: Picture::Icon(icon), heading, body, progress: None })
-}
-
 impl Guest for Made {
     fn area(&self) -> &'static str {
         "gallery"
@@ -45,6 +41,23 @@ impl Guest for Made {
 
     fn count(&self) -> usize {
         if matches!(self.kind, Kind::Format) { 2 } else { 1 }
+    }
+
+    fn lasts(&self) -> Option<u32> {
+        match self.rank {
+            Rank::Notice => Some(90_000),
+            Rank::Question => Some(60_000),
+            Rank::Alarm => Some(600_000),
+        }
+    }
+
+    /// The device turns off then, unless somebody says that it stays on.
+    fn left(&self, _: &Arrival) -> Option<u32> {
+        matches!(self.kind, Kind::Battery).then_some(60_000)
+    }
+
+    fn takes_right(&self) -> bool {
+        matches!(self.kind, Kind::Battery)
     }
 
     fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, language: Language) {
@@ -71,10 +84,16 @@ impl Guest for Made {
                 );
             }
             Kind::Battery => {
-                let content =
-                    message(Icon::Warning, say("Battery low", "Bateria fraca"), say("Plug it in", "Ligue na tomada"));
-                let action = Some(Action::press(say("Close", "Fechar")).harmless());
-                to.view("battery", &View { action, ..View::new(say("Battery", "Bateria"), content) });
+                let message = Message {
+                    picture: Picture::Icon(Icon::Warning),
+                    heading: say("Battery empty", "Bateria vazia"),
+                    body: say("It turns off soon", "Vai desligar"),
+                    progress: to.left(),
+                };
+                let action = Some(Action::press(say("Turn off", "Desligar")).commits());
+                let right = Some(Action::press(say("Stay on", "Ficar ligado")).harmless());
+                let view = View::new(say("Battery", "Bateria"), Content::Message(message));
+                to.view("battery", &View { action, right, ..view });
             }
             Kind::Alarm => {
                 let picture = Picture::Number(arrival.thing.as_str());

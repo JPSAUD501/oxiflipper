@@ -47,6 +47,7 @@ pub(crate) const EACH: [Both; 3] = [Both("Light 1", "Luz 1"), Both("Light 2", "L
 pub(crate) const DIFFERENT: Both = Both("Different", "Diferentes");
 pub(crate) const RAINBOW: Both = Both("Rainbow", "Arco-íris");
 pub(crate) const STEP: Both = Both("Step", "Passo");
+pub(crate) const REVERSED: Both = Both("Reverse", "Inverter");
 pub(crate) const EVERY: Both = Both("Every", "A cada");
 pub(crate) const STRENGTH: Both = Both("Strength", "Força");
 pub(crate) const FROM_TO: Both = Both("From 1 to 255", "De 1 a 255");

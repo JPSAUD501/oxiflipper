@@ -7,7 +7,7 @@ use crate::{
     Drawing,
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
-    letters::{Align, BREAKS, LINE, Name, Weight},
+    letters::{Align, BREAKS, JOINED, LINE, Name, Weight},
 };
 
 /// Some words of a text that are written alike. The next ones go on right after them, so a space between two words is in
@@ -69,7 +69,7 @@ fn rows<'a>(spans: &'a [Span<'a>], room: i32) -> impl Iterator<Item = Row> {
 fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
     let mut row: Option<Row> = None;
     // Where it can end before it is full.
-    let mut last_break = None;
+    let (mut last_break, mut last_joined) = (None, None);
     let (mut width, mut box_of) = (-1, None);
     for (place @ (at, byte), letter) in letters(spans, start) {
         let after = (at, byte + letter.len_utf8());
@@ -88,15 +88,24 @@ fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
             last_break = row.as_ref().map(|row| (row.end, row.width, after));
             continue;
         }
+        if letter == JOINED
+            && let Some(row) = &row
+        {
+            last_joined = Some((row.end, row.width, after));
+            continue;
+        }
         if let Some(row) = &row
             && width > room
         {
-            let (end, width, next) = last_break.unwrap_or((row.end, row.width, place));
-            return Some(Row { from: row.from, end, width, next, is_split: last_break.is_none() });
+            let last = last_break.or(last_joined);
+            let (end, width, next) = last.unwrap_or((row.end, row.width, place));
+            return Some(Row { from: row.from, end, width, next, is_split: last.is_none() });
         }
+        // A sign alone on a line would belong to nothing.
+        let can_end = BREAKS.contains(&letter) && row.is_some();
         let from = row.as_ref().map_or(place, |row| row.from);
         row = Some(Row { from, end: after, width, next: after, is_split: false });
-        if BREAKS.contains(&letter) {
+        if can_end {
             last_break = Some((after, width, after));
         }
     }

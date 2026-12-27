@@ -295,6 +295,7 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 - **LP5562, the lights.** It may not say that it heard its own reset, so an error there means nothing (**Assumed**). It needs 488 µs after it is turned on. The amber in [`light.rs`](../../crates/parts/src/light.rs) is **Assumed** until someone sees it.
 - **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off. Reading its faults clears them, so only `power.rs` reads them, and the log has each one.
 - **BQ27220, the gauge.** It stays on with the device off and remembers the battery. We teach it only when what it has is not what we would write, and it takes all the values or none. Its datasheet is wrong about how to write to it, so [`gauge.rs`](../../firmware/src/gauge.rs) keeps upstream's order and waits. A gauge that does not know the battery says any number, so then we show none.
+- **When the battery is empty.** The gauge says so with `SYSDWN` once the battery is at 3.15 V or less for two seconds, and takes it back at 3.25 V. These are its values from the factory (**Read** in its [technical reference](https://www.ti.com/lit/ug/sluubd4a/sluubd4a.pdf), SLUUBD4A), and neither upstream nor we write others. Under load a cell shows less than it has, and a lithium cell ages for good below about 3.0 V (**Assumed**, because the maker of the battery gives no sheet). So the 90 seconds that a person has begin before that, and at their end the device turns itself off.
 
 ## The cable
 

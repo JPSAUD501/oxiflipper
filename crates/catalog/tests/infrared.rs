@@ -502,7 +502,7 @@ impl Port {
 
     /// The link takes what a program asks for.
     fn ask(&mut self, path: &str, button: &str, times: u32) -> Result<u32, ProblemCode> {
-        self.ask_for(&Request::SignalSend(SignalSend { path, button, times }))
+        self.ask_for(&Request::SignalSend(SignalSend { path, button, times, ..SignalSend::default() }))
     }
 
     fn ask_for(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {

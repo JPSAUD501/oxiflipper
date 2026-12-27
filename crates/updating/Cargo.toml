@@ -1,0 +1,16 @@
+[package]
+name = "oxiflipper-updating"
+description = "What the updater shows, and what it has to know for that"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
+
+[lints]
+workspace = true

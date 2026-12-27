@@ -30,67 +30,69 @@ impl Letters {
     }
 }
 
-/// The icons of Momentum that stand for the same thing as one of ours, the best first. The first that a pack has is the
-/// one. There is none for what Momentum has no icon for.
+/// The names of the icons that take the place of one of ours, the best first. The first that a pack has is the one.
 ///
-/// Only those that have up to 10 by 10 dots in Momentum are here. A larger one, cut to our 9 by 9, says nothing.
+/// Each has a name of its own, for whoever makes a pack for this firmware: Momentum passes over the folder `Oxi`. After it
+/// come those of Momentum that stand for the same thing, where there are any. Only those that have up to 10 by 10 dots there
+/// are here. A larger one, cut to our 9 by 9, says nothing.
 pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
     match icon {
-        Icon::Radio => &["Archive/sub1_10px", "Archive/subrem_10px"],
-        Icon::Remote => &["Archive/ir_10px"],
-        Icon::Card => &["Archive/Nfc_10px"],
-        Icon::Fob => &["Archive/125_10px"],
-        Icon::Contact => &["Archive/ibutt_10px"],
-        Icon::Shield => &["Archive/u2f_10px"],
-        Icon::Keyboard => &["Archive/keyboard_10px", "Archive/badusb_10px"],
-        Icon::Bluetooth => &["StatusBar/Bluetooth_Idle_5x8"],
-        Icon::Mod => &["Archive/Apps_10px", "Archive/js_script_10px"],
-        Icon::Program => &["Archive/js_script_10px"],
-        Icon::File => &["Archive/unknown_10px"],
-        Icon::Folder => &["Archive/dir_10px"],
-        Icon::Settings => &["Archive/settings_10px"],
-        Icon::Lock => &["SubGhz/Lock_7x8"],
-        Icon::Mute => &["StatusBar/Muted_8x8"],
-        Icon::Update => &["Archive/update_10px"],
-        Icon::Star
-        | Icon::Read
-        | Icon::All
-        | Icon::Gate
-        | Icon::Door
-        | Icon::Power
-        | Icon::House
-        | Icon::Car
-        | Icon::Tv
-        | Icon::Air
-        | Icon::Light
-        | Icon::Badge
-        | Icon::Key
-        | Icon::Usb
-        | Icon::Pins
-        | Icon::SdCard
-        | Icon::Game
-        | Icon::Globe
-        | Icon::Clock
-        | Icon::Turn
-        | Icon::Sound
-        | Icon::Info
-        | Icon::Warning
-        | Icon::Check
-        | Icon::Cross
-        | Icon::Plus
-        | Icon::Pencil
-        | Icon::Move
-        | Icon::Trash
-        | Icon::Eye
-        | Icon::Play
-        | Icon::Stop
-        | Icon::Computer
-        | Icon::Phone
-        | Icon::Devices
-        | Icon::Mouse
-        | Icon::Dolphin
-        | Icon::Dark
-        | Icon::Tools
-        | Icon::Disk => &[],
+        Icon::Star => &["Oxi/Star"],
+        Icon::Read => &["Oxi/Read"],
+        Icon::All => &["Oxi/All"],
+        Icon::Gate => &["Oxi/Gate"],
+        Icon::Door => &["Oxi/Door"],
+        Icon::Power => &["Oxi/Power"],
+        Icon::House => &["Oxi/House"],
+        Icon::Car => &["Oxi/Car"],
+        Icon::Radio => &["Oxi/Radio", "Archive/sub1_10px", "Archive/subrem_10px"],
+        Icon::Remote => &["Oxi/Remote", "Archive/ir_10px"],
+        Icon::Tv => &["Oxi/Tv"],
+        Icon::Air => &["Oxi/Air"],
+        Icon::Light => &["Oxi/Light"],
+        Icon::Card => &["Oxi/Card", "Archive/Nfc_10px"],
+        Icon::Badge => &["Oxi/Badge"],
+        Icon::Fob => &["Oxi/Fob", "Archive/125_10px"],
+        Icon::Key => &["Oxi/Key"],
+        Icon::Contact => &["Oxi/Contact", "Archive/ibutt_10px"],
+        Icon::Shield => &["Oxi/Shield", "Archive/u2f_10px"],
+        Icon::Usb => &["Oxi/Usb"],
+        Icon::Keyboard => &["Oxi/Keyboard", "Archive/keyboard_10px", "Archive/badusb_10px"],
+        Icon::Pins => &["Oxi/Pins"],
+        Icon::Bluetooth => &["Oxi/Bluetooth", "StatusBar/Bluetooth_Idle_5x8"],
+        Icon::SdCard => &["Oxi/SdCard"],
+        Icon::Mod => &["Oxi/Mod", "Archive/Apps_10px", "Archive/js_script_10px"],
+        Icon::App => &["Oxi/App"],
+        Icon::Game => &["Oxi/Game"],
+        Icon::Folder => &["Oxi/Folder", "Archive/dir_10px"],
+        Icon::Settings => &["Oxi/Settings", "Archive/settings_10px"],
+        Icon::Globe => &["Oxi/Globe"],
+        Icon::Clock => &["Oxi/Clock"],
+        Icon::Lock => &["Oxi/Lock", "SubGhz/Lock_7x8"],
+        Icon::Turn => &["Oxi/Turn"],
+        Icon::Sound => &["Oxi/Sound"],
+        Icon::Mute => &["Oxi/Mute", "StatusBar/Muted_8x8"],
+        Icon::Update => &["Oxi/Update", "Archive/update_10px"],
+        Icon::Info => &["Oxi/Info"],
+        Icon::Warning => &["Oxi/Warning"],
+        Icon::Check => &["Oxi/Check"],
+        Icon::Cross => &["Oxi/Cross"],
+        Icon::Plus => &["Oxi/Plus"],
+        Icon::Pencil => &["Oxi/Pencil"],
+        Icon::Move => &["Oxi/Move"],
+        Icon::Trash => &["Oxi/Trash"],
+        Icon::Eye => &["Oxi/Eye"],
+        Icon::Play => &["Oxi/Play"],
+        Icon::Stop => &["Oxi/Stop"],
+        Icon::Computer => &["Oxi/Computer"],
+        Icon::Phone => &["Oxi/Phone"],
+        Icon::Devices => &["Oxi/Devices"],
+        Icon::Mouse => &["Oxi/Mouse"],
+        Icon::Dolphin => &["Oxi/Dolphin"],
+        Icon::Dark => &["Oxi/Dark"],
+        Icon::Tools => &["Oxi/Tools"],
+        Icon::Program => &["Oxi/Program", "Archive/js_script_10px"],
+        Icon::File => &["Oxi/File", "Archive/unknown_10px"],
+        Icon::Disk => &["Oxi/Disk"],
     }
 }

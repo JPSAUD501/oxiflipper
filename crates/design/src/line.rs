@@ -138,7 +138,7 @@ impl<const BYTES: usize> Text<BYTES> {
     }
 
     /// In bytes.
-    pub(crate) fn room(&self) -> usize {
+    pub fn room(&self) -> usize {
         BYTES - self.length
     }
 

@@ -125,12 +125,12 @@ choice! {
 
 choice! {
     Awake {
-        HalfSecond "0.5s" Both("0.5 s", "0,5 s"),
-        Seconds2 "2s" Both("2 s", "2 s"),
-        Seconds5 "5s" Both("5 s", "5 s"),
-        Seconds10 "10s" Both("10 s", "10 s"),
-        Seconds30 "30s" Both("30 s", "30 s"),
-        Seconds60 "60s" Both("60 s", "60 s"),
+        HalfSecond "0.5s" Both("0.5\u{a0}s", "0,5\u{a0}s"),
+        Seconds2 "2s" Both("2\u{a0}s", "2\u{a0}s"),
+        Seconds5 "5s" Both("5\u{a0}s", "5\u{a0}s"),
+        Seconds10 "10s" Both("10\u{a0}s", "10\u{a0}s"),
+        Seconds30 "30s" Both("30\u{a0}s", "30\u{a0}s"),
+        Seconds60 "60s" Both("60\u{a0}s", "60\u{a0}s"),
         Random "random" Both("At random", "Ao acaso"),
     }
 }

@@ -36,16 +36,20 @@ pub struct Held {
     last: u32,
 }
 
-#[derive(Clone, Copy, Default, Stays)]
+#[derive(Clone, Copy, Stays)]
 struct Kept {
     number: u32,
     start: u32,
     count: u16,
 }
 
+impl Kept {
+    const NONE: Self = Self { number: 0, start: 0, count: 0 };
+}
+
 impl Default for Held {
     fn default() -> Self {
-        Self { timings: [0; Self::ROOM], written: 0, signals: [Kept::default(); KEPT], last: 0 }
+        Self { timings: [0; Self::ROOM], written: 0, signals: [Kept::NONE; KEPT], last: 0 }
     }
 }
 

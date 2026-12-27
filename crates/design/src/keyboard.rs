@@ -604,13 +604,13 @@ impl Keyboard {
         }
         let hint = if self.is_offered { Some(Held::Nothing(words.taken)) } else { hint };
         // What is typed, what is saved and what is erased are read in our letters. A theme has the keys.
-        let is_whole = self.field(&mut canvas.part(field).wearing(None), name, hint.as_ref());
+        let is_whole = self.field(&mut canvas.part(field).in_theme(None), name, hint.as_ref());
 
         let commands = if canvas.is_portrait() {
             let commands = area.take_bottom((self.commands().len() as i32 + 1) / 2 * ROW);
             // As wide as the field over it.
             let place = area.take_top(12).inset(1, 0);
-            self.hint(&mut canvas.part(place).wearing(None), hint.as_ref());
+            self.hint(&mut canvas.part(place).in_theme(None), hint.as_ref());
             let grid = area.take_top(((area.height - 1) / ROWS as i32).min(13) * ROWS as i32);
             self.middle(&mut canvas.part(grid), is_whole, words.taken);
             canvas.rule(commands.y - 1);

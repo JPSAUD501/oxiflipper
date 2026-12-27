@@ -12,6 +12,9 @@ use crate::blocks::{BLOCK, Block, Blocks, Fault};
 /// Where the card is plugged in: the bus, which others can use too, and the power.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Slot {
+    /// It is [`Blocks::IS_SHARED`].
+    const IS_SHARED: bool = true;
+
     type Turn<'a>: Turn
     where
         Self: 'a;
@@ -283,7 +286,8 @@ pub struct Card<S> {
 }
 
 const ONES: [u8; 64] = [0xff; 64];
-const ZEROS: Block = [0; BLOCK];
+/// A part of a block, sent as often as it takes. A whole one would only lie in the program.
+const ZEROS: [u8; 64] = [0; 64];
 
 const GO_IDLE: u8 = 0;
 const SWITCH: u8 = 6;
@@ -337,10 +341,11 @@ impl Source<'_> {
         }
     }
 
-    fn get(&self, number: u32) -> &Block {
+    /// None is one of zeros.
+    fn get(&self, number: u32) -> Option<&Block> {
         match self {
-            Self::These(blocks) => blocks.get(number as usize).unwrap_or(&ZEROS),
-            Self::Zeros(_) => &ZEROS,
+            Self::These(blocks) => blocks.get(number as usize),
+            Self::Zeros(_) => None,
         }
     }
 }
@@ -437,11 +442,22 @@ impl<S: Slot> Card<S> {
         if u16::from_be_bytes(sum) == crc16(into) { Ok(()) } else { Err(Trouble::from(Fault::Damaged)) }
     }
 
-    /// Sends a block, and gives whether the card took it.
-    async fn send(line: &mut impl Line, mark: u8, block: &Block) -> Result<(), Trouble<S::Reason>> {
+    /// Sends a block, or one of zeros, and gives whether the card took it.
+    async fn send(line: &mut impl Line, mark: u8, block: Option<&Block>) -> Result<(), Trouble<S::Reason>> {
         line.write(&[0xff, mark]).await?;
-        line.write(block).await?;
-        line.write(&crc16(block).to_be_bytes()).await?;
+        let sum = match block {
+            Some(block) => {
+                line.write(block).await?;
+                crc16(block)
+            }
+            None => {
+                for _ in 0..BLOCK / ZEROS.len() {
+                    line.write(&ZEROS).await?;
+                }
+                0
+            }
+        };
+        line.write(&sum.to_be_bytes()).await?;
         let mut byte = [0xff];
         for _ in 0..8 {
             line.read(&mut byte).await?;
@@ -831,6 +847,8 @@ impl<S: Slot> Card<S> {
 }
 
 impl<S: Slot> Blocks for Card<S> {
+    const IS_SHARED: bool = S::IS_SHARED;
+
     async fn start(&mut self) -> Result<(), Fault> {
         (self.started, self.unfinished) = (None, None);
         self.started = Some(self.begin().await?);

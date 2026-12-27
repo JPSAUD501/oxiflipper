@@ -231,7 +231,7 @@ pub const SCREENS: &[Pose] = &[
         gallery.comes(&PAIRING).after(60_000)
     }),
     ("format", |gallery| gallery.comes(&FORMAT)),
-    ("battery-low", |gallery| gallery.comes(&BATTERY)),
+    ("battery-empty", |gallery| gallery.comes(&BATTERY)),
     ("welcome", |gallery| gallery.show(Screen::Welcome).after(500)),
     ("shortcuts", |gallery| gallery.show(Screen::Shortcuts)),
     ("file", |gallery| gallery.show(Screen::Files { selected: 141 }).press(&[Key::Ok])),
@@ -253,6 +253,7 @@ pub const MOTIONS: &[Motion] = &[
     ("emitting", |gallery| gallery.show(Screen::Thing(BADGE)).press(&[Key::Ok]), 240),
     ("loading", |gallery| gallery.show(Screen::Checking), 240),
     ("reading", |gallery| gallery.show(Screen::Reading { parts: 11 }), 80),
+    ("time-that-is-left", |gallery| gallery.comes(&BATTERY), 7_000),
     ("journey", |gallery| gallery.show(Screen::Updating { percent: 20 }), 160),
 ];
 
@@ -272,6 +273,7 @@ const fn after(age: u32) -> Moment {
         age,
         name_late: 0,
         ok_down_for: 0,
+        ok_held_for: None,
         reads_all: false,
         names_read: NamesRead::NONE,
         hides_hold: false,

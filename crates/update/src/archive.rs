@@ -19,7 +19,7 @@ pub async fn read_archive<F: Files>(
 ) -> Result<(), Reason> {
     let mut file = files.open(path).await.map_err(Reason::reading)?;
     let mut archive = Archive::new(path);
-    let Workspace { window, input, .. } = work;
+    let (input, window) = work.parts();
     let mut at = 0;
     loop {
         let count = files.read(&mut file, at, input).await.map_err(Reason::reading)?;
