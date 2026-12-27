@@ -32,7 +32,7 @@ pub struct Seen {
 }
 
 /// The lines, by what they had.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Counts {
     pub messages: u32,
     pub requests: u32,
@@ -40,8 +40,14 @@ pub struct Counts {
     pub others: u32,
 }
 
+impl Counts {
+    const NONE: Self = Self { messages: 0, requests: 0, fd: 0, others: 0 };
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum State {
+    /// There is no log.
+    Closed,
     Running,
     /// The person stopped it, and it can go on.
     Stopped,
@@ -64,19 +70,39 @@ pub struct Reading {
 }
 
 impl Reading {
-    pub fn new(files: &mut dyn Files, file: &Line) -> Result<Self, Trouble> {
-        let size = files.size(file.as_str())?;
-        Ok(Self {
-            file: file.clone(),
-            size,
-            from: 0,
-            line: [0; LONGEST],
-            length: 0,
-            start: None,
-            state: State::Running,
-            counts: Counts::default(),
-            seen: [None; ROOM],
-        })
+    pub const CLOSED: Self = Self {
+        file: Line::new(),
+        size: 0,
+        from: 0,
+        line: [0; LONGEST],
+        length: 0,
+        start: None,
+        state: State::Closed,
+        counts: Counts::NONE,
+        seen: [None; ROOM],
+    };
+
+    pub fn begin(&mut self, files: &mut dyn Files, file: &Line) -> Result<(), Trouble> {
+        self.state = State::Closed;
+        self.size = files.size(file.as_str())?;
+        self.file.clone_from(file);
+        (self.from, self.length, self.start, self.counts) = (0, 0, None, Counts::NONE);
+        self.seen.fill(None);
+        self.state = State::Running;
+        Ok(())
+    }
+
+    /// It, when there is a log.
+    pub fn open(&self) -> Option<&Self> {
+        (self.state != State::Closed).then_some(self)
+    }
+
+    pub fn open_mut(&mut self) -> Option<&mut Self> {
+        (self.state != State::Closed).then_some(self)
+    }
+
+    pub const fn close(&mut self) {
+        self.state = State::Closed;
     }
 
     pub fn percent(&self) -> u8 {

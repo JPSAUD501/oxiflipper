@@ -2,15 +2,15 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Line, Weight};
+use oxiflipper_design::{Line, Weight, cut};
 
-use crate::signs::width;
+use crate::{
+    digits::{EXACT, SURE, first_digits, rounded},
+    signs::width,
+};
 
-/// As many digits as an `f64` holds for sure. What comes after them is made up, and is why some calculators say that
-/// 0.1 + 0.2 is 0.30000000000000004.
-const DIGITS: usize = 15;
-/// With this many, no two numbers are written the same.
-const EXACT: usize = 17;
+/// What comes after these digits is made up, and is why some calculators say that 0.1 + 0.2 is 0.30000000000000004.
+const DIGITS: usize = SURE;
 /// From here on zeros after the point are harder to count than an exponent is to read.
 const LEAST_EXPONENT: i32 = -7;
 
@@ -33,10 +33,10 @@ impl Number {
         if !value.is_finite() {
             return None;
         }
-        let near = Self::cut(value, DIGITS)?;
+        let near = Self::cut(value, DIGITS);
         // Digits up to the last one, and still not the same number.
         let goes_on = near.count == DIGITS && tidy(value) != value;
-        if goes_on { Some(Self { goes_on, ..Self::cut(value, EXACT)? }) } else { Some(near) }
+        if goes_on { Some(Self { goes_on, ..Self::cut(value, EXACT) }) } else { Some(near) }
     }
 
     /// `whole` × 10^`power`. An app that needs no more than this leaves out all that reads and writes an `f64`, which is
@@ -51,14 +51,13 @@ impl Number {
     }
 
     /// The first digits of a number that is rounded to this many.
-    fn cut(value: f64, rounded: usize) -> Option<Self> {
-        let text = Line::from_format(format_args!("{:.*e}", rounded - 1, value.abs()));
-        let (mantissa, exponent) = text.as_str().split_once('e')?;
+    fn cut(value: f64, rounded: usize) -> Self {
+        let (first, exponent) = first_digits(value, rounded);
         let mut digits = [0; DIGITS];
-        digits.iter_mut().zip(mantissa.bytes().filter(u8::is_ascii_digit)).for_each(|(to, from)| *to = from);
+        digits.iter_mut().zip(first).for_each(|(to, digit)| *to = b'0' + digit);
         let count = digits.iter().rposition(|digit| *digit != b'0').map_or(0, |last| last + 1);
         let is_negative = value < 0.0 && count > 0;
-        Some(Self { is_negative, digits, count, exponent: exponent.parse().ok()?, goes_on: false })
+        Self { is_negative, digits, count, exponent, goes_on: false }
     }
 
     /// With at most this many digits. What is left out is after "…", and not rounded: 2 / 3 is 0.666… and not 0.667….
@@ -130,15 +129,13 @@ impl Number {
 /// its signs. A break between words would leave a "-" alone, and take all of the digits to the next line.
 pub fn halves(text: &str, room: i32, weight: Weight) -> [&str; 2] {
     let ends = text.char_indices().map(|(at, _)| at).chain([text.len()]);
-    let end = ends.take_while(|end| width(&text[..*end], weight) <= room).last().unwrap_or(0);
-    let (first, rest) = text.split_at(end);
-    [first, rest]
+    let end = ends.take_while(|end| width(cut(text, ..*end), weight) <= room).last().unwrap_or(0);
+    [cut(text, ..end), cut(text, end..)]
 }
 
 /// The nearest number with no more digits than a person sees, so that 434.99999999999994 is 435.
 pub fn tidy(value: f64) -> f64 {
-    let text = Line::from_format(format_args!("{:.*e}", DIGITS - 1, value));
-    text.as_str().parse().unwrap_or(value)
+    if value.is_finite() { rounded(value, DIGITS) } else { value }
 }
 
 /// Whole numbers have no last digit that a computer made up.

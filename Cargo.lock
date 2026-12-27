@@ -3215,6 +3215,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-kit",
+ "proptest",
 ]
 
 [[package]]

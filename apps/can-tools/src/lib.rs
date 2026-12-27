@@ -34,7 +34,7 @@ pub struct CanTools {
     asked: Asked,
     /// What was typed last. The next message is often almost the same.
     bytes: Bytes,
-    log: Option<Reading>,
+    log: Reading,
     /// When the work that goes on in pieces began.
     since: u32,
     /// Where the person was looking for a log the last time.
@@ -179,9 +179,9 @@ impl CanTools {
 
     fn begin_log(&mut self, file: &Line, with: &mut With<'_>) -> Change {
         self.last_log = Some(file.clone());
-        match Reading::new(with.files, file) {
-            Ok(reading) => {
-                (self.log, self.since) = (Some(reading), with.now);
+        match self.log.begin(with.files, file) {
+            Ok(()) => {
+                self.since = with.now;
                 self.open_to(Screen::Log { selected: 0 })
             }
             Err(trouble) => self.open_to(Screen::NoLog(trouble)),
@@ -342,7 +342,7 @@ impl CanTools {
     }
 
     fn touch_log(&mut self, selected: usize, touch: Touch, is_ok: bool, now: u32) -> Change {
-        let Some(log) = &mut self.log else { return Change::Stay };
+        let Some(log) = self.log.open_mut() else { return Change::Stay };
         match (selected, log.state) {
             (0, State::Stopped) if is_ok => {
                 (log.state, self.since) = (State::Running, now);
@@ -358,9 +358,9 @@ impl CanTools {
     }
 
     fn read_log(&mut self, with: &mut With<'_>) -> Change {
-        let Some(log) = &mut self.log else { return Change::Stay };
+        let Some(log) = self.log.open_mut() else { return Change::Stay };
         if let Err(trouble) = log.go_on(with.files, &self.kept) {
-            self.log = None;
+            self.log.close();
             self.screen = Screen::NoLog(trouble);
             return Change::Says(Tell::Failed);
         }
@@ -368,7 +368,7 @@ impl CanTools {
             return Change::Progress;
         }
         if log.counts.messages == 0 {
-            self.log = None;
+            self.log.close();
             self.screen = Screen::NoMessages;
             return Change::Says(Tell::Failed);
         }
@@ -377,7 +377,7 @@ impl CanTools {
 
     /// Goes home, or closes the app when it was opened with a file.
     fn leave_log(&mut self) -> Option<Change> {
-        self.log = None;
+        self.log.close();
         if self.has_no_home { None } else { Some(self.go_back_to(Screen::Home)) }
     }
 }
@@ -402,23 +402,25 @@ impl App for CanTools {
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            screen: Screen::Home,
-            home: 0,
-            kept: Kept::new(with.files),
-            draft: Draft::new(),
-            asked: Asked::Log,
-            bytes: Bytes::default(),
-            log: None,
-            since: with.now,
-            last_log: None,
-            has_no_home: file.is_some(),
-        };
+    const CLOSED: Option<Self> = Some(Self {
+        screen: Screen::Home,
+        home: 0,
+        kept: Kept::NONE,
+        draft: Draft::new(),
+        asked: Asked::Log,
+        bytes: Bytes::EMPTY,
+        log: Reading::CLOSED,
+        since: 0,
+        last_log: None,
+        has_no_home: false,
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
+        self.kept.open(with.files);
+        (self.since, self.has_no_home) = (with.now, file.is_some());
         if let Some(file) = file {
-            app.open_file(file, with);
+            self.open_file(file, with);
         }
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -527,8 +529,8 @@ impl App for CanTools {
             }
             Screen::Log { .. } => {
                 // The first one stops it, and what was found stays.
-                if let Some(log) = self.log.as_mut().filter(|log| log.state == State::Running) {
-                    log.state = State::Stopped;
+                if self.log.state == State::Running {
+                    self.log.state = State::Stopped;
                     self.screen = Screen::Log { selected: 0 };
                     return Some(Change::Moved);
                 }
@@ -573,7 +575,7 @@ impl App for CanTools {
     }
 
     fn wakes(&self) -> Option<u32> {
-        let is_reading = self.log.as_ref().is_some_and(|log| log.state == State::Running);
+        let is_reading = self.log.state == State::Running;
         // A time that is over is now.
         (!self.kept.is_ready() || is_reading).then_some(self.since)
     }
@@ -587,7 +589,7 @@ impl App for CanTools {
         match self.screen {
             _ if !self.kept.is_ready() || !was_waiting => Change::Stay,
             Screen::Log { .. } if self.kept.trouble.is_none() && self.kept.signals().next().is_none() => {
-                self.log = None;
+                self.log.close();
                 self.open_to(Screen::NoSignals)
             }
             _ => Change::Opened,
@@ -596,7 +598,9 @@ impl App for CanTools {
 
     /// The signals of the other card are others. What was typed stays.
     fn card_changed(&mut self, with: &mut With<'_>) -> Change {
-        (self.kept, self.log, self.since) = (Kept::new(with.files), None, with.now);
+        self.kept.open(with.files);
+        self.log.close();
+        self.since = with.now;
         match self.screen {
             Screen::Home => Change::Stay,
             Screen::Editor { .. } | Screen::Dbc(_) => Change::Moved,

@@ -14,7 +14,7 @@ mod words;
 pub mod work;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key as Button, Line, List, Row, Touch, View, leap};
-use oxiflipper_keypad::{CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, keep, kept, last_card};
+use oxiflipper_keypad::{CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, exact_text, keep, kept, last_card, read_number};
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
 
 use draw::{Under, draw};
@@ -207,12 +207,12 @@ impl Calculator {
         if self.formula.is_empty() && self.before == 0.0 {
             return formula;
         }
-        Line::from_format(format_args!("{:e} {}", self.before, formula.as_str()))
+        Line::from_format(format_args!("{} {}", exact_text(self.before).as_str(), formula.as_str()))
     }
 
     fn read(text: &str) -> Option<Self> {
         let (before, formula) = text.split_once(' ').unwrap_or((text, ""));
-        let before = before.parse::<f64>().ok().filter(|before| before.is_finite())?;
+        let before = read_number(before).filter(|before| before.is_finite())?;
         Some(Self { formula: Formula::read(formula)?, before, ..Self::new() })
     }
 }

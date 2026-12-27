@@ -340,10 +340,11 @@ pub struct Bytes {
 
 impl Bytes {
     pub const MOST: usize = LONGEST / 2;
+    pub const EMPTY: Self = Self { bytes: [0; Self::MOST], count: 0 };
 
     /// None is that there are more than [`Bytes::MOST`].
     pub fn new(bytes: &[u8]) -> Option<Self> {
-        let mut new = Self { count: bytes.len(), ..Self::default() };
+        let mut new = Self { count: bytes.len(), ..Self::EMPTY };
         new.bytes.get_mut(..bytes.len())?.copy_from_slice(bytes);
         Some(new)
     }

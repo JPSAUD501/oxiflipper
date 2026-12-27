@@ -62,7 +62,7 @@ impl NewName {
             }
         };
         let mut clean = Line::default();
-        let is_refused = |letter: char| letter.is_control() || "\\/:*?\"<>|".contains(letter);
+        let is_refused = |letter: char| letter.is_control() || matches!(letter, '\\' | '/' | ':' | '*' | '?' | '"' | '<' | '>' | '|');
         // The card refuses a dot or a space at the end, and hides what starts with a dot.
         for letter in word.trim_matches([' ', '.']).chars().take(LONGEST.saturating_sub(rest.count() + 1)) {
             clean.push(if is_refused(letter) { '-' } else { letter });

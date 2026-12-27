@@ -89,7 +89,10 @@ fn signal(sheet: &mut Sheet, said: &Said, language: Language) {
             Some(Preset::Am650) => "AM650",
             Some(Preset::Fm238) => "FM238",
             Some(Preset::Fm476) => "FM476",
-            _ => said.preset.as_str().trim_start_matches("FuriHalSubGhzPreset"),
+            _ => {
+                let name = said.preset.as_str();
+                name.strip_prefix("FuriHalSubGhzPreset").unwrap_or(name)
+            }
         };
         sheet.add(say("Modulation", "Modulação"), format_args!("{preset}"));
     }

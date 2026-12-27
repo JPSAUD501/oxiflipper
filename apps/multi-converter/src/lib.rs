@@ -11,7 +11,7 @@ pub mod unit;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key as Button, Line, List, Row, Touch, View, step};
 use oxiflipper_keypad::{
-    Base, CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, SWAP, keep, kept, last_card,
+    Base, CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, SWAP, keep, kept, last_card, read_number,
 };
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
 
@@ -256,7 +256,7 @@ impl MultiConverter {
             return (Value::Text(from.text(self.whole())), Value::Text(to.text(self.whole())));
         }
         let typed = if self.typed.as_str().is_empty() { "0" } else { self.typed.as_str() };
-        let value = typed.parse().unwrap_or(0.0);
+        let value = read_number(typed).unwrap_or(0.0);
         let to = match self.from.convert(value, self.to) {
             Ok(value) => Number::new(value).map_or(Value::Words(words.too_cold), Value::Number),
             Err(unit::BelowAbsoluteZero) => Value::Words(words.too_cold),

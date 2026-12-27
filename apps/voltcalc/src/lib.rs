@@ -13,7 +13,7 @@ use oxiflipper_design::{
     numerals_width, step, within,
 };
 use oxiflipper_keypad::{
-    CLEAR, Cap, DONE, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, keep, kept, last_card, write,
+    CLEAR, Cap, DONE, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, keep, kept, last_card, read_number, write,
 };
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
 
@@ -132,7 +132,7 @@ fn plain_unit(quantity: Quantity) -> &'static str {
 }
 
 fn value(text: &Line) -> f64 {
-    text.as_str().parse().unwrap_or(0.0)
+    read_number(text.as_str()).unwrap_or(0.0)
 }
 
 impl Given {

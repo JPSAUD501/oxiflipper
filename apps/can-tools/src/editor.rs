@@ -68,9 +68,9 @@ pub enum Lack {
 
 impl Form {
     /// A number of one byte, as it is in the message.
-    fn new() -> Self {
+    const fn new() -> Self {
         Self {
-            name: Word::default(),
+            name: Word::EMPTY,
             id: None,
             start: 0,
             length: 8,
@@ -78,7 +78,7 @@ impl Form {
             is_signed: false,
             factor: Number::ONE,
             offset: Number::ZERO,
-            unit: Word::default(),
+            unit: Word::EMPTY,
             least: Number::ZERO,
             most: Number::ZERO,
         }
@@ -102,7 +102,7 @@ impl Form {
 }
 
 impl Draft {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         Self { file: None, before: Form::new(), now: Form::new() }
     }
 
@@ -189,19 +189,23 @@ impl Draft {
     /// What OK asks for on this row.
     pub fn question(&self, field: Field, words: &'static Words) -> Option<Ask> {
         let now = &self.now;
-        let text = |title, longest, text: &dyn fmt::Display| Ask::Text {
+        let number = |title, number: Number| Ask::Text {
             title,
-            longest,
-            text: Line::from_format(format_args!("{text}")),
+            longest: Word::LONGEST,
+            text: words.language.number(number),
         };
-        let number = |number: Number| words.language.number(number);
         // A new ID begins with nothing, so that nobody has to take a 0 away.
-        let id = now.id.map_or(Line::default(), |id| Line::from_format(format_args!("{id}")));
-        let decimal_id = now.id.map_or(Line::default(), |id| Line::from_format(format_args!("{}", id.dbc())));
+        let id = |title, id: Option<&dyn fmt::Display>| Ask::Text {
+            title,
+            longest: 10,
+            text: id.map_or(Line::new(), |id| Line::from_format(format_args!("{id}"))),
+        };
         Some(match field {
-            Field::Name => text(words.name, Word::LONGEST, &now.name.as_str()),
-            Field::Id => text(words.id, 10, &id.as_str()),
-            Field::DecimalId => text(words.decimal_id, 10, &decimal_id.as_str()),
+            Field::Name => {
+                Ask::Text { title: words.name, longest: Word::LONGEST, text: Line::of(now.name.as_str()) }
+            }
+            Field::Id => id(words.id, now.id.as_ref().map(|id| id as _)),
+            Field::DecimalId => id(words.decimal_id, now.id.map(Id::dbc).as_ref().map(|id| id as _)),
             Field::Start => {
                 let most = i32::from(Bits::MOST) - 1;
                 Ask::Number { title: words.start, least: 0, most, number: now.start.into(), unit: "" }
@@ -210,13 +214,13 @@ impl Draft {
                 let most = Bits::MOST.into();
                 Ask::Number { title: words.length, least: 1, most, number: now.length.into(), unit: "" }
             }
-            Field::Factor => text(words.factor, Word::LONGEST, &number(now.factor).as_str()),
-            Field::Offset => text(words.offset, Word::LONGEST, &number(now.offset).as_str()),
+            Field::Factor => number(words.factor, now.factor),
+            Field::Offset => number(words.offset, now.offset),
             Field::Unit => {
                 Ask::Optional { title: words.unit, longest: Word::LONGEST, text: Line::of(now.unit.as_str()) }
             }
-            Field::Least => text(words.least, Word::LONGEST, &number(now.least).as_str()),
-            Field::Most => text(words.most, Word::LONGEST, &number(now.most).as_str()),
+            Field::Least => number(words.least, now.least),
+            Field::Most => number(words.most, now.most),
             Field::Order | Field::Signed | Field::Dbc | Field::Undo | Field::Delete | Field::Save => return None,
         })
     }
