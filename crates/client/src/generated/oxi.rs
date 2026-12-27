@@ -7783,6 +7783,8 @@ pub mod actor {
         Header = 2,
         /// A simulated device. Nothing that it does is real.
         Simulator = 3,
+        /// An app on the device that carries the bytes, over a wire or a radio of its own.
+        App = 4,
     }
     impl Way {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -7795,6 +7797,7 @@ pub mod actor {
                 Self::Bluetooth => "BLUETOOTH",
                 Self::Header => "HEADER",
                 Self::Simulator => "SIMULATOR",
+                Self::App => "APP",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -7804,6 +7807,7 @@ pub mod actor {
                 "BLUETOOTH" => Some(Self::Bluetooth),
                 "HEADER" => Some(Self::Header),
                 "SIMULATOR" => Some(Self::Simulator),
+                "APP" => Some(Self::App),
                 _ => None,
             }
         }

@@ -4,7 +4,7 @@ use crate::{
     Refusal, Right,
     bluetooth::Name,
     ccid::{Atr, Status},
-    hid::{Report, UsbIdentity},
+    hid::{DiskIdentity, Report, UsbIdentity},
 };
 
 /// What the device is to a computer, by the cable. It is one thing at a time, and the firmware's own port comes back when
@@ -49,7 +49,8 @@ pub enum UsbRole<'a> {
     Serial,
     /// Two of them.
     TwoSerials,
-    /// A disk with what is in this file, which is an image of one. The name is as [`Files`](crate::Files) takes it.
+    /// A disk with what is in this file, which is an image of one. The name is as [`Files`](crate::Files) takes it. With the
+    /// identity that is there by default, the computer tells one file from another by the name.
     /// [`News::Disk`](crate::News::Disk) says how much goes through, and it ends with
     /// [`Ending::Whole`](crate::Ending::Whole) when the person ejects it on the computer.
     Disk { file: &'a str, is_read_only: bool, identity: &'a DiskIdentity },
@@ -68,18 +69,6 @@ pub struct SmartCard {
     pub reader: Option<UsbIdentity>,
     /// How the card says hello when it is turned on.
     pub hello: Atr,
-}
-
-/// What a disk says of itself.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct DiskIdentity {
-    pub usb: UsbIdentity,
-    /// The number of this one. An empty one is that of the device.
-    pub serial: Name<31>,
-    /// These three are what a computer shows as the name of the disk.
-    pub maker: Name<8>,
-    pub model: Name<16>,
-    pub revision: Name<4>,
 }
 
 /// A device of a class of its own: a game controller, a MIDI instrument, a debugger.
@@ -150,18 +139,6 @@ pub struct Request {
     pub index: u16,
     /// How much the computer takes at most, or how much came with it.
     pub length: u16,
-}
-
-impl Default for DiskIdentity {
-    fn default() -> Self {
-        Self {
-            usb: UsbIdentity::default(),
-            serial: Name::EMPTY,
-            maker: Name::new("Flipper"),
-            model: Name::new("Mass Storage"),
-            revision: Name::new("1.0"),
-        }
-    }
 }
 
 impl<'a> UsbClass<'a> {

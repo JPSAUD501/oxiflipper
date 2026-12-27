@@ -7,6 +7,7 @@ device-lint = [
     "--package=oxiflipper-app",
     "--package=oxiflipper-app-air",
     "--package=oxiflipper-app-bluetooth",
+    "--package=oxiflipper-app-cable",
     "--package=oxiflipper-app-cards",
     "--package=oxiflipper-app-nfc",
     "--package=oxiflipper-apps",

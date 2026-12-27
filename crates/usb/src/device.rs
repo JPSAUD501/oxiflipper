@@ -10,6 +10,7 @@ use embassy_usb::{
     control::{InResponse, OutResponse, Request},
     descriptor::{SynchronizationType, UsageType},
     driver::{Direction, Driver, Endpoint, EndpointAddress, EndpointIn, EndpointInterval, EndpointType},
+    types::StringIndex,
 };
 
 use crate::{GAP, Gone, Line, RELEASE};
@@ -28,7 +29,11 @@ pub(crate) trait Role {
     /// The computer set the device up, or woke, and is there from now on.
     fn begins(&self) {}
     fn told(&self, line: &Line, request: Request, data: &[u8]) -> Option<()>;
-    fn asked<'a>(&self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]>;
+    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]>;
+    /// A name that is only of this role, by its number.
+    fn text(&self, _: u8) -> Option<&str> {
+        None
+    }
 }
 
 /// Where a role lives for as long as the computer sees it.
@@ -139,7 +144,11 @@ pub(crate) async fn settle(line: &Line, endpoint: &mut impl EndpointIn) -> Resul
     Ok(())
 }
 
-fn describe<'d, D: Driver<'d>>(it: &mut InterfaceAltBuilder<'_, 'd, D>, endpoint: &impl Endpoint, interval: u8) {
+pub(crate) fn describe<'d, D: Driver<'d>>(
+    it: &mut InterfaceAltBuilder<'_, 'd, D>,
+    endpoint: &impl Endpoint,
+    interval: u8,
+) {
     let (synchronization, usage) = (SynchronizationType::NoSynchronization, UsageType::DataEndpoint);
     it.endpoint_descriptor_raw(&endpoint.info(), interval, synchronization, usage, &[]);
 }
@@ -176,6 +185,7 @@ impl<'d, D: Driver<'d>> Device<'d, D> {
     ///
     /// It is not [`run`](Self::run), whose timers only take the waker of a task.
     pub fn finish(&mut self) {
+        self.line.ends();
         let _ = poll_once(async {
             loop {
                 self.usb.run_until_suspend().await;
@@ -233,6 +243,10 @@ impl Handler for Requests<'_> {
         if kind == DEVICE {
             self.line.was_asked();
         }
+    }
+
+    fn get_string(&mut self, index: StringIndex, _: u16) -> Option<&str> {
+        self.role?.text(index.0)
     }
 
     fn control_out(&mut self, request: Request, data: &[u8]) -> Option<OutResponse> {

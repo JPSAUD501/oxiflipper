@@ -24,6 +24,7 @@ publish = false
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-app-air = { path = "crates/app-air" }
 oxiflipper-app-bluetooth = { path = "crates/app-bluetooth" }
+oxiflipper-app-cable = { path = "crates/app-cable" }
 oxiflipper-app-cards = { path = "crates/app-cards" }
 oxiflipper-app-nfc = { path = "crates/app-nfc" }
 oxiflipper-apps = { path = "crates/apps" }
@@ -103,7 +104,7 @@ embassy-time-driver = { git = "https://github.com/embassy-rs/embassy", rev = "8d
 embassy-time-queue-utils = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f" }
 # The sine and the like, which Rust only has where there is a system.
 libm = { version = "0.2.15", default-features = false }
-embassy-usb = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f", default-features = false, features = ["device"] }
+embassy-usb = { git = "https://github.com/embassy-rs/embassy", rev = "8d6bfc1a2c7ca3bc932d3f9ac899db6d81b7508f", default-features = false, features = ["device", "max-interface-count-8"] }
 # Only for tests, so none of it reaches the device.
 proptest = { version = "1.12.0", default-features = false, features = ["std"] }
 # Only for what talks to the oracle.

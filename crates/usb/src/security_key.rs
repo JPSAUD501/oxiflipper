@@ -73,7 +73,7 @@ impl Role for SecurityKeyState {
         (hid::is_of_class(request) && request.request == hid::SET_IDLE).then_some(())
     }
 
-    fn asked<'a>(&self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
+    fn asked<'a>(&'a self, request: Request, room: &'a mut [u8]) -> Option<&'a [u8]> {
         hid::asked(request, &REPORT_MAP, room)
     }
 }

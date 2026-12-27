@@ -81,6 +81,8 @@ pub struct Lender<'u, R: Copy> {
     role: R,
     loans: &'u Loans,
     claim: Option<Claim<'u, R>>,
+    /// Which of all the wishes was the last one of this. None had 0.
+    number: u32,
 }
 
 impl Loans {
@@ -259,10 +261,19 @@ impl<F: ImageFile> AsyncBlockDevice for Door<'_, F> {
 
 impl<'u, R: Copy> Lender<'u, R> {
     pub const fn new(users: &'u Users<R>, role: R, loans: &'u Loans) -> Self {
-        Self { users, role, loans, claim: None }
+        Self { users, role, loans, claim: None, number: 0 }
+    }
+
+    /// Another one of these may have lent a file since.
+    fn is_last(&self) -> bool {
+        self.loans.table.borrow().number == self.number
     }
 
     fn look(&mut self) -> disk::State {
+        if !self.is_last() {
+            self.claim = None;
+            return disk::State::Over(if self.number == 0 { End::Stopped } else { End::Taken });
+        }
         let table = self.loans.table.borrow();
         let end = match (&self.claim, table.end) {
             (_, Some(end)) => end,
@@ -297,7 +308,8 @@ impl<R: Copy> disk::Disk for Lender<'_, R> {
         self.claim = Some(claim);
         // The role is there only after this.
         let mut table = self.loans.table.borrow_mut();
-        table.number = table.number.wrapping_add(1);
+        table.number = table.number.wrapping_add(1).max(1);
+        self.number = table.number;
         table.wish = Some(Wish { path, is_read_only: image.is_read_only, identity: image.identity.copied() });
         (table.was_here, table.passed, table.end) = (false, Passed::default(), None);
         Ok(())
@@ -317,7 +329,9 @@ impl<R: Copy> disk::Disk for Lender<'_, R> {
     }
 
     fn rest(&mut self) {
-        self.loans.table.borrow_mut().wish = None;
+        if self.is_last() {
+            self.loans.table.borrow_mut().wish = None;
+        }
         self.claim = None;
     }
 

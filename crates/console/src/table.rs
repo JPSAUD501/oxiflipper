@@ -142,6 +142,12 @@ pub trait Commands {
     /// that opens a command line does so when this has nothing against it, and never runs.
     fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong>;
 
+    /// A line of the main command line with a name that is in no list, for commands that come and go while the device is
+    /// on. None is that it is not known here either.
+    fn other(&mut self, _name: &str, _rest: &str) -> Option<Self::Run> {
+        None
+    }
+
     fn effect(run: &Self::Run) -> Effect;
 
     fn hears(_: &Self::Run) -> Hears {
@@ -179,6 +185,11 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
         } else {
             self.1.start(command, arguments).map(Either::Second)
         }
+    }
+
+    fn other(&mut self, name: &str, rest: &str) -> Option<Self::Run> {
+        let first = self.0.other(name, rest).map(Either::First);
+        first.or_else(|| self.1.other(name, rest).map(Either::Second))
     }
 
     fn effect(run: &Self::Run) -> Effect {

@@ -5,6 +5,8 @@
 
 pub mod app_air;
 pub mod app_bluetooth;
+#[expect(dead_code, reason = "nobody starts it yet")]
+pub mod app_cable;
 pub mod app_cards;
 pub mod app_nfc;
 pub mod app_secrets;
