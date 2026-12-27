@@ -349,13 +349,14 @@ The light of the display goes off half a minute after the last key, and not whil
 
 Motion says where a thing came from and where it went. Everything may move, in one language, so that a person who saw one screen open knows how all of them do.
 
-**What moves in a moment** has a picture every 33 ms, `FRAME`, and is over in 100 to 160 ms. **What goes on slowly**, such as a wave or a fin, has one every 80 ms, `STEP`. Both go by the clock and not by a count, so a slow device shows fewer pictures and is not late. How long this display takes to change a dot is **Assumed**: nobody measured it yet, so each time is one constant, in [`motion`](../../crates/design/src/motion.rs) or [`passage`](../../crates/design/src/passage.rs).
+**What moves in a moment** has a picture every 33 ms, `FRAME`. What a key moves is at rest after 100 to 200 ms. **What goes on slowly**, such as a wave or a fin, has one every 80 ms, `STEP`. Both go by the clock and not by a count, so a slow device shows fewer pictures and is not late. How long this display takes to change a dot is **Assumed**: nobody measured it yet, so each time is a constant that counts in `FRAME`, at the top of [`passage`](../../crates/design/src/passage.rs), [`glide`](../../crates/design/src/glide.rs) or [`ends`](../../crates/design/src/scene/ends.rs).
 
 - **It starts fast and settles.** The first picture is already a third of the way there, and what is left gets smaller with the square of the time. Nothing overshoots, and nothing waits before it starts.
 - **Areas move, and thin things do not.** This display follows slowly, so a letter that slides is a smear. An edge goes over the picture, and behind it every letter is where it stays. So most dots change once, and the person reads while it still moves.
 - **It never keeps a key waiting.** What a key does is on the next picture. The next key acts on the new screen, also in the middle of the way there, and what is on the display goes on from where it is: nothing jumps, and no key is lost. A radio job with timing goes before a picture.
 - **The title, the tabs and what the keys do are never late.** Within an area they are there with the first picture, and only what is between them moves. What is the same on both sides stays still.
-- **It ends.** Nothing goes on moving on a screen that waits for the person, except the dolphin, a name too long for its place, and a picture that shows them what to do. The last picture is the one that would be there without any motion, and a program and `cargo screens` only see that one.
+- **One thing moves after the other.** First the screen comes, then what is on it moves, and what became of a job comes last. The bar, the marker of a tab and the arrows of a value glide to their new place, and they wait while the screen is on its way.
+- **It ends.** Nothing goes on moving on a screen that waits for the person, except the dolphin, a name too long for its place, and a picture that shows them what to do. The last picture is the one that would be there without any motion, and a program and `cargo screens` only see that one. A piece that draws by time says when its next picture is due with `Canvas::moves`, and a screen where nothing does is left alone. A test of the catalog holds every screen to that.
 - **The person decides.** Motion is a setting of the display. With Less, one picture is there and then the next one is, and only what goes on or takes long moves.
 
 ### From one picture to the next
@@ -386,8 +387,8 @@ What begins to send, and an alarm, are there at once: neither is a moment for a 
 | Sending, or answering a reader | Waves go out from the picture | While it lasts |
 | Listening, or waiting for something to come near | Waves come in | While it lasts |
 | OK is held on the passport | The dolphin goes down and up with the water, and blinks | While OK is held |
-| It worked | The check is written, and shines | 0.4 s |
-| It did not, or the passcode is wrong | The warning, or the passcode, shakes | 0.3 s |
+| It worked | What went on folds into a line, the line becomes the check, and it shines | 0.6 s |
+| It did not, or the passcode is wrong | The line rises to the warning, which shakes. The passcode shakes where it is | 0.6 s, or 0.3 s |
 | The first start, an empty list, the end of a long job | The dolphin goes around its circle once | 0.4 s |
 
 It says something: waves say which way a signal goes, the sea says how far, and the fin says that it did not hang. Nothing is there only to be pretty, except the dolphin in the moments that are its own.

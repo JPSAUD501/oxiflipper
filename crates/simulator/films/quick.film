@@ -1,0 +1,12 @@
+# What is one key away: hold Back.
+wait 600
+hold back 700
+screen quick
+wait 800
+press down ok
+wait 900
+press ok
+wait 900
+press back
+screen home.favorites
+wait 800

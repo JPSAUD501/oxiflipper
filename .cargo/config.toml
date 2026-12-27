@@ -103,6 +103,8 @@ device-lint = [
     "--", "--deny", "warnings",
 ]
 screens = "run --quiet --package oxiflipper-simulator -- screens"
+# cargo film NAME FOLDER: crates/simulator/films/README.md
+film = "run --quiet --package oxiflipper-simulator -- film"
 gallery = "run --quiet --package oxiflipper-simulator -- gallery"
 brand = "run --quiet --package oxiflipper-simulator -- brand"
 # Our protocols against Momentum's own code. tools/oracle/README.md says what to build first.
