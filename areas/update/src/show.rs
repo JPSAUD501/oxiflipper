@@ -63,11 +63,11 @@ impl Update {
                 to.view("ready", &View { action, more, ..View::new(title, content) });
             }
             Screen::Nothing => {
-                let is_newest = self.newest.is_some() && self.newest <= packages::version(self.here.as_str());
+                let is_newest = self.newest.is_some() && self.newest <= packages::version(self.here());
                 let (icon, heading, body) = if is_newest {
-                    (Icon::Check, UP_TO_DATE, words::is_newest(self.here.as_str(), language))
+                    (Icon::Check, UP_TO_DATE, words::is_newest(self.here(), language))
                 } else {
-                    (Icon::Update, NOTHING_NEW, words::you_have(self.here.as_str(), language))
+                    (Icon::Update, NOTHING_NEW, words::you_have(self.here(), language))
                 };
                 let content = message(Picture::Icon(icon), say(heading), body.as_str());
                 to.view("none", &View { more, ..View::new(title, content) });
@@ -134,7 +134,7 @@ impl Update {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(package) = self.packages.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
                     let is_here =
-                        package.version().is_some() && package.version() == packages::version(self.here.as_str());
+                        package.version().is_some() && package.version() == packages::version(self.here());
                     let icon = match package.wrong {
                         Some(_) => Icon::Warning,
                         None if is_here => Icon::Check,
@@ -377,7 +377,7 @@ impl Update {
                 to.view("repair.stopped", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
             }
             Screen::NotRepaired(code) => {
-                let no_package = words::no_package(self.here.as_str(), language);
+                let no_package = words::no_package(self.here(), language);
                 let (heading, body) = match code {
                     ProblemCode::NotFound => (no_package.as_str(), say(COPY_IT)),
                     ProblemCode::Invalid => (say(DAMAGED), say(COPY_AGAIN)),
@@ -392,7 +392,7 @@ impl Update {
 
     /// What there is to know about the package before it is installed.
     fn about_it(&self) -> Both {
-        let here = packages::version(self.here.as_str());
+        let here = packages::version(self.here());
         match self.chosen.as_ref().and_then(Package::version) {
             None => OTHER,
             version if version == here => SAME,

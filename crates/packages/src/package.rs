@@ -81,11 +81,17 @@ pub fn called(info: &str) -> Text<40> {
 }
 
 /// The newest ones that were found, those of ours before others.
-#[derive(Clone, Debug, Default, Stays)]
+#[derive(Clone, Debug, Stays)]
 pub struct Packages {
     each: [Option<Package>; Self::MOST],
     /// There were more.
     pub is_cut: bool,
+}
+
+impl Default for Packages {
+    fn default() -> Self {
+        Self { each: [const { None }; Self::MOST], is_cut: false }
+    }
 }
 
 impl Packages {

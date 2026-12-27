@@ -45,7 +45,10 @@ pub enum Answer {
 }
 
 /// What a thing in the list is known by. It is the same when the list changes.
+///
+/// Which of them it is takes one byte, so a list with nothing in it is that byte everywhere, and is made where it stays.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
+#[repr(u8)]
 pub enum Key {
     /// The id that is in its file.
     Mod(Text<32>),

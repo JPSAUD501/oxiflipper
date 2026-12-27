@@ -11,7 +11,7 @@ use oxiflipper_updating::Reader;
 
 use crate::{Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Recovery, Screen, Update};
 
-const HERE: &str = "1.3.0";
+pub(crate) const HERE: &str = "1.3.0";
 
 fn package(name: &str, folder: &str) -> Package {
     Package {
@@ -29,7 +29,7 @@ fn newer() -> Package {
 }
 
 fn on(screen: Screen) -> Update {
-    Update { here: Text::of(HERE), has_looked: true, ..Update::new(screen, true) }
+    Update { is_made_up: true, has_looked: true, ..Update::new(screen, true) }
 }
 
 fn with(package: Package, screen: Screen) -> Update {
