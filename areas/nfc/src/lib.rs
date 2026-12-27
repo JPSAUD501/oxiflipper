@@ -34,17 +34,24 @@ mod work;
 
 use asked::{Asked, name_of};
 use card::{Acts, Does, Felica, Find, Lacks, Second, Secrets, folder};
-pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid};
+pub use card::{Classic, InHand, Kind, New, Number, Numbers, Plus, Uid, Unread};
 pub use facts::{Fact, Style, Value, What, Word};
 pub use held::Held;
-pub use job::{Ports, work};
+use job::raw::PATIENCE;
+pub use job::{Ports, converse, typed, work};
+
+/// Between a command that asks a card one thing at a time and the job that has it.
+pub mod line {
+    pub use crate::job::line::{Answer, Choose, Chosen, Line, Question};
+}
+
 pub use known::{About, Called, Known, Missing};
 use screen::{Hand, Place, Purpose, Rows, SaveLog, Screen, Then, Undoing, Way};
 pub use terms::{Name, Term};
 pub use work::{
-    Answers, As, Commands, Copied, Data, Edit, Entry as Row, Exchange, Found, How, Level, Lines, LogWindow, Method,
-    Note, Opening, Opens, Paged, Part, Place as Where, Risk, Secret, Source, Talked, There, Told as Facts, Unlocked,
-    Wants, Window, Work, Written,
+    Answers, As, Chip, Commands, Copied, Data, Edit, Entry as Row, Exchange, Found, How, Level, Lines, LogWindow,
+    Method, Note, Opening, Opens, Paged, Part, Place as Where, Risk, Room, Secret, Source, Talked, There,
+    Told as Facts, Unlocked, Wants, Window, Work, Written,
 };
 
 /// Where cards are saved, here and in Momentum.
@@ -277,6 +284,17 @@ impl Nfc {
     /// Whether a copy of the card in hand is written page by page.
     fn has_pages(&self) -> bool {
         self.hand.card().is_some_and(|hand| matches!(hand.kind, Kind::Ultralight { .. }))
+    }
+
+    /// Whether the person typed something, or got a password from a reader, that nobody did anything with yet.
+    fn is_typing(&self) -> bool {
+        match &self.screen {
+            Screen::Naming { naming, .. } => naming.is_typing(),
+            Screen::Password { .. } | Screen::Bytes { .. } => true,
+            Screen::Numbers { .. } => self.draft != self.hand.card().map(Numbers::of),
+            Screen::OpenReady { .. } | Screen::Unlocking { .. } => matches!(self.method, Method::Reader(_)),
+            _ => false,
+        }
     }
 
     fn homes(&self) -> &'static [Home] {
@@ -909,6 +927,7 @@ impl Nfc {
             // It is what somebody named, and what goes on with it is next.
             Work::Use { .. }
             | Work::Bytes { .. }
+            | Work::Contents { .. }
             | Work::CopyTo { .. }
             | Work::Store { .. }
             | Work::OpenIt { .. }
@@ -990,7 +1009,7 @@ impl Nfc {
             }
             (_, Told::Found(Found::Facts(facts))) => {
                 if let Some(asked) = &mut self.asked {
-                    asked.told = facts;
+                    (asked.told, asked.is_told) = (facts, true);
                 }
                 Change::Stay.into()
             }
@@ -1040,7 +1059,12 @@ impl Nfc {
                 Change::Stay.into()
             }
             (
-                Work::Bytes { .. } | Work::CopyTo { .. } | Work::Edit { .. } | Work::Keep { .. } | Work::OpenIt { .. },
+                Work::Bytes { .. }
+                | Work::Contents { .. }
+                | Work::CopyTo { .. }
+                | Work::Edit { .. }
+                | Work::Keep { .. }
+                | Work::OpenIt { .. },
                 Told::Over(Ending::Failed(code)),
             ) if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) => {
                 self.fail(Broken::Outside(code))
@@ -1050,14 +1074,23 @@ impl Nfc {
                 _ if matches!(self.screen, Screen::Failed { .. }) => Change::Stay.into(),
                 _ => self.fail(Broken::Outside(code)),
             },
-            // Nobody came in time, and what a program waited for has nothing to show.
-            (Work::Scan { .. }, Told::Over(Ending::Failed(ProblemCode::NotFound))) => self.back(),
+            (Work::Scan { .. }, Told::Found(Found::NoCard)) => self.turn_screen(Screen::NoTag),
+            (Work::Contents { from, .. }, Told::Found(Found::Within(data, window))) => {
+                let scroll = Scroll::at(*from as usize);
+                self.turn_screen(Screen::Data { data, window: Some(window), scroll, is_text: false })
+            }
+            (Work::Contents { .. }, Told::Found(Found::Parts { level, lines, next, total })) => {
+                if let Some(asked) = &mut self.asked {
+                    (asked.told, asked.total) = (Facts { facts: lines, next, ..Facts::default() }, total);
+                }
+                self.turn(Place::Contents(level, 0))
+            }
             (Work::Listen { .. }, Told::Over(Ending::Failed(code)))
                 if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) =>
             {
                 if self.hand.card().is_some() { self.first_screen() } else { self.fail(Broken::Outside(code)) }
             }
-            (_, Told::Found(Found::Speaks(lines, text))) => {
+            (_, Told::Found(Found::Speaks(lines, text, _))) => {
                 if let Some(asked) = &mut self.asked {
                     asked.told.facts = text;
                 }
@@ -1394,17 +1427,19 @@ impl Area for Nfc {
             }
             | Screen::Unlocked(Unlocked::All { .. } | Unlocked::Shown(_) | Unlocked::Already) => signal(Signal::Done),
             Screen::Copying {
-                over: Some(
-                    Copied::Partly(_)
-                    | Copied::Password
-                    | Copied::NoPlace
-                    | Copied::Cut(_)
-                    | Copied::Another
-                    | Copied::Nobody,
-                ),
+                over:
+                    Some(
+                        Copied::Partly(_)
+                        | Copied::Password
+                        | Copied::NoPlace
+                        | Copied::Cut(_)
+                        | Copied::Another
+                        | Copied::Nobody,
+                    ),
                 ..
             }
             | Screen::NotYet
+            | Screen::NoTag
             | Screen::Talking { .. }
             | Screen::Page { .. }
             | Screen::Unlocked(
@@ -1609,8 +1644,12 @@ impl Area for Nfc {
             }
             Screen::Keeping => Work::Keep { path: self.hand.path()?.clone() },
             Screen::Making(new) => Work::Make { new: *new },
-            Screen::Storing { path, new, uid, is_numbered } => {
-                Work::Store { path: path.clone(), new: *new, uid: *uid, is_numbered: *is_numbered }
+            Screen::Storing { path, new, is_numbered } => {
+                Work::Store { path: path.clone(), new: *new, is_numbered: *is_numbered }
+            }
+            Screen::Finding { part, from } => Work::Contents { of: self.source(), part: part.clone(), from: *from },
+            Screen::Details { .. } if let Some(from) = self.asked.as_ref().and_then(Asked::facts_of_hand) => {
+                Work::Facts { from }
             }
             Screen::Editing { edit, revision } => {
                 Work::Edit { path: self.hand.path()?.clone(), edit: *edit, revision: *revision }
@@ -1666,7 +1705,7 @@ impl Area for Nfc {
                 Work::OpenIt { of: self.source(), method: *method, may_lock: *may_lock }
             }
             Screen::Talking { exchange, over: None } => Work::Talk(exchange.clone()),
-            Screen::Page { page, write, over: None } => Work::Page { page: *page, write: *write },
+            Screen::Page { page, write, over: None } => Work::Page { page: *page, write: *write, seconds: PATIENCE },
             Screen::Unlocking { with: Opening::Ready(secret, risk), .. } => {
                 let path = self.hand.path().filter(|_| self.wants == Wants::Hand).cloned();
                 Work::Unlock { secret: *secret, risk: *risk, of: self.wants, path }
@@ -1800,14 +1839,11 @@ impl Area for Nfc {
     /// A card that was read or made is nowhere else but in the draft, and nor is what somebody types, or a password that a
     /// reader said. What a program said itself, it still has.
     fn is_unsaved(&self) -> bool {
-        let hand = self.hand.card();
-        match &self.screen {
-            Screen::Naming { naming, .. } if naming.is_typing() => true,
-            Screen::Password { .. } | Screen::Bytes { .. } => true,
-            Screen::Numbers { .. } if self.draft != hand.map(Numbers::of) => true,
-            Screen::OpenReady { .. } | Screen::Unlocking { .. } if matches!(self.method, Method::Reader(_)) => true,
-            _ => self.is_waiting() && self.kept != Kept::There,
-        }
+        self.is_typing() || self.is_waiting() && self.kept != Kept::There
+    }
+
+    fn is_meant(&self, request: &Request<'_>) -> bool {
+        self.is_about_hand(request) || self.is_saved_already(request)
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {

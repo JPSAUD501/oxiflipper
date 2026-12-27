@@ -948,7 +948,10 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             | Found::Region(_)
             | Found::Waits(_)
             | Found::Tables(_)
-            | Found::Lists(_) => STAY,
+            | Found::Lists(_)
+            // Only a command asks for these.
+            | Found::Pulses(_)
+            | Found::Makers(_) => STAY,
         }
     }
 

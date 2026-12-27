@@ -202,6 +202,8 @@ pub enum Next {
     Wake {
         turns_off: bool,
     },
+    /// Nothing for now, as [`Ask::Wait`].
+    Wait(Cycles),
     Over,
     Fail(Trouble),
 }
@@ -415,6 +417,7 @@ impl AskingCourse {
                 }
                 Next::Wake { turns_off: false } => self.stage = Stage::Block(Block::End),
                 Next::Wake { turns_off } => self.stage = Stage::Wake { turns_off },
+                Next::Wait(time) => return Ask::Wait(time),
                 Next::Over => return Ask::Over,
                 Next::Fail(trouble) => return Ask::Fail(trouble),
             }

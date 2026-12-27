@@ -46,6 +46,7 @@ mod random;
 mod reader;
 mod serial;
 mod settings;
+mod speaker;
 mod stop;
 mod waker;
 mod wires;
@@ -84,6 +85,7 @@ pub use serial::{
     SerialLine, SerialListening, StopBits, Uart,
 };
 pub use settings::{Settings, Store, Stored, Unkept};
+pub use speaker::{Sounding, Speaker, Tone};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;
 pub use wires::{Bus, NoAnswer, Wires};

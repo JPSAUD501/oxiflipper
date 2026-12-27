@@ -40,7 +40,9 @@ pub use jobs::{Ports, run, run_agent, run_editing, run_learning, run_saving, run
 pub use keys::{Heard, Learned, State};
 pub use light::{Light, Out};
 pub use screen::Layer;
-pub use work::{Edit, Found, Given, HearAs, How, Looks, Reason, Through, To, Trouble, What, Which, Work};
+pub use work::{
+    Edit, Found, Given, HearAs, How, Lengths, Looks, Piece, Reason, Through, To, Trouble, What, Which, Work,
+};
 
 use agent::Agent;
 use keys::Keys;

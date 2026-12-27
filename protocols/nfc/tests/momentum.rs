@@ -93,6 +93,7 @@ fn play(reader: &mut impl Reader, answers: &[&str]) -> Vec<(String, u32)> {
                 continue;
             }
             Step::Over => return sent,
+            Step::Wait(_) => continue,
         }
         match answers.next() {
             None | Some(&"-") => reader.heard(Heard::Silence),

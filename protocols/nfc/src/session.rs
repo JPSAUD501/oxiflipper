@@ -78,6 +78,8 @@ pub enum Ask {
         /// Without the field in between, for a card that hears nothing else any more.
         turns_off: bool,
     },
+    /// Nothing for now. The card keeps its field, and the family is asked again after about this long.
+    Wait(Cycles),
     /// There is nothing more to ask.
     Over,
     Fail(Trouble),
@@ -155,6 +157,8 @@ struct Course<C: Choosing> {
     gap: Cycles,
     tries: u8,
     was_off: bool,
+    /// Whether a card has to be chosen when the field comes on.
+    chooses: bool,
     identity: Option<C::Identity>,
 }
 
@@ -184,9 +188,18 @@ impl<C: Choosing, D: Dialog<C::Identity>> Session<C, D> {
             gap: C::WARM_UP,
             tries: 0,
             was_off: false,
+            chooses: true,
             identity: None,
         };
         Self { course, dialog }
+    }
+
+    /// Turns the field off and on, and then talks without choosing a card, for who does that alone. [`Dialog::chosen`] only
+    /// comes when it asks for that with [`Ask::Wake`].
+    pub fn without_choosing(dialog: D) -> Self {
+        let mut session = Self::new(dialog);
+        session.course.chooses = false;
+        session
     }
 
     /// Goes on with the same card and other questions, without choosing it again. Nothing changes when it left.
@@ -253,7 +266,8 @@ impl<C: Choosing, D: Dialog<C::Identity>> Reader for Session<C, D> {
 }
 
 impl<C: Choosing> Course<C> {
-    fn talk(&mut self, dialog: &mut dyn Dialog<C::Identity>) {
+    /// Says how long to wait before it is asked again, when the family has nothing to say yet.
+    fn talk(&mut self, dialog: &mut dyn Dialog<C::Identity>) -> Option<Cycles> {
         self.question.clear();
         self.stage = match dialog.ask(&mut self.question) {
             Ask::Send(question) => {
@@ -266,7 +280,7 @@ impl<C: Choosing> Course<C> {
                 }
             }
             Ask::Wake { turns_off } => {
-                self.tries = 0;
+                (self.tries, self.chooses) = (0, true);
                 if turns_off {
                     Stage::TurnOff(OFF)
                 } else {
@@ -274,9 +288,11 @@ impl<C: Choosing> Course<C> {
                     Stage::Choose
                 }
             }
+            Ask::Wait(time) => return Some(time),
             Ask::Over => Stage::Over(Ok(())),
             Ask::Fail(trouble) => Stage::Over(Err(trouble)),
         };
+        None
     }
 
     /// Starts to look for the card, or for any when none was chosen yet.
@@ -313,12 +329,14 @@ impl<C: Choosing> Course<C> {
     }
 
     fn next(&mut self, dialog: &mut dyn Dialog<C::Identity>) -> Step<'_> {
-        if self.stage == Stage::Talk {
-            self.talk(dialog);
+        if self.stage == Stage::Talk
+            && let Some(time) = self.talk(dialog)
+        {
+            return Step::Wait(time);
         }
         let (gap, listen) = match self.stage {
             stage @ (Stage::TurnOff(_) | Stage::Interrupt) => {
-                self.stage = Stage::Choose;
+                self.stage = if self.chooses { Stage::Choose } else { Stage::Talk };
                 self.was_off = true;
                 self.gap = C::WARM_UP;
                 let Stage::TurnOff(time) = stage else { return Step::Reset(OFF) };

@@ -44,12 +44,12 @@ pub struct There<'r> {
     clock: &'r dyn Clock,
     /// When to ask how loud it is.
     next: u64,
-    pulses: [Pulse; 32],
+    pub pulses: [Pulse; 32],
     /// Which of the pulses nobody looked at yet.
     left: Range<usize>,
 }
 
-enum News {
+pub enum News {
     /// So many, at the start of the pulses.
     Pulses(usize),
     Silence,
@@ -74,7 +74,7 @@ impl<'r> There<'r> {
         }
     }
 
-    async fn news(&mut self) -> News {
+    pub async fn news(&mut self) -> News {
         let left = self.next.saturating_sub(self.clock.now());
         if left > 0
             && let Some(heard) = self.clock.within(left, || self.ears.hear(&mut self.pulses)).await
@@ -100,7 +100,7 @@ impl<'r> There<'r> {
     }
 }
 
-fn tune(radio: &mut dyn Radio, setting: &Setting, preset: &Preset, hertz: u32) -> Result<Used, Untuned> {
+pub fn tune(radio: &mut dyn Radio, setting: &Setting, preset: &Preset, hertz: u32) -> Result<Used, Untuned> {
     let registers = preset.registers().bytes();
     radio.tune(&Tuning { hertz, registers, from: setting.antenna, has_sound: setting.has_sound })
 }
@@ -603,11 +603,11 @@ async fn fill(
 }
 
 /// A recording on the card, which says how far it was read.
-struct OnCard<'f, 'p> {
-    files: &'f mut Files<'p>,
-    file: &'f mut File,
-    at: u64,
-    tell: &'f Tell<'f, Found>,
+pub(super) struct OnCard<'f, 'p> {
+    pub files: &'f mut Files<'p>,
+    pub file: &'f mut File,
+    pub at: u64,
+    pub tell: &'f Tell<'f, Found>,
 }
 
 impl Tape for OnCard<'_, '_> {
@@ -618,6 +618,18 @@ impl Tape for OnCard<'_, '_> {
         let count = self.files.read(self.file, self.at, out).await?;
         self.at += count as u64;
         Ok(count)
+    }
+}
+
+/// The carrier with nothing in it, until it is stopped.
+struct Wave;
+
+impl Source for Wave {
+    type Error = Trouble;
+
+    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, Trouble> {
+        out.fill(Pulse::high(1_000_000));
+        Ok(out.len())
     }
 }
 
@@ -780,6 +792,7 @@ enum Out {
     /// They are beside it.
     Bits,
     Recording(File, Place),
+    Wave,
 }
 
 /// How often it goes out, for as long as somebody holds the key or so many times.
@@ -895,9 +908,11 @@ pub async fn send_file(
     let turns = Turns::new(how, change, stop);
     let mut sender = Sender::new(radio.emitter(), permit, stop);
     let least = if how.how == How::Held { least } else { 1 };
+    tell.progress(0, 1);
     let end = match out {
         Out::Code => whole(&mut sender, carrier, Saying(codes), least, || turns.goes_on()).await,
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, || turns.goes_on()).await,
+        Out::Wave => sender.play(carrier, &mut Wave).await,
         Out::Recording(mut file, from) => loop {
             let tape = OnCard { files, file: &mut file, at: from.offset.into(), tell };
             if let Err(error) = sender.play(carrier, &mut WhileWanted(Player::new(tape, from), stop)).await {
@@ -946,6 +961,11 @@ async fn prepare(
         ready(how, &tuned, radio)?;
         press(how, *code, 0, files, cipher, codes).await?;
         return Ok((carrier(&tuned), Out::Code, 1));
+    }
+    if let What::Wave(frequency) = how.what {
+        let tuned = Tuned { frequency, preset: Modulation::Am650.preset(), position: None };
+        ready(how, &tuned, radio)?;
+        return Ok((carrier(&tuned), Out::Wave, 1));
     }
     // The counter of a new one has to be on the card before it is sent.
     let path = path_of(&how.what).ok_or(Trouble::Gone)?;

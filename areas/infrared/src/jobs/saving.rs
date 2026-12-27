@@ -6,7 +6,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_files::{Part, Place, header};
 use oxiflipper_infrared::{File as Kind, KINDS, name};
-use oxiflipper_ports::{Files, Listed, Saving, Stop};
+use oxiflipper_ports::{Files, Folder, Listed, Saving, Stop};
 use oxiflipper_storage::{Error, File, Place as Entries};
 use oxiflipper_ui::{Choice, Ending};
 
@@ -29,7 +29,7 @@ pub async fn run_saving(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &S
     let mut files = ports.files;
     let result = match work {
         Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,
-        Work::Remotes => stop.race(|| remotes(&mut files, tell)).await,
+        Work::Remotes => stop.race(|| remotes(&mut files, SAVED, tell)).await,
         // From the moment that all of it is written it can be there, so this gets to its end and says which it is.
         Work::Save { to, learned } => {
             let saved = match stop.race(|| save(&mut files, to, learned, held, tell)).await {
@@ -116,7 +116,8 @@ impl Entry {
     }
 }
 
-async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
+/// Gives the name of each file of signals in a folder.
+pub(super) async fn remotes(files: &mut Files<'_>, folder: Folder, tell: &Tell<'_, Found>) -> Result<()> {
     let mut from = Entries::default();
     loop {
         let mut found = None;
@@ -133,8 +134,8 @@ async fn remotes(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
             }
             ControlFlow::Continue(())
         };
-        let next = match files.list(SAVED.itself(), from, see).await {
-            // Nobody saved one yet.
+        let next = match files.list(folder.itself(), from, see).await {
+            // Nobody put one there yet.
             Err(Error::NotFound) => return Ok(()),
             next => next?,
         };

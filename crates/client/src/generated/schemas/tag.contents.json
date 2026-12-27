@@ -1,6 +1,6 @@
 {
   "name": "tag.contents",
-  "description": "Reads a part of the memory of a card or a key that is saved.",
+  "description": "Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one of them, as often as it takes, until the answer is `contents`.",
   "effect": "READS",
   "longestMs": 10000,
   "isPlanned": true,
@@ -15,7 +15,13 @@
       "from": {
         "type": "integer",
         "minimum": 0,
-        "maximum": 4294967295
+        "maximum": 4294967295,
+        "description": "The first byte that is wanted, or the first line of `parts`. 0, and then the `next` of the answer."
+      },
+      "part": {
+        "type": "string",
+        "maxLength": 16,
+        "description": "What a line of `parts` begins with, such as \"0.2\". Empty is the card itself."
       }
     },
     "required": [
@@ -35,19 +41,32 @@
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 344,
-        "description": "As many as there are from there on, and 256 at most."
+        "description": "As many as there are from there on, and 256 at most. They end before the first byte that nobody could read."
       },
       "total": {
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "Of all of the memory."
+        "description": "How many bytes there are in all, or how many lines of `parts`."
+      },
+      "parts": {
+        "type": "string",
+        "maxLength": 320,
+        "description": "The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in \"0 app 5A4F44 files=3\", \"0.1 file 2 data 32 bytes read=anyone write=key1\", \"0.1.4 record 16 bytes\", \"0 system 0003 services=12\" or \"0.3 service 090F ring 320 bytes\". One that ends in \"needs_key\" was not read, because the device has no key for it. When the part that was asked for has nothing in it to read, its own line is all there is."
+      },
+      "next": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left."
       }
     },
     "required": [
       "from",
       "contents",
-      "total"
+      "total",
+      "parts",
+      "next"
     ]
   }
 }

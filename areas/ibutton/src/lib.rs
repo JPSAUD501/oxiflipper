@@ -1193,6 +1193,10 @@ impl Area for Ibutton {
         self.has_new() || matches!(self.screen, Screen::Naming { .. } | Screen::Bytes { .. })
     }
 
+    fn is_meant(&self, request: &Request<'_>) -> bool {
+        self.is_about_ours(request)
+    }
+
     fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
         self.begin_asked(request)
     }

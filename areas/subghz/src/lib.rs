@@ -23,7 +23,7 @@ use oxiflipper_ui::{Area, Around, Card, Change, Choice, Door, Ending, Entry, Lea
 
 mod asked;
 mod edit;
-mod facts;
+pub mod facts;
 mod finder;
 mod folder;
 mod folder_list;
@@ -75,9 +75,9 @@ use teach::Stage;
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
-    Changes, Counter, Fault, Finding, Found, Heard, How, Inside, Kind, Learning, List, ListEdit, Listening, Lists,
-    Meaning, Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Strongest, Tables, Wants, Watching,
-    What, Where, Which, Work, Wrong,
+    Burst, Changes, Counter, Fault, Finding, Found, Gives, Heard, How, Inside, Kind, Learning, List, ListEdit,
+    Listening, Lists, Meaning, Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Stream, Strongest,
+    Tables, Wants, Watching, What, Where, Which, Work, Wrong,
 };
 
 /// Where `.sub` files are, here and in Momentum.

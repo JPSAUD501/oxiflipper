@@ -4,7 +4,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_ports::{Files, Stop};
 use oxiflipper_ui::Ending;
 
-use super::{DRAFT, Failure, OTHER, Ports, Result, ending, given, go_out, named, next, open, path_of, recorded};
+use super::{DRAFT, Failure, OTHER, Ports, Result, ending, given, go_out, named, next, open, path_of, recorded, typed};
 use crate::{
     Found, Held, Reason,
     light::{Unlit, find},
@@ -59,6 +59,10 @@ async fn send(
         }
         What::Given(signal) => {
             let signal = given(signal, held).ok_or(Reason::Gone)?;
+            return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
+        }
+        What::Typed(carrier, lengths) => {
+            let signal = typed(*carrier, lengths.iter(), held).ok_or(Reason::Gone)?;
             return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
         }
         What::Saved { path, place } => {

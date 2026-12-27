@@ -13,9 +13,12 @@ use oxiflipper_ui::Language;
 
 use super::{file::place, signature};
 use crate::{
+    card::common_maker,
     facts::{Fact, Style, Value, What},
     held::Dump,
     known::{About, Known, Missing, Said, each, name},
+    said,
+    terms::{Name, Term},
     work::{Lines, Told},
 };
 
@@ -90,6 +93,12 @@ impl<'a, 'f> Names<'a, 'f> {
     }
 }
 
+/// Who makes the chips with this number, by the list or by what is known without it.
+pub(super) async fn maker(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, code: u8) -> Option<Text<48>> {
+    let listed = Names::new(files, dump, clock).find(Lookup::maker(code)).await;
+    listed.or_else(|| common_maker(code).map(Text::of))
+}
+
 /// The name of the card, its first facts and what else there is of it. `maker` is the number of one whose name only the
 /// list has.
 pub(super) async fn known(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clock, maker: Option<u8>) -> Known {
@@ -144,30 +153,69 @@ pub(super) async fn told(files: &mut Files<'_>, dump: &mut Dump, clock: &dyn Clo
         ..Told::default()
     };
     let mut names = Names::new(files, dump, clock);
-    for at in from.. {
-        let (Said { about, fact: Fact { what, value }, .. }, is_last) = match names.get(at as usize, |_| true).await {
-            Some(said) => (said, false),
-            // It takes the longest, so it comes when all others were told.
-            None => match signature::check(names.dump).await {
-                Some(is_right) => (signature::said(is_right), true),
-                None => break,
-            },
-        };
-        let mut line = Text::<128>::default();
-        // It has room for the longest key and the longest value.
-        let _ = match about {
-            About::Card => write!(line, "{} {}", what.key(), value.plain()),
-            About::Ticket(number) => write!(line, "ticket.{}.{} {}", number + 1, what.key(), value.plain()),
-            About::Use(number) => write!(line, "use.{}.{} {}", number + 1, what.key(), value.plain()),
-        };
+    let mut at = from;
+    while let Some(Said { about, fact, .. }) = names.get(at as usize, |_| true).await {
+        if !told.push(line_of(about, fact).as_str()) {
+            told.next = at;
+            break;
+        }
+        at += 1;
+    }
+    let missing = names.missing;
+    if told.next == 0 {
+        of_the_chip(dump, now(clock), from, &mut told).await;
+    }
+    told.miss(&missing);
+    told
+}
+
+fn line_of(about: About, Fact { what, value }: Fact) -> Text<128> {
+    let mut line = Text::default();
+    // It has room for the longest key and the longest value.
+    let _ = match about {
+        About::Card => write!(line, "{} {}", what.key(), value.plain()),
+        About::Ticket(number) => write!(line, "ticket.{}.{} {}", number + 1, what.key(), value.plain()),
+        About::Use(number) => write!(line, "use.{}.{} {}", number + 1, what.key(), value.plain()),
+    };
+    line
+}
+
+/// What a person reads as the technical details, after all that somebody knows of the card. What its signature proves takes
+/// the longest, so that comes first of these, and only once.
+async fn of_the_chip(dump: &mut Dump, now: Moment, from: u32, told: &mut Told) {
+    let mut before = 0;
+    each(dump, now, &mut |_| before += 1);
+    if from <= before
+        && let Some(is_right) = signature::check(dump).await
+    {
+        let Said { about, fact, .. } = signature::said(is_right);
+        if !told.push(line_of(about, fact).as_str()) {
+            told.next = before;
+            return;
+        }
+    }
+    let is_told = signature::of(dump).is_some();
+    let (mut chip, mut rules) = (Lines::default(), Lines::default());
+    said::technical(dump, &mut chip, None, Language::English);
+    said::rules_of_card(dump, &mut rules, Language::English);
+    let chip = chip
+        .iter()
+        .filter(|(name, _)| !is_told || *name != Name::Term(Term::Signature))
+        .map(|line| ("technical", line));
+    let lines = chip.chain(rules.iter().map(|line| ("rules", line)));
+    for (at, (group, (name, value))) in (before + 1..).zip(lines).skip_while(|(at, _)| *at < from) {
+        let mut line = Text::<128>::from_format(format_args!("{group}."));
+        // "Chip, program" is `chip_program`.
+        for (at, word) in name.words().0.split(|letter: char| !letter.is_ascii_alphanumeric()).enumerate() {
+            if at > 0 && !word.is_empty() {
+                line.push('_');
+            }
+            word.chars().for_each(|letter| _ = line.push(letter.to_ascii_lowercase()));
+        }
+        let _ = write!(line, " {value}");
         if !told.push(line.as_str()) {
             told.next = at;
             break;
         }
-        if is_last {
-            break;
-        }
     }
-    told.miss(&names.missing);
-    told
 }

@@ -42,6 +42,7 @@ mod doer;
 mod kept;
 mod over;
 mod side;
+mod terminal;
 mod whose;
 
 pub use doer::Waited;
@@ -193,6 +194,8 @@ pub struct Shell<A: App> {
     askers: Askers,
     /// When a program last did something.
     acted: Option<u32>,
+    /// What the command line on the cable does, or did a moment ago.
+    typed: Option<terminal::Typed>,
     /// When the person stopped a program with Back. None does anything for [`REFUSED_FOR`] after that.
     refused: Option<u32>,
     /// The number of the screen as programs know it, and what it said then, in short.
@@ -324,6 +327,7 @@ impl<A: App> Shell<A> {
             given: None,
             askers: Askers::NONE,
             acted: None,
+            typed: None,
             refused: None,
             revision: 0,
             said: None,
@@ -720,6 +724,7 @@ impl<A: App> Shell<A> {
         self.check_pending();
         self.forget_what_came();
         self.acted = self.acted.filter(|since| now.wrapping_sub(*since) < ACTED);
+        self.forget_typed();
         self.refused = self.refused.filter(|since| now.wrapping_sub(*since) < REFUSED_FOR);
         let touch = self.fingers.keys.tick(now);
         self.take(touch);
@@ -752,7 +757,7 @@ impl<A: App> Shell<A> {
             [nature.is_at_work() || nature.beneath.is_some(), nature.is_awaited, nature.stays_open]
                 .map(|is| is && !self.is_covered());
         // What goes on keeps the device open. The light is for a person who looks at it.
-        if is_used || is_at_work || is_awaited || stays_open {
+        if is_used || is_at_work || is_awaited || stays_open || self.is_typed_going_on() {
             self.used = now;
         }
         if (is_used || is_awaited) && self.locked.is_none() {

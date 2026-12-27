@@ -32,6 +32,7 @@ struct Inside {
     reader: Option<Box<dyn Reader>>,
     fault: Option<NearFault>,
     is_acting: bool,
+    is_field_on: bool,
 }
 
 impl Near {
@@ -64,6 +65,11 @@ impl Near {
         self.inside.borrow().is_acting
     }
 
+    /// Whether a card gets the field of the device now.
+    pub fn is_field_on(&self) -> bool {
+        self.inside.borrow().is_field_on
+    }
+
     /// The chip does not work any more, or works again.
     pub fn fail(&self, fault: Option<NearFault>) {
         self.inside.borrow_mut().fault = fault;
@@ -74,25 +80,41 @@ impl Near {
     }
 }
 
-/// One that somebody else owns.
-struct Lent<'a>(&'a mut dyn Reader);
+/// One that somebody else owns, until it has nothing to say for some time.
+struct Lent<'a> {
+    reader: &'a mut dyn Reader,
+    waits: Option<Cycles>,
+}
 
-impl Reader for Lent<'_> {
-    fn next(&mut self) -> Step<'_> {
-        self.0.next()
-    }
-
-    fn heard(&mut self, heard: Heard<'_>) {
-        self.0.heard(heard);
+impl<'a> Lent<'a> {
+    fn new(reader: &'a mut dyn Reader) -> Self {
+        Self { reader, waits: None }
     }
 }
 
-/// Says when the device is no card any more, also when the wait was dropped.
-struct Acting<'a>(&'a RefCell<Inside>);
+impl Reader for Lent<'_> {
+    fn next(&mut self) -> Step<'_> {
+        match self.reader.next() {
+            Step::Wait(time) => {
+                self.waits = Some(time);
+                Step::Over
+            }
+            step => step,
+        }
+    }
 
-impl Drop for Acting<'_> {
+    fn heard(&mut self, heard: Heard<'_>) {
+        self.reader.heard(heard);
+    }
+}
+
+/// Says when the device is no card and no reader any more, also when the wait was dropped.
+struct Busy<'a>(&'a RefCell<Inside>);
+
+impl Drop for Busy<'_> {
     fn drop(&mut self) {
-        self.0.borrow_mut().is_acting = false;
+        let mut inside = self.0.borrow_mut();
+        (inside.is_acting, inside.is_field_on) = (false, false);
     }
 }
 
@@ -234,12 +256,17 @@ impl oxiflipper_ports::Near for Near {
         // The field has to come up.
         let clock: &dyn Port = &self.clock;
         clock.sleep(20).await;
+        self.inside.borrow_mut().is_field_on = true;
+        let _busy = Busy(&self.inside);
         self.inside.borrow_mut().cards.iter_mut().for_each(|(_, card)| card.field_lost());
         let mut airtime = Airtime::default();
-        for _ in 0..STEPS {
+        let mut steps = 0;
+        while steps < STEPS {
+            steps += 1;
             if let Some(fault) = self.fault() {
                 return Err(fault);
             }
+            let mut reader = Lent::new(reader);
             let is_over = {
                 let mut inside = self.inside.borrow_mut();
                 let mut cards: Vec<(Technology, &mut dyn Card)> = Vec::new();
@@ -250,8 +277,13 @@ impl oxiflipper_ports::Near for Near {
                     airtime.add(frame);
                     Harm::None
                 };
-                meet(&mut Lent(reader), &mut cards, harm, 1)
+                meet(&mut reader, &mut cards, harm, 1)
             };
+            if let Some(time) = reader.waits {
+                steps = 0;
+                clock.sleep(u64::from(time.0 / Cycles::millis(1).0).max(1)).await;
+                continue;
+            }
             if is_over {
                 return Ok(());
             }
@@ -267,7 +299,7 @@ impl oxiflipper_ports::Near for Near {
             Guise::V => Technology::V,
         };
         self.inside.borrow_mut().is_acting = true;
-        let _acting = Acting(&self.inside);
+        let _busy = Busy(&self.inside);
         let clock: &dyn Port = &self.clock;
         let was_chosen = Cell::new(false);
         let mut front = Front::new(*guise, card, &self.random, &was_chosen);
@@ -289,7 +321,7 @@ impl oxiflipper_ports::Near for Near {
                 airtime.add(frame);
                 Harm::None
             };
-            if meet(&mut Lent(reader.as_mut()), &mut [(technology, &mut front)], harm, 1) {
+            if meet(&mut Lent::new(reader.as_mut()), &mut [(technology, &mut front)], harm, 1) {
                 visitor = None;
                 front.field_lost();
             }

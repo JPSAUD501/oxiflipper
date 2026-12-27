@@ -115,7 +115,18 @@ impl<'a> Row<'a> {
         let detail = Detail::Text(value.into());
         let (name, action, icon, held) = (name.into(), None, None, None);
         let (picture, animation) = (None, None);
-        Self { name, action, icon, picture, animation, held, detail, is_action: false, is_alone: false, is_coming: false }
+        Self {
+            name,
+            action,
+            icon,
+            picture,
+            animation,
+            held,
+            detail,
+            is_action: false,
+            is_alone: false,
+            is_coming: false,
+        }
     }
 
     /// One of a list that is read as the person goes through it, and that is not here yet. A program can only go to it.

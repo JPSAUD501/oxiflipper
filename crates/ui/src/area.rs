@@ -601,6 +601,13 @@ pub trait Area: Default + Stays + Sized {
         Err(ProblemCode::Unsupported)
     }
 
+    /// Whether this request, which names no card, key or file, means the one that is in hand here: the last one that was read.
+    /// The part that does the operation is asked for it then with [`Area::ask`], in the room as it is, and goes on with that
+    /// one. Like [`Area::part`] this is asked without the code.
+    fn is_meant(&self, _: &Request<'_>) -> bool {
+        false
+    }
+
     /// The work for an operation of its card that has no screen: whatever is open stays open. Without one the operation
     /// opens this area with [`Area::ask`]. It never sends, and nothing [critical](oxiflipper_protocol::oxi::Effect::Critical)
     /// goes on where nobody sees it.

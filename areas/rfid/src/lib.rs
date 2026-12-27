@@ -371,9 +371,10 @@ impl Rfid {
         self.hand.card().is_some_and(|hand| hand.path.is_none())
     }
 
-    /// Whether the card would be lost. What a program said itself, it still has. A card that it had read may not come again.
+    /// Whether the card would be lost. What a program said itself, it still has. A card that it had read may not come again,
+    /// and that one has a screen to go back to.
     fn is_only_here(&self) -> bool {
-        self.waits() && matches!(self.asked, None | Some(Operation::TagRead))
+        self.waits() && (matches!(self.asked, None | Some(Operation::TagRead)) || !self.way.is_empty())
     }
 
     /// The rows of the first screen, with the one for a card that waits when there is one.
@@ -414,6 +415,7 @@ impl Rfid {
                 let felt = if let Done::Used { felt } = self.done { felt } else { 0 };
                 self.done = Done::Used { felt: felt + 1 };
             }
+            (Work::Tell, Told::Over(_)) => return self.turn(Place::Details),
             _ => {}
         }
         self.goes_on(told)
@@ -694,6 +696,11 @@ impl Area for Rfid {
                 self.turn(Place::Recording(0))
             }
             Screen::Use { .. } => self.back(),
+            // It was read here, and has a file now.
+            Screen::Running { work: Work::Save { .. }, .. } if !self.way.is_empty() && self.is_saved() => {
+                self.way.cut(Place::is_of_thing);
+                self.turn(Place::Ready)
+            }
             // A program's work is over and its result has been read, so the screen it opened over goes.
             Screen::Running { .. } | Screen::Kinds { .. } => self.back(),
             _ => Change::Stay.into(),
@@ -891,7 +898,14 @@ impl Area for Rfid {
         self.is_only_here() || matches!(self.screen, Screen::Naming { .. })
     }
 
+    fn is_meant(&self, request: &Request<'_>) -> bool {
+        self.is_about_hand(request)
+    }
+
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        if self.is_about_hand(request) {
+            return self.go_on_with(request);
+        }
         self.asked = request.operation();
         self.names = NewNames::of(around.settings());
         self.ask_reading(request)

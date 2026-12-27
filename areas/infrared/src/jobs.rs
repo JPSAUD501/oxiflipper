@@ -291,11 +291,13 @@ async fn recorded<'h>(files: &mut Files<'_>, heard: Heard, held: &'h mut Held) -
 fn given<'h>(signal: &Given, held: &'h mut Held) -> Option<Signal<'h>> {
     match signal {
         Given::Message(message) => Some(Signal::Known(*message)),
-        Given::Raw(carrier, lengths) => {
-            let count = held.room().iter_mut().zip(lengths.iter()).map(|(place, length)| *place = length).count();
-            held.recorded(*carrier, count).map(Signal::Raw)
-        }
+        Given::Raw(carrier, lengths) => typed(*carrier, lengths.iter(), held),
     }
+}
+
+fn typed(carrier: Carrier, lengths: impl Iterator<Item = u32>, held: &mut Held) -> Option<Signal<'_>> {
+    let count = held.room().iter_mut().zip(lengths).map(|(place, length)| *place = length).count();
+    held.recorded(carrier, count).map(Signal::Raw)
 }
 
 async fn go_out(

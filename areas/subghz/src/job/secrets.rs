@@ -11,17 +11,21 @@ use oxiflipper_ports::{Files, Random, Saving};
 use super::{Chip, KEYS, Trouble, card::number, place, read_secrets, secret_of_new, table};
 use crate::{Brand, Found, Tables};
 
-pub async fn tables(files: &mut Files<'_>, cipher: &mut dyn Cipher) -> Tables {
-    let mut has_makers = false;
-    for path in KEYS {
-        if !has_makers {
-            read_secrets(files, cipher, path, &mut |secrets| {
-                has_makers |= matches!(secrets, Secrets::Key(_));
-                has_makers
-            })
-            .await;
-        }
+/// Which of the files with keys of makers have any.
+pub async fn makers(files: &mut Files<'_>, cipher: &mut dyn Cipher) -> [bool; KEYS.len()] {
+    let mut has_any = [false; KEYS.len()];
+    for (path, has_any) in KEYS.into_iter().zip(&mut has_any) {
+        read_secrets(files, cipher, path, &mut |secrets| {
+            *has_any |= matches!(secrets, Secrets::Key(_));
+            *has_any
+        })
+        .await;
     }
+    has_any
+}
+
+pub async fn tables(files: &mut Files<'_>, cipher: &mut dyn Cipher) -> Tables {
+    let has_makers = makers(files, cipher).await.contains(&true);
     let has_nice = table(files, cipher, Needs::NiceFlorSTable).await != Secret::None;
     let has_alutech = table(files, cipher, Needs::AlutechAt4nTable).await != Secret::None;
     Tables { has_makers, has_nice, has_alutech }

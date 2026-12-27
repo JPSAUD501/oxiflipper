@@ -11,7 +11,6 @@ use crate::{
     list::{TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
 };
 
-
 /// How long OK or Back stays down to count as held.
 pub const HOLD: u32 = 500;
 /// How long a direction stays down before it repeats, and how often it does.

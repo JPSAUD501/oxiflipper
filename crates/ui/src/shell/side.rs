@@ -104,6 +104,10 @@ impl<A: App> Shell<A> {
     }
 
     /// Whose place this job has.
+    pub(super) fn name_beside(&self, number: u32) -> Option<&str> {
+        self.sides[self.side_of(number)? as usize].runs.as_ref().map(|runs| runs.work.name())
+    }
+
     fn side_of(&self, number: u32) -> Option<Beside> {
         let is_it = |beside: &Beside| {
             self.sides[*beside as usize].runs.as_ref().is_some_and(|runs| runs.number == Some(number))

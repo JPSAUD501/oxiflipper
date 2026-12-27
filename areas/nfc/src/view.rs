@@ -296,11 +296,14 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
             naming.show(&Wanted { names: NewNames::of(sight.settings), ..area.wanted() }, to);
         }
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
-        Screen::Opening | Screen::Editing { .. } => {
+        Screen::Opening | Screen::Editing { .. } | Screen::Finding { .. } => {
             to.view("opening", &View::new(Name(name), Content::Loading(sight.say(common::OPENING))));
         }
         Screen::Keeping => to.view("keeping", &View::new(Name(name), Content::Loading(sight.say(LOADING)))),
-        Screen::Making(new) | Screen::Storing { new, .. } => {
+        Screen::Storing { new: None, .. } => {
+            to.view("making", &View::new(Name(name), Content::Loading(sight.say(LOADING))));
+        }
+        Screen::Making(new) | Screen::Storing { new: Some((new, _)), .. } => {
             to.view("making", &View::new(new.label(), Content::Loading(sight.say(LOADING))));
         }
         Screen::NotYet => {
@@ -403,6 +406,10 @@ pub(crate) fn show(area: &Nfc, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>)
         Screen::Unlocked(unlocked) => show_unlocked(area, *unlocked, name, to, sight),
         Screen::Speaks { lines, scroll } => {
             show_facts("speaks", View::new(sight.say(SPEAKS), Content::Loading("")), lines, scroll, to, sight);
+        }
+        Screen::NoTag => {
+            let content = Content::Message(message(Picture::Icon(Icon::Card), sight.say(NO_CARD_THERE), ""));
+            to.view("speaks.none", &View::new(sight.say(NFC), content));
         }
         Screen::Talking { over: None, .. } => {
             let message = message(Picture::Emitting(Icon::Card), sight.say(TO_BACK), sight.say(THEN_STILL));

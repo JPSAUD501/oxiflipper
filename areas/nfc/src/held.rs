@@ -5,7 +5,7 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::Text;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_known_cards::{Money, calypso};
 use oxiflipper_nfc::blocks::{CardA, CardB};
 use oxiflipper_nfc::{Cycles, Frame, a, b};
@@ -13,7 +13,7 @@ use oxiflipper_slix::Slix;
 use oxiflipper_type4::Rest;
 use oxiflipper_ui::{Language, Stays};
 
-use crate::work::LogWindow;
+use crate::{DRAFT, work::LogWindow};
 
 /// How much of a DESFire or of a FeliCa there is room for. What a larger one has besides is missing, and the screens say so.
 pub(crate) const ROOM: usize = 2880;
@@ -31,6 +31,47 @@ pub struct Held {
     pub(crate) stayed: Stayed,
     /// The card has something that its file did not get, because the SD card was in the way.
     pub(crate) is_unkept: bool,
+    /// The file of the card that the screens have, once it has one.
+    path: Option<Line>,
+    /// A command of the cable has the rest of the memory.
+    is_lent: bool,
+}
+
+impl Held {
+    /// The next card is that of a command. That of the screens has a file, or a command does not begin.
+    pub(crate) fn lend(&mut self) {
+        if !self.is_lent {
+            *self = Self { path: self.path.take(), is_lent: true, ..Self::default() };
+        }
+    }
+
+    /// The screens want their card again. It says which file that is in when it has to be read once more.
+    pub(crate) fn give_back(&mut self) -> Option<Line> {
+        if !self.is_lent {
+            return None;
+        }
+        let path = self.path.take();
+        *self = Self::default();
+        path
+    }
+
+    /// This file is gone.
+    pub(crate) fn leaves(&mut self, path: &str) {
+        self.path.take_if(|own| own.as_str() == path);
+    }
+
+    /// Whether there is a card, and something of it is nowhere else. The draft is not a file that a person has.
+    pub(crate) fn is_unsaved(&self) -> bool {
+        let is_saved = self.path.as_ref().is_some_and(|path| path.as_str() != DRAFT);
+        !matches!(self.dump, Dump::Nothing) && (self.is_unkept || !is_saved)
+    }
+
+    /// The card in hand is this file now, or none.
+    pub(crate) fn is_in(&mut self, path: Option<&Line>) {
+        if !self.is_lent {
+            self.path = path.cloned();
+        }
+    }
 }
 
 /// A card, as it was read, opened or made.

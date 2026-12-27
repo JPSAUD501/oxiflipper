@@ -108,6 +108,8 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **A job answers at once, and then goes on.** Only one at a time changes, sends or writes something. One that only reads or listens leaves room beside it: programs have two at most, and the person one more. Which part of the device each needs is not for the link to know, so it lets both begin, and one that finds its radio taken ends with `BUSY`. What the person started with the keys has a number like any other, and a program can look at it and stop it ([Jobs](jobs.md)). The last four are kept with what they found, so a program that lost its connection can ask for the result. When the connection ends, what sends stops, and what reads or writes a tag gets to its end: half a tag is worse than one that nobody waits for. When its pairing goes, or it says that it is another program, any job of it stops. Each job has a longest time.
 
+**The last card that was read is there without a file.** The person, a paired agent and the command line read with the same job, and `tag.facts`, `tag.save` and `tag.contents` take the last one when `path` is empty. So nobody saves a card only to look at it. What could not be read is listed with why, as a card that is partly read must not look like a whole one.
+
 **An event says what is true now.** Only the last change of each thing is kept. Nothing fills up, and a slow program gets fewer events and not old ones. The picture of the display goes out only when no answer waits.
 
 **What was done is written down before it is done.** The record has who, what and on which file, and whether it failed. The last twelve are in memory, and the firmware can take each one to the card, in the order in which they changed. One that goes wrong after that comes again, with the same number.
@@ -128,7 +130,7 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 ## The command line
 
-`crates/console` is the shell on the cable, and `crates/device` has the commands and the old messages of what every device has: itself and its files. An area brings its own commands from its own crate.
+`crates/console` is the shell on the cable, and `crates/device` has the commands and the old messages. The device, its files and each area have a door there, a trait that the firmware opens, and only values pass through it: no crate of an area is known. So all of the words are in one place, a session has one known size, and a pretend area is enough to test them.
 
 **The wire is Momentum's, letter by letter.** Programs wait for a blank line and `>: `, take away the echo of what they sent and look for the words of an error. So the tests ask ours what Momentum's own C was asked, in the [oracle](../../tools/oracle/README.md), and compare what comes back. The list of the cases where we chose something else is in [that test](../../crates/device/tests/asked/momentum.rs), with why. The ones that a person or a script can notice:
 
@@ -138,8 +140,16 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 - A full card says so. Scripts of upstream take it for an error that they do not know.
 - `storage migrate` deletes the folders that it emptied, and says when a file has the name of a folder.
 - A session that cannot start says why, after the words that programs look for.
+- What sends goes out with the radio that was asked for, or not at all. Upstream takes the one inside when none answers on the pins. Here only what listens does.
+- What fails says why, where upstream ends as if all had gone well.
+- Nothing is sent with a number that nobody typed. Upstream has a frequency, a key and a power of its own for `subghz tx`, `subghz tx_carrier` and `bt tx_carrier` without them.
+- `crypto store_key` asks on the display, and never writes the master key or the ten slots of the factory.
 
 **The person is asked here as in the messages.** What the device is needs no answer. The first command that reads a file or changes something asks once for as long as the cable is in, with the same setting that never asks. A script waits for the prompt meanwhile, and after a minute it reads that nobody answered. Back stops a command, and for ten seconds the next ones that do more than read are refused, as in the messages. Both say that the person pressed Back. When it was one that takes the content of a file, what still comes of that is dropped until nothing came for half a second, or the rest of the file would be read as commands.
+
+**A command runs the job that the screens run.** `crates/operations` opens the doors of infrared, 125 kHz, NFC, iButton, Sub-GHz and the speaker: a command becomes a work of the area, and what its job finds becomes text, piece by piece as it comes. It takes the radio on loan from the jobs of the screens, so whoever comes second hears who has it, on both sides. The display marks it as it marks a paired agent, also while it only listens. It ends with Ctrl+C, with the cable, with Back and with its own numbers, and the next prompt comes when the radio is free again. Only the chat has a job of its own there, as no screen has one.
+
+**A card is too large to be in memory twice.** So an `nfc` command that needs one takes the place where the screens keep theirs, and is refused while they have one that nobody saved. A field that `raw -k` keeps on stays between two commands: the next `raw` goes on with it, and any other command, Back and the end of the cable turn it off.
 
 **A file that comes in messages is written beside the old one,** hidden in the root of the card, and gets its name with the last part. So a cable that is pulled out leaves the old file and not half of the new one, and the card needs room for both. `storage write_chunk` cannot do that, as nothing says which one is the last: scripts send a file in pieces that are commands of their own, and check its MD5 at the end.
 

@@ -45,7 +45,8 @@
       "lock": {
         "type": "string",
         "contentEncoding": "base64",
-        "maxLength": 8
+        "maxLength": 8,
+        "description": "For 125 kHz: the password to lock the copy with, or empty for none."
       }
     },
     "additionalProperties": false
@@ -100,7 +101,7 @@
           "LOCKED",
           "NOT_TAKEN"
         ],
-        "description": "For NO_CHANGE, when the device can tell. PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and what it has now is something else."
+        "description": "For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written` is less than `total` then. PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and what it has now is something else."
       }
     },
     "required": [

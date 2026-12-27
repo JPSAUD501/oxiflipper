@@ -3,6 +3,7 @@
 //! Does the [`Work`] of the area over the ports of the device.
 //!
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
+//! - `follow` gives what comes to a command, and keeps nothing.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
 //! - `settle` is what the card has to do with what was heard.
@@ -26,13 +27,14 @@ use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{CardTrouble, Language, card_code};
 
 use crate::{
-    Brand, Changes, Fault, Finding, Found, Given, Held, Learning, ListEdit, Listening, Model, Numbers, Recipe,
-    Recording, Repeating, Sending, Watching, What, Work, Wrong,
+    Brand, Changes, Fault, Finding, Found, Given, Gives, Held, Learning, ListEdit, Listening, Model, Numbers, Recipe,
+    Recording, Repeating, Sending, Setting, Watching, What, Work, Wrong,
 };
 
 mod air;
 mod card;
 mod find;
+mod follow;
 mod log;
 mod parts;
 mod repeat;
@@ -288,6 +290,22 @@ impl<P: Permit> Doing<'_, '_, P> {
     async fn list(&mut self, folder: &str) -> Done {
         let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
         stop.race(|| card::list(folder, files, tell)).await
+    }
+
+    async fn follow(&mut self, setting: &Setting, gives: Gives) -> Done {
+        let Self { tools: Tools { files, clock, radio, cipher, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| follow::air(setting, gives, files, *clock, *radio, *cipher, *codes, tell)).await
+    }
+
+    async fn follow_file(&mut self, path: &str, gives: Gives) -> Done {
+        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| follow::file(path, gives, files, *cipher, *codes, tell)).await
+    }
+
+    async fn look_for_makers(&mut self) -> Done {
+        let Self { tools: Tools { files, cipher, .. }, stop, tell, .. } = self;
+        let look = async || tell.fact(Found::Makers(secrets::makers(files, *cipher).await)).await;
+        stop.race(look).await.map(Ok)
     }
 
     async fn read_region(&mut self) -> Done {
@@ -592,7 +610,7 @@ impl Cipher for Chip<'_> {
 /// The file of something that is not only in memory.
 fn path_of(what: &What) -> Option<&str> {
     match what {
-        What::Heard(_) | What::New { .. } | What::Told { .. } => None,
+        What::Heard(_) | What::New { .. } | What::Told { .. } | What::Wave(_) => None,
         What::File(path) => Some(path.as_str()),
         What::Draft => Some(crate::DRAFT),
     }

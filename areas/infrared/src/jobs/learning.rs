@@ -191,6 +191,8 @@ async fn learn(
         }
         all.iter().flatten().count() >= usize::from(most)
     };
+    // A button that is held is one press.
+    let is_new = |found: &Found| !matches!(found, Found::Again(_));
     let mut listening = Listening::new(ear, SILENCE);
     let mut hearing = Hearing::new(hear_as);
     let mut pulses = [Pulse::low(0); 32];
@@ -205,7 +207,7 @@ async fn learn(
         match came {
             Came::Pulses(count) => {
                 for pulse in pulses.iter().take(count) {
-                    if let Some(found) = hearing.hear(*pulse, held) {
+                    if let Some(found) = hearing.hear(*pulse, held).filter(is_new) {
                         let is_last = is_last(&found);
                         tell.fact(found).await;
                         if is_last {
@@ -215,7 +217,7 @@ async fn learn(
                 }
             }
             Came::Silence => {
-                if let Some(found) = hearing.silence(held) {
+                if let Some(found) = hearing.silence(held).filter(is_new) {
                     let is_last = is_last(&found);
                     tell.fact(found).await;
                     if is_last {

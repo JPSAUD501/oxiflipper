@@ -99,6 +99,10 @@ pub trait App {
 
     /// Somebody keeps what [`App::work`] is now, until it begins or a touch takes it back.
     fn keeps(&mut self) {}
+    /// Whether the area of this name has something that nothing but the person may close, because it is saved nowhere.
+    fn has_unsaved(&self, _area: &str) -> bool {
+        false
+    }
 
     /// See [`Area::begins`](crate::Area::begins).
     fn begins(&mut self, _: &Self::Work) {}

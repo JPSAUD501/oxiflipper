@@ -33,6 +33,7 @@ oxiflipper-client = { path = "crates/client" }
 oxiflipper-codes = { path = "crates/codes" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
+oxiflipper-device = { path = "crates/device" }
 oxiflipper-e0c6s46 = { path = "crates/e0c6s46" }
 oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }

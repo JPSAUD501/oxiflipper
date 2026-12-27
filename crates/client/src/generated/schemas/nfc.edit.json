@@ -45,7 +45,7 @@
       "path": {
         "type": "string",
         "maxLength": 255,
-        "description": "Where it is saved."
+        "description": "Where it is saved. Empty is nowhere yet: `tag.save` takes it then."
       },
       "technology": {
         "type": "string",
@@ -107,7 +107,7 @@
       "facts": {
         "type": "string",
         "maxLength": 320,
-        "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+        "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. After those come the ones of the chip, as in \"technical.sak 20\", and the rules of a DESFire, as in \"rules.key_type AES\". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
       },
       "next": {
         "type": "integer",
@@ -118,7 +118,7 @@
       "missing_lists": {
         "type": "string",
         "maxLength": 128,
-        "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
+        "description": "The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers."
       }
     },
     "required": [

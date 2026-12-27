@@ -13,9 +13,9 @@ use crate::{
     known::{About, Said},
 };
 
-/// None is for a tag without one.
-pub(super) async fn check(dump: &Dump) -> Option<bool> {
-    let (tags, uid, signature) = match dump {
+/// Whose it says to be, the number that it is of, and the signature. None is for a tag without one.
+pub(super) fn of(dump: &Dump) -> Option<(Tags, &[u8], &[u8; 32])> {
+    let signed = match dump {
         Dump::Ultralight(card) if card.model().has_signature() => {
             let tags = match card.model() {
                 Model::Ultralight11 | Model::Ultralight21 => Tags::UltralightEv1,
@@ -26,9 +26,12 @@ pub(super) async fn check(dump: &Dump) -> Option<bool> {
         Dump::V { card, slix: Some(slix) } => (Tags::Icode, &card.uid[..], slix.signature.as_ref()?),
         _ => return None,
     };
-    if *signature == [0; 32] {
-        return None;
-    }
+    (*signed.2 != [0; 32]).then_some(signed)
+}
+
+/// None is for a tag without one.
+pub(super) async fn check(dump: &Dump) -> Option<bool> {
+    let (tags, uid, signature) = of(dump)?;
     let mut check = Check::new(tags, uid, signature);
     loop {
         others().await;

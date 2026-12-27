@@ -303,6 +303,30 @@ pub enum Lacks {
     Rest,
 }
 
+/// The first parts of a card that nobody could read.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
+pub struct Unread {
+    parts: [u16; Self::MOST],
+    count: u8,
+}
+
+impl Unread {
+    pub const MOST: usize = 8;
+
+    pub fn of(parts: impl Iterator<Item = u16>) -> Self {
+        let mut unread = Self::default();
+        for (place, part) in unread.parts.iter_mut().zip(parts) {
+            *place = part;
+            unread.count += 1;
+        }
+        unread
+    }
+
+    pub fn iter(&self) -> impl Iterator<Item = u16> {
+        self.parts.into_iter().take(self.count.into())
+    }
+}
+
 /// What the device has in hand. The memory of the card is with the work, and this is what the screens say of it.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct InHand {
@@ -314,6 +338,7 @@ pub struct InHand {
     pub read: u16,
     pub total: u16,
     pub lacks: Lacks,
+    pub unread: Unread,
     /// Back ended the reading, so it can go on from there.
     pub was_stopped: bool,
     /// A reader wrote to it, or the person changed its number, and the old one is still there.
@@ -394,6 +419,7 @@ impl InHand {
             read: 0,
             total: 0,
             lacks: Lacks::Nothing,
+            unread: Unread::default(),
             was_stopped: false,
             is_changed: false,
             is_unkept: false,

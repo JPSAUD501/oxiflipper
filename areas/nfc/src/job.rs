@@ -7,7 +7,7 @@ use core::pin::pin;
 use core::task::Poll;
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::Line;
+use oxiflipper_design::Line as Path;
 use oxiflipper_files::Error as FileError;
 use oxiflipper_nfc::{Heard, Reader, Step};
 use oxiflipper_ports::{Clock, Files, Near, NearFault, NoneLeft, Random, Stop, Stopped, Ticks};
@@ -21,6 +21,7 @@ use crate::{
     card::{InHand, New, Numbers, common_maker},
     facts::Style,
     held::{Dump, Held, Log},
+    job::line::Line,
     known::About,
     said,
     work::{As, Found, Level, Method, Part, Risk, Secret, Source, Unlocked, Wants, Work},
@@ -31,8 +32,10 @@ mod copy;
 mod extra;
 mod file;
 mod given;
+pub(crate) mod line;
 mod names;
-mod raw;
+mod places;
+pub(crate) mod raw;
 mod read;
 mod signature;
 mod unlock;
@@ -141,6 +144,17 @@ impl<R: Reader, F: Fn(&R) -> Option<(u32, u32)>> Reader for Telling<'_, '_, R, F
     }
 }
 
+/// Writes the card in hand to this file. When the draft has all of it already, that one gets the name.
+async fn keep(files: &mut Files<'_>, path: &str, held: &mut Held) -> Result<(), Trouble> {
+    if file::is_drafted(files, &mut held.dump).await {
+        files.rename(file::place(DRAFT)?, file::place(path)?).await?;
+    } else {
+        file::write(files, path, &mut held.dump).await?;
+    }
+    held.is_unkept = false;
+    Ok(())
+}
+
 enum Either<A, B> {
     First(A),
     Second(B),
@@ -162,7 +176,7 @@ async fn either<A, B>(first: impl Future<Output = A>, second: impl Future<Output
 pub async fn work<N: Near>(
     work: &Work,
     permit: Option<&Permit>,
-    ports: Ports<'_, N>,
+    mut ports: Ports<'_, N>,
     held: &mut Held,
     stop: &Stop,
     tell: &Tell<'_, Found>,
@@ -171,7 +185,49 @@ pub async fn work<N: Near>(
     if work.effect() > Effect::Listens && permit.is_none() {
         return Ending::Failed(ProblemCode::Refused);
     }
-    match go(work, permit, ports, held, stop, tell).await {
+    if let Some(path) = held.give_back() {
+        // When the file is gone, the work finds no card in hand and says that.
+        let _ = file::open(&mut ports.files, &path, held).await;
+    }
+    ending(go(work, permit, ports, held, stop, tell).await, tell).await
+}
+
+/// The same for a command of the cable, which can take more than one work and has a permit for all of them. The memory is
+/// lent to it, and nothing of the card that the screens have goes to the command.
+pub async fn typed<N: Near>(
+    work: &Work,
+    permit: Option<&Permit>,
+    ports: Ports<'_, N>,
+    held: &mut Held,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    let permit = permit.filter(|permit| permit.effect() >= work.effect());
+    if work.effect() > Effect::Listens && permit.is_none() {
+        return Ending::Failed(ProblemCode::Refused);
+    }
+    held.lend();
+    ending(go(work, permit, ports, held, stop, tell).await, tell).await
+}
+
+/// Talks with a card for a command that asks one question after the other, until it is stopped. What the bytes do to the
+/// card nobody knows, so the permit is one to write to it.
+pub async fn converse<N: Near>(
+    line: &Line,
+    permit: Option<&Permit>,
+    ports: Ports<'_, N>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
+    if permit.is_none_or(|permit| permit.effect() < Effect::WritesTag) {
+        return Ending::Failed(ProblemCode::Refused);
+    }
+    let mut air = Air { near: ports.near, clock: ports.clock, ticks: ports.ticks, stop, tell };
+    ending(line::converse(&mut air, line).await.map(|never| match never {}), tell).await
+}
+
+async fn ending(result: Result<(), Trouble>, tell: &Tell<'_, Found>) -> Ending {
+    match result {
         Ok(()) => Ending::Done,
         Err(Trouble::Stopped) => Ending::Stopped,
         Err(Trouble::Card(error)) => Ending::Failed(card_code(error)),
@@ -211,6 +267,9 @@ async fn go<N: Near>(
         Work::Read { ways, goes_on, .. } => {
             held.log = Log::default();
             held.is_unkept &= *goes_on;
+            if !goes_on {
+                held.is_in(None);
+            }
             let classic = air.read(*ways, *goes_on, &mut held.dump).await?;
             if let Some(mut card) = said::sum(&mut held.dump) {
                 if let Some(classic) = classic {
@@ -252,12 +311,8 @@ async fn go<N: Near>(
                 air.say(Found::Taken(free)).await;
                 return Ok(());
             }
-            if file::is_drafted(&mut files, &mut held.dump).await {
-                files.rename(file::place(DRAFT)?, file::place(path.as_str())?).await?;
-            } else {
-                file::write(&mut files, path.as_str(), &mut held.dump).await?;
-            }
-            held.is_unkept = false;
+            keep(&mut files, path.as_str(), held).await?;
+            held.is_in(Some(&path));
             let revision = file::revision(&mut files, &path).await?;
             air.say(Found::Saved { path, revision }).await;
         }
@@ -272,6 +327,9 @@ async fn go<N: Near>(
         Work::Draft => {
             let is_there = file::is_drafted(&mut files, &mut held.dump).await
                 || file::write(&mut files, DRAFT, &mut held.dump).await.is_ok();
+            if is_there {
+                held.is_in(Some(&Path::of(DRAFT)));
+            }
             air.say(Found::Drafted(is_there)).await;
         }
         Work::Throw => {
@@ -279,16 +337,39 @@ async fn go<N: Near>(
             if file::is_drafted(&mut files, &mut held.dump).await {
                 // One that stays does no harm.
                 let _ = files.delete(file::place(DRAFT)?).await;
+                held.leaves(DRAFT);
             }
         }
-        Work::Store { path, new, uid, is_numbered } => {
-            if let Some(card) = given::store(*new, *uid, held) {
-                show(&air, &mut files, held, card).await;
+        Work::Store { path, new, is_numbered } => {
+            match new {
+                Some((new, uid)) => {
+                    if let Some(card) = given::store(*new, *uid, held) {
+                        show(&air, &mut files, held, card).await;
+                    }
+                }
+                // The last one that was read, from before the area was closed.
+                None if !held.is_unsaved() => {
+                    let card = file::open(&mut files, &Path::of(DRAFT), held).await?;
+                    show(&air, &mut files, held, card).await;
+                }
+                None => {}
             }
             let path = given::plan(&mut files, path, *is_numbered).await?;
-            file::write(&mut files, path.as_str(), &mut held.dump).await?;
+            keep(&mut files, path.as_str(), held).await?;
+            held.is_in(Some(&path));
             let revision = file::revision(&mut files, &path).await?;
             air.say(Found::Saved { path, revision }).await;
+        }
+        Work::Facts { from } => {
+            let told = names::told(&mut files, &mut held.dump, clock, *from).await;
+            air.say(Found::Facts(told)).await;
+        }
+        Work::Contents { of, part, from } => {
+            if let Some(card) = given::bring(&mut files, of, held).await? {
+                show(&air, &mut files, held, card).await;
+            }
+            let found = places::look(&mut held.dump, part.as_str(), *from).ok_or(Error::NotFound)?;
+            air.say(found).await;
         }
         Work::Edit { path, edit, revision } => {
             let card = given::open(&mut files, path, *revision, held).await?;
@@ -383,6 +464,7 @@ async fn go<N: Near>(
         Work::Prepare { method, of } => {
             if *of == Wants::Ntag {
                 (held.log, held.is_unkept) = (Log::default(), false);
+                held.is_in(None);
                 let _ = air.read(As::Ultralight, false, &mut held.dump).await?;
                 if let Some(card) = said::sum(&mut held.dump) {
                     show(&air, &mut files, held, card).await;
@@ -405,7 +487,9 @@ async fn go<N: Near>(
                     show(&air, &mut files, held, card).await;
                 }
             } else if wants == Wants::Hand {
-                match either(air.read(As::Best, false, &mut held.dump), clock.sleep(raw::PATIENCE)).await {
+                held.is_in(None);
+                let patience = clock.sleep(u64::from(raw::PATIENCE) * 1000);
+                match either(air.read(As::Best, false, &mut held.dump), patience).await {
                     Either::First(read) => read.map(drop)?,
                     Either::Second(()) => {
                         air.say(Found::Unlocked(Unlocked::Nobody)).await;
@@ -426,7 +510,7 @@ async fn go<N: Near>(
                 }
                 Some((secret, risk)) => {
                     let opening = open_up(&mut air, &mut files, held, (secret, risk, wants), path, chance(random)?);
-                    if let Either::First(opened) = either(opening, clock.sleep(2 * raw::PATIENCE)).await {
+                    if let Either::First(opened) = either(opening, clock.sleep(u64::from(raw::PATIENCE) * 2000)).await {
                         return opened;
                     }
                     air.say(Found::Unlocked(Unlocked::Nobody)).await;
@@ -434,20 +518,39 @@ async fn go<N: Near>(
             }
         }
         Work::Scan { seconds } => {
-            let (text, lines) = raw::scan(&mut air, *seconds, &mut held.dump).await?;
-            air.say(Found::Speaks(lines, text)).await;
+            let found = match raw::scan(&mut air, *seconds, &mut held.dump).await? {
+                Some((text, lines, scan)) => Found::Speaks(lines, text, scan),
+                None => Found::NoCard,
+            };
+            air.say(found).await;
         }
         Work::Talk(exchange) => {
             permit?;
             let (uid, answers, talked) = raw::talk(&mut air, exchange).await?;
             air.say(Found::Talked(uid, answers, talked)).await;
         }
-        Work::Page { page, write } => {
+        Work::Page { page, write, seconds } => {
             if write.is_some() {
                 permit?;
             }
-            let (uid, paged) = raw::page(&mut air, *page, *write).await?;
+            let (uid, paged) = raw::page(&mut air, *page, *write, *seconds).await?;
             air.say(Found::Paged(uid, paged)).await;
+        }
+        Work::Field => {
+            permit?;
+            raw::field(&mut air).await?;
+        }
+        Work::Chip => {
+            let chip = said::chip(&held.dump).ok_or(Error::NotFound)?;
+            air.say(Found::Chip(chip)).await;
+        }
+        Work::Room { path } => {
+            let room = file::room(&mut files, path.as_str()).await?;
+            air.say(Found::Room(room)).await;
+        }
+        Work::Maker { code } => {
+            let maker = names::maker(&mut files, &mut held.dump, clock, *code).await;
+            air.say(Found::Maker(maker)).await;
         }
         Work::Listen { of, seconds } => {
             let permit = permit?;
@@ -474,7 +577,7 @@ async fn open_up<N: Near>(
     files: &mut Files<'_>,
     held: &mut Held,
     (secret, risk, of): (Secret, Risk, Wants),
-    path: Option<&Line>,
+    path: Option<&Path>,
     chance: [u8; 16],
 ) -> Result<(), Trouble> {
     held.is_unkept &= path.is_some();
@@ -521,6 +624,7 @@ async fn list<N: Near>(air: &Air<'_, N>, held: &mut Held, level: Level, first: u
 fn make(new: New, chance: [u8; 6], held: &mut Held) {
     use oxiflipper_nfc::a::{Identity, Uid};
     (held.log, held.is_unkept) = (Log::default(), false);
+    held.is_in(None);
     held.dump = match new {
         New::Ultralight(model, is_large) => {
             let mut card = oxiflipper_ultralight::Card::new();
@@ -532,7 +636,7 @@ fn make(new: New, chance: [u8; 6], held: &mut Held) {
             // 04 is NXP, the most common maker. A short number that begins with it is a fixed one.
             let (uid, atqa) =
                 if is_long { (Uid::Seven([4, a, b, c, d, e, f]), 0x44) } else { (Uid::Four([4, a, b, c]), 0x04) };
-            Dump::A(Identity { uid, atqa: [atqa, 0], sak: 0 })
+            Dump::A(Identity { uid, atqa: [0, atqa], sak: 0 })
         }
     };
 }

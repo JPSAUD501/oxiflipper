@@ -5,7 +5,7 @@ use std::rc::Rc;
 
 use oxiflipper_ports::{self as ports, Antenna, Barred, Limits, Region, Tuning, Untuned, Used};
 
-use crate::{Clock, Ear, Emitter};
+use crate::{Clock, Ear, Emitter, packets::Air};
 
 /// A radio under 1 GHz. It hears what its ear is given, wherever it is tuned to, and notes what it sends.
 #[derive(Clone)]
@@ -14,6 +14,8 @@ pub struct Radio {
     pub emitter: Emitter,
     loudness: Loudness,
     now: Rc<Now>,
+    pub(crate) air: Rc<RefCell<Air>>,
+    pub(crate) clock: Clock,
 }
 
 /// How loud it is at a frequency, in tenths of a dBm.
@@ -44,12 +46,17 @@ impl Radio {
     pub(crate) fn new(clock: Clock) -> Self {
         let now = Rc::<Now>::default();
         let loudness = Loudness { strength: Rc::new(Cell::new(Self::NOISE)), now: now.clone() };
-        Self { ear: Ear::new(), emitter: Emitter::new(clock), loudness, now }
+        Self { ear: Ear::new(), emitter: Emitter::new(clock.clone()), loudness, now, air: Rc::default(), clock }
     }
 
     /// Where it was tuned to last, in hertz.
     pub fn frequency(&self) -> Option<u32> {
         self.now.frequency.get()
+    }
+
+    /// Whether that was the radio outside.
+    pub fn is_outside(&self) -> bool {
+        self.now.is_outside.get()
     }
 
     /// How loud it is from now on, in tenths of a dBm.
