@@ -116,7 +116,7 @@ impl Tar {
                         return Ok(None);
                     }
                     self.count = 0;
-                    if self.head == [0; BLOCK] {
+                    if self.head.iter().all(|byte| *byte == 0) {
                         self.part = TarPart::Over;
                         continue;
                     }

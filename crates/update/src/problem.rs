@@ -27,10 +27,7 @@ pub enum Step {
 }
 
 /// Why it did not work.
-///
-/// Which one it is takes one byte, so that a list of packages with nothing in it is made where it stays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-#[repr(u8)]
 pub enum Reason {
     /// A part of the package is missing, or is not what it should be at all.
     NotWhole,

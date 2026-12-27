@@ -19,6 +19,8 @@
 //! and it is a block that comes out different: one that stays the same cannot tell whether it was written. A card that
 //! is full can have no room for the hidden file, and then such a plan is refused.
 
+use oxiflipper_hash::Crc32;
+
 use crate::{
     Error, Storage,
     blocks::{BLOCK, Block, Blocks, Fault},
@@ -212,20 +214,12 @@ impl Plan {
     }
 }
 
-/// Four bits at a time: a table for eight would be 1 KB.
 pub(crate) fn crc32<'a>(bytes: impl IntoIterator<Item = &'a u8>) -> u32 {
-    const SUMS: [u32; 16] = {
-        let mut sums = [0; 16];
-        let mut n = 0;
-        while n < 64 {
-            let sum = if n < 16 { n as u32 } else { sums[n % 16] };
-            sums[n % 16] = sum >> 1 ^ if sum & 1 == 1 { 0xedb8_8320 } else { 0 };
-            n += 1;
-        }
-        sums
-    };
-    let half = |sum: u32| sum >> 4 ^ SUMS[sum as usize & 15];
-    !bytes.into_iter().fold(u32::MAX, |sum, &byte| half(half(sum ^ u32::from(byte))))
+    let mut sum = Crc32::new();
+    for byte in bytes {
+        sum.add(&[*byte]);
+    }
+    sum.sum()
 }
 
 impl<B: Blocks> Storage<B> {

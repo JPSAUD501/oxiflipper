@@ -406,7 +406,7 @@ impl<'f> Canvas<'f> {
     /// For the words of a key: there have to be some, and all of them can be read.
     pub(crate) fn need_words(&mut self, words: &str) {
         let is_read = |letter: char| letter == ' ' || Weight::Regular.has(letter);
-        if words.trim().is_empty() || !words.chars().all(is_read) {
+        if words.bytes().all(|byte| byte == b' ') || !words.chars().all(is_read) {
             self.worsen(Fit::Broken);
         }
     }

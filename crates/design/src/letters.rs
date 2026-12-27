@@ -63,12 +63,12 @@ impl Weight {
         if matches!(self, Self::Even) { CELL as u8 - 1 } else { letter.width }
     }
 
-    /// How wide each letter is with its accent, by its code. One that is not here has [`IS_BOX`].
+    /// How wide each letter is with its accent, by its code. One that is not here has [`IS_BOX`]. The even ones are the
+    /// regular ones, and their places need no table.
     const fn widths(self) -> &'static [u8; LATIN] {
         match self {
-            Self::Regular => &REGULAR_WIDTHS,
+            Self::Regular | Self::Even => &REGULAR_WIDTHS,
             Self::Bold => &BOLD_WIDTHS,
-            Self::Even => &EVEN_WIDTHS,
         }
     }
 
@@ -103,6 +103,9 @@ impl Weight {
     /// A picture measures each letter of a long text a few times, so for most of them this only looks in a table.
     #[inline]
     pub(crate) fn width_of(self, character: char) -> i32 {
+        if matches!(self, Self::Even) {
+            return CELL - 1;
+        }
         let width = self.widths().get(character as usize).map(|width| width & !IS_BOX);
         width.unwrap_or_else(|| self.place_of(self.sign(character).unwrap_or(&UNKNOWN))).into()
     }
@@ -551,10 +554,10 @@ const fn spelled_width(letter: char, weight: Weight) -> i32 {
 
 /// The same for most of the letters that there are, by their codes.
 const fn spelled_widths(weight: Weight) -> [u8; LATIN] {
-    let mut widths = [0; LATIN];
+    let (own, mut widths) = (weight.measure(), [0; LATIN]);
     let mut code = 0;
     while code < LATIN {
-        let (known, letter) = (weight.widths()[code], code as u8 as char);
+        let (known, letter) = (own[code], code as u8 as char);
         let is_here = known < IS_BOX && !is_only_ours(letter);
         widths[code] = if is_here { known + 1 } else { spelled_width(letter, weight) as u8 };
         code += 1;
@@ -669,7 +672,7 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
     let (mut width, mut spaces) = (-1, 0);
     text.chars().any(|letter| {
-        if letter.is_whitespace() {
+        if matches!(letter, ' ' | '\n' | JOINED) {
             // At the end of a word nobody sees them.
             spaces += weight.width_of(letter) + 1;
         } else {
@@ -1214,7 +1217,6 @@ static UNKNOWN: Letter = letter(0, "#####/#...#/#...#/#...#/#...#/#...#/#####");
 
 static REGULAR_WIDTHS: [u8; LATIN] = Weight::Regular.measure();
 static BOLD_WIDTHS: [u8; LATIN] = Weight::Bold.measure();
-static EVEN_WIDTHS: [u8; LATIN] = Weight::Even.measure();
 static REGULAR_SPELLED: [u8; LATIN] = spelled_widths(Weight::Regular);
 static BOLD_SPELLED: [u8; LATIN] = spelled_widths(Weight::Bold);
 static EVEN_SPELLED: [u8; LATIN] = spelled_widths(Weight::Even);

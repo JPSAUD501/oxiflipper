@@ -6,8 +6,8 @@
     run.py [--cuts N] [--seed N] [--pictures FOLDER] [--momentum FOLDER] target/bundle/oxiflipper-0.1.0
 
 What it looks at is the flash, the light, the display and the program that runs. The device has the older of two firmwares,
-and a card with a package of the new one. Both are the one of the bundle, and each has 200 KB of its own behind it, so
-that there is something to write.
+and a card with a package of the new one. Both are the one of the bundle, and each has up to 200 KB of its own behind it, as
+much as there is room for, so that there is something to write.
 
 It also listens to what the resident part and the updater tell the two radio chips before anything else.
 
@@ -89,6 +89,8 @@ SHORTEST = 100
 """In ns. Neither data sheet asks for more between two edges, or between two times that a chip is selected."""
 
 TAIL = 200 << 10
+END = 816 << 10
+"""Where the pages of a firmware end."""
 """How much each firmware has that the other one has not."""
 LINES = 12
 """How many of the log to show."""
@@ -404,10 +406,14 @@ class Walk:
         self.bundle, self.scratch, self.pictures = scratch / "package", scratch, pictures
         # The older firmware differs only in what comes after it, so this one is good for both.
         self.elf = bundle.absolute().parent / "build/thumbv7em-none-eabihf/release/oxiflipper"
-        grow(bundle, self.bundle, random.randbytes(TAIL))
+        (at, image), *_ = pieces(bundle)
+        tail = min(TAIL, END - at - len(image))
+        if tail < PAGE:
+            raise Wrong("Nothing fits behind this firmware, so two of them would be the same.")
+        grow(bundle, self.bundle, random.randbytes(tail))
         package = pieces(self.bundle)
         ((at, image),) = package
-        older = [(at, image[:-TAIL] + random.randbytes(TAIL))]
+        older = [(at, image[:-tail] + random.randbytes(tail))]
         blank = b"\xff" * SIZE
         self.new, self.old = written(blank, package), written(blank, older)
         self.end = max(at + len(piece) for at, piece in package)
