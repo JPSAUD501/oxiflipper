@@ -25,6 +25,11 @@ pub trait Tag {
 
     /// The rows that only this area has in one of the menus. They come first.
     fn rows(&self, menu: Menu) -> &'static [Extra<Self::Does>];
+
+    /// The one that comes after all the others.
+    fn last_row(&self, _: Menu) -> Option<Extra<Self::Does>> {
+        None
+    }
 }
 
 /// What the person holds in the hand. In Portuguese the words follow its gender.

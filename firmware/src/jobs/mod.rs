@@ -4,3 +4,4 @@
 //! these inside of [`Running::run`](oxiflipper_app::Running::run).
 
 pub mod infrared;
+pub mod rfid;

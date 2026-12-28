@@ -267,11 +267,14 @@ pub struct Open {
 }
 
 impl Open {
-    /// What an open chip with this card would answer. None for a card that no reader hears, and for those with a mark
-    /// where their code starts, as nobody heard yet where that is in an answer.
+    /// What an open chip with this card would answer. None for a card that no reader hears.
+    ///
+    /// A chip that marks where its code starts does so before each time that it says the block too (4.7).
     pub fn new(card: &Card) -> Option<Self> {
         let config = card.t5577()?.blocks()[0];
-        (config & HAS_TERMINATOR == 0).then(|| Self { bits: Bits::new(card.protocol().shape().line), config })
+        let has_mark = config & HAS_TERMINATOR != 0;
+        let bits = if has_mark { Bits::marked() } else { Bits::new(card.protocol().shape().line) };
+        Some(Self { bits, config })
     }
 
     /// What a chip answers that was just [unlocked](unlock).

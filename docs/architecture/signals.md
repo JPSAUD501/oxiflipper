@@ -100,12 +100,12 @@ One job has all of it, as one port that does one thing at a time: hear a card in
 
 - **Its comparator is one bit with exact times.** Whether that bit follows a card of ours is what nobody knows: the distance, the shape of an edge, a coil that rings on after a gap, 0.6 V as the limit, the hysteresis. Without a card it makes noise, but not the one of a room.
 - **Its T5577 takes gaps by their length in waves,** and answers in the field that its card needs. How fast a real field falls in a gap, and so how much shorter the chip sees it, is not there.
-- **There is no EM4305.** What goes out for one is compared with what upstream sends for it, edge by edge, and nothing takes it.
+- **Its EM4305 is our reading of the data sheet,** as is what its T5577 does beyond what upstream asks of one ([patch 40](emulator.md#what-our-patches-assume)). What goes out for either is also compared with what upstream sends, edge by edge.
 - **The field costs nothing there.** Neither the battery nor the charger notices it.
 
 ### The first test of RFID
 
-It is the last trial of the same example: Right sixteen times. The title of the page says what OK does next, and nothing happens without OK. Back ends a step at once, and it starts over.
+It is the trial after the first sixteen of the same example: Right sixteen times. The title of the page says what OK does next, and nothing happens without OK. Back ends a step at once, and it starts over.
 
 It takes a card of 125 kHz that is no secret, a T5577 or an EM4305 without a password, and any reader that shows a number, such as a second Flipper with Momentum.
 
@@ -132,6 +132,8 @@ And if they do not:
 | `Reader` stays none at a reader | PA15 does not count its waves (`SMCR.ECE`, and the filter and the edge of `ETR`). |
 | `Reader` stays there after the reader left | The pin moves without a field. Then the watch needs another way to know. |
 | `Reader` is there, and the reader hears nothing | PA2 does not load the antenna, or does it the other way round. Or DMA does not fill the upper half of `ARR` and `CCR3` with zeros, which a look at the two shows. |
+
+The two trials after it are the jobs of the area, with its screens, as a paired program asks for them: one step for each OK. The first one reads a card, copies it to a blank and is that card. The second one also locks a blank with a password that copiers use, finds it again and takes it off, so it needs a blank that may be lost. Try them once all of the above is right.
 
 ### To try once it works
 

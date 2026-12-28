@@ -28,12 +28,15 @@ mod kinds;
 mod scenes;
 mod screen;
 mod view;
+mod waiting;
 mod work;
 
 use card::{Does, folder, numbers, with_number};
 pub use card::{InHand, Kind};
 pub use job::{Ports, work};
 use screen::{Hand, Place, Purpose, Recordings, Screen, Then, Way};
+pub use waiting::Draft;
+use waiting::Waiting;
 pub use work::{Done, First, Found, Half, Listen, Looked, Raw, Recording, Saved, Unlocked, Ways, What, Work, Written};
 
 options! {
@@ -79,6 +82,7 @@ pub struct Rfid {
     old: t5577::Password,
     /// The one that it gets.
     new: t5577::Password,
+    waiting: Waiting,
     /// A card whose numbers are being typed.
     draft: Option<Badge>,
     /// The names that are offered are in it.
@@ -102,7 +106,7 @@ impl Default for Rfid {
 }
 
 impl Rfid {
-    const fn new(hand: Hand, screen: Screen) -> Self {
+    fn new(hand: Hand, screen: Screen) -> Self {
         let (way, listen, language) = (Way::START, Listen::Turns, Language::English);
         Self {
             hand,
@@ -111,6 +115,7 @@ impl Rfid {
             listen,
             old: None,
             new: None,
+            waiting: Waiting::default(),
             draft: None,
             language,
             asked: None,
@@ -128,6 +133,8 @@ impl Rfid {
     /// The screen of a place, as it is when somebody gets there.
     fn enter(&mut self, place: Place) {
         self.screen = match place {
+            // The last row may be gone.
+            Place::Home(row) => Screen::At(Place::Home(row.min(self.home_rows() - 1))),
             Place::Read => Screen::Read { hearing: Hearing::Nothing },
             Place::Naming => Screen::Naming { naming: Naming::default(), is_known: false, saving: None },
             Place::Details => Screen::Details { scroll: Scroll::default(), is_asking: true },
@@ -226,6 +233,7 @@ impl Rfid {
     /// What was read or typed, with nothing but the first screens under it.
     fn found(&mut self, card: InHand) -> Step {
         self.remember_id(&card.card);
+        self.waiting.put(Draft { card: card.card, password: card.password }, self.asked.is_some());
         self.hand = Hand::Card(card);
         self.way.cut(|place| !matches!(place, Place::Home(_) | Place::Doors(Doors::Tools, _) | Place::Recording(_)));
         self.enter(Place::Found(0));
@@ -274,6 +282,10 @@ impl Rfid {
                 self.old = None;
                 self.go(Place::Locks)
             }
+            Chosen::Area(Does::LetGo) => {
+                self.waiting.let_go();
+                self.drop_thing()
+            }
             Chosen::Area(Does::Numbers) => {
                 self.draft = self.hand.card().map(|hand| hand.card);
                 self.go(Place::Numbers(0))
@@ -319,8 +331,11 @@ impl Rfid {
                 Some(Home::Saved) => pick_card(),
                 Some(Home::Tools) => self.go(Place::Doors(Doors::Tools, 0)),
                 // The last row, when a card was read and not saved: it waits here, and OK opens it again.
-                None if self.waits() => self.go(Place::Found(0)),
-                None => Change::Stay.into(),
+                None => {
+                    let Some(Draft { card, password }) = self.waiting.draft() else { return Change::Stay.into() };
+                    self.hand = Hand::Card(InHand { password, ..InHand::new(card) });
+                    self.go(Place::Found(0))
+                }
             },
             Place::Found(0) => self.go(Place::Naming),
             Place::Found(1) | Place::Ready => {
@@ -393,23 +408,17 @@ impl Rfid {
         self.hand.card().is_some_and(|hand| hand.path.is_some())
     }
 
-    /// Whether a card was read or typed and not saved, so it waits as the last row of the first screen. Back there never
-    /// drops it without a word.
-    fn waits(&self) -> bool {
-        self.hand.card().is_some_and(|hand| hand.path.is_none())
-    }
-
     /// The rows of the first screen, with the one for a card that waits when there is one.
     fn home_rows(&self) -> usize {
-        Home::ALL.len() + usize::from(self.waits())
+        Home::ALL.len() + usize::from(self.waiting.draft().is_some())
     }
 
     fn touch_numbers(&mut self, selected: usize) -> Step {
         let Some(draft) = self.draft else { return Change::Stay.into() };
         let rows = numbers(&draft).count();
         if let Some(number) = numbers(&draft).nth(selected) {
-            if number.is_hex {
-                return self.open_screen(digits_of(number.text().as_str(), Some(selected)));
+            if number.hex.is_some() {
+                return self.open_screen(typed_in_hex(number.shown().as_str(), Some(selected)));
             }
             let digits = decimal(number.most).count();
             let text = Line::from_format(format_args!("{:0digits$}", number.value));
@@ -464,6 +473,10 @@ impl Rfid {
         };
         if let (Some(_), Hand::Card(hand)) = (password, &mut self.hand) {
             hand.password = password;
+            // What a program told us itself, it still has.
+            if hand.path.is_none() && self.asked.is_none() {
+                self.waiting.put(Draft { card: hand.card, password }, false);
+            }
         }
         let Screen::Copying { there, .. } = self.screen else { return Change::Stay.into() };
         self.screen = Screen::Copying { copying: Copying::Over(copied), there };
@@ -494,7 +507,8 @@ impl Rfid {
     /// becomes part of the result. A stopped job keeps what it got until then.
     fn measured(&mut self, work: &Work, told: Told<Found>) -> Step {
         match (work, &told) {
-            (Work::Save { .. }, Told::Found(Found::Saved(path))) => {
+            (Work::Save { card, .. }, Told::Found(Found::Saved(path))) => {
+                self.waiting.is_saved(card);
                 if let Hand::Card(hand) = &mut self.hand {
                     hand.path = Some(path.clone());
                 }
@@ -530,6 +544,72 @@ impl Rfid {
             return Change::Opened.into();
         }
         Change::Progress.into()
+    }
+
+    /// What the screen that is on wants done.
+    fn work_of_screen(&self) -> Option<Work> {
+        let hand = self.hand.card();
+        Some(match &self.screen {
+            Screen::Opening { .. } => {
+                let Hand::File(path) = &self.hand else { return None };
+                Work::Open { path: path.clone() }
+            }
+            Screen::Read { .. } => Work::Listen { way: self.listen },
+            Screen::Use { what, .. } => Work::Use { what: what.clone(), seconds: 0 },
+            Screen::Naming { saving: Some(name), .. } => {
+                Work::Save { name: name.clone(), card: hand?.card, password: hand?.password, by: Saved::Person }
+            }
+            Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted(self.language) },
+            Screen::Details { is_asking: true, .. } => {
+                let hand = hand.filter(|hand| hand.country.as_str().is_empty())?;
+                Work::Country { code: hand.country_code()? }
+            }
+            Screen::Locks { offered: None, .. } => Work::Suggest,
+            Screen::CopyReady { is_looking: true, .. } | Screen::UnlockReady { is_looking: true, .. } => Work::Look,
+            Screen::Copying { copying: Copying::Going, there } => {
+                let InHand { card, path, .. } = hand?.clone();
+                Work::Copy { card, there: *there, old: self.old, new: self.new, path, from: None }
+            }
+            Screen::Numbers { is_saving: true, .. } => Work::Keep { path: hand?.path.clone()?, card: self.draft? },
+            Screen::Unlocking { there, last, .. } => {
+                let first = First::of([self.old, *last].into_iter().flatten());
+                Work::Unlock { there: *there, first, and_known: true }
+            }
+            Screen::Recordings(recordings) => Work::Recordings { first: recordings.wants()? },
+            Screen::Record { .. } => Work::Record { stem: None, seconds: 0, ways: Ways::Both },
+            Screen::Sending { half, .. } => Work::Send { path: self.hand.recording()?.file(*half), seconds: 0 },
+            Screen::Analyzing => Work::Analyze { recording: self.hand.recording()?.clone() },
+            Screen::Running { work, done: false } => work.clone(),
+            Screen::Kinds { is_over: false, .. } => Work::Kinds,
+            _ => return None,
+        })
+    }
+
+    /// What there is to do for the card that waits, while the screen has nothing to do. What a program gets from here
+    /// is read first.
+    fn work_of_waiting(&self) -> Option<Work> {
+        let is_first = matches!(self.screen, Screen::At(Place::Home(_)));
+        let is_free = !matches!(self.screen, Screen::Opening { .. } | Screen::Running { .. } | Screen::Kinds { .. });
+        self.waiting.work(is_first).filter(|_| is_free)
+    }
+
+    /// Nobody asked for it, so nobody hears of what goes wrong: the card is still in memory then.
+    fn waited(&mut self, work: &Work, told: Told<Found>) -> Step {
+        match told {
+            Told::Found(Found::Card { card, password }) => {
+                self.waiting.found(Draft { card, password });
+                Change::Corrected.into()
+            }
+            Told::Over(ending) => {
+                self.waiting.is_over(work, ending);
+                Change::Stay.into()
+            }
+            _ => Change::Stay.into(),
+        }
+    }
+
+    fn is_at_waiting(&self) -> bool {
+        self.work_of_screen().is_none() && self.work_of_waiting().is_some()
     }
 
     fn written(&self) -> Written {
@@ -601,19 +681,19 @@ fn number_rows(card: &Badge) -> usize {
 }
 
 fn bytes_of(card: &Badge) -> Screen {
-    let text = card::hex(card.data());
+    let text = card::bytes(card);
     let mut digits = Line::default();
     text.as_str().split(' ').flat_map(str::chars).for_each(|digit| _ = digits.push(digit));
-    digits_of(digits.as_str(), None)
+    typed_in_hex(digits.as_str(), None)
 }
 
-/// As many digits as there are now, in base 16, for the number at this place or for all that the card says.
-fn digits_of(digits: &str, at: Option<usize>) -> Screen {
+/// As many digits as it has now.
+fn typed_in_hex(digits: &str, of: Option<usize>) -> Screen {
     /// Two digits for each byte of the types that there are.
     const LENGTHS: [usize; 13] = [0, 2, 4, 6, 8, 10, 12, 14, 16, 18, 20, 22, 24];
     let size = digits.len() / 2;
     let keyboard = Keyboard::new(Alphabet::Hex, 2 * size).with_lengths(LENGTHS.get(size..=size).unwrap_or_default());
-    Screen::Bytes { keyboard: keyboard.clone().with_text(digits).unwrap_or(keyboard), at }
+    Screen::Bytes { keyboard: keyboard.clone().with_text(digits).unwrap_or(keyboard), of }
 }
 
 /// What was typed, with the type that the card has.
@@ -830,11 +910,11 @@ impl Area for Rfid {
                     }
                 };
             }
-            Screen::Bytes { keyboard, at } => {
+            Screen::Bytes { keyboard, of } => {
                 return match keyboard.touch(touch, is_ok, turn, now) {
                     Typing::Going => Change::Moved.into(),
                     Typing::Left => self.back(),
-                    Typing::Saved if let Some(at) = *at => {
+                    Typing::Saved if let Some(at) = *of => {
                         let number = u64::from_str_radix(keyboard.text(), 16).ok();
                         let card = self.draft.zip(number).and_then(|(card, number)| with_number(&card, at, number));
                         self.take_draft(card, at)
@@ -1000,6 +1080,10 @@ impl Area for Rfid {
     }
 
     fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
+        if self.is_at_waiting() {
+            self.waiting.is_over(&Work::Waits, Ending::Stopped);
+            return Change::Stay.into();
+        }
         match &mut self.screen {
             // In the order of `work`.
             Screen::Naming { saving: saving @ Some(_), .. } => *saving = None,
@@ -1015,44 +1099,13 @@ impl Area for Rfid {
     }
 
     fn work(&self) -> Option<Work> {
-        let hand = self.hand.card();
-        Some(match &self.screen {
-            Screen::Opening { .. } => {
-                let Hand::File(path) = &self.hand else { return None };
-                Work::Open { path: path.clone() }
-            }
-            Screen::Read { .. } => Work::Listen { way: self.listen },
-            Screen::Use { what, .. } => Work::Use { what: what.clone(), seconds: 0 },
-            Screen::Naming { saving: Some(name), .. } => {
-                Work::Save { name: name.clone(), card: hand?.card, password: hand?.password, by: Saved::Person }
-            }
-            Screen::Naming { is_known: false, .. } => Work::Names { wanted: self.wanted(self.language) },
-            Screen::Details { is_asking: true, .. } => {
-                let hand = hand.filter(|hand| hand.country.as_str().is_empty())?;
-                Work::Country { code: hand.country_code()? }
-            }
-            Screen::Locks { offered: None, .. } => Work::Suggest,
-            Screen::CopyReady { is_looking: true, .. } | Screen::UnlockReady { is_looking: true, .. } => Work::Look,
-            Screen::Copying { copying: Copying::Going, there } => {
-                let InHand { card, path, .. } = hand?.clone();
-                Work::Copy { card, there: *there, old: self.old, new: self.new, path, from: None }
-            }
-            Screen::Numbers { is_saving: true, .. } => Work::Keep { path: hand?.path.clone()?, card: self.draft? },
-            Screen::Unlocking { there, last, .. } => {
-                let first = First::of([self.old, *last].into_iter().flatten());
-                Work::Unlock { there: *there, first, and_known: true }
-            }
-            Screen::Recordings(recordings) => Work::Recordings { first: recordings.wants()? },
-            Screen::Record { .. } => Work::Record { stem: None, seconds: 0, ways: Ways::Both },
-            Screen::Sending { half, .. } => Work::Send { path: self.hand.recording()?.file(*half), seconds: 0 },
-            Screen::Analyzing => Work::Analyze { recording: self.hand.recording()?.clone() },
-            Screen::Running { work, done: false } => work.clone(),
-            Screen::Kinds { is_over: false, .. } => Work::Kinds,
-            _ => return None,
-        })
+        self.work_of_screen().or_else(|| self.work_of_waiting())
     }
 
     fn begins(&mut self, work: &Work) {
+        if matches!(work, Work::Waits | Work::Draft { .. }) {
+            return;
+        }
         (self.fault, self.done, self.opened) = (None, Done::Nothing, None);
         match (work, &mut self.screen) {
             (Work::Listen { .. }, Screen::Read { hearing }) => *hearing = Hearing::Nothing,
@@ -1066,6 +1119,9 @@ impl Area for Rfid {
     }
 
     fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+        if matches!(work, Work::Waits | Work::Draft { .. }) {
+            return self.waited(work, told);
+        }
         match &told {
             Told::Found(Found::Broken(error)) => {
                 self.fault = Some(error.clone());
@@ -1151,7 +1207,8 @@ impl Area for Rfid {
                 *saving = None;
                 naming.is_taken(number).into()
             }
-            (Work::Save { name, .. }, Told::Found(Found::Saved(path))) => {
+            (Work::Save { name, card, .. }, Told::Found(Found::Saved(path))) => {
+                self.waiting.is_saved(card);
                 if let Hand::Card(hand) = &mut self.hand {
                     hand.path = Some(path);
                 }
@@ -1303,9 +1360,6 @@ impl Area for Rfid {
     }
 
     fn is_unsaved(&self) -> bool {
-        let is_new = self.hand.card().is_some_and(|hand| hand.path.is_none());
-        // What a program said itself, it still has. A card that it had read may not come again.
-        let is_only_here = is_new && matches!(self.asked, None | Some(Operation::TagRead));
         let is_typing = match &self.screen {
             Screen::Naming { .. } | Screen::Password { .. } | Screen::Dial { .. } | Screen::Bytes { .. } => true,
             Screen::Numbers { .. } => self.draft.is_some_and(|draft| {
@@ -1314,7 +1368,7 @@ impl Area for Rfid {
             }),
             _ => false,
         };
-        is_only_here || is_typing
+        self.waiting.is_only_here() || is_typing
     }
 
     fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {

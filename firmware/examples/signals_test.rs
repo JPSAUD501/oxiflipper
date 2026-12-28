@@ -7,25 +7,28 @@
 //! Right goes to the next trial. The ones that send do it when OK is pressed, and never by themselves.
 //!
 //! It is also the first test on a device: it begins with the infrared receiver, which sends nothing, and shows what came of
-//! a remote. The last one is the first test of RFID, and does what a person does with a card. What both have to show is in
-//! docs/architecture/signals.md.
+//! a remote. The one that copies a card is the first test of RFID, and does what a person does with a card. What both have
+//! to show is in docs/architecture/signals.md. After it, the last two do the same with the jobs and screens of the area.
 
 #![no_std]
 #![no_main]
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
 use core::{
+    alloc::Layout,
     cell::Cell,
     convert::Infallible,
     fmt::{self, Write},
     future::poll_fn,
+    mem::{self, MaybeUninit},
     ops::Deref,
-    sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering::Relaxed},
+    pin, ptr,
+    sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU8, AtomicU32, Ordering::Relaxed},
 };
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::InterruptExecutor;
+use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -59,6 +62,8 @@ use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, So
 use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -85,6 +90,10 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/jobs"]
+mod jobs {
+    pub mod rfid;
+}
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -93,6 +102,7 @@ mod light;
 mod log;
 #[path = "../src/ports"]
 mod ports {
+    pub mod clock;
     pub mod coil;
     pub mod contact;
     pub mod ear;
@@ -107,6 +117,10 @@ mod random;
 mod rest;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "trial/rfid.rs"]
+mod rfid;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -134,6 +148,7 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+use arena::Arena;
 use bench::Bench;
 use board::Board;
 use header::five_volts;
@@ -179,21 +194,59 @@ const SAID: usize = 8192;
 const SILENCE: i32 = 0;
 const LOST: i32 = i32::MIN;
 
-/// It is as big as the memory that is always there, so it lies in the arena, which no module uses here.
-struct InTheArena;
+/// A future that lies there, as the one of a job makes the task too big to be put together on the stack.
+struct Placed<'p, F>(&'p mut MaybeUninit<F>);
 
-static REPORT: InTheArena = InTheArena;
+impl<'p, F> Placed<'p, F> {
+    fn new(place: &'p mut [MaybeUninit<u64>], future: F) -> Self {
+        assert!(size_of::<F>() <= size_of_val(place) && align_of::<F>() <= align_of::<u64>());
+        // SAFETY: it has the room for one, which may be anything until it is written.
+        let place = unsafe { &mut *place.as_mut_ptr().cast::<MaybeUninit<F>>() };
+        place.write(future);
+        Self(place)
+    }
+
+    fn get(&mut self) -> pin::Pin<&mut F> {
+        // SAFETY: it was written in `new`, and stays where it is until it is dropped.
+        unsafe { pin::Pin::new_unchecked(self.0.assume_init_mut()) }
+    }
+}
+
+impl<F> Drop for Placed<'_, F> {
+    fn drop(&mut self) {
+        // SAFETY: nobody uses it after this.
+        unsafe { self.0.assume_init_drop() }
+    }
+}
+
+/// It is too large for the memory that is always there, so it lies in the arena, as the shell and its jobs do.
+struct InTheArena(AtomicPtr<Report>);
+
+static REPORT: InTheArena = InTheArena(AtomicPtr::new(ptr::null_mut()));
+
+impl InTheArena {
+    /// The first thing that is done.
+    fn lie_in(&self, arena: &'static Arena) {
+        // SAFETY: a report has only atomics, so whatever the arena starts with is a value of one.
+        self.0.store(unsafe { place::<Report>(arena).assume_init_mut() }, Relaxed);
+    }
+}
+
+/// Room for one of these in the arena, and nobody else's from then on.
+fn place<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
+    let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
+    let mut place = block.start().cast::<MaybeUninit<T>>();
+    mem::forget(block);
+    // SAFETY: the block is as large as one and lies as one has to. It is never given back, so nobody else gets it.
+    unsafe { place.as_mut() }
+}
 
 impl Deref for InTheArena {
     type Target = Report;
 
     fn deref(&self) -> &Report {
-        unsafe extern "C" {
-            static _arena_start: Report;
-        }
-        // SAFETY: the arena has 112 KB at an address that suits any number, nothing else is in it, and whatever it starts
-        // with is a value of these.
-        unsafe { &_arena_start }
+        // SAFETY: `begin` puts it there before anything else, for good.
+        defmt::unwrap!(unsafe { self.0.load(Relaxed).as_ref() })
     }
 }
 
@@ -220,22 +273,45 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    REPORT.start();
-    let board = Board::take();
-    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    interrupt::LCD.set_priority(interrupts::TASKS);
-    let tasks = EXECUTOR.start(interrupt::LCD);
-    let panel = board.identity.panel;
-    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
-    tasks.spawn(defmt::unwrap!(draw(board.display, panel, &shared.display_and_card)));
-    tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
-    tasks.spawn(defmt::unwrap!(press(board.keys)));
-    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
-    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    tasks.spawn(defmt::unwrap!(try_all(&shared.bench)));
+    start();
     loop {
         asm::wfi();
     }
+}
+
+struct Parts {
+    shared: &'static Shared,
+    display: display::Wires,
+    panel: Panel,
+    keys: keys::Wires,
+}
+
+/// What this takes of the stack is free again after it, as in the firmware.
+#[inline(never)]
+fn start() {
+    let board = Board::take();
+    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    let parts = Parts { shared, display: board.display, panel: board.identity.panel, keys: board.keys };
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+/// What only tasks share is made here, as in the firmware.
+#[embassy_executor::task]
+async fn begin(parts: Parts) {
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let Parts { shared, display, panel, keys } = parts;
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    REPORT.lie_in(arena);
+    REPORT.start();
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(draw(display, panel, &shared.display_and_card)));
+    tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
+    tasks.spawn(defmt::unwrap!(press(keys)));
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
+    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
+    tasks.spawn(defmt::unwrap!(try_all(shared, arena)));
 }
 
 /// How many letters are on the page that the display draws over and over. With none, it draws nothing.
@@ -391,14 +467,14 @@ macro_rules! rings {
 }
 
 #[embassy_executor::task]
-async fn try_all(bench: &'static Turns<Bench>) {
-    let mut turn = bench.take().await;
+async fn try_all(shared: &'static Shared, arena: &'static Arena) {
+    let mut turn = shared.bench.take().await;
     let bench = &mut *turn;
     let rings = &mut rings!(512);
     // A card that turns the phase of its field needs them the fastest.
-    let large = &mut rings!(1024);
+    let large = &mut Rings::new(place(arena).write([const { [const { AtomicU32::new(0) }; jobs::rfid::PLACES] }; 2]));
     let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = [0; LARGEST]));
-    for trial in 1..=u32::MAX {
+    for trial in 1..=17 {
         REPORT.trial.store(trial, Relaxed);
         let work = async {
             match trial {
@@ -418,15 +494,27 @@ async fn try_all(bench: &'static Turns<Bench>) {
                 14 => be_a_key_that_talks(bench, rings).await,
                 15 => stop_halfway(bench, rings, large, memory).await,
                 16 => learn_and_send(bench, rings).await,
-                17 => copy_a_card(bench, large).await,
-                _ => core::future::pending().await,
+                _ => copy_a_card(bench, large).await,
             }
         };
-        // Whatever it is at, the next key ends it.
-        select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
-        LETTERS.store(0, Relaxed);
-        not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
+        until_right(work).await;
     }
+    // A job takes the bench by itself.
+    drop(turn);
+    let shell = rfid::prepare(arena, place(arena));
+    let work = place::<[MaybeUninit<u64>; 4096]>(arena).write([const { MaybeUninit::uninit() }; _]);
+    for (trial, steps) in (18..).zip([rfid::Steps::Copy, rfid::Steps::Lock]) {
+        REPORT.trial.store(trial, Relaxed);
+        until_right(Placed::new(work, rfid::run(steps, shell, shared, large, say)).get()).await;
+    }
+    REPORT.trial.fetch_add(1, Relaxed);
+}
+
+/// Whatever it is at, the next key ends it.
+async fn until_right(work: impl Future) {
+    select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
+    LETTERS.store(0, Relaxed);
+    not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
 }
 
 // What each driver borrows.
@@ -978,7 +1066,7 @@ async fn write_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
 
 async fn write_gaps(coil: &mut RfidCoil<'_>, permit: &Pressed, gaps: impl Iterator<Item = Pulse>) {
     let mut blanking = Blanking::new(coil, permit, Demodulation::Ask.field());
-    Timer::after_millis(Writing::HALT.into()).await;
+    Timer::after_millis(Writing::WAKE.into()).await;
     let mut gaps = Ahead::new(gaps);
     judge_ahead(blanking.write(&mut gaps).await, &gaps);
 }
@@ -991,10 +1079,10 @@ async fn be_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
         let permit = pressed().await;
         let mut loading = Loading::new(&mut coil, &permit);
         let mut pulses = Ahead::new(Pulses::new(4000, shortest, span));
-        let sent = loading.load(&mut pulses).await;
+        let holes = loading.load(&mut pulses).await;
         // A card never ends, so the guard does not wait for the end of this one.
         Timer::after_millis(120).await;
-        judge_ahead(sent, &pulses);
+        judge_ahead(if holes == 0 { Ok(()) } else { Err(Late) }, &pulses);
     }
 }
 
@@ -1125,7 +1213,7 @@ async fn write_and_read(
 ) -> Option<Card> {
     {
         let mut blanking = Blanking::new(coil, permit, Demodulation::Ask.field());
-        Timer::after_millis(Writing::HALT.into()).await;
+        Timer::after_millis(Writing::WAKE.into()).await;
         if blanking.write(&mut gaps).await.is_err() {
             say(format_args!("the gaps came too late\n"));
         }
@@ -1144,7 +1232,7 @@ async fn be(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) {
     show(Says::Waiting);
     loop {
         match loading.load_until_reader(&mut pulses, is_there).await {
-            Ok(Some(now)) => {
+            Some(now) => {
                 is_there = now;
                 HAS_READER.store(is_there, Relaxed);
                 show(if is_there { Says::Sending } else { Says::Waiting });
@@ -1153,8 +1241,7 @@ async fn be(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) {
                     false => say(format_args!("a reader went, and {} us had waited for it\n", pulses.waited)),
                 }
             }
-            Ok(None) => return,
-            Err(Late) => say(format_args!("the pulses came too late\n")),
+            None => return,
         }
     }
 }
@@ -1269,6 +1356,11 @@ fn note(heard: Heard) {
 
 fn judge(is_right: bool) {
     say(format_args!("{is_right}\n"));
+    over();
+}
+
+/// One more part of a trial is over.
+fn over() {
     REPORT.done.fetch_add(1, Relaxed);
 }
 

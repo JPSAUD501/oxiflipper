@@ -252,7 +252,7 @@ fn file_of(name: &str) -> Line {
 }
 
 /// Writes the card and, when it has one, the password that only our files keep.
-async fn write_card(saving: &mut Saving<'_>, card: &Card, password: Password) -> Result<(), Trouble> {
+pub(super) async fn write_card(saving: &mut Saving<'_>, card: &Card, password: Password) -> Result<(), Trouble> {
     saving.write_text(card.lines()).await?;
     if let Some(password) = password {
         let hex = Text::<8>::from_format(format_args!("{password:08X}"));

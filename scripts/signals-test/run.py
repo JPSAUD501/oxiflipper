@@ -485,6 +485,10 @@ class Signals(Trial):
         """A card on the back of the device."""
         self.give("rfid", "tag", kind + ",".join(map(str, round_)))
 
+    def lay_chip(self, chip: str, words: str) -> None:
+        answer = self.ask(f"qom-set /machine/rfid {chip} {words.replace(' ', ',')}")
+        assert not answer.strip(), answer
+
     def hear_talking_keys(self) -> None:
         for name, wanted, sent in talking_keys():
             before = self.report()
@@ -764,12 +768,7 @@ class Signals(Trial):
 
     def copy_a_card(self) -> None:
         """One card of each protocol, from the hand of the person to the reader."""
-        # What a card is by itself, and how it is heard.
-        known = {name: dict(fields) for name, fields in golden("lfrfid/cards")}
-        cards: dict[str, tuple[str, dict[str, str]]] = {}
-        for name, fields in golden("lfrfid/decode"):
-            if name in known:
-                cards.setdefault(name.split()[0], (name, known[name] | dict(fields)))
+        cards = card_of_each()
         self.ask("qom-set /machine/rfid reader off")
         wrong, sizes, most = [], set(), 0
         start = self.report()
@@ -786,8 +785,7 @@ class Signals(Trial):
             sizes.add(f"{size} to write")
             blocks = self.look_at("rfid", "t5577").split()
             wanted = fields["t5577"].split()
-            # The blank of the emulator does not send the mark at the start of its data, by which an InstaFob is known.
-            if chip != ("no blank" if name.startswith("InstaFob") else "T5577") or [int(block, 16) for block in blocks[: len(wanted)]] != [int(block, 16) for block in wanted]:
+            if chip != "T5577" or not begins_with(blocks, wanted):
                 why(f"it writes {chip!r}, and the blank has {' '.join(blocks)}")
 
             before = self.report()
@@ -796,9 +794,7 @@ class Signals(Trial):
             self.pass_time(1000)
             self.ask("qom-set /machine/rfid reader on")
             self.until(lambda report: "came" in report.said(before.said_length), "the reader")
-            # Some have rounds that are not all the same, as a bit of theirs is no whole number of waves.
-            round_ = [8 * pulse for pulse in whole_round(fields["round"])] if "round" in fields else []
-            first = [8 * pulse for pulse in without_ends(unpack(fields.get("round") or fields["first_round"]))]
+            first, round_ = as_sent(fields)
             self.pass_time(4 * sum(map(abs, round_)) // 1000 + 2 * AHEAD[1])
             self.ask("qom-set /machine/rfid reader off")
             self.until(lambda report: "went" in report.said(before.said_length), "the end of the reader")
@@ -812,11 +808,9 @@ class Signals(Trial):
                 most = max(most, int(told[1]) - sum(sorted(map(abs, first))[-32:]))
             else:
                 why(f"it says {said!r}")
-            # The first ones were there before the reader. The last one stopped where that went.
-            count = len([1 for at in range(len(first)) if sum(map(abs, first[: at + 1])) < 1000 * (AHEAD[0] - 5)])
-            # Of a round, the first pulse is one with the end of the last, and some of ours begin a pair before that.
-            if not any(loads[skip + 1 : skip + count - 1] == first[1 : count - 1] for skip in (0, 2)):
+            if not begins_as(loads, first):
                 why("it begins as another card for a reader")
+            # The last one stopped where the reader went.
             if round_ and off_round(loads[-2 * len(round_) - 4 : -4], round_) != 0:
                 why("it is another card for a reader")
             _, said = self.step("back")
@@ -853,6 +847,135 @@ class Signals(Trial):
         self.ask("qom-set /machine/rfid tag none")
         self.ask("qom-set /machine/rfid reader on")
 
+    def copy_with_the_jobs(self) -> None:
+        """The same as the area of the menu does it, onto each chip that can be that card, and with a reader that comes twice."""
+        cards = card_of_each()
+        self.ask("qom-set /machine/rfid reader off")
+        wrong, count = [], 0
+        start = self.report()
+        for name, fields in cards.values():
+            for chip in ("t5577", "em4305"):
+                if chip not in fields:
+                    continue
+                count += 1
+                why = lambda what, name=name, chip=chip: wrong.append(f"{name} on {chip}: {what}")  # noqa: E731
+                self.lay("psk:" if fields["demodulation"] == "PSK" else "", whole_round(fields["pulses"]))
+                _, said = self.step()
+                if said.strip() != fields["heard"].replace("_", " "):
+                    why(f"it reads {said.strip()!r}")
+                self.ask(f"qom-set /machine/rfid {chip} blank")
+                _, said = self.step()
+                words = self.look_at("rfid", chip).split()
+                if said.strip() != f"Copied {chip.upper()}":
+                    why(f"it says {said.strip()!r}")
+                if chip == "t5577":
+                    is_right = begins_with(words, fields[chip].split())
+                else:
+                    wanted = dict(word.split("=") for word in fields[chip].split())
+                    there = {at: words[int(at)] for at in wanted}
+                    # Upstream leaves out the first bit of this one, and no reader takes what it writes.
+                    is_right = there == wanted or name.startswith("Gallagher") and sent(there)[1:] == sent(wanted)[:-1]
+                if not is_right:
+                    why(f"the blank has {' '.join(words)}")
+                if chip == "t5577":
+                    self.be_with_the_jobs(fields, why)
+                _, said = self.step("back")
+                if said.strip() != "stopped":
+                    why(f"after Back it says {said!r}")
+        self.tell(f"{len(cards)} cards are read, are on {count} blanks as Momentum writes them, and are read again there",
+                  not wrong, "; ".join(wrong))
+        self.tell_load(start, self.report())
+        self.ask("qom-set /machine/rfid tag none")
+        self.ask("qom-set /machine/rfid reader on")
+
+    def be_with_the_jobs(self, fields: dict[str, str], why: Callable[[str], None]) -> None:
+        before = self.report()
+        self.trace_starts = self.trace.stat().st_size
+        self.touch("ok")
+        self.pass_time(500)
+        first, round_ = as_sent(fields)
+        for times in (1, 2):
+            for word, state in (("came", "on"), ("went", "off")):
+                self.ask(f"qom-set /machine/rfid reader {state}")
+                # It began with none, which it says too.
+                count = times + (word == "went")
+                self.until(lambda now, word=word, count=count: now.said(before.said_length).count(word) >= count,
+                           f"it {word}")
+                self.pass_time(3 * sum(map(abs, round_)) // 1000 + AHEAD[1] if state == "on" else 300)
+        loads = without_ends([part * 8 for turn in self.played(2) for part in turn.level(3, True)])
+        if not begins_as(loads, first):
+            why("it begins as another card for a reader")
+        if round_ and off_round(loads[len(round_) : -4], round_) != 0:
+            why("a reader that comes again hears another card")
+        _, said = self.step()
+        if said.strip() != "asked 2 times":
+            why(f"it says {said!r}")
+
+    def lock_with_the_jobs(self) -> None:
+        """What the area asks a chip without changing it, edge by edge, and what it makes of the answers."""
+        cards = {name: dict(fields) for name, fields in golden("lfrfid/cards")}
+        fields = cards["EM4100 5800856402"]
+        self.ask("qom-set /machine/rfid reader off")
+        # The read of block 0: a one, a zero, and the block (DS70005357B, 4.11), with the times of a write.
+        block = [400, -30, 56, -18, *[24, -18] * 5]
+        ask_t5577 = [8 * cycles for cycles in block]
+
+        self.lay_chip("t5577", fields["t5577"])
+        for what, wanted in (
+            ("the card of a T5577", "EM4100 5800856402"),
+            ("it gets another one", "Copied T5577"),
+            ("and a password", "Copied T5577 locked"),
+            ("which is found", "Copied {password} true"),
+            ("it is open, and is asked no more than that", "Same 00000000 true"),
+        ):
+            before = self.look_at("rfid", "t5577")
+            _, said = self.step()
+            words = self.look_at("rfid", "t5577").split()
+            if what == "and a password":
+                password = words[7]
+                self.tell("the chip waits for a password", int(words[0], 16) & 0x10 != 0, " ".join(words))
+            if "{" in wanted:
+                wanted = wanted.format(password=password)
+            self.tell(what, said.strip() == wanted, said.strip())
+        self.tell("nothing changes on it", before.split() == words, " ".join(words))
+        self.judge_question("a T5577 is asked for its first block", ask_t5577, is_alone=True)
+
+        self.step("back")
+        # Word 4 wants a login before each write (EM4305, version 6.0, the word of the configuration).
+        words = dict(word.split("=") for word in fields["em4305"].split())
+        locked = int(words["4"], 16) | 1 << 20
+        self.lay_chip("em4305", f"0 0 11223344 0 {locked:X} {words['5']} {words['6']}")
+        _, said = self.step()
+        self.tell("the card of an EM4305 that wants its password", said.strip() == "EM4100 5800856402", said.strip())
+        before = self.look_at("rfid", "em4305")
+        _, said = self.step()
+        self.tell("it takes no other one", said.strip() == "NoChange", said.strip())
+        self.tell("and nothing changes on it", before == self.look_at("rfid", "em4305"))
+        # A zero, 100 and its parity, and then the place 4 from its lowest bit, with two zeros and a parity.
+        self.judge_question("an EM4305 is asked for its word 4", [8000, *for_em4305("0" "1001" "0010" "00" "1")])
+        _, said = self.step("back")
+        self.tell("Back", said.strip() == "stopped", said.strip())
+        self.ask("qom-set /machine/rfid tag none")
+        self.ask("qom-set /machine/rfid reader on")
+
+    def judge_question(self, name: str, wanted: Pulses, is_alone: bool = False) -> None:
+        """Whether these gaps are in what the field did, each edge counted from the first gap."""
+        field = joined([turn.carrier(1) for turn in self.played(1)])
+        gaps = [pulse * BEATS for pulse in wanted]
+        best = None
+        for at in range(1, len(field) - len(gaps) + 2):
+            if field[at - 1] < gaps[0] or field[at] > 0:
+                continue
+            here = there = off = 0
+            for one, other in zip(field[at:], gaps[1:]):
+                here, there = here + abs(one), there + abs(other)
+                off = max(off, abs(here - there))
+            best = off if best is None else min(best, off)
+        lows = len([1 for pulse in field if pulse < 0])
+        wanted_lows = len([1 for pulse in gaps if pulse < 0])
+        self.tell(name, best is not None and best <= 256 and (not is_alone or lows == wanted_lows),
+                  f"{wanted_lows} gaps of {lows}, the furthest edge is off by {best} beats of 256")
+
     PARTS = {
         "hear-infrared": hear_infrared,
         "hear-too-late": hear_too_late,
@@ -871,6 +994,8 @@ class Signals(Trial):
         "stop-halfway": stop_halfway,
         "learn-and-send": learn_and_send,
         "copy-a-card": copy_a_card,
+        "copy-with-the-jobs": copy_with_the_jobs,
+        "lock-with-the-jobs": lock_with_the_jobs,
     }
 
     def try_all(self, parts: list[str]) -> None:
@@ -913,6 +1038,52 @@ def whole_round(text: str) -> Pulses:
     if (round_[0] > 0) == (round_[-1] > 0):
         round_[0] += round_.pop()
     return round_
+
+
+def card_of_each() -> dict[str, tuple[str, dict[str, str]]]:
+    """One card of each protocol by its name: what it is by itself, and how it is heard."""
+    known = {name: dict(fields) for name, fields in golden("lfrfid/cards")}
+    cards: dict[str, tuple[str, dict[str, str]]] = {}
+    for name, fields in golden("lfrfid/decode"):
+        if name in known:
+            cards.setdefault(name.split()[0], (name, known[name] | dict(fields)))
+    return cards
+
+
+def as_sent(fields: dict[str, str]) -> tuple[Pulses, Pulses]:
+    """How a card begins for a reader, and its round. Some have rounds that are not all the same, as a bit of theirs is no
+    whole number of waves."""
+    round_ = [8 * pulse for pulse in whole_round(fields["round"])] if "round" in fields else []
+    return [8 * pulse for pulse in without_ends(unpack(fields.get("round") or fields["first_round"]))], round_
+
+
+def begins_as(loads: Pulses, first: Pulses) -> bool:
+    """Looks at the ones that were there before the reader."""
+    count = len([1 for at in range(len(first)) if sum(map(abs, first[: at + 1])) < 1000 * (AHEAD[0] - 5)])
+    # Of a round, the first pulse is one with the end of the last, and some of ours begin a pair before that.
+    return any(loads[skip + 1 : skip + count - 1] == first[1 : count - 1] for skip in (0, 2))
+
+
+def begins_with(blocks: list[str], wanted: list[str]) -> bool:
+    return [int(block, 16) for block in blocks[: len(wanted)]] == [int(block, 16) for block in wanted]
+
+
+def sent(words: dict[str, str]) -> str:
+    """The bits of the card of an EM4305, the first one first."""
+    return "".join(f"{int(word, 16):032b}"[::-1] for at, word in sorted(words.items()) if at != "4")
+
+
+def for_em4305(bits: str) -> Pulses:
+    """From the gap that opens a command: a zero is a gap, and a one is 32 more waves of the field, as in what Momentum
+    sends."""
+    row, on = [-440], 144
+    for bit in bits:
+        if bit == "1":
+            on += 256
+        else:
+            row += [on, -184]
+            on = 144
+    return row
 
 
 def off_round(heard: Pulses, round_: Pulses) -> int | None:

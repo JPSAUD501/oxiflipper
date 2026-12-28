@@ -9,6 +9,8 @@ use oxiflipper_signal::Carrier;
 use oxiflipper_tags::{Chip, Copied, Free, Hearing, Wanted, Wrong};
 use oxiflipper_ui::{Needs, Stays};
 
+use crate::Draft;
+
 /// A short run of bytes with no heap, for a number that a program gives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Raw {
@@ -156,6 +158,11 @@ impl Recording {
 pub enum Work {
     /// Gives the card of a file, or which halves a recording has.
     Open { path: Line },
+    /// Gives the card that was read and not saved, if there is one.
+    Waits,
+    /// This one waits now, or none does. The device notes it for itself: nothing that the person saved changes, so
+    /// nobody is asked.
+    Draft { draft: Option<Draft> },
     /// Finds the name of the country of an animal on the SD card.
     Country { code: u16 },
     /// Listens until there is a card that can be believed.
@@ -212,6 +219,8 @@ impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Open { .. }
+            | Self::Waits
+            | Self::Draft { .. }
             | Self::Country { .. }
             | Self::Names { .. }
             | Self::Suggest
@@ -238,6 +247,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Follow { .. }
             | Self::Send { .. } => Needs::RFID,
             Self::Open { .. }
+            | Self::Waits
+            | Self::Draft { .. }
             | Self::Country { .. }
             | Self::Names { .. }
             | Self::Save { .. }
@@ -254,6 +265,7 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Open { .. } => "rfid.open",
+            Self::Waits | Self::Draft { .. } => "rfid.draft",
             Self::Country { .. } => "rfid.country",
             Self::Listen { .. } => "rfid.read",
             Self::Look => "rfid.look",

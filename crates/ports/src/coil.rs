@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::future::poll_fn;
-use core::task::{Context, Poll};
+use core::task::{Context, Poll, ready};
 
 use oxiflipper_signal::{Carrier, Pulse};
 
 use crate::{Heard, Late, Permit};
+
+/// How many pulses come from a source at a time.
+const PIECE: usize = 32;
 
 /// The 125 kHz antenna, which reads a card, writes a blank, and is a card for a reader. Only one of these at a time, as
 /// there is one antenna and one set of timers for all of them.
@@ -25,10 +28,11 @@ use crate::{Heard, Late, Permit};
 ///   the field on, a low one is a gap of exactly its length, true to within one cycle. The chip reads the time between
 ///   two gaps, so a gap that is off by a cycle is a bit that is off. The field is on after the last pulse.
 /// - **Being a card.** [`start_load`](Coil::start_load) answers a reader's field by loading it. The pulses are counted
-///   in the reader's waves, not in time, because a card has no clock but the field. [`Late`] is when the next pulses did
-///   not come before the reader's wave needed them, so the card said a wave of nothing.
-/// - **A reader's field.** [`poll_reader`](Coil::poll_reader) tells whether a reader is near. Whether it can tell while
-///   it is a card at the same time is for the driver to say, and is not known for this chip yet.
+///   in the reader's waves, not in time, because a card has no clock but the field. A driver takes them until
+///   [`Loading::AHEAD`] of them wait, also while no reader is there. [`Late`] is when the next pulses did not come before
+///   the reader's wave needed them, so the card said a wave of nothing. The pulses after it are a new start.
+/// - **A reader's field.** [`poll_reader`](Coil::poll_reader) tells whether a reader is near while this is a card. In a
+///   field of our own no other one can be felt, and there it is always no.
 /// - **Resting.** [`rest`](Coil::rest) turns the field off at once, in the middle of a pulse too, and stops being a card.
 pub trait Coil {
     /// Raises a field of `field` and listens for a card. Nothing follows a read but [`rest`](Coil::rest) or another
@@ -56,7 +60,7 @@ pub trait Coil {
     fn start_load(&mut self);
 
     /// Takes the pulses that the card loads next, counted in the reader's waves, as many as there is room for and at
-    /// least one, or wakes the one who asked. [`Late`] when it ran dry.
+    /// least one, or wakes the one who asked. [`Late`] when it ran dry, and then it takes some before it is late again.
     fn poll_load(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>>;
 
     /// Whether a reader's field is felt, waking the one who asked when that is other than `known`.
@@ -79,11 +83,6 @@ impl<'p> Reading<'p> {
 
     pub async fn hear(&mut self, into: &mut [Pulse]) -> Heard {
         poll_fn(|cx| self.coil.poll_hear(cx, into)).await
-    }
-
-    /// Whether a reader's field is felt, which a card may want to know before it reads.
-    pub async fn reader(&mut self, known: bool) -> bool {
-        poll_fn(|cx| self.coil.poll_reader(cx, known)).await
     }
 }
 
@@ -110,7 +109,6 @@ impl<'p> Blanking<'p> {
 
     /// Writes all of the gaps. They are an iterator, because no write has to fit in memory.
     pub async fn write(&mut self, gaps: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
-        const PIECE: usize = 32;
         let mut buffer = [Pulse::low(0); PIECE];
         loop {
             let count = buffer.iter_mut().zip(&mut *gaps).map(|(place, gap)| *place = gap).count();
@@ -143,32 +141,33 @@ impl Drop for Blanking<'_> {
 }
 
 /// Is a card for a reader until it is dropped. The field is let go after it.
+///
+/// A card has no end and nobody to complain to, so one that ran dry goes on with its next pulse, which for the reader is a
+/// new start.
 pub struct Loading<'p> {
     coil: &'p mut dyn Coil,
+    /// What came from a source and the coil did not take yet: the pulses from `next` to `end`. They are here and not in a
+    /// call, so that none is lost when a call is over before the coil took them.
+    hand: [Pulse; PIECE],
+    next: usize,
+    end: usize,
 }
 
 impl<'p> Loading<'p> {
+    /// The most that a coil takes ahead of the reader, in milliseconds. So much of what was loaded may never have gone out
+    /// when this is dropped.
+    pub const AHEAD: u32 = 50;
+
     pub fn new(coil: &'p mut dyn Coil, _permit: &'p impl Permit) -> Self {
         coil.start_load();
-        Self { coil }
+        Self { coil, hand: [Pulse::low(0); PIECE], next: 0, end: 0 }
     }
 
-    /// Loads the field with what the source gives, until the source has no more or until it ran [`Late`]. A card's
-    /// pulses have no end, so this is what sends until the guard is dropped.
-    pub async fn load(&mut self, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
-        const PIECE: usize = 32;
-        let mut buffer = [Pulse::low(0); PIECE];
-        loop {
-            let count = buffer.iter_mut().zip(&mut *pulses).map(|(place, pulse)| *place = pulse).count();
-            let mut left = &buffer[..count];
-            while !left.is_empty() {
-                let taken = poll_fn(|cx| self.coil.poll_load(cx, left)).await?;
-                left = left.get(taken..).unwrap_or_default();
-            }
-            if count < PIECE {
-                return Ok(());
-            }
-        }
+    /// Loads the field with what the source gives, until it has no more. Gives how often the card ran dry meanwhile.
+    pub async fn load(&mut self, pulses: &mut impl Iterator<Item = Pulse>) -> u32 {
+        let mut holes = 0;
+        poll_fn(|cx| self.poll_load(cx, pulses, &mut holes)).await;
+        holes
     }
 
     /// Whether a reader's field is felt, waking when that is other than `known`.
@@ -176,45 +175,38 @@ impl<'p> Loading<'p> {
         poll_fn(|cx| self.coil.poll_reader(cx, known)).await
     }
 
-    /// Loads the field from `pulses`, and stops to say so the first time a reader's field is other than `known`. Gives
-    /// the new state, or `None` when the source has no more. [`Late`] when the card ran dry before the next pulses came.
+    /// The same as [`load`](Loading::load), and stops to say so when a reader's field is other than `known`. Gives the new
+    /// state, or `None` when the source has no more. The next call goes on with the very next pulse.
     ///
     /// Loading and watching the reader share the one antenna, so they are not two calls that run at once. This is the
     /// one that does both: between the pulses that it loads, it looks whether a reader came or went.
-    pub async fn load_until_reader(
-        &mut self,
-        pulses: &mut impl Iterator<Item = Pulse>,
-        known: bool,
-    ) -> Result<Option<bool>, Late> {
-        const PIECE: usize = 32;
-        let mut buffer = [Pulse::low(0); PIECE];
-        let mut filled = 0;
-        let mut sent = 0;
-        let mut done = false;
-        poll_fn(|cx| {
-            if let Poll::Ready(near) = self.coil.poll_reader(cx, known) {
-                return Poll::Ready(Ok(Some(near)));
-            }
-            loop {
-                if sent == filled {
-                    if done {
-                        return Poll::Ready(Ok(None));
-                    }
-                    filled = buffer.iter_mut().zip(&mut *pulses).map(|(place, pulse)| *place = pulse).count();
-                    sent = 0;
-                    done = filled < PIECE;
-                    if filled == 0 {
-                        return Poll::Ready(Ok(None));
-                    }
-                }
-                match self.coil.poll_load(cx, &buffer[sent..filled]) {
-                    Poll::Ready(Ok(taken)) => sent += taken,
-                    Poll::Ready(Err(late)) => return Poll::Ready(Err(late)),
-                    Poll::Pending => return Poll::Pending,
-                }
-            }
+    pub async fn load_until_reader(&mut self, pulses: &mut impl Iterator<Item = Pulse>, known: bool) -> Option<bool> {
+        poll_fn(|cx| match self.coil.poll_reader(cx, known) {
+            Poll::Ready(is_near) => Poll::Ready(Some(is_near)),
+            Poll::Pending => self.poll_load(cx, pulses, &mut 0).map(|()| None),
         })
         .await
+    }
+
+    fn poll_load(
+        &mut self,
+        cx: &mut Context<'_>,
+        pulses: &mut impl Iterator<Item = Pulse>,
+        holes: &mut u32,
+    ) -> Poll<()> {
+        loop {
+            if self.next == self.end {
+                self.next = 0;
+                self.end = self.hand.iter_mut().zip(&mut *pulses).map(|(place, pulse)| *place = pulse).count();
+                if self.end == 0 {
+                    return Poll::Ready(());
+                }
+            }
+            match ready!(self.coil.poll_load(cx, &self.hand[self.next..self.end])) {
+                Ok(taken) => self.next += taken,
+                Err(Late) => *holes += 1,
+            }
+        }
     }
 }
 

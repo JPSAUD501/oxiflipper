@@ -29,6 +29,9 @@ pub enum Progress {
 impl Writing {
     /// How long the field is off before each try, in milliseconds.
     pub const HALT: u32 = 5;
+    /// How long the field is on before the first gap, in milliseconds. A T5577 feels no gap in the first 3 ms (table 8-1 of
+    /// its data sheet).
+    pub const WAKE: u32 = 5;
     /// How long to listen for the card after a try, in milliseconds. The field is on for all of it.
     pub const READ_BACK: u32 = 2000;
     /// How long the field is off after that, in milliseconds.
