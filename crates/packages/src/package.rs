@@ -64,6 +64,11 @@ pub fn version(text: &str) -> Option<Version> {
     Some(numbers)
 }
 
+/// The name of a package without what all of ours have in common: "1.3.0".
+pub fn short(name: &str) -> &str {
+    name.strip_prefix(OURS).map(str::trim_start).filter(|rest| !rest.is_empty()).unwrap_or(name)
+}
+
 /// The name of the file that says what is new.
 pub const fn news_in(language: Language) -> &'static str {
     match language {

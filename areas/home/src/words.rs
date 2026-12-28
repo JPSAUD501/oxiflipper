@@ -172,7 +172,7 @@ oxiflipper_ui::words! {
         FILE_OR_FOLDER = Both("File or folder", "Arquivo ou pasta"),
         ONE_FILE = Both("File", "Arquivo"),
         WHAT_IS_NEW = Both("What is new", "Novidades"),
-        UPDATED = Both("Updated", "Atualizado"),
+        UPDATED_TO = Both("Updated to", "Atualizado para"),
         AS_IT_WAS = Both("Your things are as they were", "Suas coisas estão como antes"),
         NOT_UPDATED = Both("Not updated", "Não atualizou"),
         SAME_AS_BEFORE = Both("The version from before is still here", "A versão de antes continua aqui"),
