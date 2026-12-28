@@ -14,8 +14,9 @@ use std::{
     thread,
 };
 
+use object::{Object, ObjectSymbol, read::elf::ElfFile32};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, Version, header};
+use oxiflipper_modules::{Build, HEADER, Version, header};
 
 use crate::{
     Program, TARGET, Workspace, hex,
@@ -47,6 +48,8 @@ pub struct Part {
     /// Of the file.
     pub hash: [u8; 32],
     pub image: usize,
+    /// How much of it, from its start, is only there for when something is wrong.
+    pub cold: u32,
     pub zeros: u32,
     pub moves: usize,
     /// How many bytes a work takes while it goes on.
@@ -104,8 +107,8 @@ impl Workspace {
         for (mut part, body) in made {
             part.file = [&header(build, numbers)[..], &body].concat();
             part.hash = sha256(&[&part.file]);
-            let Part { name, file, hash, image, zeros, moves, work, .. } = &part;
-            writeln!(manifest, "module {name} {} {image} {zeros} {moves} {work}", hex(hash))?;
+            let Part { name, file, hash, image, cold, zeros, moves, work, .. } = &part;
+            writeln!(manifest, "module {name} {} {image} {cold} {zeros} {moves} {work}", hex(hash))?;
             write(&folder.join(name), file)?;
             parts.all.push(part);
         }
@@ -121,10 +124,29 @@ impl Workspace {
     /// The same with what the compiler wrote for a debugger. That makes it so large that only
     /// whoever asks for it gets it.
     pub fn described(&self, name: &str) -> Result<PathBuf, Box<dyn Error>> {
+        self.link_described(name, &self.library()?)
+    }
+
+    fn link_described(&self, name: &str, library: &Path) -> Result<PathBuf, Box<dyn Error>> {
         let name = name.trim_end_matches(END);
         let into = self.parts_folder().join("described").join(name);
-        Linker::find(self, SCRIPT)?.link(name, &self.library()?, &[(START, 0)], &into, &[])?;
+        // What is written about a function that the linker left out is at 0 otherwise, as the start of the part is. In
+        // `.debug_ranges` the highest number means something else, and 1 to 1 is nowhere.
+        let elsewhere = [".debug_*=0xffffffff", ".debug_ranges=1"]
+            .map(|at| ["-z".to_owned(), format!("dead-reloc-in-nonalloc={at}")]);
+        let elsewhere = elsewhere.as_flattened().iter().map(String::as_str).collect::<Vec<_>>();
+        Linker::find(self, SCRIPT)?.link(name, library, &[(START, 0)], &into, &elsewhere)?;
         Ok(into)
+    }
+
+    /// What the parts of the last build came from.
+    pub fn last_parts(&self) -> Origin {
+        Origin { files: self.parts_folder(), library: self.library_file() }
+    }
+
+    fn library_file(&self) -> PathBuf {
+        let target = self.parts_folder().join("build").join(TARGET).join("parts");
+        target.join(format!("lib{}.a", PACKAGE.replace('-', "_")))
     }
 
     fn library(&self) -> Result<PathBuf, Box<dyn Error>> {
@@ -133,7 +155,50 @@ impl Workspace {
         cargo.current_dir(&self.root).args(["rustc", "--locked", "--profile", "parts", "--target", TARGET]);
         cargo.args(["--package", PACKAGE, "--features", "code", "--crate-type", "staticlib", "--target-dir"]);
         run(cargo.arg(&target))?;
-        Ok(target.join(TARGET).join("parts").join(format!("lib{}.a", PACKAGE.replace('-', "_"))))
+        Ok(self.library_file())
+    }
+}
+
+/// What it takes to say where in its source an address of a part is. Each part with what the compiler wrote for a debugger
+/// is nearly as large as the library, so only the library is kept.
+pub struct Origin {
+    /// Has the file of each part, as it is on the card.
+    pub files: PathBuf,
+    /// All of them are linked from this.
+    pub library: PathBuf,
+}
+
+impl Origin {
+    /// Where they are in a folder of [`Origin::keep`].
+    pub fn kept(folder: &Path) -> Self {
+        Self { files: folder.join("parts"), library: folder.join("parts.a") }
+    }
+
+    /// Copies them there.
+    pub fn keep(&self, parts: &Parts, folder: &Path) -> Result<(), Box<dyn Error>> {
+        let to = Self::kept(folder);
+        fs::create_dir_all(&to.files)?;
+        fs::copy(&self.library, &to.library)?;
+        parts.all.iter().try_for_each(|part| fs::write(to.files.join(&part.name), &part.file))?;
+        Ok(())
+    }
+
+    /// The program of a part, as [`Workspace::described`] makes it. An error when it is not the one that this firmware
+    /// loads.
+    pub fn described(&self, workspace: &Workspace, name: &str, firmware: &[u8]) -> Result<PathBuf, Box<dyn Error>> {
+        let path = self.files.join(name).with_extension(&END[1..]);
+        let file = fs::read(&path).map_err(|why| format!("{}: {why}", path.display()))?;
+        // The firmware has the hash of each part that it loads.
+        let hash = sha256(&[&file]);
+        if !firmware.windows(hash.len()).any(|bytes| bytes == hash) {
+            return Err(format!("{} is not of the same build as this firmware", path.display()).into());
+        }
+        let into = workspace.link_described(name, &self.library)?;
+        let image = Program::read(&fs::read(&into)?, &[0])?.place(&[0], 0)?.image;
+        if !file[HEADER..].starts_with(&image) {
+            return Err(format!("{} did not come from {}", path.display(), self.library.display()).into());
+        }
+        Ok(into)
     }
 }
 
@@ -151,6 +216,7 @@ impl Linker {
         if program != other || placed.moved(ELSEWHERE)? != program.place(&[0], ELSEWHERE)?.image {
             return Err("it is not what the linker makes of it when it is moved".into());
         }
+        let cold = cold(&folder.join("at-0").join(name)).map_err(|why| why.to_string())?;
         let work = placed.image.first_chunk().ok_or("there is nothing in it")?;
         let body = [&placed.image[..], &placed.moves].concat();
         let part = Part {
@@ -158,6 +224,7 @@ impl Linker {
             file: Vec::new(),
             hash: [0; 32],
             image: placed.image.len(),
+            cold,
             zeros: program.pieces[0].zeros,
             moves: placed.moves.len(),
             work: u32::from_le_bytes(*work),
@@ -165,4 +232,12 @@ impl Linker {
         };
         Ok((part, body))
     }
+}
+
+/// Where the script says that the functions end which are only called when something is wrong. The program starts at 0.
+fn cold(program: &Path) -> Result<u32, Box<dyn Error>> {
+    let bytes = fs::read(program)?;
+    let file = ElfFile32::<object::Endianness>::parse(&*bytes)?;
+    let end = file.symbols().find(|symbol| symbol.name() == Ok("_cold_end"));
+    Ok(end.ok_or("the script does not say where the cold functions end")?.address().try_into()?)
 }

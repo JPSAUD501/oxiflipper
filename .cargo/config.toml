@@ -134,6 +134,7 @@ modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
 apps = "run --quiet --package oxiflipper-pack --bin apps --"
 budget = "run --quiet --package oxiflipper-budget --"
 bundle = "run --quiet --package oxiflipper-bundle --"
+crash = "run --quiet --package oxiflipper-crash --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = [

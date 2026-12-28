@@ -2,7 +2,8 @@
 
 //! Makes every mistake that a firmware can, one after the other, and writes down what the start after each one says about
 //! it. Then it rests with an alarm every few minutes, for as long as somebody lets it. It is the firmware without its
-//! screens. scripts/services-test/run.py runs it in the emulator, and says if it held.
+//! screens. `cargo modules --example services_test` builds it, and scripts/services-test/run.py runs it in the emulator and
+//! says if it held.
 
 #![no_std]
 #![no_main]
@@ -12,6 +13,7 @@
 use core::{
     hint::black_box,
     mem::MaybeUninit,
+    pin::pin,
     ptr::{addr_of_mut, read_volatile},
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
@@ -21,6 +23,12 @@ use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
+use oxiflipper_app::{Job as AppJob, Needs, Runner};
+use oxiflipper_area_badusb::{Badusb, Found, Held, Work};
+use oxiflipper_firmware_modules::{BadusbPorts, Job};
+use oxiflipper_modules::{Bytes, Ground, read};
+use oxiflipper_ports::{Files, Stop};
+use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::{
     Text,
@@ -62,8 +70,12 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "module_test/outside.rs"]
+mod outside;
 #[path = "../src/placed.rs"]
 mod placed;
 #[path = "../src/random.rs"]
@@ -95,8 +107,15 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+use arena::Arena;
 use board::Board;
+use loader::Loaded;
+use outside::{Always, Computer, NoCard, Time};
 use shared::Shared;
+
+mod made {
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
 
 /// What run.py finds in the memory, by its mark. It outlives each restart. The order is the one there.
 #[repr(C)]
@@ -204,14 +223,15 @@ fn main() -> ! {
         0 => restart::restart(Mode::Rom),
         1 => restart::restart(Mode::Normal),
         2 => _ = [1, 2, 3][black_box(7)],
-        3 => _ = dig(&[start; 64]),
-        4 => tasks.spawn(defmt::unwrap!(hang())),
+        3 => tasks.spawn(defmt::unwrap!(ask_too_much_of_a_part())),
+        4 => _ = dig(&[start; 64]),
+        5 => tasks.spawn(defmt::unwrap!(hang())),
         // SAFETY: it is not. That is what this is for.
-        5 => _ = unsafe { read_volatile(black_box(0x10) as *const u32) },
-        6 => {
+        6 => _ = unsafe { read_volatile(black_box(0x10) as *const u32) },
+        7 => {
             // SAFETY: nobody handles it, which is what this is for.
-            unsafe { interrupt::SAI1.enable() };
-            interrupt::SAI1.pend();
+            unsafe { interrupt::CRS.enable() };
+            interrupt::CRS.pend();
         }
         _ => tasks.spawn(defmt::unwrap!(ring_and_rest())),
     }
@@ -226,6 +246,57 @@ fn main() -> ! {
         report.alarms = ALARMS.count.load(Relaxed);
         report.latest = ALARMS.latest.load(Relaxed);
         report.wrong = ALARMS.wrong.load(Relaxed);
+    }
+}
+
+/// Goes on with a work that is over, which the work itself notices. Its code is that of a part from the card.
+#[embassy_executor::task]
+async fn ask_too_much_of_a_part() {
+    let arena: &'static Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let part = defmt::unwrap!(made::MANIFEST.find("badusb.mod"), "`cargo modules` did not build this");
+    let mut block = defmt::unwrap!(arena.block_for(part));
+    let (bytes, base) = <&Arena as Ground>::bytes(&mut block);
+    defmt::unwrap!(read(part, made::MANIFEST.build, &mut InFlash(BADUSB), bytes, base).await.ok());
+    let module = defmt::unwrap!(Loaded::of::<Badusb>(arena.begin(part, block)));
+
+    let jobs = Runner::<_, Found, 1>::new();
+    let work = Work::Shuffle;
+    defmt::unwrap!(jobs.start(AppJob { number: 1, effect: Effect::Reads, needs: Needs::NOTHING, work: () }).ok());
+    let (running, ()) = jobs.next().await;
+    let (computer, mut held, stop) = (Computer::default(), Held::default(), Stop::new());
+    let ports = BadusbPorts { files: Files::new(&NoCard), keyboard: &mut &computer, clock: &Time, random: &Always(7) };
+    let (tell, held, stop) = (running.tell(), &mut held, &stop);
+    let job = Job { work: &work, ports, held, permit: None, stop, change: &|| None, tell };
+    let place = defmt::unwrap!(module.room().and_then(|room| arena.block(room)));
+    let mut doing = pin!(module.begin(place, job));
+    doing.as_mut().await;
+    doing.await;
+}
+
+/// The one part that this opens, or nothing when `cargo modules` did not build this.
+const BADUSB: &[u8] = {
+    let mut at = 0;
+    loop {
+        if at == made::FILES.len() {
+            break &[];
+        }
+        if let b"badusb.mod" = made::FILES[at].0.as_bytes() {
+            break made::FILES[at].1;
+        }
+        at += 1;
+    }
+};
+
+struct InFlash(&'static [u8]);
+
+impl Bytes for InFlash {
+    type Error = ();
+
+    async fn read(&mut self, into: &mut [u8]) -> Result<usize, ()> {
+        let (now, later) = self.0.split_at(into.len().min(self.0.len()));
+        into[..now.len()].copy_from_slice(now);
+        self.0 = later;
+        Ok(now.len())
     }
 }
 

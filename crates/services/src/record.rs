@@ -45,7 +45,7 @@ pub const fn guard(end: u32) -> Range<u32> {
 /// Why it stopped.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Cause {
-    /// The firmware found that something is not as it has to be, and says so in the message.
+    /// The firmware found that something is not as it has to be.
     Panic,
     /// The stack ran into what lies below it.
     Stack,
@@ -95,11 +95,16 @@ pub struct Record {
     /// The least of the stack that was ever free, in bytes.
     pub stack_left: u32,
     pub registers: Registers,
-    /// Who called whom, from the last one. Some of them may be left over from calls that had ended.
+    /// Who called whom, from the last one. Some of them may be left over from calls that had ended. What is below the flash
+    /// is counted from the start of the part that `place` names.
     pub trail: [u32; DEPTH],
     pub version: Text<VERSION>,
-    /// The file and the line where a panic was.
+    /// Which build of that version it was. Zero when nobody said it, as older versions do not.
+    pub build: u32,
+    /// Where it was: an address, and the part from the card that it is in, or that called what is there. `cargo crash` finds
+    /// the file and the line. Older versions wrote those here.
     pub place: Text<PLACE>,
+    /// What there is to say in words. Older versions have the one of the panic here.
     pub message: Text<MESSAGE>,
     /// The screen or the work that was on. Nothing when nobody said it.
     pub doing: Text<DOING>,
@@ -251,6 +256,7 @@ impl Record {
             registers: Registers::default(),
             trail: [0; DEPTH],
             version,
+            build: 0,
             place: Text::EMPTY,
             message: Text::from_format(format_args!("nothing ran any more, so nothing else could be kept")),
             doing: Text::EMPTY,
@@ -265,7 +271,8 @@ impl Record {
     }
 
     pub fn write(&self, words: &mut [u32; WORDS]) {
-        const { assert!(BODY + 4 + 2 + 13 + 4 + DEPTH + 3 + (VERSION + PLACE + MESSAGE) / 4 + 3 + DOING / 4 <= WORDS) };
+        const NUMBERS: usize = 4 + 2 + 13 + 4 + DEPTH + 3 + 3 + 1;
+        const { assert!(BODY + NUMBERS + (VERSION + PLACE + MESSAGE + DOING) / 4 <= WORDS) };
         let registers = &self.registers;
         let texts = [self.version.as_str(), self.place.as_str(), self.message.as_str()].map(str::as_bytes);
         let numbers = [self.uptime, self.stack_left];
@@ -280,7 +287,8 @@ impl Record {
             RadioCore::Running => 1,
             RadioCore::Stopped(at) => at.max(2),
         };
-        let later = [memory_left, radio_core, doing.len() as u32].into_iter().chain(packed(doing, DOING));
+        let later =
+            [memory_left, radio_core, doing.len() as u32].into_iter().chain(packed(doing, DOING)).chain([self.build]);
         let all =
             self.cause.words().into_iter().chain(numbers).chain(registers.general).chain(others).chain(self.trail);
         let body = &mut words[BODY..];
@@ -343,7 +351,17 @@ impl Record {
                 at => RadioCore::Stopped(at),
             },
             doing: text(next() as usize, &mut next),
+            build: next(),
         })
+    }
+
+    /// The version and the build, for whoever looks for what was on the device.
+    pub fn firmware(&self) -> Text<32> {
+        let Self { version, build, .. } = self;
+        match build {
+            0 => Text::from_format(format_args!("{version}")),
+            build => Text::from_format(format_args!("{version}, build {build:08x}")),
+        }
     }
 
     /// What a developer reads. Each line is only made when its turn comes, because all of them take 1 KB of the stack.
@@ -355,21 +373,26 @@ impl Record {
 
     #[inline(never)]
     fn line(&self, about: About) -> Option<Text<{ crate::log::LONGEST }>> {
-        let Self { cause, uptime, stack_left, registers, trail, version, place, message, .. } = self;
+        let Self { cause, uptime, stack_left, registers, trail, place, message, .. } = self;
         let Registers { general, stack, caller, at, status } = registers;
         let numbers = |name: &'static str, numbers: &[u32]| {
             let mut line = Text::from_format(format_args!("{name}"));
             numbers.iter().for_each(|number| line.push(Text::<9>::from_format(format_args!(" {number:08x}")).as_str()));
             line
         };
-        // A panic is an ordinary call, and says where it was.
+        // A panic is an ordinary call.
         let is_panic = *cause == Cause::Panic;
         match about {
             About::What => Some(Text::from_format(format_args!(
-                "{cause}, after {uptime} s in {version}, with {stack_left} bytes of the stack never used"
+                "{cause}, after {uptime} s in {}, with {stack_left} bytes of the stack never used",
+                self.firmware()
             ))),
-            About::Why => (!message.as_str().is_empty() || !place.as_str().is_empty())
-                .then(|| Text::from_format(format_args!("{message}, at {place}"))),
+            About::Why => match (message.as_str(), place.as_str()) {
+                ("", "") => None,
+                ("", place) => Some(Text::from_format(format_args!("at {place}"))),
+                (message, "") => Some(Text::from_format(format_args!("{message}"))),
+                (message, place) => Some(Text::from_format(format_args!("{message}, at {place}"))),
+            },
             About::Place => (!is_panic).then(|| {
                 Text::from_format(format_args!(
                     "at {at:08x} called from {caller:08x}, stack {stack:08x}, status {status:08x}"
@@ -424,21 +447,6 @@ fn sum(words: &[u32]) -> u32 {
     words.iter().fold(0x811c_9dc5, |sum, word| (sum ^ word).wrapping_mul(0x0100_0193).rotate_left(5))
 }
 
-/// Where the core goes on after a call, from everything on the stack: the addresses in the code with a call right before
-/// them. `before` gives the two halves of the four bytes before an address in the code, and nothing for any other.
-pub fn trail(stack: impl Iterator<Item = u32>, before: impl Fn(u32) -> Option<[u16; 2]>) -> [u32; DEPTH] {
-    let is_return = |word: &u32| {
-        word & 1 == 1
-            && before(word & !1).is_some_and(|[first, second]| {
-                // BL, or BLX with a register.
-                first & 0xf800 == 0xf000 && second & 0xd000 == 0xd000 || second & 0xff87 == 0x4780
-            })
-    };
-    let mut trail = [0; DEPTH];
-    trail.iter_mut().zip(stack.filter(is_return)).for_each(|(to, from)| *to = from);
-    trail
-}
-
 #[cfg(test)]
 mod tests {
     extern crate std;
@@ -461,7 +469,8 @@ mod tests {
             },
             trail: core::array::from_fn(|at| if at < 2 { 0x0800_0101 + at as u32 * 16 } else { 0 }),
             version: Text::from_format(format_args!("0.1.0")),
-            place: Text::end_of("firmware/src/display.rs:88"),
+            build: 0x1a2b_3c4d,
+            place: Text::from_format(format_args!("0001a2c4 infrared")),
             message: Text::from_format(format_args!("não deu, {}", 7)),
             doing: Text::from_format(format_args!("infrared.send")),
             memory_left: Some(0),
@@ -496,17 +505,22 @@ mod tests {
     #[test]
     fn a_developer_gets_every_number() {
         let lines = |cause| record(cause).lines().map(|line| line.to_string()).collect::<Vec<_>>();
-        let said = "não deu, 7, at firmware/src/display.rs:88";
+        let said = "não deu, 7, at 0001a2c4 infrared";
         let callers = "callers: 08000101 08000111";
         let around = "the radio core: stopped by itself at 0x08031234, 0 bytes of memory free, during infrared.send";
         assert_eq!(
             lines(Cause::Panic),
-            ["panic, after 4000 s in 0.1.0, with 90000 bytes of the stack never used", said, callers, around]
+            [
+                "panic, after 4000 s in 0.1.0, build 1a2b3c4d, with 90000 bytes of the stack never used",
+                said,
+                callers,
+                around
+            ]
         );
         assert_eq!(
             lines(Cause::Hang),
             [
-                "a task hung, after 4000 s in 0.1.0, with 90000 bytes of the stack never used",
+                "a task hung, after 4000 s in 0.1.0, build 1a2b3c4d, with 90000 bytes of the stack never used",
                 said,
                 "at 08004321 called from 08001235, stack 2002ff00, status 21000000",
                 "r0 to r12: 00000000 00000001 00000002 00000003 00000004 00000005 00000006 00000007 00000008 00000009 \
@@ -530,19 +544,6 @@ mod tests {
             "went through a null pointer, status 0x00000082, address 0x00000010"
         );
         assert_eq!(of(0x0001_0000, None, 0x2002_0000).to_string(), "no such instruction, status 0x00010000");
-    }
-
-    /// `bl` is 0xf7ff 0xfffe with nothing filled in, and `blx r3` is 0x4798, as an assembler makes them.
-    #[test]
-    fn the_trail_has_only_what_follows_a_call() {
-        let code = |address| match address {
-            0x0800_0100 => Some([0xf7ff, 0xfffe]),
-            0x0800_0200 => Some([0x0000, 0x4798]),
-            0x0800_0300 => Some([0x4604, 0x2000]),
-            _ => None,
-        };
-        let stack = [0x0800_0101, 7, 0x0800_0301, 0x0800_0200, 0x2000_0001, 0x0800_0201];
-        assert_eq!(trail(stack.into_iter(), code)[..3], [0x0800_0101, 0x0800_0201, 0]);
     }
 
     #[test]

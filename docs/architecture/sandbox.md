@@ -45,19 +45,20 @@ Every app of the list in [`crates/apps`](../../crates/apps/src/lib.rs) becomes a
 
 ## The calls
 
-There are three, and all are `svc 0` with a number in `r0` and a length in `r1`:
+There are four, and all are `svc 0` with a number in `r0` and mostly a length in `r1`:
 
 | | |
 | --- | --- |
 | `Next` | It did what it was called for, and says what it did and its screen. It gets the next event. |
 | `Ask` | It needs something that only the firmware has, such as a file. It gets the answer. |
-| `Fail` | It cannot go on, and says where in its source. |
+| `Fail` | It noticed a mistake of its own, and says at which address in its code, in the place of the length. |
+| `TooMuch` | Its screen is more than the desk has room for. |
 
 The plan was five. What an app can ask for grows with every area, and a call for each kind would grow with it. As messages inside of `Ask` they all have one way in, which copies and checks, and one version. Time, the clock of the person, random numbers, the language, the units, the name of the device and the keys come with the event, so no call asks for them.
 
 **An app that ends says so in what it did,** and is not called again: it left, or it wants a file open next. The firmware knows which event it gave, so a wish to open something counts only after a key, Back or an answer. After anything else the app is closed, and nothing opens. [`Home::whole`](../../crates/sandbox/src/files.rs) turns the name into a place on the card, and refuses a file that the app itself may not read.
 
-**A line of the log is what the app says, between what the firmware says.** The time and the name are the firmware's, and whatever is no letter, such as the end of a line, becomes a space, so an app cannot write a line in the name of another. An app that ended in another way than by itself leaves an error there, with the reason and the place.
+**A line of the log is what the app says, between what the firmware says.** The time and the name are the firmware's, and whatever is no letter, such as the end of a line, becomes a space, so an app cannot write a line in the name of another. An app that ended in another way than by itself leaves an error there, with the reason and, when it failed by itself, the address in its code. A package has no names of functions, so `cargo crash target/apps/at-0/NAME ADDRESS` says which function that is, with the program that the package was made of.
 
 **Sound goes both ways.** Notes, a stream and silence are requests, which whoever has the speaker answers. The samples of a stream are the other way round: the firmware tells the app `Samples`, a little before they are needed, and the answer is no screen. The strokes of an app that types on a computer come the same way, with `Strokes`, and the pulses of a signal that an app makes while it goes out with `Pulses`. Light, vibration, random bytes and what the dolphin hears are requests too. What comes by a radio or a cable is an event, `News`, with at most 512 bytes, or 1,024 from a program that leads the app or a line in the terminal, which the app's side copies off the desk first, because the app may answer at once. Only a signal of infrared that no protocol knows is longer, so an app with the right to the radio needs 4 KB more of its stack. All of it shares the one desk, so while a call of `Files` gives or takes something piece by piece, nothing else gets anything from in there.
 

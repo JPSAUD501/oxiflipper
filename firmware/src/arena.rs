@@ -12,7 +12,7 @@ use core::{
 };
 
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
-use oxiflipper_modules::Shelf;
+use oxiflipper_modules::{Listed, Shelf};
 
 /// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
 pub const MOST: usize = 32;
@@ -30,6 +30,51 @@ static FREE: AtomicU32 = AtomicU32::new(u32::MAX);
 #[allow(dead_code, reason = "not every program keeps a crash")]
 pub fn free_at_last() -> Option<u32> {
     Some(FREE.load(Ordering::Relaxed)).filter(|free| *free != u32::MAX)
+}
+
+/// A part whose code is in memory, and where it starts.
+#[derive(Clone, Copy)]
+pub struct Code {
+    pub part: &'static Listed,
+    pub start: u32,
+}
+
+/// For a crash, which says in which part it was. When there are more of them than this, it says the address in memory.
+static CODES: CriticalSectionMutex<Cell<[Option<Code>; 8]>> = CriticalSectionMutex::new(Cell::new([None; _]));
+
+/// The part that has this address.
+#[allow(dead_code, reason = "not every program keeps a crash")]
+#[inline(never)] // A crash asks often, and has to do with little of the stack.
+pub fn code_with(address: u32) -> Option<Code> {
+    let has_it = |code: &Code| (code.start..code.start + code.part.image).contains(&address);
+    CODES.lock(|codes| codes.get()).into_iter().flatten().find(has_it)
+}
+
+/// [`code_with`] finds a part for as long as this is there.
+pub struct Noted(u32);
+
+impl Noted {
+    #[allow(dead_code, reason = "not every program loads parts")]
+    pub fn new(part: &'static Listed, start: u32) -> Self {
+        change_codes(|code| code.is_none(), Some(Code { part, start }));
+        Self(start)
+    }
+}
+
+impl Drop for Noted {
+    fn drop(&mut self) {
+        change_codes(|code| code.is_some_and(|code| code.start == self.0), None);
+    }
+}
+
+fn change_codes(is_it: impl Fn(&Option<Code>) -> bool, to: Option<Code>) {
+    CODES.lock(|codes| {
+        let mut all = codes.get();
+        if let Some(code) = all.iter_mut().find(|code| is_it(code)) {
+            *code = to;
+        }
+        codes.set(all);
+    });
 }
 
 pub struct Arena {

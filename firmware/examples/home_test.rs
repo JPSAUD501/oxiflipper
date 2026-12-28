@@ -364,11 +364,7 @@ impl Device {
         let is_there = self.at_home.arrows.get(HELD_UP) == Some(&learn()) && self.at_home.dolphin.points() == 3;
         self.pen.check("so are the arrows and the dolphin", is_there);
         self.wait("the report is on the card", |_| crash::waiting().is_none()).await;
-        self.check_report(
-            1,
-            &["Doing: home.trial\n", "Reason: on purpose\n", "Where: firmware/examples/home_test.rs:"],
-        )
-        .await;
+        self.check_report(1, &["Doing: home.trial\n", "Reason: panic\n", "Where: 08"]).await;
 
         let moved = Line::of("/ext/subghz/Home/Gate.sub");
         let is_moved = self.shell.favorites.moved(&Line::of(GATE), &moved, false).is_ok();

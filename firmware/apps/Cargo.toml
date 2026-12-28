@@ -80,6 +80,7 @@ oxiflipper-calls.workspace = true
 # Only for its feature, which is then on in every app.
 oxiflipper-hash = { workspace = true, features = ["small"] }
 oxiflipper-kit.workspace = true
+oxiflipper-modules.workspace = true
 
 [dev-dependencies]
 oxiflipper-design.workspace = true

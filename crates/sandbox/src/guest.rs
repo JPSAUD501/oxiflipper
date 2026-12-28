@@ -26,8 +26,6 @@ use crate::{
 
 /// How long an app sleeps at least, in milliseconds. The display does not show more pictures than that.
 const LEAST_SLEEP: u32 = 10;
-/// How much of what it says about its own failure is kept.
-const LONGEST_PLACE: usize = 96;
 
 /// How an app ended without being asked to. It never runs again, and what it did not save is lost.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -38,8 +36,10 @@ pub enum End {
     Broke(Fault),
     /// It said something that no app says.
     Nonsense,
-    /// It noticed a mistake of its own. [`Guest::place`] says where.
-    Failed,
+    /// It noticed a mistake of its own, by its own word at this address in its code. 0 is that it does not know.
+    Failed(u32),
+    /// Its screen was larger than what it can say at a time.
+    TooMuch,
     /// Whoever waited for it stopped waiting.
     Stopped,
 }
@@ -95,7 +95,7 @@ impl Screen {
     /// Gives the screen, if the app has said one.
     pub fn show(&self, each: &mut dyn FnMut(&View<'_>)) -> bool {
         let last = self.0.borrow();
-        last.end != Some(End::Failed) && last.said().is_ok_and(|said| show(said.view, &last.scroll, each).is_ok())
+        last.said().is_ok_and(|said| show(said.view, &last.scroll, each).is_ok())
     }
 
     /// Whether each key goes to the app as it is pressed, as [`App::is_playing`](oxiflipper_kit::App::is_playing) says.
@@ -113,15 +113,6 @@ impl Screen {
     pub fn wakes(&self) -> Option<u32> {
         let last = self.0.borrow();
         last.wakes.filter(|_| last.end.is_none() && !last.is_at_work)
-    }
-
-    /// Where in its source the app failed, by its own word, for whoever writes it.
-    pub fn place(&self, hear: &mut dyn FnMut(&str)) {
-        let last = self.0.borrow();
-        let place = last.said[..last.length].utf8_chunks().next().map(|chunk| chunk.valid());
-        if let Some(place) = place.filter(|_| last.end == Some(End::Failed)) {
-            hear(place);
-        }
     }
 }
 
@@ -319,18 +310,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
         let answer = apart(|| self.talk(event, news, now)).await;
         let mut last = self.screen.0.borrow_mut();
         last.is_at_work = false;
-        answer.map_err(|quit| {
-            let end = match quit {
-                Quit::Is(end) => end,
-                Quit::Fails(length) => {
-                    let place = copy(&mut self.cage, &mut last.said[..LONGEST_PLACE], length);
-                    last.length = place.map_or(0, |place| place.len());
-                    End::Failed
-                }
-            };
-            over(&mut last, &mut self.device, end);
-            end
-        })
+        answer.inspect_err(|end| over(&mut last, &mut self.device, *end))
     }
 
     /// Asks an app that is not open what is on the card in this file, which it may read for that and which it was told to
@@ -343,7 +323,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
         read_facts(bytes, hear).map_err(|Bad| End::Nonsense)
     }
 
-    async fn talk(&mut self, event: Event<'_>, news: Option<&News<'_>>, now: Now) -> Result<usize, Quit> {
+    async fn talk(&mut self, event: Event<'_>, news: Option<&News<'_>>, now: Now) -> Result<usize, End> {
         let Now { time, language, units, name, turn, clock, battery, naming } = now;
         let reached = {
             let last = self.screen.0.borrow();
@@ -401,12 +381,13 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
 /// It goes on never again. Whoever wrote it reads why in the log.
 fn over(last: &mut Last, device: &mut impl Device, end: End) {
     last.end = Some(end);
-    let place = last.said[..last.length].utf8_chunks().next().map_or("", |chunk| chunk.valid());
     let text = match end {
         End::Hung => Text::of("It took too long and was closed"),
         End::Broke(fault) => Text::from_format(format_args!("It was closed: {fault:?}")),
         End::Nonsense => Text::of("It said what no app says and was closed"),
-        End::Failed => Text::from_format(format_args!("It failed at {place}")),
+        End::Failed(0) => Text::of("It failed, and does not know where"),
+        End::Failed(at) => Text::from_format(format_args!("It failed at {at:#x}")),
+        End::TooMuch => Text::of("Its screen was too much and it was closed"),
         End::Stopped => return,
     };
     log(device, LogLevel::Error, &text);
@@ -425,30 +406,17 @@ enum Wants {
     Answer(usize),
 }
 
-/// It does not go on, wherever it was.
-enum Quit {
-    Is(End),
-    /// By its own word. This many bytes on the desk say where.
-    Fails(usize),
-}
-
-impl From<End> for Quit {
-    fn from(end: End) -> Self {
-        Self::Is(end)
-    }
-}
-
-fn called(left: Left) -> Result<Wants, Quit> {
+fn called(left: Left) -> Result<Wants, End> {
     let (number, length) = match left {
         Left::Called { number, length } => (number, length),
-        Left::Broke(fault) => return Err(End::Broke(fault).into()),
-        Left::Hung => return Err(End::Hung.into()),
+        Left::Broke(fault) => return Err(End::Broke(fault)),
+        Left::Hung => return Err(End::Hung),
     };
-    let length = usize::try_from(length).map_err(|_| End::Nonsense)?;
     match Call::of(number).ok_or(End::Nonsense)? {
-        Call::Next => Ok(Wants::Next(length)),
-        Call::Ask => Ok(Wants::Answer(length)),
-        Call::Fail => Err(Quit::Fails(length)),
+        Call::Next => Ok(Wants::Next(length as usize)),
+        Call::Ask => Ok(Wants::Answer(length as usize)),
+        Call::Fail => Err(End::Failed(length)),
+        Call::TooMuch => Err(End::TooMuch),
     }
 }
 
@@ -581,7 +549,7 @@ async fn act(
     files: &mut impl Files,
     room: &mut [u8; REQUEST],
     request: Request<'_>,
-) -> Result<usize, Quit> {
+) -> Result<usize, End> {
     let reply = match request {
         Request::List { folder, from } => {
             let mut to = Writer::new(room);
@@ -652,7 +620,7 @@ async fn act(
         | Request::Computer(_)
         | Request::Bluetooth(_)
         | Request::OwnKey
-        | Request::UseSlot { .. } => return Err(End::Nonsense.into()),
+        | Request::UseSlot { .. } => return Err(End::Nonsense),
         Request::Size { name } => {
             let size = files.size(name).await;
             if let Ok(size) = size {
@@ -723,19 +691,19 @@ struct Asked<'c, C> {
     cage: &'c mut C,
     piece: &'c mut [u8; REQUEST],
     /// It ended on the way.
-    quit: Option<Quit>,
+    quit: Option<End>,
 }
 
 impl<C: Cage> Asked<'_, C> {
     /// Whether there is a piece, which is at this place then.
-    async fn go_on(&mut self) -> Result<Option<Range<usize>>, Quit> {
+    async fn go_on(&mut self) -> Result<Option<Range<usize>>, End> {
         let length = answer(self.cage, Ok(()));
-        let Wants::Answer(length) = called(self.cage.go_on(length).await)? else { return Err(End::Nonsense.into()) };
+        let Wants::Answer(length) = called(self.cage.go_on(length).await)? else { return Err(End::Nonsense) };
         let request = copy(self.cage, self.piece, length)?;
         match asked(request)? {
             Request::Piece(bytes) => Ok(Some(length - bytes.len()..length)),
             Request::Keep => Ok(None),
-            _ => Err(End::Nonsense.into()),
+            _ => Err(End::Nonsense),
         }
     }
 }

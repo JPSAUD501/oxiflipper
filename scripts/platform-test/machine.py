@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
-from boot import BROKEN, CRASHED, NO_EMULATOR, OTHER_SCREEN, RAM, Failure, Flipper, record, write_png
+from boot import BROKEN, CRASHED, NO_EMULATOR, OTHER_SCREEN, RAM, Failure, Flipper, crashed_at, record, write_png
 
 PATIENCE = 30
 """After how many seconds here an emulator that does not stop any more hangs."""
@@ -297,13 +297,10 @@ class Machine:
         # The mark and two more words, then the cause, two numbers, 17 registers and the callers.
         words = struct.unpack_from("<96I", ram, at)
         cause, status, has_address, address = words[5:9]
-        place, message = (
-            ram[at + 4 * first : at + 4 * first + words[length]].decode(errors="replace")
-            for first, length in ((51, 45), (63, 46))
-        )
+        place, _ = crashed_at(ram, at)
         match cause:
             case 1:
-                what = f"It panicked at {place}: {message}"
+                what = f"It panicked at {place}"
             case 2:
                 what = "The stack ran over"
             case 3:

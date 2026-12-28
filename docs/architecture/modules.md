@@ -113,7 +113,7 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 **An area opens with its `Default`, and not from a constant.** A constant is in the file whole, with every zero of a list that is still empty. It was 4 KB of infrared.
 
-**A module that panics restarts the device,** as any other code of ours. The report of the crash has the file and the line in the module, without the message: the code that puts one together would be in each module.
+**A module that panics restarts the device,** as any other code of ours. The report of the crash has its name and the address from its start, and `cargo crash` links it once more from the library of that build to say the function and the line: see [Hardware](hardware.md#what-outlives-a-restart). The module itself has none of that, because the paths of its files took up to 6 KB of the memory of each. What is only called when something is wrong comes first in a module, and the firmware knows how long that is, so it can tell who called it.
 
 ## What it costs
 

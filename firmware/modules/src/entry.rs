@@ -9,7 +9,6 @@ use core::cell::Cell;
 use core::future::Future;
 use core::marker::PhantomData;
 use core::mem;
-use core::panic::Location;
 use core::pin::Pin;
 use core::ptr::{self, NonNull};
 use core::task::{Context, Poll};
@@ -70,9 +69,9 @@ pub struct Head {
     begin: *const (),
 }
 
-pub type Panicked = fn(Option<&Location<'_>>) -> !;
+pub type Panicked = fn() -> !;
 
-/// Whom a part tells where it panicked. The firmware writes it before anything else.
+/// Whom a part tells that it panicked. The firmware writes it before anything else, and finds on the stack where it was.
 pub(crate) struct Panics(Cell<Panicked>);
 
 pub(crate) static PANICS: Panics = Panics(Cell::new(nobody));
@@ -83,7 +82,7 @@ unsafe impl Sync for Panics {}
 // SAFETY: it does not change, and what it leads to is code.
 unsafe impl Sync for Head {}
 
-fn nobody(_: Option<&Location<'_>>) -> ! {
+fn nobody() -> ! {
     loop {
         core::hint::spin_loop();
     }
@@ -91,8 +90,8 @@ fn nobody(_: Option<&Location<'_>>) -> ! {
 
 impl Panics {
     #[cfg_attr(not(feature = "code"), expect(dead_code, reason = "only a part has a panic of its own"))]
-    pub fn tell(&self, at: Option<&Location<'_>>) -> ! {
-        self.0.get()(at)
+    pub fn tell(&self) -> ! {
+        self.0.get()()
     }
 }
 

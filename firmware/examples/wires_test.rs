@@ -360,7 +360,7 @@ async fn work(wires: &AppWires, guest: &mut App<'_, '_>, screen: &Screen, consol
             match end {
                 Ok(()) if !is_open => _ = said.push_str("open"),
                 Ok(()) => tell(screen, said, |[body, _]| body),
-                Err(End::Failed) => screen.place(&mut |place| _ = write!(said, "Failed at {place}")),
+                Err(End::Failed(at)) => _ = write!(said, "Failed at {at:#x}"),
                 Err(end) => _ = write!(said, "{end:?}"),
             }
             if takes.is_some() {

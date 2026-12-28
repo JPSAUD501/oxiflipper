@@ -725,12 +725,8 @@ fn a_file_that_is_half_saved_is_never_there() {
     for pieces in 0..2 {
         let mut steps = vec![save()];
         steps.extend((0..pieces).map(|_| go_on(asks(Request::Piece(b"after")))));
-        steps.push(go_on(Box::new(|desk, _| left(Call::Fail, write(desk, |to| to.raw(b"app.rs:7"))))));
-        let screen = Screen::new();
-        let end = room.run(Guest::new(script(steps), room.home(), Mute, Mute, &screen).tell(Event::Wake, NOW, |_| ()));
-        let mut place = String::new();
-        screen.place(&mut |text| place.push_str(text));
-        assert_eq!((end, place.as_str()), (Err(End::Failed), "app.rs:7"));
+        steps.push(go_on(Box::new(|_, _| left(Call::Fail, 0x1a2c))));
+        assert_eq!(room.play(steps), Err(End::Failed(0x1a2c)));
         assert_eq!(room.device.card.file("apps_data/mine/old.txt"), Some(b"before".to_vec()));
     }
     let whole = vec![
@@ -755,7 +751,7 @@ fn a_length_or_a_call_that_no_app_has_ends_it() {
         of(1, REQUEST as u32 + 1),
         of(1, u32::MAX),
         of(1, 0),
-        of(3, 0),
+        of(4, 0),
         of(u32::MAX, 0),
         asks(Request::Piece(b"that nobody waits for")),
         asks(Request::Keep),
@@ -951,16 +947,13 @@ impl kit::Device for Book<'_> {
 fn the_log_has_what_an_app_says_in_one_line_and_why_it_ended() {
     let room = Room::new();
     let says = |level, text| asks(Request::Log { level, text });
-    let fails: Step = Box::new(|desk, _| {
-        let length = write(desk, |to| to.raw(b"src/lib.rs:7"));
-        left(Call::Fail, length)
-    });
+    let fails: Step = Box::new(|_, _| left(Call::Fail, 0x1a2c));
     let steps = vec![says(LogLevel::Info, "one\r\n\x1b[31mtwo"), says(LogLevel::Debug, "too much"), fails];
     let (log, screen) = (RefCell::new(Vec::new()), Screen::new());
     let mut guest = Guest::new(script(steps), room.home(), Mute, Book(&log), &screen);
-    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Failed));
+    assert_eq!(room.run(guest.tell(Event::Wake, NOW, |_| ())), Err(End::Failed(0x1a2c)));
     drop(guest);
-    let expected = [(LogLevel::Info, "one   [31mtwo"), (LogLevel::Error, "It failed at src/lib.rs:7")];
+    let expected = [(LogLevel::Info, "one   [31mtwo"), (LogLevel::Error, "It failed at 0x1a2c")];
     assert_eq!(log.into_inner(), expected.map(|(level, text)| (level, text.to_owned())));
 }
 

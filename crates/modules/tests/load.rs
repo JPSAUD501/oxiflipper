@@ -46,7 +46,8 @@ fn module() -> (Listed, Vec<u8>) {
     Moves::Whole.write(40_000, |word| moves.extend(word.to_le_bytes()));
     let file = [&header(BUILD, [1, 2, 3])[..], &image, &moves].concat();
     let hash = sha256(&[&file]);
-    let listed = Listed { name: "test", hash, image: image.len() as u32, zeros: 24, moves: moves.len() as u32 };
+    let listed =
+        Listed { name: "test", hash, image: image.len() as u32, cold: 0, zeros: 24, moves: moves.len() as u32 };
     (listed, file)
 }
 

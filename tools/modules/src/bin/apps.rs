@@ -24,15 +24,8 @@ const MOST: u32 = 112 * 1_024;
 
 /// Those that take more, and how much they may take until they do not any more. No app is ever added here, and no number
 /// grows.
-const LARGER: [(&str, u32); 7] = [
-    ("chess", 122_880),
-    ("flip_crypt", 124_928),
-    ("flipbip", 122_880),
-    ("flizzer_tracker", 139_264),
-    ("iconedit", 139_264),
-    ("pinball0", 118_784),
-    ("totp", 139_264),
-];
+const LARGER: [(&str, u32); 4] =
+    [("flip_crypt", 124_928), ("flizzer_tracker", 139_264), ("iconedit", 139_264), ("totp", 139_264)];
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let workspace = Workspace::find()?;

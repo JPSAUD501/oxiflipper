@@ -6,8 +6,9 @@
    runs into what the app may not write, and not into its data. */
 SECTIONS
 {
-  .head _code : { KEEP(*(.head.NAME)) }
-  .text : { *(.text .text.*) }
+  .head _code : { _first = .; KEEP(*(.head.NAME)) }
+  /* First what is only called when something is wrong. A panic is where one of these was called from. */
+  .text : { *(.text.unlikely .text.unlikely.*) _cold_end = .; *(.text .text.*) _text_end = .; }
   .rodata : { *(.rodata .rodata.*) . = ALIGN(8); }
 
   .desk _data (NOLOAD) : { KEEP(*(.bss.app_desk)) . = ALIGN(8); }

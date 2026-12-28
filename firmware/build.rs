@@ -20,6 +20,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
+    println!("cargo::rustc-link-arg=--build-id=fast");
 
     fs::write(Path::new(&folder).join("built.rs"), built()?)?;
 
@@ -114,11 +115,11 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
     for line in fs::read_to_string(&manifest)?.lines() {
         match line.split(' ').collect::<Vec<_>>()[..] {
             ["build", id] => build = bytes(id)?,
-            ["module", name, hash, image, zeros, moves, _] => {
+            ["module", name, hash, image, cold, zeros, moves, _] => {
                 let hash = bytes(hash)?;
                 write!(
                     listed,
-                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, zeros: {zeros}, moves: {moves} }},"
+                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, cold: {cold}, zeros: {zeros}, moves: {moves} }},"
                 )?;
                 write!(files, "({name:?}, include_bytes!({:?})),", folder.join(name))?;
             }

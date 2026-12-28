@@ -138,7 +138,7 @@ fn file(name: &str) -> Vec<u8> {
 
 /// The parts "a", "b" and "c".
 fn manifest() -> &'static Manifest {
-    let listed = |name| Listed { name, hash: sha256(&[&file(name)]), image: PART as u32, zeros: 0, moves: 0 };
+    let listed = |name| Listed { name, hash: sha256(&[&file(name)]), image: PART as u32, cold: 0, zeros: 0, moves: 0 };
     let modules = Box::leak(Box::new(["a", "b", "c"].map(listed)));
     Box::leak(Box::new(Manifest { build: BUILD, modules }))
 }

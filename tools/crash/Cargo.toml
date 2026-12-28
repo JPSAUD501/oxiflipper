@@ -1,0 +1,17 @@
+[package]
+name = "oxiflipper-crash"
+description = "Says where in the source a crash was, from the addresses in its report"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+addr2line = { version = "0.27", default-features = false, features = ["fallible-iterator", "rustc-demangle", "smallvec", "std"] }
+object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
+oxiflipper-pack.workspace = true
+rustc-demangle = "0.1"
+
+[lints]
+workspace = true

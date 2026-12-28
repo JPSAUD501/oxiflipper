@@ -11,6 +11,9 @@
 //! What is new in the version comes from `assets/news`. The package ends up in `target/bundle/oxiflipper-VERSION`, or that
 //! of an example in `target/bundle/NAME`. Its folder goes to `update` on the card, and its `firmware.dfu` is also what a
 //! computer writes to a device that has no way on by itself.
+//!
+//! Beside it, in the same name with `-programs`, is what `cargo crash` needs to say where in the source a crash of exactly
+//! this package was. The two belong together, and nobody can make the second one again.
 
 use std::{
     collections::BTreeMap,
@@ -89,12 +92,20 @@ fn main() -> Result<()> {
         println!("{name:10} {:7}", program.bytes.len());
     }
 
+    let version = env!("CARGO_PKG_VERSION");
+    let name = example.unwrap_or_else(|| format!("oxiflipper-{version}"));
+    let folder = root.join("target/bundle").join(&name);
+    let programs = empty(root.join("target/bundle").join(format!("{name}-programs")))?;
+    for (name, path) in [("firmware", &*built), ("resident", "rescue/resident"), ("updater", "rescue/updater")] {
+        fs::copy(target.join(TARGET).join(path), programs.join(name))?;
+    }
+    workspace.last_parts().keep(&modules, &programs)?;
+
     let list = modules.list();
     print!("{list}");
     resources.insert(format!("{FOLDER}/{LIST}"), list.into_bytes());
     resources.extend(modules.all.into_iter().map(|part| (format!("{FOLDER}/{}", part.name), part.file)));
 
-    let version = env!("CARGO_PKG_VERSION");
     let parts = Parts {
         info: format!("Oxiflipper {version}"),
         image: Some(image(&resident.bytes, &firmware.bytes)),
@@ -104,18 +115,22 @@ fn main() -> Result<()> {
         pictures,
         time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
-    let name = example.unwrap_or_else(|| format!("oxiflipper-{version}"));
-    let folder = root.join("target/bundle").join(name);
-    if folder.exists() {
-        fs::remove_dir_all(&folder)?;
-    }
-    fs::create_dir_all(&folder)?;
+    let folder = empty(folder)?;
     for (name, bytes) in parts.files() {
         println!("{name:20} {:7}", bytes.len());
         fs::write(folder.join(name), bytes)?;
     }
-    println!("{}", folder.display());
+    println!("{}\n{}", folder.display(), programs.display());
     Ok(())
+}
+
+/// A new folder in the place of the one that was there.
+fn empty(folder: PathBuf) -> Result<PathBuf> {
+    if folder.exists() {
+        fs::remove_dir_all(&folder)?;
+    }
+    fs::create_dir_all(&folder)?;
+    Ok(folder)
 }
 
 fn read_news(root: &Path, language: &str) -> Result<String> {
