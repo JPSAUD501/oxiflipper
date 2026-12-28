@@ -253,15 +253,15 @@ impl Subghz {
         Change::Opened.into()
     }
 
-    pub(crate) fn show_name(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    pub(crate) fn show_name<C: Cut>(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let name = Name(self.chosen_name());
         match self.screen() {
-            Screen::Names(About::New) if !self.has_numbers() => {
+            Screen::Names(About::New) if const { has::<C>(Group::New) } && !self.has_numbers() => {
                 let title = self.title_of_new();
                 let loading = Content::Loading(sight.say(common::OPENING));
                 to.view("new.opening", &View::new(Name(title.as_str()), loading));
             }
-            Screen::Names(about) => {
+            Screen::Names(about) if const { has::<C>(Group::LooksForNames) } => {
                 let save = Action::press(sight.say(words::SAVE)).commits();
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let Some(wanted) = self.names(about).nth(at) else { return };
@@ -284,11 +284,13 @@ impl Subghz {
                 let list = List { count: self.names(about).count(), selected: self.row(), row: &row, empty: None };
                 to.view("name", &View::new(sight.say(words::SAVE_AS), Content::List(list)));
             }
-            Screen::TypeName(_) => self.show_typing("name.type", words::SAVE_AS, to, sight),
+            Screen::TypeName(_) if const { has::<C>(Group::LooksForNames) } => {
+                self.show_typing("name.type", words::SAVE_AS, to, sight)
+            }
             Screen::Saving(_) => {
                 to.view("name.saving", &View::new(name, Content::Loading(sight.say(words::SAVING))));
             }
-            _ => {
+            Screen::Saved => {
                 let message = Message {
                     picture: Picture::Icon(Icon::Check),
                     heading: sight.say(words::SAVED),
@@ -297,6 +299,7 @@ impl Subghz {
                 };
                 to.view("name.saved", &View::new(name, Content::Message(message)));
             }
+            _ => {}
         }
     }
 

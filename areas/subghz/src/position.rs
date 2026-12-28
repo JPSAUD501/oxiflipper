@@ -101,8 +101,16 @@ impl Subghz {
         })
     }
 
+    pub(crate) fn show_position(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        match self.screen() {
+            Screen::Position(about) => self.show_way_there(about, to, sight),
+            Screen::Places(about) => self.show_places(about, to, sight),
+            _ => {}
+        }
+    }
+
     /// How far it is and which way, or what to do to know it. What was written down is one key from there.
-    pub(crate) fn show_position(&self, about: About, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    fn show_way_there(&self, about: About, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = self.title_of(about, sight);
         let (here, there) = (self.here(), self.facts().and_then(|opened| opened.place));
         let more = Some(sight.say(common::DETAILS));
@@ -155,7 +163,7 @@ impl Subghz {
     }
 
     /// All that is written down of both places.
-    pub(crate) fn show_places(&self, about: About, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    fn show_places(&self, about: About, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let title = self.title_of(about, sight);
         let there = self.facts().and_then(|opened| opened.place);
         let mut all: [(&'static str, Value); 4] = from_fn(|_| ("", Value::default()));

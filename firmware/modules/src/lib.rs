@@ -105,6 +105,14 @@ parts! {
         20, "subghz-agent-look.mod", |job| subghz::looks_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         21, "subghz-kept.mod", |job| subghz::settles(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         22, "subghz-trouble.mod", |job| subghz::fails(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        23, "subghz-draft.mod", |job| subghz::drafts(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        24, "subghz-save.mod", |job| subghz::saves(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        25, "subghz-saved-details.mod", |job| subghz::tells_saved(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        26, "subghz-radio.mod", |job| subghz::tunes(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        27, "subghz-agent-file.mod", |job| subghz::reads_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        28, "subghz-agent-record.mod", |job| subghz::records_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        29, "subghz-agent-save.mod", |job| subghz::writes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        30, "subghz-agent-teach.mod", |job| subghz::teaches_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
     }
     Update, for<'p> UpdatePorts<'p> {
         0, "update.mod", |job| ports::update::look(job);

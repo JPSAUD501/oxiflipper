@@ -109,6 +109,8 @@ To hear a pulse takes 2,503 instructions with the protocols at hand and 2,501 th
 
 What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears/src/lib.rs) for the same reason. It is 14,896 bytes in the flash of the firmware and 848 bytes beside the job, and what the area does while it listens went from 115,288 to 105,464 bytes with it. It is a port of its own because these are never sent, and few works listen for them.
 
+**What hears and what writes it down are apart.** Each of them takes about half of what a part may. So a part of Sub-GHz that has another screen over the list only hears, and says to its state what the card does not have yet. The part of the list writes each code as it comes, and another one the sensors, the pages and what is saved by itself. That one is loaded when the listening ends, or after a quiet moment, because nobody listens while a part is loaded ([`settle.rs`](../../areas/subghz/src/job/settle.rs)). What waits is lost with the battery, and never for longer than ten minutes.
+
 **A screen crosses as a [`View`](../../crates/design/src/view.rs),** lent to whoever draws it. A module that draws by itself has a copy of all that `design` can draw: 70,000 bytes more.
 
 **An area opens with its `Default`, and not from a constant.** A constant is in the file whole, with every zero of a list that is still empty. It was 4 KB of infrared.
@@ -119,5 +121,5 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too.
 - **In time:** 100 instructions for each byte, so at least 130 ms on the chip for Bad USB, and then the card, which nobody has measured.
-- **In RAM:** Find takes 32,508 bytes, the list of Bad USB 73,224, and the largest one that fits 95,208, which is the list of files. A work takes at most 3 to 10 KB more while it goes on, and that of the mods 14,116, for all rows of a list at once. A part may take 96,000 of the arena, less when more is open beside it, and `cargo budget` stops at one that takes more. Two parts of the files, all of 125 kHz and most of Sub-GHz are still larger. They are named in [`parts.rs`](../../tools/budget/src/parts.rs), and have to be cut before anybody can open them.
+- **In RAM:** Find takes 32,508 bytes, the list of Bad USB 73,224, and the largest one that fits 95,208, which is the list of files. A work takes at most 3 to 10 KB more while it goes on, and that of the mods 14,116, for all rows of a list at once. A part may take 96,000 of the arena, less when more is open beside it, and `cargo budget` stops at one that takes more. Two parts of the files and all of 125 kHz are still larger. They are named in [`parts.rs`](../../tools/budget/src/parts.rs), and have to be cut before anybody can open them.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.

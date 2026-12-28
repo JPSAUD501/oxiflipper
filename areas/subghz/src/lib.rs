@@ -61,9 +61,10 @@ pub use heard::Of;
 use heard::Rows;
 pub use held::{HeardWith, Hearing, Held, Kept, Moment};
 pub use job::{
-    Tools, begins, chooses, counts, decodes_for_program, does, fails, finds, hears, hears_for_program, learns,
-    looks_for_program, looks_inside, makes, makes_for_program, names, names_recording, opens, records, searches,
-    sends_for_program, sets, settles, teaches, tells, work, work_commands,
+    Tools, begins, chooses, counts, decodes_for_program, does, drafts, fails, finds, hears, hears_for_program, learns,
+    looks_for_program, looks_inside, makes, makes_for_program, names, names_recording, opens, reads_for_program,
+    records, records_for_program, saves, searches, sends_for_program, sets, settles, teaches, teaches_for_program,
+    tells, tells_saved, tunes, work, work_commands, writes_for_program,
 };
 pub use lessons::Course;
 use lessons::Does;
@@ -72,7 +73,7 @@ pub use options::{
     Chosen, CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats,
     TellBy, WhenFull,
 };
-use part::{ASKED, Cut, Group, any, has};
+use part::{ASKED, Cut, Group, WAS_HEARD, any, has};
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
 pub use report::{Again, Celsius, Gist, Page, Remembers, Report, Reports};
@@ -406,7 +407,11 @@ impl Subghz {
     /// How many rows the screen has to go through.
     fn count<C: Cut>(&self) -> usize {
         match self.screen().group() {
-            Group::Start | Group::List | Group::Found | Group::Inside | Group::Repeated => self.heard_rows(),
+            Group::Start | Group::List | Group::NewList | Group::Found | Group::Inside | Group::Repeated
+                if const { any::<C>(WAS_HEARD) } =>
+            {
+                self.heard_rows()
+            }
             Group::Finder if const { has::<C>(Group::Finder) } => self.finder_rows(),
             Group::Repeater => repeater::OPTIONS,
             Group::Names if const { has::<C>(Group::Names) } => self.name_rows(),
@@ -427,8 +432,8 @@ impl Subghz {
     /// OK, on a screen that it does something on.
     fn press<C: Cut>(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         match self.screen().group() {
-            Group::Start | Group::List | Group::Found | Group::Inside | Group::Repeated
-                if const { any::<C>(&[Group::Start, Group::List, Group::Found, Group::Inside, Group::Repeated]) } =>
+            Group::Start | Group::List | Group::NewList | Group::Found | Group::Inside | Group::Repeated
+                if const { any::<C>(WAS_HEARD) } =>
             {
                 self.press_heard::<C>(touch, around)
             }
@@ -438,10 +443,8 @@ impl Subghz {
             Group::New if const { has::<C>(Group::New) } => self.press_make(around.options),
             Group::Lesson if const { has::<C>(Group::Lesson) } => self.press_teach(around.options),
             Group::Gate if const { has::<C>(Group::Gate) } => self.press_gate(),
-            Group::Details if const { has::<C>(Group::Details) } => match self.screen() {
-                Screen::Position(_) => self.press_position(around.options),
-                _ => self.press_edit(around),
-            },
+            Group::Details if const { has::<C>(Group::Details) } => self.press_edit(around),
+            Group::Position if const { has::<C>(Group::Position) } => self.press_position(around.options),
             Group::Counter if const { has::<C>(Group::Counter) } => self.press_counter(),
             Group::Record | Group::Recorded if const { any::<C>(&[Group::Record, Group::Recorded]) } => {
                 self.press_record(around)
@@ -496,7 +499,7 @@ impl Subghz {
             (Screen::RepeaterOptions, Key::Left | Key::Right) if const { has::<C>(Group::Repeater) } && is_press => {
                 self.change_repeater(key, around.options)
             }
-            (Screen::Position(about), _) if const { has::<C>(Group::Details) } => {
+            (Screen::Position(about), _) if const { has::<C>(Group::Position) } => {
                 Some(if is_press { self.turn_position(about, key) } else { Change::Stay.into() })
             }
             (Screen::Details(_) | Screen::Places(_) | Screen::Fault | Screen::Bands, _) => {
@@ -638,11 +641,11 @@ impl Subghz {
                 self.quiet();
                 Change::Heard(Signal::Done).into()
             }
-            Work::Open { what } => match failure {
+            Work::Open { what } if const { any::<C>(&[Group::OpensHeard, Group::OpensFile]) } => match failure {
                 Some(code) => self.did_not_open(what, code),
                 None => Change::Moved.into(),
             },
-            Work::Send(_) => self.was_sent(failure),
+            Work::Send(_) if const { any::<C>(&[Group::SendsHeard, Group::SendsFile]) } => self.was_sent(failure),
             Work::Learn(_) | Work::Others { .. } if const { any::<C>(&[Group::Learns, Group::LooksForCopies]) } => {
                 self.was_taught(work, failure)
             }
@@ -701,12 +704,12 @@ impl Subghz {
                 None => self.end_search(),
             },
             Work::Repeat(_) if const { has::<C>(Group::Repeater) } => self.repeated(failure),
-            Work::Watch(_) if const { any::<C>(&[Group::Radio, Group::Details]) } => {
+            Work::Watch(_) if const { any::<C>(&[Group::Radio, Group::Position]) } => {
                 self.is_unwatched = true;
                 Change::Stay.into()
             }
             Work::Roll { .. } if const { has::<C>(Group::New) } => self.was_rolled(failure),
-            Work::LookForNames { .. } if const { has::<C>(Group::Names) } => {
+            Work::LookForNames { .. } if const { has::<C>(Group::LooksForNames) } => {
                 if self.offered().is_none() {
                     self.set_offered(Offered::default());
                 }

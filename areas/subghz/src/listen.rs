@@ -287,6 +287,7 @@ impl Subghz {
                 self.rows.remove(self.heard, false);
                 self.leave()
             }
+            Screen::NewList if const { !has::<C>(Group::NewList) } => Change::Stay.into(),
             Screen::NewList if row == 0 => self.leave(),
             Screen::NewList => {
                 self.way.pop();
@@ -355,7 +356,7 @@ impl Subghz {
                 to.view("", &View::new(sight.say(words::SIGNALS), Content::List(list)));
             }
             Screen::Listen { is_on } if const { has::<C>(Group::List) } => self.show_listen(is_on, to, sight),
-            Screen::NewList if const { has::<C>(Group::List) } => self.show_new_list(to, sight),
+            Screen::NewList if const { has::<C>(Group::NewList) } => self.show_new_list(to, sight),
             Screen::Decode { is_on } if const { has::<C>(Group::Inside) } => self.show_decode(is_on, to, sight),
             Screen::Found if const { has::<C>(Group::Found) } => self.show_found(to, sight),
             Screen::Removed if const { has::<C>(Group::Found) } => self.show_removed(to, sight),

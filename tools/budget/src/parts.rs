@@ -68,13 +68,18 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("scripts-running", Kind::BesideScript),
     ("subghz", Kind::Any),
     ("subghz-agent-decode", Kind::Any),
+    ("subghz-agent-file", Kind::Any),
     ("subghz-agent-listen", Kind::Any),
     ("subghz-agent-look", Kind::Any),
     ("subghz-agent-new", Kind::Any),
+    ("subghz-agent-record", Kind::Any),
+    ("subghz-agent-save", Kind::Any),
     ("subghz-agent-send", Kind::Any),
+    ("subghz-agent-teach", Kind::Any),
     ("subghz-choose", Kind::Any),
     ("subghz-counter", Kind::Any),
     ("subghz-details", Kind::Any),
+    ("subghz-draft", Kind::Any),
     ("subghz-found", Kind::Any),
     ("subghz-inside", Kind::Any),
     ("subghz-kept", Kind::Any),
@@ -82,9 +87,12 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("subghz-listen", Kind::Any),
     ("subghz-name", Kind::Any),
     ("subghz-new", Kind::Any),
+    ("subghz-radio", Kind::Any),
     ("subghz-record", Kind::Any),
     ("subghz-record-name", Kind::Any),
+    ("subghz-save", Kind::Any),
     ("subghz-saved", Kind::Any),
+    ("subghz-saved-details", Kind::Any),
     ("subghz-search", Kind::Any),
     ("subghz-settings", Kind::Any),
     ("subghz-teach", Kind::Any),
@@ -101,21 +109,7 @@ pub fn kind_of(name: &str) -> Kind {
 
 /// The parts that are larger than that and still have to be cut. The loader has no room for one of them, so nobody gives
 /// a person an area that is in here. Whoever cuts one takes its name out.
-const TO_BE_CUT: &[&str] = &[
-    "files-errands",
-    "files-jobs",
-    "rfid",
-    "rfid-copy",
-    "rfid-tools",
-    "subghz",
-    "subghz-agent-decode",
-    "subghz-agent-listen",
-    "subghz-agent-new",
-    "subghz-agent-send",
-    "subghz-details",
-    "subghz-name",
-    "subghz-settings",
-];
+const TO_BE_CUT: &[&str] = &["files-errands", "files-jobs", "rfid", "rfid-copy", "rfid-tools"];
 
 pub fn is_to_be_cut(name: &str) -> bool {
     TO_BE_CUT.contains(&name)
