@@ -91,7 +91,7 @@ impl Terminal {
 
     /// The cable is out.
     pub fn close(&mut self) {
-        run(self.shell.close(&mut self.commands, self.now));
+        run(self.shell.close(&mut self.commands, self.now, &mut || {}));
     }
 
     fn after(&mut self, time: u64) -> String {

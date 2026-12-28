@@ -310,7 +310,11 @@ impl Console {
                     talk.shell.feed(&packet[..count]);
                 }
             }
-            talk.put_in_order().await;
+            // The last command can go on for a while, and Back stops it as any other.
+            let mut acts = || self.tell(Typist { asks: None, acts: true });
+            while let Either::Second(stopped) = select(talk.put_in_order(&mut acts), self.stopped.wait()).await {
+                talk.stop(stopped);
+            }
             self.show(&talk);
             self.sessions.end().await;
         }
@@ -448,7 +452,10 @@ impl Console {
     }
 
     fn show(&self, talk: &Talk) {
-        let typist = Typist { asks: talk.asks, acts: talk.shell.acts().is_some_and(|effect| effect > Effect::Reads) };
+        self.tell(Typist { asks: talk.asks, acts: talk.shell.acts().is_some_and(|effect| effect > Effect::Reads) });
+    }
+
+    fn tell(&self, typist: Typist) {
         let offers = self.updating.asks();
         // The command looks for how it ended again and again, so a package is seen soon.
         if self.typist.replace(typist) != typist || self.offers.replace(offers) != offers {
@@ -477,11 +484,11 @@ impl Talk {
     }
 
     /// Call it again when it was dropped where it waits.
-    async fn put_in_order(&mut self) {
+    async fn put_in_order(&mut self, acts: &mut dyn FnMut()) {
         (self.rest, self.came, self.is_carrying) = (Rest::EMPTY, Rest::EMPTY, false);
         self.shell.session_ended();
         // A line that was typed before its program left can still turn the device off.
-        self.shell.close(self.commands, millis()).await;
+        self.shell.close(self.commands, millis(), acts).await;
         self.own.let_go();
         self.asks = None;
     }

@@ -286,7 +286,7 @@ fn a_command_that_ends_only_with_ctrl_c_always_hears_it() {
 
     // It goes off too when the cable comes out.
     terminal.types("lamp\r");
-    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
     assert!(!terminal.commands.lamp);
 }
 
@@ -313,7 +313,7 @@ fn a_command_that_is_dropped_where_it_waits_is_stopped() {
     assert_eq!(terminal.types("say no\r"), "say no\r\nno\r\n>: ");
 
     let mut terminal = dropped();
-    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
     assert!(!terminal.commands.lamp);
 
     // Nobody knows how far it came, so it does not go on.
@@ -331,9 +331,28 @@ fn a_script_can_send_a_line_and_leave() {
         for _ in 0..rounds {
             wait(terminal.shell.work(&mut terminal.commands, terminal.now));
         }
-        wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+        let was_done = terminal.commands.mark;
+        let mut is_told = false;
+        wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || is_told = true));
         assert!(terminal.commands.mark, "after {rounds} rounds");
+        assert!(is_told || was_done, "after {rounds} rounds nobody sees it");
     }
+}
+
+#[test]
+fn back_stops_the_last_line_of_a_script_that_left() {
+    let mut terminal = Terminal::ready();
+    terminal.shell.feed(b"stuck\rmark\r");
+    let mut is_told = false;
+    {
+        let mut acts = || is_told = true;
+        let close = pin!(terminal.shell.close(&mut terminal.commands, terminal.now, &mut acts));
+        assert!(close.poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    assert!(is_told && terminal.commands.lamp);
+    terminal.shell.stop(terminal.now);
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
+    assert!(!terminal.commands.lamp && !terminal.commands.mark);
 }
 
 #[test]
@@ -472,7 +491,7 @@ fn what_a_command_leaves_on_goes_off_with_whoever_wanted_it() {
             terminal.shell.stop(terminal.now);
             terminal.see();
         },
-        &|terminal| wait(terminal.shell.close(&mut terminal.commands, terminal.now)),
+        &|terminal| wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {})),
     ];
     for end in ends {
         let mut terminal = glows();
@@ -518,7 +537,7 @@ fn a_line_that_is_too_long_is_not_run_in_part() {
 fn the_lines_that_were_typed_outlive_the_cable() {
     let mut terminal = Terminal::ready();
     terminal.types("say 1\rsay 2\rsay 1\r");
-    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
     terminal.shell.open(Greeting::default(), Trust::Yes, terminal.now);
     terminal.after(100);
     terminal.types("say 3");

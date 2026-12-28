@@ -181,11 +181,13 @@ impl<C: Commands> Shell<C> {
     /// The port is closed. What runs stops, but a line that came before that and was not read yet is still done when it
     /// changes something: a script can send `power reboot` and leave. The lines that were typed stay for the next time.
     ///
-    /// Call it again when it was dropped where it waits.
-    pub async fn close(&mut self, commands: &mut C, now: u64) {
+    /// It calls `acts` before it does more than read, because the person still has to see that. For their Back, drop it
+    /// where it waits, and call it again after [`Shell::stop`].
+    pub async fn close(&mut self, commands: &mut C, now: u64, acts: &mut dyn FnMut()) {
         if self.acts() > Some(Effect::Reads) {
             // It may have been read and nothing more, and whoever left cannot know that.
             self.console.drop_output();
+            acts();
             self.work(commands, now).await;
         }
         while let Now::Types = self.now
@@ -197,6 +199,7 @@ impl<C: Commands> Shell<C> {
                 && C::effect(run) > Effect::Reads
             {
                 self.console.drop_output();
+                acts();
                 if self.work(commands, now).await != Work::Again {
                     break;
                 }
