@@ -37,7 +37,8 @@ pub trait Nfc {
     /// asks it to.
     fn answer(&mut self, bytes: &[u8]) -> Result<(), Refusal>;
 
-    /// Writes what is in a `.nfc` file to the card that comes, when it can take it. [`News::Progress`] says how far it is.
+    /// Writes what is in a `.nfc` file, or in the `.shd` with its changes, to the card that comes, when it can take it.
+    /// [`News::Progress`] says how far it is.
     /// It [`Sends`](crate::Nature::Sends).
     ///
     /// [`News::Progress`]: crate::News::Progress
@@ -226,7 +227,9 @@ pub struct CardId {
 /// The card that the device is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role<'a> {
-    /// The one in this `.nfc` file, with all that it has. What a reader changes is in the file afterwards.
+    /// The one in this `.nfc` file, with all that it has. The file stays as it is: what a reader changes is in the `.shd`
+    /// beside it, which looks the same inside, and from then on the card opens with that, here and in the NFC area. One
+    /// that is larger than what the device keeps is [`Refusal::NotPossible`].
     File(&'a str),
     /// An NTAG21x with this in the memory that is free to use, which begins at page 4. It is the smallest one that has
     /// room for it, up to the [`Role::LONGEST_MEMORY`] of an NTAG216. No reader can write to it.
