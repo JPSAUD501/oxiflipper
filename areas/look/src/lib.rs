@@ -624,7 +624,7 @@ fn strength(dial: &Dial) -> Option<Number<1, 255>> {
 
 /// Another try would end the same way.
 const fn is_for_good(why: ProblemCode) -> bool {
-    matches!(why, ProblemCode::Failed | ProblemCode::NotFound)
+    matches!(why, ProblemCode::NotFound)
 }
 
 /// The themes are on the card, and it is in their way.

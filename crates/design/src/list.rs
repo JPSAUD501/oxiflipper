@@ -722,9 +722,11 @@ impl List<'_> {
             }
             (first, above) = (first - 1, above + next);
         }
+        let mut left = free - above - below;
         // A row of several lines may not fit in what is left, and then it has one.
-        let left = free - above - below;
-        end += usize::from(end < self.count && left >= ROW);
+        if end < self.count && left >= ROW {
+            (end, left) = (end + 1, left - ROW);
+        }
         Sight { room, is_whole, first, end, selected: own, top: (left - 1).min(0) }
     }
 

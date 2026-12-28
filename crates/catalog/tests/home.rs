@@ -316,7 +316,7 @@ fn the_cards_and_the_keys_are_on_one_shelf_and_each_opens_where_it_belongs() {
     let files = ["nfc/Office.nfc", "nfc/Notes.txt", "nfc/assets/Codes.nfc", "lfrfid/Casa.rfid", "ibutton/Door.ibtn"];
     let mut card = Card::with(files.map(String::from).into_iter());
     let mut device = card.device();
-    card.press(&mut device, &[Key::Right, Key::Right]);
+    card.press(&mut device, &[Key::Right, Key::Right, Key::Right]);
     let names: Vec<_> = device.rows().into_iter().map(|(name, _)| name).collect();
     assert_eq!(
         (device.screen().as_str(), names),
