@@ -45,7 +45,7 @@ from flipper import (
 sys.path.insert(0, str(boot.EMULATOR / "scripts"))
 import fe_ble  # noqa: E402
 
-REFUSED_FOR = 11  # seconds after Back, with one more for a busy computer
+REFUSED_FOR = 11_000  # milliseconds after Back, with a second more
 
 
 # What is tried. Each has a device that was just turned on, and the cable in.
@@ -446,7 +446,7 @@ def radio(device: Device) -> None:
         device.until(lambda report: report.acting == 0)
         is_found()
         assert "Back" in (said := cable.run("bt tx_carrier 7 0")), f"it went on at once: {said}"
-        time.sleep(REFUSED_FOR)
+        device.rests(REFUSED_FOR)
 
         begin("rx_packet 1 1")
         cable.write(b"\x03")

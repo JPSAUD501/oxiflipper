@@ -464,10 +464,11 @@ impl<A: App> Host<A> {
     }
 
     /// The person pressed Back. The shell hears it here, and gives the end of the press to [`Shell::up`] as for any key. It
-    /// is the program that was stopped, if one was.
-    pub fn back(&mut self, shell: &mut Shell<A>) -> Option<Who> {
+    /// is the program that was stopped, if one was. `now` is the time that the shell hears with the next [`Shell::tick`]. With
+    /// a later one here the key would be down since after that, and to the shell that is for ever, so it would count as held.
+    pub fn back(&mut self, shell: &mut Shell<A>, now: Instant) -> Option<Who> {
         let sessions = self.here.sessions;
-        let who = self.programs.back(millis(), &mut sessions.link.borrow_mut(), shell, &mut self.here);
+        let who = self.programs.back(now.as_millis(), &mut sessions.link.borrow_mut(), shell, &mut self.here);
         sessions.went_on();
         sessions.news.signal(());
         who

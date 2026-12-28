@@ -90,14 +90,21 @@ fn memory() -> Result<String, Box<dyn Error>> {
     }
     let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
     let memory = if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory };
-    // An example that has most of the platform in it and no areas needs more that is always there, and less of the arena.
+    // An example that has the whole platform in it needs more that is always there, and less of the arena. The code of the
+    // areas is not on the card yet, and is larger than the flash, and their work with files takes more of the stack than the
+    // chip has. So it only runs in the emulator, which has more of both: see its patch 118.
+    const THEME: &str = "THEME : ORIGIN";
+    const SECTIONS: &str = "SECTIONS\n{\n";
     println!("cargo::rerun-if-env-changed=OXIFLIPPER_LARGE_EXAMPLE");
     if env::var_os("OXIFLIPPER_LARGE_EXAMPLE").is_none() {
         return Ok(memory);
     }
     Ok(memory
         .replace("0x20000000, LENGTH = 56K", "0x20000000, LENGTH = 88K")
-        .replace("0x2000E000, LENGTH = 136K", "0x20016000, LENGTH = 104K"))
+        .replace("0x2000E000, LENGTH = 136K", "0x20016000, LENGTH = 104K")
+        .replace(THEME, &format!("MORE : ORIGIN = 0x08100000, LENGTH = 2M\n  {THEME}"))
+        .replace(SECTIONS, &format!("{SECTIONS}  .more : ALIGN(4) {{ *(.text*oxiflipper_*) }} > MORE\n"))
+        + "_stack_end = 0x20040000;\n_stack_start = 0x20050000;\n")
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {

@@ -27,6 +27,18 @@ OUT, BACK = 1, 2
 PROMPT = b">: "
 PATIENCE = 30  # seconds
 WIDTH, HEIGHT = 128, 64
+MORE_FLASH = 0x0810_0000
+"""Right after the flash of the chip. Only the emulator has it, and there only when it is told what is in it."""
+
+
+def more_flash(elf: bytes) -> bytes:
+    """The code that has no room in the flash of the chip, as firmware/build.rs puts it."""
+    (start,), (size, count) = struct.unpack_from("<I", elf, 28), struct.unpack_from("<HH", elf, 42)
+    for at in range(start, start + size * count, size):
+        kind, offset, _, address, length = struct.unpack_from("<5I", elf, at)
+        if (kind, address) == (1, MORE_FLASH):
+            return elf[offset : offset + length]
+    raise ValueError("this firmware was built without OXIFLIPPER_LARGE_EXAMPLE")
 
 
 class Report(NamedTuple):
@@ -51,7 +63,11 @@ class Device(boot.Flipper):
     def __init__(self, firmware: Path, card: Path, *options: str):
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
-        super().__init__(firmware, card, ["--usbip", str(self.port), *options], PATIENCE)
+        self.more = tempfile.NamedTemporaryFile(prefix="oxiflipper-", suffix=".bin")
+        self.more.write(more_flash(firmware.read_bytes()))
+        self.more.flush()
+        more = "-global", f"stm32wb55-soc.more-memory={self.more.name}"
+        super().__init__(firmware, card, ["--usbip", str(self.port), *options, "--", *more], PATIENCE)
         self.has_cable = True
 
     def report(self) -> Report:

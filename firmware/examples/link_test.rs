@@ -572,7 +572,7 @@ impl People {
         }
         match (is_down, key) {
             _ if self.taken == Some(key) => self.taken = self.taken.filter(|_| is_down),
-            (true, Key::Back) => _ = self.host.back(self.shell),
+            (true, Key::Back) => _ = self.host.back(self.shell, now),
             (true, key) => self.shell.down(key, millis(now)),
             (false, key) => self.shell.up(key, millis(now)),
         }
