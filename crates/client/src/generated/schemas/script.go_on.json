@@ -1,0 +1,55 @@
+{
+  "name": "script.go_on",
+  "description": "Goes on with the script that is paused, from where it stands.",
+  "effect": "SENDS",
+  "longestMs": 3600000,
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The one that \"script.list\" says is paused."
+      }
+    },
+    "required": [
+      "path"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "end": {
+        "type": "string",
+        "enum": [
+          "RUNS",
+          "DONE",
+          "FAILED",
+          "ENDED",
+          "PAUSED",
+          "ANOTHER"
+        ],
+        "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it. PAUSED: It stands, and its place is kept. ANOTHER: Nothing ran, because the one in `about` is paused. It has to go on or to end first."
+      },
+      "line": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "Where it stopped. 0 when that is no line."
+      },
+      "about": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "The name or the text that was wrong, as the script has it."
+      }
+    },
+    "required": [
+      "end",
+      "line",
+      "about"
+    ]
+  }
+}

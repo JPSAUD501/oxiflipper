@@ -8,12 +8,11 @@ use core::ops::Range;
 use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Name, Style, Text, Touch, Turn, within};
 use oxiflipper_ports::mods::{Dots, picture};
 use oxiflipper_shortcuts::{Action as Does, List, TABS, icon, label};
-use oxiflipper_ui::{Around, Beside, Change, Language, NoOptions, Shown, Sight, Step, Target, settings::Menu};
+use oxiflipper_ui::{Around, Change, Language, MenuFacts, NoOptions, Shown, Sight, Step, Target};
 
 use crate::{
     Home, Screen, TURN_OFF_PAGE, Under,
     rows::{Entry, Its},
-    say_level,
     tabs::{Tab, held_wish},
     words::*,
 };
@@ -23,22 +22,6 @@ const TETRIS: Dots = [0xE0, 0, 0xA0, 0, 0xFC, 0x01, 0x24, 0x01, 0xFC, 0x01, 0, 0
 
 /// The tabs that are in it: More is the menu itself.
 const PLACES: [Tab; 4] = [Tab::Favorites, Tab::Read, Tab::Remotes, Tab::Cards];
-
-/// There is none for who has the tabs.
-pub const fn style(menu: Menu) -> Option<Style> {
-    Some(match menu {
-        Menu::Tabs => return None,
-        Menu::Dsi => Style::Dsi,
-        Menu::List => Style::List,
-        Menu::Wii => Style::Wii,
-        Menu::Ps4 => Style::Ps4,
-        Menu::Vertical => Style::Vertical,
-        Menu::C64 => Style::C64,
-        Menu::Compact => Style::Compact,
-        Menu::Mntm => Style::Mntm,
-        Menu::CoverFlow => Style::CoverFlow,
-    })
-}
 
 #[derive(Clone, Copy)]
 enum Place {
@@ -149,20 +132,7 @@ impl Home {
                 None => show(Launch::new("…", Icon::All).unknown()),
             },
         };
-        let marks = sight.marks();
-        let status = sight.status(&marks);
-        let condition = sight.condition();
-        let name = condition.map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
-        let level = say_level(language, sight.home().dolphin.level());
-        let time: Text<16> = condition.map_or_else(Text::default, |condition| match condition.half() {
-            "" => Text::of(condition.time.as_str()),
-            half => Text::from_format(format_args!("{} {half}", condition.time.as_str())),
-        });
-        let free = condition.and_then(|condition| condition.free_memory);
-        let memory: Text<32> = free.map_or_else(Text::default, |bytes| match language {
-            Language::English => Text::from_format(format_args!("{bytes} bytes free")),
-            Language::Portuguese => Text::from_format(format_args!("{bytes} bytes livres")),
-        });
+        let facts = MenuFacts::of(sight);
         let launcher = Launcher {
             style,
             count: self.menu_count(&has),
@@ -170,14 +140,7 @@ impl Home {
             launch: &launch,
             open: sight.say(OPEN),
             empty: sight.say(EMPTY),
-            about: About {
-                name: name.unwrap_or("Oxiflipper"),
-                level: level.as_str(),
-                time: time.as_str(),
-                battery: status.map(|status| status.battery).unwrap_or_default(),
-                power: sight.say(if sight.is_on(Beside::FiveVolts) { ON } else { OFF }),
-                memory: memory.as_str(),
-            },
+            about: facts.about(sight),
         };
         to.launcher("menu", sight.say(MENU), &launcher, sight.settings.turn);
     }

@@ -2,7 +2,7 @@
 
 //! What the person feels and hears. The light is in `light.rs`, because it lasts for as long as what it says.
 
-use core::convert::Infallible;
+use core::{convert::Infallible, slice};
 
 use embassy_futures::{
     join::join,
@@ -26,14 +26,20 @@ use crate::{
 };
 
 #[derive(Clone, Copy)]
-struct Part {
-    vibration: Rhythm,
-    tones: &'static [Tone],
-    /// Whatever the person chose.
-    is_forced: bool,
+enum Part {
+    Ours {
+        vibration: Rhythm,
+        tones: &'static [Tone],
+        /// Whatever the person chose.
+        is_forced: bool,
+    },
+    /// One push that a job chose, in milliseconds.
+    Push(u16),
+    /// The same for a tone.
+    Tone(Tone),
 }
 
-const NOTHING: Part = Part { vibration: &[], tones: &[], is_forced: false };
+const NOTHING: Part = Part::Ours { vibration: &[], tones: &[], is_forced: false };
 
 static NEXT: Signal<CriticalSectionRawMutex, Part> = Signal::new();
 
@@ -52,8 +58,22 @@ static KEY: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 
 /// What begins ends what was still going on, except an alarm, which has the last word.
 pub fn play(pattern: Pattern) {
+    say(Part::Ours { vibration: pattern.vibration, tones: pattern.tones, is_forced: false });
+}
+
+/// One push of so many milliseconds, as a job chose it.
+pub fn push(milliseconds: u16) {
+    say(Part::Push(milliseconds));
+}
+
+/// The same for a tone.
+pub fn sing(hertz: u16, milliseconds: u16) {
+    say(Part::Tone(Tone::new(hertz, milliseconds)));
+}
+
+fn say(part: Part) {
     if !crate::calendar::bell().is_ringing() {
-        NEXT.signal(Part { vibration: pattern.vibration, tones: pattern.tones, is_forced: false });
+        NEXT.signal(part);
     }
 }
 
@@ -73,7 +93,7 @@ pub fn key(is_down: bool) {
 pub fn ring() {
     const HIGH: Tone = Tone::new(2093, 250);
     const LOW: Tone = Tone::new(262, 250);
-    NEXT.signal(Part { vibration: &[250, 250, 250], tones: &[HIGH, LOW, HIGH, LOW], is_forced: true });
+    NEXT.signal(Part::Ours { vibration: &[250, 250, 250], tones: &[HIGH, LOW, HIGH, LOW], is_forced: true });
 }
 
 /// Ends whatever goes on.
@@ -83,7 +103,7 @@ pub fn hush() {
 
 /// One short push, to feel that the device turns off. What it sounds like came before, while the picture closed.
 pub fn say_goodbye() {
-    NEXT.signal(Part { vibration: &[SHORT], ..NOTHING });
+    NEXT.signal(Part::Ours { vibration: &[SHORT], tones: &[], is_forced: false });
 }
 
 #[embassy_executor::task]
@@ -91,7 +111,7 @@ pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>)
     let mut part = NOTHING;
     loop {
         // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
-        part = match select3(stillness(), NEXT.wait(), say(part, motor, speaker)).await {
+        part = match select3(stillness(), NEXT.wait(), perform(&part, motor, speaker)).await {
             Either3::First(()) => wait_for_the_end().await,
             Either3::Second(newer) => newer,
             Either3::Third(never) => match never {},
@@ -99,11 +119,16 @@ pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>)
     }
 }
 
-async fn say(part: Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) -> Infallible {
-    let comfort = if part.is_forced { Comfort::MOST } else { light::comfort() };
-    let can_vibrate = can_vibrate() || part.is_forced && !light::has_colors();
-    let rhythm = if can_vibrate { part.vibration } else { &[] };
-    join(vibrate(motor, rhythm), sound(speaker, part.tones, comfort)).await;
+async fn perform(part: &Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) -> Infallible {
+    let (vibration, tones, is_forced): (&[u16], &[Tone], _) = match part {
+        Part::Ours { vibration, tones, is_forced } => (vibration, tones, *is_forced),
+        Part::Push(time) => (slice::from_ref(time), &[], false),
+        Part::Tone(tone) => (&[], slice::from_ref(tone), false),
+    };
+    let comfort = if is_forced { Comfort::MOST } else { light::comfort() };
+    let can_vibrate = can_vibrate() || is_forced && !light::has_colors();
+    let rhythm = if can_vibrate { vibration } else { &[] };
+    join(vibrate(motor, rhythm), sound(speaker, tones, comfort)).await;
     feel_keys(motor).await
 }
 

@@ -10,7 +10,7 @@ use oxiflipper_gallery::{
 };
 use oxiflipper_ui::Language;
 
-use crate::sheet::Sheet;
+use oxiflipper_pictures::Sheet;
 
 /// How many pictures there are of each thing that moves.
 const MOMENTS: usize = 10;

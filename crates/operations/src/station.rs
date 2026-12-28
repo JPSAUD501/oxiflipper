@@ -5,6 +5,7 @@ use core::future::{Future, poll_fn};
 use core::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{InUse, Job, Loan, Needs, News, Progress, Runner, Runners, Running, Why};
+use oxiflipper_area_nfc::line::Line;
 use oxiflipper_chat::Chat;
 use oxiflipper_console::Effect;
 use oxiflipper_design::Text;
@@ -14,6 +15,7 @@ use oxiflipper_ui::{App, Ending, Permit, Shell};
 
 use crate::{
     Found, Settings, Talk, Work,
+    nfc::Nfc,
     pins::{self, Board, Loans},
 };
 
@@ -33,6 +35,8 @@ pub(crate) enum Refused {
     ByJob,
     /// Something that goes on by itself has it.
     ByService,
+    /// The person has a card there that is saved nowhere, and it would be gone.
+    Unsaved,
     /// Because of the person, for this reason.
     Now(ProblemCode),
 }
@@ -84,6 +88,9 @@ pub struct Station {
     permit: Cell<Option<Permit>>,
     settings: Cell<Settings>,
     pub(crate) chat: Chat,
+    pub(crate) line: Line,
+    /// The command is over, and what it left on is for the next one.
+    is_kept: Cell<bool>,
     /// Something came that the person did not see yet.
     has_notice: Cell<bool>,
     pub(crate) pins: Board,
@@ -113,6 +120,8 @@ impl Station {
             permit: Cell::new(None),
             settings: Cell::new(Settings::default()),
             chat: Chat::new(),
+            line: Line::new(),
+            is_kept: Cell::new(false),
             has_notice: Cell::new(false),
             pins: Board::new(),
             command: WakerSlot::new(),
@@ -183,12 +192,24 @@ impl Station {
     /// Ends what goes on, and gives back what the command had. It can be dropped, and then it is called again.
     pub(crate) async fn end(&self) {
         self.finish().await;
+        self.line.clear();
+        self.is_kept.set(false);
         self.failure.set(None);
         self.is_news.set(false);
         self.permit.set(None);
         if self.turn.get() != Turn::Free {
             self.set(Turn::Over);
         }
+    }
+
+    /// The command is over, and its job goes on until the next one, which gets it or ends it.
+    pub(crate) fn keep(&self) {
+        self.is_kept.set(self.goes_on());
+    }
+
+    /// Whether the last command left something on, which the next one has from now on.
+    pub(crate) fn take_kept(&self) -> bool {
+        self.is_kept.take() && self.goes_on() && matches!(self.turn.get(), Turn::Given(_))
     }
 
     fn set(&self, turn: Turn) {
@@ -318,6 +339,7 @@ impl Station {
             Work::Talk(work) => Due::Talk(Doing { work, duty }),
             Work::Tone(work) => Due::Tone(Doing { work, duty }),
             Work::Pins(work) => Due::Pins(Doing { work, duty }),
+            Work::Nfc(work) => Due::Nfc(Doing { work, duty }),
         }
     }
 }
@@ -332,6 +354,7 @@ pub enum Due<'s> {
     Talk(Doing<'s, Talk>),
     Tone(Doing<'s, Tone>),
     Pins(Doing<'s, oxiflipper_area_pins::Work>),
+    Nfc(Doing<'s, Nfc>),
 }
 
 /// A work that began. When it is dropped it is over, and until then it needs the drivers.
@@ -369,6 +392,10 @@ impl<W> Doing<'_, W> {
 
     pub(crate) fn station(&self) -> &Station {
         self.duty.station
+    }
+
+    pub(crate) fn line(&self) -> &Line {
+        &self.duty.station.line
     }
 
     pub(crate) fn tell<F: Into<Found>>(&self) -> oxiflipper_app::Tell<'_, F> {
@@ -429,7 +456,10 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
         match station.turn.get() {
             Turn::Wanted(effect, needs) => {
                 self.loan.take();
+                // The memory for a card is there once, for the screens and for the commands.
+                let is_in_the_way = needs == Needs::NFC && shell.has_unsaved("nfc");
                 let answer = match self.runners.lend(needs) {
+                    _ if is_in_the_way => Err(Refused::Unsaved),
                     Err(InUse::ByJob(number)) => {
                         station.holder.set(Text::of(shell.name_of(number).unwrap_or("another job")));
                         Err(Refused::ByJob)

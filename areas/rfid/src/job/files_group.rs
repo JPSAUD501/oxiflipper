@@ -94,11 +94,10 @@ pub async fn save<'f>(
     let mut name = Line::of(name);
     if exists(files, file_of(name.as_str()).as_str()).await? {
         match by {
-            Saved::Person => {
+            Saved::Person | Saved::Program { numbered: false } => {
                 tell.fact(Found::Taken(free(name.as_str(), files).await?)).await;
-                return Ok(None);
+                return if let Saved::Person = by { Ok(None) } else { Err(Error::Exists.into()) };
             }
-            Saved::Program { numbered: false } => return Err(Error::Exists.into()),
             Saved::Program { numbered: true } => {
                 name = free(name.as_str(), files).await?;
             }

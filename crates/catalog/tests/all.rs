@@ -2,12 +2,9 @@
 
 //! Every file of tests here, in one program: each program of its own would link the whole device again.
 
-#[path = "../../../protocols/u2f/tests/support/mod.rs"]
-mod chip;
 #[path = "../../update/tests/common/mod.rs"]
 mod common;
 mod device;
-mod shelf;
 
 mod back;
 mod badusb;
@@ -34,6 +31,7 @@ mod parts;
 mod pins;
 mod rfid;
 mod screens;
+mod scripts;
 mod settings;
 mod subghz;
 mod taken;

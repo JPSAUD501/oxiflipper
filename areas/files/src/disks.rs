@@ -12,7 +12,7 @@ use oxiflipper_ports::{
     disk::{Disk, End, Image, State, lend},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Beside, By, Change, Ending, Permit, Shown, Sight, Step, Told, card_code, words::common};
+use oxiflipper_ui::{Beside, By, Change, Ending, Permit, Shown, Sight, Step, Told, Wrong, card_code, words::common};
 
 use crate::{
     Files, Naming, Options, Screen, Us,
@@ -39,9 +39,9 @@ fn size_of(megabytes: u32) -> Text<16> {
 }
 
 /// Where on the card the disk image is, or is to be, that a program named.
-pub fn path_of(path: &str) -> Result<Line, ProblemCode> {
+pub fn path_of(path: &str) -> Result<Line, Wrong> {
     // The computer gets a file of the card, and not one in another image.
-    on_card(path).and_then(|path| if is_image(path.as_str()) { Ok(path) } else { Err(ProblemCode::Invalid) })
+    on_card("path", path).and_then(|path| if is_image(path.as_str()) { Ok(path) } else { Err(Wrong::value("path")) })
 }
 
 pub fn show_sizes(selected: usize, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {

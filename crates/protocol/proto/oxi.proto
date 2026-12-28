@@ -43,6 +43,7 @@ import "oxi_nfc.proto";
 import "oxi_options.proto";
 import "oxi_pins.proto";
 import "oxi_screen.proto";
+import "oxi_script.proto";
 import "oxi_signal.proto";
 import "oxi_subghz.proto";
 import "oxi_tag.proto";
@@ -119,6 +120,13 @@ message Request {
     BadusbLayouts badusb_layouts = 182;
     BadusbAssign badusb_assign = 183;
     BadusbShuffle badusb_shuffle = 184;
+    ScriptRun script_run = 200;
+    ScriptTry script_try = 201;
+    ScriptGoOn script_go_on = 202;
+    ScriptEnd script_end = 203;
+    ScriptList script_list = 204;
+    ScriptCheck script_check = 205;
+    ScriptOutput script_output = 206;
     ComputerConnect computer_connect = 220;
     ComputerPress computer_press = 221;
     ComputerType computer_type = 222;
@@ -276,6 +284,7 @@ message Reply {
     FindState find_save = 143;
     LoginResult login_read = 160;
     LoginResult login_open = 161;
+    ScriptOutputResult script_output = 206;
     SerialPassResult serial_pass = 253;
     SettingsListResult settings_list = 260;
     SettingsGetResult settings_get = 261;
@@ -394,6 +403,20 @@ message Problem {
     // Something has to change first: another request, a card, or what the person decides.
     AFTER_CHANGE = 2;
   }
+  // What `subject` is about.
+  enum About {
+    NOTHING = 0;
+    // The value of the request that makes no sense, by the name of its field: "frequency_hz".
+    WRONG_VALUE = 1;
+    // Something has the name that was asked for, and nothing in the same folder has this one.
+    FREE_NAME = 2;
+    // Who has what this needs, as the person knows it, such as the program that is on the cable.
+    HELD_BY = 3;
+    // The person turned the sound off in the settings of the device. Nobody refused this program.
+    SOUND_OFF = 4;
+    // The same for the vibration.
+    VIBRATION_OFF = 5;
+  }
 
   Code code = 1;
   Retry retry = 2;
@@ -404,6 +427,10 @@ message Problem {
   uint32 again_after_ms = 4;
   // How many kilobytes more it takes, when there is no room and the device knows.
   uint32 missing_kb = 5;
+  // More than the code says, when the device knows it. The code is always one that every version has, so a program that
+  // does not know these two still knows what happened.
+  About about = 100;
+  string subject = 101 [(size) = {bytes: 64}];
 }
 
 // Someone who acts on the device from outside.
@@ -467,7 +494,7 @@ message StatusResult {
   string version = 2 [(size) = {bytes: 32}];
   // Nothing that this device does is real.
   bool is_simulated = 3;
-  uint32 battery_percent = 204;
+  uint32 battery_percent = 4;
   bool is_charging = 5;
   // False also while the device is locked, unless the person lets this way work then.
   bool has_card = 6;
@@ -525,6 +552,12 @@ message Job {
       BadusbLayoutsResult badusb_layouts = 182;
       BadusbAssignResult badusb_assign = 183;
       BadusbShuffleResult badusb_shuffle = 184;
+      ScriptRunResult script_run = 200;
+      ScriptTryResult script_try = 201;
+      ScriptRunResult script_go_on = 202;
+      ScriptRunResult script_end = 203;
+      ScriptListResult script_list = 204;
+      ScriptCheckResult script_check = 205;
       ComputerConnectResult computer_connect = 220;
       ComputerPressResult computer_press = 221;
       ComputerTypeResult computer_type = 222;

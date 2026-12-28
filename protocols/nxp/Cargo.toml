@@ -1,0 +1,11 @@
+[package]
+name = "oxiflipper-nxp"
+description = "The signature that NXP puts into its tags, and whether it is right"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[lints]
+workspace = true

@@ -71,6 +71,8 @@ oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
+oxiflipper-script = { path = "../script" }
+oxiflipper-script-library = { path = "../script-library" }
 oxiflipper-services.workspace = true
 oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
@@ -78,12 +80,12 @@ oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-theme.workspace = true
 oxiflipper-trash = { path = "../trash" }
+oxiflipper-type4 = { path = "../../protocols/type4" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 oxiflipper-update.workspace = true
 oxiflipper-weather = { path = "../../protocols/weather" }
 oxiflipper-whole.workspace = true
-p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]
 workspace = true

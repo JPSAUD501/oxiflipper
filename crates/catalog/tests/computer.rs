@@ -650,7 +650,7 @@ fn the_pointer_is_on_the_video_before_the_first_swipe() {
 fn what_we_say_while_it_sends_can_be_read() {
     let asks = [
         (
-            Request::ComputerType(ComputerType { text: "Hello, how are you?", gap_ms: 1000, layout: "" }),
+            Request::ComputerType(ComputerType { text: "Hello, how are you?", gap_ms: 1000, ..Default::default() }),
             "computer.acting",
         ),
         (Request::ComputerKeepAwake(ComputerKeepAwake::default()), "computer.acting"),
@@ -760,7 +760,7 @@ fn the_remote_of_a_person_gets_the_way_and_a_program_takes_it_from_nobody() {
 fn a_program_types_all_of_a_text_or_nothing() {
     let mut port = Port::new();
     let mut types = |text| {
-        let ending = port.done(&Request::ComputerType(ComputerType { text, gap_ms: 0, layout: "" }));
+        let ending = port.done(&Request::ComputerType(ComputerType { text, ..Default::default() }));
         (ending, port.sent())
     };
     let shift = Modifiers::LEFT_SHIFT;
@@ -770,13 +770,30 @@ fn a_program_types_all_of_a_text_or_nothing() {
 }
 
 #[test]
+fn a_program_types_a_text_of_any_length_from_a_file() {
+    let types = |text: &[u8]| {
+        let mut port = Port::with_file("/notes.txt", text);
+        let asked = ComputerType { text_file: "/ext/notes.txt", ..Default::default() };
+        let ending = port.done(&Request::ComputerType(asked));
+        (ending, port.sent())
+    };
+    let whole: Vec<_> = b"abcdefg".repeat(40);
+    let typed: Vec<_> = whole.iter().flat_map(|sign| tap(NONE, letter(char::from(*sign)))).collect();
+    assert_eq!(types(&whole), (Ending::Done, typed));
+    // A letter that the keyboard does not have, at the end, and then something that is no text.
+    for (end, code) in [("ã".as_bytes(), ProblemCode::Invalid), (&[0xff], ProblemCode::Damaged)] {
+        assert_eq!(types(&[&whole, end].concat()), (Ending::Failed(code), vec![]));
+    }
+}
+
+#[test]
 fn a_program_types_for_another_keyboard_than_the_one_in_the_settings() {
     // On the card, B is where the American one has A.
     let mut file = [0; 256];
     file[2 * usize::from(b'b')] = letter('a').usage();
     let mut port = Port::with_file("/badusb/assets/layouts/mine.kl", &file);
     let mut types = |text, layout| {
-        let ending = port.done(&Request::ComputerType(ComputerType { text, gap_ms: 0, layout }));
+        let ending = port.done(&Request::ComputerType(ComputerType { text, layout, ..Default::default() }));
         (ending, port.sent())
     };
     assert_eq!(types("a", "fr-FR"), (Ending::Done, tap(NONE, letter('q'))));

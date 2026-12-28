@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, ModulesLookResultListens, Operation, PinsPower, PinsPowerRail, ProblemCode, Request,
 };
 use oxiflipper_ui::{
-    Around, At, Beside, Change, Door, Nature, Returned, Says, Shown, Sight, Spot, Stays, Step, To, Told,
+    Around, At, Beside, Change, Door, Nature, Returned, Says, Shown, Sight, Spot, Stays, Step, To, Told, Wrong,
 };
 
 use crate::{
@@ -37,7 +37,7 @@ pub(crate) trait Tools {
 
     /// Puts the screen for what a program wants in place of this tool, and says when its work is over. Only debug mode
     /// has what can break the device.
-    fn ask(request: &Request<'_>, options: &Options, is_debug: bool, tool: &mut Current) -> Result<Until, ProblemCode>;
+    fn ask(request: &Request<'_>, options: &Options, is_debug: bool, tool: &mut Current) -> Result<Until, Wrong>;
 
     /// What a program brings for the work that goes on.
     fn takes(_: &Request<'_>, _: &mut Current) -> Option<Result<(), ProblemCode>> {
@@ -254,7 +254,8 @@ impl<T: Tools> Door<Pins> for Part<T> {
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
         let is_debug = around.settings().system.debug;
-        pins.until = T::ask(request, around.options, is_debug, &mut pins.tool)?;
+        let until = T::ask(request, around.options, is_debug, &mut pins.tool);
+        pins.until = until.map_err(|wrong| around.refuses(wrong))?;
         if let Request::PinsPower(PinsPower { is_on, rail: PinsPowerRail::FiveVolts }) = request {
             // The work of the screen says what came of it, and the switch keeps it so.
             around.turns(Beside::FiveVolts, *is_on);

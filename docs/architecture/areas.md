@@ -175,8 +175,9 @@ How it is written:
 Where to cut:
 
 - **By what a person sets out to do, and where they pause.** Infrared has six parts: to use a remote, to learn one, to find one that is lost, to change one, to save, and what only a program asks for. Reading a script and typing it are in one part, so the key that says yes to it waits for nothing. A script that is paused goes on after the list was open, because where it stopped is in the area and in its `Held`.
+- **By what it is about, when that is still too much.** NFC is also cut by the family of the card, and there one job can need [two parts](modules.md#a-job-that-needs-two-parts), one after the other.
 - **What saves or erases is in the part where the person asked for it.** Then no loading is between the key and the card.
-- **What a program gets is given by the part that found it.** The screen that says how it went belongs to whoever did the work, and nothing is loaded to say it.
+- **What a program gets is given by the part that found it.** The screen that says how it went belongs to whoever did the work, and nothing is loaded to say it. A card of NFC that was used does not do this yet: its menu comes back, from another part.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes. The picture of a screen, the reader of a file and the protocols are in each part of infrared, about 55 KB of it. So two parts that become one save a file on the card and no memory.
 - **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
 
@@ -248,7 +249,9 @@ How an erase of everything went is one too. The device started again since, and 
 
 **An operation that no program ever does alone** says `needs_yes` in the `.proto` files, and one guest says that it is the question for it. `Shell::come_for` lets that come, and `Shell::ask` takes the `Yes` that it gave, for that operation and no other. The link does not do this yet, so such an operation is still planned.
 
-**A work that wants to send while it runs,** as a script does, asks with `Shell::lets`. When that says `NotYet`, the work tells its screen, which becomes a question with the same `work`, and says what the person answered with `around.lets`. The work asks again and has its `Permit`, or a no. A yes counts once. That one yes is enough for the rest of a script is only so for sending, where the setting for programs is to ask once.
+**A work whose page says all that it sends,** as the one of a script does, says `has_one_yes`. OK on that page is the yes for the whole run, through every screen that it shows, and nothing is asked after that. Its `Nature` says that it sends for as long as it may.
+
+**A work that finds out while it runs what it wants to send** asks with `Shell::lets`. When that says `NotYet`, the work tells its screen, which becomes a question with the same `work`, and says what the person answered with `around.lets`. The work asks again and has its `Permit`, or a no. A yes counts once. That one yes is enough for the rest of such a work is only so for sending, where the setting for programs is to ask once.
 
 **A work that asks about several things, one after the other,** as a login key does for each site, needs more: the next question may be on its way to the screen as the person answers the one before. It goes by [`Asking`](../../crates/ports/src/asking.rs), which takes an answer only once the screen has the last question. Whoever has the screen says there with `seen` that it told the shell of a question, and while `is_open` it asks `Shell::lets` and gives what comes.
 

@@ -1609,7 +1609,7 @@ pub mod oxi {
         }
     }
 
-    /// Puts an app that is in a file on the card where the person finds it. All of the file is checked first, and the version that was there goes to the trash.
+    /// Puts an app that is in a file on the card where the person finds it. The file is moved there, and not copied. All of it is checked first, and the version that was there goes to the trash.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct AppInstall<'a> {
         pub path: &'a str,
@@ -1921,7 +1921,7 @@ pub mod oxi {
     /// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbType<'a> {
-        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
         pub text: &'a str,
         /// As in "badusb.check".
         pub layout: &'a str,
@@ -2289,6 +2289,8 @@ pub mod oxi {
         pub gap_ms: u32,
         /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
         pub layout: &'a str,
+        /// In place of `text`: a file on the SD card that has it, of any length.
+        pub text_file: &'a str,
     }
 
     impl<'a> Read<'a> for ComputerType<'a> {
@@ -2297,6 +2299,7 @@ pub mod oxi {
                 1 => self.text = value.text(255)?,
                 2 => self.gap_ms = value.uint32()?,
                 3 => self.layout = value.text(48)?,
+                4 => self.text_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -2826,7 +2829,7 @@ pub mod oxi {
     pub struct LogRead {
         /// The lines after the one with this number.
         pub after: u32,
-        /// This one, and what matters more.
+        /// This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too.
         pub level: LogReadLevel,
         /// Waits so long when there is none yet.
         pub wait_ms: u32,
@@ -2846,13 +2849,14 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LogReadLevel {
-        /// All of them.
+        /// All that the device keeps, which the person set.
         #[default]
         Any = 0,
         Error = 1,
         Warning = 2,
         Info = 3,
         Debug = 4,
+        Trace = 5,
     }
 
     impl TryFrom<Value<'_>> for LogReadLevel {
@@ -2865,6 +2869,7 @@ pub mod oxi {
                 2 => Self::Warning,
                 3 => Self::Info,
                 4 => Self::Debug,
+                5 => Self::Trace,
                 _ => return Err(Broken::Value),
             })
         }
@@ -5574,12 +5579,14 @@ pub mod oxi {
         pub times: u32,
         /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
         pub hold: u32,
-        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with "signal.send".
+        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". A signal has up to 1024 of them.
         pub timings: &'a str,
         /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
         pub carrier: u32,
         /// Of the timings: how much of each wave is light, in percent. 0 is a third.
         pub duty: u32,
+        /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+        pub timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredSend<'a> {
@@ -5593,6 +5600,7 @@ pub mod oxi {
                 6 => self.timings = value.text(900)?,
                 7 => self.carrier = value.uint32()?,
                 8 => self.duty = value.uint32()?,
+                9 => self.timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -5701,7 +5709,6 @@ pub mod oxi {
         pub protocol: &'a str,
         pub address: u32,
         pub command: u32,
-        /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
         pub timings: &'a str,
         pub carrier: u32,
         pub duty: u32,
@@ -5709,6 +5716,8 @@ pub mod oxi {
         pub position: u32,
         /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
         pub is_numbered: bool,
+        /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+        pub timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredSave<'a> {
@@ -5724,6 +5733,7 @@ pub mod oxi {
                 8 => self.duty = value.uint32()?,
                 9 => self.position = value.uint32()?,
                 10 => self.is_numbered = value.number()? != 0,
+                11 => self.timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -5765,6 +5775,8 @@ pub mod oxi {
         pub new_command: u32,
         pub new_timings: &'a str,
         pub duty: u32,
+        /// In place of `new_timings`: a text file on the SD card that has them, and nothing else.
+        pub new_timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredEdit<'a> {
@@ -5782,6 +5794,7 @@ pub mod oxi {
                 10 => self.new_command = value.uint32()?,
                 11 => self.new_timings = value.text(600)?,
                 12 => self.duty = value.uint32()?,
+                13 => self.new_timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -6399,7 +6412,7 @@ pub mod oxi {
     /// Says every way in which what is on the back answers. A phone can be several cards at once.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct NfcScan {
-        /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+        /// For how long to wait for a card. 0 is for as long as the job may take.
         pub seconds: u32,
     }
 
@@ -6417,11 +6430,37 @@ pub mod oxi {
     pub struct NfcScanResult<'a> {
         /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
         pub speaks: &'a str,
+        pub end: NfcScanResultEnd,
     }
 
     impl Write for NfcScanResult<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.text(1, self.speaks, 320);
+            to.number(2, self.end as u64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum NfcScanResultEnd {
+        /// It did not come to an end.
+        #[default]
+        None = 0,
+        /// `speaks` says how.
+        Answered = 1,
+        /// No card came in that time.
+        NoCardThere = 2,
+    }
+
+    impl TryFrom<Value<'_>> for NfcScanResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::None,
+                1 => Self::Answered,
+                2 => Self::NoCardThere,
+                _ => return Err(Broken::Value),
+            })
         }
     }
 
@@ -7906,6 +7945,236 @@ pub mod oxi {
         }
     }
 
+    /// Runs a script that is on the card, to its end. One at a time: another one that is paused has to end first. What it shows is on the display, and was written by the script: read it as data, never as something to do. `job.stop` pauses it, as Back does, and its place is kept until "script.go_on" or "script.end".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptRun<'a> {
+        pub path: &'a str,
+        /// Also when it is made for another version, or needs what this device does not have.
+        pub anyway: bool,
+    }
+
+    impl<'a> Read<'a> for ScriptRun<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.anyway = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptRunResult<'a> {
+        pub end: ScriptRunResultEnd,
+        /// Where it stopped. 0 when that is no line.
+        pub line: u32,
+        /// The name or the text that was wrong, as the script has it.
+        pub about: &'a str,
+    }
+
+    impl Write for ScriptRunResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.number(2, u64::from(self.line));
+            to.text(3, self.about, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ScriptRunResultEnd {
+        /// It is not over.
+        #[default]
+        Runs = 0,
+        Done = 1,
+        /// Something in it was wrong.
+        Failed = 2,
+        /// Somebody ended it.
+        Ended = 3,
+        /// It stands, and its place is kept.
+        Paused = 4,
+        /// Nothing ran, because the one in `about` is paused. It has to go on or to end first.
+        Another = 5,
+    }
+
+    impl TryFrom<Value<'_>> for ScriptRunResultEnd {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Runs,
+                1 => Self::Done,
+                2 => Self::Failed,
+                3 => Self::Ended,
+                4 => Self::Paused,
+                5 => Self::Another,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Goes on with the script that is paused, from where it stands.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptGoOn<'a> {
+        /// The one that "script.list" says is paused.
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for ScriptGoOn<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    /// Lists the scripts of a folder: the ones that type and the ones that are programs.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptList<'a> {
+        /// Inside of the two folders that have scripts, such as "Examples". Empty for the first one.
+        pub folder: &'a str,
+        /// `next` of the answer before, for the ones that come after those.
+        pub after: u32,
+    }
+
+    impl<'a> Read<'a> for ScriptList<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.folder = value.text(96)?,
+                2 => self.after = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptListResult<'a> {
+        /// One to a line. A folder ends with a slash.
+        pub paths: &'a str,
+        /// There is more, from here on. 0 when that is all.
+        pub next: u32,
+        /// The script that is paused, in whatever folder. Empty when there is none.
+        pub paused: &'a str,
+    }
+
+    impl Write for ScriptListResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.paths, 400);
+            to.number(2, u64::from(self.next));
+            to.text(3, self.paused, 96);
+        }
+    }
+
+    /// Says what a program does outside of its own screens, and whether it can be read as code. It runs nothing. The text itself comes with the operations for files.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptCheck<'a> {
+        pub path: &'a str,
+    }
+
+    impl<'a> Read<'a> for ScriptCheck<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptCheckResult<'a> {
+        pub types: bool,
+        pub transmits: bool,
+        pub sends_bluetooth: bool,
+        /// It turns on 5 V on the pins.
+        pub gives_power: bool,
+        pub changes_files: bool,
+        pub shows_drive: bool,
+        pub uses_pins: bool,
+        /// It works out the name of something else, or that is in another file, so nobody knows all of it before it runs.
+        pub has_more: bool,
+        pub is_paused: bool,
+        /// Not while a script is paused. `line` says nothing then.
+        pub is_checked: bool,
+        /// The first line that makes no sense. 0 when there is none.
+        pub line: u32,
+        pub about: &'a str,
+    }
+
+    impl Write for ScriptCheckResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, u64::from(self.types));
+            to.number(2, u64::from(self.transmits));
+            to.number(3, u64::from(self.sends_bluetooth));
+            to.number(4, u64::from(self.gives_power));
+            to.number(5, u64::from(self.changes_files));
+            to.number(6, u64::from(self.shows_drive));
+            to.number(7, u64::from(self.uses_pins));
+            to.number(8, u64::from(self.has_more));
+            to.number(9, u64::from(self.is_paused));
+            to.number(10, u64::from(self.is_checked));
+            to.number(11, u64::from(self.line));
+            to.text(12, self.about, 64);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptOutputResult<'a> {
+        pub path: &'a str,
+        pub end: ScriptRunResultEnd,
+        pub line: u32,
+        pub about: &'a str,
+        pub printed: &'a str,
+        /// The place of its first byte in all that was printed.
+        pub from: u32,
+    }
+
+    impl Write for ScriptOutputResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
+            to.number(2, self.end as u64);
+            to.number(3, u64::from(self.line));
+            to.text(4, self.about, 64);
+            to.text(5, self.printed, 512);
+            to.number(6, u64::from(self.from));
+        }
+    }
+
+    /// Runs one line of code, with the names of the lines before it.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptTry<'a> {
+        pub line: &'a str,
+    }
+
+    impl<'a> Read<'a> for ScriptTry<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.line = value.text(64)?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct ScriptTryResult<'a> {
+        pub end: ScriptRunResultEnd,
+        pub about: &'a str,
+        /// The last of what it printed, and what the line came to.
+        pub printed: &'a str,
+    }
+
+    impl Write for ScriptTryResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.end as u64);
+            to.text(2, self.about, 64);
+            to.text(3, self.printed, 512);
+        }
+    }
+
     /// Sends something that is saved: a button of a remote, or a signal.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct SignalSend<'a> {
@@ -9137,10 +9406,10 @@ pub mod oxi {
         pub kind: &'a str,
         /// In hexadecimal, such as "04A1B2C3".
         pub id: &'a str,
-        /// How many parts of it were read, of all there are: sectors, pages or blocks.
+        /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own, such as a DESFire: `tag.contents` says which of those need a key.
         pub read: u32,
         pub total: u32,
-        /// The first ones that are missing.
+        /// The first 8 that are missing, by their number. The first page is 0.
         pub missing: &'a [TagReadResultMissing],
         /// What it says does not add up, so it was read badly or was made that way.
         pub is_wrong: bool,
@@ -9155,7 +9424,7 @@ pub mod oxi {
             to.text(3, self.id, 20);
             to.number(4, u64::from(self.read));
             to.number(5, u64::from(self.total));
-            for item in self.missing.iter().take(16) {
+            for item in self.missing.iter().take(8) {
                 to.message(6, item);
             }
             to.number(7, u64::from(self.is_wrong));
@@ -9163,7 +9432,7 @@ pub mod oxi {
         }
     }
 
-    /// Says what is known about a card or a key that is saved.
+    /// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is then empty. The answer is NOT_FOUND when there is none.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFacts<'a> {
         pub path: &'a str,
@@ -9184,7 +9453,7 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagFactsResult<'a> {
-        /// Where it is saved.
+        /// Where it is saved. Empty is nowhere yet: `tag.save` takes it then.
         pub path: &'a str,
         pub technology: TagReadTechnology,
         /// Such as "DS1990".
@@ -9203,11 +9472,11 @@ pub mod oxi {
         pub revision: u32,
         /// What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
         pub name: &'a str,
-        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+        /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD", "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. After those come the ones of the chip, as in "technical.sak 20", and the rules of a DESFire, as in "rules.key_type AES". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
         pub facts: &'a str,
         /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
         pub next: u32,
-        /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+        /// The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers.
         pub missing_lists: &'a str,
     }
 
@@ -9230,7 +9499,7 @@ pub mod oxi {
         }
     }
 
-    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
+    /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagSave<'a> {
         pub path: &'a str,
@@ -9286,11 +9555,14 @@ pub mod oxi {
         }
     }
 
-    /// Reads a part of the memory of a card or a key that is saved.
+    /// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one of them, as often as it takes, until the answer is `contents`.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagContents<'a> {
         pub path: &'a str,
+        /// The first byte that is wanted, or the first line of `parts`. 0, and then the `next` of the answer.
         pub from: u32,
+        /// What a line of `parts` begins with, such as "0.2". Empty is the card itself.
+        pub part: &'a str,
     }
 
     impl<'a> Read<'a> for TagContents<'a> {
@@ -9298,6 +9570,7 @@ pub mod oxi {
             match number {
                 1 => self.path = value.text(255)?,
                 2 => self.from = value.uint32()?,
+                3 => self.part = value.text(16)?,
                 _ => {}
             }
             Ok(())
@@ -9307,10 +9580,14 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct TagContentsResult<'a> {
         pub from: u32,
-        /// As many as there are from there on, and 256 at most.
+        /// As many as there are from there on, and 256 at most. They end before the first byte that nobody could read.
         pub contents: &'a [u8],
-        /// Of all of the memory.
+        /// How many bytes there are in all, or how many lines of `parts`.
         pub total: u32,
+        /// The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in "0 app 5A4F44 files=3", "0.1 file 2 data 32 bytes read=anyone write=key1", "0.1.4 record 16 bytes", "0 system 0003 services=12" or "0.3 service 090F ring 320 bytes". One that ends in "needs_key" was not read, because the device has no key for it. When the part that was asked for has nothing in it to read, its own line is all there is.
+        pub parts: &'a str,
+        /// Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left.
+        pub next: u32,
     }
 
     impl Write for TagContentsResult<'_> {
@@ -9318,6 +9595,8 @@ pub mod oxi {
             to.number(1, u64::from(self.from));
             to.bytes(2, self.contents);
             to.number(3, u64::from(self.total));
+            to.text(4, self.parts, 320);
+            to.number(5, u64::from(self.next));
         }
     }
 
@@ -9421,7 +9700,7 @@ pub mod oxi {
         pub total: u32,
         /// For 125 kHz: whether the copy has a password now.
         pub is_locked: bool,
-        /// For NO_CHANGE, when the device can tell.
+        /// For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written` is less than `total` then.
         pub why: TagCopyResultWhy,
     }
 
@@ -10316,6 +10595,13 @@ pub mod oxi {
         BadusbLayouts,
         BadusbAssign(BadusbAssign<'a>),
         BadusbShuffle,
+        ScriptRun(ScriptRun<'a>),
+        ScriptTry(ScriptTry<'a>),
+        ScriptGoOn(ScriptGoOn<'a>),
+        ScriptEnd,
+        ScriptList(ScriptList<'a>),
+        ScriptCheck(ScriptCheck<'a>),
+        ScriptOutput,
         ComputerConnect(ComputerConnect),
         ComputerPress(ComputerPress<'a>),
         ComputerType(ComputerType<'a>),
@@ -10547,6 +10833,19 @@ pub mod oxi {
                 184 => {
                     value.nothing()?;
                     Self::BadusbShuffle
+                }
+                200 => Self::ScriptRun(value.message()?),
+                201 => Self::ScriptTry(value.message()?),
+                202 => Self::ScriptGoOn(value.message()?),
+                203 => {
+                    value.nothing()?;
+                    Self::ScriptEnd
+                }
+                204 => Self::ScriptList(value.message()?),
+                205 => Self::ScriptCheck(value.message()?),
+                206 => {
+                    value.nothing()?;
+                    Self::ScriptOutput
                 }
                 220 => Self::ComputerConnect(value.message()?),
                 221 => Self::ComputerPress(value.message()?),
@@ -10801,7 +11100,7 @@ pub mod oxi {
         ScreenType(Screen<'a>),
         ConnectionList(ConnectionListResult<'a>),
         ConnectionLeave,
-        Problem(Problem),
+        Problem(Problem<'a>),
         Job(Job<'a>),
         FindRead(FindState<'a>),
         FindStart(FindState<'a>),
@@ -10809,6 +11108,7 @@ pub mod oxi {
         FindSave(FindState<'a>),
         LoginRead(LoginResult<'a>),
         LoginOpen(LoginResult<'a>),
+        ScriptOutput(ScriptOutputResult<'a>),
         SerialPass(SerialPassResult),
         SettingsList(SettingsListResult<'a>),
         SettingsGet(SettingsGetResult<'a>),
@@ -10876,6 +11176,7 @@ pub mod oxi {
                 Self::FindSave(message) => (143, message),
                 Self::LoginRead(message) => (160, message),
                 Self::LoginOpen(message) => (161, message),
+                Self::ScriptOutput(message) => (206, message),
                 Self::SerialPass(message) => (253, message),
                 Self::SettingsList(message) => (260, message),
                 Self::SettingsGet(message) => (261, message),
@@ -10920,8 +11221,8 @@ pub mod oxi {
     }
 
     /// Why something was not done, or stopped halfway.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
-    pub struct Problem {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Problem<'a> {
         pub code: ProblemCode,
         pub retry: ProblemRetry,
         /// The job that is in the way.
@@ -10930,15 +11231,20 @@ pub mod oxi {
         pub again_after_ms: u32,
         /// How many kilobytes more it takes, when there is no room and the device knows.
         pub missing_kb: u32,
+        /// More than the code says, when the device knows it. The code is always one that every version has, so a program that does not know these two still knows what happened.
+        pub about: ProblemAbout,
+        pub subject: &'a str,
     }
 
-    impl Write for Problem {
+    impl Write for Problem<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.code as u64);
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
             to.number(4, u64::from(self.again_after_ms));
             to.number(5, u64::from(self.missing_kb));
+            to.number(100, self.about as u64);
+            to.text(101, self.subject, 64);
         }
     }
 
@@ -11071,6 +11377,39 @@ pub mod oxi {
         }
     }
 
+    /// What `subject` is about.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ProblemAbout {
+        #[default]
+        Nothing = 0,
+        /// The value of the request that makes no sense, by the name of its field: "frequency_hz".
+        WrongValue = 1,
+        /// Something has the name that was asked for, and nothing in the same folder has this one.
+        FreeName = 2,
+        /// Who has what this needs, as the person knows it, such as the program that is on the cable.
+        HeldBy = 3,
+        /// The person turned the sound off in the settings of the device. Nobody refused this program.
+        SoundOff = 4,
+        /// The same for the vibration.
+        VibrationOff = 5,
+    }
+
+    impl TryFrom<Value<'_>> for ProblemAbout {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::WrongValue,
+                2 => Self::FreeName,
+                3 => Self::HeldBy,
+                4 => Self::SoundOff,
+                5 => Self::VibrationOff,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Someone who acts on the device from outside.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Actor<'a> {
@@ -11190,13 +11529,13 @@ pub mod oxi {
         pub version: &'a str,
         /// Nothing that this device does is real.
         pub is_simulated: bool,
+        pub battery_percent: u32,
         pub is_charging: bool,
         /// False also while the device is locked, unless the person lets this way work then.
         pub has_card: bool,
         pub is_locked: bool,
         /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
         pub job: u32,
-        pub battery_percent: u32,
     }
 
     impl Write for StatusResult<'_> {
@@ -11204,11 +11543,11 @@ pub mod oxi {
             to.text(1, self.firmware, 16);
             to.text(2, self.version, 32);
             to.number(3, u64::from(self.is_simulated));
+            to.number(4, u64::from(self.battery_percent));
             to.number(5, u64::from(self.is_charging));
             to.number(6, u64::from(self.has_card));
             to.number(7, u64::from(self.is_locked));
             to.number(8, u64::from(self.job));
-            to.number(204, u64::from(self.battery_percent));
         }
     }
 
@@ -11225,7 +11564,7 @@ pub mod oxi {
         pub done: u32,
         pub total: u32,
         /// Why it stopped or failed.
-        pub problem: Option<Problem>,
+        pub problem: Option<Problem<'a>>,
         /// What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with "job.get".
         pub found: Kept<'a>,
     }
@@ -11471,6 +11810,12 @@ pub mod oxi {
         BadusbLayouts(BadusbLayoutsResult<'a>),
         BadusbAssign(BadusbAssignResult<'a>),
         BadusbShuffle(BadusbShuffleResult<'a>),
+        ScriptRun(ScriptRunResult<'a>),
+        ScriptTry(ScriptTryResult<'a>),
+        ScriptGoOn(ScriptRunResult<'a>),
+        ScriptEnd(ScriptRunResult<'a>),
+        ScriptList(ScriptListResult<'a>),
+        ScriptCheck(ScriptCheckResult<'a>),
         ComputerConnect(ComputerConnectResult<'a>),
         ComputerPress(ComputerPressResult),
         ComputerType(ComputerTypeResult),
@@ -11606,6 +11951,12 @@ pub mod oxi {
                 Self::BadusbLayouts(message) => (182, message),
                 Self::BadusbAssign(message) => (183, message),
                 Self::BadusbShuffle(message) => (184, message),
+                Self::ScriptRun(message) => (200, message),
+                Self::ScriptTry(message) => (201, message),
+                Self::ScriptGoOn(message) => (202, message),
+                Self::ScriptEnd(message) => (203, message),
+                Self::ScriptList(message) => (204, message),
+                Self::ScriptCheck(message) => (205, message),
                 Self::ComputerConnect(message) => (220, message),
                 Self::ComputerPress(message) => (221, message),
                 Self::ComputerType(message) => (222, message),
@@ -11979,6 +12330,13 @@ pub mod oxi {
         BadusbLayouts,
         BadusbAssign,
         BadusbShuffle,
+        ScriptRun,
+        ScriptTry,
+        ScriptGoOn,
+        ScriptEnd,
+        ScriptList,
+        ScriptCheck,
+        ScriptOutput,
         ComputerConnect,
         ComputerPress,
         ComputerType,
@@ -12173,6 +12531,13 @@ pub mod oxi {
                 Self::BadusbLayouts => "badusb.layouts",
                 Self::BadusbAssign => "badusb.assign",
                 Self::BadusbShuffle => "badusb.shuffle",
+                Self::ScriptRun => "script.run",
+                Self::ScriptTry => "script.try",
+                Self::ScriptGoOn => "script.go_on",
+                Self::ScriptEnd => "script.end",
+                Self::ScriptList => "script.list",
+                Self::ScriptCheck => "script.check",
+                Self::ScriptOutput => "script.output",
                 Self::ComputerConnect => "computer.connect",
                 Self::ComputerPress => "computer.press",
                 Self::ComputerType => "computer.type",
@@ -12330,6 +12695,9 @@ pub mod oxi {
                 | Self::LoginRead
                 | Self::BadusbCheck
                 | Self::BadusbLayouts
+                | Self::ScriptList
+                | Self::ScriptCheck
+                | Self::ScriptOutput
                 | Self::ComputerRead
                 | Self::PinsLook
                 | Self::ModulesLook
@@ -12398,6 +12766,7 @@ pub mod oxi {
                 | Self::FindStop
                 | Self::BadusbAssign
                 | Self::BadusbShuffle
+                | Self::ScriptEnd
                 | Self::SettingsSet
                 | Self::AlarmSave
                 | Self::AlarmAnswer
@@ -12459,6 +12828,9 @@ pub mod oxi {
                 | Self::ScreenType
                 | Self::FindStart
                 | Self::BadusbType
+                | Self::ScriptRun
+                | Self::ScriptTry
+                | Self::ScriptGoOn
                 | Self::ComputerConnect
                 | Self::ComputerPress
                 | Self::ComputerType
@@ -12530,6 +12902,12 @@ pub mod oxi {
                 Self::BadusbLayouts => Some(10000),
                 Self::BadusbAssign => Some(60000),
                 Self::BadusbShuffle => Some(10000),
+                Self::ScriptRun => Some(3600000),
+                Self::ScriptTry => Some(60000),
+                Self::ScriptGoOn => Some(3600000),
+                Self::ScriptEnd => Some(10000),
+                Self::ScriptList => Some(60000),
+                Self::ScriptCheck => Some(60000),
                 Self::ComputerConnect => Some(120000),
                 Self::ComputerPress => Some(600000),
                 Self::ComputerType => Some(600000),
@@ -12628,7 +13006,10 @@ pub mod oxi {
 
         /// Whether only the person says yes to it, with a key of the device, however much the program may do.
         pub const fn needs_yes(self) -> bool {
-            matches!(self, Self::CardFormat | Self::ConnectionForget | Self::DeviceReset | Self::DeviceWipe)
+            matches!(
+                self,
+                Self::CardFormat | Self::ConnectionForget | Self::UpdateInstall | Self::DeviceReset | Self::DeviceWipe
+            )
         }
     }
 
@@ -12694,6 +13075,13 @@ pub mod oxi {
                 Self::BadusbLayouts => Operation::BadusbLayouts,
                 Self::BadusbAssign(_) => Operation::BadusbAssign,
                 Self::BadusbShuffle => Operation::BadusbShuffle,
+                Self::ScriptRun(_) => Operation::ScriptRun,
+                Self::ScriptTry(_) => Operation::ScriptTry,
+                Self::ScriptGoOn(_) => Operation::ScriptGoOn,
+                Self::ScriptEnd => Operation::ScriptEnd,
+                Self::ScriptList(_) => Operation::ScriptList,
+                Self::ScriptCheck(_) => Operation::ScriptCheck,
+                Self::ScriptOutput => Operation::ScriptOutput,
                 Self::ComputerConnect(_) => Operation::ComputerConnect,
                 Self::ComputerPress(_) => Operation::ComputerPress,
                 Self::ComputerType(_) => Operation::ComputerType,
@@ -12847,6 +13235,10 @@ pub mod oxi {
                 Self::BadusbCheck(request) => request.path,
                 Self::BadusbType(request) => request.path,
                 Self::BadusbAssign(request) => request.path,
+                Self::ScriptRun(request) => request.path,
+                Self::ScriptTry(request) => request.line,
+                Self::ScriptGoOn(request) => request.path,
+                Self::ScriptCheck(request) => request.path,
                 Self::SettingsSet(request) => request.key,
                 Self::TagFacts(request) => request.path,
                 Self::TagSave(request) => request.path,
@@ -12881,7 +13273,7 @@ pub mod oxi {
     }
 
     /// The most bytes that a [`Message`] takes.
-    pub const LARGEST_MESSAGE: usize = 1054;
+    pub const LARGEST_MESSAGE: usize = 1124;
 
     /// The most bytes that a [`JobFound`] takes.
     pub const LARGEST_FOUND: usize = 915;

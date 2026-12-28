@@ -12,7 +12,7 @@ use prost_reflect::{
 };
 use serde_json::Value;
 
-use crate::{computer, oxi};
+use crate::{computer, long::Long, oxi};
 
 static DEFINITIONS: LazyLock<DescriptorPool> = LazyLock::new(|| {
     DescriptorPool::decode(include_bytes!(concat!(env!("OUT_DIR"), "/definitions.bin")).as_slice())
@@ -67,6 +67,23 @@ pub(crate) fn only_reads(operation: &str) -> bool {
     let effect = OPERATIONS.iter().find(|known| known.name == operation).map(|known| known.effect.as_str());
     // To pair is open to all, and asks the person each time.
     operation != "pair" && matches!(effect, Some("OPEN" | "READS"))
+}
+
+/// The texts of an operation that go in a file when they are too long.
+pub(crate) fn texts(operation: &str) -> Vec<Long> {
+    let field = definition(oxi::Request::NAME).fields().find(|field| name_of(field) == operation);
+    let kind = field.map(|field| field.kind());
+    let size = DEFINITIONS.get_extension_by_name("oxi.size").expect("each text says how large it is");
+    let fields = kind.as_ref().and_then(|kind| kind.as_message()).into_iter().flat_map(|message| message.fields());
+    let long = |field: FieldDescriptor| {
+        let options = field.options();
+        let said = options.get_extension(&size);
+        let said = said.as_message()?;
+        let file = said.get_field_by_name("in_file")?.as_str()?.to_owned();
+        let bytes = said.get_field_by_name("bytes")?.as_u32()? as usize;
+        (!file.is_empty()).then(|| Long { text: field.name().to_owned(), bytes, file })
+    };
+    fields.filter_map(long).collect()
 }
 
 /// Why there is no request to send.

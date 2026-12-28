@@ -271,8 +271,8 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn make(&mut self, path: &str, radio: &Tuned, code: &Code) -> Done {
-        let Self { tools: Tools { files, .. }, stop, .. } = self;
-        card::finish(stop.race(|| card::make(path, radio, code, files)).await).await
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        card::finish(stop.race(|| card::make(path, radio, code, files, tell)).await).await
     }
 
     async fn create(&mut self, path: &Line, model: Model, given: &Given, is_numbered: bool) -> Done {

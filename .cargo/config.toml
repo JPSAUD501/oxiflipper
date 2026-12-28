@@ -1,6 +1,6 @@
 [alias]
 firmware = "build --release --package oxiflipper-firmware --target thumbv7em-none-eabihf"
-firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --package oxiflipper-firmware-rescue --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
+firmware-lint = "clippy --release --package oxiflipper-firmware --package oxiflipper-firmware-modules --package oxiflipper-firmware-apps --package oxiflipper-firmware-rescue --package oxiflipper-firmware-script --target thumbv7em-none-eabihf --bins --examples -- --deny warnings"
 # Apart from the firmware, because its examples would bring in what only the tests of these need.
 device-lint = [
     "clippy", "--release", "--target=thumbv7em-none-eabihf",
@@ -18,6 +18,8 @@ device-lint = [
     "--package=oxiflipper-area-login",
     "--package=oxiflipper-area-look",
     "--package=oxiflipper-area-mods",
+    "--package=oxiflipper-area-nfc",
+    "--package=oxiflipper-area-scripts",
     "--package=oxiflipper-avr",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
@@ -64,6 +66,7 @@ device-lint = [
     "--package=oxiflipper-modules",
     "--package=oxiflipper-ndef",
     "--package=oxiflipper-nfc",
+    "--package=oxiflipper-nxp",
     "--package=oxiflipper-old-settings",
     "--package=oxiflipper-operations",
     "--package=oxiflipper-packages",
@@ -72,6 +75,7 @@ device-lint = [
     "--package=oxiflipper-player",
     "--package=oxiflipper-pocsag",
     "--package=oxiflipper-ports",
+    "--package=oxiflipper-program",
     "--package=oxiflipper-protocol",
     "--package=oxiflipper-rescue",
     "--package=oxiflipper-rfid",
@@ -131,8 +135,10 @@ oxi = "run --quiet --package oxiflipper-oxi --"
 libraries = "run --quiet --package oxiflipper-libraries --"
 modules = "run --quiet --package oxiflipper-pack --bin oxiflipper-pack --"
 apps = "run --quiet --package oxiflipper-pack --bin apps --"
+crash = "run --quiet --package oxiflipper-crash --"
 budget = "run --quiet --package oxiflipper-budget --"
 bundle = "run --quiet --package oxiflipper-bundle --"
+release = "run --quiet --package oxiflipper-release --"
 
 [target.thumbv7em-none-eabihf]
 rustflags = [
@@ -144,3 +150,7 @@ rustflags = [
 [env]
 # How much a probe can fall behind. Nobody has one, and the memory is taken all the same, so it is not the usual 1,024.
 DEFMT_RTT_BUFFER_SIZE = "512"
+
+# So that oxi runs on a Windows that has no library of Visual C++.
+[target.x86_64-pc-windows-msvc]
+rustflags = ["-C", "target-feature=+crt-static"]

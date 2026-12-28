@@ -17,7 +17,7 @@ use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, T
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Form, Size, Stay, Stood};
 use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
-use oxiflipper_pretend::{Device as Chip, Tasks};
+use oxiflipper_pretend::{self as pretend, Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::{
     ArrowKey, ArrowsSet, CrashDelete, CrashList, CrashRead, DolphinSet, DolphinSetWhat, FavoritesAdd, FavoritesList,
     FavoritesMove, FavoritesRemove, HomeOpen, LockNow, MenuList, MenuReset, ProblemCode, Reply, Request, ScreenContent,
@@ -32,17 +32,15 @@ use oxiflipper_ui::{
 };
 
 use crate::device;
-use crate::shelf;
 
 use device::{Device, System};
-use shelf::Pretend;
 
 const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 32, second: 8 };
 
 struct Card {
     chip: Chip,
     desks: [Desk; 2],
-    mods: Pretend,
+    mods: pretend::Mods,
     jobs: u32,
 }
 
@@ -50,7 +48,8 @@ impl Card {
     fn with(paths: impl Iterator<Item = String>) -> Self {
         let chip = Chip::new();
         paths.for_each(|path| chip.card.put(&path, b"Filetype: something"));
-        Self { chip, desks: [Desk::new(), Desk::new()], mods: Pretend::new(), jobs: 0 }
+        let mods = pretend::Mods::many(chip.card.clone());
+        Self { chip, desks: [Desk::new(), Desk::new()], mods, jobs: 0 }
     }
 
     fn files(&self) -> Files<'_> {

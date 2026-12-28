@@ -33,8 +33,9 @@ oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-kit.workspace = true
 oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
+oxiflipper-pictures.workspace = true
 oxiflipper-ports.workspace = true
-oxiflipper-pretend = { path = "../pretend" }
+oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }

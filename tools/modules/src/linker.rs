@@ -4,7 +4,6 @@
 //! name. So the slow half of the work is done once however many there are.
 
 use std::{
-    env,
     error::Error,
     ffi::OsString,
     fs,
@@ -36,15 +35,14 @@ pub fn names(library: &[u8], end: &str) -> Result<Vec<String>, Box<dyn Error>> {
 /// The one that comes with the compiler, and that links the firmware too.
 pub struct Linker {
     program: PathBuf,
-    script: String,
+    script: &'static str,
 }
 
 impl Linker {
     /// The script has NAME wherever the name of the program goes.
-    pub fn find(workspace: &Workspace, script: &str) -> Result<Self, Box<dyn Error>> {
+    pub fn find(workspace: &Workspace, script: &'static str) -> Result<Self, Box<dyn Error>> {
         let ask = |arguments: &[&str]| -> Result<String, Box<dyn Error>> {
-            let rustc = env::var_os("RUSTC").unwrap_or("rustc".into());
-            let answer = Command::new(rustc).current_dir(&workspace.root).args(arguments).output()?;
+            let answer = workspace.rustc().args(arguments).output()?;
             Ok(String::from_utf8(answer.stdout)?)
         };
         let about = ask(&["-vV"])?;
@@ -52,7 +50,6 @@ impl Linker {
         let host = host.ok_or("rustc does not say where it runs")?;
         let home = ask(&["--print", "sysroot"])?;
         let program = Path::new(home.trim()).join("lib/rustlib").join(host).join("bin/rust-lld");
-        let script = fs::read_to_string(workspace.root.join(script))?;
         Ok(Self { program, script })
     }
 

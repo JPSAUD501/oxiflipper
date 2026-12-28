@@ -6,10 +6,13 @@ use core::ops::DerefMut;
 
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Cue, Pattern, Signal, Touch, system::ASKING};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Detail, KeptDetail,
+    oxi::{JobFound, Operation, ProblemCode, Reply, Request},
+};
 
 use crate::{
-    area::{Backdrop, Spot},
+    area::{Backdrop, Spot, Wrong},
     arrows::AtHome,
     beside::{Beside, Goes},
     condition::Condition,
@@ -37,6 +40,7 @@ pub struct Device<'a> {
     pub(crate) lets: &'a mut Option<bool>,
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
+    pub(crate) detail: &'a mut KeptDetail,
     pub(crate) goes: Goes,
     /// What goes on beside the screen uses and does not give to a program.
     pub(crate) taken: Needs,
@@ -45,6 +49,17 @@ pub struct Device<'a> {
 impl Device<'_> {
     pub const fn asks(&mut self, wish: Wish) {
         *self.wish = Some(wish);
+    }
+
+    pub(crate) fn explain(&mut self, detail: Detail<'_>) {
+        *self.detail = KeptDetail::new(detail);
+    }
+
+    pub(crate) fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        if let Some(detail) = wrong.detail {
+            self.explain(detail);
+        }
+        wrong.code
     }
 }
 
@@ -118,6 +133,11 @@ pub trait App {
 
     /// Somebody keeps what [`App::work`] is now, until it begins or a touch takes it back.
     fn keeps(&mut self) {}
+
+    /// Whether the area of this name has something that nothing but the person may close, because it is saved nowhere.
+    fn has_unsaved(&self, _area: &str) -> bool {
+        false
+    }
 
     /// See [`Area::begins`](crate::Area::begins).
     fn begins(&mut self, _: &Self::Work) {}
@@ -309,6 +329,10 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
+    /// The works that it wants one after the other are of one job, until the last of them is over: a file is opened, and
+    /// then the device is what is in it. What the touch or the program let the first one do holds for the others too, so
+    /// this is only for a screen that wants nothing but what was asked for.
+    pub is_one_job: bool,
     /// It came by itself and may be there for nobody. Without a key for so long, in milliseconds, the device turns off,
     /// also when it locked before that.
     pub off_after: Option<u32>,
@@ -336,6 +360,7 @@ impl Nature {
         is_awaited: false,
         is_only_for_person: false,
         stays_open: false,
+        is_one_job: false,
         off_after: None,
         keeps: None,
         keeps_notices: false,

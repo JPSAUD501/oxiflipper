@@ -21,7 +21,7 @@ use oxiflipper_trash::{Kept, Measured, archive_end, is_in, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Choice, Door, End, Ending, Entry,
     Errand, ErrandKind, Kinds, Lead, Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target,
-    Thing, Title, To, Told, Whole,
+    Thing, Title, To, Told, Whole, Wrong,
     settings::{Order, PathShown},
     words::{card, common},
 };
@@ -317,14 +317,14 @@ fn levels(folder: &str) -> usize {
 const STORAGES: [(&str, &str); 3] = [(CARD, CARD), ("/any", CARD), ("/int", "/ext/.int")];
 
 /// Where on the card a path is that a program gave.
-fn on_card(path: &str) -> Result<Line, ProblemCode> {
+fn on_card(field: &'static str, path: &str) -> Result<Line, Wrong> {
     let path = path.trim_end_matches('/');
     let of = |(name, place)| Some((place, path.strip_prefix(name)?));
-    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(ProblemCode::Invalid)?;
+    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(Wrong::value(field))?;
     let whole = Line::from_format(format_args!("{place}{rest}"));
     let is_whole = whole.as_str().len() == place.len() + rest.len();
     let is_inside = rest.is_empty() || rest.starts_with('/');
-    (is_whole && is_inside).then_some(whole).ok_or(ProblemCode::Invalid)
+    (is_whole && is_inside).then_some(whole).ok_or(Wrong::value(field))
 }
 
 /// On the name, before its ending.
@@ -827,6 +827,39 @@ fn is_whole(path: &str) -> Option<&str> {
     Line::whole(path).map(|_| path)
 }
 
+impl Files {
+    /// What a program wants to know, or lent.
+    fn tells(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), Wrong> {
+        let (about, from) = match request {
+            Request::FileFind(request) => {
+                let folder = on_card("folder", if request.folder.is_empty() { CARD } else { request.folder })?;
+                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
+                (About::Find { word: word.ok_or(Wrong::value("text"))?, folder }, request.from)
+            }
+            Request::FileTree(request) => {
+                (About::Tree { folder: on_card("folder", request.folder)?, depth: request.depth }, request.from)
+            }
+            Request::TrashList(request) => (About::Trash, request.from),
+            Request::DiskLend(request) => {
+                let path = disks::path_of(request.path)?;
+                if around.is_on(Beside::Disk) || around.is_at_work(Beside::Disk) {
+                    return Err(ProblemCode::Busy.into());
+                }
+                self.is_about(path.as_str());
+                (self.why, self.begin) = (Why::Program, Begin::Item);
+                self.screen = Screen::Lend { lent: Lent::new(path, request.read_only), how: How::Here };
+                return Ok(());
+            }
+            _ => return Err(ProblemCode::Unsupported.into()),
+        };
+        self.follow(around);
+        self.is_about(CARD);
+        (self.why, self.begin) = (Why::Program, Begin::Item);
+        self.screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
+        Ok(())
+    }
+}
+
 impl Area for Files {
     const CARD: Card = Card {
         name: "files",
@@ -1279,33 +1312,7 @@ impl Area for Files {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), ProblemCode> {
-        let (about, from) = match request {
-            Request::FileFind(request) => {
-                let folder = on_card(if request.folder.is_empty() { CARD } else { request.folder })?;
-                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
-                (About::Find { word: word.ok_or(ProblemCode::Invalid)?, folder }, request.from)
-            }
-            Request::FileTree(request) => {
-                (About::Tree { folder: on_card(request.folder)?, depth: request.depth }, request.from)
-            }
-            Request::TrashList(request) => (About::Trash, request.from),
-            Request::DiskLend(request) => {
-                let path = disks::path_of(request.path)?;
-                if around.is_on(Beside::Disk) || around.is_at_work(Beside::Disk) {
-                    return Err(ProblemCode::Busy);
-                }
-                self.is_about(path.as_str());
-                (self.why, self.begin) = (Why::Program, Begin::Item);
-                self.screen = Screen::Lend { lent: Lent::new(path, request.read_only), how: How::Here };
-                return Ok(());
-            }
-            _ => return Err(ProblemCode::Unsupported),
-        };
-        self.follow(around);
-        self.is_about(CARD);
-        (self.why, self.begin) = (Why::Program, Begin::Item);
-        self.screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
-        Ok(())
+        self.tells(request, around).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

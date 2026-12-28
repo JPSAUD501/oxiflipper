@@ -15,6 +15,7 @@ mod condition;
 mod decimal;
 mod dolphin;
 mod door;
+mod facts;
 mod favorites;
 mod fingers;
 mod guards;
@@ -43,7 +44,7 @@ mod work;
 pub use app::{App, Change, Device, End, Nature, Says, Wish};
 pub use area::{
     Answer, Area, Around, At, Backdrop, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step,
-    Thing, Title, To,
+    Thing, Title, To, Wrong,
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};
@@ -51,6 +52,7 @@ pub use condition::{Condition, Date, Half, Programs};
 pub use decimal::Decimal;
 pub use dolphin::{Deed, Dolphin, Group, Mood};
 pub use door::{Door, Whole};
+pub use facts::{MenuFacts, say_level};
 pub use favorites::{Edit, Favorites, Target};
 pub use guests::{Arrival, Everything, Guest, Rank, Reply, Yes};
 pub use leads::{ErrandKind, Lead};

@@ -17,7 +17,7 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Decoder, Key, Rom};
 use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, Stop, mods::Mods, serve};
-use oxiflipper_pretend::{HeldKey, Tasks};
+use oxiflipper_pretend::{HeldKey, Mods as Installed, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart,
     TagCopyResultEnd, TagEdit, TagFacts, TagRead, TagReadTechnology, TagSave, TagUse,
@@ -26,10 +26,9 @@ use oxiflipper_signal::{Decoder as _, Encoder as _};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, Place, Ticket, Told};
 
-use crate::{device, shelf};
+use crate::device;
 
 use device::{Device, Held as Kept, System};
-use shelf::Pretend as Installed;
 
 const GATE: Rom = Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]);
 const FILE: &str = "Filetype: Flipper iButton key
@@ -53,10 +52,11 @@ struct Room {
 
 impl Room {
     fn new() -> Self {
+        let device = oxiflipper_pretend::Device::new();
         Self {
-            device: oxiflipper_pretend::Device::new(),
+            mods: Installed::new(device.card.clone()),
+            device,
             desks: [Desk::new(), Desk::new()],
-            mods: Installed::new(),
             shelf: Cell::new(Some(Box::default())),
             kept: Cell::new(None),
             news: News::default(),
@@ -561,7 +561,7 @@ fn a_program_changes_only_what_it_read() {
     assert_eq!(port.screen(), "ibutton.not-saved");
     assert_eq!(port.file(ON_CARD), large_file(&large));
 
-    let contents = Request::TagContents(TagContents { path: PATH, from: 100 });
+    let contents = Request::TagContents(TagContents { path: PATH, from: 100, part: "" });
     let Ok(JobFound::TagContents(part)) = port.ask(&contents, 300) else { panic!("it is read") };
     assert_eq!((part.from, part.total, part.contents), (100, 128, &large.1[100..]));
 

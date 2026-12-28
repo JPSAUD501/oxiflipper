@@ -368,6 +368,8 @@ How long the firmware takes was measured in the [emulator](emulator.md) with [`r
 | FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 152 µs |
 | SLIX2 | The first edge is where it belongs, 318 µs after the question | 373 µs |
 
+Inside the area, which keeps what was said, and built for size, an answer of type A takes 100 to 110 µs there. It misses its first moment and goes out at a later one.
+
 ## The Sub-GHz chip
 
 The one inside and the one of a module on the header are both a CC1101, and [`cc1101`](../../crates/cc1101/src/lib.rs) drives either. It knows no pin of ours, so this is what whoever joins them has to get right. It was **Read** in TI's data sheet (SWRS061I) and its errata (SWRZ020E), unless it says otherwise.
@@ -407,7 +409,7 @@ The one inside and the one of a module on the header are both a CC1101, and [`cc
 
 **Three of upstream's flags in there mean nothing to us,** and stay as they are for the day the person goes back. *Lock* locks the next start, and here the person's setting for that decides, so a restart is no way around the code. *Format internal* erases a folder that we do not have. *C2 update* says that the installation of a radio stack goes on after the restart, and we never install one.
 
-**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start puts it in the log, where the last 2 KB up to the crash are still there, and gives it its date. [`home.rs`](../../firmware/src/platform/home.rs) writes it to `oxiflipper/crashes` on the card, tells the person once, and only then is it gone from memory. `arm-none-eabi-addr2line -e` with the ELF of that build says the lines.
+**What went wrong** is in memory that no start clears. A panic, a fault, an interrupt that nobody handles, a stack that ran over and a task that hangs all end in [`crash.rs`](../../firmware/src/crash.rs), which writes the reason, the registers and who called whom, and restarts. The next start puts it in the log, where the last 2 KB up to the crash are still there, and gives it its date. [`home.rs`](../../firmware/src/platform/home.rs) writes it to `oxiflipper/crashes` on the card, tells the person once, and only then is it gone from memory. `cargo crash` with the ELF of that build [says the lines](debugging.md#what-the-device-says-by-itself).
 
 - **It has a stack of its own,** because the other one may be what broke: [the end of the arena](modules.md#memory), after it turned off the memory protection and DMA.
 - **1 KB below the stack may not be touched, nor the first megabyte,** where a null pointer goes. A call that takes more than 1 KB at once can jump over it.

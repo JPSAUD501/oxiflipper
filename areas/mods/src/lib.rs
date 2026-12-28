@@ -23,7 +23,7 @@ use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, R
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
-    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window,
+    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Wrong,
 };
 
 pub use groups::Among;
@@ -979,32 +979,32 @@ impl Area for Mods {
         false
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
-        let mod_with = |id: &str| match Text::whole(id) {
-            _ if id.is_empty() => Err(ProblemCode::Invalid),
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+        let mod_with = |id: &str, around: &mut Around<'_, '_, NoOptions>| match Text::whole(id) {
+            _ if id.is_empty() => Err(around.refuses(Wrong::value("id"))),
             Some(id) => Ok(Key::Mod(id)),
             None => Err(ProblemCode::NotFound),
         };
         self.screen = match request {
             Request::AppGet(request) => {
-                self.key = Some(mod_with(request.id)?);
+                self.key = Some(mod_with(request.id, around)?);
                 Screen::Details { is_alone: true, scroll: Scroll::default() }
             }
             Request::AppInstall(request) => {
                 let is_folder = |name: &str| !name.contains(['/', '\\', ':']) && !name.starts_with('.');
                 if !is_folder(request.group) {
-                    return Err(ProblemCode::Invalid);
+                    return Err(around.refuses(Wrong::value("group")));
                 }
                 Screen::Installing {
-                    path: Line::whole(request.path).ok_or(ProblemCode::Invalid)?,
-                    folder: Text::whole(request.group).ok_or(ProblemCode::Invalid)?,
+                    path: Line::whole(request.path).ok_or_else(|| around.refuses(Wrong::too_long("path")))?,
+                    folder: Text::whole(request.group).ok_or_else(|| around.refuses(Wrong::too_long("group")))?,
                     is_unsigned: request.may_be_unsigned,
                     percent: None,
                 }
             }
             Request::AppDelete(request) => {
                 let how = Delete { is_for_good: request.for_good, keeps_files: request.keep_files };
-                Screen::Deleting { under: Under::Nothing, key: mod_with(request.id)?, how, percent: None }
+                Screen::Deleting { under: Under::Nothing, key: mod_with(request.id, around)?, how, percent: None }
             }
             _ => return Err(ProblemCode::Unsupported),
         };

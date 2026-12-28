@@ -49,18 +49,20 @@ message TagReadResult {
   string kind = 2 [(size) = {bytes: 32}];
   // In hexadecimal, such as "04A1B2C3".
   string id = 3 [(size) = {bytes: 20}];
-  // How many parts of it were read, of all there are: sectors, pages or blocks.
+  // How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own,
+  // such as a DESFire: `tag.contents` says which of those need a key.
   uint32 read = 4;
   uint32 total = 5;
-  // The first ones that are missing.
-  repeated Missing missing = 6 [(size) = {items: 16}];
+  // The first 8 that are missing, by their number. The first page is 0.
+  repeated Missing missing = 6 [(size) = {items: 8}];
   // What it says does not add up, so it was read badly or was made that way.
   bool is_wrong = 7;
   // How many were there at once. This is one of them.
   uint32 count = 8;
 }
 
-// Says what is known about a card or a key that is saved.
+// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is
+// then empty. The answer is NOT_FOUND when there is none.
 message TagFacts {
   option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
@@ -69,7 +71,7 @@ message TagFacts {
 }
 
 message TagFactsResult {
-  // Where it is saved.
+  // Where it is saved. Empty is nowhere yet: `tag.save` takes it then.
   string path = 1 [(size) = {bytes: 255}];
   TagRead.Technology technology = 2;
   // Such as "DS1990".
@@ -89,17 +91,21 @@ message TagFactsResult {
   // What people call the card, such as "Clipper". Only `tag.facts` says this and what is below.
   string name = 11 [(size) = {bytes: 48}];
   // What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD",
-  // "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or
-  // a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+  // "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. After those come the
+  // ones of the chip, as in "technical.sak 20", and the rules of a DESFire, as in "rules.key_type AES". A text is as the
+  // card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are
+  // private.
   string facts = 12 [(size) = {bytes: 320}];
   // The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
   uint32 next = 13;
-  // The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+  // The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have
+  // numbers.
   string missing_lists = 14 [(size) = {bytes: 128}];
 }
 
 // Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device
-// and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
+// and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when
+// there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
 message TagSave {
   option (operation) = {effect: CHANGES, is_job: true, longest_ms: 10000, tool: FILES_WRITE, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
@@ -126,19 +132,31 @@ message TagEdit {
   bytes contents = 6 [(size) = {bytes: 32}];
 }
 
-// Reads a part of the memory of a card or a key that is saved.
+// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then
+// empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one
+// of them, as often as it takes, until the answer is `contents`.
 message TagContents {
   option (operation) = {effect: READS, is_job: true, longest_ms: 10000, tool: FILES_READ, is_planned: true};
   string path = 1 [(size) = {bytes: 255, is_target: true}];
+  // The first byte that is wanted, or the first line of `parts`. 0, and then the `next` of the answer.
   uint32 from = 2;
+  // What a line of `parts` begins with, such as "0.2". Empty is the card itself.
+  string part = 3 [(size) = {bytes: 16}];
 }
 
 message TagContentsResult {
   uint32 from = 1;
-  // As many as there are from there on, and 256 at most.
+  // As many as there are from there on, and 256 at most. They end before the first byte that nobody could read.
   bytes contents = 2 [(size) = {bytes: 256}];
-  // Of all of the memory.
+  // How many bytes there are in all, or how many lines of `parts`.
   uint32 total = 3;
+  // The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in "0 app 5A4F44 files=3",
+  // "0.1 file 2 data 32 bytes read=anyone write=key1", "0.1.4 record 16 bytes", "0 system 0003 services=12" or
+  // "0.3 service 090F ring 320 bytes". One that ends in "needs_key" was not read, because the device has no key for it. When
+  // the part that was asked for has nothing in it to read, its own line is all there is.
+  string parts = 4 [(size) = {bytes: 320}];
+  // Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left.
+  uint32 next = 5;
 }
 
 // Is a card or a key for whatever reader it is held to.
@@ -219,7 +237,8 @@ message TagCopyResult {
     // It said yes, and what it has now is something else.
     NOT_TAKEN = 3;
   }
-  // For NO_CHANGE, when the device can tell.
+  // For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written`
+  // is less than `total` then.
   Why why = 7;
 }
 

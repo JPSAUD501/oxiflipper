@@ -6,40 +6,21 @@ mod common;
 
 use std::{
     fs::{self, File},
-    process::{Command, Output},
     thread,
 };
 
-use common::Bench;
+use common::{Bench, json_of, oxi, oxi_in};
 use oxiflipper_design::Key;
 use oxiflipper_oxi::simulate::{Act, Notice};
 use serde_json::{Value, json};
-
-fn oxi(bench: &Bench, arguments: &[&str]) -> Output {
-    let mut program = Command::new(env!("CARGO_BIN_EXE_oxi"));
-    program.env("OXI_HOME", &bench.home).env("OXI_DEVICE", bench.flipper.address().to_string());
-    program.args(arguments).output().expect("it runs")
-}
-
-/// The exit code, and what it says to a program.
-fn json_of(bench: &Bench, arguments: &[&str]) -> (Option<i32>, Value) {
-    let output = oxi(bench, &[&["--json"], arguments].concat());
-    let said = serde_json::from_slice(&output.stdout);
-    (output.status.code(), said.unwrap_or_else(|error| panic!("{error}: {output:?}")))
-}
 
 #[test]
 fn the_flipper_gets_the_keys_without_the_secret_part() {
     let (bench, _) = Bench::paired("find", false);
     let folder = bench.home.join("folder");
     fs::create_dir(&folder).expect("there is room");
-    let made = Command::new(env!("CARGO_BIN_EXE_oxi"))
-        .env("OXI_HOME", &bench.home)
-        .env("OXI_DEVICE", bench.flipper.address().to_string())
-        .current_dir(&folder)
-        .args(["--json", "find", "keys", "--name", "bag", "--rotate", "2", "--to-flipper"])
-        .output()
-        .expect("it runs");
+    let keys = ["--json", "find", "keys", "--name", "bag", "--rotate", "2", "--to-flipper"];
+    let made = oxi_in(&bench, &folder, &keys);
     let said: Value = serde_json::from_slice(&made.stdout).unwrap_or_else(|error| panic!("{error}: {made:?}"));
     let path = |part: &str| said["keys"][0][part].as_str().expect("where it is").to_owned();
     let private = fs::read_to_string(folder.join(path("private"))).expect("it is here");
@@ -68,8 +49,11 @@ fn a_script_knows_how_it_ended() {
     assert_eq!((code, &said["files"][0]["name"]), (Some(0), &json!("Television.ir")));
 
     assert_eq!(oxi(&bench, &["files", "list"]).status.code(), Some(2));
+    let unknown = oxi(&bench, &["start"]);
+    let said = String::from_utf8_lossy(&unknown.stderr);
+    assert!(unknown.status.code() == Some(2) && said.contains("unrecognized subcommand 'start'"), "{said}");
     assert_eq!(json_of(&bench, &["--device", "nowhere", "status"]).0, Some(2));
-    assert_eq!(json_of(&bench, &["screen", "look"]).0, Some(7));
+    assert_eq!(json_of(&bench, &["pins", "look"]).0, Some(7));
 
     let stopped = thread::scope(|scope| {
         let reads = scope.spawn(|| json_of(&bench, &["tag", "read"]));

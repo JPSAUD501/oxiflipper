@@ -9,7 +9,10 @@ use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Canvas, Icon, Label, Line, Name, Status, Text, Touch};
 use oxiflipper_ports::mods::is_for;
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Detail,
+    oxi::{JobFound, Operation, ProblemCode, Reply, Request},
+};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
@@ -356,6 +359,23 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.goes.is_at_work(beside)
     }
 
+    /// The work cannot save under a name that something has, and in the same folder nothing has this one. A program that
+    /// asked for it gets that with [`ProblemCode::Exists`], where the person has a screen that offers it. It is said by the
+    /// end of the work: see [`Shell::take_detail`](crate::Shell::take_detail).
+    pub fn is_free(&mut self, name: &str) {
+        self.device.explain(Detail::FreeName(name));
+    }
+
+    /// The same for [`ProblemCode::Busy`]: who has what the work needs, as the person knows it.
+    pub fn is_held_by(&mut self, who: &str) {
+        self.device.explain(Detail::HeldBy(who));
+    }
+
+    /// Why what a program asked for does not begin, for [`Area::ask`] and [`Area::does`] to give.
+    pub fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        self.device.refuses(wrong)
+    }
+
     /// The areas that the menu shows, in its order.
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
@@ -365,6 +385,35 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
 /// A picture behind something else to read. It fills the canvas it gets, which upright is the part over the words.
 pub trait Backdrop {
     fn draw(&self, canvas: &mut Canvas<'_>);
+}
+
+/// What is wrong with what a program asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Wrong {
+    pub(crate) code: ProblemCode,
+    pub(crate) detail: Option<Detail<'static>>,
+}
+
+impl Wrong {
+    /// This value makes no sense. It has the name that its field has in the definitions: "frequency_hz".
+    pub const fn value(name: &'static str) -> Self {
+        Self { code: ProblemCode::Invalid, detail: Some(Detail::WrongValue(name)) }
+    }
+
+    /// There is no room for this value.
+    pub const fn too_long(name: &'static str) -> Self {
+        Self { code: ProblemCode::TooLong, ..Self::value(name) }
+    }
+
+    /// The person turned the sound off. Nobody refused the program, and another setting would let it.
+    pub const SOUND_OFF: Self = Self { code: ProblemCode::Silent, detail: Some(Detail::SoundOff) };
+    pub const VIBRATION_OFF: Self = Self { code: ProblemCode::Silent, detail: Some(Detail::VibrationOff) };
+}
+
+impl From<ProblemCode> for Wrong {
+    fn from(code: ProblemCode) -> Self {
+        Self { code, detail: None }
+    }
 }
 
 /// What an area has at hand when it is shown.
@@ -476,7 +525,7 @@ pub enum Step {
     /// It cannot be what it was opened for after all, and whoever opened it hears [`Returned::NotOpened`].
     NotOpened(ProblemCode),
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
-    /// It only comes of a touch, because nothing opens over what the person sees by itself.
+    /// It only comes of a touch or of an [`Answer`], because nothing opens over what the person sees by itself.
     Go(Route),
     /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
     /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
@@ -587,6 +636,12 @@ pub trait Area: Default + Stays + Sized {
         &Whole
     }
 
+    /// The code of all parts as one, for a program that has it in flash. What more than one part needs is there once then,
+    /// and with [`Area::code`] of each it is in there as often as there are parts. An area with none is taken by its parts.
+    fn whole_code() -> Option<&'static dyn Door<Self>> {
+        None
+    }
+
     /// Opens in its own room, or gives nothing when it does not have this, as when a file is not what its name says. It is
     /// as its [`Default`] then, so this only sets what is another than there. The room is gone when it gives nothing. Only
     /// the first screen of the device is as the person left it: it begins anew, or stays as it was when it gives nothing.
@@ -690,9 +745,17 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
-    /// had gone there, and in the same way as with [`Area::open`].
+    /// had gone there, and in the same way as with [`Area::open`]. [`Around::refuses`] tells the program which value is
+    /// wrong.
     fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<(), ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// Whether this request, which names no card, key or file, means the one that is in hand here: the last one that was read.
+    /// The part that does the operation is asked for it then with [`Area::ask`], in the room as it is, and goes on with that
+    /// one. Like [`Area::part`] this is asked without the code.
+    fn is_meant(&self, _: &Request<'_>) -> bool {
+        false
     }
 
     /// The work for an operation of its card that has no screen: whatever is open stays open. Without one the operation

@@ -1,0 +1,2 @@
+script modules/bad_uart.js
+answer serial.expect 1000 undefined

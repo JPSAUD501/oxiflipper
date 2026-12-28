@@ -79,7 +79,7 @@ pub use links::{
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
 pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, RadioGone, Unheard};
-pub use person::{Battery, Charge, Person};
+pub use person::{Battery, Charge, Person, Sign};
 pub use radio::{Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
 pub use reader::{AtDoor, DoorCode, DoorNews, DoorReader, Unread};

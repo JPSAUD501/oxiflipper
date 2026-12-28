@@ -1,0 +1,55 @@
+[package]
+name = "oxiflipper-firmware-script"
+description = "The script engine in the pieces that are loaded from the SD card, and what both sides of them know"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+# Each program is a module. `cargo modules` links them with module.x, which is not how the firmware is linked.
+[[bin]]
+name = "script_curves"
+test = false
+bench = false
+
+[[bin]]
+name = "script_reader_js"
+test = false
+bench = false
+
+[[bin]]
+name = "script_reader_ts"
+test = false
+bench = false
+
+[[bin]]
+name = "script_regexp"
+test = false
+bench = false
+
+[[bin]]
+name = "script_runner"
+test = false
+bench = false
+
+[[bin]]
+name = "script_seldom"
+test = false
+bench = false
+
+[[bin]]
+name = "script_tables"
+test = false
+bench = false
+
+[lib]
+test = false
+bench = false
+doctest = false
+
+[dependencies]
+oxiflipper-script = { path = "../../crates/script" }
+
+[lints]
+workspace = true

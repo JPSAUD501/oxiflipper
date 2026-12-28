@@ -14,6 +14,7 @@ use std::{
 use oxiflipper_app::Runners;
 use oxiflipper_area_ibutton::{Bench as Contacts, Shelf};
 use oxiflipper_area_infrared as infrared;
+use oxiflipper_area_nfc as nfc;
 use oxiflipper_area_pins as pins;
 use oxiflipper_area_rfid as rfid;
 use oxiflipper_area_subghz as subghz;
@@ -22,11 +23,12 @@ use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::{
     bluetooth::BluetoothCommands, buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands,
-    pins::PinCommands, rfid::RfidCommands, subghz::SubGhzCommands,
+    nfc::NfcCommands, pins::PinCommands, rfid::RfidCommands, subghz::SubGhzCommands,
 };
 use oxiflipper_ears::Listener;
 use oxiflipper_operations::{
-    BluetoothDoor, BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, PinsDoor, RfidDoor, Station, SubGhzDoor, Taking,
+    BluetoothDoor, BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, NfcDoor, PinsDoor, RfidDoor, Station, SubGhzDoor,
+    Taking,
 };
 use oxiflipper_ports::{Clock, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
@@ -51,7 +53,10 @@ type All = (
                 Of<SubGhzCommands<SubGhzDoor<'static>>>,
                 (
                     Of<BuzzerCommands<BuzzerDoor<'static>>>,
-                    (Of<PinCommands<PinsDoor<'static>>>, Of<BluetoothCommands<BluetoothDoor<'static, Tester>>>),
+                    (
+                        Of<PinCommands<PinsDoor<'static>>>,
+                        (Of<BluetoothCommands<BluetoothDoor<'static, Tester>>>, Of<NfcCommands<NfcDoor<'static>>>),
+                    ),
                 ),
             ),
         ),
@@ -214,6 +219,8 @@ impl Bench {
             || device.radio.hears_packets()
             || device.speaker.is_sounding()
             || self.room.tester.is_testing()
+            || device.near.is_acting()
+            || device.near.is_field_on()
     }
 
     /// How many signals went out.
@@ -230,6 +237,7 @@ async fn work(room: &Room) {
     let mut held = infrared::Held::default();
     let mut shelf = Box::<Shelf>::default();
     let mut signals = Box::<subghz::Held>::default();
+    let mut card = Box::<nfc::Held>::default();
     let (mut codes, mut ears) = (Engine::default(), Listener::default());
     let clock = &room.device.clock;
     loop {
@@ -280,6 +288,12 @@ async fn work(room: &Room) {
                 doing.run(parts, &mut pins::Held::default(), clock).await;
             }
             Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,
+            Due::Nfc(doing) => {
+                let files = Files::new(&room.desks[0]);
+                let near = &mut room.device.near.clone();
+                let ports = nfc::Ports { files, near, clock, ticks: clock.ticks(), random: &room.device.random };
+                doing.run(ports, &mut card, clock).await;
+            }
             Due::Rfid(doing) => {
                 let mut coil = room.device.coil.clone();
                 let files = Files::new(&room.desks[0]);
@@ -339,9 +353,12 @@ async fn cable(room: &'static Room) {
                         Taking::new(station, BuzzerCommands::new(BuzzerDoor::new(station))),
                         (
                             Taking::new(station, PinCommands::new(PinsDoor::open(station).expect("the first one"))),
-                            Taking::new(
-                                station,
-                                BluetoothCommands::new(BluetoothDoor::new(station, room.tester.clone())),
+                            (
+                                Taking::new(
+                                    station,
+                                    BluetoothCommands::new(BluetoothDoor::new(station, room.tester.clone())),
+                                ),
+                                Taking::new(station, NfcCommands::new(NfcDoor::new(station, &room.device.clock))),
                             ),
                         ),
                     ),

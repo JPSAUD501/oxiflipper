@@ -135,7 +135,7 @@ pub(crate) struct Live {
     after: u32,
     last: u32,
     lost: u32,
-    level: Level,
+    level: Option<Level>,
     is_paused: bool,
     /// A program reads it. It gets what fits in one answer, and asks for what comes after that.
     is_asked: bool,
@@ -144,10 +144,10 @@ pub(crate) struct Live {
 impl Live {
     pub fn new() -> Self {
         let (lines, scroll) = (Lines::default(), Scroll::end());
-        Self { lines, scroll, after: 0, last: 0, lost: 0, level: Level::Trace, is_paused: false, is_asked: false }
+        Self { lines, scroll, after: 0, last: 0, lost: 0, level: None, is_paused: false, is_asked: false }
     }
 
-    pub fn read(after: u32, level: Level) -> Self {
+    pub fn read(after: u32, level: Option<Level>) -> Self {
         Self { after, last: after, level, is_asked: true, ..Self::new() }
     }
 
@@ -161,7 +161,7 @@ impl Live {
             }
         }
         self.last = line.number;
-        if line.level > self.level {
+        if self.level.is_some_and(|level| line.level > level) {
             return;
         }
         let level = match line.level {

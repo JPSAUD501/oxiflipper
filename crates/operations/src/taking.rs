@@ -13,6 +13,11 @@ const LOOK_EVERY: u64 = 50;
 pub trait Takes: Commands {
     /// There is nothing to take for what only says something, or reads files.
     fn needs(run: &Self::Run) -> Option<Needs>;
+
+    /// Whether it goes on with what the last one left on, as [`Next::Keeps`] says. Any other command ends that.
+    fn goes_on(_: &Self::Run) -> bool {
+        false
+    }
 }
 
 /// The commands of an area, each with what it takes: it is asked for before the command begins, and is free again before
@@ -58,6 +63,9 @@ impl<C: Takes> Commands for Taking<'_, C> {
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let needs = C::needs(&run.run);
+        if !run.is_on && C::goes_on(&run.run) && self.station.take_kept() {
+            run.is_on = true;
+        }
         if !run.is_on {
             // The one before may have been dropped where it ended.
             self.station.end().await;
@@ -81,8 +89,13 @@ impl<C: Takes> Commands for Taking<'_, C> {
             return Next::Done;
         }
         match next {
-            Next::Done | Next::Keeps => {
+            Next::Done => {
                 self.station.end().await;
+                run.is_on = false;
+                next
+            }
+            Next::Keeps => {
+                self.station.keep();
                 run.is_on = false;
                 next
             }
@@ -102,6 +115,7 @@ impl<C: Takes> Commands for Taking<'_, C> {
 
     async fn release(&mut self) {
         self.commands.release().await;
+        self.station.end().await;
     }
 
     async fn leave(&mut self) {
@@ -115,6 +129,7 @@ fn say_refused(why: Refused, holder: &str, page: &mut Page<'_>) {
         Refused::ByService => {
             _ = page.text("Something that runs beside on the device has it. Turn that off first.\r\n")
         }
+        Refused::Unsaved => _ = page.text("The device has a card that is not saved. Save it there first.\r\n"),
         Refused::Now(ProblemCode::Locked) => _ = page.text("The device is locked.\r\n"),
         Refused::Now(_) => _ = page.text("Somebody pressed Back on the device. Ask them before you go on.\r\n"),
     }

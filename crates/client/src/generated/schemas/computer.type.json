@@ -9,8 +9,7 @@
     "type": "object",
     "properties": {
       "text": {
-        "type": "string",
-        "maxLength": 255
+        "type": "string"
       },
       "gap_ms": {
         "type": "integer",
@@ -22,11 +21,13 @@
         "type": "string",
         "maxLength": 48,
         "description": "The keyboard of the computer, such as \"pt-BR\": see \"badusb.layouts\". Without one it is the one in the settings."
+      },
+      "text_file": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "In place of `text`: a file on the SD card that has it, of any length."
       }
     },
-    "required": [
-      "text"
-    ],
     "additionalProperties": false
   },
   "outputSchema": {

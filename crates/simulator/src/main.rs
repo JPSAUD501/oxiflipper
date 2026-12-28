@@ -19,10 +19,9 @@ mod brand;
 mod film;
 mod gallery;
 mod glides;
-mod sheet;
 mod sounds;
 
-use sheet::Sheet;
+use oxiflipper_pictures::Sheet;
 
 type System = oxiflipper_catalog::System<Heap>;
 

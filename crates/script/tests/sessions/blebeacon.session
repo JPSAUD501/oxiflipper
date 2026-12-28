@@ -1,0 +1,7 @@
+script modules/blebeacon.js
+answer blebeacon.isActive 0 true
+answer math.random 0 0.1
+answer math.random 0 0.9999
+answer math.random 0 0
+answer math.random 0 0.5
+stop 1600

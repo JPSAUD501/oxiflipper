@@ -46,13 +46,18 @@ pub fn job(job: &Value) -> String {
 /// The words for a problem, when there is one.
 pub fn why(problem: &Value) -> Option<String> {
     let code = problem["code"].as_str().filter(|code| *code != NO_PROBLEM)?;
-    let said = oxiflipper_client::said(code, number_of(&problem["again_after_ms"]));
+    let said = oxiflipper_client::said(
+        code,
+        number_of(&problem["again_after_ms"]),
+        problem["about"].as_str().unwrap_or_default(),
+        problem["subject"].as_str().unwrap_or_default(),
+    );
     Some(said.map_or_else(|| code.into(), Into::into))
 }
 
 /// The words for an event that says that Back stopped this program.
 pub fn stopped(event: &Value) -> String {
-    oxiflipper_client::said("STOPPED_BY_PERSON", number_of(&event["again_after_ms"])).unwrap_or_default().into()
+    oxiflipper_client::said("STOPPED_BY_PERSON", number_of(&event["again_after_ms"]), "", "").unwrap_or_default().into()
 }
 
 fn number_of(value: &Value) -> u32 {

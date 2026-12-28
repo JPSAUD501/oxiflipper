@@ -5,6 +5,7 @@
 //!
 //! ```sh
 //! cargo apps                        # only the packages
+//! cargo apps counter tetris         # only these
 //! cargo apps --example app_test     # also this, with some of the packages in it for a trial. What comes here is for
 //!                                   # `cargo build`
 //! ```
@@ -39,10 +40,11 @@ const TRIAL: [&str; 4] = ["barcode_app", "counter", "qrcode", "tetris"];
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let workspace = Workspace::find()?;
-    let packages = workspace.packages()?;
+    let mut only: Vec<String> = env::args().skip(1).collect();
+    let more = only.split_off(only.iter().position(|word| word.starts_with('-')).unwrap_or(only.len()));
+    let packages = workspace.packages(&only)?;
     println!("{}", table(&packages));
 
-    let more: Vec<_> = env::args_os().skip(1).collect();
     if !more.is_empty() {
         let trial = workspace.trial(&TRIAL)?;
         run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", trial).args(more))?;
@@ -68,7 +70,7 @@ fn table(packages: &[Package]) -> String {
     let head = ["App", "Code", "Constants", "State", "Room", "Stack", "Memory", "Limit", "File"];
     let mut lines = vec![row(&head.map(str::to_owned)), format!("|{}", " --- |".repeat(head.len()))];
     for package in &packages {
-        let Package { id, code, constants, state, room, stack, memory, file } = package;
+        let Package { id, code, constants, state, room, stack, memory, file, has_notice: _ } = package;
         let numbers = [code, constants, state, room, stack, memory, &most_of(id), file];
         lines.push(row(&[&[id.clone()][..], &numbers.map(|bytes| number((*bytes).into()))].concat()));
     }

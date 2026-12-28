@@ -38,8 +38,7 @@
       },
       "timings": {
         "type": "string",
-        "maxLength": 900,
-        "description": "In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in \"9024 4512 564 564\". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with \"signal.send\"."
+        "description": "In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in \"9024 4512 564 564\". A signal has up to 1024 of them."
       },
       "carrier": {
         "type": "integer",
@@ -52,6 +51,11 @@
         "minimum": 0,
         "maximum": 4294967295,
         "description": "Of the timings: how much of each wave is light, in percent. 0 is a third."
+      },
+      "timings_file": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "In place of `timings`: a text file on the SD card that has them, and nothing else."
       }
     },
     "additionalProperties": false

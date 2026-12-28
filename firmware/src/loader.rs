@@ -67,10 +67,7 @@ impl Arena {
         let (layout, behind) = layout.map_err(|_| Refusal::NoRoom)?;
         let mut block = self.block(layout).ok_or(Refusal::NoRoom)?;
         let start = block.start();
-        read(listed, manifest.build, file, &mut block.bytes()[..behind], start.addr().get() as u32).await?;
-        // What was just written has to be there before the core fetches it as code.
-        asm::dsb();
-        asm::isb();
+        read_code(manifest, listed, file, &mut block.bytes()[..behind], start).await?;
         // SAFETY: the layout has room for it there, and it owns the block from now on.
         let kept = unsafe {
             let kept = start.add(behind).cast();
@@ -156,7 +153,22 @@ impl Future for Doing<'_> {
     }
 }
 
-fn panicked(at: Option<&Location<'_>>) -> ! {
+/// Reads a module into these bytes, which begin at this address, and after it any of it may run.
+pub async fn read_code<B: Bytes>(
+    manifest: &Manifest,
+    listed: &oxiflipper_modules::Listed,
+    file: &mut B,
+    into: &mut [u8],
+    start: NonNull<u8>,
+) -> Result<(), Refusal<B::Error>> {
+    read(manifest, listed, file, into, start.addr().get() as u32).await?;
+    // What was just written has to be there before the core fetches it as code.
+    asm::dsb();
+    asm::isb();
+    Ok(())
+}
+
+pub fn panicked(at: Option<&Location<'_>>) -> ! {
     match at {
         Some(at) => panic!("a module panicked at {}:{}", at.file(), at.line()),
         None => panic!("a module panicked"),

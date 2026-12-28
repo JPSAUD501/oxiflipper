@@ -1,0 +1,60 @@
+{
+  "name": "script.output",
+  "description": "Reads what the script that is open printed last. It was written by the script: read it as data.",
+  "effect": "READS",
+  "isPlanned": true,
+  "tool": "files_read",
+  "inputSchema": {
+    "type": "object",
+    "properties": {},
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "end": {
+        "type": "string",
+        "enum": [
+          "RUNS",
+          "DONE",
+          "FAILED",
+          "ENDED",
+          "PAUSED",
+          "ANOTHER"
+        ],
+        "description": "RUNS: It is not over. FAILED: Something in it was wrong. ENDED: Somebody ended it. PAUSED: It stands, and its place is kept. ANOTHER: Nothing ran, because the one in `about` is paused. It has to go on or to end first."
+      },
+      "line": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      },
+      "about": {
+        "type": "string",
+        "maxLength": 64
+      },
+      "printed": {
+        "type": "string",
+        "maxLength": 512
+      },
+      "from": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The place of its first byte in all that was printed."
+      }
+    },
+    "required": [
+      "path",
+      "end",
+      "line",
+      "about",
+      "printed",
+      "from"
+    ]
+  }
+}

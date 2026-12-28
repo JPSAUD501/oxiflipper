@@ -207,9 +207,10 @@ impl<'a> System<'a> {
         self.records().filter(move |(_, record)| record.kind() == Some(sort)).map(|(at, _)| at)
     }
 
-    pub(crate) fn place_of(&self, service: u16) -> Option<usize> {
+    /// The first service with this code that was read.
+    pub(crate) fn place_of_read(&self, service: u16) -> Option<usize> {
         self.records().find_map(|(at, record)| match record {
-            Record::Service(Service { code, .. }) if code == service => Some(at),
+            Record::Service(Service { code, is_read: true }) if code == service => Some(at),
             _ => None,
         })
     }

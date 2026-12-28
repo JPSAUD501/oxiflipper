@@ -3,9 +3,13 @@
 //! A device on a socket of this computer, for whoever has no Flipper at hand and for the tests of all the rest. A program
 //! talks to it as to a real one. Its keys are not on the socket: only who started it has them.
 
-mod card;
+mod apps;
 mod device;
+mod doors;
+mod inside;
 mod people;
+mod room;
+mod update;
 
 use std::{
     collections::HashMap,
@@ -22,10 +26,15 @@ use oxiflipper_client::Address;
 use oxiflipper_design::Key;
 use oxiflipper_link::{REFUSED_FOR, SessionId};
 
-pub use device::{Act, Flipper, Notice};
+use device::{Flipper, Kept};
+use room::{Body, Desks, Room};
+
+pub use device::{Act, Notice};
 
 /// How often a device with a clock of its own looks at it.
 const TICK: Duration = Duration::from_millis(40);
+/// There is no heap on a real device, so what is large there is on the stack here. In bytes.
+const STACK: usize = 16 << 20;
 
 /// How the time goes by.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -69,12 +78,19 @@ impl Simulator {
             }
         });
         let own = inputs.clone();
-        let device = thread::spawn(move || {
+        let device = thread::Builder::new().stack_size(STACK).spawn(move || {
             // The same port is the same device for a program that was paired with it.
-            let chip = format!("51D000000000{port:04X}");
-            Board { flipper: Flipper::new(chip, is_planned), programs: HashMap::new(), last: 0, own, notice }
-                .run(&input, clock);
-        });
+            let body = Body::new(format!("51D000000000{port:04X}"));
+            let mut kept = Some(Kept::new());
+            let start = Instant::now();
+            let mut board = Board { programs: HashMap::new(), last: 0, own, notice, clock, start, by_hand: 0 };
+            // It turns once for each start of the device.
+            while let Some(before) = kept.take() {
+                let desks = Desks::default();
+                let room = Room::new(&body, &desks);
+                kept = board.run(Flipper::new(&room, before, is_planned), &input);
+            }
+        })?;
         Ok((Self { port, inputs, device: Some(device) }, notices))
     }
 
@@ -110,13 +126,16 @@ impl Drop for Simulator {
     }
 }
 
-/// The device with its sockets, in the place of the cable.
+/// The sockets of the device, in the place of the cable.
 struct Board {
-    flipper: Flipper,
     programs: HashMap<usize, Program>,
     last: usize,
     own: Sender<Input>,
     notice: Sender<Notice>,
+    clock: Clock,
+    start: Instant,
+    /// How far somebody moved the time, in milliseconds.
+    by_hand: u64,
 }
 
 struct Program {
@@ -127,49 +146,51 @@ struct Program {
 }
 
 impl Board {
-    fn run(mut self, inputs: &Receiver<Input>, clock: Clock) {
-        let start = Instant::now();
-        let mut by_hand = 0;
-        loop {
-            let input = match clock {
+    /// Until the device starts again, and then it gives what is kept. It gives nothing once nobody needs the device any
+    /// more.
+    fn run(&mut self, mut flipper: Flipper<'_, '_>, inputs: &Receiver<Input>) -> Option<Kept> {
+        let flipper = &mut flipper;
+        let starts_again = loop {
+            let input = match self.clock {
                 Clock::ByHand => inputs.recv().map_err(|_| RecvTimeoutError::Disconnected),
                 Clock::Real => inputs.recv_timeout(TICK),
             };
             match input {
-                Ok(Input::Connected(stream)) => self.connect(stream),
+                Ok(Input::Connected(stream)) => self.connect(flipper, stream),
                 Ok(Input::Heard(number, bytes)) => {
                     if let Some(program) = self.programs.get_mut(&number) {
                         program.waiting.extend(bytes);
                     }
                 }
-                Ok(Input::Left(number)) => self.leave(number),
+                Ok(Input::Left(number)) => self.leave(flipper, number),
                 Ok(Input::Act(act)) => {
                     if matches!(act, Act::Unplug | Act::Restart) {
-                        let numbers: Vec<_> = self.programs.keys().copied().collect();
-                        numbers.into_iter().for_each(|number| self.leave(number));
+                        self.leave_all(flipper);
                     }
-                    self.flipper.act(act);
+                    flipper.act(act);
                 }
-                Ok(Input::Pass(time)) => by_hand += time,
+                Ok(Input::Pass(time)) => self.by_hand += time,
                 Ok(Input::Show(answer)) => {
-                    let _ = answer.send(self.flipper.picture().as_text());
+                    let _ = answer.send(flipper.picture().as_text());
                 }
-                Ok(Input::End) | Err(RecvTimeoutError::Disconnected) => break,
+                Ok(Input::End) | Err(RecvTimeoutError::Disconnected) => break false,
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            let now = match clock {
-                Clock::ByHand => by_hand,
-                Clock::Real => start.elapsed().as_millis() as u64,
+            let now = match self.clock {
+                Clock::ByHand => self.by_hand,
+                Clock::Real => self.start.elapsed().as_millis() as u64,
             };
-            self.go_on(now);
-        }
-        let numbers: Vec<_> = self.programs.keys().copied().collect();
-        numbers.into_iter().for_each(|number| self.leave(number));
+            if self.go_on(flipper, now) {
+                break true;
+            }
+        };
+        self.leave_all(flipper);
+        starts_again.then(|| flipper.take_kept())
     }
 
-    fn connect(&mut self, stream: TcpStream) {
+    fn connect(&mut self, flipper: &mut Flipper<'_, '_>, stream: TcpStream) {
         // The device can have no place for one more, and then the stream closes here.
-        let (Some(session), Ok(mut read)) = (self.flipper.connect(), stream.try_clone()) else { return };
+        let (Some(session), Ok(mut read)) = (flipper.connect(), stream.try_clone()) else { return };
         let _ = stream.set_nodelay(true);
         self.last += 1;
         let number = self.last;
@@ -186,45 +207,50 @@ impl Board {
         });
     }
 
-    fn leave(&mut self, number: usize) {
+    fn leave_all(&mut self, flipper: &mut Flipper<'_, '_>) {
+        let numbers: Vec<_> = self.programs.keys().copied().collect();
+        numbers.into_iter().for_each(|number| self.leave(flipper, number));
+    }
+
+    fn leave(&mut self, flipper: &mut Flipper<'_, '_>, number: usize) {
         if let Some(program) = self.programs.remove(&number) {
             let _ = program.stream.shutdown(Shutdown::Both);
-            self.flipper.disconnect(program.session);
+            flipper.disconnect(program.session);
         }
     }
 
-    /// Until nothing goes in or out any more.
-    fn go_on(&mut self, now: u64) {
+    /// Until nothing goes in or out any more. It says whether the device starts again now.
+    fn go_on(&mut self, flipper: &mut Flipper<'_, '_>, now: u64) -> bool {
         loop {
-            let over = self.flipper.go_on(now);
-            if self.flipper.is_off() {
-                let numbers: Vec<_> = self.programs.keys().copied().collect();
-                numbers.into_iter().for_each(|number| self.leave(number));
+            let over = flipper.go_on(now);
+            if flipper.is_off() {
+                self.leave_all(flipper);
             }
             let mut went_on = false;
             for program in self.programs.values_mut() {
                 let mut room = [0; 4096];
-                let length = self.flipper.take(program.session, &mut room);
+                let length = flipper.take(program.session, &mut room);
                 if length > 0 {
                     // When it is gone, its reader says so.
                     let _ = program.stream.write_all(&room[..length]);
                     went_on = true;
                 }
-                let taken = self.flipper.feed(program.session, &program.waiting);
+                let taken = flipper.feed(program.session, &program.waiting);
                 program.waiting.drain(..taken);
                 went_on |= taken > 0;
             }
             for session in over {
                 let number = self.programs.iter().find(|(_, program)| program.session == session);
                 if let Some(number) = number.map(|(number, _)| *number) {
-                    self.leave(number);
+                    self.leave(flipper, number);
                 }
             }
-            for notice in self.flipper.notices() {
+            let starts_again = !went_on && flipper.starts_again();
+            for notice in flipper.notices() {
                 let _ = self.notice.send(notice);
             }
             if !went_on {
-                break;
+                return starts_again;
             }
         }
     }
@@ -289,6 +315,9 @@ impl fmt::Display for Notice {
             Self::Asks { program, code: None } => {
                 write!(to, "A program that calls itself \"{program}\" asks to use this device. yes or no")
             }
+            Self::AsksToInstall { program, name } => {
+                write!(to, "\"{program}\" asks to install {name}, and restarts the device for it. yes or no")
+            }
             Self::AsksNoMore => to.write_str("Nobody asks any more."),
             Self::Acts(program) if program.is_empty() => to.write_str("Nobody acts any more."),
             Self::Acts(program) => write!(to, "\"{program}\" acts. back stops it."),
@@ -302,7 +331,9 @@ impl fmt::Display for Notice {
             Self::Started { job, operation } => write!(to, "Job {job} started: {operation}."),
             Self::Ended { job } => write!(to, "Job {job} ended."),
             Self::Rings { hour, minute } => write!(to, "The alarm for {hour:02}:{minute:02} rings. ok stops it."),
+            Self::IsHere => to.write_str("It lights up, sounds and vibrates: here it is."),
             Self::TurnedOff => to.write_str("It is off. Any key turns it on again."),
+            Self::Waits => to.write_str("It waits for a computer to write its firmware. Any key starts it again."),
         }
     }
 }

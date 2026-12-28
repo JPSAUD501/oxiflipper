@@ -57,13 +57,18 @@ fn a_tag_is_saved_as_momentum_saves_it() {
 }
 
 #[test]
-fn a_tag_that_rings_still_does_after_it_was_saved() {
+fn what_only_our_files_say_is_there_after_it_was_saved() {
     let (mut card, mut slix) = (Large::new(), Slix::new());
     card.uid = [0xE0, 4, 1, 0x10, 0, 0, 0, 1];
-    slix.has_eas = true;
+    (slix.has_eas, slix.has_lost) = (true, true);
     slix.set_password(Password::Eas, [1, 2, 3, 4]);
     let file = text(&card, &slix);
-    assert!(file.ends_with("Password EAS: 01 02 03 04\n# SLIX Lock Bits\nLock EAS: false\nEAS: true\n"), "{file}");
+    assert!(
+        file.ends_with(
+            "Password EAS: 01 02 03 04\n# SLIX Lock Bits\nLock EAS: false\nEAS: true\nSLIX data not complete: true\n"
+        ),
+        "{file}"
+    );
     assert_eq!(opened(file.as_bytes()), Ok((card, slix)));
 }
 

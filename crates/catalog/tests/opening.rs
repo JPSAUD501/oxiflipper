@@ -15,17 +15,15 @@ use oxiflipper_area_subghz as subghz;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, mods::Mods, serve};
-use oxiflipper_pretend::{Device as Hardware, Small, Tasks};
+use oxiflipper_pretend::{self as pretend, Device as Hardware, Small, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_subghz::{Code, Engine, Protocol, Secret};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 
 use crate::device;
-use crate::shelf;
 
 use device::{Device, Held, System};
-use shelf::Pretend;
 
 const GATE: &str = "/ext/subghz/Gate.sub";
 
@@ -98,7 +96,7 @@ impl World {
         let (told, ending) = match &order.work {
             Work::Home(work) => {
                 let mut told = Vec::new();
-                let shelf = Pretend::new();
+                let shelf = pretend::Mods::many(self.hardware.card.clone());
                 let (files, mods) = (&mut Files::new(&self.desks[0]), &mut Mods::new(&shelf));
                 let done = self.on_card(home::run(files, mods, work, &System::has_screen, &mut |found| {
                     told.push(Found::Home(found))

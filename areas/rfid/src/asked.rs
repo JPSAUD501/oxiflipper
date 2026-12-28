@@ -11,18 +11,55 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_rfid::{Card as Badge, Demodulation, Protocol};
 use oxiflipper_tags::Hearing;
-use oxiflipper_ui::Area as _;
+use oxiflipper_ui::{Area as _, Wrong};
 
 use crate::{
     Done, Hand, InHand, Listen, Raw, Rfid, Saved, What, Work,
     card::wrong,
     job::revision,
-    screen::{Screen, Then},
+    screen::{Place, Screen, Then},
 };
 
 impl Rfid {
+    /// Whether it is about the card that was read, which is in no file yet.
+    pub(crate) fn is_about_hand(&self, request: &Request<'_>) -> bool {
+        let is_about_it = match request {
+            Request::TagFacts(facts) => facts.path.is_empty(),
+            Request::TagSave(save) => save.kind.is_empty() && save.uid.is_empty(),
+            _ => false,
+        };
+        let is_read = matches!(self.asked, None | Some(Operation::TagRead | Operation::TagFacts | Operation::TagSave));
+        is_about_it && is_read && self.waits()
+    }
+
+    /// Goes on with that card.
+    pub(crate) fn go_on_with(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
+        let hand = self.hand.card().ok_or(ProblemCode::NotFound)?;
+        let work = match request {
+            Request::TagSave(save) => {
+                let by = Saved::Program { numbered: save.is_numbered };
+                Work::Save { name: stem_of(save.path)?, card: hand.card, password: hand.password, by }
+            }
+            _ => Work::Tell,
+        };
+        if matches!(
+            self.screen,
+            Screen::Naming { .. }
+                | Screen::Password { .. }
+                | Screen::Dial { .. }
+                | Screen::Bytes { .. }
+                | Screen::Numbers { .. }
+        ) {
+            return Err(ProblemCode::Busy.into());
+        }
+        self.way.cut(Place::is_of_thing);
+        self.way.push(Place::Found(0));
+        (self.asked, self.screen) = (request.operation(), Screen::Running { work, done: false });
+        Ok(())
+    }
+
     /// Puts the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
-    pub(crate) fn ask_reading(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+    pub(crate) fn ask_reading(&mut self, request: &Request<'_>) -> Result<(), Wrong> {
         match request {
             // Another technology, or whichever is there, is for another area to answer.
             Request::TagRead(read) if read.technology == TagReadTechnology::Rfid => {
@@ -42,10 +79,15 @@ impl Rfid {
                 self.hand = hand;
                 self.run(work);
             }
+            // It means the last one that was read, and none is here.
+            Request::TagSave(save) if save.kind.is_empty() && save.uid.is_empty() => {
+                stem_of(save.path)?;
+                return Err(ProblemCode::NotFound.into());
+            }
             Request::TagSave(save) => {
                 let card = card_of(save.kind, save.uid)?;
                 if !save.as_typed && wrong(&card).is_some() {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("uid"));
                 }
                 let name = stem_of(save.path)?;
                 let by = Saved::Program { numbered: save.is_numbered };
@@ -56,15 +98,15 @@ impl Rfid {
             Request::TagEdit(edit) => {
                 let path = card_path(edit.path)?;
                 // The number is the card's bytes. The memory of a 125 kHz card is its number, so there is no other part.
-                if !edit.contents.is_empty() || edit.uid.is_empty() {
-                    return Err(ProblemCode::Invalid);
+                if !edit.contents.is_empty() {
+                    return Err(Wrong::value("contents"));
                 }
-                let number = Raw::new(edit.uid).ok_or(ProblemCode::Invalid)?;
+                let number = Raw::new(edit.uid).filter(|_| !edit.uid.is_empty()).ok_or(Wrong::value("uid"))?;
                 let work = Work::Edit { path: path.clone(), revision: edit.revision, number, as_typed: edit.as_typed };
                 self.hand = Hand::File(path);
                 self.run(work);
             }
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         }
         Ok(())
     }
@@ -137,13 +179,13 @@ impl Rfid {
 }
 
 /// The card of a kind and its bytes, or why it is not one.
-pub(crate) fn card_of(kind: &str, number: &[u8]) -> Result<Badge, ProblemCode> {
+pub(crate) fn card_of(kind: &str, number: &[u8]) -> Result<Badge, Wrong> {
     let protocol = Protocol::named(kind).ok_or(ProblemCode::Unsupported)?;
-    Badge::new(protocol, number).ok_or(ProblemCode::Invalid)
+    Badge::new(protocol, number).ok_or(Wrong::value("uid"))
 }
 
 /// What the device is to be for a reader: a saved file, or a card that was said by its kind and bytes.
-fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), ProblemCode> {
+fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), Wrong> {
     if path.is_empty() {
         let card = card_of(kind, number)?;
         return Ok((Hand::Card(InHand::new(card)), What::Card(card)));
@@ -154,20 +196,20 @@ fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), Proble
 
 /// A path that this area opens. A file of another area is UNSUPPORTED, so the shell asks the next area; only a path that
 /// is of this area and wrong is INVALID.
-pub(crate) fn card_path(path: &str) -> Result<Line, ProblemCode> {
+pub(crate) fn card_path(path: &str) -> Result<Line, Wrong> {
     if !Rfid::CARD.opens(path) {
-        return Err(ProblemCode::Unsupported);
+        return Err(ProblemCode::Unsupported.into());
     }
-    Line::whole(path).ok_or(ProblemCode::TooLong)
+    Line::whole(path).ok_or(Wrong::too_long("path"))
 }
 
 /// Where a program saves a card, without the ending.
-fn stem_of(path: &str) -> Result<Line, ProblemCode> {
+fn stem_of(path: &str) -> Result<Line, Wrong> {
     let stem = path.strip_suffix(".rfid").ok_or(ProblemCode::Unsupported)?;
     if !stem.starts_with("/ext/") {
-        return Err(ProblemCode::Invalid);
+        return Err(Wrong::value("path"));
     }
-    Line::whole(path).ok_or(ProblemCode::TooLong)?;
+    Line::whole(path).ok_or(Wrong::too_long("path"))?;
     Ok(Line::of(stem))
 }
 

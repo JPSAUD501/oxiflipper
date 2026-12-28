@@ -15,12 +15,16 @@ doctest = false
 
 [features]
 # The parts themselves. Without it this is only what the firmware knows of them.
-code = []
+code = ["dep:cortex-m"]
 
 [dependencies]
+# Only its critical section: what a card says from an interrupt is shared with the job by a lock.
+cortex-m = { version = "0.7.10", features = ["critical-section-single-core"], optional = true }
 oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../../areas/badusb" }
+oxiflipper-area-nfc = { path = "../../areas/nfc" }
 oxiflipper-area-pins = { path = "../../areas/pins" }
+oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-ui.workspace = true

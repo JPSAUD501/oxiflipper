@@ -14,7 +14,7 @@ use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device as Pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, JobFound, ProblemCode, Request, RfidAnalyze, RfidKinds, RfidRecord, RfidSend, RfidUnlock, TagCopy,
-    TagCopyPart, TagCopyResultEnd, TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagUse,
+    TagCopyPart, TagCopyResultEnd, TagEdit, TagFacts, TagRead, TagReadTechnology, TagReadWay, TagSave, TagUse,
 };
 use oxiflipper_rfid::{Card, Encoder, Protocol};
 use oxiflipper_signal::Pulse;
@@ -466,6 +466,17 @@ fn a_program_reads_the_card_on_the_coil() {
     let JobFound::TagRead(result) = port.ask(&request, 6000).expect("it reads") else { panic!("not a read") };
     assert_eq!(result.id, "123456789A");
     assert_eq!(result.kind, "EM4100");
+
+    // It names no card, so it means this one, until somebody saved it.
+    let facts = Request::TagFacts(TagFacts::default());
+    let JobFound::TagFacts(facts) = port.ask(&facts, 1000).expect("it is there") else { panic!("not the facts") };
+    assert_eq!((facts.path, facts.uid), ("", &[0x12, 0x34, 0x56, 0x78, 0x9A][..]));
+    let save = |path| Request::TagSave(TagSave { path, ..TagSave::default() });
+    for (path, is_saved) in [("/ext/lfrfid/Gate.rfid", true), ("/ext/lfrfid/Other.rfid", false)] {
+        assert_eq!(matches!(port.ask(&save(path), 1000), Ok(JobFound::TagSave(_))), is_saved);
+        port.wait(1500);
+    }
+    assert!(port.has("lfrfid/Gate.rfid"));
 }
 
 #[test]

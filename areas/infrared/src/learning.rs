@@ -7,7 +7,7 @@ use oxiflipper_design::{
     Action, Content, Detail, Icon, Key, Line, Message, Name, Picture, Row, Signal, Touch, View, leap, step, within,
 };
 use oxiflipper_protocol::oxi::{InfraredListenHearAs, Operation, ProblemCode, Request};
-use oxiflipper_ui::{Around, At, Change, Choice as _, Language, Shown, Step, Words, words::common};
+use oxiflipper_ui::{Around, At, Change, Choice as _, Language, Shown, Step, Words, Wrong, words::common};
 
 use crate::{
     Found, HearAs, Infrared, Options,
@@ -40,7 +40,7 @@ impl Scenes for Learning {
     }
 
     fn ask(area: &mut Infrared, request: &Request<'_>) -> Result<()> {
-        let Request::InfraredListen(asked) = request else { return Err(ProblemCode::Unsupported) };
+        let Request::InfraredListen(asked) = request else { return Err(ProblemCode::Unsupported.into()) };
         let hear_as = match asked.hear_as {
             InfraredListenHearAs::Chosen => area.hear_as,
             InfraredListenHearAs::Automatic => HearAs::Automatic,
@@ -48,7 +48,7 @@ impl Scenes for Learning {
             InfraredListenHearAs::Raw => HearAs::Raw,
         };
         let most = u8::try_from(asked.count.max(1)).ok().filter(|most| usize::from(*most) <= Learned::EXTRA);
-        (area.hear_as, area.most) = (hear_as, Some(most.ok_or(ProblemCode::Invalid)?));
+        (area.hear_as, area.most) = (hear_as, Some(most.ok_or(Wrong::value("count"))?));
         area.is_asked("", Infrared::listen(0))
     }
 

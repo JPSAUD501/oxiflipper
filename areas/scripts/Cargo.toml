@@ -8,7 +8,23 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+libm = "0.2"
+oxiflipper-app.workspace = true
+oxiflipper-badusb = { path = "../../protocols/badusb" }
+oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
+oxiflipper-design.workspace = true
+oxiflipper-hash.workspace = true
+oxiflipper-hid = { path = "../../protocols/hid" }
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-script = { path = "../../crates/script" }
+oxiflipper-storage.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
+
+[dev-dependencies]
+oxiflipper-pretend = { path = "../../crates/pretend" }
+oxiflipper-script-library = { path = "../../crates/script-library" }
 
 [lints]
 workspace = true

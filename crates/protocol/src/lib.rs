@@ -8,10 +8,12 @@
 #![forbid(unsafe_code)]
 
 pub mod bluetooth;
+mod detail;
 mod frame;
 mod messages;
 mod wire;
 
+pub use detail::{Detail, KeptDetail};
 pub use frame::{Envelope, Frame, Full, Inbox, LARGEST, Outbox};
 pub use messages::*;
 pub use wire::{Broken, Kept, Read, Value, Write, Writer, read};
