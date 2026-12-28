@@ -186,8 +186,15 @@ fn choose<B: Blocks>(
     package: &mut Option<Checked>,
     tell: &mut Teller<'_>,
 ) -> Result<Path, Problem> {
-    let mut look = |files: &mut Storage<B>, path: &str| look(files, path, device, work, package, tell);
     let nothing = Step::Package.problem(Reason::NotWhole).with(Part::Description);
+    let mut look = |files: &mut Storage<B>, path: &str| {
+        let is_ours = look(files, path, device, work, package, tell)?;
+        // Files alone do not make a firmware whole that was half written.
+        if is_gone && package.as_ref().is_some_and(|checked| checked.image.is_none()) {
+            return Err(nothing);
+        }
+        Ok(is_ours)
+    };
     let mut problem = None;
     if let State::Writing(path) | State::Files(path) = state {
         match look(files, path) {

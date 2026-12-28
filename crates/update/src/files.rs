@@ -72,7 +72,13 @@ pub async fn put_files<F: Files>(
         Err(reason) => return Err(cleaning(reason)),
     };
     if let Some(mut lines) = old {
-        while let Some(line) = lines.next(files).await.map_err(cleaning)? {
+        loop {
+            let line = match lines.next(files).await {
+                Ok(Some(line)) => line,
+                // It only says what can go. What comes has a list of its own, which is whole.
+                Ok(None) | Err(Reason::Damaged) => break,
+                Err(reason) => return Err(cleaning(reason)),
+            };
             match line {
                 Line::File { sum, name, .. } => {
                     kept += clean(files, name, sum, &mut trash, work.desk().input).await.map_err(cleaning)?

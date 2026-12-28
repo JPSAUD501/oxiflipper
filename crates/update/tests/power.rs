@@ -234,3 +234,31 @@ fn a_device_without_a_firmware_and_without_a_card_waits_in_the_recovery() {
     flipper.card.pull_out();
     assert_eq!(flipper.boot(), Boot::Recovery);
 }
+
+/// The person puts in another card, which asks for a package that has only files.
+#[test]
+fn a_firmware_that_was_cut_is_never_whole_because_of_files_alone() {
+    let new = ours(3, 2 * PAGE);
+    let mut flipper = Flipper::new(&ours(2, 2 * PAGE));
+    let path = oxiflipper_rescue::Path::of(&["update/gone/update.fuf"]).expect("it fits");
+    Journal::read(&mut flipper.chip).note(&mut flipper.chip, State::Writing(path)).expect("a note");
+    flipper.put("files", &package(None, &[("a.txt", "a")]).files());
+    flipper.ask("files");
+    flipper.update().expect_err("nothing here has a firmware");
+    assert!(matches!(Journal::read(&mut flipper.chip).state(), State::Writing(_)));
+    flipper.put("whole", &package(Some(&new), &[]).files());
+    assert_eq!(settle(&mut flipper), Boot::Firmware);
+    assert!(flipper.chip.has_firmware(&new));
+}
+
+#[test]
+fn a_damaged_list_of_the_version_before_keeps_no_new_file_away() {
+    let new = ours(3, PAGE);
+    let mut flipper = Flipper::new(&ours(2, PAGE));
+    flipper.card.put("Manifest", b"V:0\nF:ff\0\0\0");
+    flipper.put("new", &package(Some(&new), &[("a.txt", "a")]).files());
+    flipper.ask("new");
+    assert_eq!(flipper.update(), Ok(End::Ours(None)));
+    assert_eq!(flipper.card.file("a.txt").as_deref(), Some(&b"a"[..]));
+    assert!(flipper.card.file("Manifest").is_some_and(|list| list.ends_with(b":a.txt\n")));
+}
