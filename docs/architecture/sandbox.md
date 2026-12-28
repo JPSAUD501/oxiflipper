@@ -115,7 +115,7 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 - **When:** the person opens a file that they never allowed, and it has the id or the folder of an app that they did.
 - **What:** whether it is a newer version of that one, by the name that it had when the person allowed it, and that it gets the files and the key.
-- **The answers:** "Another mod" and "Newer version", and the first one is selected. Only the second one gives what was allowed before to `allow`, and only a key of the device says it. After the first one the file is an app like any other, with the question whether it may open, another key and another folder.
+- **The answers:** "Another" and "Newer one", and the first one is selected. Only the second one gives what was allowed before to `allow`, and only a key of the device says it. After the first one the file is an app like any other, with the question whether it may open, another key and another folder.
 - **Installing does not answer it.** A program that installs an app says that it may open, and not that it is a newer version of another one. So such a file is asked about when it opens.
 
 What it protects from:
@@ -126,7 +126,7 @@ What it protects from:
 
 What it does not protect from:
 
-- **A yes to the wrong file.** Nobody signs apps yet, so the device cannot tell the person who made one. Whoever talks them into "Newer version" gets the key.
+- **A yes to the wrong file.** Nobody signs apps yet, so the device cannot tell the person who made one. Whoever talks them into "Newer one" gets the key.
 - **Whoever reads the flash of the device.** The secret lies there as plain bytes, like [all of the store](update.md#the-store).
 - **The app itself.** It has its key in its own memory and can save it on the card, or say it. It is right to wipe it after use.
 - **Who only destroys.** With the card in their hand, or with `Write`, they can delete a locked file, or put an older one back.

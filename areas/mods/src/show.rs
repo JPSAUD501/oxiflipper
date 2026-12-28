@@ -47,7 +47,7 @@ impl Mods {
             Screen::Newer { selected, .. } => {
                 let before = self.known.as_ref().and_then(|known| known.about.before.as_ref());
                 let thing = Name(before.map(Text::as_str).unwrap_or_default());
-                let answers = &[ANOTHER_MOD, NEWER_VERSION].map(|words| Action::press(sight.say(words)));
+                let answers = &[ANOTHER_ONE, NEWER_ONE].map(|words| Action::press(sight.say(words)));
                 let words = sight.say(GETS_ITS_FILES);
                 let question = Question { icon: Icon::Mod, thing, words, by: "", answers, selected: *selected };
                 to.view("newer", &View::new(sight.say(NEWER), Content::Question(question)));
