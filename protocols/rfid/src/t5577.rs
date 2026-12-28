@@ -226,6 +226,21 @@ impl Image {
         }
         Some(write)
     }
+
+    /// Puts block 0 back on a card that was [opened](open), and with it the password that block 7 still has.
+    pub fn close(&self) -> Write {
+        let mut write = Write::EMPTY;
+        write.push(0, self.blocks[0] | HAS_PASSWORD, None);
+        write
+    }
+}
+
+/// Makes a card with this password one that anybody can write, and an EM4100 until [`Image::close`]. It changes block 0
+/// and nothing else, and one with another password takes nothing.
+pub fn open(password: u32) -> Write {
+    let mut write = Write::EMPTY;
+    write.push(0, EM4100, Some(password));
+    write
 }
 
 /// Takes the password from a card and leaves it as an EM4100 with whatever bits it has, as upstream does.
@@ -274,7 +289,7 @@ impl Open {
         (config & HAS_TERMINATOR == 0).then(|| Self { bits: Bits::new(card.protocol().shape().line), config })
     }
 
-    /// What a chip answers that was just [unlocked](unlock).
+    /// What a chip answers that was just [unlocked](unlock) or [opened](open).
     pub const fn unlocked() -> Self {
         Self { bits: Bits::new(Line::Manchester { half: 32 }), config: EM4100 }
     }
