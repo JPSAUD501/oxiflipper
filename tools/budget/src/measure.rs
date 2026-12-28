@@ -60,6 +60,8 @@ pub struct Image {
     pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
     pub future: u64,
+    /// The places in its source that it can say.
+    pub places: Vec<String>,
 }
 
 /// What is on the stack at the worst moment, the lowest first. That is while the tasks run, or before they do.
@@ -88,6 +90,7 @@ pub struct Part {
     pub stack: Depth,
     /// What a work of it takes besides, while it goes on.
     pub work: u64,
+    pub places: Vec<String>,
 }
 
 /// What was just built.
@@ -182,7 +185,8 @@ impl Measure {
             let stack = Stack::of(&program, is_panic);
             let stack = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
             let memory = part.image as u64 + u64::from(part.zeros);
-            parts.insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into() });
+            parts
+                .insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into(), places: program.places });
         }
         Ok(Self { image: image(&firmware)?, crates: crates(&firmware), parts })
     }
@@ -200,6 +204,7 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         room: room(program)?,
         arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
+        places: program.places.clone(),
     })
 }
 

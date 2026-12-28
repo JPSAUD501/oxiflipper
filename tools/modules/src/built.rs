@@ -27,6 +27,9 @@ pub struct Program {
     pub functions: Vec<Function>,
     /// The most bytes that an `async` function or block keeps while it waits.
     pub largest_future: u64,
+    /// Every place in a source file that it has in its flash, as `file:line`. A panic hands one over, and so does whatever has
+    /// `#[track_caller]`.
+    pub places: Vec<String>,
     /// Where the vector table points, with a zero where it points nowhere. The first is where the program starts.
     pub handlers: Vec<u64>,
 }
@@ -66,7 +69,7 @@ impl Program {
         let free = place("__sheap").zip(place("_stack_start")).map(|(start, end)| start..end);
         // These from `firmware/memory.x`.
         let arena = place("_arena_start").zip(place("_arena_end")).map(|(start, end)| start..end);
-        Ok(Self { flash: flash(&file), free, arena, functions, largest_future, handlers })
+        Ok(Self { flash: flash(&file), free, arena, functions, largest_future, places: places(&file)?, handlers })
     }
 
     pub fn name_of(&self, address: u64) -> String {
@@ -75,14 +78,42 @@ impl Program {
     }
 }
 
+/// What defmt keeps for the computer, and what is for a debugger, is not.
+fn is_in_memory(section: &object::Section<'_, '_>) -> bool {
+    matches!(section.flags(), SectionFlags::Elf { sh_flags, .. } if sh_flags.contains(SHF_ALLOC))
+}
+
 fn flash(file: &object::File<'_>) -> u64 {
-    let sections = file.sections().filter(|section| match section.flags() {
-        // What defmt keeps for the computer has no address.
-        SectionFlags::Elf { sh_flags, .. } => sh_flags.contains(SHF_ALLOC),
-        _ => false,
-    });
     // What is in memory is also in flash when it does not start as zeros.
-    sections.map(|section| section.file_range().map_or(0, |(_, length)| length)).sum()
+    file.sections().filter(is_in_memory).map(|section| section.file_range().map_or(0, |(_, length)| length)).sum()
+}
+
+/// Finds each `core::panic::Location` by what is in it: where the name of a file is, how long that is, a line and a column.
+fn places(file: &object::File<'_>) -> Result<Vec<String>, Box<dyn Error>> {
+    const LONGEST: u32 = 512;
+    let mut there = Vec::new();
+    for section in file.sections().filter(is_in_memory) {
+        there.push((section.address(), section.data()?));
+    }
+    let name = |at: u32, length: u32| {
+        let (start, bytes) = there
+            .iter()
+            .rev()
+            .find(|(start, bytes)| u64::from(at).checked_sub(*start).is_some_and(|from| from < bytes.len() as u64))?;
+        let from = (u64::from(at) - start) as usize;
+        let name = str::from_utf8(bytes.get(from..from + length as usize)?).ok()?;
+        name.ends_with(".rs").then_some(name)
+    };
+    let mut places = Vec::new();
+    for (_, bytes) in &there {
+        let words: Vec<_> = bytes.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
+        for place in words.windows(4) {
+            let [at, length @ 4..=LONGEST, line, 1..=LONGEST] = *place else { continue };
+            places.extend(name(at, length).map(|name| format!("{name}:{line}")));
+        }
+    }
+    places.sort();
+    Ok(places)
 }
 
 /// The address of a function, without the bit that says it is Thumb.

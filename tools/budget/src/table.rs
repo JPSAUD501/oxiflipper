@@ -6,16 +6,16 @@ use std::cmp::Reverse;
 
 use oxiflipper_pack::{number, stack::Depth};
 
-use crate::FLASH;
 use crate::measure::{Crates, Measure, Part, Ways};
 use crate::parts::{PLANNED, kind_of};
+use crate::{FLASH, PLACES};
 
 /// With what changed since `before`, when there is one.
 pub fn write(now: &Measure, before: Option<&Measure>) -> String {
     let (image, old) = (&now.image, before.map(|before| &before.image));
     let deep = |name: &str, now: Depth, old: Option<Depth>| row([name, &depth(now, old), "", ""]);
     let limited = |name: &str, takes: String, bytes, most| row([name, &takes, &number(most), &left(bytes, most)]);
-    let stack = image.stack.all();
+    let (stack, places) = (image.stack.all(), image.places.len() as u64);
     let mut lines = vec![
         "## Budget".to_owned(),
         String::new(),
@@ -35,6 +35,7 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
         deep("or the part of the start without them", image.stack.alone, old.map(|old| old.stack.alone)),
         deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
+        limited("Places in the source", cell(places, old.map(|old| old.places.len() as u64)), places, PLACES),
         String::new(),
         row(["Part from the card", "Memory", "At most", "Left", "Stack", "A work"]),
         "| --- | ---: | ---: | ---: | ---: | ---: |".to_owned(),
