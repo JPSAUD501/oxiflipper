@@ -72,6 +72,7 @@ parts! { on:
     begins as Begins {
         Work::LookBack => on.look_back(),
         Work::Recall => on.recall(),
+        Work::StartOver => on.start_over(),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
         Work::Send(how) => on.send_file(how),
     }
@@ -79,6 +80,7 @@ parts! { on:
     hears as Hears {
         Work::Listen(how) => on.listen::<WithCard>(how),
         Work::Settle { saves_all } => on.settle(*saves_all),
+        Work::Remove(at) => on.remove(*at),
     }
     /// One of that list.
     finds as Finds {

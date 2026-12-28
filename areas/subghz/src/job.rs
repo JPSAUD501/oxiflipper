@@ -128,6 +128,16 @@ impl<P: Permit> Doing<'_, '_, P> {
         stop.race(|| log::recall(files, *codes, held, tell)).await
     }
 
+    async fn start_over(&mut self) -> Done {
+        let Self { tools: Tools { files, .. }, held, stop, .. } = self;
+        stop.race(|| log::start_over(files, held)).await
+    }
+
+    async fn remove(&mut self, at: u8) -> Done {
+        let Self { tools: Tools { files, .. }, held, stop, tell } = self;
+        stop.race(|| settle::remove(at, files, held, tell)).await
+    }
+
     async fn look_back(&mut self) -> Done {
         let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
         stop.race(|| log::look_back(files, tell)).await

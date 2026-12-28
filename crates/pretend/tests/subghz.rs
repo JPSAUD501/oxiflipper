@@ -156,6 +156,13 @@ impl<'r> Stage<'r> {
         Self { room, tasks, found: RefCell::default() }
     }
 
+    /// One that read the list of what was heard, as the area does before it listens.
+    fn with_list(room: &'r Room) -> Self {
+        let mut stage = Self::new(room);
+        assert_eq!(stage.does(Work::Recall).0, Ok(()));
+        stage
+    }
+
     fn start(&mut self, work: Work) {
         self.found.borrow_mut().clear();
         self.room.result.set(None);
@@ -384,7 +391,7 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     assert_eq!(stage.end(), (Ok(()), vec![Found::Sent(3)]));
     // No receiver hears a seam between them.
     let plays = room.device.radio.emitter.plays();
-    assert_eq!((plays.len(), plays[2].pulses.len()), (3, 3 * sent.len()));
+    assert_eq!(plays.last().map(|play| play.pulses.len()), Some(3 * sent.len()));
     // Where no screen shows how it goes on, it ends with the key.
     stage.start(send(&kept, How::Held));
     stage.run_for(50);
@@ -496,7 +503,7 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
         .fold(HEAD.to_string(), |text, (name, data)| text + &own(name, data));
     let room = Room::new();
     room.device.card.put("subghz/assets/setting_user", text.as_bytes());
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::with_list(&room);
     let named = |name| Name::new(name).expect("it is short");
     let own = ["Wide", "Slow", "Packets"].map(|name| Found::Own(named(name))).to_vec();
     assert_eq!(stage.does(Work::ReadOwn), (Ok(()), own));
@@ -550,7 +557,7 @@ fn sentence(text: &str) -> String {
 #[test]
 fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name() {
     let room = Room::new();
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::with_list(&room);
     // It is the third of the speeds that are tried.
     room.device.gps.set_speed(19_200);
     let gps = Some(Serial { pins: SerialPins::Pins15And16, speed: None });
@@ -591,6 +598,79 @@ fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name()
     assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 2);
 }
 
+fn princeton(key: u64) -> Code {
+    let pace = Extra::Pace(Pace { pulse: 350, guard: Some(30) });
+    Code::new(Protocol::Princeton, 24, key).expect("it fits").with(pace)
+}
+
+#[test]
+fn a_listening_adds_to_the_list_until_the_person_begins_another_one() {
+    let room = Room::new();
+    let hears = |stage: &mut Stage<'_>, code: Code| {
+        stage.start(LISTEN);
+        stage.give(&pressed(&code));
+        assert!(matches!(stage.stop(Why::Person)[..], [Found::Heard(_)]));
+    };
+    for (count, key) in [(1, 0x12_3456), (2, 0x65_4321)] {
+        // The device was off each time.
+        hears(&mut Stage::with_list(&room), princeton(key));
+        assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), count);
+    }
+
+    let mut stage = Stage::new(&room);
+    let (_, found) = stage.does(Work::Recall);
+    let [Found::Heard(first), Found::Heard(_)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(Work::Remove(first.at)), (Ok(()), vec![]));
+    hears(&mut stage, remote(7));
+    drop(stage);
+    assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 2);
+
+    let mut stage = Stage::with_list(&room);
+    assert_eq!(stage.does(Work::StartOver), (Ok(()), vec![]));
+    hears(&mut stage, remote(8));
+    drop(stage);
+    assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 1);
+}
+
+#[test]
+fn what_no_card_takes_is_told_once_and_takes_the_place_of_nothing() {
+    let room = Room::new();
+    let mut stage = Stage::with_list(&room);
+    stage.start(LISTEN);
+    stage.give(&pressed(&princeton(0x12_3456)));
+    stage.run_for(1_000);
+    room.device.card.pull_out();
+    for key in [0x65_4321, 0x77_AA01] {
+        stage.give(&pressed(&princeton(key)));
+        stage.run_for(1_000);
+    }
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(_), Found::Heard(_), Found::NotKept, Found::Heard(_)] = &found[..] else { panic!("{found:?}") };
+    room.device.card.put_in();
+    drop(stage);
+    assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 1);
+}
+
+#[test]
+fn a_full_list_says_that_the_oldest_goes_before_it_does() {
+    let room = Room::new();
+    let mut stage = Stage::with_list(&room);
+    stage.start(Work::Listen(Listening { when_full: WhenFull::RemoveOld, ..LISTENING }));
+    let (mut count, mut found) = (0, Vec::new());
+    while !found.iter().any(|found| matches!(found, Found::GoesNext(_))) {
+        stage.give(&pressed(&princeton(0x10_0000 + 0x101 * count)));
+        found.append(&mut stage.found.borrow_mut());
+        count += 1;
+    }
+    let heard = found.iter().filter(|found| matches!(found, Found::Heard(_))).count() as u64;
+    assert_eq!((heard, found.len() as u64), (count, count + 1), "nothing is gone yet");
+    let Some(Found::Heard(first)) = found.first() else { panic!("{found:?}") };
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    let [Found::Forgotten(gone), Found::Heard(new)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((*gone, new.at), (first.at, first.at));
+}
+
 /// As a thermometer that says its message three times.
 fn nexus(message: u64) -> Vec<Pulse> {
     let bit = |at: u32| [Pulse::high(500), Pulse::low(if message >> at & 1 == 1 { 2_000 } else { 1_000 })];
@@ -609,7 +689,7 @@ fn report(found: &[Found]) -> &Report {
 #[test]
 fn a_sensor_has_one_row_with_what_it_says_now_and_its_file_opens() {
     let room = Room::new();
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::with_list(&room);
     stage.start(LISTEN);
     stage.give(&nexus(0x781B_1F39));
     stage.run_for(40_000);
@@ -644,7 +724,7 @@ fn a_sensor_has_one_row_with_what_it_says_now_and_its_file_opens() {
 fn the_text_of_a_page_is_there_in_the_list_in_its_file_and_the_next_time() {
     let room = Room::new();
     let pages = oxiflipper_golden::open("apps/pocsag");
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::with_list(&room);
     stage.start(Work::Listen(Listening {
         setting: Setting { modulation: Chosen::Ours(Modulation::Fm95), ..SETTING },
         ..LISTENING
@@ -680,16 +760,17 @@ fn the_text_of_a_page_is_there_in_the_list_in_its_file_and_the_next_time() {
 #[test]
 fn what_is_heard_over_the_list_comes_to_the_card_when_the_list_is_back() {
     let room = Room::new();
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::with_list(&room);
     stage.start(LISTEN);
     stage.give(&pressed(&remote(7)));
     let found = stage.stop(Why::Person);
     let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
     assert_eq!(stage.does(save(What::Heard(heard.at), "Gate")).0, Ok(()));
 
-    // Nobody knows its name yet.
+    // Another list, in which nobody knows its name yet.
     drop(stage);
     let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::StartOver), (Ok(()), vec![]));
     room.part.set(Some(part_over_the_list()));
     stage.start(LISTEN);
     stage.give(&pressed(&remote(8)));
@@ -716,16 +797,17 @@ fn what_is_heard_over_the_list_comes_to_the_card_when_the_list_is_back() {
 #[test]
 fn a_remote_that_has_a_name_is_listed_with_it_and_once_when_the_person_wants_it_so() {
     let room = Room::new();
-    let mut stage = Stage::new(&room);
+    let mut stage = Stage::with_list(&room);
     stage.start(LISTEN);
     stage.give(&pressed(&remote(7)));
     let found = stage.stop(Why::Person);
     let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
     assert_eq!(stage.does(save(What::Heard(heard.at), "Gate")).0, Ok(()));
 
-    // Somebody else listens, and it is another code of the same remote.
+    // In another list, it is another code of the same remote.
     drop(stage);
     let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::StartOver).0, Ok(()));
     stage.start(Work::Listen(Listening { repeats: Repeats::EachOne, ..LISTENING }));
     for counter in [8, 9] {
         stage.give(&pressed(&remote(counter)));

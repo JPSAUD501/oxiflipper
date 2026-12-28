@@ -157,7 +157,7 @@ impl Subghz {
             self.way.top_mut().screen = Screen::Listen { is_on: true };
             return Change::Returned.into();
         }
-        self.go(Screen::Listen { is_on: true })
+        self.go_listen(true)
     }
 
     pub(crate) fn change_finder(&mut self, key: Key, is_press: bool, options: &mut Options) -> Step {

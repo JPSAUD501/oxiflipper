@@ -80,6 +80,8 @@ pub(crate) enum Screen {
     Listen {
         is_on: bool,
     },
+    /// Whether what nobody saved may go for another list.
+    NewList,
     Found,
     Removed,
 

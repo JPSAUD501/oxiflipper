@@ -15,9 +15,9 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Choice;
 
 use crate::{
-    About, Asked, Brand, Counter, Fault, Folder, For, FromCard, Gist, Gps, Heard, HearsFrom, Kind, List, ListEdit,
-    Lists, Meaning, Model, Modulation, Module, Numbers, Of, Opened, Options, Page, Part, Place, Problem, Report,
-    Screen, Sent, Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
+    About, Asked, Brand, Counter, Fault, Folder, For, Gist, Goes, Gps, Heard, HearsFrom, Kind, List, ListEdit, Lists,
+    Log, Meaning, Model, Modulation, Module, Numbers, Of, Opened, Options, Page, Part, Place, Problem, Report, Screen,
+    Sent, Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
     lessons::{Course, Does, Whose},
     make::{Making, whole},
     name::Naming,
@@ -38,7 +38,7 @@ const SEEN: Sky = Sky::Speaks {
 const NO_PLACE: Sky = Sky::Speaks { place: None, satellites: Some(2), time: None, speed: 9_600 };
 
 fn blank(screen: Screen) -> Subghz {
-    Subghz::new(Place::new(screen), &Options::default())
+    Subghz { log: Log::Kept, ..Subghz::new(Place::new(screen), &Options::default()) }
 }
 
 /// One screen over another.
@@ -432,8 +432,14 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     let mut full = listened(blank(stopped));
     full.rows.fill(true);
     give("full", full);
-    give("", Subghz { from_card: FromCard::Wanted, ..blank(stopped) });
-    give("from-card", listened(Subghz { from_card: FromCard::Read, ..blank(stopped) }));
+    give("opening", Subghz { log: Log::Unread, ..blank(listening) });
+    give("from-card", listened(Subghz { has_older: true, ..blank(stopped) }));
+    let not_kept = |screen| Subghz { log: Log::NotKept, ..blank(screen) };
+    give("no-card", not_kept(listening));
+    give("not-kept", listened(not_kept(stopped)));
+    give("oldest-goes", listened(Subghz { goes_next: Some(Goes::Oldest), ..blank(listening) }));
+    give("unknown-goes", listened(Subghz { goes_next: Some(Goes::Unknown), ..blank(listening) }));
+    give("", listened(over(stopped, Screen::NewList)));
 
     let found = || known(listened(over(listening, Screen::Found)), About::Heard, simple());
     give("", found());

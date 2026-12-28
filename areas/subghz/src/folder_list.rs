@@ -21,7 +21,7 @@ impl Subghz {
     pub(crate) fn press_folder(&mut self, touch: Touch) -> Step {
         let Some(folder) = self.sheet.folder() else { return Change::Stay.into() };
         if folder.rows() == 0 {
-            return self.go(Screen::Listen { is_on: true });
+            return self.go_listen(true);
         }
         let Some(entry) = folder.get(self.row()) else { return Change::Stay.into() };
         let slash = if self.inside.as_str().is_empty() { "" } else { "/" };

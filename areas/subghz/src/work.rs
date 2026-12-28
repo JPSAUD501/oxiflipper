@@ -32,8 +32,13 @@ pub enum Work {
     Settle {
         saves_all: bool,
     },
-    /// Reads what the last listening heard back into [`Held`](crate::Held), and gives each one as [`Found::Heard`].
+    /// Reads what was heard before back into [`Held`](crate::Held), and gives each one as [`Found::Heard`]. Until then
+    /// nothing that is heard goes to the card, so that nothing takes the place of what is there.
     Recall,
+    /// Forgets all that was heard, on the card too.
+    StartOver,
+    /// Forgets the one in this place.
+    Remove(u8),
     /// What the last time left without a name, as [`Found::Waiting`].
     LookBack,
     /// Goes through the frequencies until the strongest one rests, which is [`Found::Frequency`].
@@ -482,7 +487,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::RecordTo { .. }
             | Self::Keep { .. }
             | Self::ChangeLists(_) => Effect::Changes,
-            Self::Change { .. } => Effect::Replaces,
+            Self::Change { .. } | Self::StartOver | Self::Remove(_) => Effect::Replaces,
             Self::Send(_) | Self::Repeat(_) => Effect::Sends,
         }
     }
@@ -506,6 +511,8 @@ impl oxiflipper_ui::Work for Work {
             }
             Self::Settle { .. }
             | Self::Recall
+            | Self::StartOver
+            | Self::Remove(_)
             | Self::LookBack
             | Self::Follow { from: Stream::File(_), .. }
             | Self::LookForMakers
@@ -531,7 +538,7 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Listen(_) => "subghz.listen",
-            Self::Settle { .. } | Self::Recall | Self::LookBack => "subghz.heard",
+            Self::Settle { .. } | Self::Recall | Self::StartOver | Self::Remove(_) | Self::LookBack => "subghz.heard",
             Self::Find(_) => "subghz.find",
             Self::Repeat(_) => "subghz.repeat",
             Self::Watch(_) => "subghz.status",
@@ -603,12 +610,25 @@ const fn serial(gps: Option<Serial>) -> Needs {
     }
 }
 
+/// Why something of the list goes when the next signal comes.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Goes {
+    /// There is no more room, and the oldest one makes some.
+    Oldest,
+    /// There is only room for the bits of one that nobody knows.
+    Unknown,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put a file in")]
 pub enum Found {
     Heard(Heard),
     /// The place of an old one is for a new one now.
     Forgotten(u8),
+    /// What the next signal may take away that nobody saved, said before it does.
+    GoesNext(Option<Goes>),
+    /// No card takes what is heard, so it is only here.
+    NotKept,
     /// Two rows were the same remote, which is one now and was heard so often.
     Joined {
         into: u8,

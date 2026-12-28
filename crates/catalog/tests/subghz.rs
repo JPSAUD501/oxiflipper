@@ -63,6 +63,8 @@ struct Air {
     code: Option<(Code, Meaning)>,
     /// How often the card was brought to what was heard.
     settled: u32,
+    /// How often the person began another list.
+    begun: u32,
     /// How what goes on goes on, whenever the screen makes another one of it.
     changed: Vec<How>,
 }
@@ -148,6 +150,7 @@ impl Air {
                 self.made.push((*model, *numbers, name.as_str().to_owned()));
             }
             Work::Settle { .. } => self.settled += 1,
+            Work::StartOver => (self.begun, self.on_card) = (self.begun + 1, 0),
             Work::ReadOwn => {
                 for name in &self.own {
                     let name = Name::new(name).expect("it is short");
@@ -177,13 +180,24 @@ impl Port {
     }
 
     fn open(name: &str, file: Option<&str>) -> Self {
+        Self::open_with(0, name, file)
+    }
+
+    /// With so many signals of a time before.
+    fn open_with(on_card: u8, name: &str, file: Option<&str>) -> Self {
         let mut port = Self::new();
+        port.air.on_card = on_card;
         port.device.shell.open(name, file).expect("it opens");
         port.air.run(&mut port.device);
         port.wait(3_000);
         // The person takes over, or the first Back would only stop the program that opened it.
         port.press_for(Key::Up, 50);
         port
+    }
+
+    fn listens(&self) -> bool {
+        let work = self.air.going.as_ref().map(|order| &order.work);
+        matches!(work, Some(catalog::Work::Subghz(Work::Listen(_))))
     }
 
     fn wait(&mut self, milliseconds: u32) {
@@ -348,6 +362,33 @@ fn what_was_heard_stays_until_the_person_leaves() {
     port.press_for(Key::Ok, 50);
     assert_eq!(port.device.screen(), "subghz.listen");
     assert!(port.rows() > 2 && port.air.going.is_none(), "both are there, and nothing listens");
+}
+
+#[test]
+fn a_new_listening_goes_on_with_the_list_and_only_the_person_begins_another_one() {
+    let mut port = Port::open_with(2, "subghz.listen", None);
+    assert_eq!((port.rows(), port.listens()), (2, true));
+    port.press_for(Key::Down, 50);
+    port.find(heard(2, 0x77AA));
+    assert_eq!(port.rows(), 3);
+    port.press_for(Key::Back, 50);
+    let with_choices = port.rows();
+    let new_list = |port: &mut Port| {
+        // It is the last one.
+        port.press_for(Key::Down, 5_000);
+        port.press_for(Key::Ok, 50);
+    };
+    new_list(&mut port);
+    assert_eq!(port.device.screen(), "subghz.new-list", "nobody saved them");
+    port.wait(1_000);
+    port.press_for(Key::Back, 50);
+    assert_eq!((port.rows(), port.air.begun), (with_choices, 0));
+    new_list(&mut port);
+    port.wait(1_000);
+    port.press_for(Key::Down, 50);
+    port.press_for(Key::Ok, 50);
+    port.wait(3_000);
+    assert_eq!((port.rows(), port.air.begun, port.listens()), (0, 1, true));
 }
 
 /// There is room for the code of one part, and the list, one of its rows and its name are in three. While the next one is

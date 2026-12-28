@@ -393,7 +393,7 @@ impl Subghz {
     }
 
     pub(crate) fn heard_old(&mut self, heard: &Heard) -> Step {
-        self.rows.hear(heard, Of::Air);
+        self.rows.hear(heard, Of::Beside);
         (self.heard, self.opened_of) = (heard.at, None);
         self.way.top_mut().sent = Sent::Done;
         Change::Opened.into()

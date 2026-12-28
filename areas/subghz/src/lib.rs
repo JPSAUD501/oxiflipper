@@ -80,7 +80,7 @@ use teach::{Clock, Stage};
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
-    Burst, Changes, Counter, Fault, Finding, Found, Gives, Heard, How, Inside, Kind, Learning, List, ListEdit,
+    Burst, Changes, Counter, Fault, Finding, Found, Gives, Goes, Heard, How, Inside, Kind, Learning, List, ListEdit,
     Listening, Lists, Meaning, Opened, Origin, Recording, Repeating, Sending, Serial, Setting, Sky, Stream, Strongest,
     Tables, Wants, Watching, What, Where, Which, Work, Wrong,
 };
@@ -90,7 +90,7 @@ const FOLDER: &str = "/ext/subghz";
 const ENDING: &str = ".sub";
 /// The recording that has no name yet. It is still there after the device was off.
 const DRAFT: &str = "/ext/subghz/.draft.sub";
-/// What the last listening heard, for the same reason.
+/// What was heard, for the same reason.
 const HEARD: &str = "/ext/subghz/.heard";
 
 const STAY: Step = Step::Here(Change::Stay);
@@ -133,7 +133,10 @@ pub struct Subghz {
     tables: Tables,
     /// What the last time left.
     waiting: Waiting,
-    from_card: FromCard,
+    log: Log,
+    /// A time before this one heard some of the list, maybe somewhere else.
+    has_older: bool,
+    goes_next: Option<Goes>,
     /// Something was heard under a screen of another part, and the card has to know of it.
     is_due: bool,
     /// What the repeater heard goes out now.
@@ -160,13 +163,25 @@ enum HearsFrom {
     InsideAgain,
 }
 
-/// Whether the list is what the last time heard.
-#[derive(Clone, Copy, PartialEq, Eq, Stays)]
-enum FromCard {
-    No,
-    /// Nobody read it yet.
-    Wanted,
-    Read,
+/// Where the list of what is heard is, beside the screen. One goes on from one listening to the next, also when the device
+/// was off meanwhile, until the person begins another one.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+enum Log {
+    /// The card may have one, which nobody read yet.
+    Unread,
+    /// The card has all of it.
+    Kept,
+    /// Nowhere, because no card takes it. It goes when the person leaves.
+    NotKept,
+    /// The person wants to begin another one.
+    Over,
+}
+
+impl Log {
+    /// Something has to be done with the card before anybody listens.
+    const fn is_to_come(self) -> bool {
+        matches!(self, Self::Unread | Self::Over)
+    }
 }
 
 #[derive(Clone, Copy, Default, Stays)]
@@ -265,7 +280,9 @@ impl Subghz {
             has_own: false,
             tables: Tables::default(),
             waiting: Waiting::default(),
-            from_card: FromCard::No,
+            log: Log::Unread,
+            has_older: false,
+            goes_next: None,
             is_due: false,
             repeats_now: false,
             is_unwatched: false,
@@ -282,10 +299,7 @@ impl Subghz {
     fn file(&mut self, path: &str) -> Option<Screen> {
         // Two files have no name, and screens of their own.
         Some(match path {
-            HEARD => {
-                self.from_card = FromCard::Wanted;
-                Screen::Listen { is_on: false }
-            }
+            HEARD => Screen::Listen { is_on: false },
             DRAFT => Screen::Recorded,
             _ => {
                 self.path = Line::whole(path)?;
@@ -309,6 +323,16 @@ impl Subghz {
 
     fn go(&mut self, screen: Screen) -> Step {
         self.go_to(Place::new(screen))
+    }
+
+    /// Opens the list, on the newest of what is in it when it listens.
+    fn go_listen(&mut self, is_on: bool) -> Step {
+        let count = self.rows.count(Of::Air);
+        if count == 0 {
+            self.log = Log::Unread;
+        }
+        let place = Place::new(Screen::Listen { is_on });
+        self.go_to(if is_on { place.on_row(count.saturating_sub(1)) } else { place })
     }
 
     fn go_to(&mut self, place: Place) -> Step {
@@ -428,6 +452,7 @@ impl Subghz {
     fn arrow<C: Cut>(&mut self, key: Key, touch: Touch, around: &mut Around<'_, '_, Options>) -> Option<Step> {
         let is_press = matches!(touch, Touch::Press(_));
         match (self.screen(), key) {
+            (Screen::Listen { .. }, _) if const { has::<C>(Group::List) } && self.log.is_to_come() => Some(STAY),
             (Screen::Listen { is_on: true }, _) if const { has::<C>(Group::List) } && self.rows.count(Of::Air) == 0 => {
                 match key {
                     // Whoever comes back listens anew, and has the options again.
@@ -522,7 +547,7 @@ impl Subghz {
             // What it shows is not disturbed by the same remote, and the radio is free to look again.
             Screen::Analyzer { .. } | Screen::Others | Screen::FinderOptions => None,
             _ if self.has_record() => Some(GoesOn::Recording),
-            _ if self.is_listening() => Some(GoesOn::Listening),
+            _ if self.is_listening() && !self.log.is_to_come() => Some(GoesOn::Listening),
             _ => None,
         }
     }
@@ -619,8 +644,21 @@ impl Subghz {
                 failure.and_then(|code| self.card_trouble(code)).unwrap_or(Change::Moved.into())
             }
             Work::Recall if const { has::<C>(Group::Recalls) } => {
-                self.from_card = FromCard::Read;
-                if self.rows.count(Of::Air) > 0 {
+                if failure.is_some() || ending == Ending::Stopped {
+                    self.rows.forget_all(Of::Air);
+                }
+                if ending == Ending::Stopped {
+                    return STAY;
+                }
+                self.log = if failure.is_some() { Log::NotKept } else { Log::Kept };
+                let count = self.rows.count(Of::Air);
+                self.has_older = count > 0;
+                let is_on = self.is_listening();
+                if is_on {
+                    self.way.top_mut().row = count.saturating_sub(1) as u8;
+                }
+                // To listen needs no card, and the screen says what comes of that.
+                if is_on || count > 0 {
                     return Change::Moved.into();
                 }
                 // Somebody took the card out, or the file away.
@@ -628,6 +666,18 @@ impl Subghz {
                     Some(code) => Problem::file(words::DOES_NOT_OPEN, code),
                     None => Problem::nothing_heard(),
                 })
+            }
+            Work::StartOver if const { has::<C>(Group::Recalls) } => {
+                if ending != Ending::Stopped {
+                    self.log = if failure.is_some() { Log::NotKept } else { Log::Kept };
+                }
+                Change::Moved.into()
+            }
+            Work::Remove(at) if const { has::<C>(Group::Settles) } => {
+                if ending != Ending::Stopped {
+                    self.forget(*at);
+                }
+                Change::Moved.into()
             }
             Work::LookBack if const { has::<C>(Group::Start) } => {
                 // Without a card there is nothing to offer from it.

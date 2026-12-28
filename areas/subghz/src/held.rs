@@ -2,7 +2,7 @@
 
 use core::num::NonZeroU32;
 
-use oxiflipper_design::Line;
+use oxiflipper_design::{LONGEST, Line};
 use oxiflipper_ports::codes::{
     BinRaw, Code, Codes, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Registers, Secret, Selection,
     Strength,
@@ -14,7 +14,7 @@ use oxiflipper_ui::Stays;
 use oxiflipper_ports::ears::pages::{Call, Function, Speed};
 use oxiflipper_ports::ears::weather::{Reading, Sensor, Tire, TireSensor};
 
-use crate::{Found, Gist, Heard, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows};
+use crate::{Found, Gist, Goes, Heard, Listening, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows};
 
 /// What was heard, whole, for the work that says, saves or sends it. The screen has the place of each.
 #[derive(Stays)]
@@ -30,7 +30,7 @@ pub struct Held {
     last: u8,
     /// Where the file of what was heard still has one that is not here any more, a bit for each place.
     gone: [u8; Rows::MOST.div_ceil(8)],
-    /// The file of what was heard has these, and not those of a listening before.
+    /// The file of what was heard has these. Else it is not known what it has, and nobody writes to it.
     pub(crate) is_on_card: bool,
     /// How fast the GPS turned out to speak.
     pub(crate) gps_speed: Option<NonZeroU32>,
@@ -577,10 +577,39 @@ impl Held {
         Some(oldest as u8)
     }
 
+    /// The one that goes when there is no more room. One that is saved is not lost, so those go first.
     fn oldest(&self, of: Of) -> Option<usize> {
-        let is_it = |at: &usize| self.items[*at].is_some_and(|item| item.mark.is_of(of) && !item.is_text());
         let (count, last) = (self.items.len(), usize::from(self.last));
-        (1..=count).map(|step| (last + step) % count).find(is_it)
+        let find = |is_it: fn(Item) -> bool| {
+            let is_it =
+                |at: &usize| self.items[*at].is_some_and(|item| item.mark.is_of(of) && !item.is_text() && is_it(item));
+            (1..=count).map(|step| (last + step) % count).find(is_it)
+        };
+        find(|item| item.mark.is_saved()).or_else(|| find(|_| true))
+    }
+
+    /// What the next signal of this listening may take away that nobody saved.
+    pub(crate) fn goes_next(&self, how: &Listening) -> Option<Goes> {
+        let all = || self.items.iter().flatten().filter(|item| item.mark.is_of(Of::Air) && !item.is_text());
+        let has_pages = all().any(|item| matches!(item.slim, Slim::Page { .. }));
+        // The text of a page takes places too.
+        let places = if has_pages { 1 + (4 * LONGEST).div_ceil(Item::LETTERS) } else { 1 };
+        let free = self.items.iter().filter(|item| item.is_none()).count();
+        let is_saved = |item: &&Item| item.mark.is_saved();
+        let is_short = free + all().filter(is_saved).count() < places;
+        if how.when_full == WhenFull::RemoveOld && is_short && !all().all(|item| item.mark.is_saved()) {
+            return Some(Goes::Oldest);
+        }
+        let has_unknown = all().any(|item| item.is_bits() && !item.mark.is_saved());
+        (how.finds_unknown && has_unknown).then_some(Goes::Unknown)
+    }
+
+    /// The person does not want this one any more.
+    pub(crate) fn remove(&mut self, at: u8) {
+        if self.items.get(usize::from(at)).copied().flatten().is_some_and(|item| !item.is_text()) {
+            self.free(at.into());
+            self.set_gone(at.into(), true);
+        }
     }
 
     /// The same as [`Held::keep`], for a report. What a sensor says takes the place of what it said before.
@@ -666,6 +695,13 @@ impl Held {
             self.last = at;
         }
         Some(gone as u8)
+    }
+
+    /// Another list of what is heard begins. What the card still has of this one goes with its file.
+    pub(crate) fn begin_list(&mut self) {
+        self.forget(Of::Air);
+        self.gone.fill(0);
+        self.is_on_card = false;
     }
 
     /// Another list of this kind begins.

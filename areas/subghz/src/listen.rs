@@ -4,12 +4,12 @@
 
 use oxiflipper_design::{
     Action, Battery, Content, Detail, Found as Choices, Gauge, Icon, Key, Line, List, Mark, Message, Name, Picture,
-    Progress, Row, Signal, Status, Text, Touch, View,
+    Progress, Question, Row, Signal, Status, Text, Touch, View,
 };
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, settings::Settings, words::common};
 
 use crate::{
-    About, Chosen, FromCard, Gist, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, STAY, Samples, Screen,
+    About, Chosen, Gist, Goes, Gps, Heard, HearsFrom, Log, Modulation, Of, Options, Place, STAY, Samples, Screen,
     Subghz, What, heard,
     make::NEW,
     part::{Cut, Group, has},
@@ -27,6 +27,13 @@ const CLOSE: Both = Both("Close to here", "Aqui perto");
 const UNKNOWN_TOO: Both = Both("Close to here. Unknown ones too", "Aqui perto. Desconhecidos também");
 const QUIET: Both = Both("Try another frequency", "Tente outra frequência");
 const LISTEN_MORE: Both = Both("Listen more", "Ouvir mais");
+const NEW_LIST: Both = Both("New list", "Nova lista");
+/// Without a card, before anything comes, and once the list is all that there is of it.
+const NOT_KEPT: Both = Both("Stays only until you leave", "Fica só até você sair");
+const LOST_ON_LEAVING: Both = Both("Lost on leaving", "Some ao sair");
+/// What the next signal takes away.
+const OLDEST_GOES: Both = Both("Full, oldest goes", "Cheia, sai o antigo");
+const ONE_UNKNOWN: Both = Both("Keeps 1 unknown", "Só 1 sem tipo");
 const REMOTE_HEARD: Both = Both("Remote heard", "Controle ouvido");
 const SENSOR_HEARD: Both = Both("Sensor heard", "Sensor ouvido");
 const PAGE_HEARD: Both = Both("Page heard", "Página ouvida");
@@ -81,7 +88,7 @@ impl Signals {
 }
 
 /// The rows that come after what was heard, once nothing listens any more.
-pub(crate) const AFTER: [Both; 3] = [LISTEN_MORE, words::RECORD, words::OPTIONS];
+pub(crate) const AFTER: [Both; 4] = [LISTEN_MORE, words::RECORD, words::OPTIONS, NEW_LIST];
 
 /// What can be done with one that was heard.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -109,10 +116,22 @@ pub(crate) fn long(hertz: u32) -> Text<12> {
 impl Subghz {
     /// How many signals nobody saved, of this time or else of the last one.
     fn unsaved(&self) -> usize {
-        match self.rows.count(Of::Air) {
-            0 => self.waiting.heard.into(),
-            _ => self.rows.iter(Of::Air).filter(|row| !row.is_saved()).count(),
+        if self.log == Log::Unread || self.rows.count(Of::Air) == 0 {
+            return self.waiting.heard.into();
         }
+        self.not_saved()
+    }
+
+    fn not_saved(&self) -> usize {
+        self.rows.iter(Of::Air).filter(|row| !row.is_saved()).count()
+    }
+
+    /// Begins another list, and listens. One that no card has is only left, because a card that is there by now may have
+    /// a list that the person did not see here.
+    fn begin_list(&mut self) -> Step {
+        self.log = if self.log == Log::NotKept { Log::Unread } else { Log::Over };
+        *self.way.top_mut() = Place::new(Screen::Listen { is_on: true });
+        Change::Opened.into()
     }
 
     pub(crate) fn signals(&self) -> impl Iterator<Item = Signals> + use<> {
@@ -189,7 +208,8 @@ impl Subghz {
             Screen::Repeated => self.rows.count(Of::Repeated),
             Screen::Decode { .. } => self.rows.count(Of::Recording),
             Screen::Found => self.choices().count(),
-            Screen::Listen { is_on: false } if self.from_card == FromCard::Wanted => 0,
+            Screen::Listen { .. } if self.log.is_to_come() => 0,
+            Screen::NewList => 2,
             Screen::Listen { is_on } => {
                 let count = self.rows.count(Of::Air);
                 if is_on || count == 0 { count } else { count + AFTER.len() }
@@ -209,7 +229,7 @@ impl Subghz {
                     if let Some(first) = around.options.first() {
                         around.options.frequency = first;
                     }
-                    self.go(Screen::Listen { is_on: true })
+                    self.go_listen(true)
                 }
                 Some(Signals::Record) => self.go_record(),
                 Some(Signals::Find) => self.go(Screen::Analyzer { is_on: true }),
@@ -220,12 +240,7 @@ impl Subghz {
                 }
                 Some(Signals::Radio) => self.go(Screen::Radio),
                 Some(Signals::Repeater) => self.go(Screen::Repeater { is_on: false }),
-                Some(Signals::Heard) => {
-                    if self.rows.count(Of::Air) == 0 {
-                        self.from_card = FromCard::Wanted;
-                    }
-                    self.go(Screen::Listen { is_on: false })
-                }
+                Some(Signals::Heard) => self.go_listen(false),
                 Some(Signals::Recording) => {
                     (self.samples, self.opened_of) = (Samples::default(), None);
                     self.go(Screen::Recorded)
@@ -235,6 +250,12 @@ impl Subghz {
                 self.rows.remove(self.heard, false);
                 self.leave()
             }
+            Screen::NewList if row == 0 => self.leave(),
+            Screen::NewList => {
+                self.way.pop();
+                self.begin_list()
+            }
+            Screen::Listen { .. } if self.log.is_to_come() => STAY,
             Screen::Found => match self.choices().nth(row) {
                 Some(Choice::Save) => self.go_names(About::Heard),
                 Some(Choice::Send) => {
@@ -267,6 +288,8 @@ impl Subghz {
                     }
                     Some(1) => self.go_record(),
                     Some(2) => self.go(Screen::Options),
+                    Some(3) if self.not_saved() > 0 => self.go(Screen::NewList),
+                    Some(3) => self.begin_list(),
                     _ => Change::Stay.into(),
                 }
             }
@@ -289,6 +312,7 @@ impl Subghz {
                 to.view("", &View::new(sight.say(words::SIGNALS), Content::List(list)));
             }
             Screen::Listen { is_on } if const { has::<C>(Group::List) } => self.show_listen(is_on, to, sight),
+            Screen::NewList if const { has::<C>(Group::List) } => self.show_new_list(to, sight),
             Screen::Decode { is_on } if const { has::<C>(Group::Inside) } => self.show_decode(is_on, to, sight),
             Screen::Found if const { has::<C>(Group::Found) } => self.show_found(to, sight),
             Screen::Removed if const { has::<C>(Group::Found) } => self.show_removed(to, sight),
@@ -307,22 +331,27 @@ impl Subghz {
     }
 
     fn show_listen(&self, is_on: bool, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        if !is_on && self.from_card == FromCard::Wanted {
+        if self.log.is_to_come() {
             let loading = Content::Loading(sight.say(common::OPENING));
-            return to.view("listen.opening", &View::new(sight.say(words::HEARD), loading));
+            return to.view("listen", &View::new(sight.say(words::HEARD), loading));
         }
         let options = sight.options;
         let frequency = short(options.frequency.get());
-        // What was heard the last time may have come from anywhere.
-        let is_anywhere = options.hop.strength().is_some() || self.from_card == FromCard::Read;
-        let title = match (is_on, is_anywhere) {
-            _ if self.rows.is_full() && !is_on => Line::of(sight.say(FULL)),
-            (true, true) => Line::of(sight.say(HOPPING)),
-            (false, true) => Line::of(sight.say(words::HEARD)),
-            (true, false) => {
+        let hops = options.hop.strength().is_some();
+        let title = match (is_on, self.goes_next) {
+            (true, Some(goes)) => Line::of(sight.say(match goes {
+                Goes::Oldest => OLDEST_GOES,
+                Goes::Unknown => ONE_UNKNOWN,
+            })),
+            (false, _) if self.log == Log::NotKept && self.not_saved() > 0 => Line::of(sight.say(LOST_ON_LEAVING)),
+            (false, _) if self.rows.is_full() => Line::of(sight.say(FULL)),
+            (true, _) if hops => Line::of(sight.say(HOPPING)),
+            // What was heard another time may have come from anywhere.
+            (false, _) if hops || self.has_older => Line::of(sight.say(words::HEARD)),
+            (true, _) => {
                 Line::from_format(format_args!("{} {}", sight.say(Both("Listening", "Ouvindo")), frequency.as_str()))
             }
-            (false, false) => {
+            (false, _) => {
                 Line::from_format(format_args!("{} {}", sight.say(Both("Heard at", "Ouvido em")), frequency.as_str()))
             }
         };
@@ -357,6 +386,26 @@ impl Subghz {
         to.view("listen", &View { back, status, ..View::new(title.as_str(), Content::List(list)) });
     }
 
+    fn show_new_list(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let answers = [
+            Action::press(sight.say(Both("Keep", "Manter"))),
+            Action::press(sight.say(Both("Start over", "Recomeçar"))).commits(),
+        ];
+        let count = self.not_saved();
+        let not_saved = if count == 1 { Both("not saved", "não salvo") } else { Both("not saved", "não salvos") };
+        let thing = Line::from_format(format_args!("{count} {}", sight.say(not_saved)));
+        let question = Question {
+            icon: Icon::Radio,
+            thing: Name(thing.as_str()),
+            words: "",
+            by: "",
+            answers: &answers,
+            selected: self.row(),
+        };
+        let title = sight.say(Both("New list?", "Nova lista?"));
+        to.view("new-list", &View::new(title, Content::Question(question)));
+    }
+
     fn show_what_is_not_usual(&self, sight: &Sight<'_, Options>) -> Line {
         let modulation = &sight.options.modulation;
         let name = modulation.as_str();
@@ -366,6 +415,9 @@ impl Subghz {
         }
         if self.is_quiet {
             return Line::of(sight.say(QUIET));
+        }
+        if self.log == Log::NotKept {
+            return Line::of(sight.say(NOT_KEPT));
         }
         match (*modulation == Chosen::Ours(Modulation::Am650), self.hears_from == HearsFrom::Outside) {
             (true, true) => Line::of(sight.say(words::OUTSIDE_RADIO)),

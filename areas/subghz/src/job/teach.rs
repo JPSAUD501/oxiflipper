@@ -14,7 +14,7 @@ use oxiflipper_ports::{Clock, Files, Radio};
 
 use super::air::{Catcher, Caught, There, Tuner};
 use super::card::each;
-use super::{SIGNALS, Trouble, log, owner, read, secret, without};
+use super::{SIGNALS, Trouble, owner, read, secret, without};
 use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, WhenFull, report::Senses};
 
 /// What a remote of KeeLoq has as its button while it says its seed.
@@ -45,6 +45,7 @@ pub async fn learn(
             None => return Err(without(files, Refused::NoMaker).await),
         },
     };
+    held.forget(Of::Beside);
     let frequency = how.setting.frequency;
     let mut catcher = Catcher::new(codes, frequency, Selection::ALL, Senses::default(), false, &mut []);
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
@@ -73,20 +74,15 @@ pub async fn learn(
                         strength: there.loudness(),
                         when: clock.date(),
                         place: None,
-                        of: Of::Air,
+                        of: Of::Beside,
                     };
                     let mut news = [None, None];
                     let mut places = news.iter_mut();
-                    let at = held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
+                    held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
                         if let Some(place) = places.next() {
                             *place = Some(found);
                         }
                     });
-                    // The screen goes on once it knows, and nobody waits for the card after that.
-                    if let Some(at) = at {
-                        held.note(at, moment.strength, false);
-                        let _ = log::keep(files, held, at, None).await;
-                    }
                     for found in news.into_iter().flatten() {
                         tell.fact(found).await;
                     }

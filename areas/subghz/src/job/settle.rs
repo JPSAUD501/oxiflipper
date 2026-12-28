@@ -56,7 +56,8 @@ impl Then for WithCard {
             for into in 0..Rows::MOST as u8 {
                 while let Some(gone) = held.join(codes, into) {
                     tell.fact(Found::Joined { into, gone, times: held.times(into) }).await;
-                    let _ = log::join(files, held, into, gone).await;
+                    let done = log::join(files, held, into, gone).await;
+                    is_there(done, held, tell).await;
                 }
             }
             settle(how.saves_all, files, cipher, codes, held, tell).await?;
@@ -108,6 +109,23 @@ impl Then for Under {
     }
 }
 
+/// Without its card the list is still here, and only lost with the area. The screen says so before the person leaves.
+async fn is_there(done: Result<(), Trouble>, held: &mut Held, tell: &Tell<'_, Found>) {
+    if done.is_err() {
+        held.is_on_card = false;
+        tell.fact(Found::NotKept).await;
+    }
+}
+
+/// Forgets one that the person removed.
+pub async fn remove(at: u8, files: &mut Files<'_>, held: &mut Held, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    held.remove(at);
+    let done = log::forget(files, held, at).await;
+    is_there(done, held, tell).await;
+    held.settled(at);
+    Ok(())
+}
+
 /// Brings the card to what is held. When this is stopped halfway, the rest is still due.
 pub async fn settle(
     saves_all: bool,
@@ -119,8 +137,8 @@ pub async fn settle(
 ) -> Result<(), Trouble> {
     while let Some((at, due)) = held.next_due() {
         if due == Due::GONE {
-            // Without a card the list is still here, and only lost with the area.
-            let _ = log::forget(files, held, at).await;
+            let done = log::forget(files, held, at).await;
+            is_there(done, held, tell).await;
             held.settled(at);
             continue;
         }
@@ -137,7 +155,8 @@ pub async fn settle(
         let is_new = due.is_new();
         let name =
             if saves_all && is_new && !held.is_saved(at) { Some(autosave(at, files, held).await?) } else { None };
-        let _ = log::keep(files, held, at, name.as_ref().map(Line::as_str)).await;
+        let done = log::keep(files, held, at, name.as_ref().map(Line::as_str)).await;
+        is_there(done, held, tell).await;
         held.settled(at);
         if !is_new || held.is_saved(at) {
             continue;
@@ -148,7 +167,8 @@ pub async fn settle(
         };
         if let Some(name) = known {
             held.saved(at);
-            let _ = log::keep(files, held, at, Some(name.as_str())).await;
+            let done = log::keep(files, held, at, Some(name.as_str())).await;
+            is_there(done, held, tell).await;
             tell.fact(Found::Named { at, name }).await;
         }
     }

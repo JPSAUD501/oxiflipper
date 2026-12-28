@@ -22,8 +22,8 @@ use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, report, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
-    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report, Reports, Sending,
-    Setting, What, WhenFull, Where, Which, Work, report::Senses,
+    Found, Goes, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report, Reports,
+    Sending, Setting, What, WhenFull, Where, Which, Work, report::Senses,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -303,6 +303,15 @@ pub async fn keep(
     Some((at?, is_again))
 }
 
+/// Says what the next signal may take away, whenever that is something else than before.
+async fn warn(how: &Listening, held: &Held, said: &mut Option<Goes>, tell: &Tell<'_, Found>) {
+    let goes = held.goes_next(how);
+    if goes != *said {
+        *said = goes;
+        tell.fact(Found::GoesNext(goes)).await;
+    }
+}
+
 /// Gives the place of the first one when it is over with it.
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub(super) async fn listen<T: Then>(
@@ -326,7 +335,9 @@ pub(super) async fn listen<T: Then>(
         catcher.hop(over, files, |_| true).await;
     }
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, clock.now()));
+    let mut goes_next = None;
     loop {
+        warn(how, held, &mut goes_next, tell).await;
         let used = tuner.go(radio, catcher.frequency).await?;
         let mut there = There::new(radio, clock, used);
         loop {
@@ -378,6 +389,7 @@ pub(super) async fn listen<T: Then>(
             }
             held.note(at, moment.strength, is_again);
             T::settle(how.saves_all, files, cipher, codes, held, tell).await?;
+            warn(how, held, &mut goes_next, tell).await;
         }
         drop(there);
         catcher.reset(codes);
@@ -557,6 +569,9 @@ pub async fn record(
     let mut tuner = tuner?;
     let used = tuner.go(radio, how.setting.frequency).await?;
     let (preset, modulation) = (tuner.preset, tuner.modulation);
+    if how.after.is_none() {
+        held.forget(Of::Beside);
+    }
     let begin = async || {
         if let Some(tenths) = how.after
             && let Some(draft) = Draft::go_on(path, tenths, files).await?
@@ -636,7 +651,7 @@ async fn fill(
         if let Some(code) = code {
             let frequency = how.setting.frequency;
             let (strength, when) = (there.loudness(), clock.date());
-            let moment = Moment { frequency, modulation, strength, when, place: None, of: Of::Air };
+            let moment = Moment { frequency, modulation, strength, when, place: None, of: Of::Beside };
             // The recording goes on without a place for what is in it.
             keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await;
         }
