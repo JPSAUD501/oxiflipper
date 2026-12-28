@@ -6,7 +6,7 @@ mod common;
 
 use common::{Boot, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_rescue::{Journal, Notes, PAGE, State};
-use oxiflipper_update::End;
+use oxiflipper_update::{End, Reason, Step};
 
 const SETTING: (&str, &[u8]) = (".int/.desktop.settings", b"the settings of the person");
 
@@ -165,11 +165,15 @@ fn a_cut_while_the_card_is_written_loses_no_file() {
     let from = whole.card.written();
     whole.update().expect("an update that nobody cuts");
     let writes = whole.card.written() - from;
+    let mut told = Vec::new();
     for at in 0..writes {
         let mut flipper = prepare();
         flipper.card.fail_after(at, oxiflipper_storage::Fault::Gone);
         // A card that is pulled out is the harder case: the flash still takes what comes after it.
-        _ = flipper.update();
+        match flipper.update() {
+            Err(problem) | Ok(End::Ours(Some(problem))) => told.push((problem.step, problem.reason)),
+            Ok(_) => {}
+        }
         flipper.chip.restart();
         assert_eq!(settle(&mut flipper), Boot::Firmware, "at {at}");
         flipper.ask("new");
@@ -187,6 +191,12 @@ fn a_cut_while_the_card_is_written_loses_no_file() {
         assert_eq!(file("b/four.txt").as_deref(), Some("4"), "at {at}");
         assert_eq!(file(SETTING.0).map(String::into_bytes).as_deref(), Some(SETTING.1), "at {at}");
     }
+    // The person hears in which step the card was gone, and whether it was to be read or written.
+    assert!(told.iter().all(|(_, reason)| matches!(reason, Reason::CardRead | Reason::CardWrite)), "{told:?}");
+    told.retain(|(_, reason)| *reason == Reason::CardWrite);
+    told.dedup();
+    let steps: Vec<_> = told.into_iter().map(|(step, _)| step).collect();
+    assert_eq!(steps, [Step::Save, Step::Files, Step::Clean, Step::Files]);
 }
 
 /// The firmware is there and only its files are not, so a package that is gone or broken is no reason to try forever.

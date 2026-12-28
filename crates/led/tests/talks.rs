@@ -6,6 +6,7 @@
 
 use oxiflipper_area_ibutton as ibutton;
 use oxiflipper_area_infrared::{self as infrared, State, What};
+use oxiflipper_area_nfc as nfc;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_client::{
@@ -26,6 +27,7 @@ use oxiflipper_protocol::oxi::{ActorWay, ProblemCode};
 use oxiflipper_storage::Stamp;
 use oxiflipper_subghz::Engine;
 use oxiflipper_ui::{Condition, Ending, Language, Order, Settings, Shell, Told, Work as _};
+use oxiflipper_ultralight::Model;
 use prost::Message as _;
 
 type System = oxiflipper_catalog::System<Heap>;
@@ -33,6 +35,9 @@ type System = oxiflipper_catalog::System<Heap>;
 const TV: &str = "/ext/infrared/TV.ir";
 const GATE: &str = "/ext/subghz/Gate.sub";
 const DOOR: &str = "/ext/ibutton/Door.ibtn";
+const BADGE: &str = "/ext/nfc/Badge.nfc";
+/// The device cannot be this one.
+const BANK: &str = "/ext/nfc/Bank.nfc";
 const OK: &str = "OK";
 const REFUSED: &str = "ERROR_APP_CMD_ERROR";
 const NOT_RUNNING: &str = "ERROR_APP_NOT_RUNNING";
@@ -51,6 +56,8 @@ struct Flipper {
     question: Option<u32>,
     /// The next one that sends is refused like this.
     barred: Option<Barred>,
+    /// The file is there, and what the next one that sends finds in it is no signal.
+    is_damaged: bool,
     /// One that sends once takes this long, in milliseconds.
     takes: u64,
     until: u64,
@@ -71,6 +78,7 @@ impl Flipper {
             acted: Vec::new(),
             question: None,
             barred: None,
+            is_damaged: false,
             takes: 0,
             until: 0,
         }
@@ -194,6 +202,9 @@ impl Flipper {
     fn end(&mut self, order: &Order<Work>, ending: Ending) {
         self.acts = None;
         self.shell.tell(order.number, Told::Over(ending));
+        if self.shell.is_unfinished(order.number) {
+            return;
+        }
         let end = match ending {
             Ending::Done => End::Done,
             Ending::Stopped => End::Stopped,
@@ -240,6 +251,9 @@ impl Flipper {
                     "Mute" | "#2" => "Mute",
                     _ => return missing,
                 };
+                if core::mem::take(&mut self.is_damaged) {
+                    return Some(Ending::Failed(ProblemCode::Damaged));
+                }
                 let is_held = *how == infrared::How::Held;
                 return self.act(order, format!("{button} {how:?}"), (!is_held).then_some(self.takes));
             }
@@ -255,6 +269,9 @@ impl Flipper {
                     tell(Found::Subghz(subghz::Found::Barred(barred)));
                     return Some(Ending::Failed(ProblemCode::Region));
                 }
+                if core::mem::take(&mut self.is_damaged) {
+                    return Some(Ending::Failed(ProblemCode::Damaged));
+                }
                 let is_held = sending.how == subghz::How::Held;
                 return self.act(order, format!("Gate {:?}", sending.how), (!is_held).then_some(self.takes));
             }
@@ -266,6 +283,19 @@ impl Flipper {
             }
             Work::Ibutton(ibutton::Work::Use { seconds: 0, .. }) => {
                 return self.act(order, "Door".into(), None);
+            }
+            Work::Nfc(nfc::Work::Begin | nfc::Work::Know { .. }) => {}
+            Work::Nfc(nfc::Work::Open { path, .. }) => {
+                let Some(card) = card(path) else { return missing };
+                tell(Found::Nfc(nfc::Found::Card(card)));
+            }
+            Work::Nfc(nfc::Work::Use { of: nfc::Source::File(path), seconds: 0, .. }) => {
+                let card = card(path).expect("it was opened");
+                if card.kind == nfc::Kind::Bank {
+                    return Some(Ending::Failed(ProblemCode::Unsupported));
+                }
+                tell(Found::Nfc(nfc::Found::Card(card)));
+                return self.act(order, "Badge".into(), None);
             }
             other => panic!("nobody asked for this: {}", other.name()),
         }
@@ -284,6 +314,16 @@ fn gate() -> subghz::Opened {
 
 fn door() -> oxiflipper_ibutton::Key {
     oxiflipper_ibutton::Key::Dallas(Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22])))
+}
+
+fn card(path: &Line) -> Option<nfc::InHand> {
+    let kind = match path.as_str() {
+        BADGE => nfc::Kind::Ultralight { model: Model::Ntag215, is_large: false },
+        BANK => nfc::Kind::Bank,
+        _ => return None,
+    };
+    let uid = nfc::Uid::new(&[0x04, 0x3C, 0x11, 0x52, 0x6A, 0x71, 0x80]);
+    Some(nfc::InHand { path: Some(path.clone()), revision: 1, ..nfc::InHand::new(kind, uid) })
 }
 
 fn start(name: &str) -> Content {
@@ -360,6 +400,11 @@ fn a_phone_uses_a_remote_by_the_names_and_the_places_of_its_buttons() {
         assert_eq!(flipper.say(phone, unknown), [REFUSED]);
         assert_eq!(flipper.say(phone, error()), ["0 "], "nothing is wrong with the file");
     }
+    for press in [press, tap] {
+        flipper.is_damaged = true;
+        assert_eq!(flipper.say(phone, press("Power", 0)), [REFUSED]);
+        assert_eq!(flipper.say(phone, error()), ["3 Cannot load button data"]);
+    }
     assert_eq!(flipper.say(phone, load(TV)), [REFUSED], "a second file");
     assert_eq!(flipper.say(phone, data()), [REFUSED]);
     assert_eq!(flipper.say(phone, press("Mute", 0)), [OK], "and it goes on after all of that");
@@ -433,6 +478,10 @@ fn a_phone_sends_a_saved_signal_while_its_button_is_down() {
     assert_eq!(flipper.say(phone, press("", 0)), [REFUSED]);
     assert_eq!(flipper.say(phone, error()), ["2 Transmission on this frequency is restricted in your region"]);
 
+    flipper.is_damaged = true;
+    assert_eq!(flipper.say(phone, press("", 0)), [REFUSED]);
+    assert_eq!(flipper.say(phone, error()), ["3 Error in protocol parameters description"]);
+
     // One that sends once is on its way when it is answered, and the same message stops it.
     flipper.takes = 2_000;
     assert_eq!(flipper.say(phone, tap("", 0)), [OK]);
@@ -448,21 +497,46 @@ fn a_phone_sends_a_saved_signal_while_its_button_is_down() {
 
 #[test]
 fn the_device_is_the_key_that_a_phone_chose() {
-    let (mut flipper, phone) = Flipper::with_phone();
-    assert_eq!(flipper.say(phone, start("iButton")), [OK, "started"]);
-    assert_eq!(flipper.say(phone, load("/ext/ibutton/None.ibtn")), [REFUSED]);
-    assert_eq!(flipper.say(phone, error()), ["1 Cannot load key file"]);
-    assert_eq!(flipper.say(phone, load(DOOR)), [OK]);
-    flipper.wait(120_000);
-    assert_eq!(flipper.acts.as_deref(), Some("Door"), "for as long as the phone wants");
-    assert_eq!(flipper.shell.look(0).name(), "ibutton.use");
-    assert_eq!(flipper.say(phone, load(DOOR)), [REFUSED]);
-    for other in [press("", 0), tap("", 0), release(), data()] {
-        assert_eq!(flipper.say(phone, other), [REFUSED]);
+    for (app, none, file, acts, screen) in [
+        ("iButton", "/ext/ibutton/None.ibtn", DOOR, "Door", "ibutton.use"),
+        ("NFC", "/ext/nfc/None.nfc", BADGE, "Badge", "nfc.use"),
+    ] {
+        let (mut flipper, phone) = Flipper::with_phone();
+        assert_eq!(flipper.say(phone, start(app)), [OK, "started"]);
+        assert_eq!(flipper.say(phone, load(none)), [REFUSED]);
+        assert_eq!(flipper.say(phone, error()), ["1 Cannot load key file"]);
+        assert_eq!(flipper.say(phone, load(file)), [OK]);
+        flipper.wait(120_000);
+        assert_eq!(flipper.acts.as_deref(), Some(acts), "for as long as the phone wants");
+        assert_eq!(flipper.shell.look(0).name(), screen);
+        assert_eq!(flipper.say(phone, load(file)), [REFUSED]);
+        assert_eq!(flipper.say(phone, error()), ["0 "], "nothing is wrong with the file");
+        for other in [press("", 0), tap("", 0), release(), data()] {
+            assert_eq!(flipper.say(phone, other), [REFUSED]);
+        }
+        assert_eq!(flipper.acts.as_deref(), Some(acts), "what it refuses changes nothing");
+        assert_eq!(flipper.say(phone, exit()), [OK, "closed"]);
+        assert_eq!((flipper.acts.take(), flipper.shell.look(0).name()), (None, "home.favorites"));
     }
-    assert_eq!(flipper.acts.as_deref(), Some("Door"), "what it refuses changes nothing");
-    assert_eq!(flipper.say(phone, exit()), [OK, "closed"]);
-    assert_eq!((flipper.acts.take(), flipper.shell.look(0).name()), (None, "home.favorites"));
+}
+
+#[test]
+fn a_card_that_the_device_cannot_be_closes_the_app_and_says_why() {
+    let (mut flipper, phone) = Flipper::with_phone();
+    assert_eq!(flipper.say(phone, start("NFC")), [OK, "started"]);
+    assert_eq!(flipper.say(phone, load(BANK)), [OK, "closed"]);
+    assert_eq!(flipper.say(phone, error()), ["1 Cannot load key file"]);
+    assert!(flipper.acted.is_empty());
+    assert_eq!(flipper.say(phone, status()), ["free"]);
+}
+
+/// As much as upstream takes in one message (**Read** in its `application.options`).
+#[test]
+fn a_name_and_an_argument_as_long_as_they_can_be_are_heard_whole() {
+    let (mut flipper, phone) = Flipper::with_phone();
+    let long = "a".repeat(512);
+    assert_eq!(flipper.say(phone, start_with(&long, &long)), ["ERROR_INVALID_PARAMETERS"]);
+    assert_eq!(flipper.say(phone, start_with("infrared", TV)), [OK], "and it goes on after that");
 }
 
 #[test]
@@ -475,11 +549,11 @@ fn what_a_phone_holds_ends_with_the_connection_with_the_lock_and_with_back() {
         assert!(flipper.acts.is_some());
         (flipper, phone)
     };
-    for (name, path) in [("Sub-GHz", GATE), ("Infrared", TV), ("iButton", DOOR)] {
+    for (name, path) in [("Sub-GHz", GATE), ("Infrared", TV), ("iButton", DOOR), ("NFC", BADGE)] {
         let (mut flipper, phone) = Flipper::with_phone();
         assert_eq!(flipper.say(phone, start(name)), [OK, "started"]);
         assert_eq!(flipper.say(phone, load(path)), [OK]);
-        // A key has no button, and is there already.
+        // A card and a key have no button, and are there already.
         flipper.say(phone, press("", 0));
         assert!(flipper.acts.is_some());
         flipper.link.close(phone);

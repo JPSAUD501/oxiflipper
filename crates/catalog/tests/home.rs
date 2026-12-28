@@ -12,6 +12,8 @@ use std::{
 
 use oxiflipper_animations::Piece;
 use oxiflipper_area_home as home;
+use oxiflipper_area_ibutton as ibutton;
+use oxiflipper_area_nfc as nfc;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
 use oxiflipper_files::Place;
@@ -27,7 +29,7 @@ use oxiflipper_shortcuts::{List, OLD_MENU, each, edit};
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
     Edit, Ending, Favorites, Language, Order, SdCard, Target, Ticket, Told,
-    options::Number,
+    options::{Choice as _, Number},
     settings::{Menu, NextOne, OpensOn},
 };
 
@@ -44,13 +46,15 @@ struct Card {
     desks: [Desk; 2],
     mods: Pretend,
     jobs: u32,
+    /// The key that the device is now, and until when.
+    used: Option<(u32, u32)>,
 }
 
 impl Card {
     fn with(paths: impl Iterator<Item = String>) -> Self {
         let chip = Chip::new();
         paths.for_each(|path| chip.card.put(&path, b"Filetype: something"));
-        Self { chip, desks: [Desk::new(), Desk::new()], mods: Pretend::new(), jobs: 0 }
+        Self { chip, desks: [Desk::new(), Desk::new()], mods: Pretend::new(), jobs: 0, used: None }
     }
 
     fn files(&self) -> Files<'_> {
@@ -88,12 +92,29 @@ impl Card {
                 kept(device, list).is_done();
             }
         }
+        if let Some((number, _)) = self.used.take_if(|(_, until)| device.now >= *until) {
+            device.shell.tell(number, Told::Over(Ending::Done));
+        }
         let begin = |_: &Ticket| {
             self.jobs += 1;
             Some(self.jobs)
         };
         let Some(Order { number, work, .. }) = device.next(begin) else { return };
-        let Work::Home(work) = work else { return };
+        let work = match work {
+            Work::Home(work) => work,
+            Work::Nfc(nfc::Work::Open { path }) => {
+                let uid = nfc::Uid::new(&[0x04, 0x3C, 0x11, 0x52, 0x6A, 0x71, 0x80]);
+                let card = nfc::InHand { path: Some(path), revision: 1, ..nfc::InHand::new(nfc::Kind::Type4, uid) };
+                device.shell.tell(number, Told::Found(Found::Nfc(nfc::Found::Card(card))));
+                device.shell.tell(number, Told::Over(Ending::Done));
+                return;
+            }
+            // It ends by itself, which is what closes its screen.
+            Work::Ibutton(ibutton::Work::Use { seconds, .. }) => {
+                return self.used = Some((number, device.now + seconds * 1000));
+            }
+            _ => return,
+        };
         let mut all = Vec::new();
         let (files, mods) = (&mut self.files(), &mut Mods::new(&self.mods));
         let done = self.run(home::run(files, mods, &work, &System::has_screen, &mut |found| all.push(found)));
@@ -244,6 +265,24 @@ fn a_long_shelf_goes_by_whole_and_in_order() {
 }
 
 #[test]
+fn the_cards_and_the_keys_are_on_one_shelf_and_each_opens_where_it_belongs() {
+    let files = ["nfc/Office.nfc", "nfc/Notes.txt", "nfc/assets/Codes.nfc", "lfrfid/Casa.rfid", "ibutton/Door.ibtn"];
+    let mut card = Card::with(files.map(String::from).into_iter());
+    let mut device = card.device();
+    card.press(&mut device, &[Key::Right, Key::Right]);
+    let names: Vec<_> = device.rows().into_iter().map(|(name, _)| name).collect();
+    assert_eq!(
+        (device.screen().as_str(), names),
+        ("home.cards", ["Casa", "Door", "Office", "Card tools"].map(String::from).to_vec())
+    );
+    for area in ["rfid", "ibutton", "nfc"] {
+        card.press(&mut device, &[Key::Ok]);
+        assert_eq!(device.screen().split('.').next(), Some(area));
+        card.press(&mut device, &[Key::Back, Key::Down]);
+    }
+}
+
+#[test]
 fn a_favorite_whose_file_is_gone_can_be_put_away_and_brought_back() {
     let mut card = Card::with(["infrared/TV.ir", "nfc/Office.nfc"].map(String::from).into_iter());
     let theirs = "/ext/infrared/TV.ir\n/ext/subghz/Gate.sub\n/ext/nfc/Office.nfc\n";
@@ -279,6 +318,22 @@ fn a_signal_used_from_the_favorites_closes_after_the_time_that_was_chosen() {
     device.shell.down(Key::Ok, device.now);
     device.wait_and(3_000, &mut |device| card.serve(device));
     assert_eq!(device.screen(), "subghz.gate");
+}
+
+#[test]
+fn a_card_or_a_key_from_the_favorites_is_there_for_the_time_that_was_chosen() {
+    let used = [("nfc/Office.nfc", "nfc.use"), ("lfrfid/Casa.rfid", "rfid.use"), ("ibutton/Door.ibtn", "ibutton.use")];
+    for (path, screen) in used {
+        let mut card = Card::with(std::iter::once(path.to_owned()));
+        card.chip.card.put("favorites.txt", format!("/ext/{path}\n").as_bytes());
+        let mut device = card.device();
+        device.shell.settings.files.closes_after = Number::near(5);
+        device.press_for(Key::Ok, HOLD, &mut |device| card.serve(device));
+        device.wait_and(4_000, &mut |device| card.serve(device));
+        assert_eq!(device.screen(), screen);
+        device.wait_and(1_500, &mut |device| card.serve(device));
+        assert_eq!(device.screen(), "home.favorites", "after {screen}");
+    }
 }
 
 #[test]
@@ -611,6 +666,44 @@ fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
     assert_eq!(points(&mut device), of_level);
     device.press_for(Key::Ok, 50, &mut |_| {});
     assert_ne!(points(&mut device), of_level);
+}
+
+#[test]
+fn every_arrow_moves_in_every_style_of_the_menu_and_the_other_one_goes_back() {
+    let mut card = Card::with(std::iter::empty());
+    for (menu, turn) in Menu::ALL.iter().flat_map(|menu| Turn::ALL.map(|turn| (*menu, turn))) {
+        if menu == Menu::Tabs {
+            continue;
+        }
+        let mut device = Device::new(System::default(), turn, Language::English);
+        device.shell.settings.look.menu = menu;
+        device.shell.settings.home.knows_arrows = true;
+        device.wait_and(500, &mut |device| card.serve(device));
+        card.press(&mut device, &[Key::Ok]);
+        assert_eq!(device.screen(), "home.menu");
+        // That one is upright however the device is held, and so are the arrows for whoever looks at it.
+        let seen = |key| if menu == Menu::Vertical { turn.key(Turn::Portrait.pressed(key)) } else { key };
+        for (there, back) in [(Key::Down, Key::Up), (Key::Right, Key::Left)].map(|(a, b)| (seen(a), seen(b))) {
+            let from = device.selected();
+            card.press(&mut device, &[there]);
+            assert_ne!(device.selected(), from, "{there:?}, {menu:?}, {turn:?}");
+            card.press(&mut device, &[back]);
+            assert_eq!(device.selected(), from, "{there:?} and {back:?}, {menu:?}, {turn:?}");
+        }
+    }
+}
+
+#[test]
+fn a_person_puts_typing_in_the_menu_by_the_name_that_they_know() {
+    let mut card = Card::with(std::iter::empty());
+    card.run(edit(&mut card.files(), List::Menu, &Edit::Add { at: 0, target: Target::Place(Text::of("badusb")) }))
+        .expect("room");
+    let mut device = card.device();
+    device.shell.open("home.more", None).expect("a screen");
+    device.wait_and(500, &mut |device| card.serve(device));
+    assert_eq!(device.selected(), "BadUSB");
+    card.press(&mut device, &[Key::Ok]);
+    assert_eq!(device.screen(), "badusb");
 }
 
 #[test]
