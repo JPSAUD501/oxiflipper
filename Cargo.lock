@@ -2963,6 +2963,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
+ "oxiflipper-ports",
  "oxiflipper-signal",
  "oxiflipper-ui",
 ]

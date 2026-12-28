@@ -85,17 +85,17 @@ impl Contact for IButton<'_> {
         host.slot(Slot { low, look, rest }).await
     }
 
-    async fn be<K: Answering + Send>(&mut self, _permit: &impl Permit, key: &mut K) -> Infallible {
+    async fn be(&mut self, _permit: &dyn Permit, key: &mut (dyn Answering + Send)) -> Infallible {
         self.end();
         self.feed = None;
         ibutton::be_key(self.wire.reborrow(), key).await
     }
 
-    async fn talk(&mut self, _permit: &impl Permit, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
+    async fn talk(&mut self, _permit: &dyn Permit, mut pulses: &mut dyn Iterator<Item = Pulse>) -> Result<(), Late> {
         self.end();
         self.feed = None;
         let Wire { contact, timer, pull, .. } = self.wire.reborrow();
-        ibutton::talk(timer, self.ear.dma.reborrow(), contact, pull, pulses).await.map_err(|_| Late)
+        ibutton::talk(timer, self.ear.dma.reborrow(), contact, pull, &mut pulses).await.map_err(|_| Late)
     }
 
     fn ear(&mut self) -> &mut dyn Ear {

@@ -9,7 +9,12 @@
 #![deny(unsafe_code)]
 
 pub mod badusb;
+mod begun;
 pub mod door;
 pub mod entry;
 pub mod infrared;
+mod key_pins;
 pub mod ports;
+
+pub use begun::Begun;
+pub use key_pins::KeyPins;

@@ -95,6 +95,7 @@ mod ports {
     pub mod contact;
     pub mod ear;
     pub mod files;
+    pub mod key_pins;
 }
 #[path = "../src/power.rs"]
 mod power;
@@ -132,6 +133,8 @@ mod turns;
 mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
@@ -140,7 +143,7 @@ use board::Board;
 use display::Display;
 use header::five_volts;
 use keys::Keys;
-use ports::{clock::Ticking, contact::IButton, ear::InfraredEar, files::OwnDesk};
+use ports::{clock::Ticking, contact::IButton, ear::InfraredEar, files::OwnDesk, key_pins::KeyPins};
 use rooms::Rooms;
 use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Ear, Lane, Rings, ibutton::Wire};
@@ -345,8 +348,11 @@ async fn work(arena: &'static Arena, shared: &'static Shared, desk: OwnDesk, roo
                 comparator: bench.rfid_comparator.reborrow(),
                 pin: bench.rfid_in.reborrow(),
             };
-            let contact = &mut IButton::new(wire, ear);
-            let mut bench = area::Bench { contact, files: Files::new(desk.card()), clock: &Ticking, shelf };
+            // As a part from the card gets them, which has no driver in it.
+            let pins: &mut dyn oxiflipper_firmware_modules::KeyPins =
+                &mut defmt::unwrap!(KeyPins::new(IButton::new(wire, ear), arena));
+            let mut bench =
+                area::Bench { contact: &mut { pins }, files: Files::new(desk.card()), clock: &Ticking, shelf };
             let tell = running.tell();
             let (permit, stop) = (permit.as_ref(), running.stop());
             let does = running.run(&Ticking, || async {

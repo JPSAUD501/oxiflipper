@@ -23,6 +23,7 @@ pub mod files;
 pub mod gps;
 pub mod key_cable;
 pub mod key_chip;
+pub mod key_pins;
 pub mod keyboard;
 pub mod links;
 pub mod log;
