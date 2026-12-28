@@ -3,13 +3,11 @@
 //! Text with more than one kind of letter: some of its words in another weight, or turned over, and letters that an app
 //! brings.
 
-use core::str::CharIndices;
-
 use crate::{
     Drawing,
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
-    letters::{Align, JOINED, LINE, Name, Weight, is_between},
+    letters::{self, Align, JOINED, LINE, Name, Weight, is_between},
 };
 
 /// Some words of a text that are written alike. The next ones go on right after them, so a space between two words is in
@@ -55,12 +53,12 @@ struct Letters<'a> {
     spans: &'a [Span<'a>],
     at: usize,
     start: usize,
-    rest: CharIndices<'a>,
+    rest: letters::Letters<'a>,
 }
 
 fn letters<'a>(spans: &'a [Span<'a>], (at, start): Place) -> Letters<'a> {
     let rest = spans.get(at).and_then(|span| span.text.get(start..)).unwrap_or("");
-    Letters { spans, at, start, rest: rest.char_indices() }
+    Letters { spans, at, start, rest: letters::letters(rest) }
 }
 
 impl Iterator for Letters<'_> {
@@ -73,7 +71,7 @@ impl Iterator for Letters<'_> {
                 return Some(((self.at, self.start + byte), letter));
             }
             let span = self.spans.get(self.at + 1)?;
-            (self.at, self.start, self.rest) = (self.at + 1, 0, span.text.char_indices());
+            (self.at, self.start, self.rest) = (self.at + 1, 0, letters::letters(span.text));
         }
     }
 }
@@ -187,7 +185,7 @@ impl<'a> Font<'a> {
 
     /// How wide the text is, without the gap after its last letter.
     pub fn width(&self, text: &str) -> i32 {
-        text.chars().map(|letter| self.width_of(letter) + self.gap).sum::<i32>()
+        letters::only_letters(text).map(|letter| self.width_of(letter) + self.gap).sum::<i32>()
             - if text.is_empty() { 0 } else { self.gap }
     }
 }
@@ -248,7 +246,7 @@ impl Canvas<'_> {
     pub fn write_with(&mut self, font: &Font<'_>, text: &str, x: i32, y: i32, align: Align) {
         let mut left = align.left(x, font.width(text));
         let sight = self.columns_in_sight();
-        for letter in text.chars() {
+        for letter in letters::only_letters(text) {
             let width = font.width_of(letter);
             let is_seen = left < sight.end && left.saturating_add(width) > sight.start;
             match font.find(letter) {

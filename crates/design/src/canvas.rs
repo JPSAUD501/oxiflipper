@@ -9,7 +9,7 @@ use crate::{
     frame::{Fit, Frame, HEIGHT, Ink, NamesRead, WIDTH},
     glide::Trail,
     keys::{Key, Turn},
-    letters::{Weight, letters},
+    letters::{Weight, only_letters},
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
     passage::Stage,
     scene::Past,
@@ -470,7 +470,7 @@ impl<'f> Canvas<'f> {
     /// that nobody would see. Here nothing does, so a picture where OK needs them is broken.
     pub(crate) fn need_clear(&mut self, words: &str) {
         let mut was_space = !words.is_empty();
-        let is_clear = letters(words).all(|(_, letter)| {
+        let is_clear = only_letters(words).all(|letter| {
             let is_space = matches!(letter, ' ' | '\n');
             let is_seen = if is_space { !was_space } else { Weight::Regular.has(letter) };
             was_space = is_space;
@@ -520,7 +520,7 @@ impl<'f> Canvas<'f> {
     /// For the words of a key: there have to be some, and all of them can be read.
     pub(crate) fn need_words(&mut self, words: &str) {
         let is_read = |letter: char| letter == ' ' || Weight::Regular.has(letter);
-        if words.bytes().all(|byte| byte == b' ') || !words.chars().all(is_read) {
+        if words.bytes().all(|byte| byte == b' ') || !only_letters(words).all(is_read) {
             self.worsen(Fit::Broken);
         }
     }
@@ -603,6 +603,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// The place on the display, when it is in sight.
+    #[inline(always)]
     fn on_display(&self, x: i32, y: i32) -> Option<(usize, usize)> {
         if !self.visible.contains(x, y) {
             return None;

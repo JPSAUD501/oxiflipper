@@ -14,6 +14,7 @@ use crate::{
     curve::{fall, mix, part as part_of, settle},
     frame::Ink,
     keys::{HOLD, Key, Turn},
+    letters::only_letters,
     motion::FRAME,
     numerals::{NUMERAL_HEIGHT, Size, numerals_width},
     theme::Face,
@@ -552,7 +553,7 @@ impl Canvas<'_> {
         let before = before.as_str();
         let (tall, wide) = (size.times() * NUMERAL_HEIGHT, |text: &str| size.times() * numerals_width(text));
         // Digit by digit when each has the place of the one before it, and else all of it about the same middle.
-        let is_ours = !self.fits_in_theme(text.chars(), Face::Numerals, place.width / size.times());
+        let is_ours = !self.fits_in_theme(only_letters(text), Face::Numerals, place.width / size.times());
         let is_alike = is_ours && wide(text) == wide(before) && text.len() == before.len();
         let room = place.width.max(wide(before));
         let window = Area { x: place.x + (place.width - room) / 2, width: room, height: tall, ..place };

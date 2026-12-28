@@ -570,10 +570,12 @@ impl Frame {
         &mut self.stage
     }
 
+    #[inline(always)]
     pub fn is_dark(&self, x: usize, y: usize) -> bool {
         x < WIDTH && y < HEIGHT && self.strips[y / STRIP_ROWS * WIDTH + x] & 1 << (y % STRIP_ROWS) != 0
     }
 
+    #[inline(always)]
     pub(crate) fn dot(&mut self, x: usize, y: usize, ink: Ink) {
         if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) {
             ink.put(byte, 1 << (y % STRIP_ROWS));
