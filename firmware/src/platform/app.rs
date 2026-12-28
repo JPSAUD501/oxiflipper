@@ -349,6 +349,7 @@ impl Body {
             color: color.map(|Rgb { red, green, blue }| [red, green, blue].into()),
             display: self.backlight.get().filter(|_| is_on).map(|percent| (u16::from(percent) * 255 / 100) as u8),
             is_alone: false,
+            blinks: false,
         });
     }
 

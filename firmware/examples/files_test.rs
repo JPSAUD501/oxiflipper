@@ -109,6 +109,8 @@ mod sleep;
 mod speaker;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "../src/tasks.rs"]
+mod tasks;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/trial.rs"]

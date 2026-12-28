@@ -7,7 +7,7 @@ use core::task::{Context, Poll};
 use oxiflipper_bluetooth::Address;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{
-    Deed, LinkTrouble, LinkWay, Links, Peer, PeerKind, Permit, Stack, StackKind, StackVersion, Which as Whom,
+    Deed, Holder, LinkTrouble, LinkWay, Links, Peer, PeerKind, Permit, Stack, StackKind, StackVersion, Which as Whom,
 };
 use oxiflipper_second_core::{Book, Kind, Known, Stack as Found, Version};
 
@@ -110,15 +110,20 @@ impl Links for Everybody<'_> {
 }
 
 fn peer(known: &Known, is_here: bool) -> Peer {
+    let (kind, name) = name(known);
+    Peer { id: id_of_paired(known.number), name, kind, way: LinkWay::Bluetooth, is_here, seen: known.seen }
+}
+
+/// What a person calls it, which has said no name.
+pub fn name(known: &Known) -> (PeerKind, Holder) {
     let Address([.., high, low]) = known.device.address;
-    let (kind, name) = match known.book {
+    match known.book {
         Book::Phones => (PeerKind::Phone, Text::from_format(format_args!("Phone {high:02X}{low:02X}"))),
         // Whatever takes a keyboard.
         Book::Remote | Book::Scripts => {
             (PeerKind::Unknown, Text::from_format(format_args!("Bluetooth {high:02X}{low:02X}")))
         }
-    };
-    Peer { id: id_of_paired(known.number), name, kind, way: LinkWay::Bluetooth, is_here, seen: known.seen }
+    }
 }
 
 const fn version(Version { major, minor, patch }: Version, kind: Kind) -> StackVersion {

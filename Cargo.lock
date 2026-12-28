@@ -2924,6 +2924,7 @@ dependencies = [
  "oxiflipper-app-cable",
  "oxiflipper-app-cards",
  "oxiflipper-app-nfc",
+ "oxiflipper-area-diagnostics",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-bridge",

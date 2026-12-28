@@ -175,6 +175,8 @@ pub struct Bluetooth {
     /// What a test found.
     pub count: Signal<Raw, u32>,
     pub strength: Signal<Raw, i16>,
+    /// The test that somebody ordered does not go on.
+    pub test_refused: Signal<Raw, ()>,
 }
 
 impl Bluetooth {
@@ -203,6 +205,7 @@ impl Bluetooth {
             lost: Signal::new(),
             count: Signal::new(),
             strength: Signal::new(),
+            test_refused: Signal::new(),
         }
     }
 
@@ -466,7 +469,7 @@ impl Giver {
     }
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "bluetooth")]
 pub async fn run(
     mailbox: Peri<'static, IPCC>,
     core: &'static SecondCore,
@@ -676,6 +679,7 @@ impl Driver {
                     Ask::Order(Order::Test(test)) => {
                         if host.test(test).is_err() {
                             defmt::warn!("this stack or this role has no tests");
+                            bluetooth.test_refused.signal(());
                         }
                     }
                     Ask::List => host.list(),
@@ -808,6 +812,7 @@ fn pass_on(bluetooth: &Bluetooth, role: &Role, news: News<'_>) {
         }
         News::Counted(count) => bluetooth.count.signal(count),
         News::Strength(dbm) => bluetooth.strength.signal(dbm),
+        News::TestRefused => bluetooth.test_refused.signal(()),
         News::BeaconRefused => bluetooth.beacon_refused.signal(()),
         News::Impossible(Refusal { command, status }) => {
             defmt::warn!("no room for the services of an app: {=u16:#x} gave {=u8:#x}", command, status);

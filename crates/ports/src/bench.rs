@@ -2,8 +2,9 @@
 
 //! The parts of the device as whoever tests it uses them: one by one, and with nothing in between.
 //!
-//! None of these waits, except for a [`Reader`], which wakes the one who asked. Each `rest` gives back what was there
-//! before the test, and a job calls it however it ends.
+//! None of these waits. What takes a while goes on by itself, and a `poll_` wakes whoever asked how it went. Each `rest`
+//! gives back what was there before the test, and a job calls it however it ends. A part that somebody else has refuses, and
+//! says who that is.
 
 use core::fmt;
 use core::task::{Context, Poll};
@@ -38,10 +39,9 @@ pub trait Inside {
     /// Who has the pins of the log now, when it is not the log.
     fn log_pins_user(&self) -> Option<Holder>;
 
-    /// Nothing when a chip does not answer.
-    fn power(&self) -> Option<Power>;
+    fn power(&self) -> Result<Power, Refused>;
 
-    /// The registers of the charger and of the gauge, and none after the last.
+    /// The registers of the charger and of the gauge, and none after the last. A chip that does not answer has none.
     fn register(&self, at: usize) -> Option<Register>;
 
     /// What was drawn in the last second.
@@ -169,6 +169,10 @@ pub trait Body {
 
     fn panel(&mut self, panel: Panel);
 
+    /// Why something of it is not as it was told, as far as that is known by now. A chip on a bus says so a moment later,
+    /// and what cannot be read back is for the person to see, to hear and to feel.
+    fn check(&mut self) -> Result<(), Refused>;
+
     /// All of it is as the settings have it.
     fn rest(&mut self);
 }
@@ -196,7 +200,14 @@ pub trait Air {
     /// The same.
     fn send(&mut self, wave: &Wave, permit: &dyn Permit) -> Result<u32, Refused>;
 
+    /// Goes on with it, so whoever has a test calls this each time that it is woken. Ready when all that there was to send
+    /// went out, and when the radio cannot go on.
+    fn poll_end(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Refused>>;
+
     fn sample(&mut self) -> Sample;
+
+    /// Ends the test, and is ready with how many packets there were. Bluetooth only says that then.
+    fn poll_count(&mut self, cx: &mut Context<'_>) -> Poll<u32>;
 
     /// The radio is off, and whoever was connected can connect again.
     fn rest(&mut self);
@@ -258,34 +269,53 @@ pub enum Pattern {
     Zeros,
 }
 
-/// Why a radio does not do it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+/// Why a part does not do it.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub enum Refused {
     /// It is not allowed where the person is.
     Region,
     /// Nobody said where the person is.
     NoRegion,
-    /// This radio, or its program, cannot.
+    /// This part, or its program, cannot.
     Unsupported,
-    Busy,
+    /// Somebody else has it. The name is empty when nobody knows it.
+    Busy(Holder),
+    /// There is no memory left for it.
+    NoRoom,
     /// It does not answer.
     Failed,
+    /// The same, and the pins have no 5 V, which it may live on.
+    NoFiveVolts,
+    /// It answers, and does not get where it was told to go.
+    Stuck,
+    /// It answers, and says something else than a good one does.
+    Wrong(Wrong),
+}
+
+/// What a part said and what it had to say, as its data sheet writes it.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Wrong {
+    /// The register, or what it is about.
+    pub what: Text<24>,
+    pub measured: u32,
+    pub expected: u32,
 }
 
 /// How a test of a radio goes.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Sample {
     pub dbm: i8,
-    /// That came or went.
-    pub packets: u32,
-    /// All that there was to send went out.
-    pub is_over: bool,
+    /// That came or went, as far as somebody counts them while the test goes on.
+    pub packets: Option<u32>,
 }
 
 /// The coil for tags, with nothing said on it.
 pub trait Coil {
     /// Turns the field on, or changes it.
     fn field(&mut self, field: Field, permit: &dyn Permit) -> Result<(), Refused>;
+
+    /// Ready when the field does not come, or is gone although nobody turned it off.
+    fn poll_lost(&mut self, cx: &mut Context<'_>) -> Poll<Refused>;
 
     fn rest(&mut self);
 }
@@ -305,7 +335,12 @@ pub trait Cable {
     fn look(&self) -> Look;
 
     /// What there is from now on. Two that are equal do nothing, except that another `starts` connects it again.
+    ///
+    /// A program that is on the cable, or another job, keeps it unless the plug takes it over.
     fn set(&mut self, plug: Plug) -> Result<(), Refused>;
+
+    /// Why it is not that, or not any more. A computer that does not look is no reason.
+    fn check(&self) -> Result<(), Refused>;
 
     /// As it was before the first [`set`](Self::set). Another one may come a moment later.
     fn rest(&mut self);
@@ -316,6 +351,8 @@ pub struct Plug {
     pub role: Role,
     pub is_connected: bool,
     pub starts: u8,
+    /// The person said that whoever has the cable loses it.
+    pub takes_over: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

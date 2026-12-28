@@ -69,7 +69,7 @@ impl Usb {
             UsbRole::OtherId => Role::OtherId,
             UsbRole::LoginKey => Role::LoginKey,
         };
-        let plug = Some(Plug { role, is_connected: !asked.is_disconnected, starts: 0 });
+        let plug = Some(Plug { role, is_connected: !asked.is_disconnected, starts: 0, takes_over: false });
         Ok(Self { plug, has_set: true, ..Self::new(0) })
     }
 
@@ -91,7 +91,7 @@ impl Usb {
         self.plug.unwrap_or_else(|| {
             let look = self.look.as_ref();
             let role = look.and_then(|look| look.role).unwrap_or(Role::OnePort);
-            Plug { role, is_connected: look.is_none_or(|look| look.is_connected), starts: 0 }
+            Plug { role, is_connected: look.is_none_or(|look| look.is_connected), starts: 0, takes_over: false }
         })
     }
 
@@ -179,7 +179,11 @@ impl Page for Usb {
             let row = *row;
             if is_ok && *selected == 1 {
                 self.taken = None;
-                return self.does(row);
+                let then = self.does(row);
+                if let Some(plug) = &mut self.plug {
+                    plug.takes_over = true;
+                }
+                return then;
             }
             if is_ok || touch == Touch::Press(Key::Back) {
                 self.taken = None;
@@ -463,7 +467,7 @@ pub(crate) fn scenes(give: &mut Give<'_>) {
     give("looking", Place::Usb, Screen::Usb(Usb::new(0)));
     give("", Place::Usb, usb(0, Some(look(true, true)), None, None));
     give("no-cable", Place::Usb, usb(1, Some(look(false, false)), None, None));
-    let plug = Some(Plug { role: Role::Keyboard, is_connected: true, starts: 0 });
+    let plug = Some(Plug { role: Role::Keyboard, is_connected: true, starts: 0, takes_over: false });
     give("changed", Place::Usb, usb(5, Some(Look { role: Some(Role::Keyboard), ..look(true, true) }), plug, None));
     give("smart-card", Place::Usb, usb(8, Some(look(true, true)), None, None));
     let user = Holder::of("Flipper Lab");

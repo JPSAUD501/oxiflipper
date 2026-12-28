@@ -9,7 +9,6 @@ mod areas;
 mod arena;
 mod bench;
 mod beside;
-#[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
 mod board;
 mod bus;
@@ -30,6 +29,8 @@ mod held;
 mod interface;
 mod interrupts;
 mod kept;
+#[expect(dead_code, reason = "no task runs the jobs yet")]
+mod jobs;
 mod keys;
 mod light;
 mod log;
@@ -55,6 +56,8 @@ mod sleep;
 mod speaker;
 mod start;
 mod strip;
+#[expect(dead_code, reason = "no test is opened yet")]
+mod tasks;
 mod time;
 mod trial;
 mod turns;

@@ -423,7 +423,7 @@ impl<R: Copy> bench::Reader for CardPort<'_, R> {
     /// The person opened this, so the cable is theirs.
     fn insert(&mut self, answer_to_reset: &'static [u8], _: &dyn Permit) -> Result<(), Refused> {
         let hello = Atr::read(answer_to_reset).map_err(|_| Refused::Unsupported)?;
-        let claim = self.users.claim(self.who, By::Person, self.role).map_err(|_| Refused::Busy)?;
+        let claim = self.users.claim(self.who, By::Person, self.role).map_err(|user| Refused::Busy(user.name()))?;
         self.claim = Some(claim);
         self.cards.insert(hello);
         Ok(())

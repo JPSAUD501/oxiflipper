@@ -5,6 +5,7 @@
 use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
+use oxiflipper_choices::Choices;
 use oxiflipper_header::Line;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{KeyDesk, Pool};
@@ -12,7 +13,7 @@ use oxiflipper_services::{kept::LogPort, log::Level};
 
 use crate::{
     arena::Arena,
-    beside::beyond,
+    beside::{beside, beyond},
     bluetooth,
     board::{self, Board},
     cage::{self, Seat},
@@ -83,7 +84,7 @@ fn take_apart() -> (Parts, SCB) {
 
 /// The first task, which starts the others. They run once it is done. What only tasks share is made here: they take turns
 /// in one interrupt, so it does not have to be `Sync`.
-#[embassy_executor::task]
+#[embassy_executor::task(name = "start")]
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
@@ -120,7 +121,8 @@ async fn begin(parts: Parts) {
     let (finder, links) = air(roles, store, arena);
     presence::start(tasks, shared, roles, store, desks.pairings, &ports::clock::Ticking);
     let country = platform::region::start(identity.region);
-    let choices = platform::settings::start(tasks, keeper, desks.settings, store, country);
+    let choices = choices(store, arena);
+    platform::settings::start(tasks, keeper, desks.settings, choices, country);
     let given = Given {
         shared,
         clock: &ports::clock::Ticking,
@@ -170,8 +172,8 @@ struct Owners {
 fn owners(shared: &'static Shared, arena: &'static Arena) -> Owners {
     Owners {
         store: defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core)),
-        pool: defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new())),
-        cipher: defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new())),
+        pool: defmt::unwrap!(beyond!(Pool, arena)).write(Pool::new()),
+        cipher: defmt::unwrap!(beyond!(KeyDesk, arena)).write(KeyDesk::new()),
         foreman: defmt::unwrap!(beyond!(jobs::Foreman, arena)).write(jobs::Foreman::new()),
     }
 }
@@ -180,6 +182,12 @@ fn owners(shared: &'static Shared, arena: &'static Arena) -> Owners {
 #[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
     defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+}
+
+/// As the owners.
+#[inline(never)]
+fn choices(store: &'static Store, arena: &'static Arena) -> &'static Choices {
+    defmt::unwrap!(beside!(Choices, arena)).write(Choices::new(store))
 }
 
 /// What goes on by itself in the second core's radio, and who is there. The beacon that the person left on goes out from

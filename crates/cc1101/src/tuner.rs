@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Airtime, Board, Direct, Failed, Frequency, LONGEST_PACKET, Packets, Payload, Preset, Radio, Received, Receiving,
-    Rules, Sending, Strength, Trouble, Tuned,
+    Airtime, Board, Direct, Failed, Frequency, LONGEST_PACKET, Packets, Path, Payload, Preset, Radio, Received,
+    Receiving, Rules, Sending, Strength, Trouble, Tuned,
 };
 
 /// Where a chip is tuned, and how it listens and sends there.
@@ -24,6 +24,7 @@ pub struct Tuner<'a, B: Board, M> {
     doing: Option<Doing<'a, B, M>>,
     /// What the chip has while it does not rest.
     preset: Option<Preset<M>>,
+    path: Option<Path>,
 }
 
 enum Doing<'a, B: Board, M> {
@@ -56,12 +57,12 @@ impl<B: Board, M> Doing<'_, B, M> {
 
 impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
     pub const fn new(radio: Radio<B>) -> Self {
-        Self { doing: Some(Doing::Resting(radio)), preset: None }
+        Self { doing: Some(Doing::Resting(radio)), preset: None, path: None }
     }
 
     /// One that has no chip yet.
     pub const fn empty() -> Self {
-        Self { doing: None, preset: None }
+        Self { doing: None, preset: None, path: None }
     }
 
     /// Stops whatever the chip does, and gives it to the other one, if this one has it.
@@ -71,20 +72,26 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         }
     }
 
+    /// As [`Tuned::through`], from the next [`tune`](Self::tune) on.
+    pub fn through(&mut self, path: Option<Path>) {
+        self.path = path;
+    }
+
     /// Goes there and is silent. The chip is asked whether it got there, also when it was there already.
     pub fn tune(&mut self, to: &Station<M>) -> Result<(), Trouble> {
+        let path = self.path;
         let has_preset = self.preset.replace(to.preset) == Some(to.preset);
         self.step(|doing| {
             let radio = match doing.silent() {
                 Ok(tuned) if has_preset => match tuned.retune(to.frequency) {
-                    Ok(tuned) => return Ok(Doing::Silent(tuned)),
+                    Ok(tuned) => return Ok(Doing::Silent(tuned.through(path))),
                     // One that forgot what it knew may take it all again.
                     Err(failed) => failed.radio,
                 },
                 Ok(tuned) => tuned.off(),
                 Err(failed) => failed.radio,
             };
-            radio.tune(&to.preset, to.frequency).map(Doing::Silent)
+            radio.tune(&to.preset, to.frequency).map(|tuned| Doing::Silent(tuned.through(path)))
         })
     }
 

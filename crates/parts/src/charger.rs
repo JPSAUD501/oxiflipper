@@ -96,6 +96,11 @@ pub enum Phase {
 pub struct Faults(u8);
 
 impl Faults {
+    /// The whole register.
+    pub const fn bits(self) -> u8 {
+        self.0
+    }
+
     /// The 5 V broke down: too much was taken from them, or the battery is nearly empty.
     pub const fn five_volts(self) -> bool {
         self.0 & 1 << 6 != 0

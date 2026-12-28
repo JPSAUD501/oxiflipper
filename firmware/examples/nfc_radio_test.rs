@@ -207,7 +207,7 @@ async fn timed<T>(job: impl Future<Output = T>) -> T {
 const fn digit(fault: Fault) -> u32 {
     match fault {
         Fault::Bus => 1,
-        Fault::WrongChip => 2,
+        Fault::WrongChip(_) => 2,
         Fault::Oscillator => 3,
         Fault::Stuck => 4,
     }

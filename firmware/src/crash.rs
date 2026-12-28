@@ -164,6 +164,13 @@ fn radio_core() -> RadioCore {
     }
 }
 
+/// The deepest that the stack ever went, and all of it, in bytes. Every task and `main` are on the same one.
+#[expect(dead_code, reason = "no test is opened yet")]
+pub fn stack() -> (u32, u32) {
+    let all = addr_of!(_stack_start) as u32 - guard().end;
+    (all - stack_left(), all)
+}
+
 /// How much of the stack was never used, in bytes.
 pub fn stack_left() -> u32 {
     /// What cortex-m-rt fills it with at the start.

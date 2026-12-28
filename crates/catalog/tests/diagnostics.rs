@@ -12,12 +12,13 @@ use std::task::{Context, Poll, Waker};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_diagnostics::{self as diagnostics, Held, Melody, What, card, job};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key, Line, Turn};
+use oxiflipper_design::{Key, Line, Text, Turn};
 use oxiflipper_infrared::{Encoder, Message, Protocol};
 use oxiflipper_ports::{
     self as ports, Desk, Slot,
     bench::{
-        self, Bluetooth, Charging, Field, Look, Panel, Path, Plug, Refused, Rgb, Role, Sample, Says, Subghz, Wave,
+        self, Bluetooth, Charging, Field, Look, Panel, Path, Pattern, Plug, Refused, Rgb, Role, Sample, Says, Subghz,
+        Wave, Wrong,
     },
     serve,
 };
@@ -60,7 +61,9 @@ struct Parts {
     device: oxiflipper_pretend::Device,
     desks: [Desk; 2],
     did: RefCell<Vec<Did>>,
-    refuses: Cell<Option<Refused>>,
+    refuses: RefCell<Option<Refused>>,
+    /// What goes wrong while a test is on.
+    breaks: RefCell<Option<Refused>>,
     /// What the computer is about to ask of the smart card.
     commands: RefCell<VecDeque<Vec<u8>>>,
     asked: ports::WakerSlot,
@@ -77,7 +80,8 @@ impl Bench {
             device: oxiflipper_pretend::Device::new(),
             desks: [Desk::new(), Desk::new()],
             did: RefCell::default(),
-            refuses: Cell::new(None),
+            refuses: RefCell::default(),
+            breaks: RefCell::default(),
             commands: RefCell::default(),
             asked: ports::WakerSlot::new(),
             plug: Cell::new(None),
@@ -101,7 +105,7 @@ impl Bench {
     }
 
     fn may(&self, did: Did) -> Result<(), Refused> {
-        self.0.refuses.get().map_or(Ok(()), Err)?;
+        self.0.refuses.borrow().clone().map_or(Ok(()), Err)?;
         self.note(did);
         Ok(())
     }
@@ -149,10 +153,10 @@ impl bench::Inside for Bench {
         None
     }
 
-    fn power(&self) -> Option<bench::Power> {
+    fn power(&self) -> Result<bench::Power, Refused> {
         let (battery_millivolts, input_millivolts, limit_millivolts) = (3900, 0, 4208);
         let (percent, state, milliamps, is_limited) = (80, Charging::Drains, 60, false);
-        Some(bench::Power {
+        Ok(bench::Power {
             percent,
             state,
             milliamps,
@@ -203,6 +207,10 @@ impl bench::Body for Bench {
         self.note(Did::Panel(panel));
     }
 
+    fn check(&mut self) -> Result<(), Refused> {
+        self.0.breaks.borrow().clone().map_or(Ok(()), Err)
+    }
+
     fn rest(&mut self) {
         self.note(Did::Rest);
     }
@@ -217,8 +225,16 @@ impl bench::Air for Bench {
         self.tuned(wave, Did::Send(*wave))
     }
 
+    fn poll_end(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Refused>> {
+        self.0.breaks.borrow().clone().map_or(Poll::Pending, |why| Poll::Ready(Err(why)))
+    }
+
     fn sample(&mut self) -> Sample {
-        Sample { dbm: -70, packets: 12, is_over: false }
+        Sample { dbm: -70, packets: None }
+    }
+
+    fn poll_count(&mut self, _: &mut Context<'_>) -> Poll<u32> {
+        Poll::Ready(12)
     }
 
     fn rest(&mut self) {
@@ -229,6 +245,10 @@ impl bench::Air for Bench {
 impl bench::Coil for Bench {
     fn field(&mut self, field: Field, _: &dyn ports::Permit) -> Result<(), Refused> {
         self.may(Did::Field(field))
+    }
+
+    fn poll_lost(&mut self, _: &mut Context<'_>) -> Poll<Refused> {
+        self.0.breaks.borrow().clone().map_or(Poll::Pending, Poll::Ready)
     }
 
     fn rest(&mut self) {
@@ -252,6 +272,10 @@ impl bench::Cable for Bench {
     fn set(&mut self, plug: Plug) -> Result<(), Refused> {
         self.0.plug.set(Some(plug));
         self.may(Did::Plug(plug))
+    }
+
+    fn check(&self) -> Result<(), Refused> {
+        self.0.breaks.borrow().clone().map_or(Ok(()), Err)
     }
 
     fn rest(&mut self) {
@@ -473,6 +497,10 @@ const fn channel(channel: u8) -> Wave {
     Wave::Bluetooth { channel, says: Bluetooth::Carrier { power: 0 } }
 }
 
+const fn packets(channel: u8) -> Wave {
+    Wave::Bluetooth { channel, says: Bluetooth::Packets { power: 0, is_fast: false, pattern: Pattern::Prbs9 } }
+}
+
 /// What sends: where it is, the keys that begin it, what that does, and after how many seconds it ends.
 fn senders() -> [(&'static str, &'static [Key], Did, u32); 5] {
     use Key::{Down, Ok};
@@ -552,6 +580,21 @@ fn a_carrier_that_hops_goes_to_the_next_channel_every_two_seconds() {
     assert_eq!(desktop.did(), [19, 20, 21, 22].map(|at| Did::Send(channel(at))));
 }
 
+/// Bluetooth only says it once the test is over, and the person ended that.
+#[test]
+fn how_many_packets_there_were_is_there_after_the_test() {
+    let mut desktop = Desktop::at("diagnostics.bluetooth");
+    // The row of the test, the one of packets, and back to where it listens.
+    desktop.press(&[Key::Down, Key::Down, Key::Down, Key::Right, Key::Right, Key::Up, Key::Up, Key::Up, Key::Ok]);
+    desktop.wait(1000);
+    let shows = |desktop: &mut Desktop| {
+        desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content)).contains("12")
+    };
+    assert_eq!((desktop.did(), shows(&mut desktop)), (vec![Did::Listen(packets(19))], false));
+    desktop.press(&[Key::Back]);
+    assert_eq!((desktop.did(), shows(&mut desktop)), (vec![Did::Rest], true));
+}
+
 #[test]
 fn what_the_radio_may_not_send_says_why() {
     let outside = [Key::Up, Key::Right, Key::Down, Key::Down, Key::Ok];
@@ -562,7 +605,7 @@ fn what_the_radio_may_not_send_says_why() {
     ];
     for (why, keys, screen, words, code) in ways {
         let mut desktop = Desktop::at("diagnostics.subghz");
-        desktop.world.bench.0.refuses.set(Some(why));
+        desktop.world.bench.0.refuses.replace(Some(why));
         desktop.press(keys);
         assert_eq!(desktop.device.screen(), format!("diagnostics.subghz.{screen}"));
         assert_eq!(desktop.world.ended, [Ending::Failed(code)]);
@@ -573,20 +616,58 @@ fn what_the_radio_may_not_send_says_why() {
     }
 }
 
+/// Whether it does not begin, or ends in the middle.
+#[test]
+fn a_part_that_does_not_do_it_says_who_has_it_or_what_it_measured() {
+    let wrong = Refused::Wrong(Wrong { what: Text::of("VERSION"), measured: 0, expected: 0x14 });
+    let ways = [
+        (Refused::Busy(bench::Holder::of("Infrared")), "Infrared is using it", ProblemCode::Busy),
+        (wrong, "VERSION is 00, not 14", ProblemCode::Failed),
+        (Refused::Failed, "It does not answer", ProblemCode::Failed),
+    ];
+    let senders = senders().map(|(name, keys, ..)| (name, keys, true));
+    let light = ("diagnostics.light", &[Key::Down, Key::Ok][..], false);
+    let usb = ("diagnostics.usb", &[Key::Down, Key::Ok][..], true);
+    for (name, keys, can_refuse) in senders.into_iter().chain([light, usb]) {
+        for ((why, words, code), is_at_once) in ways.iter().flat_map(|way| [(way, true), (way, false)]) {
+            if is_at_once && !can_refuse || !is_at_once && name == "diagnostics.usb.card" {
+                continue;
+            }
+            let mut desktop = Desktop::at(name);
+            let parts = &desktop.world.bench.0;
+            let how = if is_at_once { &parts.refuses } else { &parts.breaks };
+            how.replace(Some(why.clone()));
+            desktop.press(keys);
+            desktop.wait(500);
+            assert_eq!(desktop.world.ended.last(), Some(&Ending::Failed(*code)), "{name}");
+            assert_eq!(
+                (desktop.did().last(), desktop.device.screen().as_str()),
+                (Some(&Did::Rest), "diagnostics.problem")
+            );
+            let said = desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
+            assert!(said.contains(words), "{name}: {said}");
+            desktop.press(&[Key::Ok]);
+            desktop.wait(500);
+            assert_eq!(desktop.device.screen(), name, "and it is not done again");
+        }
+    }
+}
+
 /// The same parts do the same thing, it ends when it was asked to, and the answer is that of what was asked.
 #[test]
 fn a_program_does_what_the_keys_do() {
     let send = |radio, says| Request::RadioSend(RadioSend { radio, says, longest_ms: 1000, ..RadioSend::default() });
-    let listen = RadioListen { channel: 3, radio: RadioUsed::Bluetooth, longest_ms: 1000, ..RadioListen::default() };
-    let sent = |kilohertz| JobFound::RadioSend(RadioSendResult { kilohertz, packets: 12 });
+    let (radio, longest_ms) = (RadioUsed::Bluetooth, 1000);
+    let listen = RadioListen { channel: 3, radio, longest_ms, counts_packets: true, ..RadioListen::default() };
+    let sent = |kilohertz| JobFound::RadioSend(RadioSendResult { kilohertz, packets: 0 });
     let heard = RadioListenResult { kilohertz: 2_408_000, under_zero: 70, strongest_under_zero: 70, packets: 12 };
-    let plug = Plug { role: Role::Keyboard, is_connected: true, starts: 0 };
+    let plug = Plug { role: Role::Keyboard, is_connected: true, starts: 0, takes_over: false };
     let usb = UsbSetResult { role: UsbRole::Keyboard, has_cable: true, is_connected: true, is_seen: true };
     let field = FieldSet { period: 127, longest_ms: 1000, ..FieldSet::default() };
     let ways = [
         (send(RadioUsed::Subghz, RadioSendSays::Carrier), Did::Send(CARRIER), sent(433_919)),
         (send(RadioUsed::Bluetooth, RadioSendSays::Carrier), Did::Send(channel(0)), sent(2_402_000)),
-        (Request::RadioListen(listen), Did::Listen(channel(3)), JobFound::RadioListen(heard)),
+        (Request::RadioListen(listen), Did::Listen(packets(3)), JobFound::RadioListen(heard)),
         (
             Request::FieldSet(field),
             Did::Field(Field::Rfid { period: 127, pulse: 63 }),

@@ -71,6 +71,11 @@ pub(crate) trait Page {
         Change::Stay
     }
 
+    /// The work is over after somebody stopped it, and this is the last progress of it.
+    fn stopped(&mut self, _done: u32) -> Change {
+        Change::Stay
+    }
+
     /// Another area was over this one.
     fn returned(&mut self, _: oxiflipper_ui::Returned<'_>) -> Change {
         Change::Returned

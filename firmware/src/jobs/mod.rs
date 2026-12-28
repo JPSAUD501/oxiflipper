@@ -1,0 +1,6 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! What the works of an area get from the drivers, one file for each area. The task that takes the orders of the shell calls
+//! these inside of [`Running::run`](oxiflipper_app::Running::run).
+
+pub mod diagnostics;

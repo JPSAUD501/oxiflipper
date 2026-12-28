@@ -134,7 +134,7 @@ impl Field for Lit<'_, '_> {
 const fn why(fault: Fault) -> NearFault {
     match fault {
         Fault::Bus => NearFault::Bus,
-        Fault::WrongChip => NearFault::WrongChip,
+        Fault::WrongChip(_) => NearFault::WrongChip,
         Fault::Oscillator => NearFault::Oscillator,
         Fault::Stuck => NearFault::Stuck,
     }

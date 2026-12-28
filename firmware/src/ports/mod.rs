@@ -13,8 +13,10 @@ pub mod app_wires;
 pub mod backlight;
 pub mod battery;
 pub mod beacons;
+pub mod bench;
 pub mod bridge;
 pub mod built;
+#[expect(dead_code, reason = "nobody starts it yet")]
 pub mod card_reader;
 pub mod cipher;
 pub mod clock;

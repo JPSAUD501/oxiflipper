@@ -912,17 +912,16 @@ fn one_job_at_a_time_and_none_forever() {
 /// What takes the cable or the Bluetooth radio would take the way that a program asks on.
 #[test]
 fn a_test_does_not_cut_off_who_asks_for_it_or_another_program() {
-    let usb = |lasts| ("usb.set", json!({ "role": "KEYBOARD", "lasts_ms": lasts }));
+    let usb = ("usb.set", json!({ "role": "KEYBOARD", "lasts_ms": 1000 }));
     let radio = |operation, longest| (operation, json!({ "radio": "BLUETOOTH", "longest_ms": longest }));
     let card = || ("card.follow", json!({ "longest_ms": 1000 }));
     let subghz = ("radio.listen", json!({ "radio": "SUBGHZ", "kilohertz": 433_920 }));
     let (cable, phone) = (ActorWay::Usb, ActorWay::Bluetooth);
     let asked = [
-        (cable, usb(0), Some("INVALID"), Some("BUSY")),
-        // It comes back and reads what was found.
-        (cable, usb(1000), None, Some("BUSY")),
+        (cable, usb, Some("INVALID"), Some("BUSY")),
         (cable, card(), Some("INVALID"), Some("BUSY")),
         (phone, radio("radio.listen", 0), Some("INVALID"), Some("BUSY")),
+        // It comes back and reads what was found.
         (phone, radio("radio.listen", 1000), None, Some("BUSY")),
         (phone, radio("radio.send", 1000), Some("INVALID"), Some("BUSY")),
         (phone, subghz, None, None),

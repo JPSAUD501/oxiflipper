@@ -3,7 +3,7 @@
 use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
-use oxiflipper_cc1101::{self as cc1101, Board, Direct, Law, Payload, Radio, Station, Strength, Trouble, Tuner};
+use oxiflipper_cc1101::{self as cc1101, Board, Direct, Law, Path, Payload, Radio, Station, Strength, Trouble, Tuner};
 use oxiflipper_ports::{Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, Unheard, packets::Gone};
 use oxiflipper_signal::{Carrier, Pulse};
 
@@ -23,11 +23,17 @@ pub trait Side {
     /// Whether the chip is there.
     fn answers(&mut self) -> bool;
 
+    /// Which way signals go to the antenna from the next `tune` on. None is the one that fits the frequency.
+    fn through(&mut self, path: Option<Path>);
+
     /// Goes there and is silent. [`Trouble::Absent`] is a chip that is not there.
     fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble>;
 
     /// Has the chip listen where it was tuned to.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
+
+    /// The ear and the meter of the last [`listen`](Self::listen), which goes on.
+    fn hearing(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
 
     /// It asks the law again at each start.
     fn emitter(&mut self, limits: Limits) -> &mut dyn Emitter;
@@ -159,6 +165,10 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         answers
     }
 
+    fn through(&mut self, path: Option<Path>) {
+        self.signals.0.through(path);
+    }
+
     fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble> {
         self.silence();
         self.wire.hear_aloud(has_sound);
@@ -177,6 +187,10 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
             // The meter says so.
             defmt::warn!("the chip does not listen: {}", defmt::Debug2Format(&trouble));
         }
+        self.hearing()
+    }
+
+    fn hearing(&mut self) -> (&mut dyn Ear, &mut dyn Meter) {
         (&mut self.wire, &mut self.signals)
     }
 

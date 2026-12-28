@@ -9,7 +9,7 @@ use embassy_futures::select::{Either, select};
 use embassy_time::Timer;
 use oxiflipper_card::Seen;
 use oxiflipper_choices::{Choices, Said, Why};
-use oxiflipper_ports::{Files, Store};
+use oxiflipper_ports::Files;
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::Error;
 
@@ -23,12 +23,10 @@ pub fn start(
     tasks: Spawner,
     keeper: &'static Keeper,
     desk: OwnDesk,
-    store: &'static dyn Store,
+    choices: &'static Choices,
     country: &'static Country,
-) -> &'static Choices {
-    let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
+) {
     tasks.spawn(defmt::unwrap!(run(choices, keeper, desk, country)));
-    choices
 }
 
 #[embassy_executor::task]

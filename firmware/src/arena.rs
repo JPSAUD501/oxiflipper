@@ -15,7 +15,7 @@ use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use oxiflipper_modules::Shelf;
 
 /// How many things can be there at once. A script has the most: Momentum's own examples load up to 14 modules.
-const MOST: usize = 32;
+pub const MOST: usize = 32;
 
 unsafe extern "C" {
     // memory.x says where they are. Only their addresses mean something.
@@ -96,6 +96,12 @@ impl Arena {
         Some(Block { arena: self, range })
     }
 
+    /// Who has what, as it is now.
+    #[allow(dead_code, reason = "a trial can have no test that asks")]
+    pub fn look<T>(&self, look: impl FnOnce(&Shelf<MOST>) -> T) -> T {
+        self.shelf.lock(|shelf| look(&shelf.borrow()))
+    }
+
     /// In bytes, all together.
     #[allow(dead_code, reason = "no part is opened yet")]
     pub fn free(&self) -> usize {
@@ -104,7 +110,7 @@ impl Arena {
 
     #[allow(dead_code, reason = "an app does not ask")]
     pub fn size(&self) -> usize {
-        self.shelf.lock(|shelf| shelf.borrow().size())
+        self.shelf.lock(|shelf| shelf.borrow().whole().len())
     }
 
     /// The least that was free since the start, in bytes.

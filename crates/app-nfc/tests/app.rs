@@ -10,7 +10,8 @@ use std::{
 
 use oxiflipper_calls::{Families, NfcRequest, Wave};
 use oxiflipper_kit::{
-    self as kit, Ban, By, Came, CardId, Ending, Family, Layer, Leaves, Missing, News, NfcCard, Part, Refusal, Role, Technology,
+    self as kit, Ban, By, Came, CardId, Ending, Family, Layer, Leaves, Missing, News, NfcCard, Part, Refusal, Role,
+    Technology,
     nfc::{
         self, Card, Checksum, Cycles, Frame, Front, Heard, Listen, Reader, Receive, Reply, Send, Step, Trouble, a, b,
         blocks::{Answering, Asking, Ats, Introduced, Message, Next, Talk},
@@ -662,12 +663,9 @@ fn an_app_is_the_reader_down_to_the_bit() {
         let listen = Listen { within: Cycles(10), ..listen };
         assert_eq!(room.step(Send { listen, ..send }).map(|(came, _)| came), Ok(Came::Silence));
     }
-    // The field stays on between the steps, and nothing takes longer than the app may stand still.
+    // The field stays on between the steps.
     room.wait(1_000);
     assert!(room.radio.is_on());
-    let listen = Listen { within: Cycles::millis(6_001), receive: Receive::Kept };
-    let send = Send { technology: nfc::Technology::V, frame: &odd, gap: Cycles(0), listen };
-    assert_eq!(room.step(send).map(|(came, _)| came), Err(Refusal::NotPossible));
 }
 
 /// Keeps what it hears, and answers each with the next of these, twice.

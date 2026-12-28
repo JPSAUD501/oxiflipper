@@ -283,7 +283,8 @@ async fn begin(parts: Parts) {
 
     let shell = shell(store);
     let country = platform::region::start(region);
-    let choices = platform::settings::start(tasks, keeper, desks.settings, store, country);
+    let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
+    platform::settings::start(tasks, keeper, desks.settings, choices, country);
     tasks.spawn(defmt::unwrap!(run(shell, choices, store, country)));
 }
 

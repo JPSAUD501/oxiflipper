@@ -75,7 +75,7 @@ pub struct Around {
     pub arena: &'static Arena,
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
     let Around { foreman, settings, keeper, roles, arena } = around;
