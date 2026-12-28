@@ -8,6 +8,8 @@ computer at the other end of the cable does.
     run.py target/thumbv7em-none-eabihf/release/examples/link_test CARD [STEP...]
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
+The example is larger than the flash, so it is for the emulator alone.
+
 It ends with 0 when all of it was right, 1 when something was not, and with the other codes of scripts/emulator/boot.py,
 which it uses. OXIFLIPPER_EMULATOR says which emulator, and OXI which program instead of target/debug/oxi.
 
@@ -61,7 +63,7 @@ class Bridge:
         self.address = f"sim:{self.server.getsockname()[1]}"
         self.is_over = False
         self.is_deaf = False
-        self.problem: Exception | None = None
+        self.problem = ""
         self.thread = threading.Thread(target=self.serve, daemon=True)
         self.thread.start()
 
@@ -76,8 +78,9 @@ class Bridge:
                     try:
                         self.carry(line)
                     except (OSError, Refused) as problem:
-                        # The cable is out, or the program is gone.
-                        self.problem = problem
+                        # The cable is out, or the program is gone. An exception has the port in it, and nobody else would
+                        # get at the cable for as long as it is kept.
+                        self.problem = repr(problem)
 
     def carry(self, line: socket.socket) -> None:
         with Port(self.device) as port:
@@ -140,12 +143,20 @@ class Agent:
         assert code == WORKED, f"{words}: {code} {said}"
         return said
 
+    def copies(self, sees: int = subprocess.PIPE) -> subprocess.Popen[str]:
+        """Has the device begin the long copy of `fill`. What came before it can still look as if it acts."""
+        device = self.bridge.device
+        before = device.report().jobs
+        copying = self.start("file", "copy", "/ext/many", "/ext/copy", sees=sees)
+        device.until(lambda report: report.jobs > before and report.acting == 1)
+        return copying
+
     def pair(self) -> None:
         pairing = self.start("pair", "--name", NAME)
         try:
             self.bridge.device.answers(2, held=1500)
         except AssertionError as problem:
-            raise AssertionError(f"{problem} {self.end(pairing)} {self.bridge.problem!r}") from None
+            raise AssertionError(f"{problem} {self.end(pairing)} {self.bridge.problem}") from None
         code, said = self.end(pairing)
         assert code == WORKED, said
 
@@ -213,9 +224,8 @@ def job(device: Device) -> None:
         size = fill(oxi)
         # It tells a person how far it is, and only when somebody looks at a terminal.
         screen, side = os.openpty()
-        copying = oxi.start("file", "copy", "/ext/many", "/ext/copy", sees=side)
+        copying = oxi.copies(side)
         os.close(side)
-        device.until(lambda report: report.acting == 1)
         came = b""
         with suppress(OSError), open(screen, "rb", buffering=0) as terminal:
             while part := terminal.read(200):
@@ -236,8 +246,7 @@ def back(device: Device) -> None:
     with agent(device) as oxi:
         oxi.pair()
         fill(oxi)
-        copying = oxi.start("file", "copy", "/ext/many", "/ext/copy")
-        device.until(lambda report: report.acting == 1)
+        copying = oxi.copies()
         time.sleep(0.5)
         pressed = device.report().now
         device.press("back", 100)
@@ -334,26 +343,30 @@ def erases(device: Device, kind: int = 2, says: bytes = b"", cable: Port | None 
 
 
 def pulled(device: Device) -> None:
-    """The cable goes out in the middle, more often than there are places for a program, and what it had is free again."""
+    """The cable goes out in the middle, more often than there are places for a program, and what it had is free again. What
+    it began gets to its end, as half a copy is worse than one that nobody waits for."""
     with agent(device) as oxi:
         oxi.pair()
-        fill(oxi)
-        # A picture that comes by itself takes some of it for a while.
+        fill(oxi, 4)
+        device.until(lambda report: report.acting == 0)
         free = device.report().free
-        for _ in range(3):
+        for time_ in range(3):
             # It locks by itself when nobody touches it for a minute.
             device.press("up", 100)
-            copying = oxi.start("file", "copy", "/ext/many", "/ext/copy")
-            device.until(lambda report: report.acting == 1)
-            time.sleep(0.5)
+            copying = oxi.copies()
+            number = device.report().jobs
             device.cable(False)
-            device.until(lambda report: report.acting == 0)
             code, said = oxi.end(copying)
             assert code != WORKED, said
+            device.until(lambda report: report.acting == 0)
+            # It is only seen to be out when somebody asks the charger.
+            device.rests(3000)
             device.cable(True)
-            time.sleep(2)
-            assert set(names(oxi, "/ext")) == {"many"}, names(oxi, "/ext")
-        assert device.report().free >= free
+            done = oxi.gives("job", "get", str(number))
+            assert (done["operation"], done["state"]) == ("file.copy", "DONE"), done
+            oxi.gives("files", "move", "/ext/copy", f"/ext/copy{time_}")
+        assert set(names(oxi, "/ext")) == {"many", "copy0", "copy1", "copy2"}, names(oxi, "/ext")
+        device.until(lambda report: report.free >= free)
 
 
 def locked(device: Device) -> None:

@@ -63,7 +63,6 @@ class Trial:
         card: Path | None = None,
         keys: dict[int, bytes] | None = None,
         parts: tuple[str, ...] = (),
-        card: Path | None = None,
     ):
         if why := complaint(emulator):
             raise NoEmulator(why)

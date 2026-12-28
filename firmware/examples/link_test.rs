@@ -499,8 +499,7 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
             match &order.work {
                 Work::Files(work) => {
                     let (card, stop, tell) = (desk.card(), running.stop(), &running.tell());
-                    let worker =
-                        oxiflipper_area_files::Worker { card, images: &NoImages, clock: &Ticking, stop, tell };
+                    let worker = oxiflipper_area_files::Worker { card, images: &NoImages, clock: &Ticking, stop, tell };
                     match part {
                         0 => worker.look(work, held).await,
                         1 => worker.run_errand(work, held, permit).await,
@@ -572,7 +571,9 @@ impl People {
             match shell.whole(order) {
                 Some(order) => {
                     let effect = order.work.effect();
-                    defmt::assert!(jobs.start(Job { number, effect, needs: Needs::NOTHING, work: (order, part) }).is_ok());
+                    defmt::assert!(
+                        jobs.start(Job { number, effect, needs: Needs::NOTHING, work: (order, part) }).is_ok()
+                    );
                 }
                 None => host.tell(number, Told::Over(Ending::Stopped), shell),
             }
@@ -607,7 +608,7 @@ impl People {
         }
         match (is_down, key) {
             _ if self.taken == Some(key) => self.taken = self.taken.filter(|_| is_down),
-            (true, Key::Back) => _ = self.host.back(self.shell),
+            (true, Key::Back) => _ = self.host.back(self.shell, now),
             (true, key) => self.shell.down(key, millis(now)),
             (false, key) => self.shell.up(key, millis(now)),
         }

@@ -277,6 +277,13 @@ opt-level = "z"
 [profile.rescue.package.oxiflipper-hash]
 opt-level = "z"
 
+# What is in an app or in a part has little to put through it, and little room.
+[profile.apps.package.oxiflipper-hash]
+opt-level = "z"
+
+[profile.parts.package.oxiflipper-hash]
+opt-level = "z"
+
 # For the parts that are loaded from the card. They share the RAM with all that is open, and wait for a person.
 [profile.parts]
 inherits = "release"

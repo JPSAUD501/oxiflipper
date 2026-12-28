@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import NamedTuple
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "emulator"))
-from boot import BROKEN, CRASH, CRASHED, NO_EMULATOR, OTHER_SCREEN, RAM, Failure, Flipper, write_png
+from boot import BROKEN, CRASHED, NO_EMULATOR, OTHER_SCREEN, RAM, Failure, Flipper, record, write_png
 
 PATIENCE = 30
 """After how many seconds here an emulator that does not stop any more hangs."""
@@ -273,8 +273,8 @@ class Machine:
     def why(self) -> str:
         """What the firmware left in its memory before it began anew, in crates/services/src/record.rs."""
         ram = self.flipper.ram()
-        at = ram.find(CRASH)
-        if at < 0:
+        at = record(ram)
+        if at is None:
             return "It started again, and left no word of why."
         # The mark and two more words, then the cause, two numbers, 17 registers and the callers.
         words = struct.unpack_from("<96I", ram, at)

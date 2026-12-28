@@ -5,8 +5,8 @@
 //!
 //! ```sh
 //! cargo apps                        # only the packages
-//! cargo apps --example app_test     # also this, with some of the packages in it for a trial. What comes here is for
-//!                                   # `cargo build`
+//! cargo apps --example app_test     # also this example of the firmware, with the packages in it that it opens. What comes
+//!                                   # after its name is for `cargo build`
 //! ```
 //!
 //! They are in `target/apps`, each beside the notice that has to go with it.
@@ -34,17 +34,15 @@ const LARGER: [(&str, u32); 7] = [
     ("totp", 139_264),
 ];
 
-/// Of each kind one, for the trial in the emulator.
-const TRIAL: [&str; 4] = ["barcode_app", "counter", "qrcode", "tetris"];
-
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let workspace = Workspace::find()?;
     let packages = workspace.packages()?;
     println!("{}", table(&packages));
 
-    let more: Vec<_> = env::args_os().skip(1).collect();
-    if !more.is_empty() {
-        let trial = workspace.trial(&TRIAL)?;
+    let more: Vec<_> = env::args().skip(1).collect();
+    if let [first, rest @ ..] = &more[..] {
+        let example = rest.first().filter(|_| first == "--example").ok_or("say --example and its name first")?;
+        let trial = workspace.trial(example)?;
         run(workspace.build("oxiflipper-firmware").env("OXIFLIPPER_APPS", trial).args(more))?;
     }
 

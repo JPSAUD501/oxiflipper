@@ -2013,10 +2013,7 @@ impl<A: App> Shell<A> {
             return;
         }
         if self.is_kept_on() {
-            let say = |words: words::Both| words.of(self.settings.language);
-            let picture = Picture::Icon(Icon::Power);
-            let message = Message { picture, heading: say(words::IS_OFF), body: say(words::UNPLUG), progress: None };
-            eye.see("", "notice.off", Seen::View(&View::new("", Content::Message(message))));
+            self.show_off(eye);
         } else if self.guests.is_on() && !self.is_covered() {
             self.show_guest(eye);
         } else if matches!(self.scene, Some((Scene::Forgot, _))) {
@@ -2037,6 +2034,14 @@ impl<A: App> Shell<A> {
         } else {
             self.app.show(&mut Shown::to(eye, self.known()), &self.settings, &self.favorites);
         }
+    }
+
+    #[inline(never)]
+    fn show_off(&self, eye: &mut dyn Eye) {
+        let say = |words: words::Both| words.of(self.settings.language);
+        let picture = Picture::Icon(Icon::Power);
+        let message = Message { picture, heading: say(words::IS_OFF), body: say(words::UNPLUG), progress: None };
+        eye.see("", "notice.off", Seen::View(&View::new("", Content::Message(message))));
     }
 
     #[inline(never)]

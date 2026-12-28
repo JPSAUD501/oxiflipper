@@ -63,6 +63,23 @@ PALETTE = bytes.fromhex("ff8c29 1b120c fff6ec")
 CRASHED, WRONG_CALL, OTHER_SCREEN, NO_EMULATOR, BROKEN = 1, 2, 3, 4, 5
 
 
+def record(ram: bytes) -> int | None:
+    """Where the record of a crash of ours is. A firmware on its way through the memory, such as one in an update that is
+    checked, has the same words in its code, but not the sum of what follows them."""
+    at = -1
+    while (at := ram.find(CRASH, at + 1)) >= 0:
+        if at + 96 * 4 > len(ram):
+            return None
+        _, total, *body = struct.unpack_from("<93I", ram, at + len(CRASH))
+        found = 0x811C_9DC5
+        for word in body:
+            found = (found ^ word) * 0x0100_0193 & 0xFFFF_FFFF
+            found = (found << 5 | found >> 27) & 0xFFFF_FFFF
+        if found == total:
+            return at
+    return None
+
+
 class Failure(Exception):
     def __init__(self, code: int, message: str):
         super().__init__(message)
@@ -254,7 +271,7 @@ class Flipper:
         halt = flipperemu.firmware_halt(flipperemu.Device(self.name), self.monitor)
         note = flipperemu.last_fault(self.monitor)
         # Ours starts again, and sleeps in the same two instructions as a halt. Only one that says so is one.
-        if fault or note or (halt and halt["kind"]) or CRASH in self.ram():
+        if fault or note or (halt and halt["kind"]) or record(self.ram()) is not None:
             raise Failure(CRASHED, "The firmware crashed.")
 
     def screen(self) -> Dots:

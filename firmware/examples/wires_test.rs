@@ -234,6 +234,8 @@ async fn next(hears: &mut Hears, line: &mut Text) -> Text {
 #[embassy_executor::task]
 async fn front(shared: &'static Shared, mut seat: Seat) {
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    // A serial port takes the room for what it hears from it.
+    arena.share();
     let screen: &Screen = defmt::unwrap!(cortex_m::singleton!(: Screen = Screen::new()));
     let loan = defmt::unwrap!(Ask::new("console", Parts::SERIAL).lend().ok());
     let loan = defmt::unwrap!(loan.await.ok());

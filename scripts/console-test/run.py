@@ -8,7 +8,7 @@ cable: a person who types commands, and a program that sends every old message i
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
 --package is what `cargo bundle` made. Then `updates` also has it installed, until the device starts again for the updater.
-That needs mtools, and it does not hold yet: the example stops after the yes, and nobody knows why.
+That needs mtools.
 It ends with 0 when every answer was right, 1 when one was not, and with the other codes of scripts/emulator/boot.py,
 which it uses. OXIFLIPPER_EMULATOR says which emulator.
 """
@@ -45,7 +45,7 @@ from flipper import (
 sys.path.insert(0, str(boot.EMULATOR / "scripts"))
 import fe_ble  # noqa: E402
 
-REFUSED_FOR = 11  # seconds after Back, with one more for a busy computer
+REFUSED_FOR = 11_000  # milliseconds after Back, with a second more
 
 
 # What is tried. Each has a device that was just turned on, and the cable in.
@@ -446,7 +446,7 @@ def radio(device: Device) -> None:
         device.until(lambda report: report.acting == 0)
         is_found()
         assert "Back" in (said := cable.run("bt tx_carrier 7 0")), f"it went on at once: {said}"
-        time.sleep(REFUSED_FOR)
+        device.rests(REFUSED_FOR)
 
         begin("rx_packet 1 1")
         cable.write(b"\x03")
