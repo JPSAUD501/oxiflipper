@@ -5,7 +5,9 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use oxiflipper_cc1101::{Airtime, Direct, Frequency, Law, OnAir, Region, Station, Switches};
-use oxiflipper_ports::{self as ports, Antenna, Barred, Clock as _, Emitter as _, Late, Limits, Tuning, Untuned, Used};
+use oxiflipper_ports::{
+    self as ports, Antenna, Barred, Clock as _, Copies, Emitter as _, Late, Limits, Tuning, Untuned, Used,
+};
 use oxiflipper_signal::{Carrier, Pulse};
 
 use crate::{Clock, Ear, Emitter, packets::Air};
@@ -44,6 +46,7 @@ struct Now {
     remote: RefCell<Option<Remote>>,
     has_module: Cell<bool>,
     is_outside: Cell<bool>,
+    copies: Cell<Copies>,
     signal: RefCell<Option<Signal>>,
 }
 
@@ -85,6 +88,7 @@ impl Radio {
             remote: RefCell::default(),
             has_module: Cell::default(),
             is_outside: Cell::default(),
+            copies: Cell::default(),
             signal: RefCell::default(),
         };
         let emitter = Emitter::new(clock.clone());
@@ -105,6 +109,11 @@ impl Radio {
     /// Whether that was the radio outside.
     pub fn is_outside(&self) -> bool {
         self.front.now.is_outside.get()
+    }
+
+    /// Where the signal goes too, since it was tuned last.
+    pub fn copies(&self) -> Copies {
+        self.front.now.copies.get()
     }
 
     /// How loud it is from now on, in tenths of a dBm.
@@ -182,7 +191,9 @@ impl Now {
 
 impl ports::Radio for Radio {
     fn tune(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
-        self.go_to(Station::<Direct>::of(to), to.from)
+        let used = self.go_to(Station::<Direct>::of(to), to.from)?;
+        self.front.now.copies.set(to.copies);
+        Ok(used)
     }
 
     fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {

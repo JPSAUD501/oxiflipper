@@ -3163,6 +3163,7 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-stays",
  "proptest",
 ]
 

@@ -377,6 +377,14 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     let (sent, last) = (&plays[0].pulses, pulses.len() - 2);
     assert_eq!((sent.len(), &sent[..last]), (last + 1, &pulses[..last]));
 
+    // With the sound and the pin on, it goes to both.
+    let copies = Copies { on_speaker: true, on_pin: true };
+    let Work::Send(sending) = send(&kept, How::Times(1)) else { unreachable!() };
+    assert_eq!(room.device.radio.copies(), NO_COPIES);
+    assert_eq!(stage.does(Work::Send(Sending { copies, ..sending })), (Ok(()), vec![Found::Sent(1)]));
+    assert_eq!(room.device.radio.copies(), copies);
+    assert_eq!(room.device.radio.emitter.plays().last().map(|play| &play.pulses), Some(sent));
+
     // Back stops it wherever it is.
     stage.start(send(&kept, How::Times(1)));
     stage.run_for(50);
