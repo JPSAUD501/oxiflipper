@@ -31,6 +31,8 @@ enum Said<'a> {
     Row(Line<'a>),
     /// How far it is from the first one.
     Line(usize, Label<'a>),
+    /// The first line that there was no room for.
+    More(usize),
     /// A line that changes by itself, which does not make it another screen.
     News(Label<'a>),
     Ok(Action<'a>),
@@ -172,13 +174,16 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         Content::Page(page) => match page.reading {
             Reading::Words(text) | Reading::Columns(text) => {
                 let lines = pieces(page.notes).map(Label::from).chain(pieces(text).map(|piece| Name(piece).into()));
-                for (line, at) in lines.zip(0..).skip(window.first).take(window.lines) {
+                let mut lines = lines.zip(0..).skip(window.first);
+                for (line, at) in lines.by_ref().take(window.lines) {
                     each(Said::Line(at, line));
                 }
+                lines.next().into_iter().for_each(|(_, at)| each(Said::More(at)));
             }
             Reading::Bytes(bytes) => {
                 // A file may have millions of them, and what tells one screen from another needs no more than a part.
-                for at in (window.first..bytes.count.div_ceil(BYTES)).take(window.lines.min(LINES)) {
+                let mut lines = window.first..bytes.count.div_ceil(BYTES);
+                for at in lines.by_ref().take(window.lines.min(LINES)) {
                     let mut line = Text::<SHORT>::from_format(format_args!("{:04X} ", at * BYTES));
                     for at in (at * BYTES..bytes.count).take(BYTES) {
                         // A text that has room takes all that it is given.
@@ -189,6 +194,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
                     }
                     each(Said::Line(at, line.as_str().into()));
                 }
+                lines.next().into_iter().for_each(|at| each(Said::More(at)));
             }
         },
         Content::Graph(graph) => {
@@ -441,7 +447,7 @@ impl KeptRow {
 #[derive(Clone, PartialEq, Eq, Debug)]
 enum Kept {
     Rows { count: usize, first: usize, rows: [Option<KeptRow>; ROWS] },
-    Lines([Option<Words<TEXT>>; LINES]),
+    Lines { lines: [Option<Words<TEXT>>; LINES], next: usize },
 }
 
 /// A screen as data, for `screen.look`. It keeps what it says, because the screen may be another one by the time that
@@ -469,7 +475,7 @@ impl Look {
             says,
             is_locked,
             title: Words::default(),
-            content: Kept::Lines([const { None }; LINES]),
+            content: Kept::Lines { lines: [const { None }; LINES], next: 0 },
             ok: None,
             held: None,
             back: Text::default(),
@@ -498,10 +504,10 @@ impl Look {
                     rows: &rows[..filled],
                 })
             }
-            Kept::Lines(kept) => {
+            Kept::Lines { lines: kept, next } => {
                 let filled = kept.iter().flatten().count();
                 lines = array::from_fn::<_, LINES, _>(|at| kept[at].as_ref().map(Words::lend).unwrap_or_default());
-                oxi::ScreenContent::Lines(oxi::ScreenLines { lines: &lines[..filled] })
+                oxi::ScreenContent::Lines(oxi::ScreenLines { lines: &lines[..filled], next: *next as u32 })
             }
         };
         with(&oxi::Screen {
@@ -541,10 +547,15 @@ impl Look {
             }
             Said::Line(_, line) | Said::News(line) if line.text().is_empty() => {}
             Said::Line(_, line) | Said::News(line) => {
-                if let Kept::Lines(lines) = &mut self.content
+                if let Kept::Lines { lines, .. } = &mut self.content
                     && let Some(free) = lines.iter_mut().find(|line| line.is_none())
                 {
                     *free = Some(Words::of(line));
+                }
+            }
+            Said::More(at) => {
+                if let Kept::Lines { next, .. } = &mut self.content {
+                    *next = at;
                 }
             }
             Said::Ok(action) => self.ok = Some(Does::of(action)),
@@ -621,7 +632,7 @@ impl Eye for Digest {
                 self.add(&at.to_le_bytes());
                 self.add(line.text().as_bytes());
             }
-            Said::News(..) => {}
+            Said::News(..) | Said::More(_) => {}
             Said::Ok(action) | Said::Held(action) => self.add_action(Some(action)),
             Said::Back(back) => self.add(back.as_bytes()),
         });

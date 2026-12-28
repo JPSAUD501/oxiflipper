@@ -17,7 +17,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Kinds, Language, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told,
+    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
 use oxiflipper_updating::{COPIED, Reader};
@@ -1136,7 +1136,9 @@ impl Area for Update {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
-        let place = |path| place(path).ok_or(ProblemCode::Invalid);
+        let place = |path, around: &mut Around<'_, '_, NoOptions>| {
+            place(path).ok_or_else(|| around.refuses(Wrong::value("path")))
+        };
         self.is_whole = false;
         self.screen = match request {
             Request::UpdateList(asked) => {
@@ -1144,11 +1146,11 @@ impl Area for Update {
                 Screen::Look { for_versions: false }
             }
             Request::UpdateCheck(asked) => {
-                self.is_about(place(asked.path)?);
+                self.is_about(place(asked.path, around)?);
                 Screen::Check { percent: 0 }
             }
             Request::UpdateInstall(asked) => {
-                self.is_about(place(asked.path)?);
+                self.is_about(place(asked.path, around)?);
                 Screen::Copy {
                     percent: 0,
                     may_be_unsigned: asked.may_be_unsigned,
@@ -1158,9 +1160,9 @@ impl Area for Update {
             Request::UpdateRepair(asked) => Screen::repairing(asked.replaces_changed),
             Request::UpdateLast => Screen::Ending { is_new: false },
             Request::SettingsSave(asked) => {
-                Screen::Save { to: if asked.path.is_empty() { None } else { Some(place(asked.path)?) } }
+                Screen::Save { to: if asked.path.is_empty() { None } else { Some(place(asked.path, around)?) } }
             }
-            Request::SettingsRestore(asked) => Screen::Restore { from: place(asked.path)? },
+            Request::SettingsRestore(asked) => Screen::Restore { from: place(asked.path, around)? },
             Request::DeviceRecovery(asked) => {
                 Screen::Recovery(if asked.ours { Recovery::Ours } else { Recovery::Chip })
             }

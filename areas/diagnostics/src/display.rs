@@ -7,7 +7,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_ports::bench::Panel;
 use oxiflipper_protocol::oxi::{DisplayTest, DisplayTestBias, DisplayTestPattern, DisplayTestResult, JobFound};
-use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, Stays, words::common};
+use oxiflipper_ui::{Around, Both, Change, Choice as _, End, Nature, Shown, Sight, Stays, Wrong, words::common};
 
 use crate::{
     Bias, Give, Options, Place, Screen, What,
@@ -69,7 +69,7 @@ impl Display {
     }
 
     /// As a program wants it. There is none for a number that the display does not have.
-    pub fn asked(asked: &DisplayTest, options: &Options) -> Option<Self> {
+    pub fn asked(asked: &DisplayTest, options: &Options) -> Result<Self, Wrong> {
         let mut display = Self::new(options);
         display.pattern = match asked.pattern {
             DisplayTestPattern::Full => Pattern::Full,
@@ -79,21 +79,23 @@ impl Display {
             DisplayTestPattern::Block | DisplayTestPattern::Speed => Pattern::Block,
         };
         (display.stage, display.is_swapped) = (Stage::Test, asked.is_swapped);
-        display.size = i32::try_from(asked.size.max(1)).ok().filter(|size| *size <= Self::LARGEST)?;
+        let size = i32::try_from(asked.size.max(1)).ok().filter(|size| *size <= Self::LARGEST);
+        display.size = size.ok_or(Wrong::value("size"))?;
         if asked.contrast > 0 {
-            let contrast = i32::try_from(asked.contrast).ok().filter(|contrast| *contrast <= 63)?;
-            display.now.0 = oxiflipper_ui::options::Number::near(contrast);
+            let contrast = i32::try_from(asked.contrast).ok().filter(|contrast| *contrast <= 63);
+            display.now.0 = oxiflipper_ui::options::Number::near(contrast.ok_or(Wrong::value("contrast"))?);
         }
         if asked.ratio > 0 {
             let is_there = |ratio: &i32| (30..=65).contains(ratio) && ratio % 5 == 0;
-            display.now.1 = oxiflipper_ui::options::Number::near(i32::try_from(asked.ratio).ok().filter(is_there)?);
+            let ratio = i32::try_from(asked.ratio).ok().filter(is_there).ok_or(Wrong::value("ratio"))?;
+            display.now.1 = oxiflipper_ui::options::Number::near(ratio);
         }
         match asked.bias {
             DisplayTestBias::AsItIs => {}
             DisplayTestBias::Ninth => display.now.2 = Bias::Ninth,
             DisplayTestBias::Seventh => display.now.2 = Bias::Seventh,
         }
-        Some(display)
+        Ok(display)
     }
 
     fn keep(&self, options: &mut Options) {

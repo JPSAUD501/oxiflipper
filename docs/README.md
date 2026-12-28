@@ -21,6 +21,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [The `.sub` file](formats/sub.md): what the description of upstream leaves out.
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.
 - [App icons](design/app-icons.md): how the picture of an app is drawn.
+- [oxi](../tools/oxi/README.md): how the program for a computer is installed, built and released.
 - [Brand](design/brand.md): the name, the mark, the colors.
 
 `screens/` is drawn by `cargo screens`, `design/gallery/` by `cargo gallery`, and `../assets/brand/` by `cargo brand`. Change the code, not the files.

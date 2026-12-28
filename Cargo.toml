@@ -45,6 +45,7 @@ oxiflipper-ears = { path = "crates/ears" }
 oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }
+oxiflipper-foreman = { path = "crates/foreman" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
@@ -190,6 +191,11 @@ opt-level = "z"
 
 [profile.release.package.oxiflipper-trash]
 opt-level = "z"
+# The program for a computer, as a person downloads it.
+[profile.oxi]
+inherits = "release"
+debug = false
+strip = true
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]

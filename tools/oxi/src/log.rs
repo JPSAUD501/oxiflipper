@@ -9,17 +9,16 @@ use oxiflipper_client::{
 };
 use serde_json::{Value, json};
 
-const LEVELS: [&str; 5] = ["error", "warning", "info", "debug", "any"];
+const LEVELS: [&str; 6] = ["error", "warning", "info", "debug", "trace", "any"];
 /// In milliseconds. It is the longest that the Flipper waits for a new line.
 const WAIT: u32 = 60_000;
 
 pub fn command() -> Command {
     Command::new("follow").about("Prints the log as it grows, until Ctrl+C or Back on the Flipper").arg(
-        Arg::new("level")
-            .long("level")
-            .value_parser(PossibleValuesParser::new(LEVELS))
-            .default_value("any")
-            .help("This one, and what matters more. The level that the Flipper keeps stays as it is"),
+        Arg::new("level").long("level").value_parser(PossibleValuesParser::new(LEVELS)).default_value("any").help(
+            "This one, and what matters more. While you follow, the Flipper keeps the lines down to it too, also when \
+                 its own setting has fewer. \"any\" is all that the setting has",
+        ),
     )
 }
 

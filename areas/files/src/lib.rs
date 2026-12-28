@@ -24,7 +24,7 @@ use oxiflipper_trash::{Kept, Measured, archive_end, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand, ErrandKind, Kinds,
     Lead, Nature, NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To,
-    Told,
+    Told, Wrong,
     options::Number,
     settings::{Order, PathShown},
     words::{card, common},
@@ -259,14 +259,14 @@ fn levels(folder: &str) -> usize {
 const STORAGES: [(&str, &str); 3] = [(CARD, CARD), ("/any", CARD), ("/int", "/ext/.int")];
 
 /// Where on the card a path is that a program gave.
-fn on_card(path: &str) -> Result<Line, ProblemCode> {
+fn on_card(field: &'static str, path: &str) -> Result<Line, Wrong> {
     let path = path.trim_end_matches('/');
     let of = |(name, place)| Some((place, path.strip_prefix(name)?));
-    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(ProblemCode::Invalid)?;
+    let (place, rest): (&str, &str) = STORAGES.into_iter().find_map(of).ok_or(Wrong::value(field))?;
     let whole = Line::from_format(format_args!("{place}{rest}"));
     let is_whole = whole.as_str().len() == place.len() + rest.len();
     let is_inside = rest.is_empty() || rest.starts_with('/');
-    (is_whole && is_inside).then_some(whole).ok_or(ProblemCode::Invalid)
+    (is_whole && is_inside).then_some(whole).ok_or(Wrong::value(field))
 }
 
 /// On the name, before its ending.
@@ -362,6 +362,51 @@ impl Files {
         self.screen = Screen::Answer { about, from, rows: Text::default(), next: 0, is_over: false };
     }
 
+    fn asked(&mut self, request: &Request<'_>, around: &mut Us<'_, '_>) -> Result<(), Wrong> {
+        match request {
+            Request::FileFind(request) => {
+                let folder = on_card("folder", if request.folder.is_empty() { CARD } else { request.folder })?;
+                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
+                self.read(About::Find { word: word.ok_or(Wrong::value("text"))?, folder }, request.from);
+            }
+            Request::FileTree(request) => {
+                self.read(
+                    About::Tree { folder: on_card("folder", request.folder)?, depth: request.depth },
+                    request.from,
+                );
+            }
+            Request::TrashList(request) => self.read(About::Trash, request.from),
+            Request::FileCopy(request) => {
+                self.do_for_program(request.path, Task::Copy, Some(request.to), request.on_taken, around)?;
+            }
+            Request::FileMove(request) => {
+                let to = on_card("to", request.to)?;
+                self.is_about(on_card("path", request.path)?.as_str());
+                let task = self.moves(&to, request.merge);
+                self.do_for_program(request.path, task, Some(request.to), request.on_taken, around)?;
+            }
+            Request::FileUnpack(request) => {
+                self.do_for_program(request.path, Task::Unpack, Some(request.to), OnTaken::Refuse, around)?;
+            }
+            Request::FilePack(request) => {
+                self.do_for_program(request.path, Task::Pack, Some(request.to), OnTaken::Refuse, around)?;
+            }
+            Request::FileDelete(request) => {
+                let task = if request.for_good { Task::Delete } else { Task::ToTrash };
+                self.do_for_program(request.path, task, None, OnTaken::Refuse, around)?;
+            }
+            Request::TrashRestore(request) => {
+                self.do_for_program(CARD, Task::Restore(request.number), None, OnTaken::Refuse, around)?;
+            }
+            Request::TrashEmpty(request) => {
+                let task = if request.number == 0 { Task::Empty } else { Task::Remove(request.number) };
+                self.do_for_program(CARD, task, None, OnTaken::Refuse, around)?;
+            }
+            _ => return Err(ProblemCode::Unsupported.into()),
+        }
+        Ok(())
+    }
+
     /// What a program wants done with this one, and where it goes.
     fn do_for_program(
         &mut self,
@@ -370,12 +415,12 @@ impl Files {
         to: Option<&str>,
         on_taken: OnTaken,
         around: &mut Us<'_, '_>,
-    ) -> Result<(), ProblemCode> {
-        self.is_about(on_card(path)?.as_str());
-        let to = to.map_or(Ok(Line::default()), on_card)?;
+    ) -> Result<(), Wrong> {
+        self.is_about(on_card("path", path)?.as_str());
+        let to = to.map_or(Ok(Line::default()), |to| on_card("to", to))?;
         // The card itself is no thing on it.
         if self.path.as_str() == CARD && matches!(task, Task::ToTrash | Task::Delete | Task::Move { .. }) {
-            return Err(ProblemCode::Protected);
+            return Err(ProblemCode::Protected.into());
         }
         let favorite = around.favorites().row(&self.target()).map(|row| row as u32);
         self.screen = Screen::Job(Job { on_taken, favorite, ..Job::new(task, to) });
@@ -1033,6 +1078,7 @@ impl Files {
                 self.type_name(Naming::New(act), split(path.as_str()).1);
                 return Change::Opened.into();
             }
+            Told::Found(Found::Free(path)) => around.is_free(split(path.as_str()).1),
             Told::Found(Found::Trashed(id)) => job.number = id,
             Told::Found(Found::Count(count)) => job.number = count,
             Told::Found(Found::Freed { bytes, left }) => (job.bytes, job.number) = (bytes, left),
@@ -1673,45 +1719,7 @@ impl Area for Files {
         self.follow(around);
         (self.why, self.begin) = (Why::Program, Begin::Item);
         self.is_about(CARD);
-        match request {
-            Request::FileFind(request) => {
-                let folder = on_card(if request.folder.is_empty() { CARD } else { request.folder })?;
-                let word = Text::whole(request.text).filter(|word| !word.as_str().is_empty());
-                self.read(About::Find { word: word.ok_or(ProblemCode::Invalid)?, folder }, request.from);
-            }
-            Request::FileTree(request) => {
-                self.read(About::Tree { folder: on_card(request.folder)?, depth: request.depth }, request.from);
-            }
-            Request::TrashList(request) => self.read(About::Trash, request.from),
-            Request::FileCopy(request) => {
-                self.do_for_program(request.path, Task::Copy, Some(request.to), request.on_taken, around)?;
-            }
-            Request::FileMove(request) => {
-                let to = on_card(request.to)?;
-                self.is_about(on_card(request.path)?.as_str());
-                let task = self.moves(&to, request.merge);
-                self.do_for_program(request.path, task, Some(request.to), request.on_taken, around)?;
-            }
-            Request::FileUnpack(request) => {
-                self.do_for_program(request.path, Task::Unpack, Some(request.to), OnTaken::Refuse, around)?;
-            }
-            Request::FilePack(request) => {
-                self.do_for_program(request.path, Task::Pack, Some(request.to), OnTaken::Refuse, around)?;
-            }
-            Request::FileDelete(request) => {
-                let task = if request.for_good { Task::Delete } else { Task::ToTrash };
-                self.do_for_program(request.path, task, None, OnTaken::Refuse, around)?;
-            }
-            Request::TrashRestore(request) => {
-                self.do_for_program(CARD, Task::Restore(request.number), None, OnTaken::Refuse, around)?;
-            }
-            Request::TrashEmpty(request) => {
-                let task = if request.number == 0 { Task::Empty } else { Task::Remove(request.number) };
-                self.do_for_program(CARD, task, None, OnTaken::Refuse, around)?;
-            }
-            _ => return Err(ProblemCode::Unsupported),
-        }
-        Ok(())
+        self.asked(request, around).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

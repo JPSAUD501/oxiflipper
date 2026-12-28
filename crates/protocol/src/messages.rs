@@ -1921,7 +1921,7 @@ pub mod oxi {
     /// Types on the computer that the Flipper is connected to, as a keyboard. It does it for real, wherever the cursor of the person is.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct BadusbType<'a> {
-        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+        /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
         pub text: &'a str,
         /// As in "badusb.check".
         pub layout: &'a str,
@@ -2289,6 +2289,8 @@ pub mod oxi {
         pub gap_ms: u32,
         /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
         pub layout: &'a str,
+        /// In place of `text`: a file on the SD card that has it, of any length.
+        pub text_file: &'a str,
     }
 
     impl<'a> Read<'a> for ComputerType<'a> {
@@ -2297,6 +2299,7 @@ pub mod oxi {
                 1 => self.text = value.text(255)?,
                 2 => self.gap_ms = value.uint32()?,
                 3 => self.layout = value.text(48)?,
+                4 => self.text_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -2823,7 +2826,7 @@ pub mod oxi {
     pub struct LogRead {
         /// The lines after the one with this number.
         pub after: u32,
-        /// This one, and what matters more.
+        /// This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too.
         pub level: LogReadLevel,
         /// Waits so long when there is none yet.
         pub wait_ms: u32,
@@ -2843,13 +2846,14 @@ pub mod oxi {
 
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub enum LogReadLevel {
-        /// All of them.
+        /// All that the device keeps, which the person set.
         #[default]
         Any = 0,
         Error = 1,
         Warning = 2,
         Info = 3,
         Debug = 4,
+        Trace = 5,
     }
 
     impl TryFrom<Value<'_>> for LogReadLevel {
@@ -2862,6 +2866,7 @@ pub mod oxi {
                 2 => Self::Warning,
                 3 => Self::Info,
                 4 => Self::Debug,
+                5 => Self::Trace,
                 _ => return Err(Broken::Value),
             })
         }
@@ -5462,12 +5467,14 @@ pub mod oxi {
         pub times: u32,
         /// In place of `times`: goes on for so long, as when a person holds the button. In milliseconds, and 10000 at most.
         pub hold: u32,
-        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that with "signal.send".
+        /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in "9024 4512 564 564". A signal has up to 1024 of them.
         pub timings: &'a str,
         /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
         pub carrier: u32,
         /// Of the timings: how much of each wave is light, in percent. 0 is a third.
         pub duty: u32,
+        /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+        pub timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredSend<'a> {
@@ -5481,6 +5488,7 @@ pub mod oxi {
                 6 => self.timings = value.text(900)?,
                 7 => self.carrier = value.uint32()?,
                 8 => self.duty = value.uint32()?,
+                9 => self.timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -5589,7 +5597,6 @@ pub mod oxi {
         pub protocol: &'a str,
         pub address: u32,
         pub command: u32,
-        /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
         pub timings: &'a str,
         pub carrier: u32,
         pub duty: u32,
@@ -5597,6 +5604,8 @@ pub mod oxi {
         pub position: u32,
         /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
         pub is_numbered: bool,
+        /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+        pub timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredSave<'a> {
@@ -5612,6 +5621,7 @@ pub mod oxi {
                 8 => self.duty = value.uint32()?,
                 9 => self.position = value.uint32()?,
                 10 => self.is_numbered = value.number()? != 0,
+                11 => self.timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -5653,6 +5663,8 @@ pub mod oxi {
         pub new_command: u32,
         pub new_timings: &'a str,
         pub duty: u32,
+        /// In place of `new_timings`: a text file on the SD card that has them, and nothing else.
+        pub new_timings_file: &'a str,
     }
 
     impl<'a> Read<'a> for InfraredEdit<'a> {
@@ -5670,6 +5682,7 @@ pub mod oxi {
                 10 => self.new_command = value.uint32()?,
                 11 => self.new_timings = value.text(600)?,
                 12 => self.duty = value.uint32()?,
+                13 => self.new_timings_file = value.text(64)?,
                 _ => {}
             }
             Ok(())
@@ -7537,7 +7550,7 @@ pub mod oxi {
     /// Reads the screen as data.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
     pub struct ScreenLook {
-        /// The first row to read, in a list that is longer than one answer.
+        /// The first row to read, in a list that is longer than one answer. Of a page it is the first line.
         pub first: u32,
     }
 
@@ -7718,6 +7731,8 @@ pub mod oxi {
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct ScreenLines<'a> {
         pub lines: &'a [Text<'a>],
+        /// Give it to "screen.look" as `first` for the lines that come after these. 0 when these were the last ones.
+        pub next: u32,
     }
 
     impl Write for ScreenLines<'_> {
@@ -7725,6 +7740,7 @@ pub mod oxi {
             for item in self.lines.iter().take(10) {
                 to.message(1, item);
             }
+            to.number(2, u64::from(self.next));
         }
     }
 
@@ -10864,7 +10880,7 @@ pub mod oxi {
         ScreenPress(Screen<'a>),
         ConnectionList(ConnectionListResult<'a>),
         ConnectionLeave,
-        Problem(Problem),
+        Problem(Problem<'a>),
         Job(Job<'a>),
         FindRead(FindState<'a>),
         FindStart(FindState<'a>),
@@ -10982,8 +10998,8 @@ pub mod oxi {
     }
 
     /// Why something was not done, or stopped halfway.
-    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
-    pub struct Problem {
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct Problem<'a> {
         pub code: ProblemCode,
         pub retry: ProblemRetry,
         /// The job that is in the way.
@@ -10992,15 +11008,20 @@ pub mod oxi {
         pub again_after_ms: u32,
         /// How many kilobytes more it takes, when there is no room and the device knows.
         pub missing_kb: u32,
+        /// More than the code says, when the device knows it. The code is always one that every version has, so a program that does not know these two still knows what happened.
+        pub about: ProblemAbout,
+        pub subject: &'a str,
     }
 
-    impl Write for Problem {
+    impl Write for Problem<'_> {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.code as u64);
             to.number(2, self.retry as u64);
             to.number(3, u64::from(self.job));
             to.number(4, u64::from(self.again_after_ms));
             to.number(5, u64::from(self.missing_kb));
+            to.number(100, self.about as u64);
+            to.text(101, self.subject, 64);
         }
     }
 
@@ -11130,6 +11151,39 @@ pub mod oxi {
         }
     }
 
+    /// What `subject` is about.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum ProblemAbout {
+        #[default]
+        Nothing = 0,
+        /// The value of the request that makes no sense, by the name of its field: "frequency_hz".
+        WrongValue = 1,
+        /// Something has the name that was asked for, and nothing in the same folder has this one.
+        FreeName = 2,
+        /// Who has what this needs, as the person knows it, such as the program that is on the cable.
+        HeldBy = 3,
+        /// The person turned the sound off in the settings of the device. Nobody refused this program.
+        SoundOff = 4,
+        /// The same for the vibration.
+        VibrationOff = 5,
+    }
+
+    impl TryFrom<Value<'_>> for ProblemAbout {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::Nothing,
+                1 => Self::WrongValue,
+                2 => Self::FreeName,
+                3 => Self::HeldBy,
+                4 => Self::SoundOff,
+                5 => Self::VibrationOff,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
     /// Someone who acts on the device from outside.
     #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
     pub struct Actor<'a> {
@@ -11249,13 +11303,13 @@ pub mod oxi {
         pub version: &'a str,
         /// Nothing that this device does is real.
         pub is_simulated: bool,
+        pub battery_percent: u32,
         pub is_charging: bool,
         /// False also while the device is locked, unless the person lets this way work then.
         pub has_card: bool,
         pub is_locked: bool,
         /// The job that runs, or 0. It is 0 also when `has_card` does not say it.
         pub job: u32,
-        pub battery_percent: u32,
     }
 
     impl Write for StatusResult<'_> {
@@ -11263,11 +11317,11 @@ pub mod oxi {
             to.text(1, self.firmware, 16);
             to.text(2, self.version, 32);
             to.number(3, u64::from(self.is_simulated));
+            to.number(4, u64::from(self.battery_percent));
             to.number(5, u64::from(self.is_charging));
             to.number(6, u64::from(self.has_card));
             to.number(7, u64::from(self.is_locked));
             to.number(8, u64::from(self.job));
-            to.number(204, u64::from(self.battery_percent));
         }
     }
 
@@ -11284,7 +11338,7 @@ pub mod oxi {
         pub done: u32,
         pub total: u32,
         /// Why it stopped or failed.
-        pub problem: Option<Problem>,
+        pub problem: Option<Problem<'a>>,
         /// What it found. A job that stopped halfway has what it got until then. An event does not carry it: ask with "job.get".
         pub found: Kept<'a>,
     }
@@ -12969,7 +13023,7 @@ pub mod oxi {
     }
 
     /// The most bytes that a [`Message`] takes.
-    pub const LARGEST_MESSAGE: usize = 1054;
+    pub const LARGEST_MESSAGE: usize = 1124;
 
     /// The most bytes that a [`JobFound`] takes.
     pub const LARGEST_FOUND: usize = 915;

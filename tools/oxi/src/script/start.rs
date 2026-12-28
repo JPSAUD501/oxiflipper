@@ -143,7 +143,7 @@ pub fn start(
 }
 
 fn another() -> Error {
-    Problem { code: Code::Busy, retry: Retry::AfterChange, job: 0, again_after_ms: 0, detail: Some(ANOTHER) }.into()
+    Problem { detail: Some(ANOTHER), ..Problem::new(Code::Busy, Retry::AfterChange) }.into()
 }
 
 fn ended(name: &str, ran: &Value) -> String {

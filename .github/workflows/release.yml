@@ -1,8 +1,8 @@
 # SPDX-License-Identifier: GPL-3.0-only
 name: Release
 
-# The tag of a version, such as v0.1.0, starts this, and nothing else does. It ends in a draft, which nobody sees until a
-# person looks at it and publishes it.
+# The tag of a version, such as v0.1.0, starts this, and nothing else does. It ends in one draft with the firmware and the
+# program for a computer, which nobody sees until a person looks at it and publishes it.
 on:
   push:
     tags: ["v*"]
@@ -14,8 +14,11 @@ jobs:
   firmware:
     uses: ./.github/workflows/release-firmware.yml
 
+  oxi:
+    uses: ./.github/workflows/release-oxi.yml
+
   draft:
-    needs: firmware
+    needs: [firmware, oxi]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -27,6 +30,14 @@ jobs:
           path: release
       - run: sha256sum --check SHA256SUMS
         working-directory: release
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
+        with:
+          pattern: oxi-*
+          path: release
+          merge-multiple: true
+      - name: One list of sums for all of it
+        working-directory: release
+        run: sha256sum oxi-* >> SHA256SUMS
       - name: A draft, for a person to publish
         working-directory: release
         env:

@@ -7,7 +7,7 @@ mod common;
 use std::{collections::BTreeMap, fs, path::Path, process::Command, thread};
 
 use common::{Bench, json_of, oxi, oxi_in};
-use oxiflipper_bundle::{Parts, image, updater};
+use oxiflipper_bundle::{Parts, archive, gzip, image, updater};
 use oxiflipper_calls::{VERSION, Written};
 use oxiflipper_design::Key;
 use oxiflipper_hash::sha256;
@@ -177,6 +177,41 @@ fn a_firmware_is_installed_with_the_yes_of_the_person() {
     assert_eq!((code, &said["result"], &said["to"]), (Some(0), &json!("done"), &json!("Oxiflipper 9.8.7")), "{said}");
     assert_eq!(json_of(&bench, &["status"]).1["version"], "9.8.7");
     assert_eq!(names(&bench, "/ext/update/new-one").len(), 4);
+}
+
+/// The names are those of a release, and beside the package is all the rest of it.
+#[test]
+fn a_release_is_sent_as_it_was_downloaded() {
+    let (bench, _) = Bench::paired("release", true);
+    let folder = package(&bench, "oxiflipper-9.8.7", "Oxiflipper 9.8.7", false);
+    let inside = fs::read_dir(&folder).expect("it is there").map(|file| {
+        let file = file.expect("it is there");
+        let name = file.file_name().into_string().expect("a name");
+        (format!("oxiflipper-9.8.7/{name}"), Some(fs::read(file.path()).expect("it is there")))
+    });
+    let all = archive(&[("oxiflipper-9.8.7/".to_owned(), None)].into_iter().chain(inside).collect::<Vec<_>>());
+    let downloads = bench.home.join("downloads");
+    fs::create_dir(&downloads).expect("there is room");
+    for (name, content) in [
+        ("oxiflipper-9.8.7.tgz", gzip(&all)),
+        ("oxiflipper-9.8.7.tar", all),
+        ("oxiflipper-9.8.7.dfu", b"DfuSe".to_vec()),
+        ("oxi-9.8.7-linux-x86_64.tar.gz", gzip(b"a program")),
+        ("SHA256SUMS", b"sums".to_vec()),
+    ] {
+        fs::write(downloads.join(name), content).expect("there is room");
+    }
+    for which in ["", "oxiflipper-9.8.7.tgz", "oxiflipper-9.8.7.tar"] {
+        let package = downloads.join(which).to_string_lossy().into_owned();
+        thread::scope(|scope| {
+            let sends = scope.spawn(|| json_of(&bench, &["update", "send", &package]));
+            bench.sees(|notice| matches!(notice, Notice::AsksToInstall { name, .. } if name == "Oxiflipper 9.8.7"));
+            bench.flipper.act(Act::No);
+            (0..30).for_each(|_| bench.flipper.pass(1_000));
+            assert_eq!(sends.join().expect("it does not panic").0, Some(4), "{which}");
+        });
+    }
+    assert_eq!(names(&bench, "/ext/update/oxiflipper-9.8.7").len(), 4);
 }
 
 #[test]

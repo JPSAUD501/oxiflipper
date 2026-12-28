@@ -4,6 +4,7 @@
 
 mod support;
 
+use oxiflipper_pretend::KeyChip;
 use oxiflipper_u2f::{
     Certificate, CertificateFault, ChipFault, File, Known, LONGEST, News, Opened, PATIENCE, Purpose, Question, Reply,
     Site, Slot, Start, Token, Trouble, about,
@@ -12,7 +13,7 @@ use p256::ecdsa::signature::hazmat::PrehashVerifier;
 use p256::ecdsa::{Signature, VerifyingKey};
 use proptest::prelude::*;
 use sha2::{Digest, Sha256};
-use support::{Files, Gone, Software, run};
+use support::{Files, Gone, run};
 
 fn web(domain: &str) -> Site {
     Site::Web(Known::new(domain).expect("a site in the list"))
@@ -60,7 +61,7 @@ const TROUBLE: [u8; 2] = [0x6F, 0x00];
 
 struct Device {
     card: Files,
-    chip: Software,
+    chip: KeyChip,
     token: Token,
     now: u64,
 }
@@ -71,7 +72,7 @@ struct Registered {
     handle: Vec<u8>,
 }
 
-fn open(card: &mut Files, chip: &mut Software, start: Start) -> Result<Opened, Trouble<Gone>> {
+fn open(card: &mut Files, chip: &mut KeyChip, start: Start) -> Result<Opened, Trouble<Gone>> {
     run(Token::open(card, chip, start, DATE, &mut [0; LONGEST]))
 }
 
@@ -98,7 +99,7 @@ impl Device {
     }
 
     fn with(mut card: Files) -> Self {
-        let mut chip = Software::default();
+        let mut chip = KeyChip::default();
         let token = open(&mut card, &mut chip, Start::AsItIs).expect("the files are good").token;
         Self { card, chip, token, now: 0 }
     }
@@ -377,15 +378,15 @@ fn a_key_that_cannot_be_read_is_never_replaced_by_itself() {
     let text = good.text(File::Key).to_owned();
     for bad in ["", &text[..100], &text.replace("Version: 1", "Version: 2"), &text.replace("Data: ", "Data: X")] {
         let mut card = good.clone().with(File::Key, bad.as_bytes());
-        let opened = open(&mut card, &mut Software::default(), Start::AsItIs);
+        let opened = open(&mut card, &mut KeyChip::default(), Start::AsItIs);
         assert!(matches!(opened, Err(Trouble::File(File::Key, _))), "{bad}");
         assert_eq!(card.text(File::Key), bad);
-        assert!(open(&mut card, &mut Software::default(), Start::NewKey).is_ok_and(|opened| opened.is_new));
+        assert!(open(&mut card, &mut KeyChip::default(), Start::NewKey).is_ok_and(|opened| opened.is_new));
     }
     // A counter of a version to come may still be needed by who wrote it.
     let newer = good.text(File::Counter).replace("Version: 2", "Version: 3");
     let mut card = good.clone().with(File::Counter, newer.as_bytes());
-    let opened = open(&mut card, &mut Software::default(), Start::AsItIs);
+    let opened = open(&mut card, &mut KeyChip::default(), Start::AsItIs);
     assert!(matches!(opened, Err(Trouble::File(File::Counter, _))));
 }
 
@@ -394,11 +395,11 @@ fn the_files_of_another_device_stay_as_they_are() {
     let mut device = Device::new();
     let key = device.register("github.com");
     let mut card = device.card.clone();
-    let mut other = Software { own: Some([0x33; 32]), ..Software::default() };
+    let mut other = KeyChip { own: Some([0x33; 32]), ..KeyChip::default() };
     assert!(matches!(open(&mut card, &mut other, Start::AsItIs), Err(Trouble::OtherDevice)));
     assert_eq!(card.files, device.card.files);
 
-    let mut empty = Software { own: None, ..Software::default() };
+    let mut empty = KeyChip { own: None, ..KeyChip::default() };
     let opened = open(&mut card, &mut empty, Start::AsItIs);
     assert!(matches!(opened, Err(Trouble::Chip(ChipFault::NoKey(Slot::Own)))));
 
@@ -408,7 +409,7 @@ fn the_files_of_another_device_stay_as_they_are() {
     let mut theirs = Files::default();
     assert!(open(&mut theirs, &mut other, Start::AsItIs).is_ok());
     let mut card = card.with(File::Counter, theirs.text(File::Counter).as_bytes());
-    let mut chip = Software::default();
+    let mut chip = KeyChip::default();
     assert!(matches!(open(&mut card, &mut chip, Start::AsItIs), Err(Trouble::OtherDevice)));
     let token = open(&mut card, &mut chip, Start::NewCounter).expect("the key is good").token;
     assert_eq!(Device { card, chip, token, now: 0 }.sign_in("github.com", &key), DATE + 1);
@@ -420,7 +421,7 @@ fn with_another_card_in_nothing_is_signed_and_nothing_is_written() {
     let key = device.register("github.com");
     let home = device.card.clone();
     let mut other = Files::default();
-    let mut chip = Software { random: 77, ..Software::default() };
+    let mut chip = KeyChip { random: 77, ..KeyChip::default() };
     assert!(open(&mut other, &mut chip, Start::AsItIs).is_ok());
 
     for card in [other, Files::default()] {
@@ -454,7 +455,7 @@ fn a_certificate_on_the_card_goes_with_each_new_key() {
     assert_eq!((about.name, about.until), ("PilotGnubby-0.4.1-47901280001155957352", (2013, 8, 14)));
     let mut card =
         Files::default().with(File::Certificate, &certificate).with(File::CertificateKey, key_file.as_bytes());
-    let mut chip = Software::default();
+    let mut chip = KeyChip::default();
     let opened = open(&mut card, &mut chip, Start::AsItIs).expect("the files are good");
     assert_eq!(opened.certificate, Certificate::Card);
     assert!(card.text(File::CertificateKey).contains("Type: 1\n"), "the key does not stay readable");
@@ -485,7 +486,7 @@ fn a_certificate_that_cannot_be_used_is_said_and_the_key_works_without_it() {
         if let Some(text) = key_file {
             card = card.with(File::CertificateKey, text.as_bytes());
         }
-        let mut chip = Software { factory: None, ..Software::default() };
+        let mut chip = KeyChip { factory: None, ..KeyChip::default() };
         let opened = open(&mut card, &mut chip, Start::AsItIs).expect("the key itself is good");
         assert_eq!(opened.certificate, Certificate::Broken(fault));
         let mut device = Device { card, chip, token: opened.token, now: 0 };

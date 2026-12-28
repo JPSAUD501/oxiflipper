@@ -1158,13 +1158,16 @@ impl Area for Subghz {
                 self.set_taken(names);
                 Change::Moved.into()
             }
-            Found::NameTaken(name) => match &mut self.sheet {
-                Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
-                    *free = Some(name);
-                    STAY
+            Found::NameTaken(name) => {
+                around.is_free(name.as_str().rsplit('/').next().unwrap_or_default());
+                match &mut self.sheet {
+                    Sheet::New { free, .. } | Sheet::Plain { free, .. } => {
+                        *free = Some(name);
+                        STAY
+                    }
+                    _ => self.offer(&name),
                 }
-                _ => self.offer(&name),
-            },
+            }
             Found::File { name, is_folder } => {
                 if let Sheet::Folder(folder) | Sheet::Copies(folder) = &mut self.sheet {
                     folder.push(name.as_str(), is_folder);
@@ -1274,7 +1277,7 @@ impl Area for Subghz {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        self.begin_asked(request, around.options)
+        self.begin_asked(request, around.options).map_err(|wrong| around.refuses(wrong))
     }
 
     fn found(&self) -> JobFound<'_> {

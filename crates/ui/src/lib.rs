@@ -39,7 +39,7 @@ mod work;
 pub use app::{App, Change, Device, End, Nature, Says, Wish};
 pub use area::{
     Answer, Area, Around, At, Backdrop, Card, Entry, Errand, Kinds, Pick, Planned, Returned, Route, Sight, Spot, Step,
-    Thing, Title, To,
+    Thing, Title, To, Wrong,
 };
 pub use arrows::{Arrow, Arrows, AtHome};
 pub use beside::{Beside, Goes, Marks};

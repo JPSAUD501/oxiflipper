@@ -11,9 +11,17 @@ There is no release to download yet. This page is for the first one, and for who
 - **A copy of the files on the SD card,** on a computer. Oxiflipper keeps your files and saves your settings before it installs, but nobody has seen it do that on a real card.
 - **A computer, a USB cable and [qFlipper](https://flipperzero.one/update).** With them you get back from anything on this page, also when the display stays dark.
 
+## Get the files
+
+A release has everything on one page, all of it with the same version:
+
+- **`oxiflipper-VERSION.tgz`** is what goes on the Flipper. You need no other file.
+- **`oxi-VERSION-...`** is a program for your computer, if you want one. There is a file for each kind of computer, and [its page](../tools/oxi/README.md) says which one is yours. It talks to a Flipper that runs Oxiflipper already, so the first time you install without it.
+- **`SHA256SUMS`** says whether what you downloaded is whole. On Linux, `sha256sum --check --ignore-missing SHA256SUMS` beside the files says OK. On a Mac it is `shasum -a 256 --check --ignore-missing SHA256SUMS`, and on Windows `Get-FileHash FILE` shows the number to compare. A release has no signature, so nothing says who made it but the page that you got it from.
+
 ## Install it
 
-Download `oxiflipper-VERSION.tgz` from the release. Then choose one way. Each of them ends with the Flipper restarting twice. Leave it alone until you see the first screen of Oxiflipper.
+Your Flipper has another firmware now. Choose one way. Each of them ends with the Flipper restarting twice. Leave it alone until you see the first screen of Oxiflipper.
 
 **With qFlipper,** on a computer with the cable:
 
@@ -28,11 +36,13 @@ Download `oxiflipper-VERSION.tgz` from the release. Then choose one way. Each of
 2. Copy the whole folder into the folder `update` on the SD card.
 3. On the Flipper, open the files, go to `update`, open the folder, choose `update` with OK, and then "Install".
 
-**With `oxi`,** when the Flipper runs Oxiflipper already and its cable works in that version: `oxi update send oxiflipper-VERSION`, with the unpacked folder. The Flipper asks you before it installs.
+## Install the next version
 
-### Is the file whole?
+**With only the SD card:** copy the folder of the new version into `update` on the card, and delete the older ones there. Hold Left and Back, let go of Back, and keep Left held until the light is blue. Let go of Left, and press OK.
 
-`SHA256SUMS` in the release has a number for each file. On Linux, `sha256sum --check --ignore-missing SHA256SUMS` beside the download says OK. On a Mac it is `shasum -a 256 --check --ignore-missing SHA256SUMS`, and on Windows `Get-FileHash FILE` shows the number to compare. This says that the download is whole. A release has no signature, so nothing says who made it but the page that you got it from.
+**With a computer:** start with the first three steps of [going back](#go-back-to-momentum-or-to-the-original-firmware), and choose "Install from file" and `oxiflipper-VERSION.dfu` in qFlipper. This writes the firmware alone, without its files for the card.
+
+**With `oxi`,** once the cable works in the version that your Flipper runs: `oxi update send oxiflipper-VERSION.tgz`. It checks the file, copies it, and the Flipper asks you before it installs. [Not yet](#what-does-not-work-yet).
 
 ## Go back to Momentum or to the original firmware
 
@@ -75,7 +85,8 @@ Then [tell us](https://github.com/JPSAUD501/oxiflipper/issues) what you did, wha
 
 - **Nothing here has run on a real Flipper.** It was tried on a computer: against recordings, against Momentum's own code, and in an emulator that has no radio waves, no real card and no worn battery.
 - **You can look around, and not much more.** This version has the first screen, the menu, the settings and "About". Infrared, Sub-GHz, NFC, 125 kHz cards, iButton, BadUSB, scripts, the files and the apps are written, and cannot be opened on the Flipper yet. Of the apps, the package has four so far: Barcode, Counter, QR Code and Tetris.
-- **The cable and Bluetooth do nothing yet,** so qFlipper and the phone app do not find a Flipper that runs this version. To install the next one, use the SD card and the recovery, or go back with a computer.
+- **The cable carries the command line and the messages that every Flipper knows,** such as those for the files on the card. What `oxi` asks for beyond that is refused, and a package that a program sends over the cable is not installed. To install the next version, use the SD card and the recovery, or go back with a computer.
+- **Bluetooth does nothing yet,** so the phone app does not find a Flipper that runs this version.
 - **It never changes the Bluetooth program of the Flipper,** and tells nobody yet when that one is too old.
 - **Apps made for other firmwares (`.fap`) do not open,** and never will. The ones that Momentum ships are being written again.
 - **There are no signatures.** A package says that it is whole, and not who made it.

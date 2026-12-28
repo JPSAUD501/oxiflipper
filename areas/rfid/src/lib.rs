@@ -1065,7 +1065,7 @@ impl Area for Rfid {
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, Options>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
         match &told {
             Told::Found(Found::Broken(error)) => {
                 self.fault = Some(error.clone());
@@ -1146,8 +1146,12 @@ impl Area for Rfid {
                 }
                 Change::Stay.into()
             }
-            (Work::Save { .. }, Told::Found(Found::Taken(number))) => {
-                let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
+            (Work::Save { name, .. }, Told::Found(Found::Taken(number))) => {
+                let Screen::Naming { naming, saving, .. } = &mut self.screen else {
+                    let name = name.as_str().rsplit('/').next().unwrap_or_default();
+                    around.is_free(Line::from_format(format_args!("{name} {number}.rfid")).as_str());
+                    return Change::Stay.into();
+                };
                 *saving = None;
                 naming.is_taken(number).into()
             }
@@ -1317,8 +1321,8 @@ impl Area for Rfid {
         is_only_here || is_typing
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        *self = Self::asked(request)?;
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
+        *self = Self::asked(request).map_err(|wrong| around.refuses(wrong))?;
         Ok(())
     }
 

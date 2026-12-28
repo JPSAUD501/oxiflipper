@@ -104,7 +104,10 @@ pub async fn save<'f>(
                 tell.fact(Found::Taken(free_number(name.as_str(), files).await?)).await;
                 return Ok(None);
             }
-            Saved::Program { numbered: false } => return Err(Error::Exists.into()),
+            Saved::Program { numbered: false } => {
+                tell.fact(Found::Taken(free_number(name.as_str(), files).await?)).await;
+                return Err(Error::Exists.into());
+            }
             Saved::Program { numbered: true } => {
                 let number = free_number(name.as_str(), files).await?;
                 name = Line::from_format(format_args!("{} {number}", name.as_str()));

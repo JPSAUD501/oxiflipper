@@ -72,7 +72,8 @@ impl Address {
             return socket(*port).map_err(|why| self.not_there(why));
         }
         let mut stream = self.terminal()?;
-        shell::start(&mut stream)?;
+        shell::start(&mut stream)
+            .map_err(|error| if error.is_lost() { Error::CableOut(self.clone()) } else { error })?;
         Ok(stream)
     }
 

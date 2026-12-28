@@ -275,7 +275,7 @@ impl Infrared {
                         let (address, command) = (message.address(), message.command());
                         Line::from_format(format_args!("{} {address:02X} {command:02X}", message.protocol().name()))
                     }
-                    Wanted::Given(Given::Raw(carrier, _)) => kilohertz(carrier.frequency),
+                    Wanted::Given(Given::Raw(carrier, _) | Given::File(carrier, _)) => kilohertz(carrier.frequency),
                     Wanted::Named(_) => title,
                 };
                 let message = Message {

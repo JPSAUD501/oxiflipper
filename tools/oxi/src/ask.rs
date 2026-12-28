@@ -33,9 +33,8 @@ pub fn problem(job: &Job) -> Option<Problem> {
     if !matches!(job.state(), State::Stopped | State::Failed) {
         return None;
     }
-    let told = job.problem.map(Problem::from).filter(|problem| problem.code != Code::None);
-    let unknown = Problem { code: Code::Failed, retry: Retry::Later, job: 0, again_after_ms: 0, detail: None };
-    Some(told.unwrap_or(unknown))
+    let told = job.problem.clone().map(Problem::from).filter(|problem| problem.code != Code::None);
+    Some(told.unwrap_or(Problem::new(Code::Failed, Retry::Later)))
 }
 
 /// The same error with words for this very moment. The code alone knows nothing of what was going on.

@@ -21,9 +21,10 @@
           "ERROR",
           "WARNING",
           "INFO",
-          "DEBUG"
+          "DEBUG",
+          "TRACE"
         ],
-        "description": "This one, and what matters more. ANY: All of them."
+        "description": "This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too. ANY: All that the device keeps, which the person set."
       },
       "wait_ms": {
         "type": "integer",

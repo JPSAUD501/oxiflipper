@@ -210,7 +210,7 @@ pub fn command() -> Command {
                     .default_value(PORT)
                     .help("Where it listens, on this computer alone"),
             )
-            .arg(planned("Also pretends to do what no firmware does yet: tags, signals, apps and updates")),
+            .arg(planned("Also does what no firmware does yet, such as the login key, the lost tag, apps and updates")),
     )
     .subcommand(Command::new("skill").about("Prints the skill that teaches an agent to use oxi"))
     .subcommand(
@@ -664,11 +664,14 @@ fn here(what: &str, why: io::Error) -> Error {
 /// An error, as a program reads it.
 fn problem(error: &Error) -> Value {
     let retry = Retry::as_str_name(&error.retry());
+    let (about, subject) = error.about();
     json!({ "problem": {
         "code": error.code(),
         "retry": retry,
         "job": error.job(),
         "again_after_ms": error.again_after_ms(),
+        "about": about.as_str_name(),
+        "subject": subject,
         "says": error.to_string(),
     } })
 }

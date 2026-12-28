@@ -10,7 +10,9 @@ use oxiflipper_ibutton::{Key, Model, Rom};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, TagCopyPart, TagCopyResult, TagCopyResultEnd, TagCopyResultWhy,
 };
-use oxiflipper_ui::{Around, Change, Door, Ending, Nature, Says, Shown, Sight, Spot, Step, To, Told, words::common};
+use oxiflipper_ui::{
+    Around, Change, Door, Ending, Nature, Says, Shown, Sight, Spot, Step, To, Told, Wrong, words::common,
+};
 
 use crate::{
     Does, End, Filling, Found, Ibutton, Options, Part, Screen, Subject, Work,
@@ -135,19 +137,19 @@ impl Door<Ibutton> for Copying {
         &self,
         area: &mut Ibutton,
         request: &Request<'_>,
-        _: &mut Around<'_, '_, Options>,
+        around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
         let Request::TagCopy(request) = request else { return Err(ProblemCode::Unsupported) };
         let over = match request.over {
             [] => None,
-            over => Some(rom_of(over).ok_or(ProblemCode::Invalid)?),
+            over => Some(rom_of(over).ok_or_else(|| around.refuses(Wrong::value("over")))?),
         };
-        let subject = subject(request.path, request.kind, request.uid)?;
+        let subject = subject(request.path, request.kind, request.uid).map_err(|wrong| around.refuses(wrong))?;
         let screen = match (request.part, subject.key()) {
             (TagCopyPart::Number, Some(Key::Cyfral(_) | Key::Metakom(_))) => return Err(ProblemCode::Unsupported),
             (TagCopyPart::Number, _) => Screen::Copying,
             // Nobody said what is in it.
-            (TagCopyPart::Memory, Some(_)) => return Err(ProblemCode::Invalid),
+            (TagCopyPart::Memory, Some(_)) => return Err(around.refuses(Wrong::value("path"))),
             (TagCopyPart::Memory, None) => Screen::Filling { done: 0, total: 0, is: Filling::Going },
         };
         area.begin_with(subject, screen);

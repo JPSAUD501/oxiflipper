@@ -39,8 +39,6 @@ oxiflipper-ui.workspace = true
 oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
-aes = "0.9"
-ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
 # The tests go over what is only begun, too.
@@ -77,7 +75,6 @@ oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 oxiflipper-update.workspace = true
 oxiflipper-weather = { path = "../../protocols/weather" }
 oxiflipper-whole.workspace = true
-p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [lints]
 workspace = true

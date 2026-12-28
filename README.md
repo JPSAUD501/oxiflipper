@@ -31,6 +31,8 @@ cargo firmware   # builds for the Flipper, without installing anything
 cargo oxi simulate   # a Flipper with no hardware, for programs and agents to talk to
 ```
 
+[oxi](tools/oxi/README.md) is the program for a computer, and that page says how to install it.
+
 ## Read next
 
 - [What Oxiflipper holds to](AGENTS.md#what-oxiflipper-holds-to), and what it will not become

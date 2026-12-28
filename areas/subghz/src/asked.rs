@@ -19,7 +19,7 @@ use oxiflipper_protocol::oxi::{
     SubghzStatusResult, SubghzStepsResult, SubghzTemperature, SubghzTire, SubghzWeather,
 };
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, options::Value as _, words::common};
+use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, Wrong, options::Value as _, words::common};
 
 use crate::{
     Brand, Celsius, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Meaning, Model,
@@ -121,7 +121,7 @@ pub(crate) enum Asked {
 }
 
 impl Subghz {
-    pub(crate) fn begin_asked(&mut self, request: &Request<'_>, options: &Options) -> Result<(), ProblemCode> {
+    pub(crate) fn begin_asked(&mut self, request: &Request<'_>, options: &Options) -> Result<(), Wrong> {
         self.radio = Radio::of(options);
         let (asked, path) = match request {
             Request::SignalSend(request) => {
@@ -139,19 +139,19 @@ impl Subghz {
                 let asks_to_listen = frequency != 0 || !modulation.is_empty() || takes_unknown || takes_sensors;
                 if request.from.is_empty() {
                     if which != 0 {
-                        return Err(ProblemCode::Invalid);
+                        return Err(Wrong::value("which"));
                     }
                     self.listen_for_one(frequency, modulation, takes_unknown, takes_sensors)?;
                 } else if asks_to_listen {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("from"));
                 } else {
-                    self.sheet = Sheet::Tape(Line::whole(request.from).ok_or(ProblemCode::TooLong)?);
+                    self.sheet = Sheet::Tape(Line::whole(request.from).ok_or(Wrong::too_long("from"))?);
                 }
                 (Asked::Keep { which }, request.path)
             }
             Request::SubghzSend(request) => {
                 if request.times > MOST_SENT {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("times"));
                 }
                 let SubghzSend { protocol, bits, key, frequency, modulation, pulse, times } = *request;
                 let told = SubghzSave { path: "", protocol, bits, key, frequency, modulation, pulse };
@@ -171,7 +171,7 @@ impl Subghz {
             Request::SubghzRecord(request) => {
                 let seconds = request.seconds;
                 if !(1..=LONGEST).contains(&seconds) {
-                    return Err(ProblemCode::Invalid);
+                    return Err(Wrong::value("seconds"));
                 }
                 self.tune(request.frequency, request.modulation)?;
                 self.radio.above = None;
@@ -183,13 +183,13 @@ impl Subghz {
             }
             Request::SubghzFrequencies(request) => {
                 let list = if request.is_for_hopping { List::Hopping } else { List::Mine };
-                let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(ProblemCode::Invalid);
+                let hertz = |hertz| Hertz::new(hertz).map(Hertz::get).ok_or(Wrong::value("add"));
                 let edit = match (request.add, request.remove, request.add_ours, request.remove_ours) {
                     (0, 0, false, false) => None,
                     (add, 0, false, false) => Some(ListEdit::Add(list, hertz(add)?)),
                     (0, remove, false, false) => Some(ListEdit::Remove(list, remove)),
                     (0, 0, is_on, is_off) if is_on != is_off => Some(ListEdit::Ours(is_on)),
-                    _ => return Err(ProblemCode::Invalid),
+                    _ => return Err(Wrong::value("remove")),
                 };
                 (Asked::Frequencies(edit), "")
             }
@@ -198,17 +198,17 @@ impl Subghz {
                 finding.seconds = Some(match request.seconds {
                     0 => SEARCH,
                     seconds if seconds <= LONGEST_SEARCH => seconds,
-                    _ => return Err(ProblemCode::Invalid),
+                    _ => return Err(Wrong::value("seconds")),
                 });
                 finding.presses = match request.presses {
                     0 => 1,
                     presses if presses <= MOST_PRESSES => presses as u8,
-                    _ => return Err(ProblemCode::Invalid),
+                    _ => return Err(Wrong::value("presses")),
                 };
                 match request.weakest {
                     0 => {}
                     weakest @ 60..=97 => finding.above = Strength(-10 * weakest as i16),
-                    _ => return Err(ProblemCode::Invalid),
+                    _ => return Err(Wrong::value("weakest")),
                 }
                 (Asked::Find, "")
             }
@@ -218,7 +218,7 @@ impl Subghz {
                 match request.times {
                     0 => {}
                     times if times <= MOST_TIMES => self.radio.each = times,
-                    _ => return Err(ProblemCode::Invalid),
+                    _ => return Err(Wrong::value("times")),
                 }
                 (Asked::Repeat, "")
             }
@@ -238,8 +238,11 @@ impl Subghz {
                 let model = Model::named(request.maker, request.kind, request.frequency)?;
                 let given = given(request);
                 let has_name = request.path.strip_suffix(ENDING).is_some_and(|path| !path.ends_with('/'));
-                if !has_name || model.recipe().given(Numbers::default(), &given).is_none() {
-                    return Err(ProblemCode::Invalid);
+                if !has_name {
+                    return Err(Wrong::value("path"));
+                }
+                if model.recipe().given(Numbers::default(), &given).is_none() {
+                    return Err(ProblemCode::Invalid.into());
                 }
                 self.sheet = Sheet::New { given, free: None };
                 (Asked::Create { model, is_numbered: request.is_numbered }, request.path)
@@ -247,7 +250,7 @@ impl Subghz {
             Request::SubghzSteps(request) => {
                 let way = match request.way {
                     "" => None,
-                    name => Some(Course::way_named(name).ok_or(ProblemCode::Invalid)?),
+                    name => Some(Course::way_named(name).ok_or(Wrong::value("way"))?),
                 };
                 (Asked::Steps { way }, request.path)
             }
@@ -255,15 +258,15 @@ impl Subghz {
             Request::SubghzEncrypt(request) => {
                 let start = match request.iv {
                     [] => None,
-                    all => Some(all.try_into().map_err(|_| ProblemCode::Invalid)?),
+                    all => Some(all.try_into().map_err(|_| Wrong::value("iv"))?),
                 };
-                let from = Line::whole(request.from).ok_or(ProblemCode::TooLong)?;
+                let from = Line::whole(request.from).ok_or(Wrong::too_long("from"))?;
                 self.sheet = Sheet::Plain { from, start, free: None };
                 (Asked::Encrypt { is_numbered: request.is_numbered }, request.path)
             }
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         };
-        self.path = Line::whole(path).ok_or(ProblemCode::TooLong)?;
+        self.path = Line::whole(path).ok_or(Wrong::too_long("path"))?;
         self.way = Way::new(Place::new(Screen::Asked(asked)));
         Ok(())
     }
@@ -275,7 +278,7 @@ impl Subghz {
         modulation: &str,
         takes_unknown: bool,
         takes_sensors: bool,
-    ) -> Result<(), ProblemCode> {
+    ) -> Result<(), Wrong> {
         self.tune(frequency, modulation)?;
         let listening = &mut self.radio.listening;
         // What a person hides from a list would be a silence that a program cannot explain.
@@ -288,14 +291,14 @@ impl Subghz {
     }
 
     /// Sets the radio for this one time, and leaves the settings of the person as they are.
-    fn tune(&mut self, frequency: u32, modulation: &str) -> Result<(), ProblemCode> {
+    fn tune(&mut self, frequency: u32, modulation: &str) -> Result<(), Wrong> {
         let listening = &mut self.radio.listening;
         if frequency != 0 {
-            listening.setting.frequency = Hertz::new(frequency).ok_or(ProblemCode::Invalid)?.get();
+            listening.setting.frequency = Hertz::new(frequency).ok_or(Wrong::value("frequency"))?.get();
             listening.hop = None;
         }
         if !modulation.is_empty() {
-            listening.setting.modulation = Chosen::read(modulation).ok_or(ProblemCode::Invalid)?;
+            listening.setting.modulation = Chosen::read(modulation).ok_or(Wrong::value("modulation"))?;
         }
         Ok(())
     }
@@ -741,19 +744,19 @@ impl Subghz {
 }
 
 /// What a program wants to change, which is at least one thing.
-fn changes(asked: &SubghzEdit<'_>) -> Result<Changes, ProblemCode> {
-    let button = asked.button_code.map(u8::try_from).transpose().map_err(|_| ProblemCode::Invalid)?;
+fn changes(asked: &SubghzEdit<'_>) -> Result<Changes, Wrong> {
+    let button = asked.button_code.map(u8::try_from).transpose().map_err(|_| Wrong::value("button_code"))?;
     let maker = match asked.maker {
         "" => None,
-        name => Some(KeyName::new(name).ok_or(ProblemCode::Invalid)?),
+        name => Some(KeyName::new(name).ok_or(Wrong::value("maker"))?),
     };
     let frequency = match asked.frequency {
         0 => None,
-        hertz => Some(Hertz::new(hertz).ok_or(ProblemCode::Invalid)?.get()),
+        hertz => Some(Hertz::new(hertz).ok_or(Wrong::value("frequency"))?.get()),
     };
     let SubghzEdit { counter, mode, serial, seed, .. } = *asked;
     let changes = Changes { counter, mode, button, serial, seed, maker, frequency };
-    if changes == Changes::default() { Err(ProblemCode::Invalid) } else { Ok(changes) }
+    if changes == Changes::default() { Err(ProblemCode::Invalid.into()) } else { Ok(changes) }
 }
 
 fn given(asked: &SubghzCreate<'_>) -> Given {
@@ -767,15 +770,15 @@ fn number(bytes: &[u8]) -> u64 {
 }
 
 /// The remote that a program describes, as something that is open.
-fn described(asked: &SubghzSave<'_>) -> Result<Opened, ProblemCode> {
+fn described(asked: &SubghzSave<'_>) -> Result<Opened, Wrong> {
     let protocol =
         Protocol::named(asked.protocol).filter(|protocol| protocol.can_be_saved()).ok_or(ProblemCode::Unsupported)?;
-    let bits = u16::try_from(asked.bits).map_err(|_| ProblemCode::Invalid)?;
+    let bits = u16::try_from(asked.bits).map_err(|_| Wrong::value("bits"))?;
     let key = number(asked.key);
     let extra = match protocol {
         Protocol::Princeton | Protocol::Smc5326 | Protocol::HoltekHt12x | Protocol::Legrand => {
             if asked.pulse == 0 {
-                return Err(ProblemCode::Invalid);
+                return Err(Wrong::value("pulse"));
             }
             Extra::Pace(Pace { pulse: asked.pulse, guard: None })
         }
@@ -786,15 +789,19 @@ fn described(asked: &SubghzSave<'_>) -> Result<Opened, ProblemCode> {
         | Protocol::AlutechAt4n
         | Protocol::KingGatesStylo4k
         | Protocol::SomfyKeytis
-        | Protocol::HormannBiSecur => return Err(ProblemCode::Unsupported),
-        Protocol::NiceFlorS if bits == 72 => return Err(ProblemCode::Unsupported),
+        | Protocol::HormannBiSecur => return Err(ProblemCode::Unsupported.into()),
+        Protocol::NiceFlorS if bits == 72 => return Err(ProblemCode::Unsupported.into()),
         _ => Extra::None,
     };
-    let code = Code::new(protocol, bits, key).ok_or(ProblemCode::Invalid)?.with(extra);
-    let frequency = Hertz::new(asked.frequency).ok_or(ProblemCode::Invalid)?.get();
+    let code = Code::new(protocol, bits, key).ok_or_else(|| {
+        // Every kind has a key of nothing but zeros, when so many bits are right.
+        Wrong::value(if Code::new(protocol, bits, 0).is_none() { "bits" } else { "key" })
+    });
+    let code = code?.with(extra);
+    let frequency = Hertz::new(asked.frequency).ok_or(Wrong::value("frequency"))?.get();
     let modulation = match asked.modulation {
         "" => Modulation::Am650,
-        name => Modulation::read(name).ok_or(ProblemCode::Invalid)?,
+        name => Modulation::read(name).ok_or(Wrong::value("modulation"))?,
     };
     let kind = Kind::Code { code, means: Meaning::default(), mode: 0 };
     Ok(Opened { frequency, modulation: Some(modulation), place: None, kind, when: Stamp::EARLIEST })

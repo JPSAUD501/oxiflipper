@@ -60,6 +60,10 @@ impl Card {
         self.0.borrow_mut().is_out = true;
     }
 
+    pub fn is_in(&self) -> bool {
+        !self.0.borrow().is_out
+    }
+
     /// The same card, with what it had.
     pub fn put_in(&self) {
         self.0.borrow_mut().is_out = false;

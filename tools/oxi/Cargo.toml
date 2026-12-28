@@ -16,19 +16,28 @@ clap = { version = "4.6.10", features = ["env", "string", "wrap_help"] }
 # Only to have the keys one by one: neither its events nor its colors.
 crossterm = { version = "0.29.0", default-features = false, features = ["windows"] }
 data-encoding = "2.11.0"
-oxiflipper-area-home = { path = "../../areas/home" }
-oxiflipper-area-settings = { path = "../../areas/settings" }
+flate2 = "1.1.11"
 getrandom = "0.4.4"
 gethostname = "1.1.0"
-md-5 = "0.11.0"
+oxiflipper-app.workspace = true
+oxiflipper-archive.workspace = true
 oxiflipper-area-connection = { path = "../../areas/connection" }
+oxiflipper-area-diagnostics = { path = "../../areas/diagnostics" }
+oxiflipper-area-files = { path = "../../areas/files" }
+oxiflipper-area-find = { path = "../../areas/find" }
+oxiflipper-area-home = { path = "../../areas/home" }
+oxiflipper-area-login = { path = "../../areas/login" }
+oxiflipper-area-mods = { path = "../../areas/mods" }
+oxiflipper-area-settings = { path = "../../areas/settings" }
 oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-calls.workspace = true
 # The simulated device also shows what is only begun.
 oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-client.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-device = { path = "../../crates/device" }
 oxiflipper-findmy = { path = "../../protocols/findmy" }
+oxiflipper-foreman.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
@@ -38,10 +47,12 @@ oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-sandbox.workspace = true
+oxiflipper-services.workspace = true
 oxiflipper-shortcuts.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-themes.workspace = true
 oxiflipper-trash.workspace = true
+oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true
 p224 = { version = "0.13.2", default-features = false, features = ["arithmetic"] }

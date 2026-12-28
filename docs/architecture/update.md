@@ -178,24 +178,25 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 
 ## A release
 
-`cargo release v0.1.0 --twice` makes all of it in `target/releases`, out of that commit and nothing else. With `HEAD`, or any other revision, it is a trial, and has the commit in its names. It publishes nothing. The tag of a version does the same in [CI](../../.github/workflows/release.yml), which ends in a draft that a person looks at and publishes.
+`cargo release v0.1.0 --twice` makes all of it in `target/releases`, out of that commit and nothing else. With `HEAD`, or any other revision, it is a trial, and has the commit in its names. It publishes nothing. The tag of a version does the same in [CI](../../.github/workflows/release.yml), adds [`oxi`](../../tools/oxi) for five kinds of computer, and ends in one draft that a person looks at and publishes.
 
 | File | For |
 | --- | --- |
-| `.tgz` | qFlipper, which takes nothing but this ending for a whole update (**Read** in its source), the phone app and the web updater (**Assumed**), and a person who unpacks it into `update/` or for `oxi update send` |
+| `.tgz` | qFlipper, which takes nothing but this ending for a whole update (**Read** in its source), the phone app and the web updater (**Assumed**), `oxi update send`, and a person who unpacks it into `update/` |
 | `.tar` | The same without compression. The web updater of upstream gets one like it from each release (**Read** in upstream) |
 | `.dfu` | The flash alone, for a device with nothing in it |
 | `.elf` | `cargo crash` |
 | `LICENSES.txt` | What every crate that is linked into a program asks to be passed on. It is on the card too, in `oxiflipper/licenses.txt` |
 | `NOTES.md` | What the page of the release says: the titles of the pull requests, and [what does not work yet](../install.md#what-does-not-work-yet) |
 | `SIZES.md` | How much each piece takes, and how much it may |
-| `SHA256SUMS` | Whether a download is whole. There is no signature in the first release |
+| `oxi-...` | The program for a computer, one file for each kind |
+| `SHA256SUMS` | Whether a download is whole, for all of these. There is no signature in the first release |
 
 **The same tag makes the same bytes,** so anyone can check that a release is made of this source. `--twice` builds it a second time, in a folder with a longer name, with the crates of others downloaded again, in another time zone and language, and fails at the first byte that differs. The date in a release is that of its commit. The folders of the computer are cut from every program by a wrapper around the compiler, because cargo's own way to do it, `trim-paths`, is not stable yet. `--twice` cannot see what only another computer would change, such as the order in which a disk lists a folder: whatever reads one for a build sorts it.
 
 **News on the display** come from [`assets/news`](../../assets/news), which each version writes anew. The titles of pull requests are too many for it, and in one language.
 
-`oxi` has [a release of its own](../../tools/oxi), because it is built on five kinds of computer. Both can come out of one tag: `release.yml` calls a workflow that builds and publishes nothing, and makes the only draft out of the files that it left. That of `oxi` becomes a second one that it calls.
+**There is one version, and one tag for it.** A person sees one Oxiflipper, so the firmware and `oxi` share the version of the workspace, and both builds refuse a tag that says another one. `release.yml` calls [one workflow](../../.github/workflows/release-firmware.yml) for the firmware and [one for `oxi`](../../.github/workflows/release-oxi.yml), because that is built on each kind of computer. They publish nothing, and only when both are done does the one draft come out of the files that they left. `cargo release` makes no `oxi`, and `--twice` says nothing about it.
 
 ## How it is tested
 

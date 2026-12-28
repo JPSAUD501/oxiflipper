@@ -50,7 +50,7 @@ fn a_script_knows_how_it_ended() {
 
     assert_eq!(oxi(&bench, &["files", "list"]).status.code(), Some(2));
     assert_eq!(json_of(&bench, &["--device", "nowhere", "status"]).0, Some(2));
-    assert_eq!(json_of(&bench, &["screen", "look"]).0, Some(7));
+    assert_eq!(json_of(&bench, &["pins", "look"]).0, Some(7));
 
     let stopped = thread::scope(|scope| {
         let reads = scope.spawn(|| json_of(&bench, &["tag", "read"]));

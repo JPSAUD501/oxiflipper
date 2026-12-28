@@ -9,7 +9,10 @@ use oxiflipper_stays::Stays;
 
 use oxiflipper_design::{Canvas, Icon, Label, Line, Name, Status, Text, Touch};
 use oxiflipper_ports::mods::is_for;
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
+use oxiflipper_protocol::{
+    Detail,
+    oxi::{JobFound, Operation, ProblemCode, Reply, Request},
+};
 
 use crate::{
     app::{Change, Device, Nature, Wish},
@@ -322,6 +325,23 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.goes.is_on(beside)
     }
 
+    /// The work cannot save under a name that something has, and in the same folder nothing has this one. A program that
+    /// asked for it gets that with [`ProblemCode::Exists`], where the person has a screen that offers it. It is said by the
+    /// end of the work: see [`Shell::take_detail`](crate::Shell::take_detail).
+    pub fn is_free(&mut self, name: &str) {
+        self.device.explain(Detail::FreeName(name));
+    }
+
+    /// The same for [`ProblemCode::Busy`]: who has what the work needs, as the person knows it.
+    pub fn is_held_by(&mut self, who: &str) {
+        self.device.explain(Detail::HeldBy(who));
+    }
+
+    /// Why what a program asked for does not begin, for [`Area::ask`] and [`Area::does`] to give.
+    pub fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        self.device.refuses(wrong)
+    }
+
     /// The areas that the menu shows, in its order.
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
@@ -331,6 +351,35 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
 /// A picture behind something else to read. It fills the canvas it gets, which upright is the part over the words.
 pub trait Backdrop {
     fn draw(&self, canvas: &mut Canvas<'_>);
+}
+
+/// What is wrong with what a program asked for.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Wrong {
+    pub(crate) code: ProblemCode,
+    pub(crate) detail: Option<Detail<'static>>,
+}
+
+impl Wrong {
+    /// This value makes no sense. It has the name that its field has in the definitions: "frequency_hz".
+    pub const fn value(name: &'static str) -> Self {
+        Self { code: ProblemCode::Invalid, detail: Some(Detail::WrongValue(name)) }
+    }
+
+    /// There is no room for this value.
+    pub const fn too_long(name: &'static str) -> Self {
+        Self { code: ProblemCode::TooLong, ..Self::value(name) }
+    }
+
+    /// The person turned the sound off. Nobody refused the program, and another setting would let it.
+    pub const SOUND_OFF: Self = Self { code: ProblemCode::Silent, detail: Some(Detail::SoundOff) };
+    pub const VIBRATION_OFF: Self = Self { code: ProblemCode::Silent, detail: Some(Detail::VibrationOff) };
+}
+
+impl From<ProblemCode> for Wrong {
+    fn from(code: ProblemCode) -> Self {
+        Self { code, detail: None }
+    }
 }
 
 /// What an area has at hand when it is shown.
@@ -639,7 +688,8 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// One of the operations of its card. The area opens where its screen shows that, with the same work as if the person
-    /// had gone there, and in the same way as with [`Area::open`].
+    /// had gone there, and in the same way as with [`Area::open`]. [`Around::refuses`] tells the program which value is
+    /// wrong.
     fn ask(&mut self, _: &Request<'_>, _: &mut Around<'_, '_, Self::Options>) -> Result<(), ProblemCode> {
         Err(ProblemCode::Unsupported)
     }

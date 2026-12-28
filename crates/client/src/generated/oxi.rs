@@ -397,7 +397,7 @@ pub mod badusb_trouble {
 /// person is.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct BadusbType {
-    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad". A longer one is a file, and goes in `path`.
+    /// The script itself, such as "GUI r\nDELAY 500\nSTRINGLN notepad".
     #[prost(string, tag = "1")]
     pub text: ::prost::alloc::string::String,
     /// As in "badusb.check".
@@ -705,6 +705,9 @@ pub struct ComputerType {
     /// The keyboard of the computer, such as "pt-BR": see "badusb.layouts". Without one it is the one in the settings.
     #[prost(string, tag = "3")]
     pub layout: ::prost::alloc::string::String,
+    /// In place of `text`: a file on the SD card that has it, of any length.
+    #[prost(string, tag = "4")]
+    pub text_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ComputerTypeResult {
@@ -1238,7 +1241,7 @@ pub struct LogRead {
     /// The lines after the one with this number.
     #[prost(uint32, tag = "1")]
     pub after: u32,
-    /// This one, and what matters more.
+    /// This one, and what matters more. While somebody reads down to a level, the device keeps the lines of it too.
     #[prost(enumeration = "log_read::Level", tag = "2")]
     pub level: i32,
     /// Waits so long when there is none yet.
@@ -1250,12 +1253,13 @@ pub mod log_read {
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
     pub enum Level {
-        /// All of them.
+        /// All that the device keeps, which the person set.
         Any = 0,
         Error = 1,
         Warning = 2,
         Info = 3,
         Debug = 4,
+        Trace = 5,
     }
     impl Level {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -1269,6 +1273,7 @@ pub mod log_read {
                 Self::Warning => "WARNING",
                 Self::Info => "INFO",
                 Self::Debug => "DEBUG",
+                Self::Trace => "TRACE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -1279,6 +1284,7 @@ pub mod log_read {
                 "WARNING" => Some(Self::Warning),
                 "INFO" => Some(Self::Info),
                 "DEBUG" => Some(Self::Debug),
+                "TRACE" => Some(Self::Trace),
                 _ => None,
             }
         }
@@ -3347,8 +3353,7 @@ pub struct InfraredSend {
     #[prost(uint32, tag = "5")]
     pub hold: u32,
     /// In place of `protocol`: how long the light is on, off, on and so on, in microseconds, with a space between, as in
-    /// "9024 4512 564 564". There is room for about 200. More is answered with TOO_LONG: write it to a file, and send that
-    /// with "signal.send".
+    /// "9024 4512 564 564". A signal has up to 1024 of them.
     #[prost(string, tag = "6")]
     pub timings: ::prost::alloc::string::String,
     /// Of the timings, in hertz, from 10000 to 1000000. 0 is 38000, which most remotes have.
@@ -3357,6 +3362,9 @@ pub struct InfraredSend {
     /// Of the timings: how much of each wave is light, in percent. 0 is a third.
     #[prost(uint32, tag = "8")]
     pub duty: u32,
+    /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "9")]
+    pub timings_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSendResult {
@@ -3446,7 +3454,6 @@ pub struct InfraredSave {
     pub address: u32,
     #[prost(uint32, tag = "5")]
     pub command: u32,
-    /// There is room for about 130. More is answered with TOO_LONG: write them to a file.
     #[prost(string, tag = "6")]
     pub timings: ::prost::alloc::string::String,
     #[prost(uint32, tag = "7")]
@@ -3459,6 +3466,9 @@ pub struct InfraredSave {
     /// When another button has the name, it gets the next one that is free, such as "Power 2". If not, the answer is EXISTS.
     #[prost(bool, tag = "10")]
     pub is_numbered: bool,
+    /// In place of `timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "11")]
+    pub timings_file: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct InfraredSaveResult {
@@ -3502,6 +3512,9 @@ pub struct InfraredEdit {
     pub new_timings: ::prost::alloc::string::String,
     #[prost(uint32, tag = "12")]
     pub duty: u32,
+    /// In place of `new_timings`: a text file on the SD card that has them, and nothing else.
+    #[prost(string, tag = "13")]
+    pub new_timings_file: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `InfraredEdit`.
 pub mod infrared_edit {
@@ -5272,6 +5285,9 @@ pub mod screen {
     pub struct Lines {
         #[prost(message, repeated, tag = "1")]
         pub lines: ::prost::alloc::vec::Vec<super::Text>,
+        /// Give it to "screen.look" as `first` for the lines that come after these. 0 when these were the last ones.
+        #[prost(uint32, tag = "2")]
+        pub next: u32,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
@@ -5383,7 +5399,7 @@ pub mod screen {
 /// Reads the screen as data.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ScreenLook {
-    /// The first row to read, in a list that is longer than one answer.
+    /// The first row to read, in a list that is longer than one answer. Of a page it is the first line.
     #[prost(uint32, tag = "1")]
     pub first: u32,
 }
@@ -7882,7 +7898,7 @@ pub mod reply {
     }
 }
 /// Why something was not done, or stopped halfway.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct Problem {
     #[prost(enumeration = "problem::Code", tag = "1")]
     pub code: i32,
@@ -7898,6 +7914,12 @@ pub struct Problem {
     /// How many kilobytes more it takes, when there is no room and the device knows.
     #[prost(uint32, tag = "5")]
     pub missing_kb: u32,
+    /// More than the code says, when the device knows it. The code is always one that every version has, so a program that
+    /// does not know these two still knows what happened.
+    #[prost(enumeration = "problem::About", tag = "100")]
+    pub about: i32,
+    #[prost(string, tag = "101")]
+    pub subject: ::prost::alloc::string::String,
 }
 /// Nested message and enum types in `Problem`.
 pub mod problem {
@@ -8071,6 +8093,50 @@ pub mod problem {
             }
         }
     }
+    /// What `subject` is about.
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum About {
+        Nothing = 0,
+        /// The value of the request that makes no sense, by the name of its field: "frequency_hz".
+        WrongValue = 1,
+        /// Something has the name that was asked for, and nothing in the same folder has this one.
+        FreeName = 2,
+        /// Who has what this needs, as the person knows it, such as the program that is on the cable.
+        HeldBy = 3,
+        /// The person turned the sound off in the settings of the device. Nobody refused this program.
+        SoundOff = 4,
+        /// The same for the vibration.
+        VibrationOff = 5,
+    }
+    impl About {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::Nothing => "NOTHING",
+                Self::WrongValue => "WRONG_VALUE",
+                Self::FreeName => "FREE_NAME",
+                Self::HeldBy => "HELD_BY",
+                Self::SoundOff => "SOUND_OFF",
+                Self::VibrationOff => "VIBRATION_OFF",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NOTHING" => Some(Self::Nothing),
+                "WRONG_VALUE" => Some(Self::WrongValue),
+                "FREE_NAME" => Some(Self::FreeName),
+                "HELD_BY" => Some(Self::HeldBy),
+                "SOUND_OFF" => Some(Self::SoundOff),
+                "VIBRATION_OFF" => Some(Self::VibrationOff),
+                _ => None,
+            }
+        }
+    }
 }
 /// Someone who acts on the device from outside.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -8173,7 +8239,7 @@ pub struct StatusResult {
     /// Nothing that this device does is real.
     #[prost(bool, tag = "3")]
     pub is_simulated: bool,
-    #[prost(uint32, tag = "204")]
+    #[prost(uint32, tag = "4")]
     pub battery_percent: u32,
     #[prost(bool, tag = "5")]
     pub is_charging: bool,

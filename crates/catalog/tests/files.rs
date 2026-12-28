@@ -6,6 +6,7 @@
 use std::{
     cell::{Cell, RefCell},
     future::Future as _,
+    mem::replace,
     pin::pin,
     rc::Rc,
     task::{Context, Poll, Waker},
@@ -16,7 +17,7 @@ use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Slot, mods::Mods, serve};
-use oxiflipper_pretend::{Device as Hardware, Tasks, run};
+use oxiflipper_pretend::{self as pretend, Device as Hardware, Tasks, run};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
@@ -25,10 +26,8 @@ use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Told};
 use oxiflipper_update::Workspace;
 
 mod device;
-mod shelf;
 
 use device::{Device, Held, System};
-use shelf::{Item, Pretend, item};
 
 struct Port {
     device: Device,
@@ -37,7 +36,7 @@ struct Port {
 
 struct World {
     hardware: Hardware,
-    mods: Pretend,
+    mods: pretend::Mods,
     jobs: u32,
     /// What did not end yet: it waits for a card.
     going: Option<Order<Work>>,
@@ -127,7 +126,8 @@ impl Port {
     fn new(files: &[(&str, &[u8])]) -> Self {
         let hardware = Hardware::new();
         files.iter().for_each(|(path, bytes)| hardware.card.put(path, bytes));
-        let world = World { hardware, mods: Pretend::new(), jobs: 0, going: None };
+        let mods = pretend::Mods::many(hardware.card.clone());
+        let world = World { hardware, mods, jobs: 0, going: None };
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
         let mut port = Self { device, world };
         port.device.shell.favorites.fill(std::iter::empty());
@@ -580,19 +580,22 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
 #[test]
 fn a_file_of_a_mod_opens_with_whoever_is_installed() {
     let mut port = Port::new(&[("som.wav", b"RIFF"), ("subghz/playlist/Casa.txt", b"sub: a")]);
-    let opened = |port: &Port| port.world.mods.opened.take();
+    let mut seen = 0;
+    let mut opened = |port: &Port| {
+        let all = port.world.mods.opened();
+        all[replace(&mut seen, all.len())..].to_vec()
+    };
     port.choose("som.wav");
     port.choose("Open");
     let said = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
     assert!(port.screen() == "files.no-mod" && said.contains("WAV Player"), "{said}");
     port.press(Key::Back);
 
-    let player = |name, files| Item { files, ..item("Media", name) };
-    port.world.mods.items.borrow_mut().push(player("One", &[".wav"]));
+    port.world.mods.put_for("Media", "One", &[".wav"]);
     port.choose("Open");
     assert_eq!((opened(&port), port.screen().as_str()), (vec!["One with /ext/som.wav".into()], "files.item"));
 
-    port.world.mods.items.borrow_mut().push(player("Two", &["subghz/playlist/*.txt", ".WAV"]));
+    port.world.mods.put_for("Media", "Two", &["subghz/playlist/*.txt", ".WAV"]);
     port.choose("Open");
     assert_eq!((opened(&port).len(), port.screen().as_str(), port.selected().as_str()), (0, "mods.with", "One"));
     port.choose("Two");

@@ -625,7 +625,7 @@ impl Play {
         const MOST: usize = 16;
         self.is_ending = false;
         self.wait(Self::SEEN);
-        for at in 0..MOST {
+        for at in 0.. {
             self.finish();
             let before = self.read();
             // The device starts again.
@@ -636,6 +636,7 @@ impl Play {
             if before.starts_with("home.dolphin") {
                 return;
             }
+            assert!(at < MOST, "{MOST} times Back, and it is still on {before}");
             let picture = self.shell.draw();
             self.back();
             // The accents of a letter are only in the picture.
@@ -645,8 +646,6 @@ impl Play {
                 at + 1
             );
         }
-        let last = self.read();
-        assert!(last.starts_with("home.dolphin"), "{MOST} times Back, and it is still on {last}");
     }
 }
 
