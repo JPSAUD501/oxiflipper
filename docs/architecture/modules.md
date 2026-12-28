@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads none yet, because nobody joined the loader and the card in it. Bad USB and Pins are made as modules so far, each in two parts.
+The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads none yet, because nobody joined the loader and the card in it. Most areas are made as modules by now. iButton, login and NFC still have no line in the list, some parts [have no room yet](#what-it-costs), and these stay in flash: the first screen, the settings, the agents, the scripts, the connection and [what brings lost parts back](update.md#the-parts-on-the-card).
 
 ## How to use it
 
@@ -16,7 +16,7 @@ cargo bundle                                    # the whole update, with them in
 
 ## To add a part
 
-Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports.rs), and each takes its own of it:
+Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports), and each takes its own of it:
 
 ```rust
 Badusb, for<'p> BadusbPorts<'p> {
@@ -29,6 +29,8 @@ A new area also goes in the `Cargo.toml` beside it, and nothing else has to know
 
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
+- **What goes on without its screens is not in a part.** The beacon of Find works after a restart and with nothing open, so what keeps it is in flash, and the part only asks how far it is.
+- **Memory that a work needs only for a moment is lent,** and as an `Option`: the 34 KB behind which an archive is unpacked, or a package checked, are more than a part could keep to itself. A part that has them beside it has to be smaller by as much, and the budget does not count that.
 
 ## How they are made
 
@@ -117,5 +119,5 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too.
 - **In time:** 100 instructions for each byte, so at least 130 ms on the chip for Bad USB, and then the card, which nobody has measured.
-- **In RAM:** the list of Bad USB takes 68,944 bytes and a script 74,032, the pins alone 59,760 and what is wired to them 84,960. A work takes at most 3,256 more while it goes on. A part may take 96,000 of the arena, and `cargo budget` stops at one that takes more.
+- **In RAM:** Find takes 32,508 bytes, the list of Bad USB 73,224, and the largest one that fits 95,208, which is the list of files. A work takes at most 3 to 10 KB more while it goes on, and that of the mods 14,116, for all rows of a list at once. A part may take 96,000 of the arena, less when more is open beside it, and `cargo budget` stops at one that takes more. Two parts of the files, all of 125 kHz and most of Sub-GHz are still larger. They are named in [`parts.rs`](../../tools/budget/src/parts.rs), and have to be cut before anybody can open them.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.

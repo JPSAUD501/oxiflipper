@@ -2953,10 +2953,23 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-computer",
+ "oxiflipper-area-diagnostics",
+ "oxiflipper-area-files",
+ "oxiflipper-area-find",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-look",
+ "oxiflipper-area-mods",
  "oxiflipper-area-pins",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-subghz",
+ "oxiflipper-area-update",
+ "oxiflipper-badusb",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

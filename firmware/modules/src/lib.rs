@@ -14,12 +14,26 @@ mod panic;
 mod ports;
 
 use oxiflipper_area_badusb::{self as badusb, Badusb};
+use oxiflipper_area_computer::Computer;
+use oxiflipper_area_diagnostics::{Diagnostics, job as diagnostics};
+use oxiflipper_area_files::Files;
+use oxiflipper_area_find::Find;
+use oxiflipper_area_infrared::{self as infrared, Infrared};
+use oxiflipper_area_look::Look;
+use oxiflipper_area_mods::Mods;
 use oxiflipper_area_pins::{self as pins, Pins};
+use oxiflipper_area_rfid::{self as rfid, Rfid};
+use oxiflipper_area_subghz::{self as subghz, Subghz};
+use oxiflipper_area_update::Update;
 use oxiflipper_ports::Permit;
 
 pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
 pub use list::Listed;
-pub use ports::{BadusbPorts, PinsPorts};
+pub use oxiflipper_area_infrared::Ports as InfraredPorts;
+pub use ports::{
+    BadusbPorts, ComputerPorts, DiagnosticsPorts, FilesPorts, FindPorts, Keeps, LookPorts, ModsPorts, PinsPorts,
+    RfidPorts, SubghzPorts, UpdatePorts,
+};
 
 parts! {
     // An area, and what its works are done with. Below it is a line for each of its parts: the number that `Area::code`
@@ -28,8 +42,72 @@ parts! {
         0, "badusb.mod", |job| badusb::work(job.work, job.ports.files, job.ports.random, job.stop, &job.tell);
         1, "badusb-script.mod", |job| badusb::work_script(job.work, job.permit, job.ports.script(), job.held, job.stop, &mut || (job.change)(), &job.tell);
     }
+    Computer, for<'p> ComputerPorts<'p> {
+        0, "computer.mod", |job| ports::computer::work(job);
+    }
+    Diagnostics, for<'p> DiagnosticsPorts<'p> {
+        0, "diagnostics.mod", |job| diagnostics::run(job.work, job.change, job.permit, job.ports.own(), job.stop, &job.tell);
+        1, "diagnostics-reach.mod", |job| diagnostics::run_reach(job.work, job.permit, job.ports.reach(), job.held, job.stop, &job.tell);
+    }
+    Files, for<'p> FilesPorts<'p> {
+        0, "files.mod", |job| job.ports.worker(job.stop, &job.tell).look(job.work, job.held);
+        1, "files-errands.mod", |job| job.ports.worker(job.stop, &job.tell).run_errand(job.work, job.held, job.permit);
+        2, "files-jobs.mod", |job| job.ports.worker(job.stop, &job.tell).run_job(job.work, job.permit);
+        3, "files-unpack.mod", |job| ports::files::unpack(job);
+    }
+    Find, for<'p> FindPorts<'p> {
+        0, "find.mod", |job| ports::find::work(job);
+    }
+    Infrared, for<'p> InfraredPorts<'p> {
+        0, "infrared.mod", |job| infrared::run(job.work, job.ports, job.held, job.stop, &job.tell);
+        1, "infrared-learn.mod", |job| infrared::run_learning(job.work, job.ports, job.held, job.stop, &job.tell);
+        2, "infrared-universal.mod", |job| infrared::run_universal(job.work, job.ports, job.held, job.stop, &job.tell);
+        3, "infrared-edit.mod", |job| infrared::run_editing(job.work, job.ports, job.held, job.stop, &job.tell);
+        4, "infrared-save.mod", |job| infrared::run_saving(job.work, job.ports, job.held, job.stop, &job.tell);
+        5, "infrared-agent.mod", |job| infrared::run_agent(job.work, job.ports, job.held, job.stop, &job.tell);
+    }
+    Look, for<'p> LookPorts<'p> {
+        0, "look.mod", |job| ports::look::work(job);
+    }
+    Mods, for<'p> ModsPorts<'p> {
+        0, "mods.mod", |job| ports::mods::work(job);
+    }
     Pins, for<'p> PinsPorts<'p> {
         0, "pins.mod", |job| pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
         1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(job.change), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
+    }
+    Rfid, for<'p> RfidPorts<'p> {
+        0, "rfid.mod", |job| rfid::work(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        1, "rfid-copy.mod", |job| rfid::work_copying(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        2, "rfid-tools.mod", |job| rfid::work_tools(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+    }
+    Subghz, for<'p> SubghzPorts<'p> {
+        0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        1, "subghz-listen.mod", |job| subghz::hears(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        2, "subghz-found.mod", |job| subghz::finds(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        3, "subghz-name.mod", |job| subghz::names(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        4, "subghz-record-name.mod", |job| subghz::names_recording(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        5, "subghz-details.mod", |job| subghz::tells(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        6, "subghz-settings.mod", |job| subghz::sets(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        7, "subghz-record.mod", |job| subghz::records(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        8, "subghz-inside.mod", |job| subghz::looks_inside(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        9, "subghz-saved.mod", |job| subghz::opens(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        10, "subghz-counter.mod", |job| subghz::counts(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        11, "subghz-new.mod", |job| subghz::makes(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        12, "subghz-teach.mod", |job| subghz::teaches(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        13, "subghz-learn.mod", |job| subghz::learns(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        14, "subghz-choose.mod", |job| subghz::chooses(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        15, "subghz-search.mod", |job| subghz::searches(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        16, "subghz-agent-send.mod", |job| subghz::sends_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        17, "subghz-agent-listen.mod", |job| subghz::hears_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        18, "subghz-agent-decode.mod", |job| subghz::decodes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        19, "subghz-agent-new.mod", |job| subghz::makes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        20, "subghz-agent-look.mod", |job| subghz::looks_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+    }
+    Update, for<'p> UpdatePorts<'p> {
+        0, "update.mod", |job| ports::update::look(job);
+        1, "update-install.mod", |job| ports::update::install(job);
+        2, "update-restore.mod", |job| ports::update::restore(job);
+        3, "update-repair.mod", |job| ports::update::repair(job);
     }
 }

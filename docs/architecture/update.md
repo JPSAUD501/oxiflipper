@@ -139,7 +139,7 @@ Two areas ask for one: `areas/update`, and `areas/parts` for [what is missing on
 
 **Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once, and so does a part of the firmware that is not as it should be. What is different asks first, because it may be the person's, and then theirs goes to the trash.
 
-**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With its 36 KB of work, its state and what waits, it takes about 112 KB. The [arena](modules.md#memory) has 136 KB, so it fits, with 24 KB left for what works beside it. No firmware shows the area yet, because none loads a part from the card.
+**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With the 34 KB to unpack in, its state and what waits, it takes 117 KB, and the one that repairs 1 KB less. The [arena](modules.md#memory) has 136 KB, so each fits beside the first screen. Beside the session of a program as well, up to 2 KB are missing. No firmware shows the area yet, because none loads a part from the card.
 
 ## The parts on the card
 
