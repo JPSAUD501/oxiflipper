@@ -36,14 +36,22 @@ impl Kind {
 /// otherwise changes its line. A program that is not here is held to what any part may take.
 pub const PLANNED: &[(&str, Kind)] = &[
     ("badusb", Kind::Any),
+    ("badusb-script", Kind::Any),
     ("computer", Kind::Any),
     ("diagnostics", Kind::Any),
+    ("diagnostics-reach", Kind::Any),
     ("files", Kind::Any),
     ("files-errands", Kind::Errand),
+    ("files-jobs", Kind::Any),
+    ("files-unpacking", Kind::Any),
     ("find", Kind::Any),
     ("ibutton", Kind::Any),
-    ("infrared-learn", Kind::Any),
-    ("infrared-saved", Kind::Any),
+    ("infrared", Kind::Any),
+    ("infrared-agent", Kind::Any),
+    ("infrared-editing", Kind::Any),
+    ("infrared-learning", Kind::Any),
+    ("infrared-saving", Kind::Any),
+    ("infrared-universal", Kind::Any),
     ("login", Kind::Any),
     ("look", Kind::Any),
     ("mods", Kind::Any),
@@ -52,23 +60,62 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("nfc-read", Kind::Any),
     ("nfc-saved", Kind::Any),
     ("pins", Kind::Any),
+    ("pins-wired", Kind::Any),
     ("rfid-read", Kind::Hears125),
     ("rfid-write", Kind::Hears125),
     ("scripts", Kind::Any),
     ("scripts-running", Kind::BesideScript),
-    ("subghz-listen", Kind::Any),
-    ("subghz-saved", Kind::Any),
-    ("subghz-tools", Kind::Any),
-    ("update-check", Kind::Any),
-    ("update-install", Kind::Any),
+    ("subghz", Kind::Any),
+    ("subghz-chooses", Kind::Any),
+    ("subghz-counts", Kind::Any),
+    ("subghz-decodes-for-program", Kind::Any),
+    ("subghz-finds", Kind::Any),
+    ("subghz-hears", Kind::Any),
+    ("subghz-hears-for-program", Kind::Any),
+    ("subghz-learns", Kind::Any),
+    ("subghz-looks-for-program", Kind::Any),
+    ("subghz-looks-inside", Kind::Any),
+    ("subghz-makes", Kind::Any),
+    ("subghz-makes-for-program", Kind::Any),
+    ("subghz-names", Kind::Any),
+    ("subghz-names-recording", Kind::Any),
+    ("subghz-opens", Kind::Any),
+    ("subghz-records", Kind::Any),
+    ("subghz-searches", Kind::Any),
+    ("subghz-sends-for-program", Kind::Any),
+    ("subghz-sets", Kind::Any),
+    ("subghz-teaches", Kind::Any),
+    ("subghz-tells", Kind::Any),
+    ("update", Kind::Any),
 ];
 
-/// Areas that nobody has cut yet, and that are too large for one part. The device says that there is no room for one that
-/// does not open. Whoever cuts one takes its line away, and then its parts are held to what they may take.
-const IN_ONE_PIECE: &[&str] = &["badusb", "diagnostics", "files", "pins", "subghz", "update"];
+/// Parts that are still larger than what they may take. The device says that there is no room for one that does not open.
+/// Whoever makes one smaller takes its line away, and then it is held to what it may take.
+const STILL_TOO_LARGE: &[&str] = &[
+    "files-errands",
+    "files-jobs",
+    "subghz",
+    "subghz-counts",
+    "subghz-decodes-for-program",
+    "subghz-finds",
+    "subghz-hears",
+    "subghz-hears-for-program",
+    "subghz-learns",
+    "subghz-looks-for-program",
+    "subghz-looks-inside",
+    "subghz-makes-for-program",
+    "subghz-names",
+    "subghz-names-recording",
+    "subghz-opens",
+    "subghz-sends-for-program",
+    "subghz-sets",
+    "subghz-teaches",
+    "subghz-tells",
+    "update",
+];
 
-pub fn is_in_one_piece(name: &str) -> bool {
-    IN_ONE_PIECE.contains(&name)
+pub fn is_still_too_large(name: &str) -> bool {
+    STILL_TOO_LARGE.contains(&name)
 }
 
 pub fn kind_of(name: &str) -> Kind {

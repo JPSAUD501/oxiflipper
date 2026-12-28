@@ -4,13 +4,13 @@
 //! memory after them. `cargo modules --example module_test` builds it, and scripts/module-test/run.py runs it in the
 //! emulator.
 //!
-//! The shell is the one of the device, with two areas that are on the card. The files are in flash here, and whatever the
-//! works would do on the outside only goes to memory.
+//! The shell is the one of the device, with two areas that are on the card. The files of the parts that are opened are in
+//! flash here, and whatever the works would do on the outside only goes to memory.
 
 #![no_std]
 #![no_main]
 
-use core::{alloc::Layout, future::Future};
+use core::{alloc::Layout, future::Future, mem::MaybeUninit};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -64,6 +64,39 @@ mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
+/// Those that the trial opens. The flash has no room for all that there are.
+static FILES: [(&str, &[u8]); 3] = [file("badusb.mod"), file("badusb-script.mod"), file("pins.mod")];
+
+/// It is empty when `cargo modules` did not build this.
+const fn file(name: &'static str) -> (&'static str, &'static [u8]) {
+    const fn is_same(one: &[u8], other: &[u8]) -> bool {
+        match (one, other) {
+            ([], []) => true,
+            ([a, one @ ..], [b, other @ ..]) => *a == *b && is_same(one, other),
+            _ => false,
+        }
+    }
+    let mut at = 0;
+    while at < made::FILES.len() {
+        if is_same(made::FILES[at].0.as_bytes(), name.as_bytes()) {
+            return (name, made::FILES[at].1);
+        }
+        at += 1;
+    }
+    (name, &[])
+}
+
+pub fn opened() -> impl Iterator<Item = &'static Listed> {
+    LIST.iter().filter(|what| FILES.iter().any(|(name, _)| *name == what.file))
+}
+
+/// The second core does not run here, so what these two take of its memory is more for the stack. With both areas in one
+/// program that has to be deeper than the one of the firmware.
+#[unsafe(link_section = ".shared")]
+static mut ROOM: device::Room = device::Room::uninit();
+#[unsafe(link_section = ".beyond")]
+static mut DONE: MaybeUninit<[Done; 2]> = MaybeUninit::uninit();
+
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 #[interrupt]
@@ -95,14 +128,14 @@ async fn run() {
     refuse(arena, &mut found).await;
     found.check("bytes free after all that was refused", arena.free() as u32, all as u32);
 
-    let mut fresh = [[0; 32]; PARTS.len()];
-    for (hash, (what, _)) in fresh.iter_mut().zip(PARTS) {
+    let mut fresh = [[0; 32]; FILES.len()];
+    for (hash, what) in fresh.iter_mut().zip(opened()) {
         *hash = just_loaded(arena, what).await;
     }
     let bench = defmt::unwrap!(cortex_m::singleton!(: Bench = Bench::new(arena)));
     select(select(bench.works(), store.run()), use_all(store, bench, &mut found)).await;
     let mut is_new = true;
-    for (hash, (what, _)) in fresh.iter().zip(PARTS) {
+    for (hash, what) in fresh.iter().zip(opened()) {
         is_new &= *hash == just_loaded(arena, what).await;
     }
     found.is("nothing of a part is left when it is loaded again", is_new);
@@ -111,9 +144,9 @@ async fn run() {
 
 /// Uses both areas with their code in flash, and then twice with their code from the files.
 async fn use_all(store: &'static Store, bench: &Bench, found: &mut Findings) {
-    // Beside a part, the arena has no room for these.
-    let room = defmt::unwrap!(cortex_m::singleton!(: device::Room = device::Room::uninit()));
-    let [wanted, done] = defmt::unwrap!(cortex_m::singleton!(: [Done; 2] = Default::default()));
+    // SAFETY: nothing else names them, and the only task comes here once.
+    let (room, done) = unsafe { ((&raw mut ROOM).as_mut_unchecked(), (&raw mut DONE).as_mut_unchecked()) };
+    let [wanted, done] = done.write(Default::default());
     let mut device = Device::new(room, store, bench);
     let all = store.arena.free();
     device.does_all(wanted).await;
@@ -130,11 +163,11 @@ async fn use_all(store: &'static Store, bench: &Bench, found: &mut Findings) {
         found.is(types, done.typed == wanted.typed);
         found.is(drives, done.levels == wanted.levels);
         found.is(shows, done.pictures == wanted.pictures);
-        found.is("the last part is kept", store.is_here(PARTS[1].0));
+        found.is("the last part is kept", opened().last().is_some_and(|last| store.is_here(last)));
         store.shelves.0.forget_codes();
         spoil(store.arena);
     }
-    found.check("parts that were loaded", store.loads.get(), 4);
+    found.check("parts that were loaded", store.loads.get(), 6);
     found.check("bytes free after all parts", store.arena.free() as u32, all as u32);
 }
 
@@ -154,31 +187,6 @@ async fn just_loaded(arena: &'static Arena, what: &'static Listed) -> [u8; 32] {
     // The first gap is where it was.
     let place = Layout::from_size_align(room, ALIGN).ok().and_then(|room| arena.block(room));
     sha256(&[defmt::unwrap!(place).bytes()])
-}
-
-/// The parts of this trial, which are in the flash as files.
-const PARTS: [(&Listed, &[u8]); 2] = [part("badusb"), part("pins")];
-
-const fn part(area: &str) -> (&'static Listed, &'static [u8]) {
-    let mut at = 0;
-    while !is_same(LIST[at].area, area) {
-        at += 1;
-    }
-    let mut file = 0;
-    while file < made::FILES.len() && !is_same(made::FILES[file].0, LIST[at].file) {
-        file += 1;
-    }
-    // Only `cargo modules` gives it the files.
-    (&LIST[at], if file < made::FILES.len() { made::FILES[file].1 } else { &[] })
-}
-
-const fn is_same(one: &str, other: &str) -> bool {
-    let (one, other) = (one.as_bytes(), other.as_bytes());
-    let mut at = 0;
-    while at < one.len() && at < other.len() && one[at] == other[at] {
-        at += 1;
-    }
-    at == one.len() && at == other.len()
 }
 
 async fn load(arena: &'static Arena, what: &'static Listed, file: &mut Stored) -> Result<Loaded, Refusal<Error>> {
@@ -201,7 +209,7 @@ pub struct Stored {
 
 impl Stored {
     pub fn new(what: &Listed) -> Self {
-        let file = PARTS.iter().find(|(part, _)| *part == what).map_or(&[][..], |(_, file)| file);
+        let file = FILES.iter().find(|(name, _)| *name == what.file).map_or(&[][..], |(_, file)| file);
         Self { file, at: 0, end: file.len(), wrong: None }
     }
 }
@@ -240,12 +248,12 @@ async fn refuse(arena: &'static Arena, found: &mut Findings) {
     /// Where the header has the number of the build.
     const BUILD: usize = 8;
 
-    let what = PARTS[0].0;
+    let what = defmt::unwrap!(opened().next());
     let file = || Stored::new(what);
     let length = file().file.len();
     found.check("a part that this build does not have", refusal(arena, &NOWHERE, file()).await, 1);
     let mut longest = Duration::MIN;
-    for (what, _) in PARTS {
+    for what in opened() {
         let mut code = u32::MAX;
         longest = longest.max(longest_wait(async { code = refusal(arena, what, Stored::new(what)).await }).await);
         found.check(what.file, code, 0);

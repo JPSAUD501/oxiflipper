@@ -24,8 +24,10 @@ pub(crate) const ROWS: usize = 400;
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "there is no heap to put the paths in")]
 pub enum Work {
-    /// Finds the buttons of a remote, and gives each one as [`Found::Key`]. Those of a library are [`Found::Group`]s.
+    /// Finds the buttons of a remote, and gives each one as [`Found::Key`]. Of a library it only says [`Found::Library`].
     Open { path: Line },
+    /// Finds the names of a library, and gives each one as [`Found::Group`]. A remote is read as one, too.
+    Library { path: Line },
     /// What one signal of a remote is: [`Found::Looks`].
     Look { path: Line, place: Place },
     /// Gives each signal that it hears, also when the same one comes again.
@@ -128,6 +130,21 @@ pub enum Edit {
         which: Which,
         frequency: u32,
     },
+}
+
+impl Edit {
+    /// The place of the button that it is about, when that is known.
+    pub(crate) const fn at(&self) -> Option<usize> {
+        match self {
+            Self::Replace { which: Which::At(at), .. }
+            | Self::Recognize { which: Some(Which::At(at)) }
+            | Self::Rename { which: Which::At(at), .. }
+            | Self::Delete { which: Which::At(at) }
+            | Self::Move { which: Which::At(at), .. }
+            | Self::Carrier { which: Which::At(at), .. } => Some(*at),
+            _ => None,
+        }
+    }
 }
 
 /// A button of a remote.
@@ -285,6 +302,7 @@ impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Open { .. }
+            | Self::Library { .. }
             | Self::Look { .. }
             | Self::List { .. }
             | Self::Libraries { .. }
@@ -305,6 +323,7 @@ impl oxiflipper_ui::Work for Work {
     fn needs(&self) -> Needs {
         match self {
             Self::Open { .. }
+            | Self::Library { .. }
             | Self::Look { .. }
             | Self::List { .. }
             | Self::Libraries { .. }
@@ -325,7 +344,7 @@ impl oxiflipper_ui::Work for Work {
 
     fn name(&self) -> &'static str {
         match self {
-            Self::Open { .. } => "infrared.open",
+            Self::Open { .. } | Self::Library { .. } => "infrared.open",
             Self::Look { .. } => "infrared.look",
             Self::List { .. } => "infrared.facts",
             Self::Libraries { .. } => "infrared.libraries",
@@ -354,7 +373,9 @@ pub enum Found {
         place: Place,
         state: State,
     },
-    /// The file is a library, and has so many signals with this name.
+    /// The file is a library, and not a remote.
+    Library,
+    /// It has so many signals with this name.
     Group {
         name: Line,
         count: u32,

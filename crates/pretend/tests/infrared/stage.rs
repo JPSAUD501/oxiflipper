@@ -4,7 +4,7 @@
 use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_app::{InUse, Job, Needs, News, Runner, Why};
 use oxiflipper_client::{
     oxi::{Message, message::Body},
     pb::{Main, main::Content},
@@ -144,13 +144,13 @@ impl<'r> Stage<'r> {
 
     pub fn start_with(&mut self, order: Order) -> u32 {
         let number = self.link.begin("infrared", order.work.effect()).expect("nothing else runs");
-        self.put(number, order);
+        self.put(number, order).expect("nothing else runs");
         number
     }
 
-    fn put(&self, number: u32, order: Order) {
+    fn put(&self, number: u32, order: Order) -> Result<(), InUse> {
         let (effect, needs) = (order.work.effect(), order.work.needs());
-        self.room.jobs.start(Job { number, effect, needs, work: order }).expect("nothing else runs");
+        self.room.jobs.start(Job { number, effect, needs, work: order })
     }
 
     /// A program comes over the cable, and the person pairs it.
@@ -182,7 +182,9 @@ impl<'r> Stage<'r> {
         while let Some(order) = self.link.next(self.room.device.clock.time()) {
             match order {
                 link::Order::Start { job, asked: Request::SignalSend(_), .. } => {
-                    self.put(job, Order::asked(Work::Send { button: 0 }));
+                    if self.put(job, Order::asked(Work::Send { button: 0 })).is_err() {
+                        self.link.end(job, End::Failed(ProblemCode::Busy), JobFound::default());
+                    }
                 }
                 link::Order::Stop { job, code } => {
                     self.room.jobs.stop(job, Why::Link(code));

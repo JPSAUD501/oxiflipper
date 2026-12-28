@@ -153,7 +153,7 @@ impl Last {
     #[inline(never)]
     fn press(&self, event: Event<'_>, turn: Turn) -> Press {
         let Event::Touch { touch, is_ok } = event else { return Press::default() };
-        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        let Some(key) = touch.key() else { return Press::default() };
         let Ok(said) = self.said() else { return Press::default() };
         // The shell already waited for a long name to go by.
         let moment = Moment { age: 1_000_000, ..Moment::default() };

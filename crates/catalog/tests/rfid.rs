@@ -11,7 +11,7 @@ use oxiflipper_area_rfid as rfid;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Device as Pretend, Tasks};
+use oxiflipper_pretend::{Device as Pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, JobFound, ProblemCode, Request, RfidAnalyze, RfidKinds, RfidRecord, RfidSend, RfidUnlock, TagCopy,
     TagCopyPart, TagCopyResultEnd, TagEdit, TagRead, TagReadTechnology, TagReadWay, TagSave, TagUse,
@@ -21,14 +21,15 @@ use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Ticket, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
 /// What lives in a `static` of the firmware.
 struct Room {
     pretend: Pretend,
-    jobs: Runner<Order<Work>, rfid::Found, 2>,
+    /// Each with the part of the area that does it.
+    jobs: Runner<(u8, Order<Work>), rfid::Found, 2>,
     desks: [Desk; 2],
     is_mounted: Cell<bool>,
     /// How the last job ended: done, or a problem, or dropped.
@@ -38,7 +39,7 @@ struct Room {
 /// The task that has the drivers, one job at a time.
 async fn work(room: &Room) {
     loop {
-        let (running, Order { work, permit, .. }) = room.jobs.next().await;
+        let (running, (part, Order { work, permit, .. })) = room.jobs.next().await;
         let Work::Rfid(work) = work else { panic!("it is of the 125 kHz area") };
         let (stop, tell) = (running.stop(), running.tell::<rfid::Found>());
         let mut coil = room.pretend.coil.clone();
@@ -50,7 +51,12 @@ async fn work(room: &Room) {
             random: &room.pretend.random,
             permit: permit.as_ref(),
         };
-        room.ending.set(running.run(clock, || rfid::work(&work, ports, stop, &tell)).await);
+        let done = match part {
+            0 => running.run(clock, || rfid::work(&work, ports, stop, &tell)).await,
+            1 => running.run(clock, || rfid::work_copying(&work, ports, stop, &tell)).await,
+            _ => running.run(clock, || rfid::work_tools(&work, ports, stop, &tell)).await,
+        };
+        room.ending.set(done);
     }
 }
 
@@ -128,11 +134,14 @@ impl World {
         self.room.pretend.coil.hold(chip);
     }
 
-    fn begin(&mut self, order: Order<Work>) {
+    fn begin(&mut self, part: u8, order: Order<Work>) {
         let number = order.number;
         let effect = order.work.effect();
         let why = if effect > Effect::Listens { Why::LetGo } else { Why::Person };
-        self.room.jobs.start(Job { number, effect, needs: Needs::RFID, work: order }).expect("nothing else runs");
+        self.room
+            .jobs
+            .start(Job { number, effect, needs: Needs::RFID, work: (part, order) })
+            .expect("nothing else runs");
         self.going = Some(Going { number, why, is_told: false });
     }
 
@@ -147,7 +156,7 @@ impl World {
                     Some(self.jobs)
                 };
                 let Some(order) = device.order(begin) else { return };
-                self.begin(order);
+                self.begin(device.part, order);
                 continue;
             }
             if !self.go_on(device) {
@@ -219,7 +228,11 @@ struct Port {
 
 impl Port {
     fn new() -> Self {
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
+        Self::with(Small::default())
+    }
+
+    fn with(memory: Small) -> Self {
+        let device = Device::new(System::new(memory), Turn::Landscape, Language::English);
         Self { device, world: World::new() }
     }
 
@@ -337,6 +350,49 @@ fn a_saved_card_is_copied_to_a_blank_and_read_back() {
     assert!(port.screen().starts_with("rfid.copy"), "{}", port.screen());
 }
 
+/// The card that was read is in no file, so it is only in the memory that both parts share.
+#[test]
+fn a_card_that_was_read_is_copied_by_code_that_comes_late() {
+    let memory = Small::default();
+    let mut port = Port::with(memory.clone());
+    let comes = |port: &mut Port| {
+        port.device.shell.arrived(memory.ends());
+        port.wait(500);
+    };
+    port.world.hold(a_card(), false);
+    port.open("rfid.read", None);
+    port.wait(4000);
+    port.press(&[Key::Down, Key::Down, Key::Ok]);
+    assert_eq!(port.screen(), "rfid.more");
+    // The blank answers only once a write has gone out to it.
+    port.world.hold(a_card(), true);
+    memory.waits();
+    port.choose("Copy");
+    // No key does anything to the menu while the code is on its way, and then the SD card is gone.
+    port.press(&[Key::Down]);
+    port.world.room.pretend.card.pull_out();
+    port.device.shell.sd_card(SdCard::Missing);
+    memory.has_card(false);
+    comes(&mut port);
+    assert_eq!(port.screen(), "opening.no-card");
+    port.world.room.pretend.card.put_in();
+    port.world.mount();
+    memory.has_card(true);
+    port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
+    comes(&mut port);
+    assert_eq!(port.screen(), "rfid.copy.ready");
+    port.press(&[Key::Ok]);
+    port.wait(8000);
+    assert_eq!(port.screen(), "rfid.copy.over");
+    let writes = port.world.room.pretend.coil.writes();
+    let image = a_card().t5577().expect("a reader hears it");
+    let gaps: Vec<Pulse> = image.write(None, None).expect("it fits").collect();
+    assert!(writes.iter().any(|write| write.gaps == gaps), "a T5577 write went out: {writes:?}");
+    port.press(&[Key::Back]);
+    comes(&mut port);
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("rfid.more", "Copy"));
+}
+
 impl Port {
     /// Whether a file is on the SD card, by its path under the folder of the area. Works for the binary `.raw` files too.
     fn has(&self, path: &str) -> bool {
@@ -387,7 +443,7 @@ impl Port {
     fn ask(&mut self, request: &Request<'_>, max_ms: u32) -> Result<JobFound<'_>, ProblemCode> {
         self.world.jobs += 1;
         let order = self.device.ask(self.world.jobs, request, None)?;
-        self.world.begin(order);
+        self.world.begin(self.device.part, order);
         let step = 100;
         for _ in 0..max_ms / step {
             self.wait(step);

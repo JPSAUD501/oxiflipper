@@ -36,14 +36,14 @@ impl Store {
         self.shelves.0.run(async || InFlash(&self.loads)).await
     }
 
-    /// The part of an area that is there, for a work that it does.
-    pub fn code(&self, area: &str) -> Option<Loaded> {
-        let part = Listed::of(area, 0).filter(|_| self.is_on_card.get())?;
+    /// A part that is there, for a work that it does.
+    pub fn code(&self, area: &str, number: u8) -> Option<Loaded> {
+        let part = Listed::of(area, number).filter(|_| self.is_on_card.get())?;
         self.shelves.0.code_here(self.shelves.0.find(part.file)?)
     }
 
     pub fn is_here(&self, part: &Listed) -> bool {
-        self.code(part.area).is_some()
+        self.code(part.area, part.number).is_some()
     }
 }
 

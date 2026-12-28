@@ -114,7 +114,7 @@ pub struct Header {
 
 impl Pins for &Header {
     fn uses(&self) -> [Use; Pin::PLACES] {
-        [Use::Free; _]
+        [Use::Free; Pin::PLACES]
     }
 
     fn user(&self) -> Option<Holder> {
@@ -176,11 +176,11 @@ impl Power for Nothing {
     }
 
     fn needs_low_rail(&self) -> bool {
-        true
+        false
     }
 
     fn set_low_rail(&mut self, _: bool) -> bool {
-        false
+        true
     }
 }
 
@@ -203,6 +203,10 @@ impl SerialBridge for Nothing {
 
     fn poll_news(&mut self, _: &mut Context<'_>) -> Poll<BridgeNews> {
         Poll::Pending
+    }
+
+    fn poll_send(&mut self, _: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
+        Poll::Ready(bytes.len())
     }
 
     fn rest(&mut self) {}

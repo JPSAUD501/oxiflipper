@@ -3,7 +3,7 @@
 //! Makes a whole update: the part that stays, the updater, the firmware behind it, and the files for the card. Among
 //! those are the parts of the firmware that are not in its flash, with a list of them.
 //!
-//!     cargo bundle                    the firmware, with its parts and what is in `assets/card`
+//!     cargo bundle                    the firmware, with its parts, and what is in `assets/card`
 //!     cargo bundle --files FOLDER     also these, for the root of the card
 //!                  --pictures FILE    a slideshow of Momentum's slideshow.py, for after the update
 //!                  --example NAME     one of firmware/examples in the place of the firmware, for a trial of updates

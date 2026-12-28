@@ -17,11 +17,13 @@ macro_rules! beside {
 pub(crate) use beside;
 
 /// As [`beside`], in the second half, which has room for less.
+#[allow(unused_macros, reason = "a trial can have nothing there")]
 macro_rules! beyond {
     ($what:ty, $arena:expr) => {
         $crate::beside::place!(".beyond", $what, $arena)
     };
 }
+#[allow(unused_imports, reason = "a trial can have nothing there")]
 pub(crate) use beyond;
 
 macro_rules! place {

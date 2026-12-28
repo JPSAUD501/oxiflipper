@@ -18,12 +18,12 @@ cargo bundle                                    # the whole update, with them in
 
 ## To add a part
 
-Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. With Pins in two parts it would be this:
+Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports.rs), and each takes its own of it:
 
 ```rust
-Pins, for<'p> pins::Parts<'p> {
-    0, "pins.mod", |job| pins::work(job.work, job.ports, job.held, job.stop, &job.tell);
-    1, "pins-bus.mod", |job| pins::work_bus(job.work, job.ports, job.held, job.stop, &job.tell);
+Badusb, for<'p> BadusbPorts<'p> {
+    0, "badusb.mod", |job| badusb::work(job.work, job.ports.files, job.ports.random, job.stop, &job.tell);
+    1, "badusb-script.mod", |job| badusb::work_script(job.work, job.permit, job.ports.script(), job.held, job.stop, &mut || (job.change)(), &job.tell);
 }
 ```
 

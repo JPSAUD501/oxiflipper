@@ -24,9 +24,8 @@ use oxiflipper_rescue::PAGE;
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Ticket, Told, Work as _};
 
-#[path = "../../update/tests/common/mod.rs"]
-mod common;
-mod device;
+use crate::common;
+use crate::device;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const ASKED: &str = "update/.asked";

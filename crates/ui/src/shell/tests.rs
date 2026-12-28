@@ -68,6 +68,7 @@ enum Screen {
 impl App for Screen {
     type Work = Sending;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -520,6 +521,7 @@ struct Ticking {
 impl App for Ticking {
     type Work = Sending;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -695,6 +697,7 @@ struct Remote(u32);
 impl App for Remote {
     type Work = Sending;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -1208,6 +1211,7 @@ impl Work for Writing {
 impl App for Writer {
     type Work = Writing;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Writing> {
         self.is_writing.then_some(Writing)
@@ -1291,6 +1295,7 @@ struct Rows {
 impl App for Rows {
     type Work = NoWork;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<NoWork> {
         None

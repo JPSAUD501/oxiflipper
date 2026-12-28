@@ -5,7 +5,7 @@ use core::cell::Cell;
 use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 use oxiflipper_ui::{
-    App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Lent, Loading, Nature,
+    App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, Nature,
     Place, SdCard, Settings, Shell, Shown, Spot, Told,
 };
 
@@ -83,6 +83,7 @@ pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
 impl<A: App, D: Door> App for Beside<A, D> {
     type Work = A::Work;
     type Found = A::Found;
+    type Picture = A::Picture;
 
     fn nature(&self) -> Nature {
         self.front(|visit| visit.nature()).unwrap_or_else(|| self.system.nature())
@@ -214,6 +215,10 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.gave(found)
     }
 
+    fn place_for_picture(&mut self) -> Option<A::Picture> {
+        self.system.place_for_picture()
+    }
+
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         self.system.ask(request, device)
     }
@@ -272,22 +277,6 @@ impl<A: App, D: Door> App for Beside<A, D> {
 
     fn is_unsaved(&self) -> bool {
         self.system.is_unsaved()
-    }
-
-    fn lend(&mut self) -> bool {
-        self.system.lend()
-    }
-
-    fn lent(&self) -> Option<&Lent> {
-        self.system.lent()
-    }
-
-    fn lent_mut(&mut self) -> Option<&mut Lent> {
-        self.system.lent_mut()
-    }
-
-    fn end_lent(&mut self) {
-        self.system.end_lent();
     }
 
     fn found(&self) -> JobFound<'_> {

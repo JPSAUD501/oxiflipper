@@ -14,20 +14,21 @@ use std::{
     thread,
 };
 
-use object::SymbolKind;
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::{Build, Version, header};
 
 use crate::{
     Program, TARGET, Workspace, hex,
     linker::{Linker, names},
-    run,
+    run, write,
 };
 
 const PACKAGE: &str = "oxiflipper-firmware-modules";
-const SCRIPT: &str = "firmware/modules/module.x";
 /// How the name of each part ends, and that of nothing else in the library.
 const END: &str = ".mod";
+const SCRIPT: &str = "firmware/modules/module.x";
+/// Where a part starts, as the script calls it.
+const START: &str = "_base";
 /// Where each part is linked a second time. For most of its addresses, the lower half carries there. Where none does, a
 /// carry that was forgotten or taken from another address would give the same, and nobody would see it.
 const ELSEWHERE: u32 = 0x2001_E008;
@@ -83,7 +84,7 @@ impl Workspace {
     pub fn parts(&self) -> Result<Parts, Box<dyn Error>> {
         let folder = self.parts_folder();
         let library = self.library()?;
-        let names = names(&fs::read(&library)?, END, SymbolKind::Data)?;
+        let names = names(&fs::read(&library)?, END)?;
         let linker = Linker::find(self, SCRIPT)?;
         let made = thread::scope(|scope| {
             let link = |name| linker.part(name, &library, &folder).map_err(|why| format!("{name}: {why}"));
@@ -120,9 +121,9 @@ impl Workspace {
     /// The same with what the compiler wrote for a debugger. That makes it so large that only
     /// whoever asks for it gets it.
     pub fn described(&self, name: &str) -> Result<PathBuf, Box<dyn Error>> {
-        let stem = name.trim_end_matches(END);
-        let into = self.parts_folder().join("described").join(stem);
-        Linker::find(self, SCRIPT)?.link(stem, &self.library()?, &[("_base", 0)], &into, &[])?;
+        let name = name.trim_end_matches(END);
+        let into = self.parts_folder().join("described").join(name);
+        Linker::find(self, SCRIPT)?.link(name, &self.library()?, &[(START, 0)], &into, &[])?;
         Ok(into)
     }
 
@@ -137,11 +138,11 @@ impl Workspace {
 }
 
 impl Linker {
-    /// The part of this name, still without its header, and what comes after that.
+    /// One part, still without its header, and what comes after that.
     fn part(&self, name: &str, library: &Path, folder: &Path) -> Result<(Part, Vec<u8>), String> {
         let read = |base: u32| -> Result<Program, Box<dyn Error>> {
             let into = folder.join(format!("at-{base:x}")).join(name);
-            self.link(name, library, &[("_base", base)], &into, &["--strip-debug"])?;
+            self.link(name, library, &[(START, base)], &into, &["--strip-debug"])?;
             Ok(Program::read(&fs::read(into)?, &[base])?)
         };
         let both = read(0).and_then(|program| Ok((program, read(ELSEWHERE)?)));
@@ -164,9 +165,4 @@ impl Linker {
         };
         Ok((part, body))
     }
-}
-
-fn write(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    let is_same = fs::read(path).is_ok_and(|old| old == bytes);
-    if is_same { Ok(()) } else { fs::write(path, bytes) }
 }

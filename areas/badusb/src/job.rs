@@ -38,12 +38,11 @@ const TICK: u64 = 250;
 /// A wait that is over before this is not worth a word.
 const SHORT: u64 = 2000;
 
-/// What the works are done with.
+/// What a script is read and typed with.
 pub struct Ports<'a> {
     pub files: Files<'a>,
     pub keyboard: &'a mut dyn Keyboard,
     pub clock: &'a dyn Clock,
-    pub random: &'a dyn Random,
 }
 
 /// A script that is paused, for the work that goes on with it.
@@ -64,24 +63,18 @@ struct Kept {
     is_whole: bool,
 }
 
-/// What a script types goes out only with the permit of that work. `changes` gives what the work is by now, once, when
-/// the shell wants another value of it while it goes on.
+/// What the first part of the code wants: the folders, and the options.
 pub async fn work(
     work: &Work,
-    permit: Option<&impl Permit>,
-    ports: Ports<'_>,
-    held: &mut Held,
+    files: Files<'_>,
+    random: &dyn Random,
     stop: &Stop,
-    changes: &mut dyn FnMut() -> Option<Work>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Ports { files, keyboard, clock, random } = ports;
     let done = match work {
         Work::Look => stop.race(|| folders::look(files, tell)).await,
         Work::Move => stop.race(|| folders::bring(files, tell)).await,
         Work::Assign { path, layout } => stop.race(|| folders::assign(files, path.as_str(), layout, tell)).await,
-        Work::Open { what, keys } => stop.race(|| open(files, what, keys, tell)).await,
-        Work::Read { what, from } => stop.race(|| read(files, what, *from, tell)).await,
         Work::Layouts => stop.race(|| list(files, tell)).await,
         Work::Shuffle => {
             let mut bytes = [0; 6];
@@ -93,9 +86,33 @@ pub async fn work(
                 Err(NoneLeft) => Err(ProblemCode::Busy),
             })
         }
+        Work::Open { .. } | Work::Read { .. } | Work::Type(_) => return Err(ProblemCode::Unsupported),
+    };
+    // Nobody wants to know any more.
+    done.unwrap_or(Ok(()))
+}
+
+/// What is done with one script, for the part that has it. What a script types goes out only with the permit of that
+/// work. `changes` gives what the work is by now, once, when the shell wants another value of it while it goes on.
+pub async fn work_script(
+    work: &Work,
+    permit: Option<&impl Permit>,
+    ports: Ports<'_>,
+    held: &mut Held,
+    stop: &Stop,
+    changes: &mut dyn FnMut() -> Option<Work>,
+    tell: &Tell<'_, Found>,
+) -> Result<(), ProblemCode> {
+    let Ports { files, keyboard, clock } = ports;
+    let done = match work {
+        Work::Open { what, keys } => stop.race(|| open(files, what, keys, tell)).await,
+        Work::Read { what, from } => stop.race(|| read(files, what, *from, tell)).await,
         Work::Type(order) => {
             let Some(permit) = permit else { return Err(ProblemCode::Refused) };
             type_it(order, permit, files, keyboard, clock, held, stop, changes, tell).await
+        }
+        Work::Look | Work::Move | Work::Assign { .. } | Work::Layouts | Work::Shuffle => {
+            return Err(ProblemCode::Unsupported);
         }
     };
     // Nobody wants to know any more.

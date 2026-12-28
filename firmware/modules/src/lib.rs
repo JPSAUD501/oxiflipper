@@ -11,6 +11,7 @@ mod list;
 mod entry;
 #[cfg(feature = "code")]
 mod panic;
+mod ports;
 
 use oxiflipper_area_badusb::{self as badusb, Badusb};
 use oxiflipper_area_computer::Computer;
@@ -26,13 +27,14 @@ use oxiflipper_area_pins::{self as pins, Pins};
 use oxiflipper_area_subghz::{self as subghz, Subghz};
 use oxiflipper_area_update::{self as update, Update};
 use oxiflipper_packages as packages;
-use oxiflipper_ports::{Card, Clock, Permit};
+use oxiflipper_ports::Permit;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Ending;
 use oxiflipper_update::Workspace;
 
 pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
 pub use list::Listed;
+pub use ports::{BadusbPorts, DiagnosticsPorts, FilesPorts, PinsPorts};
 
 parts! {
     // An area, and what its works are done with. Below it is a line for each of its parts: the number that `Area::code`
@@ -40,22 +42,51 @@ parts! {
     // than its file.
     Infrared {
         0, "infrared.mod";
+        1, "infrared-learning.mod";
+        2, "infrared-universal.mod";
+        3, "infrared-editing.mod";
+        4, "infrared-saving.mod";
+        5, "infrared-agent.mod";
     }
     Subghz, for<'p> subghz::Tools<'p, oxiflipper_ui::Permit> {
-        0, "subghz.mod", |job| simple(subghz::work(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        0, "subghz.mod", |job| simple(subghz::begins(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        1, "subghz-hears.mod", |job| simple(subghz::hears(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        2, "subghz-finds.mod", |job| simple(subghz::finds(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        3, "subghz-names.mod", |job| simple(subghz::names(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        4, "subghz-names-recording.mod", |job| simple(subghz::names_recording(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        5, "subghz-tells.mod", |job| simple(subghz::tells(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        6, "subghz-sets.mod", |job| simple(subghz::sets(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        7, "subghz-records.mod", |job| simple(subghz::records(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        8, "subghz-looks-inside.mod", |job| simple(subghz::looks_inside(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        9, "subghz-opens.mod", |job| simple(subghz::opens(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        10, "subghz-counts.mod", |job| simple(subghz::counts(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        11, "subghz-makes.mod", |job| simple(subghz::makes(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        12, "subghz-teaches.mod", |job| simple(subghz::teaches(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        13, "subghz-learns.mod", |job| simple(subghz::learns(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        14, "subghz-chooses.mod", |job| simple(subghz::chooses(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        15, "subghz-searches.mod", |job| simple(subghz::searches(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        16, "subghz-sends-for-program.mod", |job| simple(subghz::sends_for_program(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        17, "subghz-hears-for-program.mod", |job| simple(subghz::hears_for_program(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        18, "subghz-decodes-for-program.mod", |job| simple(subghz::decodes_for_program(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        19, "subghz-makes-for-program.mod", |job| simple(subghz::makes_for_program(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
+        20, "subghz-looks-for-program.mod", |job| simple(subghz::looks_for_program(job.work, subghz::Tools { permit: job.permit, ..job.ports }, job.held, job.stop, &job.tell));
     }
     Ibutton {
         0, "ibutton.mod";
-        1, "ibutton-copy.mod";
     }
-    Files, for<'p> (&'p dyn Card, &'p dyn Clock, &'p mut Workspace) {
-        0, "files.mod", |job| async {
-            let (card, clock, space) = job.ports;
-            files::Worker { card, clock, stop: job.stop, tell: &job.tell }.run(job.work, job.held, job.permit, space).await
+    Files, for<'p> FilesPorts<'p> {
+        0, "files.mod", |job| async { job.ports.worker(job.stop, &job.tell).look(job.work, job.held).await };
+        1, "files-errands.mod", |job| async { job.ports.worker(job.stop, &job.tell).run_errand(job.work, job.held, job.permit).await };
+        2, "files-jobs.mod", |job| async { job.ports.worker(job.stop, &job.tell).run_job(job.work, job.permit).await };
+        3, "files-unpacking.mod", |job| async {
+            let FilesPorts { card, images, clock, space } = job.ports;
+            let worker = files::Worker { card, images, clock, stop: job.stop, tell: &job.tell };
+            worker.run_unpacking(job.work, job.permit, space).await
         };
     }
-    Badusb, for<'p> badusb::Ports<'p> {
-        0, "badusb.mod", |job| simple(badusb::work(job.work, job.permit, job.ports, job.held, job.stop, &mut || (job.later)(), &job.tell));
+    Badusb, for<'p> BadusbPorts<'p> {
+        0, "badusb.mod", |job| simple(badusb::work(job.work, job.ports.files, job.ports.random, job.stop, &job.tell));
+        1, "badusb-script.mod", |job| simple(badusb::work_script(job.work, job.permit, job.ports.script(), job.held, job.stop, &mut || (job.change)(), &job.tell));
     }
     Computer {
         0, "computer.mod";
@@ -63,8 +94,9 @@ parts! {
     Login {
         0, "login.mod";
     }
-    Pins, for<'p> pins::Parts<'p> {
-        0, "pins.mod", |job| simple(pins::perform(job.work, job.ports, job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell));
+    Pins, for<'p> PinsPorts<'p> {
+        0, "pins.mod", |job| simple(pins::perform(job.work, job.ports.plain(), job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell));
+        1, "pins-wired.mod", |job| simple(pins::perform_wired(job.work, job.ports.wired(job.change), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell));
     }
     Mods {
         0, "mods.mod";
@@ -88,8 +120,9 @@ parts! {
             update::work(job.work, ports, asker, space, job.stop, &job.tell).await
         };
     }
-    Diagnostics, for<'p> diagnostics::Ports<'p> {
-        0, "diagnostics.mod", |job| simple(diagnostics::run(job.work, job.later, job.permit, job.ports, job.held, job.stop, &job.tell));
+    Diagnostics, for<'p> DiagnosticsPorts<'p> {
+        0, "diagnostics.mod", |job| simple(diagnostics::run(job.work, job.change, job.permit, job.ports.own(), job.stop, &job.tell));
+        1, "diagnostics-reach.mod", |job| simple(diagnostics::run_reach(job.work, job.permit, job.ports.reach(), job.held, job.stop, &job.tell));
     }
 }
 

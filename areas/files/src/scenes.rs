@@ -263,8 +263,8 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     let photos = |note| Files { folder: Line::of("/ext/Fotos"), ..new("/ext/Fotos", Screen::Note(note, After::Leave)) };
     give("", photos(Note::Gone));
     give("", photos(Note::FolderNotRead));
-    let (disk, screen) = ("/ext/Pendrive.img", Screen::Note(Note::FolderNotRead, After::Leave));
-    give("disk", Files { folder: Line::of(disk), ..new(disk, screen) });
+    let screen = Screen::Note(Note::FolderNotRead, After::Leave);
+    give("disk", Files { folder: Line::of("/ext/Pendrive.img"), ..new("/ext/Pendrive.img", screen) });
     give("", note("/ext/som.wav", Note::NoMod));
     give("", note(GATE, Note::DoesNotOpen { is_full: false }));
     give("too-many", note(GATE, Note::DoesNotOpen { is_full: true }));

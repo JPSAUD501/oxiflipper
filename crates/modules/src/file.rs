@@ -77,13 +77,8 @@ pub fn header(build: Build, version: Version) -> [u8; HEADER] {
     header
 }
 
-/// Whether a file that starts like this is of this build.
-pub fn is_from(header: &[u8; HEADER], build: Build) -> bool {
-    origin(header).is_some_and(|(its, _)| its == build)
-}
-
 /// The build and the version that a header names, when it is one.
-pub(crate) fn origin(header: &[u8; HEADER]) -> Option<(Build, Version)> {
+pub fn origin(header: &[u8; HEADER]) -> Option<(Build, Version)> {
     let (id, numbers) = header.strip_prefix(&MARK)?.split_first_chunk()?;
     let [first, second, third, _] = numbers.as_chunks().0 else { return None };
     Some((Build(*id), [first, second, third].map(|number| u16::from_le_bytes(*number))))

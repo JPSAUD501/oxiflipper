@@ -2,7 +2,7 @@
 
 //! What an app gets of the card, and what is on it after something went wrong.
 
-mod common;
+use crate::common;
 
 use std::cell::Cell;
 

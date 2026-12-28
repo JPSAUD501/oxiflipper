@@ -7,9 +7,10 @@ use embassy_stm32::peripherals::PA7;
 use oxiflipper_app::{Needs, Tell};
 use oxiflipper_area_diagnostics::{
     Found, Held, What, Work,
-    job::{self, Ports},
+    job::{self, run, run_reach},
 };
 use oxiflipper_cc1101::Law;
+use oxiflipper_firmware_modules::DiagnosticsPorts as Ports;
 use oxiflipper_header::Pin;
 use oxiflipper_ports::{
     Card, Stop, Stopped,
@@ -201,7 +202,18 @@ impl Test<'_> {
     /// The job itself, with what goes on beside it.
     async fn go(&self, ports: Ports<'_>, held: &mut Held, beside: impl Future<Output = Infallible>) -> Result<(), End> {
         let Self { work, later, permit, stop, tell, .. } = *self;
-        match select(job::run(work, later, permit, ports, held, stop, tell), beside).await {
+        let does = async {
+            match &work.what {
+                What::Cable | What::Stack | What::Timings(_) | What::Signals | What::Bursts | What::Usb(_) => {
+                    run_reach(work, permit, ports.reach(), held, stop, tell).await
+                }
+                What::Listen(_) | What::Send(_) | What::Hop { .. } | What::Field(_) | What::Card { .. } => {
+                    run_reach(work, permit, ports.reach(), held, stop, tell).await
+                }
+                _ => run(work, later, permit, ports.own(), stop, tell).await,
+            }
+        };
+        match select(does, beside).await {
             Either::First(done) => done.map_err(End::Failed),
             Either::Second(never) => match never {},
         }

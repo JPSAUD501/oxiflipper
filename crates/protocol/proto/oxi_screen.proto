@@ -58,6 +58,9 @@ message Screen {
     string value = 3 [(size) = {bytes: 32}];
     bool is_selected = 4;
     Action ok = 5;
+    // It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later
+    // it is here, with those around it.
+    bool is_coming = 6;
   }
   message Rows {
     // How many there are, and the place of the first one here.
@@ -67,6 +70,13 @@ message Screen {
   }
   message Lines {
     repeated Text lines = 1 [(size) = {items: 10}];
+    // How many there are, and the place of the first one here.
+    uint32 count = 2;
+    uint32 first = 3;
+    // The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down
+    // lead there.
+    uint32 bytes_before = 4;
+    uint32 bytes_after = 5;
   }
 
   // It goes up with every picture that says something else.
@@ -93,7 +103,7 @@ message Screen {
 // Reads the screen as data.
 message ScreenLook {
   option (operation) = {effect: READS, tool: LOOK, is_planned: true};
-  // The first row to read, in a list that is longer than one answer.
+  // The first row or line to read, where there are more than one answer has.
   uint32 first = 1;
 }
 
@@ -139,4 +149,17 @@ message ScreenPress {
   uint32 revision = 1;
   Key key = 2;
   bool is_held = 3;
+}
+
+// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on
+// its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A
+// password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it
+// has room for, is INVALID.
+message ScreenType {
+  option (operation) = {effect: SENDS, tool: ACT, is_planned: true};
+  // Of the screen that was read. 0 types it whatever the screen is.
+  uint32 revision = 1;
+  string text = 2 [(size) = {bytes: 255}];
+  // In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+  bool is_instead = 3;
 }

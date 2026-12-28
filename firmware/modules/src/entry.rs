@@ -21,8 +21,8 @@ use oxiflipper_ui::{Area, Door, Ending, Permit};
 
 /// An area whose code is on the card.
 pub trait Works: Area {
-    /// What its works are done with. Whoever has the drivers fills this in, so all of it is behind a `dyn`: a part that is
-    /// generic over a driver would have that driver in it.
+    /// What the works of all its parts are done with, and each part takes its own of it. Whoever has the drivers fills this
+    /// in, so all of it is behind a `dyn`: a part that is generic over a driver would have that driver in it.
     type Ports<'p>;
 }
 
@@ -39,8 +39,8 @@ pub struct Job<'j, A: Works> {
     pub held: &'j mut A::Held,
     pub permit: Option<&'j Permit>,
     pub stop: &'j Stop,
-    /// What the work became, once each time: see `Changes::take` of the runner.
-    pub later: &'j dyn Fn() -> Option<A::Work>,
+    /// The latest value of this work, once, when the screen has another one by now.
+    pub change: &'j dyn Fn() -> Option<A::Work>,
     pub tell: Tell<'j, A::Found>,
 }
 

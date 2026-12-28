@@ -16,13 +16,17 @@ use object::{Object, ObjectSymbol, SymbolKind, read::archive::ArchiveFile};
 
 use crate::{Workspace, run};
 
-/// The names of this kind in a library that have this end, without it.
-pub fn names(library: &[u8], end: &str, kind: SymbolKind) -> Result<Vec<String>, Box<dyn Error>> {
+/// The names in a library that have this end, without it.
+pub fn names(library: &[u8], end: &str) -> Result<Vec<String>, Box<dyn Error>> {
     let mut names = Vec::new();
     for member in ArchiveFile::parse(library)?.members() {
         // Not every member is a program.
         let Ok(file) = object::File::parse(member?.data(library)?) else { continue };
-        let starts = file.symbols().filter(|symbol| symbol.is_definition() && symbol.kind() == kind);
+        // A part starts with its head, and an app with its code.
+        let is_start = |symbol: &object::Symbol<'_, '_>| {
+            symbol.is_definition() && [SymbolKind::Text, SymbolKind::Data].contains(&symbol.kind())
+        };
+        let starts = file.symbols().filter(is_start);
         names.extend(starts.filter_map(|start| start.name().ok()?.strip_suffix(end).map(str::to_owned)));
     }
     names.sort();
@@ -52,7 +56,7 @@ impl Linker {
         Ok(Self { program, script })
     }
 
-    /// `starts` are the places that the script leaves open, and `more` is for the linker as it is.
+    /// `starts` are the places that the script leaves open, and `more` is for the linker.
     pub fn link(
         &self,
         name: &str,

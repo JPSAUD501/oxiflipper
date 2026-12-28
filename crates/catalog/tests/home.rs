@@ -31,8 +31,8 @@ use oxiflipper_ui::{
     settings::{Menu, NextOne, OpensOn},
 };
 
-mod device;
-mod shelf;
+use crate::device;
+use crate::shelf;
 
 use device::{Device, System};
 use shelf::Pretend;

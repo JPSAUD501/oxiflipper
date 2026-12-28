@@ -179,6 +179,7 @@ async fn begin(shared: &'static Shared) {
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let users: &Users = defmt::unwrap!(singleton!(: Users = Users::new()));
     let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
     let adapter: &Adapter<Echo> = defmt::unwrap!(singleton!(: Adapter<Echo> = Adapter::new(users, NAME, Echo)));
     tasks.spawn(defmt::unwrap!(platform::cable::run(users, &shared.cable, arena, &Echo)));
     tasks.spawn(defmt::unwrap!(look_for_cables(users, shared)));

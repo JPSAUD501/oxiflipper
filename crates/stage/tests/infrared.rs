@@ -2,7 +2,7 @@
 
 //! What begins a use of the hardware and what ends it, with a remote that learns a button and sends it.
 
-mod common;
+use crate::common;
 
 use oxiflipper_design::{Action, HOLD, Key, Name, Touch, Turn, View};
 use oxiflipper_kit::{

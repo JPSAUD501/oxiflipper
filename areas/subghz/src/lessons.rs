@@ -6,6 +6,8 @@
 //! What is done and in which order is that of upstream (Read, `documentation/SubGHzRemoteProg.md`). Nobody here tried it
 //! on a receiver.
 
+use core::ops::Range;
+
 use oxiflipper_design::Icon;
 use oxiflipper_ports::codes::Protocol;
 use oxiflipper_protocol::oxi::{SubghzStep, SubghzStepDoes, SubghzWay};
@@ -438,6 +440,17 @@ const MAKERS: &[Maker] = &[
     Maker { protocol: Protocol::KeeLoq, key: "", ways: &[only(&[MANUAL, NORMAL])] },
 ];
 
+/// What says which course a remote has. It is apart from the words, which only the parts that teach a person have.
+static COURSES: [(Protocol, &str); MAKERS.len()] = {
+    let mut courses = [(Protocol::KeeLoq, ""); MAKERS.len()];
+    let mut at = 0;
+    while at < courses.len() {
+        courses[at] = (MAKERS[at].protocol, MAKERS[at].key);
+        at += 1;
+    }
+    courses
+};
+
 const NO_STEP: SubghzStep<'static> =
     SubghzStep { name: "", does: SubghzStepDoes::Person, is_old: false, button: "", seconds: 0, times: 0, maker: "" };
 
@@ -458,6 +471,32 @@ const fn before(course: usize, way: usize) -> (usize, usize) {
 }
 
 const ALL: (usize, usize) = before(MAKERS.len(), 0);
+
+/// Where the ways of each maker begin, and after the last one where they end.
+static FIRST_WAY: [u8; MAKERS.len() + 1] = {
+    let mut from = [0; MAKERS.len() + 1];
+    let mut at = 0;
+    while at < from.len() {
+        from[at] = before(at, 0).0 as u8;
+        at += 1;
+    }
+    from
+};
+
+/// The same for the steps of each way.
+static FIRST_STEP: [u8; ALL.0 + 1] = {
+    let mut from = [ALL.1 as u8; ALL.0 + 1];
+    let (mut maker, mut at) = (0, 0);
+    while maker < MAKERS.len() {
+        let mut way = 0;
+        while way < MAKERS[maker].ways.len() {
+            from[at] = before(maker, way).1 as u8;
+            (way, at) = (way + 1, at + 1);
+        }
+        maker += 1;
+    }
+    from
+};
 
 /// The ways of all makers as a program gets them, one maker after the other. A list of them cannot be made in the area,
 /// which stays when these words go.
@@ -496,11 +535,15 @@ static STEPS: [SubghzStep<'static>; ALL.1] = {
     told
 };
 
+fn between(first: &[u8], at: usize) -> Range<usize> {
+    first[at].into()..first[at + 1].into()
+}
+
 impl Course {
     /// The one for remotes of this kind. `key` is the name of the key of their maker.
     pub fn of(protocol: Protocol, key: &str) -> Self {
-        let is_it = |maker: &Maker| maker.protocol == protocol && (maker.key.is_empty() || maker.key == key);
-        Self(MAKERS.iter().position(is_it).unwrap_or(MAKERS.len() - 1) as u8)
+        let is_it = |(of, name): &(Protocol, &str)| *of == protocol && (name.is_empty() || *name == key);
+        Self(COURSES.iter().position(is_it).unwrap_or(COURSES.len() - 1) as u8)
     }
 
     pub(crate) fn all() -> impl Iterator<Item = Self> {
@@ -513,22 +556,26 @@ impl Course {
 
     /// The way with this name, or the first one when nobody says which.
     pub(crate) fn lesson(self, name: &str) -> Option<Lesson> {
-        self.lessons().find(|lesson| name.is_empty() || lesson.way().name == name)
+        self.lessons().zip(self.told()).find(|(_, way)| name.is_empty() || way.name == name).map(|(lesson, _)| lesson)
     }
 
     pub(crate) fn lessons(self) -> impl ExactSizeIterator<Item = Lesson> {
-        (0..self.maker().ways.len()).map(move |at| Lesson { course: self, at: at as u8 })
+        (0..self.ways().len()).map(move |at: usize| Lesson { course: self, at: at as u8 })
     }
 
     /// The name of the key of the maker, for a protocol that has many.
     pub(crate) fn key(self) -> &'static str {
-        self.maker().key
+        COURSES[usize::from(self.0)].1
     }
 
     /// The ways, as a program gets them.
     pub(crate) fn told(self) -> &'static [SubghzWay<'static>] {
-        let (from, _) = before(self.0.into(), 0);
-        WAYS.get(from..from + self.maker().ways.len()).unwrap_or_default()
+        WAYS.get(self.ways()).unwrap_or_default()
+    }
+
+    /// Where they are among those of all makers.
+    fn ways(self) -> Range<usize> {
+        between(&FIRST_WAY, self.0.into())
     }
 
     /// The name of a way, so that whoever asks for one can keep it as a number.
@@ -547,7 +594,7 @@ impl Lesson {
     }
 
     pub fn protocol(self) -> Protocol {
-        self.course.maker().protocol
+        COURSES[usize::from(self.course.0)].0
     }
 
     pub fn course(self) -> Course {
@@ -571,8 +618,8 @@ impl Lesson {
 
     /// The steps, as a program gets them.
     pub fn told(self) -> &'static [SubghzStep<'static>] {
-        let (_, from) = before(self.course.0.into(), self.at.into());
-        STEPS.get(from..from + self.tasks().len()).unwrap_or_default()
+        let way = self.course.ways().start + usize::from(self.at);
+        STEPS.get(between(&FIRST_STEP, way)).unwrap_or_default()
     }
 
     pub fn tasks(self) -> &'static [Task] {

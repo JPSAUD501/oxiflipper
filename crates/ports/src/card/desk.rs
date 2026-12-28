@@ -30,12 +30,12 @@ impl Default for Sheet {
     }
 }
 
-/// Where a job leaves a question for the card and finds the answer. Each one who asks needs a desk of its own, and
-/// [`serve`] answers all of them.
-pub type Desk = DeskWith<'static>;
+/// A [desk](DeskOf) that is there for as long as the device is on.
+pub type Desk = DeskOf<'static>;
 
-/// A [`Desk`] whose sheet is not there for good.
-pub struct DeskWith<'s> {
+/// Where a job leaves a question for the card and finds the answer. Each one who asks needs a desk of its own, and
+/// [`serve`] answers all of them, with the sheet that they share.
+pub struct DeskOf<'s> {
     step: Cell<Step>,
     /// Since when the question waits, once [`refuse_late`] saw it.
     waits_since: Cell<Option<u64>>,
@@ -98,13 +98,13 @@ enum Wish {
     Space,
 }
 
-impl Default for DeskWith<'_> {
+impl Default for DeskOf<'_> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl<'s> DeskWith<'s> {
+impl<'s> DeskOf<'s> {
     pub const fn new() -> Self {
         Self {
             step: Cell::new(Step::Free),
@@ -267,7 +267,7 @@ impl<'s> DeskWith<'s> {
     }
 }
 
-impl Card for DeskWith<'_> {
+impl Card for DeskOf<'_> {
     fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
         match self.step.get() {
             Step::Free => {
@@ -548,12 +548,7 @@ fn unpack<'a>(entries: &mut &'a [u8]) -> Option<Listed<'a>> {
 /// is done, and after a while the card gets what makes its next start faster.
 ///
 /// The sheet goes to the desk that is next, and whoever asked there writes the question on it. Nobody but this has it.
-pub async fn serve<'s, B, L>(
-    lend: impl AsyncFn() -> L,
-    desks: &[&DeskWith<'s>],
-    sheet: &'s Sheet,
-    clock: &dyn Clock,
-) -> !
+pub async fn serve<'s, B, L>(lend: impl AsyncFn() -> L, desks: &[&DeskOf<'s>], sheet: &'s Sheet, clock: &dyn Clock) -> !
 where
     B: Blocks,
     L: DerefMut<Target = Storage<B>>,
@@ -620,7 +615,7 @@ where
 /// [`serve`], in the same task. Who saves has the card until the file is whole, and nothing limits how long that is.
 ///
 /// Nobody is told while the card is being prepared. That has an end, and what comes then is the true answer.
-pub async fn refuse_late(desks: &[&DeskWith<'_>], clock: &dyn Clock, is_preparing: impl Fn() -> bool) -> ! {
+pub async fn refuse_late(desks: &[&DeskOf<'_>], clock: &dyn Clock, is_preparing: impl Fn() -> bool) -> ! {
     /// In milliseconds. A starting point: longer than any answer of a card that works, but for the first count of what is
     /// free on a large one.
     const PATIENCE: u64 = 3000;

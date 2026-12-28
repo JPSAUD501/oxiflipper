@@ -248,6 +248,11 @@ fn layouts(on_card: &OnCard, language: Language) -> impl Iterator<Item = Layout<
 }
 
 impl Choosing {
+    /// A script led here, and gets what is chosen.
+    pub const fn is_of_script(&self) -> bool {
+        matches!(self.from, From::Script { .. } | From::Gone)
+    }
+
     pub const fn options(selected: usize) -> Self {
         Self { from: From::Elsewhere, page: Page::Options { selected, now: Now::Nothing, way: None } }
     }

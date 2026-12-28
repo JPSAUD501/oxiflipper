@@ -18,7 +18,7 @@ use std::{
     thread,
 };
 
-use object::{Object, ObjectSection, SymbolKind, read::elf::ElfFile32};
+use object::{Object, ObjectSection, read::elf::ElfFile32};
 use oxiflipper_calls::{Card, DESK, VERSION};
 use oxiflipper_hash::sha256;
 use oxiflipper_sandbox::{Head, List, Listed, Sizes};
@@ -141,7 +141,7 @@ impl Workspace {
         };
         // As many at a time as this computer can work on.
         let many = thread::available_parallelism()?.get();
-        for some in names(&fs::read(&library)?, END, SymbolKind::Text)?.chunks(many) {
+        for some in names(&fs::read(&library)?, END)?.chunks(many) {
             let made: Result<Vec<_>, String> = thread::scope(|scope| {
                 let threads: Vec<_> = some.iter().map(|name| scope.spawn(|| pack(name))).collect();
                 let ends = threads.into_iter().map(|thread| thread.join().map_err(|_| "it was not made to its end")?);

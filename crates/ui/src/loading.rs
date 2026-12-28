@@ -175,13 +175,15 @@ impl Loading {
         Nature { says, is_awaited: self.waits(), ..Nature::STILL }
     }
 
-    /// `title` is that of the area whose code it is.
+    /// `title` is that of the area whose code it is, and `can_leave` is whether Back does without what was there before, and
+    /// not only without what was to open.
     pub(crate) fn show(
         &self,
         to: &mut Shown<'_>,
         title: Both,
         card: Option<SdCard>,
         can_repair: bool,
+        can_leave: bool,
         language: Language,
     ) {
         let say = |words: Both| words.of(language);
@@ -202,9 +204,7 @@ impl Loading {
             Lead::Again => Action::press(say(common::TRY_AGAIN)),
             Lead::Repair => Action::press(say(REPAIR)),
         });
-        // Back then does without what was there before, and not only without what was to open.
-        let leaves = matches!(self.what, What::ComesBack { .. } | What::GoesOn { came: Some(_), .. });
-        let back = leaves.then_some(say(card::LEAVE));
+        let back = can_leave.then_some(say(card::LEAVE));
         let message = Message { picture: Picture::Icon(icon), heading: say(heading), body: say(body), progress: None };
         to.view(name, &View { action, back, ..View::new(title, Content::Message(message)) });
     }

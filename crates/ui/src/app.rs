@@ -2,6 +2,9 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
+use core::ops::DerefMut;
+
+use oxiflipper_app::Needs;
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
@@ -16,7 +19,7 @@ use crate::{
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
-    shell::Lent,
+    shell::LentPicture,
     shown::Shown,
     work::{Place, Told, Work},
 };
@@ -35,6 +38,8 @@ pub struct Device<'a> {
     /// What somebody turns on or off that lasts.
     pub(crate) turns: &'a mut Option<(Beside, bool)>,
     pub(crate) goes: Goes,
+    /// What goes on beside the screen uses and does not give to a program.
+    pub(crate) taken: Needs,
 }
 
 impl Device<'_> {
@@ -65,6 +70,8 @@ pub trait App {
     type Work: Work;
     /// What a work finds.
     type Found;
+    /// The place of a program's picture, which is free again when this is dropped.
+    type Picture: DerefMut<Target = LentPicture>;
 
     /// What the screen that is on is like. It is asked again whenever something changes.
     fn nature(&self) -> Nature;
@@ -95,22 +102,6 @@ pub trait App {
 
     /// The person closes it there. It has the time to save, and is over soon whatever it does.
     fn close_mod(&mut self, _: &mut Device<'_>) {}
-
-    /// Makes room for what a program shows while it has the display, and says whether there is any: see
-    /// [`Shell::lends`](crate::Shell::lends).
-    fn lend(&mut self) -> bool {
-        false
-    }
-
-    fn lent(&self) -> Option<&Lent> {
-        None
-    }
-
-    fn lent_mut(&mut self) -> Option<&mut Lent> {
-        None
-    }
-
-    fn end_lent(&mut self) {}
 
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
     fn work(&self) -> Option<Self::Work>;
@@ -204,6 +195,11 @@ pub trait App {
         Err(ProblemCode::Unsupported)
     }
 
+    /// For a program that gets the display. None when there is no room for it now.
+    fn place_for_picture(&mut self) -> Option<Self::Picture> {
+        None
+    }
+
     /// Opens a screen by its name, such as "infrared.learn", or the one for a file.
     fn open(&mut self, _: &str, _: Option<&str>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
@@ -274,6 +270,11 @@ pub trait App {
         false
     }
 
+    /// Takes what a program brings for the work that it asked for and that goes on. [`App::work`] has it from then on.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
+    }
+
     /// What the last work gave, for the program that asked for it. Whoever answers it asks as soon as the work is over,
     /// because the screen may be gone after that.
     fn found(&self) -> JobFound<'_> {
@@ -297,7 +298,8 @@ pub struct Nature {
     pub is_awaited: bool,
     /// What OK, Left and Right do right now is for the person alone, because it would let a program do more than they let
     /// it: the switch of a right, the row that takes away a pairing. A program that presses them is refused, and can still
-    /// go to another row. A question of [`Says::Asking`] is that anyway.
+    /// go to another row, but not to another answer of a question. A question of [`Says::Asking`] is that anyway. Back
+    /// is a no, and that is for everyone.
     pub is_only_for_person: bool,
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.

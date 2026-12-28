@@ -71,7 +71,7 @@ impl Board {
                 };
                 if has_moved { Did::Moved } else { Did::Nothing }
             }
-            Touch::Hold(_) | Touch::Release(_) => Did::Nothing,
+            Touch::Hold(_) | Touch::Release(_) | Touch::Letter(_) => Did::Nothing,
         }
     }
 

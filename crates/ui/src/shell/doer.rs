@@ -11,7 +11,7 @@ use crate::{
     guards::SETTLE,
     guests::Yes,
     loading::Loading,
-    memory::Memory,
+    memory::{Memory, PartId},
     seat::OnLine,
     system::{Registry, Seats, System},
     ticket::Ticket,
@@ -26,8 +26,10 @@ const COUNTS_FOR: u32 = 1000;
 #[derive(Clone, Copy)]
 pub(super) struct Awaited {
     by: By,
-    /// Nothing of it is left once Back went down, or something covered the screen.
+    /// Nothing of it is left once Back went down, or something covered the screen, or the code did not come.
     does: Does,
+    /// It was a yes to this part, which did not come. The next OK there says it again, and nothing else does.
+    was_yes: Option<PartId>,
     key: Key,
     /// When it went down.
     since: u32,
@@ -38,6 +40,11 @@ impl Awaited {
     /// What a finger holds down counts for as long as it does.
     fn counts(&self, now: u32) -> bool {
         self.is_held || now.wrapping_sub(self.since) <= COUNTS_FOR
+    }
+
+    /// It does not come, so nothing begins by itself, not even with another card.
+    fn without_code(self, part: PartId) -> Self {
+        Self { was_yes: self.was_yes.or(self.does.commits.then_some(part)), does: Does::default(), ..self }
     }
 }
 
@@ -77,7 +84,7 @@ impl<A: App> Shell<A> {
     /// The code that something waits for is there, or does not come and why. What was asked for goes on from there. A key
     /// that sends still does while it is down. When it is up by then it does so once, as a short press does, but only
     /// within a second, and when nobody pressed Back and nothing covered the screen meanwhile. After that the screen opens
-    /// and waits for a key.
+    /// and waits for a key. One that changes something does so whenever the code is there.
     pub fn arrived(&mut self, how: Result<(), ProblemCode>) {
         if !self.is_opening() {
             return;
@@ -96,6 +103,8 @@ impl<A: App> Shell<A> {
         if self.is_opening() {
             // It waits for one more, or for the program.
             self.awaited = awaited;
+        } else if let Some(part) = self.app.loading().map(|loading| loading.part) {
+            self.awaited = awaited.map(|awaited| awaited.without_code(part));
         }
         let by = awaited.map_or(By::Person, |awaited| awaited.by);
         self.asked(by, &before, change);
@@ -109,7 +118,8 @@ impl<A: App> Shell<A> {
         if self.guests.is_on() {
             return self.go_on_behind(change);
         }
-        let does = awaited.filter(|_| counts).map_or(Does::default(), |awaited| awaited.does);
+        // A yes to what changes something is no less of one because the card is slow.
+        let does = awaited.map_or(Does::default(), |Awaited { does, .. }| Does { sends: does.sends && counts, ..does });
         self.follow_touch(change, does.sends);
         if does.sends || does.commits {
             if let Some(awaited) = awaited {
@@ -127,13 +137,17 @@ impl<A: App> Shell<A> {
     /// A touch may have asked for code that is not there yet. `was_opening` is whether something waited before it, which
     /// it gives nothing.
     pub(super) fn awaits(&mut self, by: By, does: Does, key: Key, was_opening: bool) {
-        if !self.is_opening() {
-            self.awaited = None;
-        } else if !was_opening || self.awaited.is_none() {
-            let (is_held, since) = if by == By::Person { self.fingers.began(key) } else { (false, self.now) };
-            let does = if was_opening { Does::default() } else { does };
-            self.awaited = Some(Awaited { by, does, key, since, is_held });
+        let Some(loading) = self.app.loading() else { return self.awaited = None };
+        let (part, waits) = (loading.part, loading.waits());
+        if was_opening && self.awaited.is_some() && waits {
+            return;
         }
+        let was_yes = self.awaited.and_then(|awaited| awaited.was_yes).filter(|of| *of == part && key != Key::Back);
+        let (is_held, since) = if by == By::Person { self.fingers.began(key) } else { (false, self.now) };
+        let mut does = if was_opening { Does::default() } else { does };
+        does.commits |= was_yes.is_some() && key == Key::Ok;
+        let awaited = Awaited { by, does, was_yes, key, since, is_held };
+        self.awaited = Some(if waits { awaited } else { awaited.without_code(part) });
     }
 
     /// A finger is gone. What it held counts a little longer.
@@ -146,7 +160,7 @@ impl<A: App> Shell<A> {
     /// Something covers the screen. What opens goes on behind it, and does nothing by itself any more.
     pub(super) fn takes_leave_from_what_opens(&mut self) {
         if let Some(awaited) = &mut self.awaited {
-            awaited.does = Does::default();
+            (awaited.does, awaited.was_yes) = (Does::default(), None);
         }
     }
 
@@ -211,8 +225,14 @@ impl<A: App> Shell<A> {
         self.awaited = None;
         if code == ProblemCode::Busy && self.app.loading().is_some_and(Loading::is_asked) {
             self.asked_for = Some(AskedFor { yes, how: Waited::Still });
-            self.awaited =
-                Some(Awaited { by: By::Agent, does: Does::default(), key: Key::Ok, since: self.now, is_held: false });
+            self.awaited = Some(Awaited {
+                by: By::Agent,
+                does: Does::default(),
+                was_yes: None,
+                key: Key::Ok,
+                since: self.now,
+                is_held: false,
+            });
             self.acts();
         }
     }

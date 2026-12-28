@@ -4,9 +4,10 @@
 //! work begins with a permit. What is only for fingers stays out, such as waiting for a long name to go by.
 //!
 //! Whether the program is paired is for the link to know. A person always comes first: nothing here happens while a key
-//! is down, on a locked device, or in the place of an answer that only the person can give.
+//! is down, or in the place of an answer that only the person can give. On a locked device a program sees the lock and
+//! touches nothing, and what it asks for by name goes on there where the person let it.
 
-use oxiflipper_design::{Key, Signal, Takes, Touch};
+use oxiflipper_design::{Content, Key, Keyboard, Signal, Takes, Touch, View};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
 
 use super::{Digest, Does, Pending, Shell};
@@ -14,8 +15,20 @@ use crate::{
     app::{App, Change, Device, Says},
     guests::Yes,
     look::{Finder, Look, Reader, Way},
+    shown::{Eye, Seen},
     work::{By, Order, Place, Program, Work as _},
 };
+
+/// The keyboard that is on the screen.
+struct Keys(Option<Keyboard>);
+
+impl Eye for Keys {
+    fn see(&mut self, _: &'static str, _: &'static str, seen: Seen<'_>) {
+        if let Seen::View(View { content: Content::Keyboard { keyboard, .. }, .. }) = seen {
+            self.0 = Some((*keyboard).clone());
+        }
+    }
+}
 
 /// How a program presses OK.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -75,7 +88,8 @@ impl<A: App> Shell<A> {
         }
     }
 
-    /// Does what OK does on a row of the screen that was read, held where it has to be.
+    /// Does what OK does on a row of the screen that was read, held where it has to be. One that is not read yet is only
+    /// gone to, so that it comes.
     pub fn choose(&mut self, revision: u32, node: u32) -> Result<(), ProblemCode> {
         self.admit(revision)?;
         let mut before = None;
@@ -85,12 +99,16 @@ impl<A: App> Shell<A> {
             match finder.way.ok_or(ProblemCode::NotFound)? {
                 Way::Press(Key::Ok) | Way::Ok => return self.press_ok(Press::AsItTakes),
                 Way::Press(key) => return self.press_arrow(key, false),
+                Way::Coming => return Ok(()),
                 // The selection did not get closer, so this list does not go that way.
                 Way::Step { left, .. } if before.is_some_and(|before| left >= before) => {
                     return Err(ProblemCode::Invalid);
                 }
                 // Going through a list only selects, so nobody has to look at the picture of each row.
                 Way::Step { key, left } => {
+                    if self.is_only_for_person(Touch::Press(key)) {
+                        return Err(ProblemCode::Refused);
+                    }
                     before = Some(left);
                     self.act_as_program(Touch::Press(key), Does::default());
                 }
@@ -99,15 +117,47 @@ impl<A: App> Shell<A> {
     }
 
     /// Presses a key of the screen that was read, or of any with revision 0. The key is the one that the screen means:
-    /// Up goes up, however the device is held.
+    /// Up goes up, however the device is held. On a question Back is a no, and the only answer that a program has.
     pub fn press_key(&mut self, revision: u32, key: Key, is_held: bool) -> Result<(), ProblemCode> {
-        self.admit(revision)?;
+        if key == Key::Back && !is_held && self.is_asking() {
+            self.admit_to(revision, Self::check_no)?;
+        } else {
+            self.admit(revision)?;
+        }
         match key {
             Key::Ok => self.press_ok(if is_held { Press::Held } else { Press::Short }),
             Key::Back if is_held => self.press_as_program(Touch::Hold(key)),
             Key::Back => self.press_as_program(Touch::Press(key)),
             _ => self.press_arrow(key, is_held),
         }
+    }
+
+    /// Types this on the keyboard of the screen that was read, or of any with revision 0, all of it or nothing. With
+    /// `is_instead` what is there before the cursor goes first. It never saves: OK is on that after it.
+    pub fn type_text(&mut self, revision: u32, text: &str, is_instead: bool) -> Result<(), ProblemCode> {
+        self.admit(revision)?;
+        if self.is_only_for_person(Touch::ERASE) {
+            return Err(ProblemCode::Refused);
+        }
+        let mut keys = Keys(None);
+        self.see(&mut keys);
+        let mut keyboard = keys.0.ok_or(ProblemCode::NotFound)?;
+        if keyboard.is_secret() {
+            return Err(ProblemCode::Refused);
+        }
+        let mut erased = 0;
+        while is_instead && keyboard.type_letter('\u{8}', self.now) {
+            erased += 1;
+        }
+        if !text.chars().all(|letter| !letter.is_control() && keyboard.type_letter(letter, self.now)) {
+            return Err(ProblemCode::Invalid);
+        }
+        let touches = core::iter::repeat_n(Touch::ERASE, erased).chain(text.chars().map(Touch::Letter));
+        touches.for_each(|touch| self.act_as_program(touch, Does::default()));
+        // It takes nothing while it saves what it had.
+        let mut now = Keys(None);
+        self.see(&mut now);
+        if now.0.is_some_and(|now| now.text() == keyboard.text()) { Ok(()) } else { Err(ProblemCode::Busy) }
     }
 
     /// Does what a program asks for by the name of the operation, and gives the work for it, which is to begin at once. The
@@ -124,30 +174,51 @@ impl<A: App> Shell<A> {
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let yes = self.yes_of(number, yes);
+        // A yes from before the lock was for a device that somebody had in their hand.
+        if operation.needs_yes() && self.is_locked() {
+            return Err(ProblemCode::Locked);
+        }
         if operation.needs_yes() && yes.as_ref().and_then(|yes| yes.operation) != Some(operation) {
             return Err(ProblemCode::Refused);
         }
+        self.check_by_name()?;
         let effect = operation.effect();
         if let Some(order) = self.ask_beside(number, request, effect) {
             return order;
         }
-        self.begin_for_program(effect, yes.map(|yes| (number, yes)), |app, device| app.ask(request, device))?;
+        let yes = yes.map(|yes| (number, yes));
+        self.begin_for_program(effect, false, yes, |app, device| app.ask(request, device))?;
         // It is what was asked for, and nothing stronger.
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
         let work = work.ok_or(ProblemCode::Failed)?;
-        Ok(self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false }))
+        let order = self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false });
+        self.given.iter_mut().for_each(|given| given.is_by_name = true);
+        Ok(order)
+    }
+
+    /// Brings something to the job in front that a program asked for by name, such as the bytes of `serial.pass` to the
+    /// port of `serial.open`, and gives the number of that job. It is on its way once whoever does the job has it from
+    /// [`Shell::change`]. Nobody brings anything to what a person began.
+    pub fn bring(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {
+        self.check_by_name()?;
+        let asked = self.given.as_ref().filter(|given| given.is_by_name).map(|given| given.number);
+        let number = asked.filter(|number| self.wants(*number)).ok_or(ProblemCode::NotFound)?;
+        self.app.takes(request).ok_or(ProblemCode::NotFound)??;
+        self.acts();
+        Ok(number)
     }
 
     /// Opens a screen by its name, or the one for a file, without going through the menus. Nothing is sent by it. What it
     /// wants to read or to listen to comes from [`Shell::order`]. It may have to [wait](Shell::waited) for its code, too.
     pub fn open(&mut self, name: &str, file: Option<&str>) -> Result<(), ProblemCode> {
-        self.begin_for_program(Effect::Listens, None, |app, device| app.open(name, file, device))
+        let is_shut_out = self.is_locked();
+        self.begin_for_program(Effect::Listens, is_shut_out, None, |app, device| app.open(name, file, device))
     }
 
     /// Presses a button of the app that the program leads. It is the app that knows its buttons, and not the picture.
     pub fn press_in_app(&mut self, press: impl FnOnce(&mut A) -> Change) -> Result<(), ProblemCode> {
-        self.begin_for_program(Effect::Sends, None, |app, _| Ok(press(app)))
+        self.begin_for_program(Effect::Sends, self.is_locked(), None, |app, _| Ok(press(app)))
     }
 
     /// Whether a program may open something now, or do something that opens a screen.
@@ -183,13 +254,16 @@ impl<A: App> Shell<A> {
         self.app.answer(request, self.now, give)
     }
 
+    /// `is_shut_out` is whether the lock keeps it from this.
     pub(super) fn begin_for_program(
         &mut self,
         effect: Effect,
+        is_shut_out: bool,
         yes: Option<(u32, Yes)>,
         begin: impl FnOnce(&mut A, &mut Device<'_>) -> Result<Change, ProblemCode>,
     ) -> Result<(), ProblemCode> {
-        if let Err(code) = self.may_begin() {
+        let is_free = self.panel.is_none() && self.opening.is_none() && !self.nature().goes_on();
+        if let Err(code) = self.check(is_shut_out).and(if is_free { Ok(()) } else { Err(ProblemCode::Busy) }) {
             self.keep_yes(yes);
             return Err(code);
         }
@@ -210,7 +284,7 @@ impl<A: App> Shell<A> {
         self.guests.step_aside();
         self.acts();
         self.asked(By::Agent, &before, change);
-        self.follow_touch(change, effect >= Effect::Sends);
+        self.without_a_sound(|shell| shell.follow_touch(change, effect >= Effect::Sends));
         self.pending = None;
         self.settle();
         Ok(())
@@ -242,25 +316,60 @@ impl<A: App> Shell<A> {
 
     /// Whether a program may do something now, to the screen that it read.
     pub(super) fn admit(&mut self, revision: u32) -> Result<(), ProblemCode> {
-        if self.refused.is_some() {
-            return Err(ProblemCode::StoppedByPerson);
-        }
-        if self.is_locked() {
-            return Err(ProblemCode::Locked);
-        }
-        let says = self.nature().says;
-        let is_awaited = self.is_opening() && !self.opens_for_program();
-        let is_busy = self.scene.is_some() || self.is_lent || self.fingers.is_any_down();
-        if is_busy || says == Says::Critical || is_awaited {
-            return Err(ProblemCode::Busy);
-        }
-        if says == Says::Asking && !self.is_covered() || self.is_ringing() {
-            return Err(ProblemCode::Refused);
-        }
+        self.admit_to(revision, |shell| shell.check(shell.is_locked()))
+    }
+
+    fn admit_to(
+        &mut self,
+        revision: u32,
+        check: impl FnOnce(&Self) -> Result<(), ProblemCode>,
+    ) -> Result<(), ProblemCode> {
+        check(self)?;
         if revision != 0 && revision != self.revision() {
             return Err(ProblemCode::Changed);
         }
         Ok(())
+    }
+
+    /// Whether a program may ask for anything by its name now. This comes before whether there is room for it.
+    fn check_by_name(&self) -> Result<(), ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        if self.is_locked() && !self.lets_programs() { Err(ProblemCode::Locked) } else { Ok(()) }
+    }
+
+    /// `is_shut_out` is whether the lock keeps it from this.
+    fn check(&self, is_shut_out: bool) -> Result<(), ProblemCode> {
+        // An answer behind the lock waits for the person to open it.
+        self.check_all_but_questions(is_shut_out || self.is_locked() && self.nature().says == Says::Asking)?;
+        if self.is_asking() { Err(ProblemCode::Refused) } else { Ok(()) }
+    }
+
+    /// The same, where a question on the screen is not in the way.
+    fn check_no(&self) -> Result<(), ProblemCode> {
+        self.check_all_but_questions(self.is_locked())
+    }
+
+    fn check_all_but_questions(&self, is_shut_out: bool) -> Result<(), ProblemCode> {
+        if self.refused.is_some() {
+            return Err(ProblemCode::StoppedByPerson);
+        }
+        if is_shut_out {
+            return Err(ProblemCode::Locked);
+        }
+        let is_awaited = self.is_opening() && !self.opens_for_program();
+        let is_critical = self.nature().says == Says::Critical;
+        let is_busy = self.scene.is_some() || self.lent.is_some() || self.fingers.is_any_down();
+        if is_busy || is_critical || is_awaited {
+            return Err(ProblemCode::Busy);
+        }
+        if self.is_ringing() { Err(ProblemCode::Refused) } else { Ok(()) }
+    }
+
+    /// Whether the person sees a question that only they can say yes to.
+    fn is_asking(&self) -> bool {
+        self.nature().says == Says::Asking && !self.is_covered()
     }
 
     fn press_ok(&mut self, press: Press) -> Result<(), ProblemCode> {
@@ -334,6 +443,10 @@ impl<A: App> Shell<A> {
 
     /// A program does something for the person. The picture says so for a moment, with the light on, and Back stops it.
     pub fn acts(&mut self) {
-        (self.acted, self.used, self.lit, self.is_stale) = (Some(self.now), self.now, Some(self.now), true);
+        (self.acted, self.used, self.is_stale) = (Some(self.now), self.now, true);
+        // A device in a pocket stays dark.
+        if !self.is_locked() {
+            self.lit = Some(self.now);
+        }
     }
 }

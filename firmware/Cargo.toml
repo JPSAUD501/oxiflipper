@@ -99,7 +99,6 @@ oxiflipper-whole.workspace = true
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embedded-hal = "1.0.0"
 heapless = "0.9.4"
-oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../areas/badusb" }
 oxiflipper-area-connection = { path = "../areas/connection" }
 oxiflipper-area-files = { path = "../areas/files" }

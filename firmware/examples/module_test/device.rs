@@ -12,10 +12,10 @@ use core::{
 use embassy_futures::select::{Either, select};
 use embassy_time::{Instant, Timer};
 use oxiflipper_app::{Job as AppJob, Needs, News, Runner, Why};
-use oxiflipper_area_badusb::{self as badusb, Badusb};
-use oxiflipper_area_pins::{self as pins, Pins};
+use oxiflipper_area_badusb::Badusb;
+use oxiflipper_area_pins::Pins;
 use oxiflipper_design::{Frame, Key, Text, Turn};
-use oxiflipper_firmware_modules::{Job, Part};
+use oxiflipper_firmware_modules::{BadusbPorts, Job, Part, PinsPorts};
 use oxiflipper_ports::{Files, Slot};
 use oxiflipper_protocol::oxi::{BadusbType, BadusbTypeBy, ProblemCode, Request};
 use oxiflipper_ui::{Area as _, Ending, Language, Order, Place, Settings, Shell, Ticket, Told, Work as _};
@@ -50,8 +50,9 @@ pub mod areas {
     }
 }
 
-/// What a work is given with: the memory of its area, and the code that does it, which is in flash when there is none.
-type Given = (Order<Work>, Held<Lent>, Option<Loaded>);
+/// What a work is given with: the memory of its area, the number of the part that does it, and the code of that, which is in
+/// flash when there is none.
+type Given = (Order<Work>, Held<Lent>, u8, Option<Loaded>);
 
 /// Between the shell and the works.
 pub struct Bench {
@@ -72,19 +73,20 @@ impl Bench {
     /// The task that has the drivers.
     pub async fn works(&self) {
         loop {
-            let (running, (Order { work, permit, place, .. }, mut held, code)) = self.jobs.next().await;
+            let (running, (Order { work, permit, place, .. }, mut held, part, code)) = self.jobs.next().await;
             let (stop, permit) = (running.stop(), permit.as_ref());
             let ended = match (&work, &mut held) {
                 (Work::Badusb(work), Held::Badusb(held)) => {
                     let mut keyboard = &self.computer;
                     let files = Files::new(&NoCard);
-                    let ports = badusb::Ports { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
-                    let job = Job { work, ports, held: &mut **held, permit, stop, later: &|| None, tell: running.tell() };
-                    running.run(&Time, || does::<Badusb>(self.arena, code, job)).await
+                    let ports = BadusbPorts { files, keyboard: &mut keyboard, clock: &Time, random: &Always(7) };
+                    let job =
+                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
+                    running.run(&Time, || does::<Badusb>(self.arena, part, code, job)).await
                 }
                 (Work::Pins(work), Held::Pins(held)) => {
                     let mut header = &self.header;
-                    let ports = pins::Parts {
+                    let ports = PinsPorts {
                         pins: &mut header,
                         power: &mut Nothing,
                         wires: &mut Nothing,
@@ -96,8 +98,9 @@ impl Bench {
                         slot: Slot::new(&NoCard),
                         clock: &Time,
                     };
-                    let job = Job { work, ports, held: &mut **held, permit, stop, later: &|| None, tell: running.tell() };
-                    running.run(&Time, || does::<Pins>(self.arena, code, job)).await
+                    let job =
+                        Job { work, ports, held: &mut **held, permit, stop, change: &|| None, tell: running.tell() };
+                    running.run(&Time, || does::<Pins>(self.arena, part, code, job)).await
                 }
                 _ => defmt::panic!("a work has the memory of another area"),
             };
@@ -106,8 +109,18 @@ impl Bench {
     }
 }
 
-async fn does<A: Part<0>>(arena: &'static Arena, code: Option<Loaded>, job: Job<'_, A>) -> Ending {
-    let Some(module) = code.and_then(Loaded::of::<A>) else { return A::perform(job).await };
+async fn does<A: Part<0> + Part<1>>(
+    arena: &'static Arena,
+    part: u8,
+    code: Option<Loaded>,
+    job: Job<'_, A>,
+) -> Ending {
+    let Some(module) = code.and_then(Loaded::of::<A>) else {
+        return match part {
+            0 => <A as Part<0>>::perform(job).await,
+            _ => <A as Part<1>>::perform(job).await,
+        };
+    };
     let place = module.room().and_then(|room| arena.block(room));
     module.begin(defmt::unwrap!(place, "there is no memory for the work"), job).await
 }
@@ -142,7 +155,8 @@ impl<'s> Device<'s> {
 
     pub async fn does_all(&mut self, done: &mut Done) {
         let Bench { computer, header, .. } = self.bench;
-        let request = BadusbType { text: "STRINGLN Hi 5", layout: "", by: BadusbTypeBy::Cable, anyway: false, path: "" };
+        let request =
+            BadusbType { text: "STRINGLN Hi 5", layout: "", by: BadusbTypeBy::Cable, anyway: false, path: "" };
         let order = self.once_there(|device| device.ask(&Request::BadusbType(request))).await;
         self.start(order);
         self.wait(4000).await;
@@ -221,6 +235,7 @@ impl<'s> Device<'s> {
     }
 
     fn start(&mut self, order: Order<Ticket>) {
+        let part = order.work.part.part;
         let order = defmt::unwrap!(self.shell.whole(order), "its screen is gone");
         let number = order.number;
         let held = defmt::unwrap!(self.shell.lend(order.place), "somebody else has it");
@@ -230,7 +245,7 @@ impl<'s> Device<'s> {
             Work::Pins(_) => Pins::CARD.name,
             Work::Front(_) => "",
         };
-        let work = (order, held, self.store.code(area));
+        let work = (order, held, part, self.store.code(area, part));
         let job = AppJob { number, effect, needs: Needs::NOTHING, work };
         defmt::assert!(self.bench.jobs.start(job).is_ok(), "another work goes on");
     }

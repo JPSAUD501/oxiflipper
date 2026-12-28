@@ -82,6 +82,8 @@ mod light;
 mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod app;
@@ -95,8 +97,6 @@ mod ports {
     pub mod mods;
     pub mod store;
 }
-#[path = "../src/placed.rs"]
-mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]

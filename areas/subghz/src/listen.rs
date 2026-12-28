@@ -9,8 +9,12 @@ use oxiflipper_design::{
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, words::common};
 
 use crate::{
-    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, Samples, Screen, Sky, Subghz, What,
-    heard, make::NEW, record::seconds, words,
+    About, Chosen, FromCard, Gps, Heard, HearsFrom, Modulation, Of, Options, Place, STAY, Samples, Screen, Sky, Subghz,
+    What, heard,
+    make::NEW,
+    part::{Cut, Group, has},
+    record::seconds,
+    words,
 };
 
 const FULL: Both = Both("List is full", "Lista cheia");
@@ -171,9 +175,27 @@ impl Subghz {
         all.into_iter().filter_map(|(choice, is_there)| is_there.then_some(choice))
     }
 
-    pub(crate) fn press_heard(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
+    /// How many rows the screen has to go through.
+    pub(crate) fn heard_rows(&self) -> usize {
+        match self.screen() {
+            Screen::Signals => self.signals().count(),
+            Screen::Repeated => self.rows.count(Of::Repeated),
+            Screen::Decode { .. } => self.rows.count(Of::Recording),
+            Screen::Found => 3,
+            Screen::Listen { is_on: false } if self.from_card == FromCard::Wanted => 0,
+            Screen::Listen { is_on } => {
+                let count = self.rows.count(Of::Air);
+                if is_on || count == 0 { count } else { count + AFTER.len() }
+            }
+            _ => 0,
+        }
+    }
+
+    pub(crate) fn press_heard<C: Cut>(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
+            Screen::Signals if const { !has::<C>(Group::Start) } => STAY,
+            Screen::Found | Screen::Removed if const { !has::<C>(Group::Found) } => STAY,
             Screen::Signals => match self.signals().nth(row) {
                 None => Change::Stay.into(),
                 Some(Signals::Listen) => {
@@ -243,9 +265,9 @@ impl Subghz {
         }
     }
 
-    pub(crate) fn show_heard(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+    pub(crate) fn show_heard<C: Cut>(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match self.screen() {
-            Screen::Signals => {
+            Screen::Signals if const { has::<C>(Group::Start) } => {
                 let open = Action::press(sight.say(common::OPEN));
                 let unsaved = Text::<8>::from_format(format_args!("{}", self.unsaved()));
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -255,13 +277,15 @@ impl Subghz {
                     let is_heard = signals == Signals::Heard;
                     show(if is_heard { row.detail(Detail::Text(unsaved.as_str().into())) } else { row });
                 };
-                let list = List { count: self.count(), selected: self.row(), row: &row, empty: None };
+                let list = List { count: self.heard_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("", &View::new(sight.say(words::SIGNALS), Content::List(list)));
             }
-            Screen::Listen { is_on } => self.show_listen(is_on, to, sight),
-            Screen::Decode { is_on } => self.show_decode(is_on, to, sight),
-            Screen::Found => self.show_found(to, sight),
-            _ => self.show_removed(to, sight),
+            Screen::Listen { is_on } if const { has::<C>(Group::List) } => self.show_listen(is_on, to, sight),
+            Screen::Decode { is_on } if const { has::<C>(Group::Inside) } => self.show_decode(is_on, to, sight),
+            Screen::Found if const { has::<C>(Group::Found) } => self.show_found(to, sight),
+            Screen::Removed if const { has::<C>(Group::Found) } => self.show_removed(to, sight),
+            // Another part has it.
+            _ => {}
         }
     }
 
@@ -317,7 +341,7 @@ impl Subghz {
             return to
                 .view("listen", &View { back, more, right, ..View::new(title.as_str(), Content::Message(empty)) });
         }
-        let list = List { count: self.count(), selected: self.row(), row: &row, empty: Some(empty) };
+        let list = List { count: self.heard_rows(), selected: self.row(), row: &row, empty: Some(empty) };
         to.view("listen", &View { back, ..View::new(title.as_str(), Content::List(list)) });
     }
 

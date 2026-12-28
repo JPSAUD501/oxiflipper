@@ -127,6 +127,25 @@ fn what_does_not_come_is_tried_again() {
     is_on(&mut device, "things.does", "left");
 }
 
+/// The card is pulled out halfway, so the way back needs code as well, and what was recorded is nowhere else.
+#[test]
+fn back_leaves_nothing_behind_that_is_not_saved() {
+    let mut device = recorded();
+    device.memory.most_codes(1);
+    device.memory.takes(300);
+    tap(&mut device, Key::Ok);
+    device.memory.has_card(false);
+    device.wait(1000);
+    [Key::Back, Key::Back, Key::Back].into_iter().for_each(|key| {
+        is_on(&mut device, "opening.no-card", "Area");
+        device.press(key);
+    });
+    device.memory.has_card(true);
+    device.press(Key::Ok);
+    device.wait(1000);
+    is_on(&mut device, "tape", "2");
+}
+
 /// What a tap allowed still counts for a second after it, and not at some later time that nobody waits for.
 #[test]
 fn a_tap_that_sends_counts_for_a_second() {
