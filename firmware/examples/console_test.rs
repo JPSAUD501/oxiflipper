@@ -79,6 +79,7 @@ mod platform {
     pub mod console;
     pub mod ending;
     pub mod factory_keys;
+    pub mod guise;
     pub mod plug;
 }
 #[path = "../src/ports"]

@@ -182,7 +182,7 @@ pub(crate) const DEVICE: &[Row<OfDevice>] = &[
     row("hardware.color", |facts, page| number(page, facts.color)),
     renamed("hardware.region.builtin", "hardware_region", |facts, page| number(page, facts.region)),
     row("hardware.region.provisioned", |facts, page| text(page, facts.country)),
-    row("hardware.name", |facts, page| facts.name.is_some_and(|name| text(page, name))),
+    row("hardware.name", |facts, page| facts.name.as_ref().is_some_and(|name| text(page, name.as_str()))),
     renamed(
         "firmware.commit.hash",
         "firmware_commit",

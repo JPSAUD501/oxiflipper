@@ -8,6 +8,7 @@ use std::{
     rc::Rc,
 };
 
+use oxiflipper_design::Text;
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys, Light, LogLevel, Memory,
     Moment, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
@@ -90,8 +91,8 @@ impl Card for Files {
         None
     }
 
-    fn device_name(&self) -> Option<&str> {
-        Some("Lontra")
+    fn device_name(&self) -> Option<Text<8>> {
+        Text::whole("Lontra")
     }
 
     async fn start_format(&mut self) -> Result<Format, Error> {
@@ -186,7 +187,7 @@ impl Device for Fake {
             color: 2,
             region: 3,
             country: "BR",
-            name: Some("Lontra"),
+            name: Text::whole("Lontra"),
             firmware: Firmware {
                 commit: "96f9670",
                 is_dirty: false,
