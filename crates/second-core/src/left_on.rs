@@ -8,6 +8,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_storage::Stamp;
 
+use crate::kept;
+
 const VERSION: u8 = 2;
 /// The version, the switches, the time and the strength, how many keys there are, the sum of the card, the network and the
 /// address. The data comes after them.
@@ -56,11 +58,7 @@ impl LeftOn {
     /// After a start, with what was kept.
     pub fn read(store: &dyn Store) -> Self {
         let mut bytes = [0; Self::LONGEST];
-        let mut length = 0;
-        store.show(Self::NAME, &mut |piece| {
-            let room = bytes.get_mut(length..).unwrap_or_default();
-            length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
-        });
+        let length = kept::read(store, Self::NAME, 0, &mut bytes);
         let finds = bytes.get(..length).and_then(read).unwrap_or_default();
         Self { finds, turn: None, is_new: false }
     }
@@ -125,8 +123,10 @@ impl LeftOn {
     }
 
     pub fn keep_keys(store: &dyn Store, keys: &[PublicKey]) -> Result<(), Unkept> {
-        let mut bytes = [KEYS_VERSION].into_iter().chain(keys.iter().flat_map(|key| key.0));
-        store.keep(Self::KEYS_NAME, &mut |room| fill(room, &mut bytes))
+        let mut parts = [&[][..]; 1 + KEYS];
+        parts[0] = &[KEYS_VERSION];
+        parts[1..].iter_mut().zip(keys).for_each(|(part, key)| *part = &key.0);
+        kept::keep(store, Self::KEYS_NAME, &parts)
     }
 
     /// Of a tag with several keys, goes on to the one whose turn it is. When the store does not have that one, it goes
@@ -158,16 +158,11 @@ impl LeftOn {
     /// Writes it when something changed. After an error the next call tries again.
     pub fn keep(&mut self, store: &dyn Store) -> Result<(), Unkept> {
         if self.is_new {
-            let mut bytes = bytes(&self.finds);
-            store.keep(Self::NAME, &mut |room| fill(room, &mut bytes))?;
+            keep(store, &self.finds)?;
             self.is_new = false;
         }
         Ok(())
     }
-}
-
-fn fill(room: &mut [u8], bytes: &mut impl Iterator<Item = u8>) -> usize {
-    room.iter_mut().zip(bytes).map(|(to, from)| *to = from).count()
 }
 
 /// How many keys there are, the first one, and the one after so many others.
@@ -199,24 +194,16 @@ fn turn_of(date: Stamp) -> u32 {
     days * 97 + u32::from(date.hour) * 4 + u32::from(date.minute / TURN_MINUTES)
 }
 
-fn bytes(finds: &Finds) -> impl Iterator<Item = u8> {
-    let switches = [
-        (finds.is_on, IS_ON),
-        (finds.is_ahead, IS_AHEAD),
-        (finds.how.shows_address, SHOWS_ADDRESS),
-        (finds.card.is_some(), HAS_CARD),
-    ];
+fn keep(store: &dyn Store, Finds { tag, keys, how, is_on, card, is_ahead, .. }: &Finds) -> Result<(), Unkept> {
+    let switches =
+        [(*is_on, IS_ON), (*is_ahead, IS_AHEAD), (how.shows_address, SHOWS_ADDRESS), (card.is_some(), HAS_CARD)];
     let switches = switches.into_iter().filter(|(is_so, _)| *is_so).fold(0, |all, (_, one)| all | one);
-    let numbers = [finds.keys, finds.card.unwrap_or(0)].into_iter().flat_map(u32::to_le_bytes);
-    let network = finds.tag.map_or(NO_TAG, |tag| tag.network() as u8);
-    let address = finds.tag.map_or([0; 6], |tag| tag.address().0);
-    let data = finds.tag.iter().flat_map(|tag| tag.data().iter().copied());
-    [VERSION, switches, finds.how.every.get(), finds.how.strength.get()]
-        .into_iter()
-        .chain(numbers)
-        .chain([network])
-        .chain(address)
-        .chain(data)
+    let network = tag.map_or(NO_TAG, |tag| tag.network() as u8);
+    let address = tag.map_or([0; 6], |tag| tag.address().0);
+    let start = [VERSION, switches, how.every.get(), how.strength.get()];
+    let numbers = [keys.to_le_bytes(), card.unwrap_or(0).to_le_bytes()];
+    let data = tag.as_ref().map_or(&[][..], Tag::data);
+    kept::keep(store, LeftOn::NAME, &[&start, numbers.as_flattened(), &[network], &address, data])
 }
 
 fn read(bytes: &[u8]) -> Option<Finds> {

@@ -159,8 +159,8 @@ async fn begin(parts: Parts, first: First) {
     presence::start(tasks, shared, roles, store, desks.pairings, &ports::clock::Ticking);
     let country = country(identity.region, arena);
     let choices = choices(store);
-    let beacon = platform::settings::Beacon { finder, desk: desks.beacon };
-    platform::settings::start(tasks, keeper, desks.settings, choices, country, beacon);
+    platform::settings::start(tasks, keeper, desks.settings, choices, country);
+    tasks.spawn(defmt::unwrap!(platform::minutes::run(finder, desks.beacon)));
     let given = Given {
         shared,
         clock: &ports::clock::Ticking,

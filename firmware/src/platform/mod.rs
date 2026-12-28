@@ -26,6 +26,7 @@ pub mod jobs;
 pub mod link;
 #[expect(dead_code, reason = "nothing starts it yet")]
 pub mod lock;
+pub mod minutes;
 #[expect(dead_code, reason = "nobody lets their screens come yet")]
 pub mod notices;
 pub mod plug;

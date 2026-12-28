@@ -4,7 +4,7 @@ use oxiflipper_bluetooth::Address;
 use oxiflipper_ports::{Store, Unkept};
 use oxiflipper_storage::Stamp;
 
-use crate::{Book, Device};
+use crate::{Book, Device, kept};
 
 const VERSION: u8 = 1;
 /// The book, the kind and the bytes of the address, and the time.
@@ -45,11 +45,7 @@ impl Roster {
     /// What was kept.
     pub fn read(store: &dyn Store) -> Self {
         let mut bytes = [0; Self::LONGEST];
-        let mut length = 0;
-        store.show(Self::NAME, &mut |piece| {
-            let room = bytes.get_mut(length..).unwrap_or_default();
-            length += room.iter_mut().zip(piece).map(|(to, from)| *to = *from).count();
-        });
+        let length = kept::read(store, Self::NAME, 0, &mut bytes);
         let mut roster = Self::new();
         if let Some((&VERSION, entries)) = bytes[..length].split_first() {
             for (book, device, seen) in entries.as_chunks().0.iter().filter_map(read_entry) {
@@ -61,14 +57,18 @@ impl Roster {
 
     /// Nothing is written when it is what was kept last.
     pub fn keep(&self, store: &dyn Store) -> Result<(), Unkept> {
-        let bytes = || [VERSION].into_iter().chain(self.iter().flat_map(entry));
-        let (mut left, mut is_the_same) = (bytes(), true);
-        store.show(Self::NAME, &mut |piece| is_the_same &= piece.iter().all(|byte| left.next() == Some(*byte)));
-        if is_the_same && left.next().is_none() {
+        let mut entries = [[0; ENTRY]; MOST];
+        let count = entries.iter_mut().zip(self.iter()).map(|(to, known)| *to = entry(known)).count();
+        let parts = [&[VERSION], entries[..count].as_flattened()];
+        let (mut length, mut is_the_same) = (0, true);
+        store.show(Self::NAME, &mut |piece| {
+            is_the_same &= piece.iter().eq(parts.into_iter().flatten().skip(length).take(piece.len()));
+            length += piece.len();
+        });
+        if is_the_same && length == 1 + count * ENTRY {
             return Ok(());
         }
-        let mut bytes = bytes();
-        store.keep(Self::NAME, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = from).count())
+        kept::keep(store, Self::NAME, &parts)
     }
 
     /// From the one that was let in first.

@@ -36,6 +36,7 @@ impl Folder {
 
     /// A place in this folder, by a text from anywhere. Folders are separated by `/`. One that leads out of here, such
     /// as `../`, is a [`Error::BadName`].
+    #[inline(never)]
     pub const fn path(self, rest: &str) -> Result<Path<'_>, Error> {
         let path = Path { folder: self, rest };
         if is_inside(rest.as_bytes()) && path.length() <= Path::LONGEST { Ok(path) } else { Err(Error::BadName) }

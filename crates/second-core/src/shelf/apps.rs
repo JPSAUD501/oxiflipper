@@ -8,8 +8,11 @@ use oxiflipper_bluetooth::{Name, Pairings, RootKeys};
 use oxiflipper_ports::{Folder, Store, Unkept};
 use oxiflipper_storage::Error;
 
-use super::{START, Sheet, Shelf, head, keys_of, read, settle};
-use crate::roles::AppFolder;
+use super::{START, Sheet, Shelf, head, keys_of};
+use crate::{
+    kept::{keep, read},
+    roles::AppFolder,
+};
 
 const NAME: &str = "bluetooth.apps";
 /// How many bytes the apps besides the one that is kept can have. When there are more, the one that changed longest ago
@@ -89,18 +92,14 @@ impl Shelf<'_> {
     async fn open_of_momentum(&mut self, folder: &AppFolder, sheet: &mut Sheet) -> Result<Option<RootKeys>, Error> {
         for name in OF_MOMENTUM {
             let path = path_of(folder, name);
-            let mut file = match self.files.open(Folder::CARD.path(path.as_str())?).await {
-                Err(Error::NotFound) => continue,
-                file => file?,
-            };
-            if file.size() > Pairings::LONGEST as u64 {
-                continue;
-            }
-            let length = self.files.read(&mut file, 0, sheet).await?;
-            if let Ok(keys) = settle(sheet, length) {
-                // When there is no room for it, the file is still there the next time.
-                _ = self.keep_app(folder, sheet);
-                return Ok(Some(keys));
+            match self.read_file(Folder::CARD.path(path.as_str())?, sheet).await {
+                Ok(None) | Err(Error::NotFound) => {}
+                Ok(Some(keys)) => {
+                    // When there is no room for it, the file is still there the next time.
+                    _ = self.keep_app(folder, sheet);
+                    return Ok(Some(keys));
+                }
+                Err(error) => return Err(error),
             }
         }
         Ok(None)
@@ -129,28 +128,25 @@ impl Shelf<'_> {
 
     /// Forgets who paired with this app. The files of Momentum's app do not come back later, also when the card is away
     /// now. While the app is something, the second core still has them.
-    pub async fn forget_app(&mut self, folder: &AppFolder, has_card: bool) -> Result<(), Unkept> {
-        self.empty_app(folder)?;
-        if has_card {
-            for name in OF_MOMENTUM {
-                if let Ok(path) = Folder::CARD.path(path_of(folder, name).as_str()) {
-                    // Without it there is nothing to do.
-                    _ = self.files.delete(path).await;
-                }
-            }
-        }
-        Ok(())
-    }
-
-    /// Apart from the rest, so that the room for all of the others is on the stack only for a moment.
+    ///
+    /// The room for all of the others is on the stack only for a moment.
     #[inline(never)]
-    fn empty_app(&self, folder: &AppFolder) -> Result<(), Unkept> {
+    pub fn forget_app(&mut self, folder: &AppFolder) -> Result<(), Unkept> {
         let nothing = RootKeys { encryption: [0; 16], identity: [0; 16] };
         // An app may ask for this again and again, and each time would wear the flash.
         if records(self.store).any(|record| record.folder == *folder && record.count == 0) {
             return Ok(());
         }
         self.put_app_first(folder, nothing, &[], &mut [0; Self::LONGEST_APPS])
+    }
+
+    /// Deletes what Momentum's app has on the card. Without the card there is nothing to do.
+    pub async fn delete_files_of_app(&mut self, folder: &AppFolder) {
+        for name in OF_MOMENTUM {
+            if let Ok(path) = Folder::CARD.path(path_of(folder, name).as_str()) {
+                _ = self.files.delete(path).await;
+            }
+        }
     }
 
     fn has_app(&self, folder: &AppFolder, keys: RootKeys, devices: &[u8]) -> bool {
@@ -181,8 +177,7 @@ impl Shelf<'_> {
         }
         let count = (devices.len() as u16).to_le_bytes();
         let parts = [&[name.len() as u8][..], name, &keys.encryption, &keys.identity, &count, devices, &room[..length]];
-        let mut bytes = parts.into_iter().flatten();
-        self.store.keep(NAME, &mut |room| room.iter_mut().zip(&mut bytes).map(|(to, from)| *to = *from).count())
+        keep(self.store, NAME, &parts)
     }
 }
 

@@ -375,7 +375,7 @@ fn each_app_has_its_own_pairings_and_forgets_no_others() {
             assert_eq!(pair(shelf, folder, sheet, id, 300), Ok(false));
         }
         assert_eq!(pair(shelf, "sensor", sheet, 4, 310), Ok(true));
-        shelf.forget_app(&app("mouse"), true).await.expect("room");
+        shelf.forget_app(&app("mouse")).expect("room");
         assert_eq!(open_app(shelf, "mouse", sheet).await, None);
         assert_eq!(open_app(shelf, "sensor", sheet).await, Some(4));
         assert_eq!((sheet[START + 309], sheet[START + 310]), (4, 0));
@@ -413,9 +413,9 @@ fn an_app_takes_the_pairings_of_momentum_once() {
         device.card.put(there, &file(KEYS, &[8; 200]));
         assert_eq!(open_app(shelf, "totp", sheet).await, Some(7), "what is here counts");
         // It is forgotten while the card is away, and does not come back with it.
-        shelf.forget_app(&app("totp"), false).await.expect("room");
+        shelf.forget_app(&app("totp")).expect("room");
         assert_eq!(open_app(shelf, "totp", sheet).await, None);
-        shelf.forget_app(&app("totp"), true).await.expect("room");
+        shelf.delete_files_of_app(&app("totp")).await;
     });
     assert_eq!(device.card.file(there), None);
 }
