@@ -40,6 +40,20 @@ struct Talk<'l> {
     last: Cell<Option<u64>>,
 }
 
+/// The log as it is now. Nothing is when more was said meanwhile.
+fn copied(talk: &Shared<Talk<'_>>) -> Option<Log> {
+    let mut copy = Log::default();
+    let mut next = Some(0);
+    while let Some(at) = next {
+        let before = copy.total;
+        next = talk.lock(|talk| copy.take_over(&talk.log.borrow(), at));
+        if at > 0 && copy.total != before {
+            return None;
+        }
+    }
+    Some(copy)
+}
+
 /// A card with somebody who listens to it. The reader waits for the answer, so all is written down after that.
 struct Overheard<'a, 'l> {
     card: &'a mut (dyn Card + Send),
@@ -67,12 +81,11 @@ impl Card for Overheard<'_, '_> {
     fn answered(&mut self, question: &Frame) {
         self.talk.lock(|talk| {
             let since = self.asked - talk.last.replace(Some(self.asked)).unwrap_or(self.asked);
-            let mut log = talk.log.borrow_mut();
-            log.push(Side::Reader, Tenths::of_milliseconds(since), question);
-            if let Some(after) = self.after {
-                log.push_kept(Side::Card, Tenths::of(after), &self.answer);
-            }
+            talk.log.borrow_mut().push(Side::Reader, Tenths::of_milliseconds(since), question);
         });
+        if let Some(after) = self.after {
+            self.talk.lock(|talk| talk.log.borrow_mut().push_kept(Side::Card, Tenths::of(after), &self.answer));
+        }
         self.card.answered(question);
     }
 
@@ -117,11 +130,13 @@ impl<N: Near> Air<'_, N> {
                 clock.sleep(TICK).await;
                 let (total, last) = talk.lock(|talk| (talk.log.borrow().total, talk.last.get()));
                 if total != told {
-                    told = total;
                     tell.fact(Found::Spoke(total)).await;
-                    // To write it down takes too long for a reader that waits, and to copy it does not.
-                    let window = talk.lock(|talk| talk.log.borrow().clone()).window(u32::MAX, language);
-                    tell.fact(Found::Log(window)).await;
+                    // What a reader says while it is copied is told the next time, with the rest. The copy is gone before
+                    // anything waits, or the job would have room for it all the time.
+                    if let Some(window) = copied(&talk).map(|log| log.window(u32::MAX, language)) {
+                        told = window.frames;
+                        tell.fact(Found::Log(window)).await;
+                    }
                 } else if last.is_some_and(|last| clock.now() - last >= QUIET) {
                     return;
                 }

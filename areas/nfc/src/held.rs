@@ -232,6 +232,17 @@ impl Log {
         self.used += bytes.len();
     }
 
+    /// Takes over a piece of a log that somebody else writes to, from this byte on, and says where the next one starts. The
+    /// pieces belong together when `total` was the same at each of them.
+    pub fn take_over(&mut self, other: &Self, at: usize) -> Option<usize> {
+        /// Nothing interrupts the copy of one, not even the card, which has 86 µs for its answer.
+        const PIECE: usize = 64;
+        let end = Self::ROOM.min(at + PIECE);
+        self.bytes[at..end].copy_from_slice(&other.bytes[at..end]);
+        (self.start, self.used, self.count, self.total) = (other.start, other.used, other.count, other.total);
+        (end < Self::ROOM).then_some(end)
+    }
+
     pub fn push(&mut self, side: Side, since: Tenths, frame: &Frame) {
         let bytes = frame.bytes();
         self.push_start(side, since, bytes, bytes.len());
