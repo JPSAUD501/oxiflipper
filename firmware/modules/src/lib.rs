@@ -15,6 +15,9 @@ mod login_chip;
 mod panic;
 mod ports;
 
+#[cfg(feature = "code")]
+oxiflipper_modules::borrow_from_the_firmware!();
+
 // Nothing names it, and the linker needs its critical section.
 #[cfg(feature = "code")]
 use cortex_m as _;

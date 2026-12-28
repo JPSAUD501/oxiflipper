@@ -7,13 +7,14 @@
 #![deny(unsafe_code)]
 
 mod halves;
-mod lent;
 
 use core::{cell::Cell, panic::Location};
 
 use oxiflipper_script::{Curves, Natives};
 
 pub use halves::{Held, Opened, Reader, Runner};
+#[doc(hidden)]
+pub use oxiflipper_modules::borrow_from_the_firmware;
 
 /// The start of a module, which is the start of its image too.
 #[repr(C)]

@@ -2,27 +2,23 @@
 
 //! The script engine on the card. Each piece of it is a program in `firmware/script/src/bin`.
 //!
-//! What the compiler calls by itself is not in them, because the firmware lends it. The `manifest` has the names of these
-//! functions by their numbers, and `firmware/build.rs` makes the list of their addresses from that.
-//!
 //! The library of the engine that is JavaScript comes with them. Each part of it is a file as those of the modules, with
 //! code of the engine and not of the chip.
 
-use std::{collections::BTreeSet, error::Error, fs, path::Path};
+use std::{error::Error, fs, path::Path};
 
 use oxiflipper_script_library::PARTS;
 
 use crate::{
     Program, Workspace,
-    parts::{ELSEWHERE, END, Part, START},
+    parts::{ELSEWHERE, END, Linked, Part, START},
 };
 
 const PACKAGE: &str = "oxiflipper-firmware-script";
 const FOLDER: &str = "firmware/script";
 
-/// Each piece with what comes after its header, and the names of what the firmware has to lend for them. What nobody calls
-/// is not kept in flash for this.
-type Engine = (Vec<(Part, Vec<u8>)>, BTreeSet<String>);
+/// The pieces, and the library with what comes after the header of each of its files.
+type Engine = (Vec<Linked>, Vec<(Part, Vec<u8>)>);
 
 impl Workspace {
     pub(crate) fn engine(&self) -> Result<Engine, Box<dyn Error>> {
@@ -36,25 +32,18 @@ impl Workspace {
             names.push(path.file_stem().and_then(|name| name.to_str()).ok_or("a module has no name")?.to_owned());
         }
         names.sort();
-        let mut programs = Vec::new();
-        for name in &names {
+        let mut linked = Vec::new();
+        for name in names {
             let read = |folder: &Path, base| -> Result<_, Box<dyn Error>> {
-                Ok(Program::read(&fs::read(folder.join(name))?, &[base]).map_err(|why| format!("{name}: {why}"))?)
+                Ok(Program::read(&fs::read(folder.join(&name))?, &[base]).map_err(|why| format!("{name}: {why}"))?)
             };
-            programs.push((name, read(&here, 0)?, read(&elsewhere, ELSEWHERE)?));
+            let (program, other) = (read(&here, 0)?, read(&elsewhere, ELSEWHERE)?);
+            linked.push(Linked { path: here.join(&name), name, program, other });
         }
-        let lent: BTreeSet<String> =
-            programs.iter().flat_map(|(_, program, _)| program.lent()).map(str::to_owned).collect();
-        let mut made = Vec::new();
-        for (name, mut program, mut other) in programs {
-            program.number(&lent)?;
-            other.number(&lent)?;
-            made.push(Part::of(name, here.join(name), &program, &other).map_err(|why| format!("{name}: {why}"))?);
-        }
-        made.extend(PARTS.iter().map(|(name, code)| {
+        let library = PARTS.iter().map(|(name, code)| {
             let part = Part { name: format!("{name}{END}"), image: code.len(), ..Part::default() };
             (part, code.to_vec())
-        }));
-        Ok((made, lent))
+        });
+        Ok((linked, library.collect()))
     }
 }

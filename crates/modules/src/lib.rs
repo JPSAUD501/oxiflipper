@@ -11,6 +11,7 @@
 #![forbid(unsafe_code)]
 
 mod file;
+mod lent;
 mod load;
 mod moves;
 mod shelf;

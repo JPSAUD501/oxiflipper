@@ -49,6 +49,7 @@ bench = false
 doctest = false
 
 [dependencies]
+oxiflipper-modules.workspace = true
 oxiflipper-script = { path = "../../crates/script" }
 
 [lints]

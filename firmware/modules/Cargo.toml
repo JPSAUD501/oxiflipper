@@ -15,7 +15,7 @@ doctest = false
 
 [features]
 # The parts themselves. Without it this is only what the firmware knows of them.
-code = ["dep:cortex-m", "oxiflipper-design/borrows"]
+code = ["dep:cortex-m", "dep:oxiflipper-modules", "oxiflipper-design/borrows"]
 
 [dependencies]
 # Only its critical section: what a card says from an interrupt is shared with the job by a lock.
@@ -39,6 +39,7 @@ oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-design.workspace = true
+oxiflipper-modules = { workspace = true, optional = true }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true

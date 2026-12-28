@@ -3069,6 +3069,7 @@ dependencies = [
  "oxiflipper-area-update",
  "oxiflipper-badusb",
  "oxiflipper-design",
+ "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-ports",
@@ -3099,6 +3100,7 @@ dependencies = [
 name = "oxiflipper-firmware-script"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-modules",
  "oxiflipper-script",
 ]
 
