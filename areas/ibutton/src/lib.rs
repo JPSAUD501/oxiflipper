@@ -16,8 +16,8 @@ use oxiflipper_design::{
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request, TagReadTechnology};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Kinds, Language, Lead,
-    Nature, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, options,
+    Answer, Area, Around, At, Card, CardTrouble, Change, Choice as _, Ending, Entry, Errand, Kinds, Lead, Nature,
+    NewNames, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told, options,
 };
 
 mod asked;
@@ -35,7 +35,7 @@ pub use doing::{Bench, Shelf};
 pub use subject::Kind;
 use subject::{DRAFT, Subject, bytes_of, make, number_only, path_of};
 use words as w;
-pub use work::{Edit, End, Flaw, Found, NAMES, New, Piece, Seen, WINDOW, What, Which, Work, Wrong};
+pub use work::{Edit, End, Flaw, Found, NAMES, New, Offered, Piece, Seen, WINDOW, What, Which, Work, Wrong};
 
 /// Where the keys of the person are.
 const CARDS_PAGE: &str = "home.cards";
@@ -117,8 +117,8 @@ enum Screen {
     },
     Names {
         selected: usize,
-        numbers: Option<[u16; NAMES]>,
-        language: Language,
+        names: NewNames,
+        offered: Option<Offered>,
     },
     Naming {
         keyboard: Keyboard,
@@ -349,8 +349,8 @@ impl Ibutton {
         Screen::Data { line, window: None, from: None }
     }
 
-    const fn names(language: Language) -> Screen {
-        Screen::Names { selected: 0, numbers: None, language }
+    const fn names(names: NewNames) -> Screen {
+        Screen::Names { selected: 0, names, offered: None }
     }
 
     const fn keeping(keep: Keep) -> Screen {
@@ -517,7 +517,7 @@ impl Ibutton {
     }
 
     fn do_ok(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        let language = around.settings().language;
+        let names = NewNames::of(around.settings());
         self.screen = match &self.screen {
             Screen::Kinds { selected: 0 } => Self::read(Which::Any),
             Screen::Kinds { .. } => {
@@ -538,24 +538,24 @@ impl Ibutton {
                 let Some(screen) = self.keyboard(Typed::New(kind)) else { return Change::Stay.into() };
                 screen
             }
-            Screen::Found { selected: 0 } => Self::names(language),
+            Screen::Found { selected: 0 } => Self::names(names),
             Screen::Found { selected: 1 } | Screen::Ready => Screen::Using { seconds: 0, is_all: false },
             Screen::Found { .. } => Screen::Menu { selected: 0 },
             Screen::Menu { selected } => {
                 let does = self.menu().nth(*selected);
                 return does.map_or(Change::Stay.into(), |does| self.do_row(does, around));
             }
-            Screen::Names { selected, numbers: Some(numbers), .. } => match (numbers.get(*selected), self.key()) {
-                (Some(number), Some(key)) => {
-                    let name = w::proposed(*selected, key.protocol(), *number, language);
-                    return self.name(name.as_str(), By::List);
+            Screen::Names { selected, names, offered: Some(offered) } => match offered.name(*selected, *names) {
+                Some(name) => return self.name(name.as_str(), By::List),
+                None => {
+                    let keyboard = Keyboard::new(Alphabet::File, LONGEST).with_suggestion(offered.made.as_str());
+                    Screen::Naming { keyboard }
                 }
-                _ => Screen::Naming { keyboard: Keyboard::new(Alphabet::File, LONGEST) },
             },
-            Screen::NotSaved { keep: None, .. } => Self::names(language),
+            Screen::NotSaved { keep: None, .. } => Self::names(names),
             Screen::NotSaved { keep: Some(keep), .. } => Self::keeping(keep.clone()),
             Screen::Details { .. } if self.path().is_some() => Screen::Menu { selected: 0 },
-            Screen::Details { .. } => Self::names(language),
+            Screen::Details { .. } => Self::names(names),
             Screen::Data { line, .. } => {
                 let Some(screen) = self.keyboard(Typed::Line(*line)) else { return Change::Stay.into() };
                 screen
@@ -589,7 +589,7 @@ impl Ibutton {
     }
 
     fn do_type(&mut self, touch: Touch, is_ok: bool, around: &Around<'_, '_, Options>) -> Step {
-        let (turn, language) = (around.settings().turn, around.settings().language);
+        let (turn, names) = (around.settings().turn, NewNames::of(around.settings()));
         let (Screen::Naming { keyboard } | Screen::Bytes { keyboard, .. }) = &mut self.screen else {
             return Change::Stay.into();
         };
@@ -602,7 +602,7 @@ impl Ibutton {
                 }
                 return Change::Moved.into();
             }
-            Typing::Left => return self.back(language),
+            Typing::Left => return self.back(names),
             Typing::Saved => {}
         }
         let text = Line::of(keyboard.text());
@@ -687,7 +687,7 @@ impl Ibutton {
     }
 
     /// To where the person came from.
-    fn back(&mut self, language: Language) -> Step {
+    fn back(&mut self, names: NewNames) -> Step {
         // What a program opened has nothing under it.
         if self.asked.is_some() {
             return Step::Leave;
@@ -707,9 +707,9 @@ impl Ibutton {
             Screen::Menu { .. } if self.path().is_some() => self.details(false),
             Screen::Menu { .. } => Screen::Found { selected: 2 },
             Screen::Names { .. } | Screen::NotSaved { keep: None, .. } => Screen::Found { selected: 0 },
-            Screen::Naming { .. } => Screen::Names { selected: NAMES, numbers: None, language },
+            Screen::Naming { .. } => Screen::Names { selected: NAMES, names, offered: None },
             Screen::Keeping { keep, .. } | Screen::NotSaved { keep: Some(keep), .. } => match keep {
-                Keep::New { .. } => Self::names(language),
+                Keep::New { .. } => Self::names(names),
                 Keep::Edit { line: Some(line), .. } => Self::data(*line),
                 Keep::Edit { line: None, .. } => self.menu_on(Does::Number),
             },
@@ -764,7 +764,7 @@ impl Ibutton {
     }
 
     /// The name is taken, so the person gets one that is free, and still has to say yes to it.
-    fn offer(&mut self, path: &Line, by: By, free: &Line, language: Language) -> Step {
+    fn offer(&mut self, path: &Line, by: By, free: &Line, names: NewNames) -> Step {
         let name = |path: &Line| Subject::saved(path.clone()).title();
         let keyboard = Keyboard::new(Alphabet::File, LONGEST).with_text(name(path).as_str());
         self.screen = match keyboard.filter(|_| by == By::Keyboard) {
@@ -772,13 +772,13 @@ impl Ibutton {
                 keyboard.offer(name(free).as_str());
                 Screen::Naming { keyboard }
             }
-            None => Self::names(language),
+            None => Self::names(names),
         };
         Change::Corrected.into()
     }
 
     /// To write to the card is over.
-    fn kept(&mut self, ending: Ending, language: Language) -> Step {
+    fn kept(&mut self, ending: Ending, names: NewNames) -> Step {
         let Screen::Keeping { keep, taken, made } = mem::replace(&mut self.screen, Screen::Saved { is_new: true })
         else {
             return Change::Stay.into();
@@ -803,7 +803,7 @@ impl Ibutton {
             (Ending::Failed(ProblemCode::Exists), Keep::New { path, by }, Some(free))
                 if !matches!(by, By::Program { .. }) =>
             {
-                return self.offer(&path, by, &free, language);
+                return self.offer(&path, by, &free, names);
             }
             (ending, keep, _) => {
                 let why = if let Ending::Failed(code) = ending { code } else { ProblemCode::Stopped };
@@ -861,8 +861,8 @@ impl Ibutton {
                 *window = Some(Window { from: from as usize, bytes });
                 Change::Moved
             }
-            (Screen::Names { numbers, .. }, Found::Names(now)) => {
-                *numbers = Some(now);
+            (Screen::Names { offered, .. }, Found::Names(now)) => {
+                *offered = Some(now);
                 Change::Corrected
             }
             (Screen::Keeping { taken, .. }, Found::Taken(free)) => {
@@ -1023,7 +1023,7 @@ impl Area for Ibutton {
         }
         match (&self.screen, touch) {
             (Screen::Naming { .. } | Screen::Bytes { .. }, _) => self.do_type(touch, is_ok, around),
-            _ if is_back => self.back(around.settings().language),
+            _ if is_back => self.back(NewNames::of(around.settings())),
             _ if is_ok => self.do_ok(around),
             (
                 Screen::Read { .. } | Screen::Unsure { .. } | Screen::Ready | Screen::Using { .. },
@@ -1050,7 +1050,7 @@ impl Area for Ibutton {
             {
                 Step::Instead(Route::Spot(Spot::new(CARDS_PAGE).about(path.clone())))
             }
-            Screen::Saved { .. } | Screen::Ready | Screen::Found { .. } => self.back(around.settings().language),
+            Screen::Saved { .. } | Screen::Ready | Screen::Found { .. } => self.back(NewNames::of(around.settings())),
             _ => Change::Stay.into(),
         }
     }
@@ -1069,7 +1069,7 @@ impl Area for Ibutton {
             Screen::CopyReady { .. } | Screen::Copying | Screen::Stopped { .. } | Screen::Ended { .. } => {
                 self.leave_copy()
             }
-            _ => self.back(around.settings().language),
+            _ => self.back(NewNames::of(around.settings())),
         }
     }
 
@@ -1082,9 +1082,7 @@ impl Area for Ibutton {
                 _ => return None,
             },
             Screen::Types { is_asked: true, .. } => Work::Kinds,
-            Screen::Names { numbers: None, language, .. } => {
-                Work::Names { language: *language, kind: self.key()?.protocol() }
-            }
+            Screen::Names { offered: None, names, .. } => Work::Names { names: *names, kind: self.key()?.protocol() },
             Screen::Keeping { keep, .. } => match (keep, self.subject.as_ref()?) {
                 (Keep::New { path, by }, subject) => {
                     let is_numbered = *by == By::Program { is_numbered: true };
@@ -1129,14 +1127,14 @@ impl Area for Ibutton {
         if self.is_copying() {
             return self.heard_copying(work, told);
         }
-        let language = around.settings().language;
+        let names = NewNames::of(around.settings());
         let ending = match told {
             Told::Found(found) => return self.hear(found),
             Told::Progress { .. } => return Change::Progress.into(),
             Told::Over(ending) => ending,
         };
         self.screen = match (work, ending) {
-            (Work::Save { .. } | Work::Edit { .. } | Work::Put { .. }, _) => return self.kept(ending, language),
+            (Work::Save { .. } | Work::Edit { .. } | Work::Put { .. }, _) => return self.kept(ending, names),
             (Work::Read(_), Ending::Done) => match self.key() {
                 Some(Key::Dallas(key)) if !key.rom.is_right() => Screen::Unsure { rom: key.rom },
                 _ => Screen::Found { selected: 0 },

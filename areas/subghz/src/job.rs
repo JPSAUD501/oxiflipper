@@ -23,7 +23,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File};
-use oxiflipper_ui::{CardTrouble, Language, card_code};
+use oxiflipper_ui::{CardTrouble, NewNames, card_code};
 
 use crate::{Fault, Found, Held, Recipe, What, Work, Wrong};
 
@@ -56,8 +56,8 @@ pub struct Tools<'t, P> {
     pub random: &'t dyn Random,
     /// None for a work that sends nothing.
     pub permit: Option<&'t P>,
-    /// In which the names that the device proposes are looked for.
-    pub language: Language,
+    /// How the person wants what is new to be called.
+    pub names: NewNames,
     /// What the screen made of the work since this was asked the last time, if it is another value now.
     pub change: &'t dyn Fn() -> Option<Work>,
 }
@@ -71,11 +71,12 @@ pub async fn work<P: Permit>(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Tools { mut files, clock, radio, gps, cipher, codes, ears, random, permit, language, change } = tools;
+    let Tools { mut files, clock, radio, gps, cipher, codes, ears, random, permit, names, change } = tools;
     let files = &mut files;
     let done = match work {
         Work::Listen(how) => {
-            let heard = stop.race(|| air::listen(how, files, clock, radio, gps, cipher, codes, ears, held, tell)).await;
+            let heard =
+                stop.race(|| air::listen(how, names, files, clock, radio, gps, cipher, codes, ears, held, tell)).await;
             heard.map(|heard| heard.map(|_| ()))
         }
         Work::Recall => stop.race(|| log::recall(files, codes, held, tell)).await,
@@ -86,10 +87,11 @@ pub async fn work<P: Permit>(
         }
         Work::Watch(how) => stop.race(|| sky::watch(how, files, clock, radio, gps, cipher, held, tell)).await,
         Work::Record(how) => {
-            Ok(air::record(how, crate::DRAFT, None, files, clock, radio, codes, held, stop, tell).await)
+            Ok(air::record(how, crate::DRAFT, None, names, files, clock, radio, codes, held, stop, tell).await)
         }
         Work::RecordTo { how, path, seconds } => {
-            Ok(air::record(how, path.as_str(), Some(*seconds), files, clock, radio, codes, held, stop, tell).await)
+            Ok(air::record(how, path.as_str(), Some(*seconds), names, files, clock, radio, codes, held, stop, tell)
+                .await)
         }
         Work::Decode { what, opens } => {
             let found = stop.race(|| air::decode(what, *opens, files, cipher, codes, ears, held, tell)).await;
@@ -98,7 +100,8 @@ pub async fn work<P: Permit>(
         Work::Keep { path, from } => {
             let to = path.as_str();
             card::finish(
-                stop.race(|| air::keep_to(to, from, files, clock, radio, gps, cipher, codes, ears, held, tell)).await,
+                stop.race(|| air::keep_to(to, from, names, files, clock, radio, gps, cipher, codes, ears, held, tell))
+                    .await,
             )
             .await
         }
@@ -111,7 +114,9 @@ pub async fn work<P: Permit>(
         Work::Roll { model, typed } => {
             stop.race(|| card::roll(*model, *typed, files, cipher, codes, random, tell)).await
         }
-        Work::LookForNames => stop.race(|| card::look_for_names(files, language, tell)).await,
+        Work::LookForNames { word, when } => {
+            stop.race(|| card::look_for_names(*word, *when, names, files, clock, tell)).await
+        }
         Work::Save { what, name } => match stop.race(|| card::check_name(name.as_str(), files, tell)).await {
             Ok(Ok(())) if *what == What::Draft => Ok(card::name_draft(name.as_str(), files).await),
             Ok(Ok(())) => {

@@ -2,13 +2,12 @@
 
 //! Does what the screens want done, over the ports. Whoever has the drivers runs it, and it knows none of them.
 
-use core::cell::Cell;
 use core::future::{Future, poll_fn};
 use core::pin::pin;
 use core::task::Poll;
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, Text, free_name};
+use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{
     AtDoor, BridgeNews, Bridging, Bus, Clock, DoorNews, DoorReader, Drives, Files, Folder, HeardByte, HeldPins,
     Modules, NoAnswer, Path, Permit, PinSet, Pins, Power, Saving, SerialBridge, SerialEar, SerialListening, Slot, Stop,
@@ -16,7 +15,7 @@ use oxiflipper_ports::{
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Both, Work as _, card_code};
+use oxiflipper_ui::{Both, Work as _, card_code, first_free};
 
 use crate::{
     Held,
@@ -195,8 +194,9 @@ async fn go_on(
                 Err(taken) => in_use(taken, tell).await,
             }
         }
-        Does::FreeName { wanted } => {
-            let name = find_name(files, wanted.as_str()).await?;
+        Does::FreeName { wanted, names } => {
+            let made = names.map(|names| names.name(wanted.as_str(), clock.date(), clock.now()));
+            let name = find_name(files, made.as_ref().unwrap_or(wanted).as_str()).await?;
             tell.fact(Found::FreeName(name)).await;
             Ok(())
         }
@@ -765,17 +765,11 @@ async fn is_free(files: &mut Files<'_>, path: Path<'_>) -> Result<bool, ProblemC
 
 /// The name that is wanted, or the first one with a number that no file has.
 async fn find_name(mut files: Files<'_>, wanted: &str) -> Result<Line, ProblemCode> {
-    for taken in 0u32.. {
-        // The card has to be asked for each, so the names come one by one.
-        let left = Cell::new(taken);
-        let is_taken = |_: &str| left.replace(left.get().saturating_sub(1)) > 0;
-        let name = free_name(wanted, is_taken).ok_or(ProblemCode::Invalid)?;
-        let path = file(name.as_str());
-        if is_free(&mut files, FOLDER.path(path.as_str()).map_err(card_code)?).await? {
-            return Ok(name);
-        }
-    }
-    Err(ProblemCode::Exists)
+    let free = first_free(wanted, async |name| {
+        let path = file(name);
+        is_free(&mut files, FOLDER.path(path.as_str()).map_err(card_code)?).await.map(|is_free| !is_free)
+    });
+    free.await?.ok_or(ProblemCode::Exists)
 }
 
 async fn save(mut files: Files<'_>, name: &str, keep: &Keep, held: &Held) -> Result<(), ProblemCode> {

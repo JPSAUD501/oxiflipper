@@ -11,7 +11,7 @@ use oxiflipper_tags::{
     self as tags, Menu, Menus, Reading, Tag, commands, it_is, show_found, show_ready, show_saved, show_use, show_ways,
     why,
 };
-use oxiflipper_ui::{Area, Both, Choice, Language, Shown, Sight, Target, words::common};
+use oxiflipper_ui::{Area, Both, Choice, Language, NewNames, Shown, Sight, Target, words::common};
 
 use crate::{
     Home, InHand, Kind, Listen, Options, Rfid, Unlocked,
@@ -106,7 +106,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let ways = WAYS.map(|(words, listen)| tags::Way { words, is_used: listen == area.listen });
             show_ways(&ways, *selected, to, language);
         }
-        Screen::Naming { naming, .. } => naming.show(&area.wanted(language), to),
+        Screen::Naming { naming, .. } => naming.show(&area.wanted(NewNames::of(sight.settings)), to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
         Screen::Opening { .. } => {
             to.view(area.opens_as(), &View::new(Name(name.as_str()), Content::Loading(sight.say(common::OPENING))));
@@ -173,7 +173,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Unlocked(unlocked) => show_unlocked(*unlocked, to, sight),
         Screen::Recordings(recordings) => show_recordings(recordings, to, sight),
-        Screen::Record { percent } => {
+        Screen::Record { percent, .. } => {
             let half = if *percent < 50 { FIRST_OF_2 } else { SECOND_OF_2 };
             let message = Message {
                 progress: Some(Progress::Known(*percent)),

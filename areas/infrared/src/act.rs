@@ -417,12 +417,21 @@ impl Infrared {
     }
 
     pub const fn names(source: Source) -> Screen {
-        Screen::Names { source, selected: 0, taken: 0, is_ready: false }
+        Screen::Names { source, selected: 0, made: Line::new(), taken: 0, is_ready: false }
     }
 
-    /// The offer on a row, when none of those before it is taken.
-    pub fn free_offer(taken: u8, row: usize) -> Option<usize> {
-        (0..=words::PLACES.len()).filter(|at| taken >> at & 1 == 0).nth(row)
+    /// The names that nothing has, a row for each: the one that was made for it, and then those of the offers. It is
+    /// empty when nobody could make one.
+    pub fn free_offers(
+        &self,
+        source: Source,
+        made: &Line,
+        taken: u8,
+        language: Language,
+    ) -> impl Iterator<Item = Line> {
+        let made = Some(made.clone()).filter(|made| !made.as_str().is_empty());
+        let offers = self.offers(source, language).into_iter().enumerate();
+        made.into_iter().chain(offers.filter(move |(at, _)| taken >> at & 1 == 0).map(|(_, offer)| offer))
     }
 
     // The rows of the menus.
@@ -541,8 +550,9 @@ impl Infrared {
             }
             Screen::Naming { selected, .. } => *selected = leap(*selected, rows, touch),
             Screen::Learned { selected } => *selected = step(*selected, 3, touch),
-            Screen::Names { selected, taken, .. } => {
-                let offered = words::PLACES.len() + 1 - taken.count_ones() as usize;
+            Screen::Names { selected, made, taken, .. } => {
+                let offered =
+                    usize::from(!made.as_str().is_empty()) + words::PLACES.len() + 1 - taken.count_ones() as usize;
                 *selected = step(*selected, offered + 1, touch);
             }
             Screen::Keys { selected, sent } if count == 0 && touch == Touch::Press(Key::Down) => {
@@ -696,13 +706,13 @@ impl Infrared {
             }
             // Nobody sees yet which ones are free.
             Screen::Names { is_ready: false, .. } => Change::Stay.into(),
-            Screen::Names { source, selected, taken, .. } => {
-                let (source, offer) = (*source, Self::free_offer(*taken, *selected));
-                let offers = self.offers(source, language);
-                match offer.and_then(|at| offers.get(at)) {
-                    Some(name) => self.opened(Screen::Writing(Write::New(source), name.clone())),
+            Screen::Names { source, selected, made, taken, .. } => {
+                let (source, selected, made, taken) = (*source, *selected, made.clone(), *taken);
+                let name = self.free_offers(source, &made, taken, language).nth(selected);
+                match name {
+                    Some(name) => self.opened(Screen::Writing(Write::New(source), name)),
                     None => {
-                        let keyboard = Self::keyboard(offers[0].as_str());
+                        let keyboard = Self::keyboard("").with_suggestion(made.as_str());
                         self.opened(Screen::Typing { what: Naming::Remote(source), keyboard })
                     }
                 }
@@ -1023,7 +1033,10 @@ impl Infrared {
             Screen::Naming { what, is_looked_up: false, .. } => {
                 self.unnamed(*what).map(|(kind, message)| Work::Name { kind, message })
             }
-            Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
+            Screen::Names { source, is_ready: false, .. } => {
+                let [word, ..] = self.offers(*source, self.names.language());
+                Some(Work::Names { word, names: self.names })
+            }
             Screen::Writing(write, name) => self.writes(*write, name),
             Screen::Pad { pressed: Some(Pressed { at, is_held, .. }), .. } => {
                 let how = if *is_held { How::Held } else { How::Times(1) };

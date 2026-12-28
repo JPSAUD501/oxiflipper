@@ -84,13 +84,20 @@ async fn save(card: &mut OnCard<'_, '_>, to: Option<&Place>, ports: Ports<'_>) -
                 Err(error) => return Err(card_code(error)),
             }
             let now = ports.clock.date();
+            // For a computer that sorts them by name, the date is always in this order. A clock that nobody set gives
+            // none.
+            let day: Text<11> = if now.is_known() {
+                Text::from_format(format_args!("-{:04}-{:02}-{:02}", now.year, now.month, now.day))
+            } else {
+                Text::default()
+            };
+            let day = day.as_str();
             let mut number = 1;
             loop {
-                let (year, month, day) = (now.year, now.month, now.day);
                 let place = if number == 1 {
-                    Text::from_format(format_args!("backup/settings-{year:04}-{month:02}-{day:02}.tar"))
+                    Text::from_format(format_args!("backup/settings{day}.tar"))
                 } else {
-                    Text::from_format(format_args!("backup/settings-{year:04}-{month:02}-{day:02} ({number}).tar"))
+                    Text::from_format(format_args!("backup/settings{day} ({number}).tar"))
                 };
                 if !is_file(card, place.as_str()).await.map_err(card_code)? {
                     break place;

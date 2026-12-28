@@ -20,7 +20,7 @@ use crate::{
     Screen, Sent, Sheet, Sky, Strongest, Subghz, Waiting, What, Where, Why, Wrong,
     lessons::{Course, Does, Whose},
     make::Making,
-    name::Naming,
+    name::{Naming, Offered},
     teach::stages,
     words,
 };
@@ -177,6 +177,10 @@ fn with(mut area: Subghz, sheet: Sheet) -> Subghz {
     area
 }
 
+fn offered() -> Offered {
+    Offered { taken: 0, made: Text::of("Princeton 25-12-2026 14.30") }
+}
+
 fn typing(area: Subghz, keyboard: Keyboard) -> Subghz {
     with(area, Sheet::Naming(Naming { keyboard: Some(keyboard), ..Naming::default() }))
 }
@@ -189,7 +193,7 @@ fn model(maker: &str, row: usize) -> Option<Model> {
 
 fn making(screen: Screen, model: Model, first: u64) -> Subghz {
     let numbers = Some(Numbers { first, button: 6, counter: 2, seed: 0x5E11_3F01 });
-    let naming = Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None };
+    let naming = Naming { offered: Some(offered()), name: Text::of("Garagem"), keyboard: None };
     let names = Screen::Names(About::New);
     let area = if screen == names { blank(names) } else { over(names, screen) };
     with(area, Sheet::Making(Making { model, numbers, is_typed: false, naming }))
@@ -288,7 +292,7 @@ fn each_new(give: &mut dyn FnMut(&'static str, Subghz)) {
     }
     give("", opening);
     give("", making(Screen::NoKeys, slh, 0));
-    give("new", on_row(making(Screen::Names(About::New), atomo, 0x1A2B_3F01), 4));
+    give("new", on_row(making(Screen::Names(About::New), atomo, 0x1A2B_3F01), 5));
     give("", making(Screen::Numbers, slh, 0x0A5_C3F1));
     give("two", making(Screen::Numbers, atomo, 0x1A2B_3F01));
     give("code", making(Screen::Numbers, bett, 0x3F10));
@@ -416,12 +420,13 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
 
     let naming = |screen| {
         let area = known(listened(over(listening, screen)), About::Heard, simple());
-        with(area, Sheet::Naming(Naming { taken: Some(0), name: Text::of("Garagem"), keyboard: None }))
+        with(area, Sheet::Naming(Naming { offered: Some(offered()), name: Text::of("Garagem"), keyboard: None }))
     };
     let letters = || Keyboard::new(Alphabet::File, 64);
     give("", naming(Screen::Names(About::Heard)));
-    give("made", on_row(naming(Screen::Names(About::Heard)), 3));
-    give("", typing(naming(Screen::TypeName(About::Heard)), letters()));
+    give("type", on_row(naming(Screen::Names(About::Heard)), 4));
+    let made = letters().with_suggestion(offered().made.as_str());
+    give("", typing(naming(Screen::TypeName(About::Heard)), made));
     let mut taken = letters();
     taken.offer("Garagem 2");
     give("taken", typing(naming(Screen::TypeName(About::Heard)), taken));

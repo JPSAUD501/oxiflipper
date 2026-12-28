@@ -581,8 +581,9 @@ fn a_chip_is_found_read_and_saved() {
         stage.shows("pins.chip.registers", &[]);
     }
     let names = room.device.card.names("pins");
-    assert_eq!(names, ["Chip 68.txt", "Chip 68 2.txt"]);
-    let file = String::from_utf8(room.device.card.file("pins/Chip 68.txt").expect("it is there")).expect("text");
+    assert_eq!(names, ["Chip 68 25-12-2026 12.30.txt", "Chip 68 25-12-2026 12.30 2.txt"]);
+    let file = String::from_utf8(room.device.card.file("pins/Chip 68 25-12-2026 12.30.txt").expect("it is there"))
+        .expect("text");
     let lines: Vec<_> = file.lines().collect();
     assert_eq!(lines[..2], ["Address: 0x68", "Maybe: DS3231, DS1307, MPU-6050"]);
     assert_eq!((lines[2], lines.len()), ("00: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F", 18));

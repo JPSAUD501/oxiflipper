@@ -68,8 +68,9 @@ impl Infrared {
                 to.view("key.name.long", &View { action, ..View::new(Name(name.as_str()), content) });
             }
             Screen::Learned { selected } => self.see_learned(*selected, to, sight),
-            Screen::Names { source, selected, taken, is_ready } => {
-                self.see_names(*source, *selected, *taken, *is_ready, to, sight);
+            Screen::Names { source, selected, made, taken, is_ready } => {
+                let made = is_ready.then_some(made);
+                self.see_names(*source, *selected, made, *taken, to, sight);
             }
             Screen::Writing(write, _) => {
                 let title = if let Write::Delete { .. } = write { words::DELETE } else { words::SAVE };
@@ -386,14 +387,19 @@ impl Infrared {
         &self,
         source: Source,
         selected: usize,
+        made: Option<&Line>,
         taken: u8,
-        is_ready: bool,
         to: &mut Shown<'_>,
         sight: &See<'_>,
     ) {
-        let offers = self.offers(source, sight.language());
+        let title = sight.say(words::SAVE_AS);
+        let Some(made) = made else {
+            return to.view("name", &View::new(title, Content::Loading(sight.say(common::OPENING))));
+        };
+        let offers = || self.free_offers(source, made, taken, sight.language());
         let row = |at: usize, show: Give<'_>| {
-            show(match Self::free_offer(taken, at).and_then(|at| offers.get(at)) {
+            let name = offers().nth(at);
+            show(match &name {
                 Some(name) => {
                     Row::new(Name(name.as_str()), Action::press(sight.say(words::SAVE)).commits()).icon(Icon::Remote)
                 }
@@ -402,12 +408,7 @@ impl Infrared {
                 }
             });
         };
-        let free = offers.len() - taken.count_ones() as usize;
-        let content = match is_ready {
-            true => Content::List(list(free + 1, selected, &row)),
-            false => Content::Loading(sight.say(common::OPENING)),
-        };
-        to.view("name", &View::new(sight.say(words::SAVE_AS), content));
+        to.view("name", &View::new(title, Content::List(list(offers().count() + 1, selected, &row))));
     }
 
     fn see_pad(&self, layer: Layer, pressed: Option<Pressed>, to: &mut Shown<'_>, sight: &See<'_>) {

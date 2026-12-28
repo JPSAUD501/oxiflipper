@@ -14,7 +14,7 @@ use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Needs, Stays};
+use oxiflipper_ui::{Both, Needs, Stays};
 
 use crate::{
     Brand, Chosen, Course, Gist, Given, Model, Modulation, Module, Numbers, Options, Repeats, Report, Reports, WhenFull,
@@ -77,8 +77,13 @@ pub enum Work {
         /// Those that a person typed, to be made whole. It fails when no remote has them.
         typed: Option<Numbers>,
     },
-    /// Which of the names that the device proposes are taken, as [`Found::Taken`].
-    LookForNames,
+    /// Makes a name for something new, and looks which of those that the device proposes are taken, as [`Found::Names`].
+    LookForNames {
+        /// What it is.
+        word: Both,
+        /// When it came. None is now.
+        when: Option<Stamp>,
+    },
     /// Never writes over anything: see [`Found::NameTaken`].
     Save {
         what: What,
@@ -426,7 +431,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::LookBack
             | Self::Watch(_)
             | Self::Roll { .. }
-            | Self::LookForNames
+            | Self::LookForNames { .. }
             | Self::LookForKeys(_)
             | Self::LookForMakers
             | Self::Follow { from: Stream::File(_), .. }
@@ -477,7 +482,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Open { .. }
             | Self::Others { .. }
             | Self::Roll { .. }
-            | Self::LookForNames
+            | Self::LookForNames { .. }
             | Self::Save { .. }
             | Self::Make { .. }
             | Self::Create { .. }
@@ -505,7 +510,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Send(_) => "subghz.send",
             Self::Learn(_) => "subghz.teach",
             Self::Roll { .. } => "subghz.new",
-            Self::LookForNames => "subghz.names",
+            Self::LookForNames { .. } => "subghz.names",
             Self::Save { .. } | Self::Make { .. } => "subghz.save",
             Self::Keep { .. } => "subghz.keep",
             Self::Create { .. } => "subghz.create",
@@ -606,8 +611,13 @@ pub enum Found {
     Rolled(Numbers),
     /// What the old remote said.
     Seed(NonZeroU32),
-    /// One bit for each of the names that the device proposes.
-    Taken(u8),
+    /// The names that the device proposes.
+    Names {
+        /// Made for it, and free.
+        made: Line,
+        /// One bit for each of the others that something has.
+        taken: u8,
+    },
     /// Nothing was saved. This name is free.
     NameTaken(Line),
     File {
@@ -748,6 +758,18 @@ pub struct Meaning {
     /// Which button Up, Down, Left and Right stand for.
     pub(crate) arrows: [Option<u8>; 4],
     pub(crate) facts: [Option<Fact>; Fact::MOST],
+}
+
+impl Kind {
+    /// The same in both languages.
+    pub(crate) const fn name(&self) -> &'static str {
+        match self {
+            Self::Code { code, .. } => code.protocol().name(),
+            Self::Bits { .. } => "BinRAW",
+            Self::Recording { .. } => "RAW",
+            Self::Report(report) => report.kind(),
+        }
+    }
 }
 
 /// What a person has in `setting_user`, as a program gets it.

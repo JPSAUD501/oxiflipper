@@ -13,8 +13,9 @@ use oxiflipper_protocol::oxi::{
     Operation, ProblemCode, Request, SignalSendResult,
 };
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature, Pick,
-    Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Title, To as Opens, Told, options, words::common,
+    Answer, Area, Around, At, Both, Card, Change, Choice, End, Ending, Entry, Errand, Kinds, Language, Nature,
+    NewNames, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Title, To as Opens, Told, options,
+    words::common,
 };
 
 mod act;
@@ -107,6 +108,8 @@ pub struct Infrared {
     is_rooted: bool,
     through: Through,
     hear_as: HearAs,
+    /// How the person wants what is new to be called.
+    names: NewNames,
     layer: Layer,
     used: Used,
     /// Another one for each remote that is learned.
@@ -156,6 +159,7 @@ impl Infrared {
             is_rooted: false,
             through: Through::Inside,
             hear_as: HearAs::Automatic,
+            names: NewNames::START,
             layer: Layer::First,
             used: Used::default(),
             session: 0,
@@ -276,6 +280,7 @@ impl Area for Infrared {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         self.gave.operation = None;
+        self.names = NewNames::of(around.settings());
         let was_sending = self.is_sending();
         let step = self.act(touch, is_ok, around);
         // What goes out does so to its end as it began, also when a program changes the options meanwhile.
@@ -346,7 +351,7 @@ impl Area for Infrared {
         match (work, &mut self.screen) {
             (Work::Open { .. }, _) => self.keys = Keys::Saved(Names::default()),
             (Work::Draft { .. }, _) => self.keys = Keys::Learned(Learned::new(Kind::Any)),
-            (Work::Remotes, Screen::Names { taken, .. }) => *taken = 0,
+            (Work::Names { .. }, Screen::Names { made, taken, .. }) => (*made, *taken) = (Line::default(), 0),
             // What was learned before stays, and so does the remote that sends.
             _ => {}
         }
@@ -538,6 +543,7 @@ impl Infrared {
             (Found::Added { name, position }, ..) => {
                 (self.gave.text, self.gave.number) = (Text::of(name.as_str()), position);
             }
+            (Found::Made(name), Screen::Names { made, .. }, _) => *made = name,
             (Found::Remote(name), Screen::Names { source, .. }, _) => {
                 let source = *source;
                 let offers = self.offers(source, language);

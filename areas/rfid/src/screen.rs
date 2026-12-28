@@ -6,7 +6,7 @@ use oxiflipper_design::{Dial, Keyboard, Line, Scroll};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rfid::Card;
 use oxiflipper_tags::{Broken, Copying, Doors, Hearing, Naming, Reader, Ready};
-use oxiflipper_ui::{Stays, Window};
+use oxiflipper_ui::{NewNames, Stays, Window};
 
 use crate::{
     card::{InHand, stem},
@@ -256,6 +256,8 @@ pub(crate) enum Screen {
     Recordings(Recordings),
     /// How much of both halves there is, from 0 to 100.
     Record {
+        /// As they were when it began, because the work is no longer the same with other ones.
+        names: NewNames,
         percent: u8,
     },
     Recorded {
