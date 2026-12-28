@@ -12,8 +12,8 @@ const BLOCK: u64 = 512;
 
 pub(crate) type Block = [u8; BLOCK as usize];
 
-/// How many bytes of a name there is room for in the block of its file.
-const SHORT: usize = 100;
+/// How many bytes of a name there is room for in the block of its file: see [`header`].
+const SHORT: usize = 99;
 
 /// One thing in the archive.
 pub(crate) struct Member {

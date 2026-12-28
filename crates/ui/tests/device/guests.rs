@@ -9,7 +9,7 @@ use oxiflipper_ui::{
     settings::{LockAfter, ModsSend},
 };
 
-use super::stand_in::{ALARM, Device, FORMAT, Found, NEWS, PAIRING, RUN, script::Script};
+use super::stand_in::{ALARM, Device, FORMAT, Found, GOES_OFF, NEWS, PAIRING, RUN, script::Script};
 
 const FORMATS: Request<'_> = Request::CardFormat(CardFormat { serial: 7 });
 
@@ -24,6 +24,7 @@ fn replies(device: &mut Device) -> Vec<(u32, String)> {
             let said = match reply {
                 Reply::Yes(_) => "yes",
                 Reply::No => "no",
+                Reply::Right => "right",
                 Reply::NotAnswered => "not answered",
                 Reply::Locked => "locked",
                 Reply::NotDone(_) => "not done",
@@ -88,6 +89,24 @@ fn what_matters_most_comes_first() {
     assert_eq!(screen(&mut device), "front.left");
 }
 
+/// What it says is about the device, whose time does not wait for the person.
+#[test]
+fn one_that_counts_down_goes_on_under_what_matters_more() {
+    let mut device = Device::new();
+    device.come(&GOES_OFF);
+    assert_eq!(screen(&mut device), "script.goes-off");
+    device.come(&ALARM);
+    device.wait(30_000);
+    device.press(Key::Ok);
+    assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("script.goes-off", "yes"));
+    device.wait(29_000);
+    assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("front.left", "not answered"));
+
+    device.come(&GOES_OFF);
+    device.press(Key::Right);
+    assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("front.left", "right"));
+}
+
 #[test]
 fn only_an_alarm_comes_over_the_lock_and_it_opens_nothing() {
     let mut device = Device::new();
@@ -135,6 +154,18 @@ fn a_notice_does_not_come_while_something_is_sent() {
     assert_eq!(screen(&mut device), "script.news");
     device.press(Key::Ok);
     assert_eq!((screen(&mut device).as_str(), reply(&mut device).as_str()), ("things", "yes"));
+}
+
+#[test]
+fn a_notice_waits_for_a_screen_that_keeps_it_away() {
+    let mut device = Device::new();
+    device.press(Key::Right);
+    device.come(&NEWS);
+    device.wait(3000);
+    assert_eq!(screen(&mut device), "front.right");
+    device.press(Key::Left);
+    device.wait(3000);
+    assert_eq!(screen(&mut device), "script.news");
 }
 
 /// The row said that it sends when it is held, so what opens may send, for as long as OK is down.

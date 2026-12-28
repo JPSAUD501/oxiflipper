@@ -7,11 +7,11 @@
 
 use oxiflipper_design::Line as Name;
 use oxiflipper_files::{Data, Decimal, Error, Fault as Wrong, Field, Header, Kind, Line, Part, Place, Reader};
-use oxiflipper_kit::{Fault, Files, Trouble};
+use oxiflipper_kit::{Device, Fault, Files, NoKey, Trouble};
 use zeroize::Zeroizing;
 
 use crate::codes::{Algorithm, Digits, Encoding, LONGEST_SECRET, Plain};
-use crate::device::{BLOCK, Device, Refusal, Slot};
+use crate::keys::{BLOCK, Slot};
 use crate::lock::{Lock, Scheme};
 use crate::typing::{Ends, Layout};
 
@@ -126,7 +126,7 @@ pub struct Book {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Problem {
     File(Fault),
-    Device(Refusal),
+    Key(NoKey),
     /// One of the secrets is too long to be locked again.
     LongSecret,
 }
@@ -143,9 +143,9 @@ impl From<Trouble> for Problem {
     }
 }
 
-impl From<Refusal> for Problem {
-    fn from(refusal: Refusal) -> Self {
-        Self::Device(refusal)
+impl From<NoKey> for Problem {
+    fn from(none: NoKey) -> Self {
+        Self::Key(none)
     }
 }
 
@@ -231,6 +231,7 @@ impl Settings {
     fn read(&mut self, at: usize, field: Field<'_>) -> Result<(), Error> {
         let value = field.value;
         let number = || value.numbers::<u32>().one();
+        let small = || number().ok().and_then(|number| u8::try_from(number).ok());
         let usual = Self::default();
         match KEYS[at] {
             "CryptoVersion" => self.scheme = Scheme::new(number()?).ok_or(value.error(Wrong::OutOfRange))?,
@@ -248,9 +249,11 @@ impl Settings {
                 (self.usb, self.bluetooth) = (method & 1 != 0, method & 2 != 0);
             }
             "AutomationKbLayout" => self.layout = number().ok().and_then(Layout::new).unwrap_or(usual.layout),
-            "BadBTProfile" => self.profile = value.numbers().one().unwrap_or(usual.profile),
-            "AutomationInitialDelay" => self.delay = value.numbers().one().unwrap_or(usual.delay),
-            "Font" => self.face = value.numbers().one().unwrap_or(usual.face),
+            "BadBTProfile" => self.profile = small().unwrap_or(usual.profile),
+            "AutomationInitialDelay" => {
+                self.delay = number().ok().and_then(|delay| delay.try_into().ok()).unwrap_or(usual.delay);
+            }
+            "Font" => self.face = small().unwrap_or(usual.face),
             _ => self.groups = number().map_or(usual.groups, Groups::new),
         }
         Ok(())
@@ -300,7 +303,7 @@ impl Default for Secret {
 }
 
 impl Secret {
-    pub fn new(plain: &Plain, lock: &Lock, device: &mut impl Device) -> Result<Self, Refusal> {
+    pub fn new(plain: &Plain, lock: &Lock, device: &mut dyn Device) -> Result<Self, NoKey> {
         let plain = plain.as_slice();
         let mut new = Self {
             count: plain.len().next_multiple_of(BLOCK).min(LONGEST_SECRET),
@@ -314,7 +317,7 @@ impl Secret {
     }
 
     /// None is that there is none that can be used.
-    pub fn open(&self, lock: &Lock, device: &mut impl Device) -> Result<Option<Plain>, Refusal> {
+    pub fn open(&self, lock: &Lock, device: &mut dyn Device) -> Result<Option<Plain>, NoKey> {
         let mut bytes = self.bytes.clone();
         match self.state {
             State::Locked => lock.open(device, &mut bytes[..self.count])?,
@@ -325,7 +328,7 @@ impl Secret {
     }
 
     /// Locks it anew. What fills it up stays, and how long it is too, as upstream does it.
-    fn lock_again(&mut self, from: &Lock, to: &Lock, device: &mut impl Device) -> Result<(), Problem> {
+    fn lock_again(&mut self, from: &Lock, to: &Lock, device: &mut dyn Device) -> Result<(), Problem> {
         match self.state {
             State::Locked => from.open(device, &mut self.bytes[..self.count])?,
             State::Written => self.count = self.length.next_multiple_of(BLOCK).min(LONGEST_SECRET),
@@ -379,7 +382,7 @@ impl Account {
             SECRET => self.secret.read(part, field),
             _ if !part.is_first => {}
             ACCOUNT => self.name = Name::from_format(format_args!("{}", value.beginning())),
-            SECRET_LENGTH => *length = value.numbers().one().unwrap_or(0),
+            SECRET_LENGTH => *length = number().unwrap_or(0) as usize,
             // Up to version 4 it was a word.
             "TokenAlgo" => {
                 let word = value.words().one().ok();
@@ -388,7 +391,8 @@ impl Account {
             }
             "TokenDigits" => self.digits = number().ok().and_then(Digits::new).unwrap_or(Digits::Six),
             "TokenDuration" => {
-                self.seconds = value.numbers().one().ok().filter(|seconds| *seconds >= 15).unwrap_or(30);
+                let seconds = number().ok().filter(|seconds| *seconds >= 15);
+                self.seconds = seconds.and_then(|seconds| seconds.try_into().ok()).unwrap_or(30);
             }
             "TokenAutomationFeatures" => self.ends = Ends::from_number(number().unwrap_or(0)),
             "TokenType" => self.counts = if number() == Ok(1) { Counts::Uses } else { Counts::Time },
@@ -397,22 +401,31 @@ impl Account {
         }
     }
 
+    /// What the file has for it, in the order of upstream. None is that there is nothing to say.
+    fn line(&self, at: usize) -> Option<Line<'_>> {
+        let (is_said, secret) = (!self.secret.is_kept(), &self.secret);
+        Some(match at {
+            0 => Line::Field(ACCOUNT, Data::Text(self.name.as_str())),
+            1 => is_said.then(|| Line::Field(SECRET, Data::Bytes(&secret.bytes[..secret.count])))?,
+            2 => is_said.then_some(Line::Field(SECRET_LENGTH, Data::Number(secret.length as u32)))?,
+            _ => {
+                let key = *OF_ACCOUNT.get(at - 3)?;
+                let data = match key {
+                    "TokenAlgo" => Data::Number(self.algorithm as u32),
+                    "TokenDigits" => Data::Number(self.digits as u32),
+                    "TokenDuration" => Data::Number(self.seconds.into()),
+                    "TokenAutomationFeatures" => Data::Number(self.ends.number()),
+                    "TokenType" => Data::Number(self.counts as u32),
+                    _ => Data::EightBytes(self.counter.to_le_bytes()),
+                };
+                Line::Field(key, data)
+            }
+        })
+    }
+
+    /// What there is to write.
     fn lines(&self) -> impl Iterator<Item = Line<'_>> {
-        let secret = [
-            Line::Field(SECRET, Data::Bytes(&self.secret.bytes[..self.secret.count])),
-            Line::Field(SECRET_LENGTH, Data::Number(self.secret.length as u32)),
-        ];
-        let rest = [
-            Data::Number(self.algorithm as u32),
-            Data::Number(self.digits as u32),
-            Data::Number(self.seconds.into()),
-            Data::Number(self.ends.number()),
-            Data::Number(self.counts as u32),
-            Data::EightBytes(self.counter.to_le_bytes()),
-        ];
-        let secret = secret.into_iter().filter(|_| !self.secret.is_kept());
-        let rest = OF_ACCOUNT.into_iter().zip(rest).map(|(key, data)| Line::Field(key, data));
-        [Line::Field(ACCOUNT, Data::Text(self.name.as_str()))].into_iter().chain(secret).chain(rest)
+        (0..3 + OF_ACCOUNT.len()).filter_map(|at| self.line(at))
     }
 
     /// Whether a line of the file is one of those that [`Account::lines`] has.
@@ -429,7 +442,7 @@ impl Account {
 fn walk<E: From<Fault>>(
     files: &mut dyn Files,
     from: u32,
-    mut each: impl FnMut(&mut dyn Files, Part<'_>) -> Result<bool, E>,
+    each: &mut dyn FnMut(&mut dyn Files, Part<'_>) -> Result<bool, E>,
 ) -> Result<(), E> {
     let mut reader = Reader::<ROOM>::at(Place { offset: from, line: 1 });
     let mut at = from;
@@ -457,7 +470,7 @@ impl Book {
         let mut book = Self { settings: Settings::old(), count: 0, first: 0, end: 0, version: VERSION, is_tidy: true };
         let mut seen = [false; KEYS.len()];
         let mut line = 1;
-        let read = walk(files, 0, |_, part| {
+        let read = walk(files, 0, &mut |_, part| {
             (book.end, line) = (part.end(), part.place.line);
             if header.missing().is_some() {
                 if let Some((_, version)) = header.read(&part)? {
@@ -536,7 +549,7 @@ impl Book {
             return Ok(self.first);
         }
         let (mut start, mut count) = (self.end, 0);
-        walk(files, self.first, |_, part| {
+        walk(files, self.first, &mut |_, part| {
             if is_account(&part) {
                 if count == index {
                     start = part.place.offset;
@@ -558,7 +571,7 @@ fn is_account(part: &Part<'_>) -> bool {
 fn read_account(files: &mut dyn Files, from: u32) -> Result<(Account, u32), Fault> {
     let mut account = Account::default();
     let (mut end, mut length) = (from, 0);
-    walk(files, from, |_, part| {
+    walk(files, from, &mut |_, part| {
         if is_account(&part) && part.place.offset != from {
             return Ok::<_, Fault>(false);
         }
@@ -613,7 +626,8 @@ pub struct Backup {
     number: u16,
 }
 
-const PART: &str = "totp.conf.part";
+const PART: &str = ".oxiflip-totp.part";
+const _: () = assert!(oxiflipper_kit::is_draft(PART));
 
 impl Backup {
     /// The first name of that day that is free.
@@ -630,7 +644,8 @@ impl Backup {
     }
 
     pub fn name(self) -> Name {
-        let ([year, month, day], number) = (self.date, self.number);
+        let [year, month, day] = self.date.map(u32::from);
+        let number = u32::from(self.number);
         Name::from_format(format_args!("backups/{FILE}.{year:4}{month:02}{day:02}-{number}"))
     }
 }
@@ -660,7 +675,7 @@ impl Out {
         Ok(())
     }
 
-    fn lines<'a>(&mut self, files: &mut dyn Files, lines: impl IntoIterator<Item = Line<'a>>) -> Result<(), Trouble> {
+    fn lines(&mut self, files: &mut dyn Files, lines: &mut dyn Iterator<Item = Line<'_>>) -> Result<(), Trouble> {
         self.end_line(files)?;
         let mut writer = oxiflipper_files::Writer::new(lines);
         loop {
@@ -749,11 +764,11 @@ impl Job {
 
     /// From 0 to 100.
     pub fn percent(&self) -> u8 {
-        (u64::from(self.done) * 100 / u64::from(self.total.max(1))).min(100) as u8
+        (self.done.saturating_mul(100) / self.total.max(1)).min(100) as u8
     }
 
     /// Does the next piece, and says whether that was the last. From then on the file is the new one.
-    pub fn step(&mut self, files: &mut dyn Files, device: &mut impl Device) -> Result<bool, Problem> {
+    pub fn step(&mut self, files: &mut dyn Files, device: &mut dyn Device) -> Result<bool, Problem> {
         if self.done == 0 && self.at == 0 && !matches!(self.plan[0], Piece::Backup(..)) {
             forget(files, PART)?;
         }
@@ -765,7 +780,7 @@ impl Job {
         let left = match piece {
             Piece::Nothing => None,
             Piece::Backup(backup, end) => {
-                let copy = copy(files, self.done, end, |files, bytes| files.add(backup.name().as_str(), bytes));
+                let copy = copy(files, self.done, end, &mut |files, bytes| files.add(backup.name().as_str(), bytes));
                 let count = copy?;
                 self.done += count;
                 if count == 0 {
@@ -784,7 +799,7 @@ impl Job {
             }
             Piece::Raw(from, to) if from < to => {
                 let out = &mut self.out;
-                let count = copy(files, from, to, |files, bytes| out.put(files, bytes))?;
+                let count = copy(files, from, to, &mut |files, bytes| out.put(files, bytes))?;
                 self.done += count;
                 (count > 0).then_some(Piece::Raw(from + count, to))
             }
@@ -793,7 +808,7 @@ impl Job {
                 None
             }
             Piece::New => {
-                self.out.lines(files, self.account.lines())?;
+                self.out.lines(files, &mut self.account.lines())?;
                 None
             }
             Piece::Rest(from, to) => {
@@ -807,7 +822,7 @@ impl Job {
                 if let Some((old, new)) = &self.locks {
                     self.account.secret.lock_again(old, new, device)?;
                 }
-                self.out.lines(files, self.account.lines())?;
+                self.out.lines(files, &mut self.account.lines())?;
                 self.rest(files, from, end)?;
                 self.done += end - from;
                 Some(Piece::Every(end, to))
@@ -831,17 +846,18 @@ impl Job {
     }
 
     fn fresh(&mut self, files: &mut dyn Files) -> Result<(), Trouble> {
-        let lines = (0..KEYS.len()).map(|at| self.settings.line(at));
-        let note = [Some(NOTE)];
-        let lines = lines.clone().take(2).chain(note).chain(lines.skip(2)).flatten();
-        self.out.lines(files, oxiflipper_files::header(FILETYPE, VERSION).into_iter().chain(lines))
+        self.out.lines(files, &mut oxiflipper_files::header(FILETYPE, VERSION).into_iter())?;
+        // The note is where upstream has it.
+        self.out.lines(files, &mut (0..2).filter_map(|at| self.settings.line(at)))?;
+        self.out.lines(files, &mut [NOTE].into_iter())?;
+        self.out.lines(files, &mut (2..KEYS.len()).filter_map(|at| self.settings.line(at)))
     }
 
     fn head(&mut self, files: &mut dyn Files, end: u32) -> Result<(), Problem> {
         let mut written = [false; KEYS.len()];
         let (out, settings) = (&mut self.out, &self.settings);
         if end > 0 {
-            walk(files, 0, |files, part| {
+            walk(files, 0, &mut |files, part| {
                 if part.place.offset >= end {
                     return Ok::<_, Problem>(false);
                 }
@@ -849,23 +865,26 @@ impl Job {
                     Some((_, Some(at))) => {
                         if !written[at] {
                             written[at] = true;
-                            out.lines(files, settings.line(at))?;
+                            out.lines(files, &mut settings.line(at).into_iter())?;
                         }
                     }
                     Some((OLD_SALT, _)) => {}
-                    Some(("Version", _)) => out.lines(files, [Line::Field("Version", Data::Number(VERSION))])?,
+                    Some(("Version", _)) => {
+                        let version = Line::Field("Version", Data::Number(VERSION));
+                        out.lines(files, &mut [version].into_iter())?;
+                    }
                     _ => out.put(files, part.raw)?,
                 }
                 Ok(true)
             })?;
         }
-        let missing = (0..KEYS.len()).filter(|at| !written[*at]).filter_map(|at| settings.line(at));
-        Ok(out.lines(files, missing)?)
+        let mut missing = (0..KEYS.len()).filter(|at| !written[*at]).filter_map(|at| settings.line(at));
+        Ok(out.lines(files, &mut missing)?)
     }
 
     fn rest(&mut self, files: &mut dyn Files, from: u32, to: u32) -> Result<(), Problem> {
         let (out, account) = (&mut self.out, &self.account);
-        walk(files, from, |files, part| {
+        walk(files, from, &mut |files, part| {
             if part.place.offset >= to {
                 return Ok::<_, Problem>(false);
             }
@@ -889,13 +908,11 @@ impl Piece {
     }
 }
 
+/// Where a piece of the file goes.
+type Into<'a> = dyn FnMut(&mut dyn Files, &[u8]) -> Result<(), Trouble> + 'a;
+
 /// Gives as much of the file as goes at once, and says how much that was.
-fn copy(
-    files: &mut dyn Files,
-    from: u32,
-    to: u32,
-    mut into: impl FnMut(&mut dyn Files, &[u8]) -> Result<(), Trouble>,
-) -> Result<u32, Trouble> {
+fn copy(files: &mut dyn Files, from: u32, to: u32, into: &mut Into<'_>) -> Result<u32, Trouble> {
     let mut piece = [0; ROOM];
     let wanted = piece.len().min(to.saturating_sub(from) as usize);
     if wanted == 0 {

@@ -2,21 +2,24 @@
 
 //! What the [`Shell`](crate::Shell) and the screens in it tell each other.
 
+use core::ops::DerefMut;
+
 use oxiflipper_app::Needs;
 use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
-    area::Spot,
+    area::{Backdrop, Spot},
     arrows::AtHome,
     beside::{Beside, Goes},
     condition::Condition,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     loading::Loading,
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
+    shell::LentPicture,
     shown::Shown,
     work::{Place, Told, Work},
 };
@@ -67,6 +70,8 @@ pub trait App {
     type Work: Work;
     /// What a work finds.
     type Found;
+    /// The place of a program's picture, which is free again when this is dropped.
+    type Picture: DerefMut<Target = LentPicture>;
 
     /// What the screen that is on is like. It is asked again whenever something changes.
     fn nature(&self) -> Nature;
@@ -89,6 +94,15 @@ pub trait App {
     /// Closes all that is over the first screen, which stays as the person left it. Nothing goes on there.
     fn home(&mut self, device: &mut Device<'_>);
 
+    /// Whether somebody's own program has the screen: a mod, or a script. It goes on behind the quick panel, where the
+    /// person can close it.
+    fn has_mod(&self) -> bool {
+        false
+    }
+
+    /// The person closes it there. It has the time to save, and is over soon whatever it does.
+    fn close_mod(&mut self, _: &mut Device<'_>) {}
+
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
     fn work(&self) -> Option<Self::Work>;
 
@@ -99,6 +113,7 @@ pub trait App {
 
     /// Somebody keeps what [`App::work`] is now, until it begins or a touch takes it back.
     fn keeps(&mut self) {}
+
     /// Whether the area of this name has something that nothing but the person may close, because it is saved nowhere.
     fn has_unsaved(&self, _area: &str) -> bool {
         false
@@ -123,6 +138,12 @@ pub trait App {
 
     /// What an open area wants beside its screen, and whose it is. The one that is on comes first.
     fn beside(&self, _: Beside) -> Option<(Self::Work, Place)> {
+        None
+    }
+
+    /// What is behind the words of the lock, whatever is open. It moves for as long as [`App::beside`] has something for
+    /// [`Beside::Lock`]. Without one the lock has our mark beside them.
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
         None
     }
 
@@ -151,6 +172,11 @@ pub trait App {
         Change::Stay
     }
 
+    /// A program changed the favorites, the menu or the arrows. See [`Area::lists_changed`](crate::Area::lists_changed).
+    fn lists_changed(&mut self, _: &mut Device<'_>) -> Change {
+        Change::Stay
+    }
+
     /// So many bytes more are needed for what the work that goes on saves. It fails after this.
     fn lacks(&mut self, _bytes: u64) {}
 
@@ -174,9 +200,33 @@ pub trait App {
         Err(ProblemCode::Unsupported)
     }
 
+    /// For a program that gets the display. None when there is no room for it now.
+    fn place_for_picture(&mut self) -> Option<Self::Picture> {
+        None
+    }
+
     /// Opens a screen by its name, such as "infrared.learn", or the one for a file.
     fn open(&mut self, _: &str, _: Option<&str>, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
         Err(ProblemCode::Unsupported)
+    }
+
+    /// The same for a place with what it is about, such as a folder in the list of files.
+    fn open_spot(&mut self, _: &Spot, _: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        Err(ProblemCode::Unsupported)
+    }
+
+    /// What a program opened last stays there. The next thing that it opens comes over it, and not in its place.
+    fn keep(&mut self) {}
+
+    /// Whether this is still open, also under something else.
+    fn is_open(&self, place: Place) -> bool {
+        place == self.place()
+    }
+
+    /// The program that opened this is done with it. It closes with what the program put over it, and stays where the
+    /// person has something over it, or would lose something.
+    fn close_for_program(&mut self, _: Place, _: &mut Device<'_>) -> Change {
+        Change::Stay
     }
 
     /// Opens a place over what is there, for a key of the person that is not of a screen.
@@ -206,6 +256,11 @@ pub trait App {
         None
     }
 
+    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when no area that knows it is open.
+    fn unheard(&self, _: &Self::Work, _: &Self::Found) -> Option<Arrival> {
+        None
+    }
+
     /// The settings that are of its areas and not of the device.
     fn options(&self) -> &dyn Groups {
         &NoOptions
@@ -213,6 +268,11 @@ pub trait App {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         None
+    }
+
+    /// Whether anything that is open would be lost with the device. See [`Area::is_unsaved`](crate::Area::is_unsaved).
+    fn is_unsaved(&self) -> bool {
+        false
     }
 
     /// Takes what a program brings for the work that it asked for and that goes on. [`App::work`] has it from then on.
@@ -249,13 +309,19 @@ pub struct Nature {
     /// The person leaves this open and does something else, such as to log in at a computer, so the device does not lock
     /// by itself. Unlike work that is awaited, it keeps no light on.
     pub stays_open: bool,
-    /// What goes on under this screen, as the listening that its options lie over does. Its light stays, and it keeps the
-    /// device open, but Back here is only the way back to it.
-    pub beneath: Option<Signal>,
     /// The works that it wants one after the other are of one job, until the last of them is over: a file is opened, and
     /// then the device is what is in it. What the touch or the program let the first one do holds for the others too, so
     /// this is only for a screen that wants nothing but what was asked for.
     pub is_one_job: bool,
+    /// It came by itself and may be there for nobody. Without a key for so long, in milliseconds, the device turns off,
+    /// also when it locked before that.
+    pub off_after: Option<u32>,
+    /// The light for what stays on here without being work of this screen: a microphone, a button of a mouse, or the
+    /// listening that these options lie over. No key ends it because it is on, so Back, the lock and the panel do what they
+    /// always do. What the screen itself says comes first, and what it says once is said over this.
+    pub keeps: Option<Signal>,
+    /// The screen shows what a notice would say, or has to be seen without a break. Those wait until it is gone.
+    pub keeps_notices: bool,
 }
 
 impl Nature {
@@ -266,13 +332,15 @@ impl Nature {
         is_awaited: false,
         is_only_for_person: false,
         stays_open: false,
-        beneath: None,
         is_one_job: false,
+        off_after: None,
+        keeps: None,
+        keeps_notices: false,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
         match self.says {
-            Says::Nothing => None,
+            Says::Nothing => self.keeps.map(Signal::pattern),
             Says::Critical => Some(Signal::Working.pattern()),
             Says::Signal(signal) => Some(signal.pattern()),
             Says::SendingWhileHeld => Some(Signal::Sending.pattern()),

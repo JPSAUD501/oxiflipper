@@ -4,7 +4,6 @@
 
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, RfidUnlockResult, TagCopyPart, TagCopyResult, TagCopyResultEnd,
-    TagCopyResultWhy,
 };
 use oxiflipper_rfid::{Card as Badge, Protocol};
 use oxiflipper_tags::Chip;
@@ -87,7 +86,7 @@ impl Rfid {
             written: if is_full { total } else { 0 },
             total,
             is_locked: written.is_some_and(|w| w.password.is_some()),
-            why: TagCopyResultWhy::NotSaid,
+            ..TagCopyResult::default()
         }
     }
 

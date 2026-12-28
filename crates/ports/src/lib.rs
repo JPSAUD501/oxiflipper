@@ -28,7 +28,9 @@ pub mod codes;
 mod coil;
 pub mod computer;
 pub mod contact;
+pub mod disk;
 mod ear;
+pub mod ears;
 mod emitter;
 mod gps;
 mod header;
@@ -39,7 +41,8 @@ pub mod log;
 pub mod machine;
 pub mod mods;
 mod near;
-mod packets;
+pub mod packets;
+pub mod parts;
 mod person;
 mod radio;
 mod random;
@@ -55,8 +58,8 @@ pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};
 pub use card::{
-    Answer, Ask, Card, Desk, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Path, ROOM, Saving, Slot,
-    refuse_late, serve, with_image,
+    Answer, Ask, Card, Desk, DeskOf, Disk, Files, Folder, Image, ImageSlot, Images, Listed, Path, ROOM, Saving, Sheet,
+    Slot, refuse_late, serve, with_image,
 };
 pub use cipher::{Block, Cipher, Direction, How, KeyDesk, KeySlot, Keys, NoCipher, Question};
 pub use clock::{Clock, Ticks};
@@ -75,11 +78,11 @@ pub use links::{
 };
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
-pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, RadioGone, Unheard};
+pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, Unheard};
 pub use person::{Battery, Charge, Person};
 pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
-pub use reader::{AtDoor, DoorCode, DoorReader};
+pub use reader::{AtDoor, DoorCode, DoorNews, DoorReader, Unread};
 pub use serial::{
     Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,
     SerialLine, SerialListening, StopBits, Uart,

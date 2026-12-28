@@ -27,6 +27,7 @@ use crate::{
     screen::{Asked, Goal, Heading, Naming, Pressed, Screen, Sent, Write},
     universal::Universal,
     words,
+    work::How,
 };
 
 /// What only one part has: its scenes, and what leads into them from outside. What it says nothing of is one of the few
@@ -191,16 +192,12 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
 
     fn nature(&self, area: &Infrared) -> Nature {
         let says = match &area.screen {
-            Screen::Learn { sent: Sent::Now, .. }
-            | Screen::Keys { sent: Sent::Now, .. }
-            | Screen::Key { is_sending: true, .. }
-            | Screen::Tried { is_sending: true, .. }
-            | Screen::Pad { pressed: Some(Pressed { is_held: true, .. }), .. } => Says::SendingWhileHeld,
+            Screen::Sending { .. } | Screen::Trying { .. } => Says::Signal(Signal::Sending),
+            _ if area.is_sending() => Says::SendingWhileHeld,
             Screen::Learn { .. } => Says::Signal(Signal::Working),
             Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } => {
                 Says::Signal(Signal::Done)
             }
-            Screen::Sending { .. } | Screen::Trying { .. } => Says::Signal(Signal::Sending),
             Screen::NoneWorked { .. } => Says::Signal(Signal::Attention),
             Screen::Problem { .. } if area.is_library_missing() => Says::Signal(Signal::Attention),
             Screen::Problem { .. } => Says::Signal(Signal::Failed),
@@ -230,6 +227,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
     fn touch(&self, area: &mut Infrared, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         Self::is_on(area);
         area.gave.operation = None;
+        let was_sending = area.is_sending();
         let step = if let Some(step) = S::types(area, touch, is_ok, around) {
             step
         } else if touch == Touch::Press(Key::Back) {
@@ -244,7 +242,10 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
                 _ => Change::Stay.into(),
             }
         };
-        area.goes_by(around.options);
+        // What goes out does so to its end as it began, also when a program changes the options meanwhile.
+        if !was_sending || !area.is_sending() {
+            area.goes_by(around.options);
+        }
         step
     }
 
@@ -282,8 +283,10 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
                 area.screen = Screen::Learned { selected: 0 };
                 return Change::Opened.into();
             }
-            Screen::Sending { .. } => {
-                area.screen = Screen::Sent { is_stopped: true };
+            Screen::Sending { how, .. } => {
+                // It is the only end that a held one has.
+                let is_stopped = *how != How::Held || area.gave.number == 0;
+                area.screen = Screen::Sent { is_stopped };
                 return Change::Opened.into();
             }
             _ => return area.cut_short(),
@@ -297,7 +300,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
             return Change::Stay.into();
         }
         area.gave.number = done;
-        if let Screen::Sent { is_stopped: true } = area.screen { Change::Progress } else { Change::Stay }.into()
+        if let Screen::Sent { .. } = area.screen { Change::Progress } else { Change::Stay }.into()
     }
 
     fn work(&self, area: &Infrared) -> Option<Work> {
@@ -365,7 +368,9 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
                 let from = area.from;
                 area.go(from)
             }
-            (Returned::Answer(Answer::Yes | Answer::Picked(_) | Answer::NotDone(_)), _) => Change::Returned.into(),
+            (Returned::Answer(Answer::Yes | Answer::Folder(_) | Answer::Picked(_) | Answer::NotDone(_)), _) => {
+                Change::Returned.into()
+            }
             (Returned::NotOpened(code), screen) => {
                 let (heading, before) = match screen {
                     Screen::Edit { selected } => (words::NOTHING_CHANGED, Goal::Edit(*selected)),

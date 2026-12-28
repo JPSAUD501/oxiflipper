@@ -7,9 +7,10 @@
 #![forbid(unsafe_code)]
 
 mod effects;
-mod example;
 mod file;
 mod grid;
+mod help;
+mod icon;
 mod list;
 mod param;
 mod player;
@@ -18,22 +19,23 @@ mod song;
 mod words;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Touch, View,
+    Action, Canvas, Content, Icon, Key, Label, Line, List, Message, Name, Page, Picture, Question, Row, Touch, View,
     step, within,
 };
 use oxiflipper_files::{Error, Fault as Wrong};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Fault, Group as Apps, Language, License, Origin, Over, Scene, Trouble, With,
-    file_named, name_of,
+    About, Answer, App, Ask, Both, Change, Fault, Group as Apps, Language, License, Origin, Over, Scene, Shipped,
+    Trouble, With, file_named, name_of,
 };
 use oxiflipper_synth::RATE;
 
 use grid::{Cursor, Field, Grid};
-use list::line;
+use help::Help;
+use list::{line, signs};
 use param::{Group, Param};
 use player::{Player, Plays};
 use song::{HIGHEST, Instrument, MIDDLE, Note, Song, named};
-use words::{Told, WORDS, Words};
+use words::{WORDS, Words};
 
 /// How often it looks whether the song is at another row.
 const LOOK: u32 = 30;
@@ -41,6 +43,9 @@ const LOOK: u32 = 30;
 const BEAT: i32 = 4;
 /// The folder of the app, from the top of the card.
 const FOLDER: &str = "/ext/apps_data/flizzer_tracker/";
+/// A song to begin with: the Ode to Joy, by Ludwig van Beethoven, which belongs to everybody. It has an instrument of each
+/// kind, a program, and a few effects. The app made it.
+const EXAMPLE: &str = "/assets/example.fzt";
 
 pub struct FlizzerTracker {
     song: Song,
@@ -53,7 +58,7 @@ pub struct FlizzerTracker {
     place: Place,
     /// Where each list was.
     selections: [usize; Place::COUNT],
-    help: Scroll,
+    help: Help,
     over: Option<Cover>,
     /// What the firmware asks the person for right now.
     wish: Option<Wish>,
@@ -73,7 +78,6 @@ pub struct FlizzerTracker {
     step: usize,
     /// The note that an instrument is heard with.
     hears: u8,
-    is_on_pin: bool,
 
     wakes: Option<u32>,
     /// The position and the row on the display.
@@ -134,7 +138,6 @@ enum Notice {
     File(Fault),
     Saved,
     Kept,
-    NoPin,
     NoRoom,
     OrderFull,
     InstrumentsFull,
@@ -244,11 +247,11 @@ impl FlizzerTracker {
     }
 
     /// Everything that belongs to the song that was there is as new.
-    fn begin(&mut self, file: Option<Line>) {
-        self.player = Player::default();
+    fn begin_song(&mut self, file: Option<Line>) {
+        self.player = Player::NEW;
         self.file = file;
         (self.has_changed, self.is_kept) = (false, false);
-        (self.cursor, self.is_editing, self.clipboard) = (Cursor::default(), false, None);
+        (self.cursor, self.is_editing, self.clipboard) = (Cursor::START, false, None);
         (self.note, self.instrument, self.volume) = (MIDDLE, 0, NEW_VOLUME);
         (self.place, self.selections) = (Place::Home, [0; Place::COUNT]);
     }
@@ -267,12 +270,13 @@ impl FlizzerTracker {
                 {
                     return self.tell(Notice::File(trouble.into()));
                 }
-                if matches!(doubt, Doubt::New) {
-                    self.song.clear();
-                } else {
-                    example::write(&mut self.song);
+                self.song.clear();
+                self.begin_song(None);
+                if matches!(doubt, Doubt::Example)
+                    && let Err(fault) = file::load_song(with.files, EXAMPLE, &mut self.song)
+                {
+                    return self.tell(Notice::File(fault));
                 }
-                self.begin(None);
                 Change::Returned
             }
             Doubt::Open(file) => self.load_song(file, with),
@@ -291,16 +295,17 @@ impl FlizzerTracker {
         }
     }
 
+    #[inline(never)]
     fn load_song(&mut self, file: Line, with: &mut With<'_>) -> Change {
         // The song that is open stays when there is nothing to open.
         if let Err(fault) = file::check_song(with.files, file.as_str()) {
             return self.tell(Notice::File(fault));
         }
         if let Err(fault) = file::load_song(with.files, file.as_str(), &mut self.song) {
-            self.begin(None);
+            self.begin_song(None);
             return self.tell(Notice::File(fault));
         }
-        self.begin(own(file));
+        self.begin_song(own(file));
         match file::forget_kept(with.files) {
             Ok(()) => Change::Returned,
             Err(trouble) => self.tell(Notice::File(trouble.into())),
@@ -319,6 +324,7 @@ impl FlizzerTracker {
         }
     }
 
+    #[inline(never)]
     fn load_instrument(&mut self, file: &Line, with: &mut With<'_>) -> Change {
         match file::read_instrument(with.files, file.as_str()) {
             Ok(new) => {
@@ -356,16 +362,6 @@ impl FlizzerTracker {
         }
         self.place = Place::Grid;
         Change::Returned
-    }
-
-    /// The song still comes from the speaker, and that is said.
-    fn turn_output(&mut self, with: &mut With<'_>) -> Change {
-        let is_on_pin = !self.is_on_pin;
-        if let Err(trouble) = file::save_is_on_pin(with.files, is_on_pin) {
-            return self.tell(Notice::File(trouble.into()));
-        }
-        self.is_on_pin = is_on_pin;
-        if is_on_pin { self.tell(Notice::NoPin) } else { Change::Moved }
     }
 
     fn touch_grid(&mut self, touch: Touch, with: &mut With<'_>) -> Change {
@@ -424,14 +420,14 @@ impl FlizzerTracker {
         let rows = i32::from(self.song.rows());
         let last = i32::from(self.song.positions()) * rows - 1;
         let at = i32::from(self.player.position) * rows + i32::from(self.player.row);
-        let at = (at + by).clamp(0, last);
+        let at = (at + by).min(last).max(0);
         (self.player.position, self.player.row) = ((at / rows) as u16, (at % rows) as u16);
     }
 
     /// Up and Down on a step. What is empty begins with what the person had last.
     fn turn_cell(&mut self, by: i32) {
         let around = |value: u8, count: u8| (i32::from(value) + by).rem_euclid(count.into()) as u8;
-        let cell = self.cell();
+        let mut cell = self.cell();
         match self.cursor.field() {
             field @ (Field::Note | Field::Octave) => {
                 let by = if field == Field::Octave { 12 * by } else { by };
@@ -449,21 +445,17 @@ impl FlizzerTracker {
                     self.note = key;
                 }
                 let own = cell.instrument().or(matches!(note, Note::Key(_)).then_some(self.instrument));
-                self.change_cell(|step| {
-                    step.set_note(note);
-                    step.set_instrument(own);
-                });
+                cell.set_note(note);
+                cell.set_instrument(own);
             }
             Field::Instrument => {
                 let count = self.song.instruments().len() as u8;
                 self.instrument = cell.instrument().map_or(self.instrument, |own| around(own, count));
-                let own = Some(self.instrument);
-                self.change_cell(|step| step.set_instrument(own));
+                cell.set_instrument(Some(self.instrument));
             }
             Field::Volume => {
                 self.volume = cell.volume().map_or(self.volume, |own| around(own, LOUDEST + 1));
-                let own = Some(self.volume);
-                self.change_cell(|step| step.set_volume(own));
+                cell.set_volume(Some(self.volume));
             }
             field @ (Field::Effect | Field::High | Field::Low) => {
                 let command = cell.command();
@@ -474,9 +466,10 @@ impl FlizzerTracker {
                     // The letters go to Z.
                     _ => [around(effect, 36), value],
                 };
-                self.change_cell(|step| step.set_command(u16::from_be_bytes([effect, value])));
+                cell.set_command(u16::from_be_bytes([effect, value]));
             }
         }
+        self.set_cell(cell);
     }
 
     fn show_over(&self, over: &Cover, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -493,7 +486,7 @@ impl FlizzerTracker {
                     Doubt::Replace(_) => (words.replace_it, Icon::Sound, self.instrument_label(self.instrument, words)),
                     Doubt::Rows(last) => {
                         let [before, after] = words.cut_rows;
-                        rows = line(format_args!("{before}{last}{after}"));
+                        rows = line(format_args!("{before}{}{after}", u32::from(*last)));
                         (rows.as_str(), Icon::Trash, self.song_label(words))
                     }
                 };
@@ -509,32 +502,29 @@ impl FlizzerTracker {
                 show(&View::new(title, Content::Question(question)));
             }
             Cover::Told(notice) => {
-                let tell = |icon, (heading, body): Told, show: &mut dyn FnMut(&View<'_>)| {
-                    let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
-                    show(&View::new(words.title, Content::Message(message)));
-                };
-                match notice {
+                let (icon, (heading, body)) = match notice {
                     // A person can do something about this one.
                     Notice::File(Fault::Content(Error { fault: Wrong::TooMany, .. })) => {
-                        tell(Icon::Warning, words.too_large, show);
+                        (Icon::Warning, words.too_large)
                     }
                     Notice::File(fault) => {
-                        show(&View::new(words.title, Content::Message(fault.message(language))));
+                        return show(&View::new(words.title, Content::Message(fault.message(language))));
                     }
-                    Notice::Saved => tell(Icon::Check, (words.saved, ""), show),
-                    Notice::Kept => tell(Icon::Info, words.kept, show),
-                    Notice::NoPin => tell(Icon::Pins, words.no_pin, show),
-                    Notice::NoRoom => tell(Icon::Warning, words.no_room, show),
-                    Notice::OrderFull => tell(Icon::Warning, words.order_full, show),
-                    Notice::InstrumentsFull => tell(Icon::Warning, words.instruments_full, show),
-                    Notice::LoopTooShort => tell(Icon::Turn, words.loop_too_short, show),
-                }
+                    Notice::Saved => (Icon::Check, (words.saved, "")),
+                    Notice::Kept => (Icon::Info, words.kept),
+                    Notice::NoRoom => (Icon::Warning, words.no_room),
+                    Notice::OrderFull => (Icon::Warning, words.order_full),
+                    Notice::InstrumentsFull => (Icon::Warning, words.instruments_full),
+                    Notice::LoopTooShort => (Icon::Turn, words.loop_too_short),
+                };
+                let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
+                show(&View::new(words.title, Content::Message(message)));
             }
         }
     }
 
     fn pattern_label(&self, words: &Words) -> Line {
-        line(format_args!("{} {}", words.pattern, self.pattern()))
+        line(format_args!("{} {}", words.pattern, u32::from(self.pattern())))
     }
 
     fn show_list(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -548,9 +538,12 @@ impl FlizzerTracker {
         let label = match self.place {
             Place::Home if self.file.is_some() => self.song_label(words),
             Place::Home => line(format_args!("{}", words.title)),
-            Place::Position => line(format_args!("{} {}", words.position, self.position() + 1)),
+            Place::Position => line(format_args!("{} {}", words.position, u32::from(self.position()) + 1)),
             Place::Instrument => self.instrument_label(self.instrument, words),
-            Place::Step => line(format_args!("{} {:X}", (words.groups)(Group::Program), self.step)),
+            Place::Step => {
+                let step = signs(&[effects::digit(self.step as u8)]);
+                line(format_args!("{} {}", (words.groups)(Group::Program), step.as_str()))
+            }
             Place::Cell => line(format_args!("{}", words.step)),
             Place::CellEffect | Place::StepEffect => line(format_args!("{}", words.effect)),
             Place::Order => line(format_args!("{}", words.order)),
@@ -558,11 +551,8 @@ impl FlizzerTracker {
             Place::Group => line(format_args!("{}", (words.groups)(self.group))),
             Place::Song | Place::Grid | Place::Help => line(format_args!("{}", words.song)),
         };
-        match self.place {
-            Place::Home if self.file.is_some() => show(&View::new(Name(label.as_str()), list)),
-            Place::Instrument => show(&View::new(Name(label.as_str()), list)),
-            _ => show(&View::new(label.as_str(), list)),
-        }
+        let is_own = self.place == Place::Instrument || self.place == Place::Home && self.file.is_some();
+        show(&View::new(if is_own { Name(label.as_str()).into() } else { Label::from(label.as_str()) }, list));
     }
 }
 
@@ -596,65 +586,72 @@ impl App for FlizzerTracker {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::ALL;
+    const HAS_LINKS: bool = false;
+    const FILES: &'static [Shipped] = &[
+        Shipped::new("example.fzt", include_bytes!("example.fzt")),
+        Shipped::new("help.en.txt", help::ENGLISH.as_bytes()),
+        Shipped::new("help.pt.txt", help::PORTUGUESE.as_bytes()),
+    ];
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
-            song: Song::default(),
-            player: Player::default(),
-            file: None,
-            has_changed: false,
-            is_kept: false,
-            place: Place::Home,
-            selections: [0; Place::COUNT],
-            help: Scroll::default(),
-            over: None,
-            wish: None,
-            cursor: Cursor::default(),
-            is_editing: false,
-            from: Place::Home,
-            note: MIDDLE,
-            instrument: 0,
-            volume: NEW_VOLUME,
-            clipboard: None,
-            group: Group::Wave,
-            step: 0,
-            hears: MIDDLE,
-            is_on_pin: file::is_on_pin(with.files),
-            wakes: None,
-            seen: (0, 0),
-        };
+    #[expect(clippy::declare_interior_mutable_const, reason = "it is only what the one place of the app begins with")]
+    const CLOSED: Option<Self> = Some(Self {
+        song: Song::NEW,
+        player: Player::NEW,
+        file: None,
+        has_changed: false,
+        is_kept: false,
+        place: Place::Home,
+        selections: [0; Place::COUNT],
+        help: Help::new(),
+        over: None,
+        wish: None,
+        cursor: Cursor::START,
+        is_editing: false,
+        from: Place::Home,
+        note: MIDDLE,
+        instrument: 0,
+        volume: NEW_VOLUME,
+        clipboard: None,
+        group: Group::Wave,
+        step: 0,
+        hears: MIDDLE,
+        wakes: None,
+        seen: (0, 0),
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
         if file::has_kept(with.files) {
-            match file::read_kept(with.files, &mut app.song) {
+            match file::read_kept(with.files, &mut self.song) {
                 Ok(from) => {
-                    (app.file, app.has_changed, app.is_kept) = (from, true, true);
-                    app.tell(Notice::Kept);
+                    (self.file, self.has_changed, self.is_kept) = (from, true, true);
+                    self.tell(Notice::Kept);
                 }
                 Err(fault) => {
-                    app.tell(Notice::File(fault));
+                    self.tell(Notice::File(fault));
                 }
             }
         }
-        let Some(file) = file.map(|file| line(format_args!("{file}"))) else { return app };
+        let Some(file) = file.map(|file| line(format_args!("{file}"))) else { return };
         if name_of(file.as_str(), file::INSTRUMENT) == name_of(file.as_str(), "") {
-            app.replace_song(Doubt::Open(file), with);
-        } else {
-            app.over = None;
-            // It takes no place of another one.
-            let last = app.song.instruments().len() as u8 - 1;
-            match app.song.add_instrument() {
-                Some(new) => app.instrument = new,
-                None if app.song.instrument(last) == Some(&Instrument::NEW) => app.instrument = last,
-                None => {
-                    app.tell(Notice::InstrumentsFull);
-                    return app;
-                }
-            }
-            app.place = Place::Instrument;
-            app.load_instrument(&file, with);
+            self.replace_song(Doubt::Open(file), with);
+            return;
         }
-        app
+        self.over = None;
+        // It takes no place of another one.
+        let last = self.song.instruments().len() as u8 - 1;
+        match self.song.add_instrument() {
+            Some(new) => self.instrument = new,
+            None if self.song.instrument(last) == Some(&Instrument::NEW) => self.instrument = last,
+            None => {
+                self.tell(Notice::InstrumentsFull);
+                return;
+            }
+        }
+        self.place = Place::Instrument;
+        self.load_instrument(&file, with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -670,7 +667,7 @@ impl App for FlizzerTracker {
                 show(&View::new("", Content::Drawing(&draw)));
             }
             Place::Help => {
-                show(&View::new(words.help, Content::Page(Page::new(words.all_help, &self.help))));
+                show(&View::new(words.help, Content::Page(Page::new(self.help.text(), &self.help.scroll))));
             }
             _ => self.show_list(language, show),
         }
@@ -700,7 +697,7 @@ impl App for FlizzerTracker {
         match self.place {
             Place::Grid => self.touch_grid(touch, with),
             Place::Help => {
-                self.help.touch(touch);
+                self.help.scroll.touch(touch);
                 Change::Stay
             }
             _ => self.touch_list(touch, is_ok, with),

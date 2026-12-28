@@ -7,17 +7,28 @@ use oxiflipper_files::{Field, Line, Reader, Writer, header};
 ///
 /// Neither call waits. What is kept counts at once, and the store writes it down when it has the time.
 pub trait Store {
-    /// Shows the text that has this name, in one piece or in several. When there is none, it shows nothing.
+    /// Shows what has this name, in one piece or in several. When there is none, it shows nothing.
     fn show(&self, name: &str, text: &mut dyn FnMut(&[u8]));
 
-    /// Keeps a text under this name, in the place of the one before. `fill` writes what comes next at the start of what
+    /// Keeps something under this name, in the place of the one before. `fill` writes what comes next at the start of what
     /// it gets, and says how much, until it is none. When all of it does not fit, the one before stays.
     fn keep(&self, name: &str, fill: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Unkept>;
+
+    /// How many bytes nobody uses, beside all that is kept here.
+    fn free(&self) -> usize;
+
+    /// Something is kept here that could not be written down, so it counts only until the device turns off.
+    fn is_failing(&self) -> bool;
 }
 
-/// There is no room for the settings, so the ones from before are what the device starts with the next time.
+/// Why something is not kept. What was there before stays.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Unkept;
+pub enum Unkept {
+    /// Others are to be written down first, which takes a moment. Later there is room for it.
+    NotYet,
+    /// It is longer than what has this name may be, or nothing has this name.
+    Never,
+}
 
 /// The settings of an area. What a person never changed is what `Default` says.
 pub trait Stored: Default {

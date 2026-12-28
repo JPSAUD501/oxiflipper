@@ -14,6 +14,7 @@ oxiflipper-area-infrared = { path = "../../areas/infrared" }
 oxiflipper-area-nfc = { path = "../../areas/nfc" }
 oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
+oxiflipper-chat.workspace = true
 oxiflipper-cc1101 = { path = "../cc1101" }
 oxiflipper-console.workspace = true
 oxiflipper-design.workspace = true
@@ -25,17 +26,18 @@ oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
 oxiflipper-signal.workspace = true
-oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-tags.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 
 [dev-dependencies]
 oxiflipper-catalog.workspace = true
+oxiflipper-ears.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
 oxiflipper-pretend.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
 
 [lints]
 workspace = true

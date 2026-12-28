@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::Entry;
 use oxiflipper_stays::Stays;
+
+use crate::Entry;
 
 /// What decides which animations may play now.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]

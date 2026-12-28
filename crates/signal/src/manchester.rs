@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::Level;
+use crate::{Joined, Level, Pulse};
 
-/// Reads a code where each bit is one half low and one half high.
+/// Reads and writes a code where each bit is one half low and one half high.
 ///
-/// Which order of the halves is a 1 depends on the protocol, so this gives the level of the first half.
+/// Which order of the halves is a 1 depends on the protocol, so a bit is the level of its first half here.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Manchester {
     is_inside: bool,
@@ -42,5 +42,10 @@ impl Manchester {
             }
             (false, Width::Whole) => Err(OutOfStep),
         }
+    }
+
+    /// The way back: what sends these bits, where each half lasts so many microseconds.
+    pub fn pulses(bits: impl IntoIterator<Item = Level>, half: u32) -> impl Iterator<Item = Pulse> {
+        Joined::new(bits.into_iter().flat_map(move |first| [Pulse::new(first, half), Pulse::new(!first, half)]))
     }
 }

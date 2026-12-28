@@ -97,10 +97,9 @@ fn a_card_that_says_no_is_asked_again() {
     let mut stage = open(Slot::new(Card::In(&[])), Turn::Landscape);
     draw_line(&mut stage);
     stage.change_slot(|slot| slot.trouble = Some(Trouble::Full));
-    // The menu begins at the warning, and OK says why.
-    press(&mut stage, &[Key::Back, Key::Ok]);
+    press(&mut stage, &[Key::Back, Key::Down, Key::Ok]);
     stage.change_slot(|slot| slot.trouble = None);
-    press(&mut stage, &[Key::Back, Key::Back]);
+    press(&mut stage, &[Key::Ok, Key::Back]);
     assert!(stage.has_left());
     assert_eq!(dark(&again(&stage, Turn::Landscape)), 4);
 }

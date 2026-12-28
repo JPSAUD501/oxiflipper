@@ -9,6 +9,7 @@ use crate::{
     keys::{Key, Turn},
     letters::Weight,
     list::{EARLY_LEFT, EARLY_RIGHT, TO_DOWN, TO_LEFT, TO_RIGHT, TO_UP},
+    theme::Theme,
     toward::Toward,
 };
 
@@ -97,6 +98,8 @@ pub struct Moment {
     pub name_late: u32,
     /// For how long OK is down, on its way to a hold.
     pub ok_down_for: u32,
+    /// For how long OK is held since then. There is none while it is not.
+    pub ok_held_for: Option<u32>,
     /// The long names that the person already read: see [`Frame::names_read`]. They rest at their end from the start.
     pub names_read: NamesRead,
     /// Whoever looks reads all of a name at once, as a program does. None has to go by first.
@@ -123,6 +126,8 @@ pub struct Canvas<'f> {
     /// Where it is on the display. It may go past `visible`.
     part: Area,
     visible: Area,
+    /// None for our own letters and icons.
+    pub(crate) theme: Option<&'f Theme<'f>>,
 }
 
 /// Which way dots go, as the person sees them.
@@ -152,7 +157,7 @@ const fn apart(dots: u32) -> u16 {
 impl<'f> Canvas<'f> {
     pub fn new(frame: &'f mut Frame, turn: Turn, moment: Moment) -> Self {
         let top = Toward::of(turn);
-        Self { frame, held: turn, top, ink: Ink::Dark, moment, part: top.whole(), visible: top.whole() }
+        Self { frame, held: turn, top, ink: Ink::Dark, moment, part: top.whole(), visible: top.whole(), theme: None }
     }
 
     pub fn part(&mut self, area: Area) -> Canvas<'_> {
@@ -177,7 +182,20 @@ impl<'f> Canvas<'f> {
     /// All of the display, as whoever holds it upright sees it, however it is held now. For what only has that shape:
     /// see [`Turn::upright`] for its keys.
     pub fn upright(&mut self) -> Canvas<'_> {
-        Canvas::new(self.frame, Turn::Portrait, self.moment)
+        Canvas::new(self.frame, Turn::Portrait, self.moment).in_theme(self.theme)
+    }
+
+    /// All of the display, as whoever turns it to have the keys on the right sees it, however it is held now. For a wide
+    /// picture that would lose its dots in portrait. What a key means there is what was [pressed](Turn::pressed).
+    pub fn landscape(&mut self) -> Canvas<'_> {
+        Canvas::new(self.frame, Turn::Landscape, self.moment)
+    }
+
+    /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
+    /// as the display.
+    pub fn sideways(&mut self) -> Canvas<'_> {
+        let turn = if self.turn() == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
+        Canvas::new(self.frame, turn, self.moment)
     }
 
     pub const fn area(&self) -> Area {
@@ -247,6 +265,15 @@ impl<'f> Canvas<'f> {
         }
         if !is_clean {
             self.frame.worsen(Fit::Broken);
+        }
+    }
+
+    /// The same for one column of a theme. It is in sight, and where it falls on something dark the picture is not broken:
+    /// whether that can be is decided with our letters.
+    pub(crate) fn column(&mut self, x: i32, y: i32, dots: u16) {
+        let (x, y) = (self.part.x.saturating_add(x), self.part.y.saturating_add(y));
+        if dots != 0 {
+            self.dots(x, y, dots, Way::Down);
         }
     }
 
@@ -397,7 +424,7 @@ impl<'f> Canvas<'f> {
     /// For the words of a key: there have to be some, and all of them can be read.
     pub(crate) fn need_words(&mut self, words: &str) {
         let is_read = |letter: char| letter == ' ' || Weight::Regular.has(letter);
-        if words.trim().is_empty() || !words.chars().all(is_read) {
+        if words.bytes().all(|byte| byte == b' ') || !words.chars().all(is_read) {
             self.worsen(Fit::Broken);
         }
     }

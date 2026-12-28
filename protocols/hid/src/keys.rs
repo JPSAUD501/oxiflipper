@@ -171,6 +171,10 @@ impl Buttons {
     /// The wheel, pressed.
     pub const MIDDLE: Self = Self(1 << 2);
 
+    pub const fn new(bits: u8) -> Self {
+        Self(bits)
+    }
+
     pub const fn bits(self) -> u8 {
         self.0
     }

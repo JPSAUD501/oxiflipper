@@ -4,8 +4,8 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules", "firmware/rescue",
-    "tools/budget", "tools/bundle", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder",
-    "tools/oxi",
+    "tools/budget", "tools/bundle", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
+    "tools/oracle/recorder", "tools/oxi",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
@@ -25,30 +25,39 @@ oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-apps = { path = "crates/apps" }
 oxiflipper-arcade = { path = "crates/arcade" }
+oxiflipper-archive = { path = "crates/archive" }
+oxiflipper-bridge = { path = "crates/bridge" }
 oxiflipper-calls = { path = "crates/calls" }
 oxiflipper-card = { path = "crates/card" }
 oxiflipper-cards = { path = "crates/cards" }
 oxiflipper-catalog = { path = "crates/catalog" }
+oxiflipper-chat = { path = "crates/chat" }
+oxiflipper-choices = { path = "crates/choices" }
 oxiflipper-client = { path = "crates/client" }
 oxiflipper-codes = { path = "crates/codes" }
 oxiflipper-console = { path = "crates/console" }
 oxiflipper-design = { path = "crates/design" }
 oxiflipper-device = { path = "crates/device" }
 oxiflipper-e0c6s46 = { path = "crates/e0c6s46" }
+oxiflipper-ears = { path = "crates/ears" }
 oxiflipper-edges = { path = "crates/edges" }
 oxiflipper-expansion = { path = "protocols/expansion" }
 oxiflipper-files = { path = "crates/files" }
+oxiflipper-foreman = { path = "crates/foreman" }
 oxiflipper-gallery = { path = "crates/gallery" }
 oxiflipper-golden = { path = "crates/golden" }
 oxiflipper-hash = { path = "crates/hash" }
 oxiflipper-header = { path = "crates/header" }
-oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kept = { path = "crates/kept" }
+oxiflipper-keypad = { path = "crates/keypad" }
 oxiflipper-kit = { path = "crates/kit" }
 oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
+oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
 oxiflipper-pack = { path = "tools/modules" }
+oxiflipper-packages = { path = "crates/packages" }
+oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
 oxiflipper-ports = { path = "crates/ports" }
@@ -70,13 +79,18 @@ oxiflipper-storage = { path = "crates/storage" }
 oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
+oxiflipper-terminal = { path = "crates/terminal" }
+oxiflipper-themes = { path = "crates/themes" }
+oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
+oxiflipper-typist = { path = "crates/typist" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
+oxiflipper-updating = { path = "crates/updating" }
 oxiflipper-usb = { path = "crates/usb" }
 oxiflipper-viewer = { path = "crates/viewer" }
 oxiflipper-voice = { path = "crates/voice" }
@@ -106,9 +120,23 @@ unused_must_use = "deny"
 undocumented_unsafe_blocks = "deny"
 unwrap_used = "deny"
 
-# The tests draw thousands of pictures. This way they take a fifth of the time, and still check what they assert.
+# The tests draw thousands of pictures, so they need some of it, and still check what they assert. With 2 they take twice as
+# long to build and hardly less to run.
 [profile.dev]
+opt-level = 1
+# Enough to say where a panic came from.
+debug = "line-tables-only"
+
+# It cuts the power at each of thousands of writes.
+[profile.dev.package.oxiflipper-update]
 opt-level = 2
+
+# These two mostly wait for a link, and are the slowest to build: they bring libraries that are made of generics.
+[profile.dev.package.oxiflipper-client]
+opt-level = 0
+
+[profile.dev.package.oxiflipper-oxi]
+opt-level = 0
 
 # Size decides what fits beside the radio stack.
 [profile.release]
@@ -139,11 +167,29 @@ opt-level = "z"
 [profile.release.package.oxiflipper-kept]
 opt-level = "z"
 
+# It goes through a theme when the person chooses one, and once at the start.
+[profile.release.package.oxiflipper-theme]
+opt-level = "z"
+
 # Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
 [profile.release.package.oxiflipper-flipbip]
 opt-level = "z"
 
 [profile.release.package.k256]
+opt-level = "z"
+
+# For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
+# code takes a sixth less. What is only for a debugger would make the library ten times as large.
+[profile.apps]
+inherits = "release"
+debug = false
+opt-level = "z"
+
+# They wait for the card or for a person, whatever they do.
+[profile.release.package.oxiflipper-sandbox]
+opt-level = "z"
+
+[profile.release.package.oxiflipper-trash]
 opt-level = "z"
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.

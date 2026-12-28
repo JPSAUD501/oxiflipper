@@ -113,7 +113,10 @@ impl<D: Device, C: Card> Commands for AboutCommands<D, C> {
         page.text(COLOR).padded(PICTURE.get(run.line).unwrap_or(&""), WIDTH);
         match run.line {
             11 => {
-                let space = self.card.storage().await.space().await;
+                let space = match self.card.storage().await {
+                    Ok(mut storage) => storage.space().await,
+                    Err(error) => Err(error),
+                };
                 match space {
                     Ok(space) => {
                         title(page, "Disk (/ext)");

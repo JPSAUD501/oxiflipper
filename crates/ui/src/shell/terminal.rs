@@ -7,7 +7,7 @@ use oxiflipper_design::Signal;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 
 use super::{ACTED, App, Shell};
-use crate::work::{By, Permit, Work as _};
+use crate::work::{By, Permit, Program, Work as _};
 
 /// A command that does more than read, or that did a moment ago.
 pub(super) struct Typed {
@@ -45,7 +45,7 @@ impl<A: App> Shell<A> {
     /// For the command that [`Shell::terminal`] was told of last. It has none when it only listens.
     pub fn permit_terminal(&self) -> Option<Permit> {
         let effect = self.typed.as_ref()?.does.filter(|effect| *effect > Effect::Listens)?;
-        Some(Permit::new(By::Agent, effect))
+        Some(Permit::new(By::Agent, effect, &Program::default()))
     }
 
     /// Whether the person has something in the area of this name that is saved nowhere, and a command would take its place.

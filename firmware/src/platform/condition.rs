@@ -3,6 +3,7 @@
 //! What the device knows about itself, from the date and the battery. Neither waits for the other.
 
 use oxiflipper_design::Text;
+use oxiflipper_parts::gauge::is_tired;
 use oxiflipper_services::{
     battery::Use,
     calendar::{seconds, weekday},
@@ -12,7 +13,7 @@ use oxiflipper_ui::{
     settings::{Clock, Hours, Midnight},
 };
 
-use crate::{calendar, power};
+use crate::{calendar, clock, power};
 
 /// From 1970 to 2000, in seconds.
 const UNTIL_2000: u64 = 946_684_800;
@@ -26,12 +27,14 @@ pub fn now(clock: &Clock) -> Condition {
         charging: known.battery.is_some_and(|(_, does)| does == Use::Charging),
         has_cable: known.has_cable,
         is_limited: known.is_limited,
+        is_battery_tired: known.battery.is_some_and(|(reading, _)| is_tired(reading.health.into())),
         ..Condition::default()
     };
     let stamp = calendar::now();
     // A clock that lost its power starts in 2000, and nobody has set one to that year.
     let Some(moment) = seconds(stamp).filter(|_| stamp.year > 2000) else { return condition };
     let (time, half) = face(stamp.hour, stamp.minute, clock);
+    let time = if clock::is_exact() { time } else { Text::from_format(format_args!("~{}", time.as_str())) };
     Condition {
         time,
         seconds: stamp.second,

@@ -258,6 +258,11 @@ impl Way {
         *self.top_mut() = Place::new(screen);
     }
 
+    /// Whether nothing is under the one that the person sees.
+    pub const fn is_first(&self) -> bool {
+        self.count == 1
+    }
+
     /// Whether there is one to go back to.
     pub const fn pop(&mut self) -> bool {
         let is_there = self.count > 1;

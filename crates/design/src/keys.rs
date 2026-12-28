@@ -279,6 +279,12 @@ impl Keys {
             .filter(|down| !matches!(down.begins, Begins::OnlyPressed | Begins::UntilUp))?;
         Some((down.key, since(down.since, now).min(HOLD)))
     }
+
+    /// For how long OK stays down after it counted as held.
+    pub fn ok_held_for(&self, now: u32) -> Option<u32> {
+        let down = self.down.filter(|down| down.key == Key::Ok)?;
+        down.last.map(|last| since(last, now))
+    }
 }
 
 impl Down {

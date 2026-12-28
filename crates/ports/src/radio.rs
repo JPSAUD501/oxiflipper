@@ -21,7 +21,8 @@ pub trait Radio {
     /// What hears the pulses on the frequency that it was tuned to, and what says meanwhile how loud it is there.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
 
-    /// Whether a radio outside answers now. It gives the module power for as long as somebody asks.
+    /// Whether a radio outside answers now, also one that was plugged in after the job began. The module has power for as
+    /// long as the job has the radio. It ends what the radio outside was doing.
     fn has_module(&mut self) -> bool;
 
     /// What sends pulses on that frequency. Its carrier is the frequency, for the whole of each wave.
@@ -47,7 +48,8 @@ pub struct Tuning<'a> {
 /// Which radio to use.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Antenna {
-    /// The one outside when it answers, and the one inside when not.
+    /// The one outside when it answers, and the one inside when not. One that did not answer is asked again only after a
+    /// while, so a module that was just plugged in may miss one [`Radio::tune`].
     Automatic,
     Inside,
     /// Never the one inside in its place.

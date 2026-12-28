@@ -86,30 +86,30 @@ impl ListenOption {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum RadioOption {
     Module,
+    ModulePin,
     Region,
     Frequencies,
     Gps,
+    GpsPins,
     /// How it goes with it, while it is on.
     GpsNow,
     CounterStep,
     NameByKind,
     DataPin,
-    ModulePin,
-    GpsPins,
 }
 
 impl RadioOption {
     const ALL: [Self; 10] = [
         Self::Module,
+        Self::ModulePin,
         Self::Region,
         Self::Frequencies,
         Self::Gps,
+        Self::GpsPins,
         Self::GpsNow,
         Self::CounterStep,
         Self::NameByKind,
         Self::DataPin,
-        Self::ModulePin,
-        Self::GpsPins,
     ];
 }
 
@@ -146,7 +146,7 @@ fn between(band: &Band, wait: u8, sight: &Sight<'_, Options>) -> Text<80> {
         minutes => Text::<24>::from_format(format_args!(", {} {minutes} min", sight.say(Both("wait", "espere")))),
     };
     Text::from_format(format_args!(
-        "{} {to} {} MHz, {} dBm, {}%{}",
+        "{} {to} {}\u{a0}MHz, {}\u{a0}dBm, {}%{}",
         number(band.from).as_str(),
         number(band.to).as_str(),
         band.power,
@@ -495,6 +495,8 @@ impl Subghz {
                     Both("Sensors", "Sensores"),
                     Both("Princeton", "Princeton"),
                     Both("Nice Flor-S", "Nice Flor-S"),
+                    Both("Weather", "Clima"),
+                    Both("Tires", "Pneus"),
                 ];
                 let ignored = sight.options.is_ignored();
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {

@@ -116,6 +116,8 @@ impl Ibutton {
         let kind = self.key().map_or("", |key| w::kind_name(key.protocol()));
         let (heading, body) = match (there, part) {
             _ if was_other => (Line::of(sight.say(w::ANOTHER_KEY)), w::NOTHING_WRITTEN),
+            (None, Part::Number) if self.is_unfed => (Line::of(sight.say(w::PUT_OTHER)), w::UNFED),
+            (None, Part::Memory) if self.is_unfed => (w::put_other(kind, language), w::UNFED),
             (None, Part::Number) => (Line::of(sight.say(w::PUT_OTHER)), w::IT_LOSES_ALL),
             (None, Part::Memory) => (w::put_other(kind, language), w::MEMORY_GOES),
             (Some(rom), _) if self.is_own(rom) => (Line::of(sight.say(w::SAME)), w::PUT_THE_OTHER),
@@ -190,6 +192,8 @@ impl Ibutton {
                     }
                     (End::MemoryCopied, _) => (true, w::MEMORY_COPIED, sight.say(w::NUMBER_STAYED)),
                     (End::Same, _) => (true, w::SAME, sight.say(w::NOTHING_CHANGED)),
+                    (End::NoChange, _) if self.is_unfed => (false, w::NO_CHANGE, sight.say(w::UNFED)),
+                    (End::NoKey, _) if self.is_unfed => (false, w::NO_KEY, sight.say(w::UNFED)),
                     (End::NoChange, Part::Number) => (false, w::NO_CHANGE, sight.say(w::NO_BLANK)),
                     (End::NoChange, Part::Memory) => (false, w::NO_CHANGE, sight.say(w::LOCKED)),
                     (End::NoKey, _) => (false, w::NO_KEY, sight.say(w::PRESS_IT)),
@@ -224,6 +228,10 @@ impl Ibutton {
             }
             Told::Found(found) => {
                 match (&mut self.screen, found) {
+                    (_, Found::Unfed(now)) => {
+                        self.is_unfed = now;
+                        return Change::Progress.into();
+                    }
                     (Screen::CopyReady { there, .. }, Found::There(now)) => {
                         *there = now;
                         return Change::Corrected.into();

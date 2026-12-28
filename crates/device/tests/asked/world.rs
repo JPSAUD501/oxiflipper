@@ -906,6 +906,10 @@ impl SubGhz for Remotes {
         put(text, into)
     }
 
+    fn chat_trouble(&mut self) -> Option<subghz::ChatTrouble> {
+        None
+    }
+
     async fn encrypt(&mut self, what: Plain, from: &str, to: &str, iv: &[u8; 16]) -> Result<(), NotEncrypted> {
         if what == Plain::Keys {
             self.world.note(format!("read keys {from}"));

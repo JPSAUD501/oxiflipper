@@ -15,7 +15,6 @@
 #![forbid(unsafe_code)]
 
 mod boot;
-mod crc;
 mod disk;
 mod find;
 mod flash;
@@ -25,15 +24,16 @@ mod program;
 mod text;
 mod wait;
 
+pub use oxiflipper_hash::Crc32 as Crc;
+
 pub use boot::{Mode, Notes, Seen, Start, start};
-pub use crc::Crc;
 pub use disk::{Disk, Folder, Node, Trouble};
 pub use find::{find_updater, on_card};
 pub use flash::{Flash, NotWritten, PAGE, PIECES, Page, Piece, Torn, Vectors};
 pub use journal::{Journal, Path, State};
 pub use package::{Options, Package, PackageReader, Radio, Unread};
-pub use program::Program;
-pub use text::Text;
+pub use program::{Marked, Program};
+pub use text::{Digits, Text};
 pub use wait::finish;
 
 /// The file in the root of the card that says which package to install. Upstream has the same one.
@@ -44,5 +44,5 @@ pub const PACKAGES: &str = "update";
 pub const DESCRIPTION: &str = "update.fuf";
 /// Where the last updater left itself on the card, for a package that has none of ours.
 pub const SPARE: &str = "update/.updater";
-/// The most that an updater can have. Upstream takes up to 128 KB, and starts ours too.
+/// The most that an updater can have. Upstream starts ours too, and first takes as much memory in one piece.
 pub const LARGEST_UPDATER: usize = 128 * 1024;

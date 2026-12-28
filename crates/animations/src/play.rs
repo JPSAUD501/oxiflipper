@@ -114,9 +114,9 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
 
     /// It is no secret, so the clock does where there are no numbers for a moment.
     fn chance(&self) -> [u8; 4] {
-        let mut bytes = self.now().to_le_bytes();
-        let _ = self.tools.random.fill(&mut bytes);
-        bytes
+        let mut bytes = [0; 4];
+        // Nobody is harmed by one that can be guessed, so the time does when there is no other.
+        if self.tools.random.fill(&mut bytes).is_err() { self.now().to_le_bytes() } else { bytes }
     }
 
     async fn says(&self, piece: Piece) {

@@ -15,3 +15,10 @@ mod wire;
 pub use frame::{Envelope, Frame, Full, Inbox, LARGEST, Outbox};
 pub use messages::*;
 pub use wire::{Broken, Kept, Read, Value, Write, Writer, read};
+
+/// How long a program that the person stopped with Back can do no more than read, in milliseconds. It is what
+/// `again_after_ms` of a `STOPPED_BY_PERSON` starts from, on every link and on the display.
+///
+/// What tries again by itself, with pauses of 1, 2 and 4 seconds, has given up by then, and the person had the time to see
+/// who it was. Whoever tells an agent to go on needs about as long to type it, so they do not notice.
+pub const REFUSED_FOR: u32 = 10_000;

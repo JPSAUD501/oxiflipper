@@ -10,10 +10,6 @@ use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
 use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
 
 pub type System = oxiflipper_catalog::System<Small>;
-#[allow(
-    dead_code,
-    reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
-)]
 pub type Held = oxiflipper_catalog::Held<Small>;
 
 pub struct Device {
@@ -59,13 +55,15 @@ impl Device {
     }
 
     /// What is to be done next. The first screen looks for its rows each time that it is on, and has none here.
-    #[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them do work")]
     pub fn order(&mut self, mut begin: impl FnMut(&Ticket) -> Option<u32>) -> Option<Order<Work>> {
         loop {
             let order = self.next(&mut begin)?;
             let Work::Home(work) = &order.work else { return Some(order) };
-            let is_first_start = matches!(work, home::Work::Things);
-            let found = if is_first_start { home::Found::Things(false) } else { home::Found::Count(0) };
+            let found = match work {
+                home::Work::Things => home::Found::Things(false),
+                home::Work::Waits => home::Found::Waits(home::Waits { is_read: true, ..Default::default() }),
+                _ => home::Found::Count(0),
+            };
             self.shell.tell(order.number, Told::Found(Found::Home(found)));
             self.shell.tell(order.number, Told::Over(Ending::Done));
         }
@@ -77,15 +75,13 @@ impl Device {
         Some(self.whole(order))
     }
 
-    /// What is to begin beside it.
-    #[allow(dead_code, reason = "see `order`")]
+    /// What is to go on beside the screen.
     pub fn order_beside(&mut self, begin: impl FnMut(Beside, &Ticket) -> Option<u32>) -> Option<Order<Work>> {
         let order = self.shell.order_beside(begin)?;
         Some(self.whole(order))
     }
 
-    /// What a job that goes on is to go on with, once.
-    #[allow(dead_code, reason = "see `order`")]
+    /// Another value for a work that goes on.
     pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
         let order = self.shell.change(number)?;
         Some(self.whole(order))
@@ -97,7 +93,6 @@ impl Device {
     }
 
     /// The link takes what a program asks for.
-    #[allow(dead_code, reason = "see `order`")]
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<Work>, ProblemCode> {
         let order = self.shell.ask(number, request, yes)?;
         Ok(self.whole(order))
@@ -109,7 +104,6 @@ impl Device {
     }
 
     /// Every row of the screen that is on, and whether it is the selected one. A program reads a long list in parts.
-    #[allow(dead_code, reason = "each file of tests is a program of its own, and not all of them read rows")]
     pub fn rows(&mut self) -> Vec<(String, bool)> {
         let text = |row: &ScreenRow<'_>| (row.text.map_or("", |text| text.text).to_owned(), row.is_selected);
         let mut all = Vec::new();
@@ -125,7 +119,6 @@ impl Device {
         }
     }
 
-    #[allow(dead_code, reason = "see `rows`")]
     pub fn selected(&mut self) -> String {
         self.rows().into_iter().find(|(_, is_selected)| *is_selected).expect("one is selected").0
     }

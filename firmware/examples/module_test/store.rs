@@ -4,6 +4,7 @@
 //! a time.
 
 use core::{
+    alloc::Layout,
     cell::{Cell, RefCell},
     ops::Deref,
 };
@@ -58,9 +59,12 @@ impl Store {
         Ok(())
     }
 
-    /// Whether another part has no room beside the one that is there, which goes on as before.
+    /// Whether another part is refused when the largest gap beside the one that is there is taken too, and that one goes on
+    /// as before.
     pub async fn is_full(&self) -> bool {
         let Some(here) = self.code() else { return false };
+        let largest = (0..).map_while(|number| self.arena.gap(number)).map(|gap| gap.len()).max().unwrap_or(0);
+        let _rest = Layout::from_size_align(largest, 1).ok().and_then(|rest| self.arena.block(rest));
         let free = self.arena.free();
         for other in opened().filter(|other| *other != here.what()) {
             let refused = self.arena.load(&made::MANIFEST, other, &mut Stored::new(other)).await;
@@ -98,6 +102,10 @@ impl Memory for Lent {
 
     fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere> {
         Rooms(&self.0.arena).place()
+    }
+
+    fn first<T: Stays + Default>(&mut self) -> Self::Place<T> {
+        Rooms(&self.0.arena).first()
     }
 
     fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {

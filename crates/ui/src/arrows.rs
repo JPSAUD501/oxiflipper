@@ -7,6 +7,7 @@ use oxiflipper_design::{Key, Text};
 use crate::{
     dolphin::Dolphin,
     favorites::{Favorites, Target},
+    look::Digest,
 };
 
 /// One of the eight.
@@ -77,7 +78,17 @@ impl Arrows {
     }
 
     pub fn reset(&mut self) {
-        *self = Self { is_new: true, ..Self::default() };
+        for (target, arrow) in self.targets.iter_mut().zip(Arrow::ALL) {
+            *target = arrow.first();
+        }
+        self.is_new = true;
+    }
+
+    /// Another number whenever one of them opens something else, for whoever read them.
+    pub fn revision(&self) -> u32 {
+        let mut digest = Digest::new();
+        self.targets.iter().for_each(|target| digest.add(&target.as_ref().map_or(0, Target::id).to_le_bytes()));
+        digest.sum()
     }
 
     /// Whether they are to be written, once.

@@ -27,7 +27,7 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
 }
 
 impl Visit for Pictures<'_> {
-    fn visit<A: App>(&mut self) {
+    fn visit<A: App + 'static>(&mut self) {
         if self.result.is_ok() {
             self.result = self.draw::<A>();
         }
@@ -35,7 +35,7 @@ impl Visit for Pictures<'_> {
 }
 
 impl Pictures<'_> {
-    fn draw<A: App>(&mut self) -> Result<(), Box<dyn Error>> {
+    fn draw<A: App + 'static>(&mut self) -> Result<(), Box<dyn Error>> {
         let id = A::ABOUT.id;
         for (language, suffix) in [(Language::English, "en"), (Language::Portuguese, "pt-BR")] {
             for (turn, held, columns) in [(Turn::Landscape, "landscape", 4), (Turn::Portrait, "portrait", 8)] {

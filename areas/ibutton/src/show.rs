@@ -70,8 +70,10 @@ impl Ibutton {
         match &self.screen {
             Screen::Read { seen, .. } => {
                 let (heading, body) = match seen {
+                    Seen::Nothing if self.is_unfed => (w::HOLD_TO_PINS, w::UNFED),
                     Seen::Nothing => (w::HOLD_TO_PINS, w::ON_THE_BACK),
                     Seen::Reading => (w::HOLD_STILL, w::READING),
+                    Seen::Something if self.is_unfed => (w::SOMETHING, w::UNFED),
                     Seen::Something => (w::SOMETHING, w::TURN_IT),
                 };
                 let message = message(Picture::Receiving(Icon::Key), sight.say(heading), sight.say(body));
@@ -262,8 +264,9 @@ impl Ibutton {
             give(row.detail(Detail::Chosen(is_here)));
         };
         let count = self.rows();
+        let hint = if self.is_unfed { w::UNFED } else { w::HOLD_ONE };
         let picture = if is_going { Picture::Receiving(Icon::Key) } else { Picture::Icon(Icon::Key) };
-        let empty = Some(message(picture, sight.say(w::NONE_YET), sight.say(w::HOLD_ONE)));
+        let empty = Some(message(picture, sight.say(w::NONE_YET), sight.say(hint)));
         let list = List { count, selected: within(selected, count), row: &row, empty };
         let view = View {
             back: is_going.then(|| sight.say(common::STOP)),

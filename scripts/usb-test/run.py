@@ -240,6 +240,10 @@ def ask_reader(computer: Computer, kind: int, data: bytes = b"") -> tuple[int, i
     message = struct.pack("<BIBB3x", kind, len(data), 0, 7) + data
     for at in range(0, len(message), 64):
         computer.write(1, message[at : at + 64])
+    return hear_reader(computer)
+
+
+def hear_reader(computer: Computer) -> tuple[int, int, bytes]:
     answer = computer.read(2)
     while len(answer) % 64 == 0:
         answer += computer.read(2)
@@ -250,19 +254,41 @@ def ask_reader(computer: Computer, kind: int, data: bytes = b"") -> tuple[int, i
 
 def card_reader(flipper: Flipper) -> None:
     with flipper.become(b"c") as computer:
-        # Nobody named it, it has no serial number, and it gives 5 V: see crates/usb/tests/roles.rs.
+        # It is one that computers know. Nobody named it, it has no serial number, it gives 5 V, and it has an endpoint
+        # for its news: see crates/usb/tests/roles.rs.
         found, wanted = computer.describe(), upstream("card-reader")
-        assert found["device"] == wanted["device"][:14] + bytes(3) + wanted["device"][17:], found
-        assert found["configuration"] == wanted["configuration"][:23] + b"\1" + wanted["configuration"][24:], found
+        device, whole = bytearray(wanted["device"]), bytearray(wanted["configuration"])
+        device[8:12], device[14:17] = b"\x6b\x07\x21\x3a", bytes(3)
+        whole[2], whole[13], whole[23] = len(whole) + 7, 3, 1
+        assert found["device"] == device, found
+        assert found["configuration"] == whole + b"\7\5\x83\3\x08\0\x10", found
+        assert computer.read(3) == b"\x50\3", "a card is in it"
         assert ask_reader(computer, 0x62) == (0, 0, b"\x3b\0")
-        # The second ends with its packet.
-        for length in (4, 54, 255):
-            question = b"\1" + os.urandom(length - 1)
-            assert ask_reader(computer, 0x6F, question) == (0, 0, bytes(byte ^ 0xFF for byte in question) + b"\x90\0")
+
+        def question(first: int, length: int) -> tuple[bytes, bytes]:
+            """A command with so many bytes, which wants all that there is, and what the card says to it."""
+            data = os.urandom(length - 6)
+            asked = bytes([first]) + os.urandom(3) + bytes([len(data)]) + data + b"\0"
+            return asked, bytes(byte ^ 0xFF for byte in asked[:256]) + b"\x90\0"
+
+        # The second ends with its packet, and the last is the longest one that there is.
+        for length in (7, 54, 255, 261):
+            asked, wanted = question(1, length)
+            assert ask_reader(computer, 0x6F, asked) == (0, 0, wanted)
+        # A slow one says so once a second, and one that is stopped says nothing more.
+        asked, wanted = question(9, 20)
+        assert ask_reader(computer, 0x6F, asked) == (0x80, 1, b"")
+        assert hear_reader(computer) == (0x80, 1, b"")
+        assert hear_reader(computer) == (0, 0, wanted)
+        assert ask_reader(computer, 0x6F, asked) == (0x80, 1, b"")
+        computer.tell(0x21, 1, 0x0700, 0)
+        assert ask_reader(computer, 0x72) == (0, 0, b"")
+        time.sleep(3)
         assert ask_reader(computer, 0x63) == (1, 0, b"")
         assert ask_reader(computer, 0x62) == (0, 0, b"\x3b\0")
-        ask_reader(computer, 0x6F, bytes(4))
-        assert ask_reader(computer, 0x65) == (2, 0, b""), "the card is out"
+        news = computer.start_read(3)
+        assert ask_reader(computer, 0x6F, bytes(5)) == (0, 0, b"\xff" * 5 + b"\x90\0")
+        assert computer.wait(news) == b"\x50\2", "the card is out"
         wait_until_gone(computer)
     flipper.is_command_line()
 

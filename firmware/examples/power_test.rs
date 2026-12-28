@@ -40,7 +40,6 @@ use oxiflipper_ui::{
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
-#[allow(dead_code, reason = "this needs only some of it")]
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
@@ -85,6 +84,8 @@ mod ports {
     pub mod clock;
     pub mod log;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]

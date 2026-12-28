@@ -193,11 +193,11 @@ message TagCopy {
   // that answers. A 125 kHz blank may say nothing at all: when it is empty, one that is silent is written too, and `had`
   // is then empty.
   bytes over = 5 [(size) = {bytes: 16}];
-  // The password that the one to be written has now, and for 125 kHz the one to lock the copy with. Four bytes, or empty
-  // for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count
-  // the wrong ones, so it hears it once, and only after it said no.
+  // The password of the one to be written, when it is not that of the card. Four bytes, or empty for none. 00000000 is a
+  // password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears
+  // it once, and only after it said no.
   bytes password = 6 [(size) = {bytes: 4}];
-  // For 125 kHz: the password to lock the copy with, or empty for none.
+  // For 125 kHz: the password to lock the copy with.
   bytes lock = 7 [(size) = {bytes: 4}];
 }
 

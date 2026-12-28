@@ -7,9 +7,9 @@ proptest! {
     #![proptest_config(ProptestConfig { cases: 200, ..ProptestConfig::default() })]
 
     /// Lines of any length and a reader that comes when it likes: every line is either read whole and in order, or
-    /// counted as lost. A tag of ten letters has at most the 40 bytes that a line keeps of it.
+    /// counted as lost.
     #[test]
-    fn each_line_is_read_or_counted(lines in vec((".{0,10}", ".{0,200}", 0u8..4), 1..200)) {
+    fn each_line_is_read_or_counted(lines in vec((".{0,12}", ".{0,200}", 0u8..4), 1..200)) {
         let mut log = Log::<512>::new();
         let mut reader = log.reader();
         let mut next = 0;

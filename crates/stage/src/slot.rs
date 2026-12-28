@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use oxiflipper_design::{Line, is_same_name};
-use oxiflipper_kit::{Card, Entry, Files, Over, Right, Rights, Trouble};
+use oxiflipper_kit::{Card, DateTime, Entry, Files, Over, Right, Rights, Space, Trouble, shipped_name};
 
 const TOP: &str = "/ext";
 /// What the card changes as one.
 const BLOCK: usize = 512;
+/// How large the card is.
+const TOTAL: u64 = 32_000_000_000;
 
 /// The slot with a card in memory. What the card does wrong is a value, so a test can ask for it.
 ///
@@ -17,6 +19,12 @@ pub struct Slot {
     files: BTreeMap<String, Vec<u8>>,
     /// Outside of the folder of the app, with their whole names.
     others: BTreeMap<String, Vec<u8>>,
+    /// Those that were made or that had a file once, each by a name as the files have it.
+    folders: BTreeSet<String>,
+    /// When a file or a folder was changed, for those that did it at a time that was known.
+    changed: BTreeMap<String, DateTime>,
+    /// What the clock says, which is what a file gets that is changed now.
+    pub now: Option<DateTime>,
     /// The folder of the app, once it is known which one that is.
     home: String,
     /// Every call gives this.
@@ -39,11 +47,24 @@ impl Slot {
         }
     }
 
+    /// This folder as a person finds it on the card. `folder` is as an app names it, so "" is its own.
+    pub(crate) fn place(&self, folder: &str) -> String {
+        let whole = if folder.starts_with('/') { folder.to_owned() } else { format!("{}/{folder}", self.home) };
+        whole.trim_start_matches(TOP).trim_matches('/').to_owned()
+    }
+
     /// This is the slot of the app with this folder.
     pub(crate) fn give_to(&mut self, folder: &str) {
         self.home = format!("{TOP}/apps_data/{folder}");
-        let others = std::mem::take(&mut self.others);
-        others.into_iter().for_each(|(name, text)| self.put(&name, &text));
+        let (others, folders) = (std::mem::take(&mut self.others), std::mem::take(&mut self.folders));
+        for (name, text) in others {
+            let changed = self.changed.remove(&name);
+            self.put_as(&name, text, changed);
+        }
+        for name in folders {
+            let name = self.own(&name).unwrap_or(&name).to_owned();
+            self.add_folder(&name);
+        }
     }
 
     /// Puts a file where the app cannot look for it by itself.
@@ -53,9 +74,35 @@ impl Slot {
     }
 
     pub fn put(&mut self, name: &str, text: &[u8]) {
+        self.put_as(name, text.to_vec(), self.now);
+    }
+
+    fn put_as(&mut self, name: &str, text: Vec<u8>, changed: Option<DateTime>) {
         let (name, is_own) = self.own(name).map_or((name, false), |own| (own, true));
+        let name = name.to_owned();
+        if let Some((folder, _)) = name.rsplit_once('/') {
+            self.add_folder(folder);
+        }
+        self.date(&name, changed);
         let files = if is_own { &mut self.files } else { &mut self.others };
-        files.insert(name.to_owned(), text.to_vec());
+        files.insert(name, text);
+    }
+
+    fn date(&mut self, name: &str, changed: Option<DateTime>) {
+        match changed {
+            Some(time) => self.changed.insert(name.to_owned(), time),
+            None => self.changed.remove(name),
+        };
+    }
+
+    /// With those that it is in.
+    fn add_folder(&mut self, name: &str) {
+        let ends = name.match_indices('/').map(|(at, _)| at).chain([name.len()]);
+        for folder in ends.map(|end| &name[..end]).filter(|folder| !matches!(*folder, "" | TOP)) {
+            if !self.folders.iter().any(|other| is_same_name(other, folder)) {
+                self.folders.insert(folder.to_owned());
+            }
+        }
     }
 
     pub fn bytes(&self, name: &str) -> Option<&[u8]> {
@@ -100,13 +147,24 @@ impl Slot {
         files.keys().find(|other| is_same_name(other, name)).cloned()
     }
 
+    fn find_folder(&self, name: &str) -> Option<String> {
+        let name = self.own(name).unwrap_or(name);
+        self.folders.iter().find(|other| is_same_name(other, name)).cloned()
+    }
+
+    /// Whether the card itself or the folder of the app is what this name is for.
+    fn is_top(&self, name: &str) -> bool {
+        name.is_empty() || is_same_name(name, TOP) || is_same_name(name, &self.home)
+    }
+
     pub(crate) fn has(&self, name: &str) -> bool {
-        self.find(name).is_some()
+        self.find(name).is_some() || self.find_folder(name).is_some()
     }
 
     fn file(&mut self, name: &str) -> Result<&mut Vec<u8>, Trouble> {
         self.is_there()?;
-        let name = self.find(name).ok_or(Trouble::Gone)?;
+        let is_folder = self.is_top(name) || self.find_folder(name).is_some();
+        let name = self.find(name).ok_or(if is_folder { Trouble::BadName } else { Trouble::Gone })?;
         let files = if name.starts_with('/') { &mut self.others } else { &mut self.files };
         files.get_mut(&name).ok_or(Trouble::Gone)
     }
@@ -119,18 +177,52 @@ impl Slot {
         if !is_name(plain) || files.keys().any(|file| inside(name, file).is_some()) {
             return Err(Trouble::BadName);
         }
-        if files.keys().any(|file| inside(file, name).is_some()) {
+        if self.find_folder(name).is_some() {
             return Err(Trouble::Taken);
         }
         Ok(name.to_owned())
     }
 
-    fn move_to(&mut self, name: &str, to: String) -> Result<(), Trouble> {
+    fn move_to(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
         let name = self.find(name).ok_or(Trouble::Gone)?;
         self.wear()?;
         let text = self.files.remove(&name).or_else(|| self.others.remove(&name)).ok_or(Trouble::Gone)?;
-        self.put(&to, &text);
+        let changed = self.changed.remove(&name);
+        self.put_as(to, text, changed);
         Ok(())
+    }
+
+    /// A folder goes with all that is in it.
+    fn move_folder(&mut self, folder: &str, to: &str) -> Result<(), Trouble> {
+        if inside(to, folder).is_some() {
+            return Err(Trouble::BadName);
+        }
+        self.wear()?;
+        self.folders.remove(folder);
+        let in_it = |name: &String| inside(name, folder).map(|rest| (name.clone(), format!("{to}/{rest}")));
+        let files: Vec<_> = self.files.keys().chain(self.others.keys()).filter_map(in_it).collect();
+        let folders: Vec<_> = self.folders.iter().filter_map(in_it).collect();
+        self.add_folder(to);
+        for (name, to) in folders {
+            self.folders.remove(&name);
+            self.add_folder(&to);
+        }
+        for (name, to) in files {
+            let text = self.files.remove(&name).or_else(|| self.others.remove(&name)).unwrap_or_default();
+            let changed = self.changed.remove(&name);
+            self.put_as(&to, text, changed);
+        }
+        Ok(())
+    }
+
+    /// All files and folders by their names, and the folders with a `/` at the end.
+    fn all(&self, is_own: bool) -> Vec<(String, u32)> {
+        let files = if is_own { &self.files } else { &self.others };
+        let folders = self.folders.iter().filter(|name| name.starts_with('/') != is_own);
+        let mut all: Vec<_> = folders.map(|name| (format!("{name}/"), 0)).collect();
+        all.extend(files.iter().map(|(name, text)| (name.clone(), text.len() as u32)));
+        all.sort();
+        all
     }
 }
 
@@ -152,35 +244,43 @@ impl Files for Slot {
     fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
         self.is_there()?;
         let own = if is_same_name(folder, &self.home) { Some("") } else { self.own(folder) };
-        let found: Vec<(String, &Vec<u8>)> = match own {
-            Some("") => self.files.iter().map(|(name, text)| (name.clone(), text)).collect(),
+        // What is in the folder, and by which name the card has it.
+        let found: Vec<(String, String, u32)> = match own {
+            Some("") => self.all(true).into_iter().map(|(name, size)| (name.clone(), name, size)).collect(),
             Some(own) => {
-                let inner = self.files.iter().filter_map(|(name, text)| Some((inside(name, own)?.to_owned(), text)));
-                inner.collect()
+                let inner = |(name, size): (String, u32)| Some((inside(&name, own)?.to_owned(), name, size));
+                self.all(true).into_iter().filter_map(inner).collect()
             }
             None => {
                 // The folder of the app is one of those on the card.
-                let own = self.files.iter().map(|(name, text)| (format!("{}/{name}", self.home), text));
-                let others = self.others.iter().map(|(name, text)| (name.clone(), text));
-                own.chain(others).filter_map(|(name, text)| Some((inside(&name, folder)?.to_owned(), text))).collect()
+                let own = self.all(true).into_iter().map(|(name, size)| (format!("{}/{name}", self.home), name, size));
+                let others = self.all(false).into_iter().map(|(name, size)| (name.clone(), name, size));
+                let inner = |(name, own, size): (String, _, _)| Some((inside(&name, folder)?.to_owned(), own, size));
+                own.chain(others).filter_map(inner).collect()
             }
         };
-        if found.is_empty() && own != Some("") && !is_same_name(folder, TOP) {
+        if found.is_empty() && !self.is_top(folder) {
             return Err(Trouble::Gone);
         }
         let mut folders: Vec<&str> = Vec::new();
-        for (name, text) in &found {
-            let entry = match name.split_once('/') {
+        let mut place = 0;
+        for (name, own, size) in &found {
+            let (name, is_folder) = match name.split_once('/') {
+                // It is the folder itself.
+                Some(("", _)) => continue,
                 Some((inner, _)) if folders.iter().any(|folder| is_same_name(folder, inner)) => continue,
                 Some((inner, _)) => {
                     folders.push(inner);
-                    Entry { name: inner, is_folder: true, size: 0 }
+                    (inner, true)
                 }
-                None => Entry { name, is_folder: false, size: text.len() as u32 },
+                None if name.is_empty() => continue,
+                None => (name.as_str(), false),
             };
-            if !each(entry) {
+            let changed = self.changed.get(own).copied().filter(|_| !is_folder);
+            if !each(Entry { name, is_folder, size: if is_folder { 0 } else { *size }, changed, place }) {
                 break;
             }
+            place += 1;
         }
         Ok(())
     }
@@ -231,6 +331,7 @@ impl Files for Slot {
             let (piece, others) = rest.split_at(rest.len().min(BLOCK - at % BLOCK));
             self.wear()?;
             self.file(name)?[at..at + piece.len()].copy_from_slice(piece);
+            self.date(&self.find(name).unwrap_or_default(), self.now);
             at += piece.len();
             rest = others;
         }
@@ -254,24 +355,34 @@ impl Files for Slot {
             }
             self.wear()?;
             self.file(&name)?.extend_from_slice(piece);
+            self.date(&name, self.now);
         }
         Ok(())
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
-        self.is_there()?;
-        let new = self.new_name(name)?;
-        if self.has(name) {
-            return Err(Trouble::Taken);
+    fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        if self.file(name)?.len() > size as usize {
+            self.wear()?;
+            self.file(name)?.truncate(size as usize);
+            self.date(&self.find(name).unwrap_or_default(), self.now);
         }
-        let size = size as usize;
-        if let Some(room) = &mut self.room {
-            *room = room.checked_sub(size).ok_or(Trouble::Full)?;
-        }
-        self.wear()?;
-        // What was there before is anything but zeros.
-        self.put(&new, &vec![0xE5; size]);
         Ok(())
+    }
+
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
+        /// What the device does in one call.
+        const PART: usize = 1 << 18;
+        let length = self.file(name)?.len();
+        let more = (size as usize).saturating_sub(length).min(PART);
+        if more > 0 {
+            if let Some(room) = &mut self.room {
+                *room = room.checked_sub(more).ok_or(Trouble::Full)?;
+            }
+            self.wear()?;
+            self.file(name)?.resize(length + more, 0);
+            self.date(&self.find(name).unwrap_or_default(), self.now);
+        }
+        Ok((length + more) as u32)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -281,24 +392,63 @@ impl Files for Slot {
         if over.as_ref() == Some(&from) {
             return self.rename(name, to);
         }
-        self.move_to(&from, over.unwrap_or(new))
+        self.move_to(&from, &over.unwrap_or(new))
     }
 
     fn rename(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
         self.is_there()?;
         let new = self.new_name(to)?;
-        let name = self.find(name).ok_or(Trouble::Gone)?;
+        let folder = self.find_folder(name);
+        let name = self.find(name).or(folder.clone()).ok_or(Trouble::Gone)?;
         if self.find(to).is_some_and(|other| other != name) {
             return Err(Trouble::Taken);
         }
-        self.move_to(&name, new)
+        if folder.is_some() { self.move_folder(&name, &new) } else { self.move_to(&name, &new) }
     }
 
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.is_there()?;
+        if self.is_top(name) {
+            return Err(Trouble::BadName);
+        }
+        if let Some(folder) = self.find_folder(name) {
+            let mut is_empty = true;
+            self.list(name, &mut |_| {
+                is_empty = false;
+                false
+            })?;
+            if !is_empty {
+                return Err(Trouble::Protected);
+            }
+            self.wear()?;
+            self.folders.remove(&folder);
+            return Ok(());
+        }
         let name = self.find(name).ok_or(Trouble::Gone)?;
         self.wear()?;
+        self.changed.remove(&name);
         self.files.remove(&name).or_else(|| self.others.remove(&name)).map(|_| ()).ok_or(Trouble::Gone)
+    }
+
+    fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        self.is_there()?;
+        if self.is_top(name) || self.find_folder(name).is_some() {
+            return Ok(());
+        }
+        let new = self.new_name(name)?;
+        if self.find(name).is_some() {
+            return Err(Trouble::Taken);
+        }
+        self.wear()?;
+        self.add_folder(&new);
+        Ok(())
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        self.is_there()?;
+        let used: usize = self.files.values().chain(self.others.values()).map(Vec::len).sum();
+        let free = self.room.map_or(TOTAL - used as u64, |room| room as u64);
+        Ok(Space { total: TOTAL, free })
     }
 }
 
@@ -308,10 +458,26 @@ pub(crate) struct Reach<'a> {
     pub rights: Rights,
     /// What the person chose last.
     pub chosen: Option<&'a Line>,
+    /// What comes with the app.
+    pub shipped: &'a mut Slot,
 }
 
 impl Reach<'_> {
+    /// What comes with the app is read out of its package, which is on the card too. None is that the name is of
+    /// something else.
+    fn shipped<T>(
+        &mut self,
+        name: &str,
+        read: impl FnOnce(&mut Slot, &str) -> Result<T, Trouble>,
+    ) -> Option<Result<T, Trouble>> {
+        let name = shipped_name(name)?;
+        Some(self.slot.is_there().and_then(|()| read(self.shipped, name)))
+    }
+
     fn can(&self, right: Right, name: &str) -> Result<(), Trouble> {
+        if shipped_name(name).is_some() {
+            return Err(Trouble::Protected);
+        }
         let is_home = is_same_name(name, &self.slot.home);
         let can = is_home || self.slot.own(name).is_some() || self.rights.has(right);
         if can { Ok(()) } else { Err(Trouble::NotAllowed) }
@@ -325,11 +491,17 @@ impl Reach<'_> {
 
 impl Files for Reach<'_> {
     fn list(&mut self, folder: &str, each: &mut dyn FnMut(Entry<'_>) -> bool) -> Result<(), Trouble> {
+        if let Some(listed) = self.shipped(folder, |shipped, folder| shipped.list(folder, each)) {
+            return listed;
+        }
         self.can(Right::AllFiles, folder)?;
         self.slot.list(folder, each)
     }
 
     fn read(&mut self, name: &str, from: u32, into: &mut [u8]) -> Result<usize, Trouble> {
+        if let Some(count) = self.shipped(name, |shipped, name| shipped.read(name, from, into)) {
+            return count;
+        }
         self.can_read(name)?;
         self.slot.read(name, from, into)
     }
@@ -340,6 +512,9 @@ impl Files for Reach<'_> {
     }
 
     fn size(&mut self, name: &str) -> Result<u32, Trouble> {
+        if let Some(size) = self.shipped(name, Slot::size) {
+            return size;
+        }
         self.can_read(name)?;
         self.slot.size(name)
     }
@@ -354,9 +529,9 @@ impl Files for Reach<'_> {
         self.slot.add(name, bytes)
     }
 
-    fn make(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+    fn lengthen(&mut self, name: &str, size: u32) -> Result<u32, Trouble> {
         self.can(Right::Write, name)?;
-        self.slot.make(name, size)
+        self.slot.lengthen(name, size)
     }
 
     fn replace(&mut self, name: &str, to: &str) -> Result<(), Trouble> {
@@ -374,5 +549,19 @@ impl Files for Reach<'_> {
     fn delete(&mut self, name: &str) -> Result<(), Trouble> {
         self.can(Right::Write, name)?;
         self.slot.delete(name)
+    }
+
+    fn shorten(&mut self, name: &str, size: u32) -> Result<(), Trouble> {
+        self.can(Right::Write, name)?;
+        self.slot.shorten(name, size)
+    }
+
+    fn make_folder(&mut self, name: &str) -> Result<(), Trouble> {
+        self.can(Right::Write, name)?;
+        self.slot.make_folder(name)
+    }
+
+    fn space(&mut self) -> Result<Space, Trouble> {
+        self.slot.space()
     }
 }

@@ -11,7 +11,8 @@ use crate::{Paused, Piece};
 /// What the screen has of an animation: the picture that shows and the next one, and what the dolphin says.
 #[derive(Clone, Stays)]
 pub struct Act {
-    pictures: [[u8; Size::MOST_BYTES]; 2],
+    /// Both, one after the other. As two arrays the compiler would make them on the stack first.
+    pictures: [u8; 2 * Size::MOST_BYTES],
     sizes: [Option<Size>; 2],
     /// Which of the two shows.
     shown: usize,
@@ -33,7 +34,7 @@ impl Act {
 
     pub const fn new() -> Self {
         Self {
-            pictures: [[0; Size::MOST_BYTES]; 2],
+            pictures: [0; 2 * Size::MOST_BYTES],
             sizes: [None; 2],
             shown: 0,
             bubble: None,
@@ -42,19 +43,26 @@ impl Act {
         }
     }
 
+    /// As a new one. The dots of its pictures may stay, because without a size nobody looks at them.
+    pub fn clear(&mut self) {
+        (self.sizes, self.shown, self.bubble) = ([None; 2], 0, None);
+        (self.speaks, self.plays) = (false, None);
+    }
+
     /// Whether another picture shows now.
     pub fn hear(&mut self, piece: Piece) -> bool {
         let next = 1 - self.shown;
         match piece {
             Piece::Begins(name) => self.plays = Some(Paused { name, stood: Stood::default() }),
             Piece::Stands => {
-                *self = Self::new();
+                self.clear();
                 return true;
             }
             Piece::Size(size) => self.sizes[next] = Some(size),
             Piece::Dots { at, dots } => {
                 let from = usize::from(at) * Piece::DOTS;
-                if let Some(place) = self.pictures[next].get_mut(from..from + Piece::DOTS) {
+                let picture = &mut self.pictures[next * Size::MOST_BYTES..][..Size::MOST_BYTES];
+                if let Some(place) = picture.get_mut(from..from + Piece::DOTS) {
                     place.copy_from_slice(&dots);
                 }
             }
@@ -90,7 +98,8 @@ impl Act {
 
     fn picture(&self) -> Option<Drawing<'_>> {
         let size = self.sizes[self.shown]?;
-        Drawing::of(size.width().into(), size.height().into(), &self.pictures[self.shown])
+        let dots = &self.pictures[self.shown * Size::MOST_BYTES..][..Size::MOST_BYTES];
+        Drawing::of(size.width().into(), size.height().into(), dots)
     }
 
     /// The picture stands on the lower edge, where its author put it, and a bubble goes over it. Held upright there is only

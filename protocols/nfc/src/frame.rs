@@ -79,14 +79,34 @@ impl Frame {
     /// says from then on, and the other bytes keep the odd one.
     pub fn push_with_parity(&mut self, byte: u8, parity: bool) {
         let at = self.bytes.len();
+        self.own_parity(byte, parity);
+        self.extend(&[byte]);
+        if let (Parity::Own(own), false) = (&mut self.parity, self.bytes.is_cut()) {
+            set(own, at, parity);
+        }
+    }
+
+    /// Puts another byte and its parity bit in the place of one that is there. It says whether there is one.
+    pub fn set_with_parity(&mut self, at: usize, byte: u8, parity: bool) -> bool {
+        if at >= self.bits() / 8 {
+            return false;
+        }
+        self.own_parity(byte, parity);
+        if let Some(place) = self.bytes.get_mut(at) {
+            *place = byte;
+        }
+        if let Parity::Own(own) = &mut self.parity {
+            set(own, at, parity);
+        }
+        true
+    }
+
+    /// From here on the parity is part of what the frame says, if a byte with this bit makes it that.
+    fn own_parity(&mut self, byte: u8, parity: bool) {
         if self.parity == Parity::Odd && parity != odd_parity(byte) {
             let mut own = [0; LONGEST_FRAME / 8];
             self.bytes.iter().enumerate().for_each(|(at, byte)| set(&mut own, at, odd_parity(*byte)));
             self.parity = Parity::Own(own);
-        }
-        self.extend(&[byte]);
-        if let (Parity::Own(own), false) = (&mut self.parity, self.bytes.is_cut()) {
-            set(own, at, parity);
         }
     }
 

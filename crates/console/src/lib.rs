@@ -56,19 +56,17 @@
 #[cfg(test)]
 extern crate std;
 
-mod arguments;
 mod console;
 mod heard;
 mod history;
-mod keys;
 mod page;
 mod shell;
 mod table;
 
-pub use arguments::Arguments;
 pub use console::LONGEST_LINE;
 pub use heard::Heard;
 pub use oxiflipper_protocol::oxi::Effect;
+pub use oxiflipper_terminal::Arguments;
 pub use page::Page;
 pub use shell::{Greeting, Shell, Trust, Work};
 pub use table::{Around, Command, Commands, Either, Hears, List, Next, Wrong};

@@ -26,6 +26,8 @@ const NEXT_LEVEL: u64 = 100;
 const SETTLES: u64 = 10;
 /// How long a card has to wake up once it has power again. SD needs a millisecond, and the voltage takes a while to rise.
 const CARD_WAKES: u64 = 50;
+/// 5 V that take longer than this are worth a word.
+const POWER_COMES: u64 = 150;
 
 /// What [`perform`] needs of the device.
 pub struct Parts<'p> {
@@ -118,7 +120,7 @@ async fn go_on(
             watch(look, is_once, clock, tell).await;
             Ok(())
         }
-        Does::Power { is_on } => turn(power, *is_on, permit?, tell).await,
+        Does::Power { is_on } => turn(power, *is_on, permit?, clock, tell).await,
         Does::FiveVolts => give_power(power, permit?, clock, tell).await,
         Does::LowRail { is_on } => turn_low_rail(power, slot, *is_on, permit?, clock, tell).await,
         Does::Drive(drive) => {
@@ -162,24 +164,22 @@ async fn turn(
     power: &mut dyn Power,
     is_on: bool,
     permit: &dyn Permit,
+    clock: &dyn Clock,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let (supply, done) = if is_on {
-        match power.turn_on(permit).await {
-            Ok(()) => (Supply::On, Ok(())),
-            Err(fault) => (Supply::Failed(fault), Err(ProblemCode::Failed)),
-        }
-    } else {
+    if !is_on {
         power.turn_off();
-        (Supply::Off, Ok(()))
-    };
-    tell.fact(Found::Supply(supply)).await;
-    if supply == Supply::On
-        && let Some(volts) = power.volts().await
-    {
+        tell.fact(Found::Supply(Supply::Off)).await;
+        return Ok(());
+    }
+    let given = Given::turn_on(power, permit, clock, tell).await?;
+    tell.fact(Found::Supply(Supply::On)).await;
+    if let Some(volts) = given.0.volts().await {
         tell.fact(Found::Volts(volts)).await;
     }
-    done
+    // They stay after this.
+    core::mem::forget(given);
+    Ok(())
 }
 
 /// Until nobody wants it any more, or until it goes away by itself.
@@ -189,19 +189,12 @@ async fn give_power(
     clock: &dyn Clock,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    if let Err(fault) = power.turn_on(permit).await {
-        tell.fact(Found::Supply(Supply::Failed(fault))).await;
-        return Err(ProblemCode::Failed);
-    }
-    let given = Given(power);
-    loop {
+    let given = Given::turn_on(power, permit, clock, tell).await?;
+    while given.is_there() {
         clock.sleep(NEXT_LOOK).await;
-        let supply = given.0.supply();
-        if supply != Supply::On {
-            tell.fact(Found::Supply(supply)).await;
-            return Err(ProblemCode::Failed);
-        }
     }
+    tell.fact(Found::Supply(given.0.supply())).await;
+    Err(ProblemCode::Failed)
 }
 
 async fn turn_low_rail(
@@ -213,20 +206,25 @@ async fn turn_low_rail(
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
     if !is_on {
+        if power.needs_low_rail() {
+            tell.fact(Found::LowRail(true)).await;
+            return Err(ProblemCode::Busy);
+        }
         match slot.unmount().await {
             // What is not there loses nothing.
             Ok(()) | Err(Error::Gone | Error::Unknown | Error::Corrupt | Error::Damaged) => {}
             Err(error) => return Err(card_code(error)),
         }
     }
-    power.turn_low_rail(is_on, permit);
-    tell.fact(Found::LowRail(is_on)).await;
-    if is_on {
+    let is_so = power.turn_low_rail(is_on, permit);
+    let has_power = is_on == is_so;
+    tell.fact(Found::LowRail(has_power)).await;
+    if has_power {
         clock.sleep(CARD_WAKES).await;
         // Whoever looks after the card says how it is.
         let _ = slot.mount().await;
     }
-    Ok(())
+    if is_so { Ok(()) } else { Err(ProblemCode::Busy) }
 }
 
 impl Drive {
@@ -271,23 +269,31 @@ async fn drive(
     clock.sleep(SETTLES).await;
     let mut told = None;
     loop {
+        let mut volts = None;
+        if let Some(input) = drive.reads {
+            let mut has_more = input.times;
+            while has_more {
+                let mut stays = [0; Lengths::MOST];
+                let count = pins.stays(input.pin, &mut stays);
+                has_more = count > 0;
+                if has_more {
+                    tell.fact(Found::Stays(Lengths { us: stays, count })).await;
+                }
+            }
+            if input.pin.measures() {
+                volts = pins.volts(input.pin).await;
+            }
+        }
+        // Somebody else has them after a loss, so what they read is not about this.
+        if let Some(taken) = pins.lost() {
+            return in_use(taken, tell).await;
+        }
         let is_shorted = |pin: &Pin| drive.level(*pin).is_some_and(|is_high| pins.is_high(*pin) != is_high);
         if let Some(pin) = every().find(is_shorted) {
             tell.fact(Found::Shorted(pin)).await;
             return Err(ProblemCode::Failed);
         }
         if let Some(input) = drive.reads {
-            if input.times {
-                loop {
-                    let mut stays = [0; Lengths::MOST];
-                    let count = pins.stays(input.pin, &mut stays);
-                    if count == 0 {
-                        break;
-                    }
-                    tell.fact(Found::Stays(Lengths { us: stays, count })).await;
-                }
-            }
-            let volts = if input.pin.measures() { pins.volts(input.pin).await } else { None };
             let now = Reading { is_high: pins.is_high(input.pin), changes: pins.changes(input.pin), volts };
             // The graph of a voltage goes on while nothing changes.
             if volts.is_some() || told != Some(now) {
@@ -305,9 +311,41 @@ async fn drive(
 /// 5 V until this is dropped. What went off by itself still says why.
 struct Given<'p>(&'p mut dyn Power);
 
+impl<'p> Given<'p> {
+    /// What does not come was told of already when this fails.
+    async fn turn_on(
+        power: &'p mut dyn Power,
+        permit: &dyn Permit,
+        clock: &dyn Clock,
+        tell: &Tell<'_, Found>,
+    ) -> Result<Self, ProblemCode> {
+        // Nobody may want them any more before they are there.
+        let given = Self(power);
+        let came = match clock.within(POWER_COMES, || given.0.turn_on(permit)).await {
+            Some(came) => came,
+            None => {
+                tell.fact(Found::Supply(Supply::Comes)).await;
+                given.0.turn_on(permit).await
+            }
+        };
+        match came {
+            Ok(()) => Ok(given),
+            Err(fault) => {
+                tell.fact(Found::Supply(Supply::Failed(fault))).await;
+                Err(ProblemCode::Failed)
+            }
+        }
+    }
+
+    /// Also for the moment between the cable and the battery.
+    fn is_there(&self) -> bool {
+        matches!(self.0.supply(), Supply::On | Supply::Comes)
+    }
+}
+
 impl Drop for Given<'_> {
     fn drop(&mut self) {
-        if self.0.supply() == Supply::On {
+        if self.is_there() {
             self.0.turn_off();
         }
     }

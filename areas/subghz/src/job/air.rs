@@ -12,18 +12,18 @@ use oxiflipper_ports::codes::{
 };
 use oxiflipper_ports::{
     Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
-    Untuned, Used,
+    Untuned, Used, ears,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
 
 use super::settle::{Then, Under};
 use super::sky::Watcher;
-use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, secret, teach, update};
+use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, report, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
-    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Sending, Setting, What,
-    WhenFull, Where, Which, Work,
+    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report, Reports, Sending,
+    Setting, What, WhenFull, Where, Which, Work, report::Senses,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -41,6 +41,8 @@ pub struct There<'r> {
     meter: &'r mut dyn Meter,
     /// The last that the meter said.
     loudness: Strength,
+    /// What is wrong when the radio does not answer any more.
+    pub gone: Untuned,
     clock: &'r dyn Clock,
     /// When to ask how loud it is.
     next: u64,
@@ -55,17 +57,18 @@ pub enum News {
     Silence,
     Lost,
     Loud(Strength),
-    /// The radio outside does not answer any more.
+    /// The radio does not answer any more.
     Gone,
 }
 
 impl<'r> There<'r> {
-    pub fn new(radio: &'r mut dyn Radio, clock: &'r dyn Clock) -> Self {
+    pub fn new(radio: &'r mut dyn Radio, clock: &'r dyn Clock, used: Used) -> Self {
         let (ear, meter) = radio.listen();
         Self {
             ears: Ears::new(ear, SILENCE),
             meter,
             loudness: Strength(i16::MIN),
+            gone: if used == Used::Outside { Untuned::NoModule } else { Untuned::NoRadio },
             clock,
             // Not at once, because the radio has to settle, and one that hops would never wait for anything.
             next: clock.now().saturating_add(TENTH),
@@ -127,13 +130,14 @@ impl<'a> Tuner<'a> {
         Ok(Self { setting, preset, modulation, tell, is_outside: false })
     }
 
-    pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<(), Untuned> {
-        let is_outside = tune(radio, self.setting, &self.preset, hertz)? == Used::Outside;
+    pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<Used, Untuned> {
+        let used = tune(radio, self.setting, &self.preset, hertz)?;
+        let is_outside = used == Used::Outside;
         if is_outside != self.is_outside {
             self.is_outside = is_outside;
             self.tell.fact(if is_outside { Found::IsOutside } else { Found::IsInside }).await;
         }
-        Ok(())
+        Ok(used)
     }
 }
 
@@ -151,6 +155,7 @@ pub struct Catcher<'p> {
     /// Of the last signal that nobody knows.
     pub bits: BinRaw,
     hearing: Hearing,
+    senses: Senses<'p>,
     finder: BinRawFinder<'p>,
     finds_unknown: bool,
     hops: [u32; HOPS],
@@ -158,8 +163,10 @@ pub struct Catcher<'p> {
 }
 
 /// What came.
+#[allow(clippy::large_enum_variant, reason = "it is looked at at once, and there is no heap to put a text in")]
 pub enum Caught {
     Code(Code),
+    Report(Report),
     /// They are in [`Catcher::bits`].
     Bits,
     /// The radio has to be tuned once more, because it is another frequency now or the one outside is gone.
@@ -173,6 +180,7 @@ impl<'p> Catcher<'p> {
         codes: &mut dyn Codes,
         frequency: u32,
         selection: Selection,
+        senses: Senses<'p>,
         finds_unknown: bool,
         pulses: &'p mut [Pulse],
     ) -> Self {
@@ -180,6 +188,7 @@ impl<'p> Catcher<'p> {
             frequency,
             bits: BinRaw::EMPTY,
             hearing: Hearing::new(codes, selection),
+            senses,
             finder: BinRawFinder::new(pulses),
             finds_unknown,
             hops: [0; HOPS],
@@ -201,23 +210,27 @@ impl<'p> Catcher<'p> {
 
     pub fn reset(&mut self, codes: &mut dyn Codes) {
         self.hearing.reset(codes);
+        self.senses.reset();
         self.finder.reset();
     }
 
     pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Caught {
         loop {
             for at in there.left.by_ref() {
-                let pulse = there.pulses[at];
+                let (pulse, now) = (there.pulses[at], there.clock.now());
                 self.finder.feed(pulse);
-                if let Some(code) = self.hearing.hear(codes, pulse, there.clock.now()) {
-                    return self.know(code);
+                let (code, report) = (self.hearing.hear(codes, pulse, now), self.senses.hear(pulse, now));
+                if let Some(caught) = self.know(code, report) {
+                    return caught;
                 }
             }
             match there.news().await {
                 News::Pulses(count) => there.left = 0..count,
                 News::Silence => {
-                    if let Some(code) = self.hearing.silence(codes, there.clock.now()) {
-                        return self.know(code);
+                    let now = there.clock.now();
+                    let (code, report) = (self.hearing.silence(codes, now), self.senses.silence(now));
+                    if let Some(caught) = self.know(code, report) {
+                        return caught;
                     }
                 }
                 News::Lost => self.reset(codes),
@@ -239,10 +252,12 @@ impl<'p> Catcher<'p> {
         }
     }
 
-    /// It is known, so its bits say nothing new.
-    fn know(&mut self, code: Code) -> Caught {
+    /// What is known, so its bits say nothing new. Something that is both is the remote, because more tells that one from
+    /// noise.
+    fn know(&mut self, code: Option<Code>, report: Option<Report>) -> Option<Caught> {
+        let caught = code.map(Caught::Code).or(report.map(Caught::Report))?;
         self.finder.reset();
-        Caught::Code(code)
+        Some(caught)
     }
 }
 
@@ -284,20 +299,22 @@ pub(super) async fn listen<T: Then>(
     gps: &mut dyn Gps,
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u8>, Trouble> {
     T::begin(how, files, cipher, codes, held, tell).await?;
+    let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
-    let mut catcher = Catcher::new(codes, how.setting.frequency, how.selection, how.finds_unknown, &mut pulses);
+    let senses = Senses::new(ears, &tuner.preset, how.reports);
+    let mut catcher = Catcher::new(codes, how.setting.frequency, how.selection, senses, how.finds_unknown, &mut pulses);
     if let Some(over) = how.hop {
         catcher.hop(over, files, |_| true).await;
     }
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, clock.now()));
-    let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     loop {
-        tuner.go(radio, catcher.frequency).await?;
-        let mut there = There::new(radio, clock);
+        let used = tuner.go(radio, catcher.frequency).await?;
+        let mut there = There::new(radio, clock, used);
         loop {
             let caught = catcher.next(codes, &mut there).await;
             let now = clock.now();
@@ -322,6 +339,15 @@ pub(super) async fn listen<T: Then>(
                     held.bits().clone_from(&catcher.bits);
                     match keep_bits(codes, &moment, how.when_full, held, tell).await {
                         Some(at) => (at, false),
+                        None => return Ok(None),
+                    }
+                }
+                Caught::Report(report) => {
+                    if how.when_full == WhenFull::RemoveOld {
+                        report::make_room(&report, how.repeats, Of::Air, held, tell).await;
+                    }
+                    match report::keep(codes, report, &moment, how.repeats, how.when_full, held, tell).await {
+                        Some(kept) => kept,
                         None => return Ok(None),
                     }
                 }
@@ -514,7 +540,7 @@ pub async fn record(
 ) -> Result<(), Trouble> {
     let Ok(tuner) = stop.race(|| Tuner::new(&how.setting, files, held, tell)).await else { return Ok(()) };
     let mut tuner = tuner?;
-    tuner.go(radio, how.setting.frequency).await?;
+    let used = tuner.go(radio, how.setting.frequency).await?;
     let (preset, modulation) = (tuner.preset, tuner.modulation);
     let begin = async || {
         if let Some(tenths) = how.after
@@ -527,7 +553,8 @@ pub async fn record(
     };
     let Ok(draft) = stop.race(begin).await else { return Ok(()) };
     let mut draft: Draft<'_> = draft?;
-    let recorded = stop.race(|| fill(&mut draft, how, modulation, files, clock, radio, codes, held, tell)).await;
+    let recorded =
+        stop.race(|| fill(&mut draft, how, modulation, files, There::new(radio, clock, used), codes, held, tell)).await;
     let ended = draft.end(files).await;
     recorded.unwrap_or(Ok(()))?;
     Ok(ended?)
@@ -539,14 +566,13 @@ async fn fill(
     how: &Recording,
     modulation: Option<Modulation>,
     files: &mut Files<'_>,
-    clock: &dyn Clock,
-    radio: &mut dyn Radio,
+    mut there: There<'_>,
     codes: &mut dyn Codes,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
+    let clock = there.clock;
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut there = There::new(radio, clock);
     let mut gate = Gate::new(how.above);
     // Without a threshold it takes what comes before anybody asks how loud that is.
     let mut is_open = how.above.is_none();
@@ -573,7 +599,7 @@ async fn fill(
                 None
             }
             // What it heard until then stays.
-            News::Gone => return Err(Untuned::NoModule.into()),
+            News::Gone => return Err(there.gone.into()),
             News::Loud(strength) => {
                 let was_open = is_open;
                 is_open = gate.is_open(strength);
@@ -681,12 +707,14 @@ pub async fn catch_to<'f>(
     gps: &mut dyn Gps,
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>, Trouble> {
     // Nobody presses a key again because of a name.
     let to = card::is_free(path, files).await?;
-    let at = listen::<Under>(how, files, clock, radio, gps, cipher, codes, held, tell).await?.ok_or(Trouble::Gone)?;
+    let at =
+        listen::<Under>(how, files, clock, radio, gps, cipher, codes, ears, held, tell).await?.ok_or(Trouble::Gone)?;
     card::open_heard(at, files, cipher, codes, held, tell).await?;
     let (kept, tuned, _) = held.get(at).ok_or(Trouble::Gone)?;
     Ok(card::write(files, to, &kept, &tuned).await?)
@@ -701,38 +729,42 @@ pub async fn keep_from<'f>(
     files: &'f mut Files<'_>,
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Saving<'f>, Trouble> {
     let to = card::is_free(path, files).await?;
     let what = What::File(Line::whole(from).ok_or(Error::BadName)?);
-    let at = decode_and_open(&what, Some(which), files, cipher, codes, held, tell).await?.ok_or(Trouble::Gone)?;
+    let at = decode_and_open(&what, Some(which), files, cipher, codes, ears, held, tell).await?.ok_or(Trouble::Gone)?;
     let (kept, tuned, _) = held.get(at).ok_or(Trouble::Gone)?;
     Ok(card::write(files, to, &kept, &tuned).await?)
 }
 
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn decode_and_open(
     what: &What,
     which: Option<u8>,
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u8>, Trouble> {
-    let at = decode(what, which, files, codes, held, tell).await?;
+    let at = decode(what, which, files, codes, ears, held, tell).await?;
     if let Some(at) = at {
         card::open_heard(at, files, cipher, codes, held, tell).await?;
     }
     Ok(at)
 }
 
-/// Finds the remotes that are in a recording, and gives the place of the one that is wanted.
+/// Finds the remotes and sensors that are in a recording, and gives the place of the one that is wanted.
 pub async fn decode(
     what: &What,
     which: Option<u8>,
     files: &mut Files<'_>,
     codes: &mut dyn Codes,
+    ears: &mut dyn ears::Ears,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u8>, Trouble> {
@@ -752,18 +784,33 @@ pub async fn decode(
         of: Of::Recording,
     };
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut is_full = false;
+    let mut senses = Senses::new(ears, &saved.radio.preset, Reports::ALL);
     let mut news = Numbered { next: 0, wanted: which, at: None };
-    let end = go_through(files, &mut file, from, tell, async |pulse, at| {
-        let Some(code) = hearing.hear(codes, pulse, at / 1_000) else { return ControlFlow::Continue(()) };
-        let kept = keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await;
-        is_full = kept.is_none();
+    let mut keep = async |codes: &dyn Codes, code: Option<Code>, report: Option<Report>| {
+        let kept = match (code, report) {
+            (Some(code), _) => keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await,
+            (None, Some(report)) => {
+                report::keep(codes, report, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await
+            }
+            (None, None) => return ControlFlow::Continue(()),
+        };
         news.count(kept);
-        if is_full { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+        // There is no more room.
+        if kept.is_none() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    };
+    let mut is_full = false;
+    let end = go_through(files, &mut file, from, tell, async |pulse, at| {
+        let now = at / 1_000;
+        let code = hearing.hear(codes, pulse, now);
+        let flow = keep(codes, code, senses.hear(pulse, now)).await;
+        is_full = flow.is_break();
+        flow
     })
     .await?;
-    if let Some(code) = hearing.silence(codes, end / 1_000).filter(|_| !is_full) {
-        news.count(keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await);
+    if !is_full {
+        let now = end / 1_000;
+        let code = hearing.silence(codes, now);
+        let _: ControlFlow<()> = keep(codes, code, senses.silence(now)).await;
     }
     Ok(news.at)
 }
@@ -871,11 +918,14 @@ pub async fn send_heard(
                 }
                 Out::Code
             }
+            // It is no remote.
+            Kept::Report { .. } => return Err(Trouble::Gone),
         };
         Ok::<_, Trouble>((carrier(&tuned), out))
     };
     let Ok(prepared) = stop.race(prepare).await else { return Ok(()) };
     let (carrier, out) = prepared?;
+    tell.progress(0, 1);
 
     let turns = Turns::new(how, change, stop);
     let mut sender = Sender::new(radio.emitter(), permit, stop);
@@ -904,11 +954,12 @@ pub async fn send_file(
     let ready = stop.race(|| prepare(how, files, radio, cipher, codes, &mut bits)).await;
     let Ok(ready) = ready else { return Ok(()) };
     let (carrier, out, least) = ready?;
+    // Nothing is in the way any more, for whoever waits to know that it is being sent.
+    tell.progress(0, 1);
 
     let turns = Turns::new(how, change, stop);
     let mut sender = Sender::new(radio.emitter(), permit, stop);
     let least = if how.how == How::Held { least } else { 1 };
-    tell.progress(0, 1);
     let end = match out {
         Out::Code => whole(&mut sender, carrier, Saying(codes), least, || turns.goes_on()).await,
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, || turns.goes_on()).await,
@@ -962,8 +1013,8 @@ async fn prepare(
         press(how, *code, 0, files, cipher, codes).await?;
         return Ok((carrier(&tuned), Out::Code, 1));
     }
-    if let What::Wave(frequency) = how.what {
-        let tuned = Tuned { frequency, preset: Modulation::Am650.preset(), position: None };
+    if let What::Wave(frequency) = &how.what {
+        let tuned = Tuned { frequency: *frequency, preset: Modulation::Am650.preset(), position: None };
         ready(how, &tuned, radio)?;
         return Ok((carrier(&tuned), Out::Wave, 1));
     }

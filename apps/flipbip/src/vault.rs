@@ -68,8 +68,8 @@ pub enum Lack {
 }
 
 impl Vault {
-    /// The key comes from the phrase and not from chance, which an app does not have. So who only has the file with the
-    /// phrase still learns nothing from it, and the same phrase gives the same files.
+    /// The key comes from the phrase and not from chance. Who only has the file with the phrase still learns nothing from
+    /// it, and the same phrase gives the same files.
     fn of(phrase: Phrase) -> Self {
         let text = phrase.text();
         let mut key = Zeroizing::new([0; KEY]);
@@ -197,12 +197,13 @@ pub fn save(files: &mut dyn Files, phrase: &Phrase) -> Result<(), Trouble> {
     // The pair that opens now is the last to change. The new phrase opens when the first pair changes, so the codes go
     // right before that.
     let pairs = if before.as_ref().is_some_and(|(_, pair)| *pair == FIRST) { [COPY, FIRST] } else { [FIRST, COPY] };
-    let names = || pairs.into_iter().flat_map(|pair| pair.into_iter().map(move |name| (pair, name)));
+    let [first, last] = pairs.map(|pair| pair.map(|name| (pair, name)));
+    let names = [first[0], first[1], last[0], last[1]];
     let vault = Vault::of(phrase.clone());
-    for (at, (pair, name)) in names().enumerate() {
+    for (at, (pair, name)) in names.into_iter().enumerate() {
         let codes = if !is_same && name == FIRST[0] { delete_codes(files) } else { Ok(()) };
         let Err(trouble) = codes.and_then(|()| vault.write(files, pair, name)) else { continue };
-        for (pair, name) in names().take(at + 1) {
+        for (pair, name) in names.into_iter().take(at + 1) {
             // What cannot be done here either leaves the pair that nobody touched.
             let _ = match &before {
                 Some((vault, _)) => vault.write(files, pair, name),
@@ -237,8 +238,13 @@ fn code_name(coin: Coin, at: usize) -> Line {
 
 /// All that can be, also when one cannot.
 fn delete_codes(files: &mut dyn Files) -> Result<(), Trouble> {
-    let names = Coin::ALL.into_iter().flat_map(|coin| (0..ADDRESSES).map(move |at| code_name(coin, at)));
-    names.map(|name| delete_one(files, name.as_str())).fold(Ok(()), Result::and)
+    let mut all = Ok(());
+    for coin in Coin::ALL {
+        for at in 0..ADDRESSES {
+            all = all.and(delete_one(files, code_name(coin, at).as_str()));
+        }
+    }
+    all
 }
 
 /// All of the addresses, each in a file. When one cannot be written, the new ones before it go again.

@@ -30,7 +30,7 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "the keys", card: SAVED, steps: &[OK, WORK, UP, OK] },
     Scene { name: "the seed", card: SAVED, steps: &[OK, WORK, UP, OK, OK] },
     Scene { name: "a public key", card: SAVED, steps: &[OK, WORK, UP, OK, DOWN, DOWN, DOWN, OK] },
-    Scene { name: "the words", card: SAVED, steps: &[UP, UP, UP, UP, UP, UP, OK] },
+    Scene { name: "the words", card: SAVED, steps: &[UP, UP, UP, UP, UP, UP, UP, OK] },
     Scene { name: "how safe it is", card: SAVED, steps: &[UP, OK] },
     Scene { name: "deleting", card: SAVED, steps: &[UP, UP, OK] },
     Scene { name: "a passphrase that was typed", card: SAVED, steps: PASSPHRASE },
@@ -39,22 +39,23 @@ pub const SCENES: &[Scene] = &[
     Scene {
         name: "what to do with it",
         card: SAVED,
-        steps: &[UP, UP, UP, UP, UP, OK, Step::Type("correct horse"), BACK],
+        steps: &[UP, UP, UP, UP, UP, UP, OK, Step::Type("correct horse"), BACK],
     },
     Scene {
         name: "codes that are saved with it",
         card: SAVED,
-        steps: &[UP, UP, UP, UP, UP, OK, Step::Type("correct horse"), OK, UP, UP, UP, UP, UP, OK, WORK, UP, UP, OK],
+        steps: &[UP, UP, UP, UP, UP, UP, OK, Step::Type("correct horse"), OK, UP, UP, UP, UP, UP, OK, WORK, UP, UP, OK],
     },
     Scene {
         name: "a letter that is not for a passphrase",
         card: SAVED,
-        steps: &[UP, UP, UP, UP, UP, OK, Step::Type("Пароль")],
+        steps: &[UP, UP, UP, UP, UP, UP, OK, Step::Type("Пароль")],
     },
     Scene { name: "how many words", card: EMPTY, steps: &[OK] },
-    Scene { name: "why a die", card: EMPTY, steps: &[OK, DOWN, OK] },
-    Scene { name: "rolling it", card: EMPTY, steps: &[OK, DOWN, OK, OK, UP, OK, UP, UP, OK, OK, DOWN, OK] },
-    Scene { name: "losing the rolls", card: EMPTY, steps: &[OK, DOWN, OK, OK, UP, OK, UP, OK, BACK] },
+    Scene { name: "words that the chip chose", card: EMPTY, steps: &[OK, DOWN, OK] },
+    Scene { name: "why a die", card: EMPTY, steps: &[DOWN, OK, DOWN, OK] },
+    Scene { name: "rolling it", card: EMPTY, steps: &[DOWN, OK, DOWN, OK, OK, UP, OK, UP, UP, OK, OK, DOWN, OK] },
+    Scene { name: "losing the rolls", card: EMPTY, steps: &[DOWN, OK, DOWN, OK, OK, UP, OK, UP, OK, BACK] },
     Scene { name: "always the same face", card: EMPTY, steps: SAME },
     Scene { name: "new words", card: EMPTY, steps: ROLLED },
     Scene { name: "after the last of them", card: EMPTY, steps: ROLLED_TO_END },
@@ -62,9 +63,9 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "a wallet that is not saved", card: EMPTY, steps: ROLLED_AND_USED },
     Scene { name: "the addresses of one that is not saved", card: EMPTY, steps: ROLLED_AND_SEEN },
     Scene { name: "leaving it", card: EMPTY, steps: ROLLED_AND_LEFT },
-    Scene { name: "the first letter of a word", card: EMPTY, steps: &[DOWN, OK, OK] },
-    Scene { name: "the second letter", card: EMPTY, steps: &[DOWN, OK, OK, RIGHT, OK] },
-    Scene { name: "words to choose from", card: EMPTY, steps: &[DOWN, OK, OK, OK, DOWN, OK] },
+    Scene { name: "the first letter of a word", card: EMPTY, steps: &[DOWN, DOWN, OK, OK] },
+    Scene { name: "the second letter", card: EMPTY, steps: &[DOWN, DOWN, OK, OK, RIGHT, OK] },
+    Scene { name: "words to choose from", card: EMPTY, steps: &[DOWN, DOWN, OK, OK, OK, DOWN, OK] },
     Scene { name: "going back to the words so far", card: EMPTY, steps: SOME_WORDS },
     Scene { name: "losing them", card: EMPTY, steps: LOSING_WORDS },
     Scene { name: "words that do not match", card: EMPTY, steps: WRONG_WORDS },
@@ -77,9 +78,10 @@ pub const SCENES: &[Scene] = &[
 ];
 
 const DAMAGED: Card = Card::In(&[(".flipbip.key", KEY), (".flipbip.dat", "fb01\n")]);
-const PASSPHRASE: &[Step] = &[UP, UP, UP, UP, UP, OK, Step::Type("correct horse")];
-const LONG_PASSPHRASE: &[Step] = &[UP, UP, UP, UP, UP, OK, Step::Type("nobody guesses it - blue_whale/2 red")];
+const PASSPHRASE: &[Step] = &[UP, UP, UP, UP, UP, UP, OK, Step::Type("correct horse")];
+const LONG_PASSPHRASE: &[Step] = &[UP, UP, UP, UP, UP, UP, OK, Step::Type("nobody guesses it - blue_whale/2 red")];
 const WITH_PASSPHRASE: &[Step] = &[
+    UP,
     UP,
     UP,
     UP,
@@ -89,6 +91,7 @@ const WITH_PASSPHRASE: &[Step] = &[
     Step::Type("correct horse"),
     BACK,
     BACK,
+    DOWN,
     DOWN,
     DOWN,
     DOWN,
@@ -112,12 +115,12 @@ const fn all<const MOST: usize>(parts: &[&[Step]]) -> [Step; MOST] {
     steps
 }
 
-const TO_DIE: &[Step] = &[OK, DOWN, OK, OK];
+const TO_DIE: &[Step] = &[DOWN, OK, DOWN, OK, OK];
 /// Ten rolls, with each face.
 const TEN: &[Step] = &[OK, OK, UP, OK, UP, OK, OK, UP, OK, UP, OK, OK, UP, OK, OK, UP];
 const LAST_TEN: &[Step] = TEN.split_at(TEN.len() - 1).0;
 const FIVE_OF_ONE: &[Step] = &[OK; 5];
-const SAME: &[Step] = &all::<54>(&[
+const SAME: &[Step] = &all::<55>(&[
     TO_DIE,
     FIVE_OF_ONE,
     FIVE_OF_ONE,
@@ -130,22 +133,22 @@ const SAME: &[Step] = &all::<54>(&[
     FIVE_OF_ONE,
     FIVE_OF_ONE,
 ]);
-const ROLLED: &[Step] = &all::<83>(&[TO_DIE, TEN, TEN, TEN, TEN, LAST_TEN]);
-const ROLLED_TO_END: &[Step] = &all::<85>(&[ROLLED, &[UP, UP]]);
-const ROLLED_AND_SAVED: &[Step] = &all::<86>(&[ROLLED_TO_END, &[OK]]);
-const ROLLED_AND_USED: &[Step] = &all::<85>(&[ROLLED, &[UP, OK]]);
-const ROLLED_AND_SEEN: &[Step] = &all::<88>(&[ROLLED_AND_USED, &[OK, WORK, UP]]);
-const ROLLED_AND_LEFT: &[Step] = &all::<86>(&[ROLLED_AND_USED, &[BACK]]);
+const ROLLED: &[Step] = &all::<84>(&[TO_DIE, TEN, TEN, TEN, TEN, LAST_TEN]);
+const ROLLED_TO_END: &[Step] = &all::<86>(&[ROLLED, &[UP, UP]]);
+const ROLLED_AND_SAVED: &[Step] = &all::<87>(&[ROLLED_TO_END, &[OK]]);
+const ROLLED_AND_USED: &[Step] = &all::<86>(&[ROLLED, &[UP, OK]]);
+const ROLLED_AND_SEEN: &[Step] = &all::<89>(&[ROLLED_AND_USED, &[OK, WORK, UP]]);
+const ROLLED_AND_LEFT: &[Step] = &all::<87>(&[ROLLED_AND_USED, &[BACK]]);
 
-const TO_LETTERS: &[Step] = &[DOWN, OK, DOWN, OK];
+const TO_LETTERS: &[Step] = &[DOWN, DOWN, OK, DOWN, OK];
 /// "abandon", which is the first of the first of the first.
 const ABANDON: &[Step] = &[OK, OK, OK];
 const THREE: &[Step] = &all::<9>(&[ABANDON, ABANDON, ABANDON]);
-const SOME_WORDS: &[Step] = &all::<14>(&[TO_LETTERS, THREE, &[BACK]]);
-const LOSING_WORDS: &[Step] = &all::<15>(&[SOME_WORDS, &[BACK]]);
-const WRONG_WORDS: &[Step] = &all::<40>(&[TO_LETTERS, THREE, THREE, THREE, THREE]);
-const WRONG_WORD: &[Step] = &all::<42>(&[WRONG_WORDS, &[OK, UP]]);
-const REPLACING: &[Step] = &all::<90>(&[&[UP, UP, UP, UP], ROLLED, &[UP, UP, OK]]);
+const SOME_WORDS: &[Step] = &all::<15>(&[TO_LETTERS, THREE, &[BACK]]);
+const LOSING_WORDS: &[Step] = &all::<16>(&[SOME_WORDS, &[BACK]]);
+const WRONG_WORDS: &[Step] = &all::<41>(&[TO_LETTERS, THREE, THREE, THREE, THREE]);
+const WRONG_WORD: &[Step] = &all::<43>(&[WRONG_WORDS, &[OK, UP]]);
+const REPLACING: &[Step] = &all::<92>(&[&[UP, UP, UP, UP, UP], ROLLED, &[UP, UP, OK]]);
 
 /// As Momentum's app writes them, for the phrase that BIP39 has as its first example.
 const KEY: &str = "fb0139fff84ce7d362a4f3846163f20313e44d185d5b04e1ff92375dbcee9bd50fa0e60ecc656c7afc6db9f6541633b89996\

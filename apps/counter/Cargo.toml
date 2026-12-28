@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 oxiflipper-design.workspace = true
 oxiflipper-kit.workspace = true
+oxiflipper-timepiece.workspace = true
 
 [dev-dependencies]
 oxiflipper-stage.workspace = true

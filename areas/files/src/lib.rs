@@ -28,6 +28,7 @@ use oxiflipper_ui::{
 
 mod browser;
 mod errands;
+mod follow;
 mod job;
 mod jobs;
 mod list;

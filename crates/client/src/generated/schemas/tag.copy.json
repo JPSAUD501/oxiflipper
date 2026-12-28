@@ -40,13 +40,13 @@
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 8,
-        "description": "The password that the one to be written has now, and for 125 kHz the one to lock the copy with. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears it once, and only after it said no."
+        "description": "The password of the one to be written, when it is not that of the card. Four bytes, or empty for none. 00000000 is a password like any other, so empty, not zero, says that there is none. An NFC tag can count the wrong ones, so it hears it once, and only after it said no."
       },
       "lock": {
         "type": "string",
         "contentEncoding": "base64",
         "maxLength": 8,
-        "description": "For 125 kHz: the password to lock the copy with, or empty for none."
+        "description": "For 125 kHz: the password to lock the copy with."
       }
     },
     "additionalProperties": false

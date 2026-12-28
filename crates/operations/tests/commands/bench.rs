@@ -24,11 +24,12 @@ use oxiflipper_device::{
     buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands, nfc::NfcCommands,
     rfid::RfidCommands, subghz::SubGhzCommands,
 };
+use oxiflipper_ears::Listener;
 use oxiflipper_operations::{
     BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, NfcDoor, RfidDoor, Station, SubGhzDoor, Taking,
 };
 use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
-use oxiflipper_pretend::{Device, Small, Tasks};
+use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_storage::Storage;
 use oxiflipper_subghz::Engine;
 use oxiflipper_ui::{Language, Settings, Shell};
@@ -55,7 +56,7 @@ pub struct Room {
     pub station: Station,
     /// The jobs of the screens, which are none here.
     pub runners: Runners<(), (), 1, 1>,
-    pub shell: RefCell<Shell<System<Small>>>,
+    pub shell: RefCell<Shell<System<Heap>>>,
     desks: [Desk; 2],
     light: Cell<infrared::Light>,
     typed: RefCell<VecDeque<u8>>,
@@ -90,7 +91,13 @@ impl Bench {
         let mut tasks = Tasks::new();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.device.clock,
+            )
+            .await
         });
         tasks.add(work(room));
         tasks.add(screens(room));
@@ -192,7 +199,7 @@ async fn work(room: &Room) {
     let mut shelf = Box::<Shelf>::default();
     let mut signals = Box::<subghz::Held>::default();
     let mut card = Box::<nfc::Held>::default();
-    let mut codes = Box::<Engine>::default();
+    let (mut codes, mut ears) = (Engine::default(), Listener::default());
     let clock = &room.device.clock;
     loop {
         match room.station.next().await {
@@ -223,7 +230,8 @@ async fn work(room: &Room) {
                     radio: &mut room.device.radio.clone(),
                     gps: &mut room.device.gps.clone(),
                     cipher: &mut NoKeys,
-                    codes: &mut *codes,
+                    codes: &mut codes,
+                    ears: &mut ears,
                     random: &room.device.random,
                     permit: doing.permit(),
                     language: Language::English,
@@ -231,7 +239,7 @@ async fn work(room: &Room) {
                 };
                 doing.run(tools, &mut signals).await;
             }
-            Due::Chat(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
+            Due::Talk(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
             Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,
             Due::Nfc(doing) => {
                 let files = Files::new(&room.desks[0]);

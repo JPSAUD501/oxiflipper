@@ -385,9 +385,11 @@ static _Noreturn void serve(char* line) {
         {"expansion", answer_expansion},
         {"gps", answer_gps},
         {"bluetooth", answer_bluetooth},
+        {"ccid", answer_ccid},
         {"console", answer_console},
         {"findmy", answer_findmy},
         {"infrared", answer_infrared},
+        {"library", answer_library},
         {"format", answer_format},
         {"lfrfid", answer_lfrfid},
         {"lfrfid_tools", answer_lfrfid_tools},
@@ -405,6 +407,7 @@ static _Noreturn void serve(char* line) {
         {"u2f", answer_u2f},
         {"packs", answer_packs},
         {"old-settings", answer_old_settings},
+        {"toolbox", answer_toolbox},
     };
 
     alarm(SECONDS_BEFORE_IT_HANGS);

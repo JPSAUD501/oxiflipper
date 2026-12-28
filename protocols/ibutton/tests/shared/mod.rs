@@ -2,7 +2,7 @@
 
 //! What our tests and the live comparison with Momentum both need.
 
-use oxiflipper_edges::Key as _;
+use oxiflipper_edges::Key as Contact;
 use oxiflipper_files::{Error, Header, Writer, parts};
 use oxiflipper_ibutton::{Dallas, Decoder, Encoder, Hold, Image, KINDS, Key, KeyReader, Memory, Slave};
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
@@ -80,16 +80,21 @@ pub fn unhex(digits: &str) -> Vec<u8> {
 }
 
 /// A reader at our emulated key, that pulls the wire for these times.
-pub struct Reader<'a> {
-    pub key: Slave<'a>,
+pub struct Reader<K> {
+    pub key: K,
     pub one: u32,
     pub zero: u32,
     pub reset: u32,
 }
 
-impl<'a> Reader<'a> {
+impl<'a> Reader<Slave<'a>> {
     pub fn new(key: Dallas, memory: &'a mut [u8]) -> Self {
-        let key = Slave::new(key, memory).expect("it has all of its memory");
+        Self::at(Slave::new(key, memory).expect("it has all of its memory"))
+    }
+}
+
+impl<K: Contact> Reader<K> {
+    pub fn at(key: K) -> Self {
         Self { key, one: 1, zero: 60, reset: 480 }
     }
 

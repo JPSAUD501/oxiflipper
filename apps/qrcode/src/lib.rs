@@ -6,14 +6,16 @@
 #![forbid(unsafe_code)]
 
 mod file;
+mod icon;
 mod shape;
 mod words;
 
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Detail, Icon, Ink, Key, Line, List, Message, Name, Picture, Question, Row, Touch,
-    View, step,
+    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Touch, View, step,
 };
-use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_kit::{
+    About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, With, try_again,
+};
 use oxiflipper_kit::{License, Trouble, file_named, name_of};
 use oxiflipper_qr::Code;
 
@@ -24,6 +26,8 @@ use words::{WORDS, Words};
 pub struct QrCode {
     screen: Screen,
     shown: Option<Shown>,
+    /// The name that it did not get, because the card said no.
+    asked: Line,
     /// It was opened with a file, so there is no first screen to go back to.
     has_no_home: bool,
 }
@@ -106,7 +110,10 @@ impl QrCode {
                 shown.name = Some(line(name));
                 Screen::Code
             }
-            Err(trouble) => Screen::NotSaved(trouble),
+            Err(trouble) => {
+                self.asked = line(name);
+                Screen::NotSaved(trouble)
+            }
         };
         Change::Opened
     }
@@ -132,20 +139,6 @@ impl QrCode {
     }
 }
 
-fn draw(code: &Code, canvas: &mut Canvas<'_>) {
-    let area = canvas.area();
-    let side = code.side();
-    let dot = area.width.min(area.height) / side as i32;
-    let place = area.center(dot * side as i32, dot * side as i32);
-    for (y, top) in (0..side).zip((place.y..).step_by(dot as usize)) {
-        for (x, left) in (0..side).zip((place.x..).step_by(dot as usize)) {
-            if code.is_dark(x, y) {
-                canvas.fill(Area::new(left, top, dot, dot), Ink::Dark);
-            }
-        }
-    }
-}
-
 const fn message<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None }
 }
@@ -165,6 +158,7 @@ impl App for QrCode {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: EXAMPLES, steps: &[] },
@@ -189,6 +183,16 @@ impl App for QrCode {
             name: "its name",
             card: EXAMPLES,
             steps: &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Type("Hello")],
+        },
+        Scene {
+            name: "a new code",
+            card: EXAMPLES,
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Type("https://flipperzero.one"),
+                Step::Press(Key::Back),
+            ],
         },
         Scene {
             name: "a new code that was not saved",
@@ -216,6 +220,16 @@ impl App for QrCode {
         Scene { name: "no codes yet", card: Card::In(&[]), steps: &[Step::Press(Key::Ok)] },
         Scene { name: "no card", card: Card::Out, steps: &[Step::Press(Key::Ok)] },
         Scene {
+            name: "a code that is not saved",
+            card: Card::Out,
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Type("https://example.org"),
+                Step::Type("Garden"),
+            ],
+        },
+        Scene {
             name: "no card to save to",
             card: EXAMPLES,
             steps: &[
@@ -239,7 +253,12 @@ impl App for QrCode {
     ];
 
     fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self { screen: Screen::Home { selected: SAVED }, shown: None, has_no_home: file.is_some() };
+        let mut app = Self {
+            screen: Screen::Home { selected: SAVED },
+            shown: None,
+            asked: Line::default(),
+            has_no_home: file.is_some(),
+        };
         if let Some(file) = file {
             app.load(file, with);
         }
@@ -260,7 +279,10 @@ impl App for QrCode {
             }
             (Screen::Code, Some(shown)) => {
                 let name = shown.name.as_ref().map_or(words.new, Line::as_str);
-                show(&View::new(Name(name), Content::Drawing(&|canvas| draw(&shown.code, canvas))));
+                show(&View::new(
+                    Name(name),
+                    Content::Drawing(&|canvas| shown.code.draw(name, shown.text.as_str(), canvas)),
+                ));
             }
             (Screen::Details { selected }, Some(shown)) => self.details(shown, selected, words, show),
             (Screen::Sure { selected }, Some(shown)) => {
@@ -282,7 +304,8 @@ impl App for QrCode {
                 show(&View::new(words.title, Content::Message(fault.message(language))));
             }
             (Screen::NotSaved(trouble), _) => {
-                show(&View::new(words.title, Content::Message(trouble.message(language))));
+                let view = View::new(Name(self.asked.as_str()), Content::Message(trouble.message(language)));
+                show(&View { action: Some(try_again(language)), ..view });
             }
         }
     }
@@ -294,7 +317,7 @@ impl App for QrCode {
                 Change::Ask(Ask::File { title: words.saved, ends: ENDS, empty: words.none_yet })
             }
             (Screen::Home { .. }, _) if is_ok => {
-                Change::Ask(Ask::Text { title: words.text, longest: 64, text: Line::default() })
+                Change::Ask(Ask::Text { title: words.text, longest: Ask::LONGEST, text: Line::default() })
             }
             (Screen::Home { selected }, _) => {
                 *selected = step(*selected, 2, touch);
@@ -312,11 +335,16 @@ impl App for QrCode {
                 *selected = step(*selected, 2, touch);
                 Change::Moved
             }
+            (Screen::NotSaved(_), _) if is_ok => {
+                let name = self.asked.clone();
+                self.save(name.as_str(), with)
+            }
             (Screen::Details { selected }, Some(shown)) => {
                 let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
                 match shown.rows().get(*selected) {
                     Some(Detailed::Save) if is_ok => {
-                        Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: None })
+                        let name = with.new_name(words.title);
+                        Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: None })
                     }
                     Some(Detailed::Part(part)) if is_ok || is_sideways => {
                         let text = shown.text.bytes();
@@ -357,8 +385,9 @@ impl App for QrCode {
                 Ok(shown) => {
                     (self.shown, self.screen) = (Some(shown), Screen::Code);
                     // Without a name it is not saved, and the code is there all the same.
-                    let title = WORDS.of(with.language).name;
-                    Change::Ask(Ask::Name { title, ends: ENDS, name: Line::default(), own: None })
+                    let words = WORDS.of(with.language);
+                    let name = with.new_name(words.title);
+                    Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: None })
                 }
                 Err(problem) => {
                     self.screen = Screen::Problem(problem);

@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: GPL-3.0-only
 """Runs firmware/examples/codes_test.rs in the emulator, and says whether what remotes sent is heard and said through the
-port of the codes as it is on a computer.
+port of the codes as it is on a computer, and what comes from sensors and to pagers through the port of the ears.
 
     cargo firmware --example codes_test
     run.py target/thumbv7em-none-eabihf/release/examples/codes_test EMULATOR

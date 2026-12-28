@@ -36,7 +36,7 @@ mod work;
 
 pub use button::{Button, Kind};
 pub use held::{Hearing, Held};
-pub use jobs::{Ports, run, run_agent, run_editing, run_learning, run_saving, run_universal};
+pub use jobs::{Ports, run, run_agent, run_commands, run_editing, run_learning, run_saving, run_universal};
 pub use keys::{Heard, Learned, State};
 pub use light::{Light, Out};
 pub use screen::Layer;
@@ -50,7 +50,7 @@ use learning::Learning;
 use part::Scenes as _;
 use remote::Remote;
 use saving::Saving;
-use screen::{Goal, Screen, Used};
+use screen::{Goal, Pressed, Screen, Sent, Used};
 use universal::Universal;
 use work::ROWS;
 
@@ -184,6 +184,19 @@ impl Infrared {
 
     const fn goes_by(&mut self, options: &Options) {
         (self.through, self.hear_as, self.layer) = (options.through(self.takes_over), options.hear_as, options.layer);
+    }
+
+    const fn is_sending(&self) -> bool {
+        matches!(
+            self.screen,
+            Screen::Learn { sent: Sent::Now, .. }
+                | Screen::Keys { sent: Sent::Now, .. }
+                | Screen::Key { is_sending: true, .. }
+                | Screen::Tried { is_sending: true, .. }
+                | Screen::Pad { pressed: Some(Pressed { is_held: true, .. }), .. }
+                | Screen::Sending { .. }
+                | Screen::Trying { .. }
+        )
     }
 }
 

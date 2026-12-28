@@ -92,7 +92,7 @@ impl Room {
 pub struct Stage<'r> {
     room: &'r Room,
     pub tasks: Tasks<'r>,
-    pub link: Link<2>,
+    pub link: Link<'static, 2>,
     worker: usize,
     news: Vec<(u32, News<Fact>)>,
 }
@@ -110,9 +110,16 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.device.clock,
+            )
+            .await
         });
-        let link = Link::new(Areas::NONE.with(Area::Signals), [None; MOST_PAIRINGS], 1);
+        let areas = Areas::NONE.with(Area::Signals);
+        let link = Link::new(Box::leak(Box::default()), areas, [None; MOST_PAIRINGS], 1);
         let worker = tasks.add(work(room));
         let mut stage = Self { room, tasks, link, worker, news: Vec::new() };
         stage.mount();

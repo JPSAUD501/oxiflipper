@@ -7,7 +7,7 @@ use oxiflipper_design::{Action, Detail, Name, Row, Text};
 use oxiflipper_ports::machine::CardIs;
 use oxiflipper_ui::{
     Both, By, Dolphin, Groups, Language, Mood, Settings as Device, Sight, Stays, Target, Words,
-    options::{Kind, LONGEST, NoOptions, Setting},
+    options::{Kind, LONGEST, NoOptions},
     settings::{Alarms, DateOrder, Hours, NamesBy},
     words::{LANGUAGE, card, common},
 };
@@ -36,7 +36,8 @@ pub(crate) const USE_IT: Both = Both("Use it", "Usar");
 pub(crate) const NEXT: Both = Both("Next", "Próximo");
 pub(crate) const NEW: Both = Both("New", "Novo");
 const NEW_ALARM: Both = Both("New alarm", "Novo alarme");
-const OFF: Both = Both("Off", "Desligado");
+pub(crate) const HOME: Both = Both("Home", "Início");
+pub(crate) const OFF: Both = Both("Off", "Desligado");
 const NONE: Both = Both("None", "Nenhum");
 const REPEATS: Both = Both("Repeats", "Repete");
 const NEW_PASSCODE: Both = Both("New passcode", "Novo código");
@@ -150,6 +151,9 @@ names! {
     Update "update"
     Diagnostics "diagnostics"
     FilesOptions "files.options"
+    Favorites "home.edit.favorites"
+    Menu "home.edit.menu"
+    Arrows "home.edit.arrows"
 }
 
 impl Beyond {
@@ -164,6 +168,9 @@ impl Beyond {
             Self::Update => Both("Update", "Atualização"),
             Self::Diagnostics => Both("Developer", "Técnico"),
             Self::FilesOptions => Both("File list", "Lista"),
+            Self::Favorites => Both("Favorites", "Favoritos"),
+            Self::Menu => Both("Menu", "Menu"),
+            Self::Arrows => Both("Arrows", "Setas"),
         }
     }
 }
@@ -229,6 +236,7 @@ const KEYS_VIBRATE: &str = "vibration.keys";
 const ANGRIER_AFTER: &str = "dolphin.angrier_after";
 const LOCK_SECONDS: &str = "lock_shows.seconds";
 const DATE_ORDER: &str = "clock.date";
+const VIBRATION: &str = "vibration.on";
 
 impl Page {
     /// Those that open by name.
@@ -313,7 +321,7 @@ impl Page {
             Self::LockShows => Both("What it shows", "O que mostra"),
             Self::Passcode => PASSCODE,
             Self::Length => Both("How many steps?", "Quantos passos?"),
-            Self::Home => Both("Home", "Início"),
+            Self::Home => HOME,
             Self::Card => card::TITLE,
             Self::Clock => Both("Clock", "Relógio"),
             Self::FirstClock => Both("Date and time", "Data e hora"),
@@ -390,7 +398,12 @@ impl Page {
                 Item::Steps(9),
                 Item::Steps(10),
             ],
-            Self::Home => &[Item::Set(Named::HomeOpensOn)],
+            Self::Home => &[
+                Item::Set(Named::HomeOpensOn),
+                Item::Area(Beyond::Favorites),
+                Item::Area(Beyond::Menu),
+                Item::Area(Beyond::Arrows),
+            ],
             Self::Card => &[
                 Item::NoCard,
                 Item::ReadingCard,
@@ -545,26 +558,17 @@ impl Seen<'_> {
             Item::NoCard => matches!(card, Some(CardIs::None)),
             Item::ReadingCard => matches!(card, None | Some(CardIs::Starting)),
             Item::NotRead => matches!(card, Some(CardIs::NotRead)),
-            Item::UseCard => matches!(card, Some(CardIs::Released)),
+            Item::UseCard => matches!(card, Some(CardIs::Released { .. })),
             Item::FreeSpace | Item::TakeOut | Item::Speed | Item::Format => matches!(card, Some(CardIs::InUse(_))),
             _ => true,
         }
     }
 }
 
-/// Gives the setting with this name.
-fn with_setting(settings: &Device, name: &str, give: &mut dyn FnMut(&Setting<'_>)) {
-    settings.each(&mut |group, setting| {
-        if name.split_once('.') == Some((group, setting.key)) {
-            give(setting);
-        }
-    });
-}
-
 /// Goes so many values on, or back. A choice goes round and a number stops at its ends.
 pub(crate) fn change(settings: &mut Device, name: &str, steps: i32) {
     let mut next = Text::<LONGEST>::default();
-    with_setting(settings, name, &mut |setting| {
+    settings.find(name, &mut |setting| {
         next = match setting.kind {
             Kind::Switch => Text::of(if setting.now == "on" { "off" } else { "on" }),
             Kind::Choice(give) => {
@@ -586,7 +590,7 @@ pub(crate) fn change(settings: &mut Device, name: &str, steps: i32) {
 
 pub(crate) fn is_number(settings: &Device, name: &str) -> bool {
     let mut is_number = false;
-    with_setting(settings, name, &mut |setting| is_number = matches!(setting.kind, Kind::Number { .. }));
+    settings.find(name, &mut |setting| is_number = matches!(setting.kind, Kind::Number { .. }));
     is_number
 }
 
@@ -688,8 +692,9 @@ impl Rows<'_> {
             Item::Open(Page::Name) => open(NAME).detail(Detail::Text(Name(self.name()).into())),
             Item::Open(Page::Alarms) => {
                 let next = say::next_alarm(self.alarms, now);
-                text =
-                    next.map_or(Short::of(say(NONE)), |alarm| say::time(alarm.hour(), alarm.minute(), &settings.clock));
+                text = next
+                    .map(say::rings_at)
+                    .map_or(Short::of(say(NONE)), |(hour, minute)| say::time(hour, minute, &settings.clock));
                 open(Page::Alarms.title()).detail(Detail::Text(text.as_str().into()))
             }
             // Held upright its whole name has no room.
@@ -730,8 +735,17 @@ impl Rows<'_> {
             Item::Alarm(at) => {
                 let Some(alarm) = self.alarms.get(at) else { return };
                 text = say::time(alarm.hour(), alarm.minute(), &settings.clock);
-                let when = if alarm.is_on { say::repeats(alarm.days).0 } else { OFF };
-                Row::new(text.as_str(), press(common::OPEN)).detail(Detail::Text(say(when).into()))
+                let again;
+                let when = match alarm.again() {
+                    Some((hour, minute)) => {
+                        let time = say::time(hour, minute, &settings.clock);
+                        again = short!("{} {}", say(Both("Rings", "Toca")), time.as_str());
+                        again.as_str()
+                    }
+                    None => say(if alarm.is_on { say::repeats(alarm.days).0 } else { OFF }),
+                };
+                let row = Row::new(text.as_str(), press(common::OPEN)).detail(Detail::Text(when.into()));
+                return self.finish(item, row, show);
             }
             // At the foot its whole name has no room.
             Item::NewAlarm => Row::new(say(NEW_ALARM), press(Both("Create", "Criar"))),
@@ -852,10 +866,13 @@ impl Rows<'_> {
     fn show_setting(&self, name: &str, show: &mut dyn FnMut(Row<'_>)) {
         let (settings, language) = (self.sight.settings, self.sight.language());
         let is_idle = is_idle(settings, name);
-        with_setting(settings, name, &mut |setting| {
+        settings.find(name, &mut |setting| {
             let words = setting.words.of(language);
             let change = Row::new(words, Action::press(self.sight.say(common::CHANGE)));
             match setting.kind {
+                Kind::Switch if name == VIBRATION && is_idle => {
+                    show(Row::fact(words, self.sight.say(Both("Pin in use", "Pino em uso"))));
+                }
                 Kind::Switch if is_idle => show(Row::fact(words, self.sight.say(OFF))),
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
                 Kind::Choice(give) => {
@@ -884,6 +901,8 @@ pub(crate) fn is_idle(settings: &Device, name: &str) -> bool {
     match name {
         LOCK_SECONDS => !settings.lock_shows.time,
         ANGRIER_AFTER => settings.dolphin.always_happy,
+        // The color light hangs on the pin of the motor.
+        VIBRATION => settings.look.has_color,
         _ => false,
     }
 }

@@ -2,12 +2,14 @@
 
 //! Which files a picture becomes, on the card and on a computer, and how they get there without a loss.
 
-use oxiflipper_design::{Line, is_same_name};
+use core::fmt::{self, Write as _};
+
+use oxiflipper_design::{Line, cut, is_same_name};
 use oxiflipper_kit::{Files, Over, Trouble, file_named};
 
 use crate::{
     album::Album,
-    write::{bmx, code, digits, number, png, typed, typed_name, xbm},
+    write::{Made, digits, made, type_bytes},
 };
 
 /// The file with the speed, beside the frames of an animation.
@@ -43,7 +45,7 @@ pub enum Frames {
 }
 
 /// The files on the card that are this picture, from before. They are written again without a question.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Own {
     has_one: [bool; Format::ALL.len()],
     /// How many frames there are.
@@ -51,6 +53,8 @@ pub struct Own {
 }
 
 impl Own {
+    pub const NONE: Self = Self { has_one: [false; Format::ALL.len()], all: [None; Format::ALL.len()] };
+
     pub fn add(&mut self, format: Format, frames: Frames, count: u16) {
         let at = format as usize;
         let is_one = matches!(frames, Frames::One(_));
@@ -93,23 +97,22 @@ impl Target<'_> {
     /// What is before the number of a frame, from the folder of the app.
     fn stem(&self) -> Result<Line, Trouble> {
         let Self { place, name, .. } = self;
-        let folder = file_named(place, name, None)?;
         match self.format {
-            Format::Png => file_named(file_named(folder.as_str(), "/A_", None)?.as_str(), name, None),
-            _ => Ok(folder),
+            Format::Png => whole(format_args!("{place}{name}/A_{name}")),
+            _ => whole(format_args!("{place}{name}")),
         }
     }
 
     fn path(&self, at: u16) -> Result<Line, Trouble> {
-        let Some(count) = self.own_files() else {
-            return file_named(file_named(self.place, self.name, None)?.as_str(), self.format.ending(), None);
-        };
+        let (Self { place, name, .. }, ending) = (self, self.format.ending());
+        let Some(count) = self.own_files() else { return whole(format_args!("{place}{name}{ending}")) };
         if at == count {
-            return file_named(file_named(self.place, self.name, None)?.as_str(), SPEED, None);
+            return whole(format_args!("{place}{name}{SPEED}"));
         }
         let digits = digits(count);
-        let end = Line::from_format(format_args!("_{at:0digits$}{}", self.format.ending()));
-        file_named(self.stem()?.as_str(), end.as_str(), None)
+        let mut path = self.stem()?;
+        write!(path, "_{at:0digits$}{ending}").map_err(|_| Trouble::BadName)?;
+        Ok(path)
     }
 
     /// The name of the first file, or of the folder that they are all in.
@@ -126,39 +129,42 @@ impl Target<'_> {
     }
 
     fn write(&self, files: &mut dyn Files, at: u16, path: &str, over: Over) -> Result<(), Trouble> {
-        let frame = if let Frames::One(frame) = self.frames { frame } else { at };
-        if frame == self.album.count() {
-            return put(files, path, over, number(self.album.rate));
+        if self.frames == Frames::All && at == self.album.count() {
+            return put(files, path, over, &mut self.speed().as_str().bytes());
         }
-        let bitmap = self.album.frame(frame);
-        match (self.format, self.own_files()) {
-            (Format::Png, _) => put(files, path, over, png(bitmap)),
-            (Format::Bmx, _) => put(files, path, over, bmx(bitmap)),
-            (Format::Xbm, None) => put(files, path, over, xbm(bitmap, self.name)),
-            (Format::Xbm, Some(count)) => {
+        let name;
+        let name = match self.own_files() {
+            Some(count) => {
                 let digits = digits(count);
-                let name = Line::from_format(format_args!("{}_{at:0digits$}", self.name));
-                put(files, path, over, xbm(bitmap, name.as_str()))
+                name = Line::from_format(format_args!("{}_{at:0digits$}", self.name));
+                name.as_str()
             }
-            (Format::C, _) => put(files, path, over, self.code()),
-        }
+            None => self.name,
+        };
+        put(files, path, over, &mut self.made(at, name))
     }
 
-    fn code(&self) -> impl Iterator<Item = u8> {
+    /// What the file with this number has in it.
+    fn made(&self, at: u16, name: &str) -> Made<'_> {
         let frames = match self.frames {
-            Frames::All => 0..self.album.count(),
+            Frames::All if self.format == Format::C => 0..self.album.count(),
+            Frames::All => at..at + 1,
             Frames::One(at) => at..at + 1,
         };
-        code(self.album, frames, self.name)
+        made(self.format, self.album, frames, name)
     }
 
-    /// Whether this name is one of `count` files. `None` for the count takes a frame of any animation.
-    fn is_frame(&self, path: &str, count: Option<u16>) -> bool {
-        let number = self.stem().ok().and_then(|stem| {
-            let (start, end) = path.split_at_checked(stem.as_str().len())?;
+    fn speed(&self) -> Line {
+        Line::from_format(format_args!("{}", self.album.rate))
+    }
+
+    /// Whether this name, after its [`Target::stem`], is one of `count` files. `None` for the count takes a frame of any
+    /// animation.
+    fn is_frame(&self, stem: &str, path: &str, count: Option<u16>) -> bool {
+        let number = path.split_at_checked(stem.len()).and_then(|(start, end)| {
             let (number, ending) = end.strip_prefix('_')?.rsplit_once('.')?;
-            let is_own = start.eq_ignore_ascii_case(stem.as_str())
-                && ending.eq_ignore_ascii_case(&self.format.ending()[1..])
+            let is_own = start.eq_ignore_ascii_case(stem)
+                && ending.eq_ignore_ascii_case(cut(self.format.ending(), 1..))
                 && number.bytes().all(|byte| byte.is_ascii_digit());
             is_own.then_some(number).filter(|number| !number.is_empty())
         });
@@ -172,7 +178,7 @@ impl Target<'_> {
     }
 
     /// A file beside those of this animation, for which this is true.
-    fn find(&self, files: &mut dyn Files, is_it: impl Fn(&str) -> bool) -> Result<Option<Line>, Trouble> {
+    fn find(&self, files: &mut dyn Files, is_it: &dyn Fn(&str) -> bool) -> Result<Option<Line>, Trouble> {
         let first = self.path(0)?;
         let folder = first.as_str().trim_end_matches(|letter| letter != '/');
         let mut found = None;
@@ -199,20 +205,21 @@ impl Target<'_> {
             own.add(self.format, self.frames, count);
             return Ok(());
         };
-        let before = own.all[at];
+        let (before, stem) = (own.all[at], self.stem()?);
+        let is_frame = |path: &str, count| self.is_frame(stem.as_str(), path, count);
         // The folder of an animation is all of it. The other files are among those of other pictures.
         let is_folder = self.format == Format::Png;
-        let is_own = |path: &str| before.is_some_and(|before| is_folder || self.is_frame(path, Some(before)));
-        let is_in_the_way = |path: &str| self.is_frame(path, (!is_folder).then_some(new)) && !is_own(path);
-        if !is_sure && self.find(files, is_in_the_way)?.is_some() {
+        let is_own = |path: &str| before.is_some_and(|before| is_folder || is_frame(path, Some(before)));
+        let is_in_the_way = |path: &str| is_frame(path, (!is_folder).then_some(new)) && !is_own(path);
+        if !is_sure && self.find(files, &is_in_the_way)?.is_some() {
             return Err(Trouble::Taken);
         }
         self.save_all(files, new + u16::from(is_folder))?;
         let is_old = |path: &str| {
-            let is_of_picture = if is_folder { self.is_frame(path, None) } else { is_own(path) };
-            is_of_picture && !self.is_frame(path, Some(new))
+            let is_of_picture = if is_folder { is_frame(path, None) } else { is_own(path) };
+            is_of_picture && !is_frame(path, Some(new))
         };
-        while let Some(old) = self.find(files, is_old)? {
+        while let Some(old) = self.find(files, &is_old)? {
             files.delete(old.as_str())?;
         }
         own.add(self.format, self.frames, count);
@@ -238,7 +245,9 @@ impl Target<'_> {
 
     /// What a file is called until all of them are written.
     fn new_path(&self, at: u16, number: u8) -> Result<Line, Trouble> {
-        file_named(self.path(at)?.as_str(), Line::from_format(format_args!(".{number}")).as_str(), None)
+        let mut path = self.path(at)?;
+        write!(path, ".{number}").map_err(|_| Trouble::BadName)?;
+        Ok(path)
     }
 
     /// All of them, or none.
@@ -258,28 +267,36 @@ impl Target<'_> {
 
     /// Gives all that is typed for it, letter by letter, until `each` says that it is enough. XBM and BMX have no
     /// animations.
-    pub fn type_out(&self, part: Part, each: &mut dyn FnMut(u8) -> bool) {
-        let mut give = |mut letters: &mut dyn Iterator<Item = u8>| Iterator::all(&mut letters, &mut *each);
-        let frame = if let Frames::One(at) = self.frames { at } else { 0 };
-        let frame = self.album.frame(frame);
-        match (part, self.format) {
-            (Part::Name, _) => _ = give(&mut typed_name(self.title().as_str())),
-            (Part::Picture, Format::C) => _ = give(&mut self.code().chain(*b"\n")),
-            (Part::Picture, Format::Xbm) => _ = give(&mut xbm(frame, self.name).chain(*b"\n")),
-            (Part::Picture, Format::Bmx) => _ = give(&mut typed(bmx(frame))),
-            (Part::Picture, Format::Png) if self.frames == Frames::All => {
-                let is_going = (0..self.album.count()).all(|at| give(&mut typed(png(self.album.frame(at)))));
-                _ = is_going
-                    && give(&mut typed_name(&SPEED[1..]))
-                    && give(&mut number(self.album.rate).chain(*b"\n\n"));
-            }
-            (Part::Picture, Format::Png) => _ = give(&mut typed(png(frame))),
+    pub fn type_out(&self, part: Part, each: &mut dyn FnMut(char) -> bool) {
+        if part == Part::Name {
+            _ = self.title().as_str().chars().chain(['\n', '\n']).all(each);
+            return;
         }
+        let each = &mut *each;
+        _ = match self.format {
+            Format::C | Format::Xbm => self.made(0, self.name).map(char::from).all(&mut *each) && each('\n'),
+            Format::Bmx => type_bytes(self.made(0, self.name), each),
+            Format::Png => {
+                // One of them, or all and how fast they go.
+                let count = if self.frames == Frames::All { self.album.count() } else { 1 };
+                (0..count).all(|at| type_bytes(self.made(at, self.name), &mut *each))
+                    && (self.frames != Frames::All
+                        || cut(SPEED, 1..).chars().chain(['\n', '\n']).all(&mut *each)
+                            && self.speed().as_str().chars().chain(['\n', '\n']).all(each))
+            }
+        };
     }
 }
 
-fn put(files: &mut dyn Files, path: &str, over: Over, mut bytes: impl Iterator<Item = u8>) -> Result<(), Trouble> {
-    files.save(path, over, &mut |piece| piece.iter_mut().zip(&mut bytes).map(|(place, byte)| *place = byte).count())
+/// One that is too long is refused, because cut short it would be another file.
+fn whole(name: fmt::Arguments<'_>) -> Result<Line, Trouble> {
+    let mut line = Line::default();
+    line.write_fmt(name).map_err(|_| Trouble::BadName)?;
+    Ok(line)
+}
+
+fn put(files: &mut dyn Files, path: &str, over: Over, bytes: &mut dyn Iterator<Item = u8>) -> Result<(), Trouble> {
+    files.save(path, over, &mut |piece| piece.iter_mut().zip(&mut *bytes).map(|(place, byte)| *place = byte).count())
 }
 
 /// Where the picture waits that was not saved as the app closed. There is more than one only when the app was opened
@@ -327,8 +344,8 @@ impl Draft {
     /// All of the picture goes to where it was, or to a new place when it has none.
     pub fn keep(before: Option<Self>, files: &mut dyn Files, album: &Album, name: &str) -> Result<Self, Trouble> {
         let mut write = |draft: Self, over| {
-            let head = MARK.bytes().chain(name.bytes()).chain(*b"\n");
-            put(files, draft.path().as_str(), over, head.chain(code(album, 0..album.count(), "Unsaved")))
+            let mut picture = made(Format::C, album, 0..album.count(), name).marked(MARK);
+            put(files, draft.path().as_str(), over, &mut picture)
         };
         if let Some(draft) = before {
             return write(draft, Over::Itself).map(|()| draft);

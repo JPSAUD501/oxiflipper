@@ -145,7 +145,7 @@ macro_rules! numbers {
     )+};
 }
 
-numbers!(u8 u16 u32 i16 i32);
+numbers!(u8 u16 u32 u64 i16 i32);
 
 impl Crosses<'_> for bool {
     fn write(&self, to: &mut Writer<'_>) {
@@ -181,6 +181,21 @@ impl<'a> Crosses<'a> for &'a str {
 
     fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
         str::from_utf8(from.take()?).map_err(|_| Bad)
+    }
+}
+
+/// There are always so many, so nothing says how many.
+impl<'a, T: Crosses<'a> + Copy + Default, const COUNT: usize> Crosses<'a> for [T; COUNT] {
+    fn write(&self, to: &mut Writer<'_>) {
+        self.iter().for_each(|value| value.write(to));
+    }
+
+    fn read(from: &mut Reader<'a>) -> Result<Self, Bad> {
+        let mut all = [T::default(); COUNT];
+        for place in &mut all {
+            *place = from.take()?;
+        }
+        Ok(all)
     }
 }
 

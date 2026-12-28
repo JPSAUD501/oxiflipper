@@ -12,7 +12,8 @@
 use oxiflipper_design::{Icon, Touch, step};
 use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Beside, Card, Change, Ending, Entry, Lead, Route, Shown, Sight, Stays, Step, To, Told, Work as _,
+    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lead, Route, Shown, Sight, Stays, Step, To, Told,
+    Work as _,
 };
 
 mod baud;
@@ -34,6 +35,7 @@ mod part;
 mod serial;
 mod sfp;
 mod tool;
+mod tv;
 mod wired;
 mod words;
 mod work;
@@ -52,18 +54,19 @@ use modules::Modules;
 use monitor::Monitor;
 use naming::{Naming, Next};
 pub use options::*;
-use over::{InUse, Over};
+use over::{InUse, LostPower, Over};
 use own::Own;
 use part::{Asked, Tools};
 use serial::Serial;
 use sfp::Sfp;
 pub use sfp::{Live, Module};
 use tool::{Place, Went, is_back, is_move};
+pub use tv::{ForTv, TvColors};
 use wired::Wired;
 pub use work::{
     Bridge, Broken, ChipPart, Computer, Connected, Does, Drive, Expansion, Fault, Few, Found, Holder, Input, Keep,
-    Lengths, Look, Many, ModuleEnd, NoModule, Outgoing, Passed, Pin, PinSet, Pull, Reading, Register, SerialLine,
-    Supply, Taken, Talk, Until, Use, Wave, Work,
+    Lengths, Look, Many, ModuleEnd, NoModule, Outgoing, Passed, Pin, PinSet, Pull, Raised, Reading, Register,
+    SerialLine, Supply, Taken, Talk, Unread, Until, Use, Wave, Work,
 };
 
 #[derive(Stays)]
@@ -97,26 +100,28 @@ enum Current {
 }
 
 impl Current {
-    fn open(place: Place, options: &Options) -> Self {
+    /// This tool instead. Each is made where it stays, because the largest take too much of the stack.
+    fn opens(&mut self, place: Place, options: &Options) {
         match place {
-            Place::Serial => Self::Serial(Serial::started(options)),
-            Place::Control => Self::Control(Control::last(options)),
-            Place::Chips => Self::Chips(Chips::new()),
-            Place::Header => Self::Header(Header::first()),
-            Place::Monitor => Self::Monitor(Monitor::new(options)),
-            Place::Door => Self::Door(Door::new()),
-            Place::Sfp => Self::Sfp(Sfp::new()),
-            Place::Modules => Self::Modules(Modules::new()),
-            Place::Pin(pin) => Self::Control(Control::of(pin)),
+            Place::Serial => *self = Self::Serial(Serial::started(options)),
+            Place::Control => *self = Self::Control(Control::last(options)),
+            Place::Chips => *self = Self::Chips(Chips::new()),
+            Place::Header => *self = Self::Header(Header::first()),
+            Place::Monitor => *self = Self::Monitor(Monitor::new(options)),
+            Place::Door => *self = Self::Door(Door::new()),
+            Place::Sfp => *self = Self::Sfp(Sfp::new()),
+            Place::Modules => *self = Self::Modules(Modules::new()),
+            Place::Pin(pin) => *self = Self::Control(Control::of(pin)),
         }
     }
 
-    /// The list that leads here, with the row of this.
-    fn above(&self) -> Option<Self> {
-        Some(Self::Home(Home::at(match self {
-            Self::Home(_) => return None,
+    /// Goes to the list that leads here, on the row of this. It says whether there is one.
+    fn goes_back(&mut self) -> bool {
+        let row = match self {
+            Self::Home(_) => return false,
             Self::Control(control) if control.from_header => {
-                return Some(Self::Header(control.number().map_or_else(Header::first, Header::at)));
+                *self = Self::Header(control.number().map_or_else(Header::first, Header::at));
+                return true;
             }
             Self::Control(_) => Place::Control,
             Self::Header(_) => Place::Header,
@@ -126,7 +131,9 @@ impl Current {
             Self::Sfp(_) => Place::Sfp,
             Self::Door(_) => Place::Door,
             Self::Modules(_) => Place::Modules,
-        })))
+        };
+        *self = Self::Home(Home::at(row));
+        true
     }
 }
 
@@ -146,7 +153,8 @@ impl Pins {
             Went::Here(change) => change.into(),
             Went::Back => self.back(),
             Went::Open(place) => {
-                (self.tool, self.takes_over) = (Current::open(place, around.options), false);
+                self.tool.opens(place, around.options);
+                self.takes_over = false;
                 Change::Opened.into()
             }
             Went::NoPower(fault) => {
@@ -161,9 +169,10 @@ impl Pins {
 
     fn back(&mut self) -> Step {
         let is_from_header = matches!(&self.tool, Current::Control(control) if control.from_header);
-        let above = self.tool.above().filter(|_| !self.is_direct || is_from_header);
-        let Some(above) = above else { return Step::Leave };
-        (self.tool, self.takes_over) = (above, false);
+        if self.is_direct && !is_from_header || !self.tool.goes_back() {
+            return Step::Leave;
+        }
+        self.takes_over = false;
         Change::Returned.into()
     }
 
@@ -257,7 +266,8 @@ impl Pins {
                 self.taken = Some(taken);
                 Change::Stay.into()
             }
-            Told::Over(Ending::Failed(ProblemCode::Busy)) => {
+            // Nobody can be asked to make room for what the 3.3 V are needed for.
+            Told::Over(Ending::Failed(ProblemCode::Busy)) if !matches!(work.does, Does::LowRail { .. }) => {
                 let taken = self.taken.take().unwrap_or_default();
                 // It never began, and the screen under the question says so.
                 tool.stop();
@@ -305,7 +315,7 @@ impl Area for Pins {
             Operation::SerialRead,
             Operation::SerialPass,
         ],
-        guests: &[],
+        guests: &[&over::LOST_POWER],
     };
     const PARTS: u8 = part::COUNT;
     const LEADS: &'static [(Lead, u8)] = &[
@@ -361,6 +371,11 @@ impl Area for Pins {
 
     fn is_unsaved(&self) -> bool {
         Self::code(self.part()).is_unsaved(self)
+    }
+
+    fn unheard(found: &Found) -> Option<Arrival> {
+        let Found::Supply(Supply::Failed(fault)) = found else { return None };
+        Some(LostPower::because(*fault))
     }
 
     fn lasting(beside: Beside, _: &Options) -> Option<Work> {

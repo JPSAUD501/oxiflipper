@@ -9,9 +9,11 @@
 mod amount;
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Detail, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, Weight, step,
+    Action, Align, Area, Canvas, Content, Detail, Drawing, Ink, Key, LINE, Line, List, Row, Touch, Turn, View, step,
 };
-use oxiflipper_kit::{About, App, Both, Change, Files, Language, Random, Rights, Scene, Trouble, With};
+use oxiflipper_kit::{
+    About, App, Both, Change, Files, Language, Mark, Random, Rights, Scene, Trouble, With, draw_key, key_width,
+};
 
 pub use amount::{Amount, Turned};
 
@@ -19,6 +21,7 @@ pub use amount::{Amount, Turned};
 pub trait Scenery: Sized {
     const ABOUT: About;
     const RIGHTS: Rights = Rights::NONE;
+    const ICON: Drawing<'static>;
     /// Over its options. A name that is long is shorter there.
     const TITLE: Both<&'static str> = Self::ABOUT.name;
     const SCENES: &'static [Scene];
@@ -30,8 +33,11 @@ pub trait Scenery: Sized {
     /// Something to do with the picture beside its options: "New planets".
     const OTHER: Option<Both<&'static str>> = None;
 
-    /// With the options from the card, or with the first ones when it has none.
-    fn open(with: &mut With<'_>) -> Self;
+    /// Before it opens. See [`App::CLOSED`].
+    const CLOSED: Self;
+
+    /// Takes the options from the card, or the first ones when it has none.
+    fn open(&mut self, with: &mut With<'_>);
     fn name(choice: Self::Choice) -> Both<&'static str>;
     fn setting(&self, choice: Self::Choice) -> Setting;
     fn change(&mut self, choice: Self::Choice, turned: Turned, random: &mut Random);
@@ -104,8 +110,8 @@ struct Words {
 }
 
 const WORDS: Both<Words> = Both {
-    english: Words { hint: "OK: options", change: "Change", reset: "Reset" },
-    portuguese: Words { hint: "OK: opções", change: "Mudar", reset: "Padrões" },
+    english: Words { hint: "Options", change: "Change", reset: "Reset" },
+    portuguese: Words { hint: "Opções", change: "Mudar", reset: "Padrões" },
 };
 
 /// For how long the picture says what OK does, in milliseconds.
@@ -178,11 +184,16 @@ impl<S: Scenery> Watch<S> {
 impl<S: Scenery> App for Watch<S> {
     const ABOUT: About = S::ABOUT;
     const RIGHTS: Rights = S::RIGHTS;
+    const ICON: Option<Drawing<'static>> = Some(S::ICON);
     const SCENES: &'static [Scene] = S::SCENES;
 
-    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let screen = Screen::Watching { hint: Some(with.now.wrapping_add(HINT)) };
-        Self { scenery: S::open(with), screen, stepped: with.now, is_changed: false }
+    const CLOSED: Option<Self> =
+        Some(Self { scenery: S::CLOSED, screen: Screen::Watching { hint: None }, stepped: 0, is_changed: false });
+
+    fn begin(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.scenery.open(with);
+        self.screen = Screen::Watching { hint: Some(with.now.wrapping_add(HINT)) };
+        self.stepped = with.now;
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -274,11 +285,12 @@ impl<S: Scenery> App for Watch<S> {
 
 /// What OK does, at the bottom and over the picture.
 fn draw_hint(text: &str, canvas: &mut Canvas<'_>) {
-    let (width, height) = (Weight::Regular.width(text) + 8, LINE + 3);
+    let key = (Mark::Ok, text);
+    let (width, height) = (key_width(key) + 8, LINE + 3);
     let place = Area::new((canvas.width() - width) / 2, canvas.height() - height - 1, width, height);
     canvas.fill(place.inset(-1, -1), Ink::Clear);
     canvas.outline(place);
-    canvas.write(text, place.x + 4, place.y + 2, Align::Left, Weight::Regular);
+    draw_key(canvas, key, place.x + 4, place.y + 2, Align::Left);
 }
 
 #[cfg(test)]

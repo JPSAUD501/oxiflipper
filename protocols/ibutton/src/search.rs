@@ -50,6 +50,16 @@ impl Search {
         Self::with(ALL, Some(family))
     }
 
+    /// Goes on from this key. The first one that it finds is the same again, if it is still there, and then come those
+    /// after it. For whoever remembers the last key and not the search.
+    #[must_use]
+    pub const fn after(mut self, rom: Rom) -> Self {
+        self.rom = rom.0;
+        // Beyond the last place, so that each way is taken as it was.
+        self.fork = BITS + 1;
+        self
+    }
+
     const fn with(command: u8, family: Option<u8>) -> Self {
         let stage = Stage::Resetting;
         Self { command, family, rom: [0; 8], fork: 0, is_over: false, new_fork: 0, at: 0, stage }.rewound()

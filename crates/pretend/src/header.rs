@@ -6,8 +6,8 @@ use std::rc::Rc;
 use std::task::{Context, Poll};
 
 use oxiflipper_ports::{
-    self as ports, BridgeNews, Broken, Connected, DoorCode, Drives, Fault, HeardByte, Holder, ModuleEnd, NoAnswer, Pin,
-    PinSet, Pull, SerialLine, Supply, Taken, Use, WakerSlot,
+    self as ports, BridgeNews, Broken, Connected, DoorCode, DoorNews, Drives, Fault, HeardByte, Holder, ModuleEnd,
+    NoAnswer, Pin, PinSet, Pull, SerialLine, Supply, Taken, Unread, Use, WakerSlot,
 };
 
 /// The header, and what a test wires to it.
@@ -52,6 +52,9 @@ struct Place {
     /// Something else than a job.
     other: RefCell<Option<Taken>>,
     is_taken: Cell<bool>,
+    /// The other took it from the job that has it, and that job heard of it.
+    is_lost: Cell<bool>,
+    is_told: Cell<bool>,
 }
 
 impl Place {
@@ -64,7 +67,28 @@ impl Place {
             return Err(other.clone());
         }
         self.is_taken.set(true);
+        self.is_lost.set(false);
         Ok(())
+    }
+
+    fn take_away(&self, taken: Taken) {
+        *self.other.borrow_mut() = Some(taken);
+        self.is_lost.set(self.is_taken.get());
+        self.is_told.set(false);
+    }
+
+    fn give_back(&self) {
+        *self.other.borrow_mut() = None;
+        self.is_lost.set(false);
+    }
+
+    fn lost(&self) -> Option<Taken> {
+        self.other.borrow().clone().filter(|_| self.is_lost.get())
+    }
+
+    /// The same, only the first time.
+    fn news(&self) -> Option<Taken> {
+        self.lost().filter(|_| !self.is_told.replace(true))
     }
 }
 
@@ -110,12 +134,25 @@ struct Wired {
     is_low_rail_off: Rc<Cell<bool>>,
 }
 
+impl Wired {
+    fn let_go(&self) {
+        self.drives.set([None; PINS]);
+        self.pulls.set([Pull::None; PINS]);
+    }
+}
+
 const PINS: usize = Pin::ALL.len() + Pin::RESERVED.len();
 
 impl Pins {
     /// Something else has them.
     pub fn use_by(&self, taken: Taken) {
         *self.0.place.other.borrow_mut() = Some(taken);
+    }
+
+    /// The same, and a job that has them loses them.
+    pub fn take_away(&self, taken: Taken) {
+        self.0.place.take_away(taken);
+        self.0.let_go();
     }
 
     /// Something on the wire holds the pin at this level, whoever drives it.
@@ -175,6 +212,9 @@ impl ports::Pins for Pins {
 
     fn drive(&mut self, pin: Pin, to: Drives) {
         assert!(self.0.taken.get() & pin.bit() != 0, "nobody took this pin");
+        if self.0.place.is_lost.get() {
+            return;
+        }
         let mut drives = self.0.drives.get();
         drives[pin as usize] = Some(to);
         self.0.drives.set(drives);
@@ -182,6 +222,9 @@ impl ports::Pins for Pins {
 
     fn listen(&mut self, pin: Pin, pull: Pull) {
         assert!(self.0.taken.get() & pin.bit() != 0, "nobody took this pin");
+        if self.0.place.is_lost.get() {
+            return;
+        }
         let mut pulls = self.0.pulls.get();
         pulls[pin as usize] = pull;
         self.0.pulls.set(pulls);
@@ -210,14 +253,17 @@ impl ports::Pins for Pins {
     }
 
     fn poll_volts(&mut self, _: &mut Context<'_>, pin: Pin) -> Poll<Option<u16>> {
-        Poll::Ready(pin.measures().then_some(self.0.volts.get()))
+        Poll::Ready(pin.measures().then_some(self.0.volts.get().min(Pin::MOST_VOLTS)))
+    }
+
+    fn lost(&self) -> Option<Taken> {
+        self.0.place.lost()
     }
 
     fn rest(&mut self) {
         self.0.place.is_taken.set(false);
         self.0.taken.set(0);
-        self.0.drives.set([None; PINS]);
-        self.0.pulls.set([Pull::None; PINS]);
+        self.0.let_go();
     }
 }
 
@@ -226,11 +272,47 @@ impl ports::Pins for Pins {
 pub struct Power {
     /// 5 V, and what is wrong with it.
     supply: Rc<Cell<(Supply, Option<Fault>)>>,
-    is_low_rail_off: Rc<Cell<bool>>,
     turns: Rc<Cell<u32>>,
+    /// 5 V take a while.
+    is_slow: Rc<Cell<bool>>,
+    waits: Rc<WakerSlot>,
+    is_low_rail_off: Rc<Cell<bool>>,
+    needs_low_rail: Rc<Cell<bool>>,
 }
 
 impl Power {
+    /// From now on 5 V are only on their way when somebody wants them, until they [`come`](Self::come).
+    pub fn wait(&self) {
+        self.is_slow.set(true);
+    }
+
+    /// The cable that gave them leaves, and the battery does not give them yet.
+    pub fn unplug(&self) {
+        if self.is_on() {
+            self.wait();
+            self.supply.set((Supply::Comes, self.supply.get().1));
+        }
+    }
+
+    /// How often it was turned on.
+    pub fn turns(&self) -> u32 {
+        self.turns.get()
+    }
+
+    /// They are there, or they fail with what [is wrong](Self::fail).
+    pub fn come(&self) {
+        self.is_slow.set(false);
+        if let (Supply::Comes, fault) = self.supply.get() {
+            self.supply.set((fault.map_or(Supply::On, Supply::Failed), fault));
+        }
+        self.waits.wake();
+    }
+
+    /// Something that the device knows of lives from the 3.3 V.
+    pub fn need_low_rail(&self, needs: bool) {
+        self.needs_low_rail.set(needs);
+    }
+
     /// What is wrong from now on. It goes off when it is on.
     pub fn fail(&self, fault: Option<Fault>) {
         let supply = match (self.supply.get().0, fault) {
@@ -247,11 +329,6 @@ impl Power {
     pub fn is_on(&self) -> bool {
         self.supply.get().0 == Supply::On
     }
-
-    /// How often it was turned on.
-    pub fn turns(&self) -> u32 {
-        self.turns.get()
-    }
 }
 
 impl ports::Power for Power {
@@ -259,9 +336,14 @@ impl ports::Power for Power {
         self.supply.get().0
     }
 
-    fn poll_on(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Fault>> {
+    fn poll_on(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Fault>> {
         let (_, fault) = self.supply.get();
         self.turns.set(self.turns.get() + 1);
+        if self.is_slow.get() {
+            self.supply.set((Supply::Comes, fault));
+            self.waits.register(cx.waker());
+            return Poll::Pending;
+        }
         self.supply.set((fault.map_or(Supply::On, Supply::Failed), fault));
         Poll::Ready(fault.map_or(Ok(()), Err))
     }
@@ -274,8 +356,15 @@ impl ports::Power for Power {
         Poll::Ready(Some(if self.is_on() { 508 } else { 0 }))
     }
 
-    fn set_low_rail(&mut self, is_on: bool) {
-        self.is_low_rail_off.set(!is_on);
+    fn needs_low_rail(&self) -> bool {
+        self.needs_low_rail.get()
+    }
+
+    fn set_low_rail(&mut self, is_on: bool) -> bool {
+        if is_on || !self.needs_low_rail.get() {
+            self.is_low_rail_off.set(!is_on);
+        }
+        self.has_low_rail() == is_on
     }
 }
 
@@ -416,16 +505,31 @@ struct Serial {
     line: Cell<Option<SerialLine>>,
     heard: Queue<Result<Vec<u8>, Broken>>,
     sent: RefCell<Vec<u8>>,
+    told: RefCell<Vec<(bool, bool)>>,
 }
 
 impl SerialEar {
-    /// The other side sends these.
+    /// The other side sends these. Nobody hears them while something else has the port.
     pub fn say(&self, bytes: &[u8]) {
-        self.0.heard.put(Ok(bytes.to_vec()));
+        if !self.0.place.is_lost.get() {
+            self.0.heard.put(Ok(bytes.to_vec()));
+        }
     }
 
     pub fn spoil(&self, broken: Broken) {
         self.0.heard.put(Err(broken));
+    }
+
+    /// Something else has the port, also when a job had it.
+    pub fn take_away(&self, taken: Taken) {
+        self.0.place.take_away(taken);
+        self.0.heard.taker.wake();
+    }
+
+    /// It is free again, and the job that lost it has it back.
+    pub fn give_back(&self) {
+        self.0.place.give_back();
+        self.0.heard.taker.wake();
     }
 
     pub fn line(&self) -> Option<SerialLine> {
@@ -435,6 +539,11 @@ impl SerialEar {
     /// All that the device sent.
     pub fn sent(&self) -> Vec<u8> {
         self.0.sent.borrow().clone()
+    }
+
+    /// RTS and DTR, each time that a job said how they are.
+    pub fn told(&self) -> Vec<(bool, bool)> {
+        self.0.told.borrow().clone()
     }
 }
 
@@ -446,6 +555,9 @@ impl ports::SerialEar for SerialEar {
     }
 
     fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8]) -> Poll<HeardByte> {
+        if let Some(taken) = self.0.place.news() {
+            return Poll::Ready(HeardByte::Taken(taken));
+        }
         self.0.heard.poll(cx).map(|heard| match heard {
             Err(broken) => HeardByte::Broken(broken),
             Ok(mut bytes) => {
@@ -460,9 +572,20 @@ impl ports::SerialEar for SerialEar {
         })
     }
 
-    fn poll_send(&mut self, _: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
+    fn poll_send(&mut self, cx: &mut Context<'_>, bytes: &[u8]) -> Poll<Result<usize, Taken>> {
+        if let Some(taken) = self.0.place.news() {
+            return Poll::Ready(Err(taken));
+        }
+        if self.0.place.is_lost.get() {
+            self.0.heard.taker.register(cx.waker());
+            return Poll::Pending;
+        }
         self.0.sent.borrow_mut().extend(bytes);
-        Poll::Ready(bytes.len())
+        Poll::Ready(Ok(bytes.len()))
+    }
+
+    fn tell(&mut self, rts: bool, dtr: bool) {
+        self.0.told.borrow_mut().push((rts, dtr));
     }
 
     fn rest(&mut self) {
@@ -478,13 +601,29 @@ pub struct DoorReader(Rc<Door>);
 #[derive(Default)]
 struct Door {
     place: Place,
-    codes: Queue<DoorCode>,
+    news: Queue<DoorNews>,
 }
 
 impl DoorReader {
     /// Somebody shows it a card.
     pub fn show(&self, code: DoorCode) {
-        self.0.codes.put(code);
+        self.0.news.put(DoorNews::Code(code));
+    }
+
+    /// What came is no code.
+    pub fn garble(&self, unread: Unread) {
+        self.0.news.put(DoorNews::Unread(unread));
+    }
+
+    /// Something else has the pins, also when a job had them.
+    pub fn take_away(&self, taken: Taken) {
+        self.0.place.take_away(taken);
+        self.0.news.taker.wake();
+    }
+
+    /// They are free again, and the job that lost them has them back.
+    pub fn give_back(&self) {
+        self.0.place.give_back();
     }
 }
 
@@ -493,8 +632,11 @@ impl ports::DoorReader for DoorReader {
         self.0.place.take(takes_over)
     }
 
-    fn poll_code(&mut self, cx: &mut Context<'_>) -> Poll<DoorCode> {
-        self.0.codes.poll(cx)
+    fn poll_news(&mut self, cx: &mut Context<'_>) -> Poll<DoorNews> {
+        match self.0.place.news() {
+            Some(taken) => Poll::Ready(DoorNews::Taken(taken)),
+            None => self.0.news.poll(cx),
+        }
     }
 
     fn rest(&mut self) {

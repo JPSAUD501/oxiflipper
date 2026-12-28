@@ -3,6 +3,7 @@
 //! The file on the display, as bytes or as text, and under it the byte that is selected.
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, LINE, Line, Turn, Weight, drawing};
+use oxiflipper_kit::{Mark, draw_key};
 use oxiflipper_viewer::{
     BAR, CELL, Document, Flow, Pager, Rows, address, draw_bar, draw_bytes, draw_unknown, is_printable, line_start,
 };
@@ -142,26 +143,23 @@ fn draw_foot(document: &Document, pointer: Pointer, words: &Words, canvas: &mut 
     let (first, second, ok, other) = match pointer.draft {
         None => {
             let place = address(pointer.at, document.size());
-            (Line::from_format(format_args!("0x{}", place.as_str())), told(now), words.change, words.hold)
+            (Line::from_format(format_args!("0x{}", place.as_str())), told(now), words.change, (Mark::Hold, words.menu))
         }
         Some(draft) => {
             let new = told(draft);
-            (told(now), Line::from_format(format_args!("> {}", new.as_str())), words.save, words.cancel)
+            (told(now), Line::from_format(format_args!("> {}", new.as_str())), words.save, (Mark::Back, words.cancel))
         }
     };
-    let ok_width = Weight::Bold.width("OK") + 4;
     if canvas.is_portrait() {
         canvas.write(first.as_str(), 0, 1, Align::Left, Weight::Regular);
         canvas.write(second.as_str(), 0, 1 + LINE, Align::Left, Weight::Regular);
-        canvas.write("OK", 0, 2 + 2 * LINE, Align::Left, Weight::Bold);
-        canvas.write(ok, ok_width, 2 + 2 * LINE, Align::Left, Weight::Regular);
-        canvas.write(other, 0, 2 + 3 * LINE, Align::Left, Weight::Regular);
+        draw_key(canvas, other, 0, 2 + 2 * LINE, Align::Left);
+        draw_key(canvas, (Mark::Ok, ok), 0, 2 + 3 * LINE, Align::Left);
     } else {
         let right = canvas.width();
         canvas.write(first.as_str(), 0, 0, Align::Left, Weight::Regular);
         canvas.write(second.as_str(), right, 0, Align::Right, Weight::Regular);
-        canvas.write("OK", 0, LINE, Align::Left, Weight::Bold);
-        canvas.write(ok, ok_width, LINE, Align::Left, Weight::Regular);
-        canvas.write(other, right, LINE, Align::Right, Weight::Regular);
+        draw_key(canvas, other, 0, LINE, Align::Left);
+        draw_key(canvas, (Mark::Ok, ok), right, LINE, Align::Right);
     }
 }

@@ -12,7 +12,7 @@ use oxiflipper_badusb::Layout;
 use oxiflipper_design::Text;
 use oxiflipper_hid::{Key, Lamps, Name, Report};
 use oxiflipper_ports::{
-    Answer, Ask, Bridge, BridgeNews, Card, Clock, Connected, DoorCode, DoorReader, Drives, Fault, Gone, HeardByte,
+    Answer, Ask, Bridge, BridgeNews, Card, Clock, Connected, DoorNews, DoorReader, Drives, Fault, Gone, HeardByte,
     Holder, Keyboard, Me, ModuleEnd, Modules, NoAnswer, NoneLeft, NotReady, Pin, PinSet, Pins, Power, Pull, Random,
     SerialBridge, SerialEar, SerialLine, Supply, Taken, Use, Wires,
 };
@@ -149,6 +149,10 @@ impl Pins for &Header {
         Poll::Ready(Some(330))
     }
 
+    fn lost(&self) -> Option<Taken> {
+        None
+    }
+
     fn rest(&mut self) {
         self.is_high.set(false);
     }
@@ -171,7 +175,13 @@ impl Power for Nothing {
         Poll::Ready(None)
     }
 
-    fn set_low_rail(&mut self, _: bool) {}
+    fn needs_low_rail(&self) -> bool {
+        false
+    }
+
+    fn set_low_rail(&mut self, _: bool) -> bool {
+        true
+    }
 }
 
 impl Wires for Nothing {
@@ -211,9 +221,11 @@ impl SerialEar for Nothing {
         Poll::Pending
     }
 
-    fn poll_send(&mut self, _: &mut Context<'_>, bytes: &[u8]) -> Poll<usize> {
-        Poll::Ready(bytes.len())
+    fn poll_send(&mut self, _: &mut Context<'_>, bytes: &[u8]) -> Poll<Result<usize, Taken>> {
+        Poll::Ready(Ok(bytes.len()))
     }
+
+    fn tell(&mut self, _: bool, _: bool) {}
 
     fn rest(&mut self) {}
 }
@@ -223,7 +235,7 @@ impl DoorReader for Nothing {
         Ok(())
     }
 
-    fn poll_code(&mut self, _: &mut Context<'_>) -> Poll<DoorCode> {
+    fn poll_news(&mut self, _: &mut Context<'_>) -> Poll<DoorNews> {
         Poll::Pending
     }
 

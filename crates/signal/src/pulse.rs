@@ -58,6 +58,13 @@ impl fmt::Debug for Pulse {
     }
 }
 
+/// A bit that is 1 is high.
+impl From<bool> for Level {
+    fn from(is_high: bool) -> Self {
+        if is_high { Self::High } else { Self::Low }
+    }
+}
+
 impl Not for Level {
     type Output = Self;
 

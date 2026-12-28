@@ -141,9 +141,64 @@ impl Layers {
     }
 }
 
+/// Keeps each color of the light for long enough to be seen, however soon the next one or none is wanted. What comes and
+/// goes while another is kept has its turn after it, and only the last of these.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Seen {
+    shown: Option<Color>,
+    /// Since when, in milliseconds.
+    since: u64,
+    waits: Option<Color>,
+}
+
+impl Seen {
+    pub const NOTHING: Self = Self { shown: None, since: 0, waits: None };
+
+    /// In milliseconds. Upstream has it as `minimal_delay` in `notification_app.c`.
+    const LEAST: u64 = 100;
+
+    /// What to show, and when to ask again if that is not what is wanted.
+    pub fn next(&mut self, wanted: Option<Color>, now: u64) -> (Option<Color>, Option<u64>) {
+        if wanted.is_some() && wanted != self.shown {
+            self.waits = wanted;
+        }
+        let end = self.since + Self::LEAST;
+        if self.shown.is_none() || now >= end {
+            let next = self.waits.take().or(wanted);
+            if next != self.shown {
+                (self.shown, self.since) = (next, now);
+            }
+        }
+        let ends = (self.shown != wanted || self.waits.is_some()).then_some(self.since + Self::LEAST);
+        (self.shown, ends)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn each_color_stays_long_enough_to_be_seen() {
+        const GREEN: Option<Color> = Some(Color::Green);
+        const RED: Option<Color> = Some(Color::Red);
+        let mut seen = Seen::NOTHING;
+        // When, what is wanted from then on, what is shown, and when to ask again.
+        let steps = [
+            (1000, GREEN, GREEN, None),
+            (1001, None, GREEN, Some(1100)),
+            (1050, RED, GREEN, Some(1100)),
+            (1060, None, GREEN, Some(1100)),
+            (1100, None, RED, Some(1200)),
+            (1200, None, None, None),
+            (1210, GREEN, GREEN, None),
+            (9000, RED, RED, None),
+            (9100, GREEN, GREEN, None),
+        ];
+        for (now, wanted, shown, again) in steps {
+            assert_eq!(seen.next(wanted, now), (shown, again), "at {now} ms");
+        }
+    }
 
     #[test]
     fn the_night_goes_over_midnight_and_dims_what_the_person_chose() {

@@ -4,7 +4,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_ports::{Files, Stop};
 use oxiflipper_ui::Ending;
 
-use super::{DRAFT, Failure, OTHER, Ports, Result, ending, given, go_out, named, next, open, path_of, recorded, typed};
+use super::{DRAFT, Failure, OTHER, Ports, Result, ending, given, go_out, named, next, open, path_of, recorded};
 use crate::{
     Found, Held, Reason,
     light::{Unlit, find},
@@ -61,16 +61,12 @@ async fn send(
             let signal = given(signal, held).ok_or(Reason::Gone)?;
             return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
         }
-        What::Typed(carrier, lengths) => {
-            let signal = typed(*carrier, lengths.iter(), held).ok_or(Reason::Gone)?;
-            return go_out(unlit, &signal, how, is_toggled, stop, tell).await;
-        }
         What::Saved { path, place } => {
             let mut file = files.open(path_of(path.as_str())?).await?;
             next(files, &mut file, *place, held.room()).await?.ok_or(Reason::Gone)?.kept?
         }
         What::Named { path, name } => named(files, path.as_str(), name.as_str(), held).await?.1.kept?,
-        What::Numbered { .. } => return Err(Reason::Unsaid.into()),
+        What::Numbered { .. } | What::Typed(..) => return Err(Reason::Unsaid.into()),
     };
     go_out(unlit, &kept.signal(held).ok_or(Reason::Gone)?, how, is_toggled, stop, tell).await
 }

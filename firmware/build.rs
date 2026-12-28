@@ -37,8 +37,8 @@ fn main() -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
-/// The commit that the person sees, and when it was made, so that two builds of one commit are the same. Who builds without
-/// git says both from outside.
+/// Which commit this is and when it was made, so that two builds of one commit are the same. Who builds without git says
+/// both from outside, and what nobody knows is empty.
 fn built() -> Result<String, Box<dyn Error>> {
     const COMMIT: &str = "OXIFLIPPER_COMMIT";
     /// The name that tools which build the same thing twice agreed on, in seconds since 1970.
@@ -46,20 +46,34 @@ fn built() -> Result<String, Box<dyn Error>> {
     const UNTIL_2000: u64 = 946_684_800;
     println!("cargo::rerun-if-env-changed={COMMIT}");
     println!("cargo::rerun-if-env-changed={DATE}");
-    if let Some(log) = git(&["rev-parse", "--git-path", "logs/HEAD"]) {
-        println!("cargo::rerun-if-changed={log}");
+    // With these it runs again after a commit and after a change, and not each time.
+    let history = ["HEAD", "logs/HEAD", "index"].into_iter().filter_map(|file| git(&["rev-parse", "--git-path", file]));
+    let source = ["src", "../crates", "../areas", "../protocols", "../Cargo.lock"].map(str::to_owned);
+    for path in history.chain(source).filter(|path| Path::new(path).exists()) {
+        println!("cargo::rerun-if-changed={path}");
     }
-    let commit = env::var(COMMIT).ok().or_else(|| {
-        let branch = git(&["branch", "--show-current"]).unwrap_or_default();
-        git(&["rev-parse", "--short", "HEAD"]).map(|number| format!("{number} {branch}").trim_end().to_owned())
-    });
+    let said = env::var(COMMIT).ok();
+    let is_dirty = said.is_none()
+        && git(&["status", "--porcelain", "--untracked-files=no"]).is_none_or(|changes| !changes.is_empty());
+    let commit = said.or_else(|| git(&["rev-parse", "--short=8", "HEAD"])).unwrap_or_default();
+    let branch = git(&["branch", "--show-current"]).unwrap_or_default();
+    let count = git(&["rev-list", "--count", "HEAD"]).unwrap_or_default();
     let seconds = match env::var(DATE).ok().or_else(|| git(&["log", "-1", "--format=%ct"])) {
         Some(seconds) => seconds.parse()?,
         None => SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
     let since_2000 = u32::try_from(seconds.saturating_sub(UNTIL_2000))?;
-    let commit = commit.unwrap_or_default();
-    Ok(format!("pub const COMMIT: &str = {commit:?};\npub const SECONDS: u32 = {since_2000};\n"))
+    Ok(format!(
+        "pub const COMMIT: &str = {commit:?};
+         pub const BRANCH: &str = {branch:?};
+         /// How many commits came up to this one.
+         pub const COUNT: &str = {count:?};
+         /// Something was changed since that commit.
+         pub const IS_DIRTY: bool = {is_dirty};
+         /// Since 2000.
+         pub const SECONDS: u32 = {since_2000};
+         "
+    ))
 }
 
 fn git(words: &[&str]) -> Option<String> {

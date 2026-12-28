@@ -29,7 +29,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Arrow, By, Choice as _, Ending, Groups as _, Language, Order, Target, Ticket, Told};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
@@ -142,7 +142,7 @@ impl Port {
         let slot = mounts.clone();
         port.world.storage.push(Box::pin(async move {
             let storage = RefCell::new(Storage::new(card));
-            serve(async || storage.borrow_mut(), &[&desk, &mounts], &clock).await;
+            serve(async || storage.borrow_mut(), &[&desk, &mounts], Box::leak(Box::default()), &clock).await;
         }));
         port.wait(10);
         let mut mount = Box::pin(async move { Slot::new(&*slot).mount().await.map(drop) });
@@ -511,10 +511,19 @@ fn the_microphone_is_open_only_while_ok_is_down() {
     assert_eq!(port.sent(), [keyboard(NONE, None)]);
     // Up turns it on and leaves it so, and then OK turns it off.
     let microphone = tap(Modifiers::LEFT_CTRL, letter('d'));
+    let shines = |port: &mut Port| {
+        port.wait(1000);
+        (0..20).any(|_| {
+            port.wait(100);
+            port.device.shell.light().is_some()
+        })
+    };
     port.press(&[Key::Up]);
     assert_eq!((port.sent(), port.ok().as_str()), (microphone.clone(), "Mute"));
+    assert!(shines(&mut port), "the light says that it is on");
     port.press(&[Key::Ok]);
     assert_eq!((port.sent(), port.ok().as_str()), (microphone, "Talk"));
+    assert!(!shines(&mut port));
     // It is not as this device took it for.
     port.press(&[Key::Down, Key::Left]);
     assert_eq!((port.sent(), port.ok().as_str()), (vec![], "Mute"));
@@ -533,6 +542,18 @@ fn the_microphone_is_open_only_while_ok_is_down() {
         port.wait(1000);
         assert_eq!((port.sent(), port.down()), (once, Down::default()), "{ends_with:?}");
     }
+}
+
+#[test]
+fn the_picture_says_at_once_that_the_keys_are_for_another_program() {
+    let mut port = Port::on("meeting");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.shell.change_for_program("computer.program", Some("signal")).ok(), Some(()));
+    port.device.shell.picture();
+    // The remote hears of it with the next thing that its work says.
+    port.world.parts.computer.set_lamps(Lamps { num_lock: true, ..Lamps::default() });
+    port.run();
+    assert!(port.device.shell.picture().is_some());
 }
 
 #[test]

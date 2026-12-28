@@ -4,7 +4,7 @@ use oxiflipper_operations::Settings;
 use oxiflipper_ports::Barred;
 use oxiflipper_pretend::Play;
 use oxiflipper_signal::{Level, Pulse};
-use oxiflipper_subghz::{Cipher, Code, Codes as _, Engine, Extra, Pace, Protocol, SILENCE, Saying, Secret};
+use oxiflipper_subghz::{Cipher, Code, Codes, Engine, Extra, Pace, Protocol, SILENCE, Saying, Secret};
 
 use crate::bench::Bench;
 

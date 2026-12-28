@@ -3,6 +3,7 @@
 Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what to read before each area.
 
 - [Parity](product/parity.md): what there is to build, and when it counts as done. [Its ledger](product/parity/README.md) has every single thing, one per line.
+- [Recordings](product/recordings.md): how to help with a remote or a card that is not recognized, and how a recording becomes a test.
 - [Architecture](architecture/overview.md): the crates, the boundary between them, and the decisions behind it.
 - [Areas](architecture/areas.md): how to add a thing that a person uses the device for, with its screens.
 - [Hardware](architecture/hardware.md): pins, buses, memory, traps and recovery.
@@ -16,6 +17,7 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [External apps](architecture/apps.md): how one is built, tested and licensed, and how to begin another.
 - [The `.sub` file](formats/sub.md): what the description of upstream leaves out.
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.
+- [App icons](design/app-icons.md): how the picture of an app is drawn.
 - [Brand](design/brand.md): the name, the mark, the colors.
 
 `screens/` is drawn by `cargo screens`, `design/gallery/` by `cargo gallery`, and `../assets/brand/` by `cargo brand`. Change the code, not the files.

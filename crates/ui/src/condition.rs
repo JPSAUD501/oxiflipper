@@ -13,7 +13,8 @@ use crate::{
 /// Whoever has the clock and the battery fills it in, and what nobody knows is left as it comes.
 #[derive(Clone, Default)]
 pub struct Condition {
-    /// Without the seconds, as the person wants it: "14:32". Empty while the clock was never set.
+    /// Without the seconds, as the person wants it: "14:32", or "~14:32" when the clock is not exact. Empty while it was
+    /// never set.
     pub time: Text<8>,
     pub seconds: u8,
     /// For a clock of 12 hours.
@@ -22,18 +23,34 @@ pub struct Condition {
     /// From 0 to 100. There is none when the battery does not answer.
     pub battery: Option<u8>,
     pub charging: bool,
+    /// It holds much less than when it was new, by the limit of the gauge.
+    pub is_battery_tired: bool,
     /// Power comes from outside, also when nothing charges.
     pub has_cable: bool,
     /// The person chose that it never charges to its end.
     pub is_limited: bool,
     /// A phone or a computer is connected by Bluetooth.
     pub is_connected: bool,
+    pub programs: Programs,
     /// Seconds since 1970, by the clock of the person. 0 while it was never set.
     pub clock: u64,
     /// What this Flipper is called.
     pub name: Text<32>,
     /// Of the memory that an app gets, in bytes. There is none while nobody counts it.
     pub free_memory: Option<u32>,
+    /// Whether the files that came with this version are on the card. There is none without a card, and until somebody
+    /// looked.
+    pub has_our_files: Option<bool>,
+}
+
+/// The programs that are connected in another way, and what they see. Whoever has the link fills it in.
+#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+pub struct Programs {
+    pub by_cable: bool,
+    /// On a module that is on the header.
+    pub by_module: bool,
+    /// One gets the picture of the display, whichever way it is connected.
+    pub is_watching: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

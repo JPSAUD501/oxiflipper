@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod pays;
 mod play;
 mod saved;
@@ -14,10 +15,10 @@ mod words;
 use core::fmt::Write;
 
 use oxiflipper_design::{
-    Action, Canvas, Content, Detail, Details, Fact, Key, Line, List, Row, Scroll, Touch, View, step,
+    Action, Canvas, Content, Detail, Details, Fact, Key, Line, List, Row, Scroll, Touch, View, step, within,
 };
 use oxiflipper_kit::{
-    About, App, Both, Change, Fault, Group, Language, License, Origin, Scene, Step as Do, Trouble, With,
+    About, App, Both, Change, Group, Language, License, NotSaved, Origin, Scene, Step as Do, Trouble, With,
 };
 
 use pays::{Game, LONGEST};
@@ -167,9 +168,7 @@ impl VideoPoker {
             Some(Entry::Money) => show(Row::fact(words.money, dollars(self.play.money).as_str())),
             Some(Entry::Most) => show(Row::fact(words.most, dollars(self.play.most).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, dollars(self.best).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let title = match menu {
@@ -238,6 +237,7 @@ impl App for VideoPoker {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
@@ -288,7 +288,8 @@ impl App for VideoPoker {
             }
             Screen::Menu { menu, selected } => (menu, selected),
         };
-        let entry = self.entries(menu).nth(at);
+        let count = self.entries(menu).count();
+        let entry = self.entries(menu).nth(within(at, count));
         if !is_ok {
             match touch {
                 Touch::Press(key @ (Key::Left | Key::Right)) | Touch::Repeat(key @ (Key::Left | Key::Right))
@@ -297,7 +298,7 @@ impl App for VideoPoker {
                     self.change_game(key == Key::Right, matches!(touch, Touch::Repeat(_)));
                 }
                 _ => {
-                    let selected = step(at, self.entries(menu).count(), touch);
+                    let selected = step(at, count, touch);
                     self.screen = Screen::Menu { menu, selected };
                 }
             }
@@ -317,6 +318,10 @@ impl App for VideoPoker {
             Some(Entry::Pays) => {
                 (self.screen, self.scroll) = (Screen::Pays { menu }, Scroll::default());
                 Change::Opened
+            }
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }

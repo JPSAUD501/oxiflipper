@@ -2,6 +2,8 @@
 
 //! The passphrase of BIP39, which is not a part of the phrase and is never on the card.
 
+use oxiflipper_design::cut;
+
 /// Letters of the keyboard with an accent, the letter in each, and the accent by itself.
 const ACCENTS: [(&str, &str, &str); 6] = [
     ("àèìòùÀÈÌÒÙ", "aeiouAEIOU", "\u{300}"),
@@ -15,7 +17,7 @@ const ACCENTS: [(&str, &str, &str); 6] = [
 fn split(letter: char) -> Option<(&'static str, &'static str)> {
     ACCENTS.iter().find_map(|(whole, plain, accent)| {
         let at = whole.chars().position(|other| other == letter)?;
-        Some((&plain[at..=at], *accent))
+        Some((cut(plain, at..=at), *accent))
     })
 }
 

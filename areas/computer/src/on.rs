@@ -161,7 +161,13 @@ impl On {
             Doing::Clicker { pressed, .. } => pressed.is_some(),
             _ => false,
         };
-        Nature { says, end: (self.is_open() && has_mark).then_some(End::Mark(200)), ..Nature::STILL }
+        let is_kept = matches!((&self.over, &self.doing), (Over::Nothing, Doing::Pad(pad)) if pad.keeps());
+        Nature {
+            says,
+            end: (self.is_open() && has_mark).then_some(End::Mark(200)),
+            keeps: is_kept.then_some(Signal::Sending),
+            ..Nature::STILL
+        }
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, known: Option<&Known>) {
@@ -275,10 +281,10 @@ impl On {
                         Text::<40>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
                     }
                     Every::Between(least, most) => match (least / 60_000, most / 60_000) {
-                        (least, most) if least == most => Text::from_format(format_args!("{moves} {least} min")),
+                        (least, most) if least == most => Text::from_format(format_args!("{moves} {least}\u{a0}min")),
                         (least, most) => {
                             let to = sight.say(Both("to", "a"));
-                            Text::from_format(format_args!("{moves} {least} {to} {most} min"))
+                            Text::from_format(format_args!("{moves} {least} {to} {most}\u{a0}min"))
                         }
                     },
                 };
@@ -508,8 +514,9 @@ impl On {
     }
 
     pub fn heard(&mut self, work: &Work, told: Told<Found>, options: &Options) -> Change {
-        self.chosen = Chosen::of(options);
-        match told {
+        let before = core::mem::replace(&mut self.chosen, Chosen::of(options));
+        let is_other = self.remote == Remote::Meeting && before.meeting() != self.chosen.meeting();
+        let change = match told {
             Told::Found(Found::State(state)) => self.is(state),
             Told::Found(Found::Known(known)) => match &mut self.doing {
                 Doing::Typing(typing) => match typing.knows(known.signs) {
@@ -541,7 +548,9 @@ impl On {
                 Change::Stay
             }
             Told::Found(Found::Now(_)) | Told::Progress { .. } => Change::Stay,
-        }
+        };
+        // The keys are for another program from here on, and no picture said so yet.
+        if is_other && change == Change::Stay { Change::Keys } else { change }
     }
 
     fn is(&mut self, State { link, lamps }: State) -> Change {

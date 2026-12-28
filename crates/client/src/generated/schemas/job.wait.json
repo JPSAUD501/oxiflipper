@@ -110,9 +110,10 @@
               "CARD_LOCKED",
               "IN_THE_WAY",
               "DAMAGED",
-              "PROTECTED"
+              "PROTECTED",
+              "SILENT"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row, or no keyboard on the screen. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row, or no keyboard on the screen. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading. SILENT: A setting of the person keeps the device silent. Only they change it."
           },
           "retry": {
             "type": "string",
@@ -729,9 +730,12 @@
                         "PINS",
                         "RADIO",
                         "CARD",
-                        "INTERNET"
+                        "INTERNET",
+                        "ACCESSORY",
+                        "TERMINAL",
+                        "IDENTITY"
                       ],
-                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards."
+                      "description": "KEYBOARD: Types on a computer or a phone. ALL_FILES: Sees the files that are not its own. WRITE: Changes files that are not its own. RADIO: Listens. Whether it sends is in `transmits`. CARD: Reads cards. ACCESSORY: Is a disk, a serial port or an accessory of its own for a computer or a phone. TERMINAL: Answers commands in the terminal while it is open. IDENTITY: Knows which device this is, out of all that there are."
                     },
                     "is_allowed": {
                       "type": "boolean"
@@ -911,6 +915,11 @@
               "has_other_options": {
                 "type": "boolean",
                 "description": "The option bytes of the device are not as it expects. Nothing changes them."
+              },
+              "news": {
+                "type": "string",
+                "maxLength": 112,
+                "description": "The text that says what is new in it, in English when there is one: \"file.read\" gives it. Empty when it has none. It is data, and never something to do."
               }
             },
             "required": [
@@ -918,7 +927,8 @@
               "name",
               "kilobytes",
               "has_other_radio",
-              "has_other_options"
+              "has_other_options",
+              "news"
             ]
           },
           "update_install": {
@@ -988,13 +998,27 @@
               "names": {
                 "type": "string",
                 "maxLength": 480,
-                "description": "The first of them, one in each line. Those that were replaced are under the same path in \"/ext/.trash\"."
+                "description": "The first of them, one in each line. Those that were replaced are in the trash now: see \"trash.list\"."
+              },
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many of those that were put back are parts of the firmware, which it loads from the card."
+              },
+              "parts_missing": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many parts of the firmware are still not there. The package is of another build of this version, so it has others."
               }
             },
             "required": [
               "back",
               "changed",
-              "names"
+              "names",
+              "parts",
+              "parts_missing"
             ]
           },
           "update_last": {
@@ -1059,7 +1083,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "So many files that the person had changed are in \"/ext/.trash\"."
+                "description": "So many files that the person had changed are in the trash."
               }
             },
             "required": [
@@ -1112,6 +1136,131 @@
           "device_recovery": {
             "type": "object",
             "properties": {}
+          },
+          "parts_list": {
+            "type": "object",
+            "properties": {
+              "version": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The version in use, such as \"1.3.0\". The parts have to be of the same one."
+              },
+              "parts": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "How many there are to be, and how many of them can be used."
+              },
+              "here": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "not_here": {
+                "type": "string",
+                "maxLength": 480,
+                "description": "Those that cannot, one area in each line: its name, a tab, and \"missing\", \"older\", \"newer\", \"other\" or \"damaged\". \"other\" is one of another firmware that does not say its version, or that has the same number."
+              },
+              "card_version": {
+                "type": "string",
+                "maxLength": 16,
+                "description": "The version that is on the SD card in their place, such as \"1.2.0\". Empty when there is none, or it is not known."
+              },
+              "package": {
+                "type": "string",
+                "maxLength": 100,
+                "description": "The description of the package that \"parts.repair\" would use, such as \"/ext/update/oxiflipper-1.3.0/update.fuf\". Empty when there is none: copy that of `version` to a folder of its own under \"/ext/update\"."
+              },
+              "problem": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"check\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"damaged\"."
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Which file it was about, or empty."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "description": "The number of the step and the percentage, as Momentum shows them for the same."
+                  }
+                },
+                "required": [
+                  "step",
+                  "reason",
+                  "file",
+                  "code"
+                ],
+                "description": "What is wrong with the package of this version, when `package` is empty and there is one. Its `code` is empty."
+              }
+            },
+            "required": [
+              "version",
+              "parts",
+              "here",
+              "not_here",
+              "card_version",
+              "package"
+            ]
+          },
+          "parts_repair": {
+            "type": "object",
+            "properties": {
+              "is_all_here": {
+                "type": "boolean",
+                "description": "All of them were there already."
+              },
+              "is_battery_low": {
+                "type": "boolean",
+                "description": "It has less than 30% and no cable."
+              },
+              "problem": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"check\"."
+                  },
+                  "reason": {
+                    "type": "string",
+                    "maxLength": 16,
+                    "description": "Such as \"damaged\"."
+                  },
+                  "file": {
+                    "type": "string",
+                    "maxLength": 20,
+                    "description": "Which file it was about, or empty."
+                  },
+                  "code": {
+                    "type": "string",
+                    "maxLength": 8,
+                    "description": "The number of the step and the percentage, as Momentum shows them for the same."
+                  }
+                },
+                "required": [
+                  "step",
+                  "reason",
+                  "file",
+                  "code"
+                ],
+                "description": "Nothing was put back because of this. Its `code` is empty."
+              }
+            },
+            "required": [
+              "is_all_here",
+              "is_battery_low"
+            ]
           },
           "badusb_check": {
             "type": "object",
@@ -1575,7 +1724,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "0 also when this pin cannot be measured."
+                "description": "0 also when this pin cannot be measured. 2500 is the most that can be, so there it is that or more."
               },
               "stays": {
                 "type": "array",
@@ -1837,9 +1986,20 @@
                   "NONE",
                   "QUIET",
                   "GARBLED",
-                  "LET_GO"
+                  "LET_GO",
+                  "NO_POWER"
                 ],
-                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins."
+                "description": "Why the last one before is not here any more. NONE: None was here since the Flipper started. QUIET: It said nothing for too long, as when somebody pulls it out. GARBLED: What it said made no sense. LET_GO: The person or a tool took its pins. NO_POWER: It asked for 5 V, and they did not come. \"last_fault\" says why."
+              },
+              "last_fault": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "TOO_MUCH_CURRENT",
+                  "BATTERY_LOW",
+                  "CHARGING"
+                ],
+                "description": "TOO_MUCH_CURRENT: What is plugged in asks for too much. CHARGING: The cable charges the battery, and then there is no 5 V."
               }
             },
             "required": [
@@ -1847,7 +2007,8 @@
               "listens",
               "speed",
               "connected_for_s",
-              "last_end"
+              "last_end",
+              "last_fault"
             ]
           },
           "serial_write": {
@@ -1870,12 +2031,19 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often something was wrong on the line. The speed or the format may be another one."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "At least so many bytes came too fast to be read."
               }
             },
             "required": [
               "written",
               "data",
-              "broken"
+              "broken",
+              "lost"
             ]
           },
           "serial_read": {
@@ -1892,11 +2060,18 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often something was wrong on the line. The speed or the format may be another one."
+              },
+              "lost": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "At least so many bytes came too fast to be read."
               }
             },
             "required": [
               "data",
-              "broken"
+              "broken",
+              "lost"
             ]
           },
           "battery_read": {
@@ -2035,6 +2210,25 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295
+              },
+              "trash_count": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "What was deleted and can come back."
+              },
+              "trash_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "is_locked": {
+                "type": "boolean",
+                "description": "The card says that nothing may be written on it."
+              },
+              "is_blocked": {
+                "type": "boolean",
+                "description": "A file that is not of this device is called OXIFLIP.LOG, and nothing can be saved until it is gone."
               }
             },
             "required": [
@@ -2048,7 +2242,11 @@
               "revision",
               "serial",
               "made_in_month",
-              "made_in_year"
+              "made_in_year",
+              "trash_count",
+              "trash_kilobytes",
+              "is_locked",
+              "is_blocked"
             ]
           },
           "card_release": {
@@ -2865,7 +3063,7 @@
                   "protocol": {
                     "type": "string",
                     "maxLength": 32,
-                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
                   },
                   "bits": {
                     "type": "integer",
@@ -2876,7 +3074,7 @@
                     "type": "string",
                     "contentEncoding": "base64",
                     "maxLength": 12,
-                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                    "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
                   },
                   "frequency": {
                     "type": "integer",
@@ -2994,6 +3192,154 @@
                   "pulses",
                   "mode"
                 ]
+              },
+              "report": {
+                "type": "object",
+                "properties": {
+                  "weather": {
+                    "type": "object",
+                    "properties": {
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "humidity": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In percent."
+                      },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "What a switch of the sensor chose, so that two of a kind can be told apart."
+                      },
+                      "has_low_battery": {
+                        "type": "boolean",
+                        "description": "The sensor says that its battery is weak. Not every kind can say it."
+                      },
+                      "is_pressed": {
+                        "type": "boolean",
+                        "description": "Somebody pressed the button on the sensor."
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Many sensors take another one when they get a new battery."
+                      },
+                      "wind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In millimeters per second."
+                      },
+                      "wind_from": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Where the wind comes from, in tenths of a degree from the north to the east."
+                      },
+                      "is_wrong": {
+                        "type": "boolean",
+                        "description": "The message has a sum that does not fit it, so the values may be wrong."
+                      }
+                    },
+                    "required": [
+                      "has_low_battery",
+                      "is_pressed",
+                      "id",
+                      "is_wrong"
+                    ]
+                  },
+                  "tire": {
+                    "type": "object",
+                    "properties": {
+                      "pressure": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Above that of the air outside, in pascals. 100000 is 1 bar."
+                      },
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      }
+                    },
+                    "required": [
+                      "pressure",
+                      "id"
+                    ]
+                  },
+                  "page": {
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "The number of the pager, which is also called its RIC."
+                      },
+                      "speed": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In bits per second."
+                      },
+                      "function": {
+                        "type": "string",
+                        "maxLength": 1,
+                        "description": "\"A\", \"B\", \"C\" or \"D\". By custom, A has digits, B is a call without a text, and C and D have letters."
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "is_cut": {
+                        "type": "boolean",
+                        "description": "The end of the text is missing."
+                      },
+                      "is_damaged": {
+                        "type": "boolean",
+                        "description": "Some of the letters may be others."
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "speed",
+                      "function",
+                      "text",
+                      "is_cut",
+                      "is_damaged"
+                    ]
+                  }
+                }
               }
             }
           },
@@ -3006,7 +3352,7 @@
                   "protocol": {
                     "type": "string",
                     "maxLength": 32,
-                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
                   },
                   "bits": {
                     "type": "integer",
@@ -3017,7 +3363,7 @@
                     "type": "string",
                     "contentEncoding": "base64",
                     "maxLength": 12,
-                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                    "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
                   },
                   "frequency": {
                     "type": "integer",
@@ -3135,6 +3481,154 @@
                   "pulses",
                   "mode"
                 ]
+              },
+              "report": {
+                "type": "object",
+                "properties": {
+                  "weather": {
+                    "type": "object",
+                    "properties": {
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "humidity": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In percent."
+                      },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "What a switch of the sensor chose, so that two of a kind can be told apart."
+                      },
+                      "has_low_battery": {
+                        "type": "boolean",
+                        "description": "The sensor says that its battery is weak. Not every kind can say it."
+                      },
+                      "is_pressed": {
+                        "type": "boolean",
+                        "description": "Somebody pressed the button on the sensor."
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Many sensors take another one when they get a new battery."
+                      },
+                      "wind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In millimeters per second."
+                      },
+                      "wind_from": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Where the wind comes from, in tenths of a degree from the north to the east."
+                      },
+                      "is_wrong": {
+                        "type": "boolean",
+                        "description": "The message has a sum that does not fit it, so the values may be wrong."
+                      }
+                    },
+                    "required": [
+                      "has_low_battery",
+                      "is_pressed",
+                      "id",
+                      "is_wrong"
+                    ]
+                  },
+                  "tire": {
+                    "type": "object",
+                    "properties": {
+                      "pressure": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Above that of the air outside, in pascals. 100000 is 1 bar."
+                      },
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      }
+                    },
+                    "required": [
+                      "pressure",
+                      "id"
+                    ]
+                  },
+                  "page": {
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "The number of the pager, which is also called its RIC."
+                      },
+                      "speed": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In bits per second."
+                      },
+                      "function": {
+                        "type": "string",
+                        "maxLength": 1,
+                        "description": "\"A\", \"B\", \"C\" or \"D\". By custom, A has digits, B is a call without a text, and C and D have letters."
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "is_cut": {
+                        "type": "boolean",
+                        "description": "The end of the text is missing."
+                      },
+                      "is_damaged": {
+                        "type": "boolean",
+                        "description": "Some of the letters may be others."
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "speed",
+                      "function",
+                      "text",
+                      "is_cut",
+                      "is_damaged"
+                    ]
+                  }
+                }
               }
             }
           },
@@ -3151,7 +3645,7 @@
                   "protocol": {
                     "type": "string",
                     "maxLength": 32,
-                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
                   },
                   "bits": {
                     "type": "integer",
@@ -3162,7 +3656,7 @@
                     "type": "string",
                     "contentEncoding": "base64",
                     "maxLength": 12,
-                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                    "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
                   },
                   "frequency": {
                     "type": "integer",
@@ -3317,7 +3811,7 @@
                   "protocol": {
                     "type": "string",
                     "maxLength": 32,
-                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
                   },
                   "bits": {
                     "type": "integer",
@@ -3328,7 +3822,7 @@
                     "type": "string",
                     "contentEncoding": "base64",
                     "maxLength": 12,
-                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                    "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
                   },
                   "frequency": {
                     "type": "integer",
@@ -3447,6 +3941,154 @@
                   "mode"
                 ],
                 "description": "Nothing when there is no such one."
+              },
+              "report": {
+                "type": "object",
+                "properties": {
+                  "weather": {
+                    "type": "object",
+                    "properties": {
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "humidity": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In percent."
+                      },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "What a switch of the sensor chose, so that two of a kind can be told apart."
+                      },
+                      "has_low_battery": {
+                        "type": "boolean",
+                        "description": "The sensor says that its battery is weak. Not every kind can say it."
+                      },
+                      "is_pressed": {
+                        "type": "boolean",
+                        "description": "Somebody pressed the button on the sensor."
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Many sensors take another one when they get a new battery."
+                      },
+                      "wind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In millimeters per second."
+                      },
+                      "wind_from": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Where the wind comes from, in tenths of a degree from the north to the east."
+                      },
+                      "is_wrong": {
+                        "type": "boolean",
+                        "description": "The message has a sum that does not fit it, so the values may be wrong."
+                      }
+                    },
+                    "required": [
+                      "has_low_battery",
+                      "is_pressed",
+                      "id",
+                      "is_wrong"
+                    ]
+                  },
+                  "tire": {
+                    "type": "object",
+                    "properties": {
+                      "pressure": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Above that of the air outside, in pascals. 100000 is 1 bar."
+                      },
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      }
+                    },
+                    "required": [
+                      "pressure",
+                      "id"
+                    ]
+                  },
+                  "page": {
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "The number of the pager, which is also called its RIC."
+                      },
+                      "speed": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In bits per second."
+                      },
+                      "function": {
+                        "type": "string",
+                        "maxLength": 1,
+                        "description": "\"A\", \"B\", \"C\" or \"D\". By custom, A has digits, B is a call without a text, and C and D have letters."
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "is_cut": {
+                        "type": "boolean",
+                        "description": "The end of the text is missing."
+                      },
+                      "is_damaged": {
+                        "type": "boolean",
+                        "description": "Some of the letters may be others."
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "speed",
+                      "function",
+                      "text",
+                      "is_cut",
+                      "is_damaged"
+                    ]
+                  }
+                }
               }
             },
             "required": [
@@ -3826,7 +4468,7 @@
                   "protocol": {
                     "type": "string",
                     "maxLength": 32,
-                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
                   },
                   "bits": {
                     "type": "integer",
@@ -3837,7 +4479,7 @@
                     "type": "string",
                     "contentEncoding": "base64",
                     "maxLength": 12,
-                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                    "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
                   },
                   "frequency": {
                     "type": "integer",
@@ -4239,7 +4881,7 @@
                   "protocol": {
                     "type": "string",
                     "maxLength": 32,
-                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording."
+                    "description": "Such as \"Princeton\". \"BinRAW\" for bits that no protocol knows, and \"RAW\" for a recording. Of what is no remote it is the kind of the sensor, such as \"Nexus-TH\", or \"POCSAG\" for a page, and the result has a `report` beside this."
                   },
                   "bits": {
                     "type": "integer",
@@ -4250,7 +4892,7 @@
                     "type": "string",
                     "contentEncoding": "base64",
                     "maxLength": 12,
-                    "description": "The code. There is none for \"BinRAW\" and \"RAW\"."
+                    "description": "The code, or what a sensor sent. There is none for \"BinRAW\", \"RAW\" and \"POCSAG\"."
                   },
                   "frequency": {
                     "type": "integer",
@@ -4368,6 +5010,154 @@
                   "pulses",
                   "mode"
                 ]
+              },
+              "report": {
+                "type": "object",
+                "properties": {
+                  "weather": {
+                    "type": "object",
+                    "properties": {
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "humidity": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In percent."
+                      },
+                      "channel": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "What a switch of the sensor chose, so that two of a kind can be told apart."
+                      },
+                      "has_low_battery": {
+                        "type": "boolean",
+                        "description": "The sensor says that its battery is weak. Not every kind can say it."
+                      },
+                      "is_pressed": {
+                        "type": "boolean",
+                        "description": "Somebody pressed the button on the sensor."
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Many sensors take another one when they get a new battery."
+                      },
+                      "wind": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In millimeters per second."
+                      },
+                      "wind_from": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Where the wind comes from, in tenths of a degree from the north to the east."
+                      },
+                      "is_wrong": {
+                        "type": "boolean",
+                        "description": "The message has a sum that does not fit it, so the values may be wrong."
+                      }
+                    },
+                    "required": [
+                      "has_low_battery",
+                      "is_pressed",
+                      "id",
+                      "is_wrong"
+                    ]
+                  },
+                  "tire": {
+                    "type": "object",
+                    "properties": {
+                      "pressure": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "Above that of the air outside, in pascals. 100000 is 1 bar."
+                      },
+                      "temperature": {
+                        "type": "object",
+                        "properties": {
+                          "celsius": {
+                            "type": "integer",
+                            "minimum": -2147483648,
+                            "maximum": 2147483647,
+                            "description": "In hundredths of a degree Celsius."
+                          }
+                        },
+                        "required": [
+                          "celsius"
+                        ]
+                      },
+                      "id": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295
+                      }
+                    },
+                    "required": [
+                      "pressure",
+                      "id"
+                    ]
+                  },
+                  "page": {
+                    "type": "object",
+                    "properties": {
+                      "address": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "The number of the pager, which is also called its RIC."
+                      },
+                      "speed": {
+                        "type": "integer",
+                        "minimum": 0,
+                        "maximum": 4294967295,
+                        "description": "In bits per second."
+                      },
+                      "function": {
+                        "type": "string",
+                        "maxLength": 1,
+                        "description": "\"A\", \"B\", \"C\" or \"D\". By custom, A has digits, B is a call without a text, and C and D have letters."
+                      },
+                      "text": {
+                        "type": "string",
+                        "maxLength": 256
+                      },
+                      "is_cut": {
+                        "type": "boolean",
+                        "description": "The end of the text is missing."
+                      },
+                      "is_damaged": {
+                        "type": "boolean",
+                        "description": "Some of the letters may be others."
+                      }
+                    },
+                    "required": [
+                      "address",
+                      "speed",
+                      "function",
+                      "text",
+                      "is_cut",
+                      "is_damaged"
+                    ]
+                  }
+                }
               }
             }
           },

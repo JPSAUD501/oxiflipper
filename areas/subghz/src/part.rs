@@ -16,8 +16,8 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    About, ENDING, Found, FromCard, GoesOn, HearsFrom, How, Kind, Of, Options, Place, Problem, Radio, STAY, Samples,
-    Screen, Sent, Sheet, Subghz, Waiting, Watching, Way, What, Which, Why, Work,
+    About, ENDING, Found, FromCard, GoesOn, HearsFrom, How, Kind, Of, Options, Place, Problem, Radio, Report, STAY,
+    Samples, Screen, Sent, Sheet, Subghz, Waiting, Watching, Way, What, Which, Why, Work,
     asked::Asked,
     folder::Folder,
     gate,
@@ -266,7 +266,7 @@ macro_rules! parts {
 }
 
 // Where two have what a screen needs, the first one opens it. Weather stations, tires and pages are heard as remotes are,
-// and will be of `Hears`, `Finds` and `Tells`.
+// and are of `Hears`, `Finds` and `Tells`.
 parts! {
     Begins 0 [Start List Recalls Recorded OpensFile SendsFile]
     Hears 1 [List Listening Settles]
@@ -356,8 +356,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             }
             To::File(path) | To::Screen(At { entry: "", about: path, .. }) => Place::new(area.file(path)?),
             To::Use(path) if const { has::<C>(Group::Gate) } => {
-                area.file(path)?;
-                Place::new(Screen::Gate).sending()
+                let screen = area.file(path)?;
+                area.closes_after = around.settings().files.closes_after.get() as u8;
+                Place::new(screen).sending()
             }
             // Another part opens it.
             To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
@@ -421,6 +422,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             {
                 Some(End::Mark(20_000))
             }
+            (Sent::Nothing | Sent::Done, Screen::Gate) if const { has::<C>(Group::Gate) } && area.closes() => {
+                Some(End::Screen(u32::from(area.closes_after) * 1000))
+            }
             (Sent::Done, _) => Some(End::Mark(1000)),
             (_, Screen::Saved | Screen::Done(_)) => Some(End::Screen(1000)),
             (_, Screen::Removed | Screen::RemovedFrequency(..)) => Some(End::Screen(4000)),
@@ -432,11 +436,17 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Screen::Asked(_) | Screen::Decode { is_on: true } | Screen::Repeater { is_on: true }
         ) || area.is_sending_recording()
             || matches!((place.sent, place.screen), (Sent::Nothing, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } && stage.hears());
-        let beneath = area.goes_on().map(|goes_on| match goes_on {
+        let keeps = area.goes_on().map(|goes_on| match goes_on {
             GoesOn::Recording => Signal::Working,
             GoesOn::Listening => area.listens(),
         });
-        Nature { says, end, is_awaited, beneath, ..Nature::STILL }
+        // How far it may send is for whoever answers for it.
+        let is_only_for_person = match place.screen {
+            Screen::Region => place.row > 0,
+            Screen::Allow { .. } => true,
+            _ => false,
+        };
+        Nature { says, end, is_awaited, is_only_for_person, stays_open: keeps.is_some(), keeps, ..Nature::STILL }
     }
 
     fn show(&self, area: &Subghz, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -567,9 +577,11 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
 
     fn end(&self, area: &mut Subghz, _: &mut Around<'_, '_, Options>) -> Step {
         area.on = C::NUMBER;
+        let closes = area.closes();
         let place = area.way.top_mut();
         match (place.sent, place.screen) {
             (_, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } => return area.end_stage(stage),
+            (Sent::Nothing | Sent::Done, Screen::Gate) if closes => return Step::Leave,
             (Sent::Done, _) => place.sent = Sent::Nothing,
             (_, Screen::Listen { is_on: true }) => area.is_quiet = true,
             (_, Screen::Saved) => return area.leave_thing(),
@@ -848,8 +860,15 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                     Work::Open { what: What::File(_) } | Work::Change { .. } | Work::Create { .. } => (About::File, 0),
                     _ => (About::Draft, 0),
                 };
-                if let Kind::Code { code, .. } = &opened.kind {
-                    area.key = code.key().to_be_bytes();
+                match &opened.kind {
+                    Kind::Code { code, .. } => area.key = code.key().to_be_bytes(),
+                    Kind::Report(Report::Weather(reading)) => area.key = reading.data.to_be_bytes(),
+                    Kind::Report(Report::Tire(tire)) => area.key = tire.data.to_be_bytes(),
+                    _ => {}
+                }
+                if matches!(opened.kind, Kind::Report(_)) && area.screen() == Screen::Gate {
+                    // There is nothing to send, and what it says is what the person wants to see.
+                    area.way.replace(Screen::Details(About::File));
                 }
                 (area.opened, area.opened_of, area.is_old) = (Some(opened), Some(about), false);
                 Change::Moved.into()
@@ -926,7 +945,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.sheet.set_lists(lists);
                 Change::Moved.into()
             }
-            // Only the works of another part find these.
+            // Only the works of another part or of a command find these.
             Found::Seed(_)
             | Found::Near { .. }
             | Found::Frequency(_)
@@ -949,7 +968,6 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             | Found::Waits(_)
             | Found::Tables(_)
             | Found::Lists(_)
-            // Only a command asks for these.
             | Found::Pulses(_)
             | Found::Makers(_) => STAY,
         }
@@ -993,7 +1011,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         }
         match area.way.back().last()? {
             Place { screen: Screen::Signals, row, .. } => Some(spot.on_row((*row).into())),
-            Place { screen: Screen::Gate, .. } => Some(spot.about(area.path.clone())),
+            Place { screen: Screen::Gate | Screen::Details(About::File), .. } => Some(spot.about(area.path.clone())),
             _ => None,
         }
     }

@@ -68,6 +68,7 @@ impl Machine {
             serial: 0x5a3f_01b2,
             month: 3,
             year: 2024,
+            is_locked: false,
         }
     }
 
@@ -164,8 +165,8 @@ impl machine::Machine for Machine {
                 Told::Done
             }
             Deed::Release => {
-                self.set_card(CardIs::Released);
-                Told::Done
+                self.set_card(CardIs::Released { is_power_needed: false });
+                Told::Card(self.0.card.borrow().clone())
             }
             Deed::TakeBack => {
                 self.set_card(CardIs::InUse(Self::card()));

@@ -35,4 +35,4 @@ pub use key::{Key, LONGEST_NAME};
 pub use oxiflipper_rescue::{NotWritten, PAGE, Piece, Torn};
 pub use pages::{Pages, Writer};
 pub use store::{Store, Unkept, Value};
-pub use waiting::{Moment, Next, Ticket, Waiting};
+pub use waiting::{Moment, Next, QUIET, Ticket, Waiting};

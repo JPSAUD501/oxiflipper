@@ -345,3 +345,57 @@ fn what_does_not_fit_leaves_the_value_of_before() {
     assert_eq!(store.find(&flash, &large).map(|value| value.len()), Some(most));
     assert_eq!(store.find(&flash, &small).map(|value| value.len()), Some(100));
 }
+
+#[test]
+fn what_is_free_is_what_still_fits() {
+    let mut flash = Flash::<2>::new();
+    let mut store = Store::open(&flash);
+    assert_eq!(store.free(&flash, [].into_iter()), Store::room::<Flash<2>>());
+    for at in 0..40 {
+        let name = NAMES[at % NAMES.len()];
+        let change = if at % 7 == 3 { Change::Forget(name) } else { Change::Keep(name, 1, at * 31 % 700) };
+        finish(change.to(&mut store, &mut flash, at)).expect("room for it");
+    }
+    let free = store.free(&flash, [("lock", None), ("large", Some(500))].into_iter());
+    finish(Change::Forget("lock").to(&mut store, &mut flash, 0)).expect("room for it");
+    finish(Change::Keep("large", 1, 500).to(&mut store, &mut flash, 0)).expect("room for it");
+    assert_eq!(store.free(&flash, [].into_iter()), free);
+    let last = Key::new("last one", PAGE).expect("a key");
+    // Its name and what a change begins with take 16.
+    let rest = Change::value(0, free - 15);
+    assert_eq!(finish(store.keep(&mut flash, &last, 1, &rest[..])), Err(Unkept::NoRoom));
+    finish(store.keep(&mut flash, &last, 1, &rest[1..])).expect("all that is free");
+}
+
+/// The datasheet of the chip promises 10,000 erases of each page. What a day has is written down with the numbers in
+/// docs/architecture/update.md.
+#[test]
+fn the_store_outlives_the_device() {
+    const DAYS: usize = 100;
+    const TIMES: usize = 100;
+    // 30 settings are not as they came. The lock is written when it locks and when it opens.
+    let day = [
+        ("settings", 280, 20),
+        ("lock", 8, 100),
+        ("programs", 180, 10),
+        ("bluetooth.phones", 420, 2),
+        ("bluetooth.remote", 230, 1),
+        ("bluetooth.known", 130, 10),
+        ("bluetooth.card", 24, 4),
+        ("logins", 4, 10),
+    ];
+    let mut flash = Flash::<6>::new();
+    let mut store = Store::open(&flash);
+    for time in 0..DAYS * TIMES {
+        for (name, length, writes) in day {
+            // Spread over the day.
+            if time % (TIMES / writes) == 0 {
+                let key = Key::new(name, 3000).expect("a key");
+                finish(store.keep(&mut flash, &key, 1, &Change::value(time, length)[..])).expect("room for it");
+            }
+        }
+    }
+    let most = flash.erased.into_iter().max().expect("there are pages");
+    let years = 10_000 * DAYS / most / 365;
+    assert!(years > 20, "{years}");
+}

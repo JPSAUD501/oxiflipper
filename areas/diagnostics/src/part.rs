@@ -40,7 +40,8 @@ pub(crate) trait Scenes {
     fn ask(
         request: &Request<'_>,
         around: &Around<'_, '_, Options>,
-    ) -> Result<(Place, Screen, Option<u32>), ProblemCode>;
+        screen: &mut Screen,
+    ) -> Result<(Place, Option<u32>), ProblemCode>;
 }
 
 /// The door of a part.
@@ -73,7 +74,7 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         let To::Screen(At { entry, about, row }) = to else { return None };
         area.place = Place::named(entry)?;
         area.root = area.place;
-        area.screen = area.place.screen(row.unwrap_or(0), about, around);
+        area.place.opens(&mut area.screen, row.unwrap_or(0), about, around);
         Some(())
     }
 
@@ -188,7 +189,7 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         request: &Request<'_>,
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
-        (area.place, area.screen, area.limit) = S::ask(request, around)?;
+        (area.place, area.limit) = S::ask(request, around, &mut area.screen)?;
         area.root = area.place;
         Ok(())
     }

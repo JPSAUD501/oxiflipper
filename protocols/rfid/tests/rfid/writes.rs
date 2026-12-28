@@ -181,6 +181,21 @@ fn one_block_of_the_second_page_is_written() {
     assert_eq!(write(Page::Second, 4, false), None);
 }
 
+#[test]
+fn only_the_blocks_that_are_asked_for_are_written() {
+    let golden = oxiflipper_golden::open("lfrfid_tools/t5577");
+    let block = |page, at, data| t5577::Block { page, at, data };
+    let write = |blocks: &[t5577::Block], password| t5577::write_blocks(blocks, password).map(field);
+    let two = [block(Page::First, 1, 0xFFAA_2004), block(Page::First, 2, 0x54C4_80A0)];
+    assert_eq!(write(&two, None), Some(blocks(&golden, &["1 FFAA2004", "2 54C480A0"])));
+    let second = [block(Page::First, 2, 0x54C4_80A0), block(Page::Second, 3, 0x89AB_CDEF)];
+    let expected = blocks(&golden, &["2 54C480A0 with 12345678", "3 89ABCDEF of page 1 with 12345678"]);
+    assert_eq!(write(&second, OLD), Some(expected));
+    assert_eq!(write(&[], None), None);
+    assert_eq!(write(&[two[0]; 10], None), None);
+    assert_eq!(write(&[block(Page::Second, 4, 0)], None), None);
+}
+
 /// What no protocol uses, and a person may want for a reader that nobody knows.
 #[test]
 fn a_chip_can_be_set_to_all_that_it_has() {

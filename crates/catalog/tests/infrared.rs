@@ -26,7 +26,7 @@ use oxiflipper_ui::{
     App as _, By, Ending, Language, OPEN, Order, Place, SdCard, Target, Ticket, Told, Work as _, settings::Units,
 };
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 
@@ -245,7 +245,13 @@ impl World {
         let mut tasks = Tasks::new();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.pretend.clock,
+            )
+            .await
         });
         tasks.add(work(room));
         let mut world = Self {
@@ -515,7 +521,7 @@ impl Port {
 
     /// The link takes what a program asks for.
     fn ask(&mut self, path: &str, button: &str, times: u32) -> Result<u32, ProblemCode> {
-        self.ask_for(&Request::SignalSend(SignalSend { path, button, times }))
+        self.ask_for(&Request::SignalSend(SignalSend { path, button, times, ..SignalSend::default() }))
     }
 
     fn ask_for(&mut self, request: &Request<'_>) -> Result<u32, ProblemCode> {

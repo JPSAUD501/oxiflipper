@@ -21,6 +21,8 @@ pub struct Save<'v, B> {
     name: &'v str,
     target: Target,
     size: u64,
+    /// Whether what comes after it goes in pieces again.
+    in_pieces: bool,
 }
 
 enum Target {
@@ -35,16 +37,18 @@ impl<B: Blocks> Storage<B> {
         let shape = self.begin().await?;
         let result = self.save_target(&shape, path).await;
         let (name, target) = self.end(result).await?;
-        Ok(Save { storage: self, shape, name, target, size: 0 })
+        let in_pieces = core::mem::take(&mut self.in_pieces);
+        Ok(Save { storage: self, shape, name, target, size: 0, in_pieces })
     }
 
     async fn save_target<'v>(&mut self, shape: &Shape, path: &'v str) -> Result<(&'v str, Target), Error> {
-        let (folder, name) = names::split(path).ok_or(Error::IsAFolder)?;
+        let (folder, name) = names::split_path(path).ok_or(Error::IsAFolder)?;
         names::check(name)?;
         let mut folder = self.folder(shape, folder, None).await?;
         let target = match self.find(shape, folder, name).await? {
             Some(found) if found.is_folder() => return Err(Error::IsAFolder),
             Some(found) if found.is_read_only() => return Err(Error::Protected),
+            Some(found) if self.check_free(&found.span).is_err() => return Err(Error::InUse),
             Some(found) => Target::Over(found.span, found.leaves(shape)),
             None => {
                 let (span, short) = self.make_room(shape, &mut folder, name, None).await?;
@@ -102,7 +106,7 @@ impl<B: Blocks> Save<'_, B> {
     /// Reads from another file on the way, to copy it or to change a part of it.
     pub async fn read(&mut self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
         let result = match self.storage.mounted() {
-            Ok(()) => self.storage.read_inside(&self.shape, file, at, into).await,
+            Ok(_) => self.storage.read_inside(&self.shape, file, at, into).await,
             Err(error) => Err(error),
         };
         match result {
@@ -119,6 +123,8 @@ impl<B: Blocks> Save<'_, B> {
     /// The file is there.
     pub async fn finish(mut self) -> Result<(), Error> {
         let result = self.finish_inside().await;
+        self.storage.in_pieces = self.in_pieces;
+        self.storage.began = self.storage.cache.work;
         self.storage.end(result).await
     }
 
@@ -152,10 +158,6 @@ impl<B: Blocks> Save<'_, B> {
 }
 
 impl<B: Blocks> Storage<B> {
-    fn mounted(&self) -> Result<(), Error> {
-        self.shape.map(|_| ()).ok_or(Error::Gone)
-    }
-
     async fn store_begun(&mut self, block: u32) -> Result<(), Error> {
         self.cache.forget_blocks(block, 1);
         Ok(self.card.write(block, core::slice::from_ref(&self.begun)).await?)

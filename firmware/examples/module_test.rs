@@ -10,7 +10,7 @@
 #![no_std]
 #![no_main]
 
-use core::{alloc::Layout, future::Future};
+use core::{alloc::Layout, future::Future, mem::MaybeUninit};
 
 use cortex_m::asm;
 use defmt_rtt as _;
@@ -87,6 +87,13 @@ pub fn opened() -> impl Iterator<Item = &'static Listed> {
     LIST.iter().filter(|what| FILES.iter().any(|(name, _)| *name == what.file))
 }
 
+/// The second core does not run here, so what these two take of its memory is more for the stack. With both areas in one
+/// program that has to be deeper than the one of the firmware.
+#[unsafe(link_section = ".shared")]
+static mut ROOM: device::Room = device::Room::uninit();
+#[unsafe(link_section = ".beyond")]
+static mut DONE: MaybeUninit<[Done; 2]> = MaybeUninit::uninit();
+
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 #[interrupt]
@@ -119,28 +126,23 @@ async fn run() {
     refuse(arena, &mut found).await;
     found.check("bytes free after all that was refused", arena.free() as u32, all as u32);
 
-    let mut fresh = [[0; 32]; FILES.len()];
-    for (hash, what) in fresh.iter_mut().zip(opened()) {
-        *hash = just_loaded(arena, what).await;
-    }
     let bench = defmt::unwrap!(cortex_m::singleton!(: Bench = Bench::new()));
     select(bench.works(), use_all(store, bench, &mut found)).await;
-    store.forget();
-    found.check("bytes free after all parts", arena.free() as u32, all as u32);
-    let mut is_new = true;
-    for (hash, what) in fresh.iter().zip(opened()) {
-        is_new &= *hash == just_loaded(arena, what).await;
-    }
-    found.is("nothing of a part is left when it is loaded again", is_new);
     found.end();
 }
 
 /// Uses both areas with their code in flash, and then twice with their code from the files.
 async fn use_all(store: &'static Store, bench: &Bench, found: &mut Findings) {
-    // Beside a part, the arena has no room for these.
-    let room = defmt::unwrap!(cortex_m::singleton!(: device::Room = device::Room::uninit()));
-    let [wanted, done] = defmt::unwrap!(cortex_m::singleton!(: [Done; 2] = Default::default()));
+    // SAFETY: nothing else names them, and the only task comes here once.
+    let (room, done) = unsafe { ((&raw mut ROOM).as_mut_unchecked(), (&raw mut DONE).as_mut_unchecked()) };
+    let [wanted, done] = done.write(Default::default());
     let mut device = Device::new(room, store, bench);
+    // The place of the first screen is taken for good.
+    let (arena, all) = (&store.arena, store.arena.free());
+    let mut fresh = [[0; 32]; FILES.len()];
+    for (hash, what) in fresh.iter_mut().zip(opened()) {
+        *hash = just_loaded(arena, what).await;
+    }
     device.does_all(wanted).await;
     found.is("the script was typed from flash", wanted.typed.as_str() == "Hi 5\n");
     found.is("the pin was high as long as OK was down", wanted.levels == [false, true, false]);
@@ -155,11 +157,17 @@ async fn use_all(store: &'static Store, bench: &Bench, found: &mut Findings) {
         found.is(types, done.typed == wanted.typed);
         found.is(drives, done.levels == wanted.levels);
         found.is(shows, done.pictures == wanted.pictures);
-        found.is("no part has room beside another one", store.is_full().await);
+        found.is("no other part comes when no room is left", store.is_full().await);
         store.forget();
-        spoil(&store.arena);
+        spoil(arena);
     }
     found.check("parts that were loaded", store.loads.get(), 6);
+    found.check("bytes free after all parts", arena.free() as u32, all as u32);
+    let mut is_new = true;
+    for (hash, what) in fresh.iter().zip(opened()) {
+        is_new &= *hash == just_loaded(arena, what).await;
+    }
+    found.is("nothing of a part is left when it is loaded again", is_new);
 }
 
 /// Writes over all that is free.

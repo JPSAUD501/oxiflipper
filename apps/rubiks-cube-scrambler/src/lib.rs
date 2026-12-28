@@ -5,15 +5,18 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod left;
 mod scramble;
 mod words;
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, Weight, step,
+    Action, Align, Area, Canvas, Content, Detail, Key, Line, List, Page, Row, Scroll, Touch, View, Weight, step, within,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
-use oxiflipper_table::{Keeper, Mark, NotSaved, draw_foot};
+use oxiflipper_kit::{
+    About, App, Both, Card, Change, Group, Language, License, Mark, NotSaved, Origin, Scene, Step, With, draw_foot,
+};
+use oxiflipper_table::Keeper;
 
 use left::Left;
 use scramble::{MOVES, Scramble, scramble, written};
@@ -57,7 +60,8 @@ impl Scrambler {
 
     fn touch_more(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let is_sideways = matches!(touch, Touch::Press(Key::Left | Key::Right));
-        match self.entries().nth(selected) {
+        let count = self.entries().count();
+        match self.entries().nth(within(selected, count)) {
             Some(Entry::Before) if is_ok => {
                 if let Some(before) = &mut self.before {
                     core::mem::swap(before, &mut self.scramble);
@@ -76,8 +80,12 @@ impl Scrambler {
                 self.screen = Screen::Letters(Scroll::default());
                 Change::Opened
             }
+            Some(Entry::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                NotSaved::tried_again(self.keeper.not_saved().is_none())
+            }
             _ => {
-                self.screen = Screen::More { selected: step(selected, self.entries().count(), touch) };
+                self.screen = Screen::More { selected: step(selected, count, touch) };
                 Change::Moved
             }
         }
@@ -116,6 +124,7 @@ impl App for Scrambler {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },

@@ -8,13 +8,17 @@
 
 mod draw;
 mod game;
+mod icon;
 mod words;
 
 use oxiflipper_arcade::{Best, Record, number};
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, drawing, step};
+use oxiflipper_design::{
+    Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Touch, View, drawing, step, within,
+};
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, Deed, GameOver, Group, Language, License, NotSaved, Origin, Scene, Step,
+    Trouble, With,
 };
 
 use draw::draw;
@@ -35,7 +39,7 @@ enum State {
     Ready,
     Playing,
     Paused { selected: usize },
-    Over { selected: usize },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -60,9 +64,24 @@ const fn way(key: Key) -> Option<i32> {
 impl Zombiez {
     /// The rows of the list, when it is not playing.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain([Entry::NewGame, Entry::Zombies, Entry::Best]).chain(not_saved)
+        // The end has said all that there is, beside another game.
+        let paused: &[Entry] = match self.state {
+            State::Over(_) => &[],
+            _ => &[Entry::GoOn, Entry::NewGame, Entry::Zombies, Entry::Best],
+        };
+        paused.iter().copied().chain(self.trouble.map(Entry::NotSaved))
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.best.count(self.game.points.into());
+        self.game = Game::new();
+        self.begin(with)
+    }
+
+    fn begin(&mut self, with: &mut With<'_>) -> Change {
+        with.device.did(Deed::Played);
+        self.go_on(with)
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
@@ -90,13 +109,11 @@ impl Zombiez {
         let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still shoots when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Zombies) => show(Row::fact(words.zombies, number(self.game.points.into()).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(self.best.with(self.game.points.into())).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -124,6 +141,7 @@ impl App for Zombiez {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::In(&[]), steps: &[] },
@@ -158,9 +176,12 @@ impl App for Zombiez {
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected } => {
-                let title = if self.best.is_beaten_by(self.game.points.into()) { words.new_best } else { words.over };
-                self.show_list(title, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(words.zombies, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -168,22 +189,27 @@ impl App for Zombiez {
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let count = self.entries().count();
         let at = match &mut self.state {
-            State::Ready if is_ok => return self.go_on(with),
+            State::Ready if is_ok => return self.begin(with),
             State::Ready => return Change::Stay,
             State::Playing => return self.play(touch),
-            State::Paused { selected } | State::Over { selected } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                self.best.count(self.game.points.into());
-                self.game = Game::new();
-                self.go_on(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
@@ -195,6 +221,9 @@ impl App for Zombiez {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+        if let State::Over(ending) = &mut self.state {
+            return ending.back();
+        }
         self.is_playing().then(|| {
             self.pause(with);
             Change::Opened
@@ -214,7 +243,7 @@ impl App for Zombiez {
         let is_at_wall = self.game.step(|| first + with.random.below(count) as i32);
         if self.game.is_over {
             self.keep(with);
-            self.state = State::Over { selected: 0 };
+            self.state = State::Over(self.best.ending(self.game.points.into()));
             return Change::Opened;
         }
         if is_at_wall { Change::Felt } else { Change::Progress }
@@ -271,4 +300,4 @@ const ALONE: u32 = 100_000;
 
 const GAME: &[Step] = &[OK, OK, DOWN, OK, OK];
 const EMPTY: &[Step] = &[OK, OK, OK, UP, OK, OK, DOWN, OK, OK, UP, OK, OK, OK, OK];
-const HIT: &[Step] = &[OK, OK, UP, OK, OK, Step::Wait(ALONE), Step::Press(Key::Up)];
+const HIT: &[Step] = &[OK, OK, UP, OK, OK, Step::Wait(ALONE)];

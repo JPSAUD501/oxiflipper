@@ -369,6 +369,11 @@ impl<B: Board> Receiving<B, Packets> {
             _ => held.chip.reach_listening().map(|()| None),
         }
     }
+
+    /// Whether a packet is on its way in, or waits to be read. It says so from the first byte after the sync word.
+    pub fn is_hearing(&mut self) -> Result<bool, Trouble> {
+        Ok(self.held.chip.steady(Status::Received)? > 0)
+    }
 }
 
 fn take<B: Board>(chip: &mut Chip<B>, buffer: &mut [u8; LONGEST_PACKET]) -> Result<Option<Received>, Trouble> {

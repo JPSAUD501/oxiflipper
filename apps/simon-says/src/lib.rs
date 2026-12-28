@@ -9,15 +9,18 @@
 mod best;
 mod draw;
 mod game;
+mod icon;
 mod words;
 
 #[cfg(test)]
 mod tests;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step};
+use oxiflipper_design::{
+    Action, Canvas, Content, Key, Line, List, Message, Picture, Row, Signal, Touch, View, step, within,
+};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Glow, Group, Language, License, Note, OldFile, Origin, Pitch, Rgb, Scene, Step,
-    Trouble, With,
+    About, App, AtEnd, Both, Card, Change, GameOver, Glow, Group, Language, License, NotSaved, Note, OldFile, Origin,
+    Pitch, Rgb, Scene, Step, Trouble, With,
 };
 
 use draw::{Look, SIDES};
@@ -57,8 +60,14 @@ pub struct SimonSays {
 enum State {
     Ready,
     Playing(Phase),
-    Paused { selected: usize },
-    Over { selected: usize, title: Title },
+    Paused {
+        selected: usize,
+    },
+    /// And whether there are no more rounds.
+    Over {
+        ending: GameOver,
+        is_through: bool,
+    },
 }
 
 #[derive(Clone, Copy)]
@@ -79,18 +88,10 @@ enum Phase {
 }
 
 #[derive(Clone, Copy)]
-enum Title {
-    Over,
-    NewBest,
-    All,
-}
-
-#[derive(Clone, Copy)]
 enum Entry {
     GoOn,
     NewGame,
     NotSaved(Trouble),
-    Why(Trouble),
     Rounds,
     Best,
 }
@@ -98,13 +99,18 @@ enum Entry {
 impl SimonSays {
     /// The rows of the list, when nobody plays.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(|why| [Entry::NotSaved(why), Entry::Why(why)]);
-        go_on
-            .into_iter()
-            .chain([Entry::NewGame])
-            .chain(not_saved.into_iter().flatten())
-            .chain([Entry::Rounds, Entry::Best])
+        // The end has said all that there is, beside another game.
+        let (first, facts): (&[Entry], &[Entry]) = match self.state {
+            State::Over { .. } => (&[], &[]),
+            _ => (&[Entry::GoOn, Entry::NewGame], &[Entry::Rounds, Entry::Best]),
+        };
+        first.iter().copied().chain(self.trouble.map(Entry::NotSaved)).chain(facts.iter().copied())
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        self.game = Game::new(with.random);
+        self.go_on(with)
     }
 
     fn enter(&mut self, phase: Phase, with: &mut With<'_>) {
@@ -179,27 +185,23 @@ impl SimonSays {
         Change::Progress
     }
 
-    /// The game stops, and the list is there.
     fn end(&mut self, is_through: bool, with: &mut With<'_>) {
-        let before = self.best;
+        let (done, before) = (self.game.done(), self.best);
         self.keep(with);
-        let title = match (is_through, self.best > before && self.best == self.game.done()) {
-            (true, _) => Title::All,
-            (false, true) => Title::NewBest,
-            (false, false) => Title::Over,
-        };
-        self.state = State::Over { selected: 0, title };
+        // The card that is in now may have more than the one from before.
+        let before = if self.best > done { self.best } else { before };
+        self.state = State::Over { ending: GameOver::scored(done.into(), before.into()), is_through };
     }
 
-    fn show_list(&self, title: &str, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_list(&self, title: &str, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
         let number = |number: u16| Line::from_format(format_args!("{number}"));
         let done = self.game.done();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still plays when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
-            Some(Entry::NotSaved(why)) => show(Row::fact(words.not_saved(why)[0], "")),
-            Some(Entry::Why(why)) => show(Row::fact(words.not_saved(why)[1], "")),
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             Some(Entry::Rounds) => show(Row::fact(words.rounds, number(done).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(self.best.max(done)).as_str())),
             None => {}
@@ -245,6 +247,7 @@ impl App for SimonSays {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> =
         Some(OldFile { from: "apps/Games/game_simon_says.save", to: "game_simon_says.save" });
@@ -287,14 +290,14 @@ impl App for SimonSays {
                 show(&View { action: Some(Action::press(words.play)), ..view });
             }
             State::Playing(phase) => self.show_game(phase, words, show),
-            State::Paused { selected } => self.show_list(words.paused, selected, words, show),
-            State::Over { selected, title } => {
-                let title = match title {
-                    Title::Over => words.over,
-                    Title::NewBest => words.new_best,
-                    Title::All => words.all,
-                };
-                self.show_list(title, selected, words, show);
+            State::Paused { selected } => self.show_list(words.paused, selected, language, show),
+            State::Over { ending, is_through } => {
+                let rows = self.entries().count();
+                let title = if is_through { words.all } else { words.rounds };
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(title, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -308,18 +311,24 @@ impl App for SimonSays {
                 let phase = *phase;
                 return self.play(phase, touch, with);
             }
-            State::Paused { selected } | State::Over { selected, .. } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Over { ending, .. } => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.new_game(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                self.game = Game::new(with.random);
-                self.go_on(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
@@ -331,6 +340,9 @@ impl App for SimonSays {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
+        if let State::Over { ending, .. } = &mut self.state {
+            return ending.back();
+        }
         self.is_playing().then(|| {
             self.pause(with);
             Change::Opened

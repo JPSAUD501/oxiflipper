@@ -2,7 +2,6 @@
   "name": "lock.open",
   "description": "Says whether the device is open. Only the person opens the lock, on the device, so on a locked one this is always refused with LOCKED, also where the person lets this way work while the device is locked.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "home_change",
   "inputSchema": {
     "type": "object",

@@ -12,11 +12,14 @@ use std::{
 use common::{Flipper, made_up, ours, package};
 use device::{Device, System};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
-use oxiflipper_area_update::{self as update, Asker, Ports};
+use oxiflipper_area_update as update;
 use oxiflipper_bundle::Parts;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{self as ports, Charge, Desk, Slot, machine::Deed, serve};
+use oxiflipper_hash::sha256;
+use oxiflipper_modules::Listed;
+use oxiflipper_packages::{Asker, Ports};
+use oxiflipper_ports::{self as ports, Charge, Desk, Files, Slot, machine::Deed, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, SettingsRestore, SettingsRestoreResult, SettingsSave, SettingsSaveResult,
@@ -24,12 +27,12 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_rescue::PAGE;
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{By, Ending, Language, Order, Ticket, Told, Work as _};
+use oxiflipper_trash::{Who, read, restore};
+use oxiflipper_ui::{Ending, Language, Order, Ticket, Told, Work as _};
 use oxiflipper_update::Workspace;
 
-#[path = "../../update/tests/common/mod.rs"]
-mod common;
-mod device;
+use crate::common;
+use crate::device;
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const NEW: &str = "/ext/update/new/update.fuf";
@@ -40,12 +43,13 @@ struct Room {
     jobs: Runner<Order<Work>, update::Found, 2>,
     desks: [Desk; 2],
     ending: Cell<Option<Ending>>,
+    parts: Vec<Listed>,
 }
 
 impl Room {
     fn new(pretend: &Pretend) -> Self {
         let desks = [Desk::new(), Desk::new()];
-        Self { pretend: pretend.clone(), jobs: Runner::new(), desks, ending: Cell::new(None) }
+        Self { pretend: pretend.clone(), jobs: Runner::new(), desks, ending: Cell::new(None), parts: Vec::new() }
     }
 }
 
@@ -56,11 +60,11 @@ async fn worker(room: &Room) {
     loop {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
         let Work::Update(work) = work else { panic!("nothing else has any work") };
-        let is_program = permit.as_ref().is_some_and(|permit| permit.by() == By::Agent);
+        let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
-        let ports = Ports { card: &room.desks[0], clock, battery, machine };
+        let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &room.parts };
         let (stop, tell) = (running.stop(), running.tell());
-        let asker = Asker { permit, is_program };
+        let asker = Asker { permit, program };
         room.ending.set(running.run(clock, || update::work(&work, ports, asker, &mut space, stop, &tell)).await);
     }
 }
@@ -78,7 +82,13 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.pretend.clock,
+            )
+            .await
         });
         tasks.add(worker(room));
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
@@ -186,9 +196,8 @@ fn flipper() -> (Flipper, Pretend) {
 }
 
 fn newer() -> BTreeMap<String, Vec<u8>> {
-    let mut files = package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]).files();
-    files.insert("news.en.txt".to_owned(), b"A new snake.\n".to_vec());
-    files
+    let news = [Some("A new snake.\n".to_owned()), None];
+    Parts { news, ..package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]) }.files()
 }
 
 #[test]
@@ -277,6 +286,7 @@ fn the_files_of_this_version_are_put_back_and_those_of_the_person_go_to_the_tras
     pretend.card.put("apps/clock.txt", b"my clock");
     pretend.card.put("music/a.txt", b"a song");
     let room = Room::new(&pretend);
+    let back = RefCell::new(None);
     let mut stage = Stage::new(&room);
 
     assert_eq!(stage.open("update.repair"), "update.repair");
@@ -287,13 +297,58 @@ fn the_files_of_this_version_are_put_back_and_those_of_the_person_go_to_the_tras
     assert_eq!(pretend.card.file("apps/clock.txt").as_deref(), Some(&b"my clock"[..]));
     let ask = |replaces_changed| Request::UpdateRepair(UpdateRepair { replaces_changed });
     assert_eq!(stage.ask(&ask(false)), Ending::Done);
-    let left = UpdateRepairResult { back: 0, changed: 1, names: "/ext/apps/clock.txt\n" };
+    let names = "/ext/apps/clock.txt\n";
+    assert_eq!(stage.device.screen(), "update.repair.changed");
+    let left = UpdateRepairResult { back: 0, changed: 1, names, parts: 0, parts_missing: 0 };
     assert_eq!(stage.found(), JobFound::UpdateRepair(left));
 
     stage.press(&[Key::Down, Key::Down, Key::Ok]);
     assert_eq!(stage.device.screen(), "update.repair.done");
     assert_eq!(pretend.card.file("apps/clock.txt").as_deref(), Some(&b"a clock"[..]));
-    assert_eq!(pretend.card.file(".trash/apps/clock.txt").as_deref(), Some(&b"my clock"[..]));
+
+    // It is in the trash as Files has it, so it can come back from there.
+    stage.tasks.add(async {
+        let mut files = Files::new(&room.desks[1]);
+        let kept = read(&mut files, 1).await.expect("it is the first one");
+        *back.borrow_mut() = Some((kept, restore(&mut files, 1).await.expect("it comes back").path));
+    });
+    stage.tasks.settle();
+    let (kept, path) = back.take().expect("it was read");
+    assert_eq!((kept.who, kept.when), (Who::Person, Some(ports::Clock::date(&pretend.clock))));
+    let path = path.as_str().strip_prefix("/ext/apps/").expect("where it was");
+    assert_eq!(pretend.card.file(&format!("apps/{path}")).as_deref(), Some(&b"my clock"[..]));
+}
+
+/// A part that this firmware would not load is no file of the person, so nobody is asked about it.
+#[test]
+fn the_parts_of_the_firmware_are_put_back_without_a_question() {
+    let (flipper, pretend) = flipper();
+    let (good, other) = ("the part of this build", "the part of another");
+    let files =
+        [("apps/snake.txt", "a snake"), ("oxiflipper/parts/nfc.mod", good), ("oxiflipper/parts/rfid.mod", other)];
+    let parts = Parts { info: format!("Oxiflipper {VERSION}"), ..package(None, &files) };
+    flipper.put("mine", &parts.files());
+    pretend.card.put("apps/snake.txt", b"a snake");
+    pretend.card.put("oxiflipper/parts/nfc.mod", b"half of a part");
+    let listed = |name, text: &str| Listed { name, hash: sha256(&[text.as_bytes()]), image: 0, zeros: 0, moves: 0 };
+    let mut room = Room::new(&pretend);
+    room.parts = vec![listed("nfc", good)];
+
+    let mut stage = Stage::new(&room);
+    let ask = Request::UpdateRepair(UpdateRepair { replaces_changed: false });
+    assert_eq!(stage.ask(&ask), Ending::Done);
+    let done = UpdateRepairResult { back: 2, changed: 0, names: "", parts: 1, parts_missing: 0 };
+    assert_eq!(stage.found(), JobFound::UpdateRepair(done));
+    assert_eq!(pretend.card.file("oxiflipper/parts/nfc.mod").as_deref(), Some(good.as_bytes()));
+    assert!(!pretend.card.names("").contains(&".trash".to_owned()));
+    drop(stage);
+
+    // The package is of this version, and was not made with this firmware.
+    room.parts.push(listed("rfid", good));
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.open("update.repair"), "update.repair");
+    stage.press(&[Key::Ok]);
+    assert_eq!(stage.device.screen(), "update.repair.parts");
 }
 
 #[test]

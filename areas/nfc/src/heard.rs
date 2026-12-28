@@ -115,13 +115,22 @@ impl Nfc {
                 }
                 Change::Progress.into()
             }
+            // Whatever else has the antenna said already what was wrong. When it never got that far, nobody did.
             (
                 Work::Bytes { .. }
                 | Work::Contents { .. }
+                | Work::Copy { .. }
                 | Work::CopyTo { .. }
                 | Work::Edit { .. }
                 | Work::Keep { .. }
-                | Work::OpenIt { .. },
+                | Work::Look
+                | Work::OpenIt { .. }
+                | Work::Page { .. }
+                | Work::Prepare { .. }
+                | Work::Read { .. }
+                | Work::Scan { .. }
+                | Work::Talk(_)
+                | Work::Unlock { .. },
                 Told::Over(Ending::Failed(code)),
             ) if !matches!(self.screen, Screen::Failed { .. } | Screen::Broken { .. }) => {
                 self.fail(Broken::Outside(code))

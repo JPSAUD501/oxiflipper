@@ -11,3 +11,4 @@ pub mod gauge;
 pub mod identity;
 pub mod keys;
 pub mod light;
+pub mod panel;

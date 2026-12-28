@@ -7,6 +7,7 @@ use oxiflipper_design::{
     Action, Content, Details, Fact, Icon, Key, Line, Message, Picture, Scroll, Signal, Touch, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::Error;
 
 use crate::{
@@ -31,7 +32,7 @@ pub enum SdCard {
 }
 
 /// The step at which a card could not be read.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum BadCard {
     Start,
     Read,
@@ -39,7 +40,7 @@ pub enum BadCard {
 }
 
 /// Why an area cannot go on with the card.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum CardProblem {
     /// It is not there, or it is not read. Which one is for the card to say, and it goes on by itself once it is.
     Unusable,
@@ -65,14 +66,14 @@ pub const fn card_code(error: Error) -> ProblemCode {
         Error::Exists => ProblemCode::Exists,
         Error::Changed => ProblemCode::Changed,
         Error::Protected => ProblemCode::Protected,
-        Error::InUse => ProblemCode::Busy,
+        Error::InUse | Error::Unfinished => ProblemCode::Busy,
         Error::NotEmpty | Error::Inside | Error::TooLarge => ProblemCode::Failed,
     }
 }
 
 /// What an area gives as [`Step::Card`](crate::Step::Card). Its screen comes over that of the area, which is as it was
 /// when it goes: a work that reads begins again, and one that writes waits for a key.
-#[derive(Clone, PartialEq, Eq, Debug)]
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct CardTrouble {
     pub(crate) problem: CardProblem,
     title: Option<Title>,
@@ -173,7 +174,8 @@ pub(crate) enum Next {
 }
 
 /// The screen over that of an area.
-pub(crate) struct Stand {
+#[derive(Stays)]
+pub struct Stand {
     pub trouble: CardTrouble,
     /// There was a card when the work began.
     pub was_there: bool,
@@ -307,7 +309,7 @@ impl Stand {
         to.view(name, &View { action, more, back, ..View::new(title, Content::Message(message)) });
     }
 
-    pub fn touch(&mut self, touch: Touch, is_ok: bool, card: Option<SdCard>, cards: &[&Card]) -> Next {
+    pub(crate) fn touch(&mut self, touch: Touch, is_ok: bool, card: Option<SdCard>, cards: &[&Card]) -> Next {
         let is_back = touch == Touch::Press(Key::Back);
         if self.details.is_some() {
             return Next::Here(if is_back {

@@ -2,12 +2,14 @@
 
 use core::mem;
 
+use oxiflipper_protocol::REFUSED_FOR;
+
+use oxiflipper_terminal::{Arguments, Keys, trim};
+
 use crate::{
     Effect,
-    arguments::{Arguments, trim},
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
-    keys::Keys,
     table::{Around, Command, Commands, Hears, List, Next, Wrong},
 };
 
@@ -15,8 +17,6 @@ use crate::{
 const QUIET_FOR: u64 = 100;
 /// How long a person has to answer, as in `oxiflipper-link`.
 const ANSWER_WITHIN: u64 = 60_000;
-/// How long Back keeps a program from more than reading, as in `oxiflipper-link`.
-const REFUSED_FOR: u64 = 10_000;
 /// Who sends the content of a file does not pause for this long.
 const SENT_WITHIN: u64 = 500;
 const CTRL_C: u8 = 0x03;
@@ -169,6 +169,11 @@ impl<C: Commands> Shell<C> {
     ///
     /// Call it again when it was dropped where it waits.
     pub async fn close(&mut self, commands: &mut C, now: u64) {
+        if self.acts() > Some(Effect::Reads) {
+            // It may have been read and nothing more, and whoever left cannot know that.
+            self.console.drop_output();
+            self.work(commands, now).await;
+        }
         while let Now::Types = self.now
             && !self.heard.is_empty()
         {
@@ -453,7 +458,7 @@ impl<C: Commands> Shell<C> {
         if effect == Effect::Open {
             return self.run(run);
         }
-        if effect > Effect::Reads && self.stopped_at.is_some_and(|at| now < at + REFUSED_FOR) {
+        if effect > Effect::Reads && self.stopped_at.is_some_and(|at| now < at + u64::from(REFUSED_FOR)) {
             return self.done_with(STOPPED);
         }
         match self.trust {

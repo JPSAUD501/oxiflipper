@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use crate::check::sum_of_digits;
 use crate::{Battery, Sensor, Temperature, Wind};
 
 /// What a weather sensor said once. A value that its message does not have is `None`.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Reading {
     pub sensor: Sensor,
     /// How many bits the message had.
@@ -15,7 +17,7 @@ pub struct Reading {
     /// Most sensors pick another one when their battery is changed.
     pub id: u32,
     pub battery: Option<Battery>,
-    /// As upstream counts them: some sensors start at 0.
+    /// As the sensor calls them, so some start at 0.
     pub channel: Option<u8>,
     /// Whether someone pressed the button of the sensor, which sends at once.
     pub is_pressed: Option<bool>,
@@ -27,7 +29,7 @@ pub struct Reading {
 }
 
 /// The digits after the ones that every model has, the first one highest, and then two that have the sum.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct More {
     /// How many bits come before the sum.
     pub bits: u8,
@@ -39,7 +41,7 @@ pub struct More {
 pub enum Model {
     /// THR128, THN132N and the like.
     Temperature,
-    /// THGN132N and the like.
+    /// THGN132N, THGR968 and the like.
     TemperatureAndHumidity,
     /// THGN801 and THGR810.
     Version3,
@@ -49,8 +51,9 @@ impl Model {
     pub const fn of(sensor: Sensor, id: u16) -> Option<Self> {
         match (sensor, id) {
             (Sensor::Oregon2, 0xEC40 | 0x9CD3 | 0xACD3 | 0xBCD3 | 0xCCD3 | 0xDCD3) => Some(Self::Temperature),
-            (Sensor::Oregon2, 0x1D20) => Some(Self::TemperatureAndHumidity),
-            (Sensor::Oregon3, 0xF824) => Some(Self::Version3),
+            // The second one of each is from rtl_433.
+            (Sensor::Oregon2, 0x1D20 | 0x1D30) => Some(Self::TemperatureAndHumidity),
+            (Sensor::Oregon3, 0xF824 | 0xF8B4) => Some(Self::Version3),
             _ => None,
         }
     }
@@ -69,7 +72,9 @@ impl Model {
 const EMOS_WIND: u32 = 295;
 
 impl Reading {
-    /// The values of a message. An [`Sensor::EmosE601x`] has its id in the part that is not kept, so that one is 0.
+    /// The values of a message. Where they are not where upstream looks for them, they are where rtl_433 does.
+    ///
+    /// An [`Sensor::EmosE601x`] has its id in the part that is not kept, so that one is 0.
     pub(crate) fn of(sensor: Sensor, bits: u8, data: u64, more: Option<More>) -> Self {
         // Upstream leaves old bits above some messages.
         let data = if bits < 64 { data & ((1 << bits) - 1) } else { data };
@@ -79,7 +84,7 @@ impl Reading {
         let channel = |place: u32, count: u32| Some(number(place, count) as u8);
         let channel_from_one = |place: u32, count: u32| Some(number(place, count) as u8 + 1);
         let low_if = |is_low: bool| Some(if is_low { Battery::Low } else { Battery::Fine });
-        let celsius = |place: u32| Some(Temperature::from_celsius(signed(number(place, 12), 12)));
+        let celsius = |place: u32| Some(twos_complement(data >> place));
         let fahrenheit = |tenths: u32, zero: i16| Some(Temperature::from_fahrenheit(tenths as i16 - zero));
         let percent = |percent: u32| u8::try_from(percent).ok().filter(|percent| *percent <= 100);
         let nothing = Self {
@@ -99,6 +104,7 @@ impl Reading {
                 id: number(32, 8),
                 battery: low_if(is_set(26)),
                 channel: channel(0, 2),
+                is_pressed: Some(is_set(27)),
                 temperature: fahrenheit(number(12, 12), 900),
                 humidity: percent(digit(8) * 10 + digit(4)),
                 ..nothing
@@ -117,7 +123,8 @@ impl Reading {
                 battery: low_if(!is_set(27)),
                 channel: channel_from_one(24, 2),
                 temperature: celsius(12),
-                humidity: percent(number(0, 8).clamp(20, 95)),
+                // The sensors without a gauge for it say 0.
+                humidity: (number(0, 8) != 0).then(|| number(0, 8).clamp(20, 95) as u8),
                 ..nothing
             },
             Sensor::GtWt02 => Self {
@@ -148,7 +155,7 @@ impl Reading {
                 ..nothing
             },
             Sensor::Acurite606Tx => {
-                Self { id: number(24, 8), battery: low_if(is_set(23)), temperature: celsius(8), ..nothing }
+                Self { id: number(24, 8), battery: low_if(!is_set(23)), temperature: celsius(8), ..nothing }
             }
             Sensor::Acurite609Txc => Self {
                 id: number(32, 8),
@@ -248,10 +255,11 @@ impl Reading {
                 ..nothing
             },
             Sensor::AuriolHg06061 => Self {
-                id: number(31, 6),
-                battery: low_if(is_set(30)),
+                // Upstream takes the first bits of the id for all of it, and one of the others for the battery.
+                id: number(29, 8),
+                battery: low_if(!is_set(28)),
                 channel: channel_from_one(25, 2),
-                temperature: Some(Temperature::from_celsius(signed(number(13, 11), 11))),
+                temperature: celsius(13),
                 humidity: percent(number(1, 7)),
                 ..nothing
             },
@@ -259,7 +267,8 @@ impl Reading {
                 let turned = (data as u32).reverse_bits();
                 let tenths = sum_of_places(turned >> 8);
                 Self {
-                    id: turned & 0xFF,
+                    // The two bits above change as time goes by, and then comes the channel.
+                    id: turned & 0xF,
                     // From rtl_433. Upstream takes a bit of the temperature for it.
                     battery: low_if(turned >> 23 & 1 != 0),
                     channel: Some((turned >> 6 & 3) as u8 + 1),
@@ -291,7 +300,7 @@ impl Reading {
             }
             Sensor::AuriolAhfl => Self {
                 id: number(34, 8),
-                battery: low_if(is_set(33)),
+                battery: low_if(!is_set(33)),
                 channel: channel_from_one(30, 2),
                 is_pressed: Some(is_set(32)),
                 temperature: celsius(18),
@@ -300,7 +309,8 @@ impl Reading {
             },
             Sensor::KedsumTh => Self {
                 id: number(32, 10),
-                battery: low_if(number(30, 2) == 0),
+                // 2 is fine, 1 is weak and 0 is empty.
+                battery: low_if(number(30, 2) != 2),
                 channel: channel_from_one(28, 2),
                 temperature: fahrenheit(digit(16) << 8 | digit(20) << 4 | digit(24), 900),
                 humidity: percent(digit(8) << 4 | digit(12)),
@@ -309,7 +319,7 @@ impl Reading {
             Sensor::EmosE601x => Self {
                 // Upstream takes a bit of the sum for it.
                 battery: low_if(!is_set(2)),
-                channel: channel(36, 2),
+                channel: channel_from_one(36, 2),
                 temperature: celsius(24),
                 humidity: percent(number(16, 8)),
                 ..nothing
@@ -335,8 +345,8 @@ impl Reading {
             },
             Sensor::VaunoEn8822c => Self {
                 id: number(34, 8),
-                battery: low_if(is_set(33)),
-                channel: channel(30, 2),
+                battery: low_if(is_set(6)),
+                channel: channel_from_one(30, 2),
                 temperature: celsius(18),
                 humidity: percent(number(11, 7)),
                 ..nothing
@@ -348,12 +358,42 @@ impl Reading {
                     id: number(0, 4) << 4 | number(4, 4),
                     battery: low_if(number(8, 1) != 0),
                     channel: Some((number(4, 1) << 1 | number(5, 1)) as u8),
-                    temperature: Some(bl999_temperature(turned)),
+                    temperature: Some(twos_complement(turned >> 12)),
                     humidity: 100_u8.checked_sub((number(24, 8) as i8).unsigned_abs()),
                     ..nothing
                 }
             }
         }
+    }
+
+    /// The part of this that its message does not have, as one number, for whoever keeps many readings in little room.
+    /// [`Reading::again`] takes it with the message.
+    pub fn beside(&self) -> u64 {
+        match self.sensor {
+            Sensor::EmosE601x => self.id.into(),
+            Sensor::Oregon2 | Sensor::Oregon3 => self.more.map_or(0, |more| u64::from(more.bits) << 56 | more.data),
+            Sensor::LacrosseTx => {
+                let temperature = self.temperature.map_or(0, |temperature| 1 << 32 | u64::from(temperature.to_bits()));
+                self.humidity.map_or(0, |percent| (1 << 8 | u64::from(percent)) << 40) | temperature
+            }
+            _ => 0,
+        }
+    }
+
+    /// The reading that this message came from, with what [`Reading::beside`] said of it.
+    pub fn again(sensor: Sensor, bits: u8, data: u64, beside: u64) -> Self {
+        let more = More { bits: (beside >> 56) as u8, data: beside & ((1 << 56) - 1) };
+        let is_oregon = matches!(sensor, Sensor::Oregon2 | Sensor::Oregon3);
+        let mut reading = Self::of(sensor, bits, data, (is_oregon && beside != 0).then_some(more));
+        match sensor {
+            Sensor::EmosE601x => reading.id = beside as u32,
+            Sensor::LacrosseTx => {
+                reading.temperature = (beside >> 32 & 1 != 0).then(|| Temperature::from_bits(beside as u32));
+                reading.humidity = (beside >> 48 & 1 != 0).then_some((beside >> 40) as u8);
+            }
+            _ => {}
+        }
+        reading
     }
 
     /// The wind, if the sensor has a gauge for it. An E6018 has none and says the same as an E6016 in a calm from the
@@ -372,7 +412,7 @@ impl Reading {
 
     /// Whether the sum is right. None where a wrong one is not heard to begin with, and where nothing can tell.
     ///
-    /// Upstream shows messages of Oregon 2 and 3 with a wrong sum too, so this is left to who shows them.
+    /// Upstream also shows and saves messages of Oregon 2 and 3 with a wrong sum, so an opened file can have one.
     pub fn checksum(&self) -> Option<bool> {
         let more = self.more?;
         let (values, sent) = (more.data >> 8, more.data as u8);
@@ -384,12 +424,6 @@ impl Reading {
             Model::Temperature | Model::Version3 => (sum as u8).rotate_left(4) == sent,
         })
     }
-}
-
-/// A number whose highest bit says that it is below zero.
-fn signed(number: u32, bits: u32) -> i16 {
-    let unused = 32 - bits;
-    ((number << unused) as i32 >> unused) as i16
 }
 
 /// The four ways to set the switch of a sensor of Acurite: C, none, B and A.
@@ -419,10 +453,10 @@ fn turned_number(digits: u64) -> u32 {
     ((digits & 0xF) * 10 + (digits >> 4 & 0xF)) as u32
 }
 
-/// Tenths, ones and tens of a degree, and then whether it is below zero.
+/// Tenths, ones and tens of a degree, and then a digit whose highest bit says that it is below zero.
 fn turned_temperature(digits: u64) -> Temperature {
     let tenths = ((digits >> 4 & 0xF) * 100 + (digits >> 8 & 0xF) * 10 + (digits >> 12 & 0xF)) as i16;
-    Temperature::from_celsius(if digits & 0xF != 0 { -tenths } else { tenths })
+    Temperature::from_celsius(if digits & 0x8 != 0 { -tenths } else { tenths })
 }
 
 /// A message of a BL999, which sends the lowest bit of each number first, turned around.
@@ -430,6 +464,7 @@ pub fn turned_bl999(data: u64) -> u64 {
     (data << 28).reverse_bits()
 }
 
-pub fn bl999_temperature(turned: u64) -> Temperature {
-    Temperature::from_celsius(signed((turned >> 12) as u32 & 0xFFF, 12))
+/// Tenths of a degree Celsius in the lowest 12 bits, as most sensors send them.
+pub fn twos_complement(data: u64) -> Temperature {
+    Temperature::from_celsius((data as i16) << 4 >> 4)
 }

@@ -7,13 +7,14 @@
 
 mod draw;
 mod game;
+mod icon;
 mod mind;
 mod save;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step};
+use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, OldFile, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, OldFile, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::{Side, draw};
@@ -31,6 +32,7 @@ pub struct Reversi {
     /// The game as the card has it.
     kept: Game,
     level: Level,
+    kept_level: Level,
     state: State,
     /// When a square was last taken.
     moved: u32,
@@ -103,11 +105,19 @@ impl Reversi {
         self.keep(with);
     }
 
+    /// Writes what the card does not have yet.
     fn keep(&mut self, with: &mut With<'_>) {
+        self.trouble = None;
         if self.game != self.kept {
-            self.trouble = save::write(with.files, &self.game).err();
-            if self.trouble.is_none() {
-                self.kept = self.game.clone();
+            match save::write(with.files, &self.game) {
+                Ok(()) => self.kept = self.game.clone(),
+                Err(trouble) => self.trouble = Some(trouble),
+            }
+        }
+        if self.level != self.kept_level {
+            match save::write_level(with.files, self.level) {
+                Ok(()) => self.kept_level = self.level,
+                Err(trouble) => self.trouble = Some(trouble),
             }
         }
     }
@@ -124,7 +134,7 @@ impl Reversi {
             Level::Easy => Level::Hard,
             Level::Hard => Level::Easy,
         };
-        self.trouble = save::write_level(with.files, self.level).err();
+        self.keep(with);
         Change::Moved
     }
 
@@ -135,7 +145,8 @@ impl Reversi {
     }
 
     fn touch_menu(&mut self, at: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        match self.entries().nth(at) {
+        let count = self.entries().count();
+        match self.entries().nth(within(at, count)) {
             Some(Entry::Level) if is_ok || matches!(touch, Touch::Press(Key::Left | Key::Right)) => {
                 self.change_level(with)
             }
@@ -145,8 +156,12 @@ impl Reversi {
                 Change::Returned
             }
             Some(Entry::NewGame) if is_ok => self.new_game(with),
+            Some(Entry::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
+            }
             _ => {
-                self.menu = Some(step(at, self.entries().count(), touch));
+                self.menu = Some(step(at, count, touch));
                 Change::Moved
             }
         }
@@ -245,9 +260,7 @@ impl Reversi {
                 };
                 show(Row::new(words.level, Action::press(words.change)).detail(Detail::Choice(level.into())));
             }
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let title = if matches!(self.state, State::Over { .. }) { words.over } else { words.paused };
@@ -274,6 +287,7 @@ impl App for Reversi {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/game_reversi.save", to: "reversi.save" });
 
     const SCENES: &'static [Scene] = &[
@@ -287,10 +301,11 @@ impl App for Reversi {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let game = save::read(with.files);
+        let (game, level) = (save::read(with.files), save::read_level(with.files));
         let mut app = Self {
             kept: game.clone(),
-            level: save::read_level(with.files),
+            level,
+            kept_level: level,
             state: State::Person,
             moved: with.now,
             taken: None,

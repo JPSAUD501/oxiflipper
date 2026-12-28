@@ -88,6 +88,13 @@ impl Window {
 fn say(seen: Seen<'_>, window: Window, each: Each<'_>) {
     match seen {
         Seen::View(view) => say_view(view, window, each),
+        Seen::Speaking { view, words, passes } => {
+            for (line, at) in words.text().lines().zip(0..) {
+                let line = if words.is_from_outside() { Name(line).into() } else { line.into() };
+                each(if passes { Said::News(line) } else { Said::Line(at, line) });
+            }
+            say_view(view, window, each);
+        }
         Seen::Launcher { title, launcher: Launcher { count, selected, launch, open, .. }, .. } => {
             each(Said::Title(title.into()));
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -230,7 +237,7 @@ fn say_message(message: &Message<'_>, each: Each<'_>) {
         }
         _ => {}
     }
-    if let Some(Progress::Known(percent) | Progress::Paused(percent)) = message.progress {
+    if let Some(Progress::Known(percent) | Progress::Paused(percent) | Progress::Left(percent)) = message.progress {
         say_percent(percent, each);
     }
 }
@@ -360,7 +367,7 @@ fn pieces(text: &str) -> impl Iterator<Item = &str> {
 const fn kind(seen: Seen<'_>) -> oxi::ScreenKind {
     use oxi::ScreenKind as Kind;
     match seen {
-        Seen::View(view) => match view.content {
+        Seen::View(view) | Seen::Speaking { view, .. } => match view.content {
             Content::List(_) => Kind::List,
             // It decides nothing, as a menu of the thing that was found.
             Content::Menu(_) | Content::Found(_) => Kind::Menu,

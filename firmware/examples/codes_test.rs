@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts the port of the codes below 1 GHz on trial, as a part of the area has it: what remotes really sent goes in, and
-//! what comes out is said again and heard once more. scripts/codes-test/run.py runs it in the emulator, and says if it
-//! held.
+//! Puts the ports of what is heard below 1 GHz on trial, as a part of the area has them: what remotes really sent goes
+//! in, and what comes out is said again and heard once more. Weather sensors and pages are only heard.
+//! scripts/codes-test/run.py runs it in the emulator, and says if it held.
 //!
 //! The pulses never leave the memory. It starts no radio and touches no pin of one.
 
@@ -16,12 +16,15 @@ use defmt_rtt as _;
 use oxiflipper_ports::codes::{
     self, Code, Debounce, Extra, Key, Needs, New, Owner, Press, Protocol, Remote, SILENCE, Secret, Selection,
 };
+use oxiflipper_ports::ears::{self, Said, Wanted};
 use oxiflipper_signal::{Level, Pulse};
 use panic_probe as _;
 
 #[path = "../src/clock.rs"]
 #[allow(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[path = "../src/ports/ears.rs"]
+mod listener;
 #[path = "../src/ports/codes.rs"]
 mod port;
 #[path = "trial/report.rs"]
@@ -35,6 +38,9 @@ use report::Findings;
 
 /// What Momentum heard in its own captures. `tools/oracle/README.md` says what the fields are.
 const CAPTURES: &str = include_str!("../../crates/golden/recorded/subghz/captures.golden");
+/// What the apps of Momentum heard in weather sensors, and what a script had pagers sent.
+const SENSORS: &str = include_str!("../../crates/golden/recorded/apps/weather.golden");
+const PAGES: &str = include_str!("../../crates/golden/recorded/apps/pocsag.golden");
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
@@ -45,6 +51,10 @@ fn main() -> ! {
     let mut findings = Findings;
     try_the_captures(&mut findings, codes);
     try_a_press(&mut findings, codes);
+    let mut listener = listener::Ears::default();
+    let ears = black_box::<&mut dyn ears::Ears>(&mut listener);
+    try_the_sensors(&mut findings, ears);
+    try_the_pages(&mut findings, ears);
     findings.end();
     loop {
         asm::wfi();
@@ -69,6 +79,10 @@ fn captures() -> impl Iterator<Item = (&'static str, &'static str, u64)> {
 
 fn pulse(signed: i32) -> Pulse {
     Pulse::new(if signed > 0 { Level::High } else { Level::Low }, signed.unsigned_abs())
+}
+
+fn numbers(pulses: &str) -> impl Iterator<Item = Pulse> {
+    pulses.split(' ').filter_map(|length| length.parse().ok()).map(pulse)
 }
 
 /// The first code in these, by whoever hears all protocols at once.
@@ -103,8 +117,7 @@ fn try_the_captures(findings: &mut Findings, codes: &mut dyn codes::Codes) {
     let (mut all, mut right, mut said, mut heard_again) = (0, 0, 0, 0);
     for (pulses, protocol, key) in captures() {
         all += 1;
-        let pulses = pulses.split(' ').filter_map(|length| length.parse().ok()).map(pulse);
-        let Some(code) = hear(codes, pulses) else { continue };
+        let Some(code) = hear(codes, numbers(pulses)) else { continue };
         right += u32::from(code.protocol().name() == protocol && code.key() == key);
         if code.protocol().needs() != Needs::Nothing || codes.say(&code, &Secret::None).is_err() {
             continue;
@@ -134,4 +147,49 @@ fn try_a_press(findings: &mut Findings, codes: &mut dyn codes::Codes) {
     let Ok(sending) = codes.press(&code, &Press::of(Key::Ok), &secret) else { return findings.is("a press", false) };
     let counter = codes.remote(&sending.kept, &secret).and_then(|remote| remote.counter);
     findings.check("a press moves its counter", counter.unwrap_or_default(), 8);
+}
+
+/// Those of real sensors, which are the ones that are written out.
+fn try_the_sensors(findings: &mut Findings, ears: &mut dyn ears::Ears) {
+    let (mut all, mut right) = (0, 0);
+    for case in SENSORS.split("\n\n") {
+        let pulses = case.lines().find_map(|line| line.strip_prefix("pulses: "));
+        let Some(pulses) = pulses.filter(|pulses| !pulses.contains('/')) else { continue };
+        let Some(data) = case.split_once("\\nData: ").and_then(|(_, rest)| rest.get(..23)) else { continue };
+        let bytes = data.split(' ').filter_map(|byte| u8::from_str_radix(byte, 16).ok());
+        let data = bytes.fold(0, |data, byte| data << 8 | u64::from(byte));
+        all += 1;
+        ears.listen_for(Wanted::Amplitude { weather: true, tires: true });
+        let heard = numbers(pulses).find_map(|pulse| ears.hear(pulse)).or_else(|| ears.silence());
+        right += u32::from(matches!(heard, Some(Said::Weather(reading)) if reading.data == data));
+    }
+    findings.check("sensors that are there", all, 3);
+    findings.check("of them heard as the app did", right, all);
+}
+
+fn try_the_pages(findings: &mut Findings, ears: &mut dyn ears::Ears) {
+    let (mut all, mut right, mut others) = (0, 0, 0);
+    for case in PAGES.split("\n\n") {
+        let Some(pulses) = case.lines().find_map(|line| line.strip_prefix("pulses: ")) else { continue };
+        let mut sent = case.lines().filter_map(|line| line.strip_prefix("sent: "));
+        all += sent.clone().count() as u32;
+        ears.listen_for(Wanted::Frequency);
+        let mut said = |said: Option<Said>| {
+            let Some(said) = said else { return };
+            let mut fields = sent.next().unwrap_or_default().split(' ').map(|field| field.parse().unwrap_or(u32::MAX));
+            let fields = [(); 3].map(|()| fields.next());
+            let is_it = matches!(said, Said::Page(page) if {
+                let call = page.page().call;
+                fields == [call.speed.bits_per_second(), call.address, call.function as u32].map(Some)
+            });
+            if is_it { right += 1 } else { others += 1 }
+        };
+        for pulse in numbers(pulses) {
+            said(ears.hear(pulse));
+        }
+        said(ears.silence());
+    }
+    findings.is("there are many pages", all > 40);
+    findings.check("of them heard as they were sent", right, all);
+    findings.check("pages that nobody sent", others, 0);
 }

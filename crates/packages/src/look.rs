@@ -1,0 +1,137 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+use core::ops::ControlFlow;
+
+use oxiflipper_design::Text;
+use oxiflipper_ports::machine::Chip;
+use oxiflipper_rescue::{DESCRIPTION, PACKAGES, Package as Description, PackageReader};
+use oxiflipper_storage::{Error, Info, Place as InFolder};
+use oxiflipper_ui::Language;
+use oxiflipper_update::{Files as _, Reason};
+
+use crate::{OnCard, Package, Place, Radios, beside, called, is_file, news_in};
+
+/// Finds the packages: in the folder for them, in any folder at the root, where a person may have put one as it came, and
+/// at the root itself.
+pub struct Walk {
+    folder: Option<&'static str>,
+    place: InFolder,
+}
+
+impl Walk {
+    pub const START: Self = Self { folder: Some(PACKAGES), place: InFolder::START };
+
+    /// The next description. The place is missing when it is longer than one can be named.
+    pub async fn next(&mut self, card: &mut OnCard<'_, '_>) -> Result<Option<Option<Place>>, Error> {
+        while let Some(folder) = self.folder {
+            // A list and an open file take turns with the card, so it goes one name at a time.
+            let mut inside = None;
+            let mut each = |name: &str, info: Info| {
+                if inside.is_some() {
+                    return ControlFlow::Break(());
+                }
+                if info.is_folder && !name.is_empty() && !name.starts_with('.') {
+                    let between = if folder.is_empty() { "" } else { "/" };
+                    let place = Text::<200>::from_format(format_args!("{folder}{between}{name}/{DESCRIPTION}"));
+                    inside = Some(place);
+                }
+                ControlFlow::Continue(())
+            };
+            let next = match card.list(folder, self.place, &mut each).await {
+                Err(Error::NotFound | Error::NotAFolder) if !folder.is_empty() => None,
+                next => next?,
+            };
+            match next {
+                Some(place) => self.place = place,
+                None => {
+                    (self.folder, self.place) = (if folder.is_empty() { None } else { Some("") }, InFolder::START);
+                }
+            }
+            if let Some(place) = inside
+                && is_file(card, place.as_str()).await?
+            {
+                return Ok(Some(Place::whole(place.as_str())));
+            }
+            if self.folder.is_none() && is_file(card, DESCRIPTION).await? {
+                return Ok(Some(Place::whole(DESCRIPTION)));
+            }
+        }
+        Ok(None)
+    }
+}
+
+/// What a package says about itself, with its description when that is one. Only a card that is not read any more is an
+/// error, and all else is in the package.
+pub async fn described(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    chip: Chip,
+) -> Result<(Package, Option<Description>), Error> {
+    let Chip { target, options, radio, .. } = chip;
+    let described = match describe(card, place, &options).await {
+        Err(Error::NotFound) => return Err(Error::NotFound),
+        described => described?,
+    };
+    let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
+    let mut package = Package {
+        place: place.clone(),
+        name: Text::default(),
+        news: None,
+        radios: None,
+        has_other_options: false,
+        wrong: None,
+    };
+    let description = match described {
+        Ok((description, has_other_options)) => {
+            package.has_other_options = has_other_options;
+            package.name = called(&description.info);
+            package.wrong =
+                (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));
+            package.radios = radio
+                .filter(|there| !description.radio.file.is_empty() && *there != description.radio.version)
+                .map(|there| Radios { there, brings: description.radio.version });
+            Some(description)
+        }
+        Err(reason) => {
+            package.wrong = Some(reason);
+            None
+        }
+    };
+    if package.name.as_str().trim().is_empty() {
+        package.name = Text::of(folder.rsplit('/').next().unwrap_or_default());
+    }
+    package.news = news_of(card, place).await?;
+    Ok((package, description))
+}
+
+/// The first language that a package says in what is new.
+pub async fn news_of(card: &mut OnCard<'_, '_>, place: &Place) -> Result<Option<Language>, Error> {
+    for language in Language::ALL {
+        if is_file(card, beside(place, news_in(language)).as_str()).await? {
+            return Ok(Some(language));
+        }
+    }
+    Ok(None)
+}
+
+/// Reads a description, or says what is wrong with it. It also says whether the package expects other option bytes than
+/// those that are there.
+pub async fn describe(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+    there: &[u8; 128],
+) -> Result<Result<(Description, bool), Reason>, Error> {
+    let mut file = card.open(place.as_str()).await?;
+    let (mut reader, mut at, mut text) = (PackageReader::new(), 0, [0; 256]);
+    loop {
+        let count = card.read(&mut file, at, &mut text).await?;
+        if count == 0 {
+            let has_other_options = reader.options().is_some_and(|options| !options.fit(there));
+            return Ok(reader.finish().map(|package| (package, has_other_options)).map_err(Reason::from));
+        }
+        if let Err(unread) = reader.read(&text[..count]) {
+            return Ok(Err(unread.into()));
+        }
+        at += count as u64;
+    }
+}

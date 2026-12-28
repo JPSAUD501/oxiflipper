@@ -15,12 +15,19 @@ use crate::{
     options::Options,
     tool::{Near, Tool, Went, is_back, is_move, message, turn},
     words,
-    work::{Does, Found, Keep, Supply},
+    work::{Does, Found, Keep, Supply, Unread},
 };
 
 const SHOW_CARD: Both = Both("Show it a card", "Mostre um cartão");
 const WIRES: Both =
     Both("5 V: 1, ground: 8, D0: 4, D1: 2, one-wire: 17", "5 V no 1, terra no 8, D0 no 4, D1 no 2, um fio no 17");
+const PART_MISSING: Both = Both("Part of the card is missing", "Faltou parte do cartão");
+const SHOW_AGAIN: Both = Both("Show it again", "Mostre de novo");
+const CHECK_WIRES: Both = Both("Check D0 and D1", "Confira D0 e D1");
+const KEY_UNREAD: Both = Both("The key was not read right", "A chave não foi lida direito");
+const HOLD_STILL: Both = Both("Hold it still", "Segure firme");
+const TWO_AT_ONCE: Both = Both("Two at once", "Dois ao mesmo tempo");
+const SHOW_ONE: Both = Both("Show one", "Mostre um");
 const GIVE_5V: Both = Both("Give 5 V", "Ligar 5 V");
 const LISTEN_MORE: Both = Both("Listen more", "Ouvir mais");
 const LISTEN: Both = Both("Listen", "Ouvir");
@@ -139,6 +146,8 @@ pub(crate) struct Door {
     gives_power: bool,
     pub supply: Supply,
     details: Option<Scroll>,
+    /// Why the last thing that came is no code, until a key or a code.
+    unread: Option<Unread>,
     /// The last codes, for a program.
     pub all: Text<336>,
 }
@@ -154,6 +163,7 @@ impl Door {
             gives_power: false,
             supply: Supply::Off,
             details: None,
+            unread: None,
             all: Text::default(),
         }
     }
@@ -183,6 +193,7 @@ impl Door {
     }
 
     fn hear(&mut self, code: Code) -> Went {
+        self.unread = None;
         let is_at_end = self.selected + 1 >= self.count;
         if self.count == MOST {
             self.codes.rotate_left(1);
@@ -254,14 +265,27 @@ impl Tool for Door {
         }
         let title = Name(sight.say(words::DOOR));
         let back = self.is_on.then(|| sight.say(common::STOP));
-        if self.count == 0 {
+        if self.count == 0 || self.unread.is_some() {
             let picture = if self.is_on { Picture::Receiving(Icon::Badge) } else { Picture::Icon(Icon::Badge) };
             let give = || Action::press(sight.say(GIVE_5V)).sends();
             let action = match self.is_on {
+                _ if self.count > 0 => None,
                 true => (!self.has_power()).then(give),
                 false => Some(Action::press(sight.say(LISTEN))),
             };
-            let content = message(picture, sight.say(SHOW_CARD), sight.say(WIRES));
+            let bits;
+            let (heading, body) = match self.unread {
+                None if self.supply == Supply::Comes => (sight.say(words::POWER_COMES), WIRES),
+                None => (sight.say(SHOW_CARD), WIRES),
+                Some(Unread::Bits) => (sight.say(PART_MISSING), SHOW_AGAIN),
+                Some(Unread::Length(count)) => {
+                    bits = Text::<16>::from_format(format_args!("{count} bits"));
+                    (bits.as_str(), CHECK_WIRES)
+                }
+                Some(Unread::Check) => (sight.say(KEY_UNREAD), HOLD_STILL),
+                Some(Unread::Several) => (sight.say(TWO_AT_ONCE), SHOW_ONE),
+            };
+            let content = message(picture, heading, sight.say(body));
             return to.view("door", &View { action, back, ..View::new(title, content) });
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -293,6 +317,9 @@ impl Tool for Door {
                 Went::Save(Keep::Code(*code), name)
             });
         }
+        if self.unread.take().is_some() && self.count > 0 {
+            return Change::Moved.into();
+        }
         if self.count == 0 {
             return if is_ok { self.listen(self.is_on) } else { Change::Stay.into() };
         }
@@ -322,7 +349,7 @@ impl Tool for Door {
             }
             self.is_on = false;
         }
-        self.gives_power = false;
+        (self.gives_power, self.unread) = (false, None);
         Change::Returned.into()
     }
 
@@ -341,7 +368,12 @@ impl Tool for Door {
             Told::Found(Found::Code(code)) => self.hear(code),
             Told::Found(Found::Supply(supply)) => {
                 let is_ours = matches!(does, Does::HearDoor { gives_power: true });
-                self.supply = if is_ours && supply == Supply::On { self.supply } else { supply };
+                self.supply = match supply {
+                    // It is because of this, and not of somebody else.
+                    Supply::On if is_ours && self.supply == Supply::Comes => Supply::Off,
+                    Supply::On if is_ours => self.supply,
+                    supply => supply,
+                };
                 match supply {
                     Supply::Failed(fault) if is_ours => {
                         (self.supply, self.gives_power) = (Supply::Off, false);
@@ -350,8 +382,12 @@ impl Tool for Door {
                     _ => Change::Stay.into(),
                 }
             }
+            Told::Found(Found::Unread(unread)) => {
+                self.unread = Some(unread);
+                Change::Heard(Signal::Failed).into()
+            }
             Told::Over(_) => {
-                (self.is_on, self.gives_power) = (false, false);
+                (self.is_on, self.gives_power, self.unread) = (false, false, None);
                 Change::Returned.into()
             }
             _ => Change::Stay.into(),
@@ -377,6 +413,15 @@ impl Door {
         give("power-on", Self { supply: Supply::On, ..Self::new() });
         give("giving", Self { gives_power: true, ..Self::new() });
         give("stopped", Self { is_on: false, ..Self::new() });
+        give("power-comes", Self { gives_power: true, supply: Supply::Comes, ..Self::new() });
+        for (words, unread) in [
+            ("missing", Unread::Bits),
+            ("length", Unread::Length(25)),
+            ("key", Unread::Check),
+            ("several", Unread::Several),
+        ] {
+            give(words, Self { unread: Some(unread), ..Self::new() });
+        }
         give("codes", with(2, true));
         give("codes-stopped", with(4, false));
         give("", Self { details: Some(Scroll::default()), ..with(0, true) });

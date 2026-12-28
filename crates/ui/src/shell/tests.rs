@@ -57,11 +57,14 @@ enum Screen {
     Named,
     /// The same, with something that a press does and that cannot be taken back.
     NamedForGood,
+    /// Somebody's own program.
+    Mod,
 }
 
 impl App for Screen {
     type Work = Sending;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -150,6 +153,14 @@ impl App for Screen {
     }
 
     fn home(&mut self, _: &mut Device<'_>) {
+        *self = Self::Home;
+    }
+
+    fn has_mod(&self) -> bool {
+        *self == Self::Mod
+    }
+
+    fn close_mod(&mut self, _: &mut Device<'_>) {
         *self = Self::Home;
     }
 }
@@ -343,6 +354,20 @@ fn the_end_of_a_name_stays_as_long_as_the_rest_of_it() {
 }
 
 #[test]
+fn a_mod_is_closed_from_the_panel_and_nothing_else_is() {
+    for screen in [Screen::Mod, Screen::Other] {
+        let mut shell = shell(screen);
+        let before = shell.quick().count();
+        hold(&mut shell, Key::Back);
+        // It is the last row on a device that cannot turn itself off.
+        press(&mut shell, Key::Up);
+        press(&mut shell, Key::Ok);
+        let is_closed = !shell.is_covered() && shell.app == Screen::Home;
+        assert_eq!((is_closed, before), if screen == Screen::Mod { (true, 4) } else { (false, 3) }, "{screen:?}");
+    }
+}
+
+#[test]
 fn a_tap_of_back_does_not_open_the_lock() {
     let mut shell = shell(Screen::Gate);
     shell.lock();
@@ -492,6 +517,7 @@ struct Ticking {
 impl App for Ticking {
     type Work = Sending;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -667,6 +693,7 @@ struct Remote(u32);
 impl App for Remote {
     type Work = Sending;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)
@@ -1180,6 +1207,7 @@ impl Work for Writing {
 impl App for Writer {
     type Work = Writing;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Writing> {
         self.is_writing.then_some(Writing)
@@ -1281,6 +1309,7 @@ impl App for Saved {
     type Work = Step;
     /// What comes after the file is open.
     type Found = Step;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<Step> {
         if let Self::Wants(step) = *self { Some(step) } else { None }
@@ -1420,6 +1449,7 @@ struct Rows {
 impl App for Rows {
     type Work = NoWork;
     type Found = NoWork;
+    type Picture = &'static mut LentPicture;
 
     fn work(&self) -> Option<NoWork> {
         None
@@ -1528,6 +1558,29 @@ fn a_program_that_locks_the_device_leaves_back_to_the_person() {
     assert!(shell.is_locked());
     [Key::Back, Key::Up, Key::Down, Key::Up, Key::Down].into_iter().for_each(|key| press(&mut shell, key));
     assert!(!shell.is_locked());
+}
+
+#[test]
+fn what_a_computer_types_counts_as_use_until_back_stops_the_program() {
+    let mut shell = shell(Screen::Home);
+    shell.settings.lock.after = LockAfter::Minute;
+    wait(&mut shell, 40_000);
+    assert!(!shell.is_lit());
+    assert_eq!(shell.press_key(0, Key::Down, false), Ok(()));
+    assert!(shell.is_lit() && shell.unused_for() == 0);
+    wait(&mut shell, 40_000);
+    let now = shell.now;
+    shell.typed(now);
+    assert!(shell.is_lit());
+    wait(&mut shell, 40_000);
+    assert!(!shell.is_locked());
+
+    assert_eq!(shell.press_key(0, Key::Down, false), Ok(()));
+    press(&mut shell, Key::Back);
+    wait(&mut shell, 1000);
+    let (now, unused_for) = (shell.now, shell.unused_for());
+    shell.typed(now);
+    assert_eq!(shell.unused_for(), unused_for);
 }
 
 /// A program that reads the screen again and again has to know when it says something new, and only then.

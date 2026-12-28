@@ -1,0 +1,1761 @@
+# Made by tools/codes/can_signals.py, with cantools 46.0.0.
+
+[1]
+id: 1266
+bits: 0 64 little unsigned
+scale: 100 0
+range: 0.5 99.75
+unit: rpm
+bytes: 23 69 3B 1E 4A 52 29 A7
+whole: 12045249156667369763
+message: BO_ 1266 Test: 8 Vector__XXX
+signal: SG_ Test : 0|64@1+ (100,0) [0.5|99.75] "rpm" Vector__XXX
+
+[2]
+id: 590
+bits: 7 64 big signed
+scale: 1 -40
+range: 0 0
+unit: rpm
+bytes: A4 3F 8A C4 4F B9 AB 13
+whole: -6611413152200807661
+message: BO_ 590 Test: 8 Vector__XXX
+signal: SG_ Test : 7|64@0- (1,-40) [0|0] "rpm" Vector__XXX
+
+[3]
+id: 2254129293
+bits: 63 1 little unsigned
+scale: 0.00390625 0
+range: 0 0
+unit: km/h
+bytes: BB C8 4A 11 DB F6 33 81
+whole: 1
+message: BO_ 2254129293 Test: 8 Vector__XXX
+signal: SG_ Test : 63|1@1+ (0.00390625,0) [0|0] "km/h" Vector__XXX
+
+[4]
+id: 1862
+bits: 56 1 big signed
+scale: -1.5 0
+range: 0.5 99.75
+unit: %
+bytes: 05 50 CE 14 39 EA A5 21
+whole: -1
+message: BO_ 1862 Test: 8 Vector__XXX
+signal: SG_ Test : 56|1@0- (-1.5,0) [0.5|99.75] "%" Vector__XXX
+
+[5]
+id: 194
+bits: 63 8 big signed
+scale: 0.25 0
+range: -40 215
+unit: km/h
+bytes: 16 3F A9 88 78 1D 80 28
+whole: 40
+message: BO_ 194 Test: 8 Vector__XXX
+signal: SG_ Test : 63|8@0- (0.25,0) [-40|215] "km/h" Vector__XXX
+
+[6]
+id: 1955
+bits: 3 12 big signed
+scale: 0.00390625 -40
+range: 0 0
+unit: %
+bytes: 47 AF 4A 81 64 E4 2B 76
+whole: 1967
+message: BO_ 1955 Test: 8 Vector__XXX
+signal: SG_ Test : 3|12@0- (0.00390625,-40) [0|0] "%" Vector__XXX
+
+[7]
+id: 2578010154
+bits: 1 38 big signed
+scale: -1.5 2.5
+range: 0 0
+unit: %
+bytes: 5A F5 3F 04 15 1A 18 6D
+whole: -71606189743
+message: BO_ 2578010154 Test: 8 Vector__XXX
+signal: SG_ Test : 1|38@0- (-1.5,2.5) [0|0] "%" Vector__XXX
+
+[8]
+id: 2357393793
+bits: 28 2 big unsigned
+scale: 1 2.5
+range: 0 0
+unit: %
+bytes: 1E 62 E2 D3 E8 75 8D 96
+whole: 2
+message: BO_ 2357393793 Test: 8 Vector__XXX
+signal: SG_ Test : 28|2@0+ (1,2.5) [0|0] "%" Vector__XXX
+
+[9]
+id: 698
+bits: 13 12 big unsigned
+scale: 0.25 2.5
+range: 0.5 99.75
+unit: %
+bytes: 8C 8A 7C 9B 48 9F 9E 34
+whole: 671
+message: BO_ 698 Test: 8 Vector__XXX
+signal: SG_ Test : 13|12@0+ (0.25,2.5) [0.5|99.75] "%" Vector__XXX
+
+[10]
+id: 2379353817
+bits: 17 18 big signed
+scale: 0.25 0
+range: 0.5 99.75
+unit: rpm
+bytes: 27 AA 69 F9 2F 33 E5 A8
+whole: 129327
+message: BO_ 2379353817 Test: 8 Vector__XXX
+signal: SG_ Test : 17|18@0- (0.25,0) [0.5|99.75] "rpm" Vector__XXX
+
+[11]
+id: 1611
+bits: 41 3 little unsigned
+scale: 100 -40
+range: 0 0
+unit: km/h
+bytes: 91 AC 38 CE 01 5C 37 E0
+whole: 6
+message: BO_ 1611 Test: 8 Vector__XXX
+signal: SG_ Test : 41|3@1+ (100,-40) [0|0] "km/h" Vector__XXX
+
+[12]
+id: 858
+bits: 16 8 little signed
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: rpm
+bytes: 9F 56 AA C0 3B 18 D0 F5
+whole: -86
+message: BO_ 858 Test: 8 Vector__XXX
+signal: SG_ Test : 16|8@1- (0.00390625,-40) [0.5|99.75] "rpm" Vector__XXX
+
+[13]
+id: 1903
+bits: 12 27 big unsigned
+scale: 1 -40
+range: 0.5 99.75
+unit: %
+bytes: DC 74 A5 16 5A 3F D3 5C
+whole: 86590870
+message: BO_ 1903 Test: 8 Vector__XXX
+signal: SG_ Test : 12|27@0+ (1,-40) [0.5|99.75] "%" Vector__XXX
+
+[14]
+id: 1873
+bits: 6 48 little signed
+scale: 0.25 2.5
+range: -40 215
+unit: %
+bytes: 1D 3C 9C 4D 95 1F 99 CA
+whole: 110493758288112
+message: BO_ 1873 Test: 8 Vector__XXX
+signal: SG_ Test : 6|48@1- (0.25,2.5) [-40|215] "%" Vector__XXX
+
+[15]
+id: 2624054192
+bits: 0 59 little unsigned
+scale: 1 -40
+range: -40 215
+unit: %
+bytes: EC C0 63 24 21 D4 76 6B
+whole: 249620068175167724
+message: BO_ 2624054192 Test: 8 Vector__XXX
+signal: SG_ Test : 0|59@1+ (1,-40) [-40|215] "%" Vector__XXX
+
+[16]
+id: 2557149745
+bits: 3 37 little unsigned
+scale: 0.00390625 2.5
+range: 0 0
+unit: %
+bytes: 96 7E F0 E7 B4 D7 B7 C3
+whole: 97123176402
+message: BO_ 2557149745 Test: 8 Vector__XXX
+signal: SG_ Test : 3|37@1+ (0.00390625,2.5) [0|0] "%" Vector__XXX
+
+[17]
+id: 2514811532
+bits: 15 48 little unsigned
+scale: -1.5 0
+range: -40 215
+unit: rpm
+bytes: 59 1E 7A B8 5B 44 81 B4
+whole: 115459604574452
+message: BO_ 2514811532 Test: 8 Vector__XXX
+signal: SG_ Test : 15|48@1+ (-1.5,0) [-40|215] "rpm" Vector__XXX
+
+[18]
+id: 1621
+bits: 8 48 little signed
+scale: 0.25 -40
+range: 0.5 99.75
+unit: rpm
+bytes: 5D 1E C0 99 F1 FA 08 51
+whole: 9873888231454
+message: BO_ 1621 Test: 8 Vector__XXX
+signal: SG_ Test : 8|48@1- (0.25,-40) [0.5|99.75] "rpm" Vector__XXX
+
+[19]
+id: 1170
+bits: 55 9 big unsigned
+scale: 0.00390625 2.5
+range: 0.5 99.75
+unit: rpm
+bytes: A3 48 8F 64 D2 C2 A8 88
+whole: 337
+message: BO_ 1170 Test: 8 Vector__XXX
+signal: SG_ Test : 55|9@0+ (0.00390625,2.5) [0.5|99.75] "rpm" Vector__XXX
+
+[20]
+id: 2328248770
+bits: 6 30 little signed
+scale: 0.00390625 -40
+range: 0 0
+unit: %
+bytes: AF CC 81 CF AA 25 13 FD
+whole: -348256462
+message: BO_ 2328248770 Test: 8 Vector__XXX
+signal: SG_ Test : 6|30@1- (0.00390625,-40) [0|0] "%" Vector__XXX
+
+[21]
+id: 922
+bits: 6 50 little unsigned
+scale: 0.00390625 2.5
+range: 0 0
+unit: km/h
+bytes: E1 2C 3E 7B DE 50 9C A4
+whole: 687484575742131
+message: BO_ 922 Test: 8 Vector__XXX
+signal: SG_ Test : 6|50@1+ (0.00390625,2.5) [0|0] "km/h" Vector__XXX
+
+[22]
+id: 2047
+bits: 2 27 little unsigned
+scale: 100 2.5
+range: 0 0
+unit: %
+bytes: 40 EA 86 A5 F9 1A 9C F7
+whole: 23181968
+message: BO_ 2047 Test: 8 Vector__XXX
+signal: SG_ Test : 2|27@1+ (100,2.5) [0|0] "%" Vector__XXX
+
+[23]
+id: 2267550727
+bits: 8 50 little unsigned
+scale: 100 0
+range: 0 0
+unit: km/h
+bytes: 10 CE 56 57 43 B4 71 86
+whole: 687968991270606
+message: BO_ 2267550727 Test: 8 Vector__XXX
+signal: SG_ Test : 8|50@1+ (100,0) [0|0] "km/h" Vector__XXX
+
+[24]
+id: 487
+bits: 23 23 little signed
+scale: 1 2.5
+range: 0.5 99.75
+unit: %
+bytes: 51 8E 32 DF 47 EE 50 E3
+whole: -2322498
+message: BO_ 487 Test: 8 Vector__XXX
+signal: SG_ Test : 23|23@1- (1,2.5) [0.5|99.75] "%" Vector__XXX
+
+[25]
+id: 59
+bits: 20 32 big signed
+scale: -1.5 0
+range: 0.5 99.75
+unit: rpm
+bytes: 18 F8 7E 5C D2 FE 9E 0E
+whole: -219768844
+message: BO_ 59 Test: 8 Vector__XXX
+signal: SG_ Test : 20|32@0- (-1.5,0) [0.5|99.75] "rpm" Vector__XXX
+
+[26]
+id: 1576
+bits: 20 12 big unsigned
+scale: -1.5 0
+range: 0 0
+unit: rpm
+bytes: 58 10 A7 05 73 2E 3A C2
+whole: 898
+message: BO_ 1576 Test: 8 Vector__XXX
+signal: SG_ Test : 20|12@0+ (-1.5,0) [0|0] "rpm" Vector__XXX
+
+[27]
+id: 2640816291
+bits: 53 1 big signed
+scale: 0.00390625 -40
+range: 0 0
+unit: km/h
+bytes: 47 3C 08 28 2F C3 35 2E
+whole: -1
+message: BO_ 2640816291 Test: 8 Vector__XXX
+signal: SG_ Test : 53|1@0- (0.00390625,-40) [0|0] "km/h" Vector__XXX
+
+[28]
+id: 2581188523
+bits: 47 11 little unsigned
+scale: 0.00390625 2.5
+range: 0 0
+unit: km/h
+bytes: BC 15 0C 82 74 EA DE 17
+whole: 1981
+message: BO_ 2581188523 Test: 8 Vector__XXX
+signal: SG_ Test : 47|11@1+ (0.00390625,2.5) [0|0] "km/h" Vector__XXX
+
+[29]
+id: 1046
+bits: 15 31 big unsigned
+scale: 0.00390625 0
+range: 0 0
+unit: km/h
+bytes: 67 12 75 D2 C3 B0 E2 8E
+whole: 154855777
+message: BO_ 1046 Test: 8 Vector__XXX
+signal: SG_ Test : 15|31@0+ (0.00390625,0) [0|0] "km/h" Vector__XXX
+
+[30]
+id: 2229476976
+bits: 40 6 big unsigned
+scale: 0.25 2.5
+range: 0.5 99.75
+unit: %
+bytes: D5 A3 98 A9 8C 03 35 32
+whole: 38
+message: BO_ 2229476976 Test: 8 Vector__XXX
+signal: SG_ Test : 40|6@0+ (0.25,2.5) [0.5|99.75] "%" Vector__XXX
+
+[31]
+id: 1870
+bits: 12 26 little signed
+scale: 0.00390625 0
+range: 0 0
+unit: rpm
+bytes: 9F 7D 5E BD 28 29 1F 2E
+whole: -24390169
+message: BO_ 1870 Test: 8 Vector__XXX
+signal: SG_ Test : 12|26@1- (0.00390625,0) [0|0] "rpm" Vector__XXX
+
+[32]
+id: 2521701319
+bits: 9 32 little signed
+scale: 1 -40
+range: 0 0
+unit: km/h
+bytes: 16 80 C7 25 41 E5 81 43
+whole: -1600986176
+message: BO_ 2521701319 Test: 8 Vector__XXX
+signal: SG_ Test : 9|32@1- (1,-40) [0|0] "km/h" Vector__XXX
+
+[33]
+id: 2492170031
+bits: 39 22 little signed
+scale: 1 0
+range: -40 215
+unit: %
+bytes: A8 F1 78 1F 0E 7B 44 F5
+whole: -1406730
+message: BO_ 2492170031 Test: 8 Vector__XXX
+signal: SG_ Test : 39|22@1- (1,0) [-40|215] "%" Vector__XXX
+
+[34]
+id: 245
+bits: 2 17 big signed
+scale: 1 2.5
+range: 0 0
+unit: rpm
+bytes: F9 58 69 2B 07 76 0A C2
+whole: 22042
+message: BO_ 245 Test: 8 Vector__XXX
+signal: SG_ Test : 2|17@0- (1,2.5) [0|0] "rpm" Vector__XXX
+
+[35]
+id: 787
+bits: 37 2 big unsigned
+scale: -1.5 2.5
+range: -40 215
+unit: km/h
+bytes: 1F BC AD 92 F2 47 12 46
+whole: 3
+message: BO_ 787 Test: 8 Vector__XXX
+signal: SG_ Test : 37|2@0+ (-1.5,2.5) [-40|215] "km/h" Vector__XXX
+
+[36]
+id: 1294
+bits: 10 11 big unsigned
+scale: 0.00390625 2.5
+range: 0 0
+unit: km/h
+bytes: DA 3A EC B5 C1 D6 98 5D
+whole: 748
+message: BO_ 1294 Test: 8 Vector__XXX
+signal: SG_ Test : 10|11@0+ (0.00390625,2.5) [0|0] "km/h" Vector__XXX
+
+[37]
+id: 1719
+bits: 0 31 little signed
+scale: -1.5 -40
+range: -40 215
+unit: km/h
+bytes: 64 B2 C6 73 36 60 13 22
+whole: -205082012
+message: BO_ 1719 Test: 8 Vector__XXX
+signal: SG_ Test : 0|31@1- (-1.5,-40) [-40|215] "km/h" Vector__XXX
+
+[38]
+id: 2641695333
+bits: 5 35 little signed
+scale: -1.5 2.5
+range: -40 215
+unit: km/h
+bytes: CF 3D 0D D1 31 7B A5 89
+whole: 6686271982
+message: BO_ 2641695333 Test: 8 Vector__XXX
+signal: SG_ Test : 5|35@1- (-1.5,2.5) [-40|215] "km/h" Vector__XXX
+
+[39]
+id: 2235191065
+bits: 22 44 big signed
+scale: 1 2.5
+range: 0 0
+unit: km/h
+bytes: 11 B9 9A 6B F5 B5 1E 59
+whole: 3631373263819
+message: BO_ 2235191065 Test: 8 Vector__XXX
+signal: SG_ Test : 22|44@0- (1,2.5) [0|0] "km/h" Vector__XXX
+
+[40]
+id: 771
+bits: 60 4 big unsigned
+scale: 0.00390625 2.5
+range: 0 0
+unit: km/h
+bytes: 45 E6 60 B2 25 BB 58 00
+whole: 0
+message: BO_ 771 Test: 8 Vector__XXX
+signal: SG_ Test : 60|4@0+ (0.00390625,2.5) [0|0] "km/h" Vector__XXX
+
+[41]
+id: 2191176140
+bits: 29 22 little unsigned
+scale: 0.00390625 -40
+range: 0 0
+unit: km/h
+bytes: F9 D7 DE 86 D7 69 52 56
+whole: 1265340
+message: BO_ 2191176140 Test: 8 Vector__XXX
+signal: SG_ Test : 29|22@1+ (0.00390625,-40) [0|0] "km/h" Vector__XXX
+
+[42]
+id: 1694
+bits: 14 38 big signed
+scale: 1 0
+range: 0.5 99.75
+unit: %
+bytes: 97 A2 30 77 B3 A9 71 9C
+whole: 73421019604
+message: BO_ 1694 Test: 8 Vector__XXX
+signal: SG_ Test : 14|38@0- (1,0) [0.5|99.75] "%" Vector__XXX
+
+[43]
+id: 1164
+bits: 28 2 big unsigned
+scale: 1 -40
+range: -40 215
+unit: %
+bytes: 72 2E 1B AA 6A F8 A4 28
+whole: 1
+message: BO_ 1164 Test: 8 Vector__XXX
+signal: SG_ Test : 28|2@0+ (1,-40) [-40|215] "%" Vector__XXX
+
+[44]
+id: 2637617709
+bits: 44 16 little unsigned
+scale: 0.25 -40
+range: 0.5 99.75
+unit: %
+bytes: 74 D8 05 D3 F5 04 CC 9D
+whole: 56512
+message: BO_ 2637617709 Test: 8 Vector__XXX
+signal: SG_ Test : 44|16@1+ (0.25,-40) [0.5|99.75] "%" Vector__XXX
+
+[45]
+id: 1458
+bits: 13 7 little signed
+scale: 100 -40
+range: 0 0
+unit: km/h
+bytes: 80 D9 56 FF E9 12 45 28
+whole: 54
+message: BO_ 1458 Test: 8 Vector__XXX
+signal: SG_ Test : 13|7@1- (100,-40) [0|0] "km/h" Vector__XXX
+
+[46]
+id: 2486773407
+bits: 29 28 little signed
+scale: 1 -40
+range: 0 0
+unit: rpm
+bytes: 74 55 CA BA E5 17 A2 41
+whole: -49234131
+message: BO_ 2486773407 Test: 8 Vector__XXX
+signal: SG_ Test : 29|28@1- (1,-40) [0|0] "rpm" Vector__XXX
+
+[47]
+id: 1549
+bits: 45 14 big signed
+scale: 0.00390625 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: 78 7D 20 12 C7 57 51 91
+whole: 5969
+message: BO_ 1549 Test: 8 Vector__XXX
+signal: SG_ Test : 45|14@0- (0.00390625,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[48]
+id: 458
+bits: 2 56 little signed
+scale: 100 2.5
+range: 0 0
+unit: rpm
+bytes: DE 9F FA BA A7 DC 01 EF
+whole: -17883376526645257
+message: BO_ 458 Test: 8 Vector__XXX
+signal: SG_ Test : 2|56@1- (100,2.5) [0|0] "rpm" Vector__XXX
+
+[49]
+id: 2192610707
+bits: 47 7 big signed
+scale: -1.5 -40
+range: 0.5 99.75
+unit: rpm
+bytes: 05 CA 36 37 1D 56 10 51
+whole: 43
+message: BO_ 2192610707 Test: 8 Vector__XXX
+signal: SG_ Test : 47|7@0- (-1.5,-40) [0.5|99.75] "rpm" Vector__XXX
+
+[50]
+id: 2397637485
+bits: 16 30 big signed
+scale: 1 -40
+range: 0.5 99.75
+unit: rpm
+bytes: 6B 2F F8 89 26 B9 00 59
+whole: 287627040
+message: BO_ 2397637485 Test: 8 Vector__XXX
+signal: SG_ Test : 16|30@0- (1,-40) [0.5|99.75] "rpm" Vector__XXX
+
+[51]
+id: 77
+bits: 16 30 big signed
+scale: 0.25 0
+range: 0.5 99.75
+unit: %
+bytes: 65 B3 34 C3 70 79 EA 8F
+whole: 409866045
+message: BO_ 77 Test: 8 Vector__XXX
+signal: SG_ Test : 16|30@0- (0.25,0) [0.5|99.75] "%" Vector__XXX
+
+[52]
+id: 2203686457
+bits: 19 13 big unsigned
+scale: 100 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: 9E 15 92 4C E5 BA A4 D9
+whole: 1177
+message: BO_ 2203686457 Test: 8 Vector__XXX
+signal: SG_ Test : 19|13@0+ (100,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[53]
+id: 2495832307
+bits: 20 17 big signed
+scale: 0.25 0
+range: 0.5 99.75
+unit: rpm
+bytes: 5F 45 D3 60 F9 41 C1 27
+whole: -51697
+message: BO_ 2495832307 Test: 8 Vector__XXX
+signal: SG_ Test : 20|17@0- (0.25,0) [0.5|99.75] "rpm" Vector__XXX
+
+[54]
+id: 2498232937
+bits: 61 6 big unsigned
+scale: 100 0
+range: 0 0
+unit: km/h
+bytes: 48 A5 AC F4 62 89 C8 F1
+whole: 49
+message: BO_ 2498232937 Test: 8 Vector__XXX
+signal: SG_ Test : 61|6@0+ (100,0) [0|0] "km/h" Vector__XXX
+
+[55]
+id: 2541399460
+bits: 54 2 little unsigned
+scale: 0.00390625 2.5
+range: 0 0
+unit: %
+bytes: C2 28 10 EA B6 A7 98 5C
+whole: 2
+message: BO_ 2541399460 Test: 8 Vector__XXX
+signal: SG_ Test : 54|2@1+ (0.00390625,2.5) [0|0] "%" Vector__XXX
+
+[56]
+id: 1559
+bits: 17 15 little unsigned
+scale: 100 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: 25 90 0F 97 90 B2 BD C5
+whole: 19335
+message: BO_ 1559 Test: 8 Vector__XXX
+signal: SG_ Test : 17|15@1+ (100,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[57]
+id: 2589177946
+bits: 39 13 little unsigned
+scale: 1 0
+range: -40 215
+unit: rpm
+bytes: 06 90 9C 52 D7 9E 7F 85
+whole: 7997
+message: BO_ 2589177946 Test: 8 Vector__XXX
+signal: SG_ Test : 39|13@1+ (1,0) [-40|215] "rpm" Vector__XXX
+
+[58]
+id: 2483317620
+bits: 4 47 little unsigned
+scale: 0.00390625 2.5
+range: -40 215
+unit: rpm
+bytes: 03 E3 C1 13 AE 97 54 E9
+whole: 80792113651248
+message: BO_ 2483317620 Test: 8 Vector__XXX
+signal: SG_ Test : 4|47@1+ (0.00390625,2.5) [-40|215] "rpm" Vector__XXX
+
+[59]
+id: 2406229757
+bits: 7 44 little signed
+scale: 0.25 2.5
+range: -40 215
+unit: rpm
+bytes: 06 A1 53 61 20 4E EC C5
+whole: -8124991625406
+message: BO_ 2406229757 Test: 8 Vector__XXX
+signal: SG_ Test : 7|44@1- (0.25,2.5) [-40|215] "rpm" Vector__XXX
+
+[60]
+id: 204
+bits: 13 4 big unsigned
+scale: 0.25 0
+range: -40 215
+unit: km/h
+bytes: 80 11 C2 63 8D D0 95 61
+whole: 4
+message: BO_ 204 Test: 8 Vector__XXX
+signal: SG_ Test : 13|4@0+ (0.25,0) [-40|215] "km/h" Vector__XXX
+
+[61]
+id: 663
+bits: 52 2 big signed
+scale: 0.25 0
+range: 0.5 99.75
+unit: rpm
+bytes: F8 AF DF 31 A1 A2 A0 7D
+whole: 0
+message: BO_ 663 Test: 8 Vector__XXX
+signal: SG_ Test : 52|2@0- (0.25,0) [0.5|99.75] "rpm" Vector__XXX
+
+[62]
+id: 1130
+bits: 0 8 little signed
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: %
+bytes: 46 D1 B6 AE EA F6 AD 09
+whole: 70
+message: BO_ 1130 Test: 8 Vector__XXX
+signal: SG_ Test : 0|8@1- (0.00390625,-40) [0.5|99.75] "%" Vector__XXX
+
+[63]
+id: 2683430247
+bits: 52 7 big unsigned
+scale: 0.00390625 -40
+range: 0 0
+unit: %
+bytes: 85 AD 12 FF 81 BA FD 2E
+whole: 116
+message: BO_ 2683430247 Test: 8 Vector__XXX
+signal: SG_ Test : 52|7@0+ (0.00390625,-40) [0|0] "%" Vector__XXX
+
+[64]
+id: 1192
+bits: 2 52 little unsigned
+scale: 0.00390625 2.5
+range: 0 0
+unit: km/h
+bytes: 1B BE 12 7F 84 24 C6 36
+whole: 432250336620422
+message: BO_ 1192 Test: 8 Vector__XXX
+signal: SG_ Test : 2|52@1+ (0.00390625,2.5) [0|0] "km/h" Vector__XXX
+
+[65]
+id: 1055
+bits: 10 6 little signed
+scale: 0.25 -40
+range: 0.5 99.75
+unit: rpm
+bytes: 26 16 80 F9 9E 20 6C 44
+whole: 5
+message: BO_ 1055 Test: 8 Vector__XXX
+signal: SG_ Test : 10|6@1- (0.25,-40) [0.5|99.75] "rpm" Vector__XXX
+
+[66]
+id: 766
+bits: 10 26 little unsigned
+scale: 100 -40
+range: 0 0
+unit: rpm
+bytes: A6 D6 23 54 3E A6 C0 27
+whole: 60098805
+message: BO_ 766 Test: 8 Vector__XXX
+signal: SG_ Test : 10|26@1+ (100,-40) [0|0] "rpm" Vector__XXX
+
+[67]
+id: 1090
+bits: 9 23 big unsigned
+scale: -1.5 2.5
+range: -40 215
+unit: rpm
+bytes: 80 1D 53 B8 97 07 A3 39
+whole: 2782994
+message: BO_ 1090 Test: 8 Vector__XXX
+signal: SG_ Test : 9|23@0+ (-1.5,2.5) [-40|215] "rpm" Vector__XXX
+
+[68]
+id: 2390033685
+bits: 6 51 big unsigned
+scale: 100 -40
+range: 0 0
+unit: %
+bytes: FE C0 52 70 4C 6A 42 64
+whole: 2229831710590628
+message: BO_ 2390033685 Test: 8 Vector__XXX
+signal: SG_ Test : 6|51@0+ (100,-40) [0|0] "%" Vector__XXX
+
+[69]
+id: 920
+bits: 13 22 little signed
+scale: -1.5 2.5
+range: -40 215
+unit: %
+bytes: 2F 07 FB F3 41 6C 9D F7
+whole: 1023960
+message: BO_ 920 Test: 8 Vector__XXX
+signal: SG_ Test : 13|22@1- (-1.5,2.5) [-40|215] "%" Vector__XXX
+
+[70]
+id: 2290807188
+bits: 3 60 big signed
+scale: 0.00390625 0
+range: -40 215
+unit: %
+bytes: 88 CF 9B 0F 4A D3 47 54
+whole: -518024942142142636
+message: BO_ 2290807188 Test: 8 Vector__XXX
+signal: SG_ Test : 3|60@0- (0.00390625,0) [-40|215] "%" Vector__XXX
+
+[71]
+id: 2339758818
+bits: 63 3 big signed
+scale: 1 2.5
+range: -40 215
+unit: %
+bytes: 23 0C 55 5E 04 0D 6D A7
+whole: -3
+message: BO_ 2339758818 Test: 8 Vector__XXX
+signal: SG_ Test : 63|3@0- (1,2.5) [-40|215] "%" Vector__XXX
+
+[72]
+id: 2483341195
+bits: 12 34 little unsigned
+scale: 1 2.5
+range: -40 215
+unit: km/h
+bytes: 44 59 68 48 10 D6 4B 7D
+whole: 5922653829
+message: BO_ 2483341195 Test: 8 Vector__XXX
+signal: SG_ Test : 12|34@1+ (1,2.5) [-40|215] "km/h" Vector__XXX
+
+[73]
+id: 1288
+bits: 17 42 little signed
+scale: 100 2.5
+range: -40 215
+unit: rpm
+bytes: 28 39 44 63 F3 54 B0 58
+whole: 378669740450
+message: BO_ 1288 Test: 8 Vector__XXX
+signal: SG_ Test : 17|42@1- (100,2.5) [-40|215] "rpm" Vector__XXX
+
+[74]
+id: 2431324272
+bits: 23 31 big signed
+scale: 100 2.5
+range: 0.5 99.75
+unit: %
+bytes: A0 B1 78 39 5B 31 A1 2E
+whole: 1008512408
+message: BO_ 2431324272 Test: 8 Vector__XXX
+signal: SG_ Test : 23|31@0- (100,2.5) [0.5|99.75] "%" Vector__XXX
+
+[75]
+id: 2572981557
+bits: 24 22 big unsigned
+scale: 100 0
+range: 0.5 99.75
+unit: %
+bytes: A4 74 A4 89 75 B1 29 1B
+whole: 3061285
+message: BO_ 2572981557 Test: 8 Vector__XXX
+signal: SG_ Test : 24|22@0+ (100,0) [0.5|99.75] "%" Vector__XXX
+
+[76]
+id: 2628058106
+bits: 14 13 little signed
+scale: 1 0
+range: 0.5 99.75
+unit: rpm
+bytes: C2 FB E5 A6 1B D3 B5 45
+whole: -1129
+message: BO_ 2628058106 Test: 8 Vector__XXX
+signal: SG_ Test : 14|13@1- (1,0) [0.5|99.75] "rpm" Vector__XXX
+
+[77]
+id: 143
+bits: 13 43 little signed
+scale: 0.00390625 0
+range: 0.5 99.75
+unit: rpm
+bytes: 08 6C BF 9B D0 FD E3 17
+whole: -962365956613
+message: BO_ 143 Test: 8 Vector__XXX
+signal: SG_ Test : 13|43@1- (0.00390625,0) [0.5|99.75] "rpm" Vector__XXX
+
+[78]
+id: 2612087927
+bits: 23 24 little signed
+scale: 1 0
+range: 0.5 99.75
+unit: km/h
+bytes: 21 76 E3 1E 87 26 32 13
+whole: 5049917
+message: BO_ 2612087927 Test: 8 Vector__XXX
+signal: SG_ Test : 23|24@1- (1,0) [0.5|99.75] "km/h" Vector__XXX
+
+[79]
+id: 883
+bits: 31 19 little signed
+scale: 1 -40
+range: 0 0
+unit: %
+bytes: 97 C4 FF 22 FF 95 DE EC
+whole: -185346
+message: BO_ 883 Test: 8 Vector__XXX
+signal: SG_ Test : 31|19@1- (1,-40) [0|0] "%" Vector__XXX
+
+[80]
+id: 2576988123
+bits: 2 3 little unsigned
+scale: 0.25 2.5
+range: 0 0
+unit: km/h
+bytes: 09 8F 60 EE B5 5E FE 91
+whole: 2
+message: BO_ 2576988123 Test: 8 Vector__XXX
+signal: SG_ Test : 2|3@1+ (0.25,2.5) [0|0] "km/h" Vector__XXX
+
+[81]
+id: 2369072889
+bits: 59 5 little unsigned
+scale: -1.5 -40
+range: 0 0
+unit: km/h
+bytes: D2 C0 7C 07 33 4A D6 29
+whole: 5
+message: BO_ 2369072889 Test: 8 Vector__XXX
+signal: SG_ Test : 59|5@1+ (-1.5,-40) [0|0] "km/h" Vector__XXX
+
+[82]
+id: 2443631498
+bits: 3 58 big unsigned
+scale: 0.00390625 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: A4 5D 09 1F C5 DE A3 2B
+whole: 78604395263535306
+message: BO_ 2443631498 Test: 8 Vector__XXX
+signal: SG_ Test : 3|58@0+ (0.00390625,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[83]
+id: 202
+bits: 23 48 big unsigned
+scale: 1 2.5
+range: 0 0
+unit: km/h
+bytes: C0 1B EC 9C AC 7A 34 6A
+whole: 260157652743274
+message: BO_ 202 Test: 8 Vector__XXX
+signal: SG_ Test : 23|48@0+ (1,2.5) [0|0] "km/h" Vector__XXX
+
+[84]
+id: 1137
+bits: 11 39 big unsigned
+scale: 100 0
+range: 0.5 99.75
+unit: km/h
+bytes: 1C 4F 8E A1 31 B7 A6 3C
+whole: 534539505085
+message: BO_ 1137 Test: 8 Vector__XXX
+signal: SG_ Test : 11|39@0+ (100,0) [0.5|99.75] "km/h" Vector__XXX
+
+[85]
+id: 308
+bits: 34 23 little unsigned
+scale: -1.5 0
+range: 0 0
+unit: km/h
+bytes: C2 EE 21 39 12 8C 48 CE
+whole: 1188612
+message: BO_ 308 Test: 8 Vector__XXX
+signal: SG_ Test : 34|23@1+ (-1.5,0) [0|0] "km/h" Vector__XXX
+
+[86]
+id: 2604074857
+bits: 3 3 big unsigned
+scale: 0.25 -40
+range: -40 215
+unit: rpm
+bytes: C8 80 78 60 B8 BD C3 B1
+whole: 4
+message: BO_ 2604074857 Test: 8 Vector__XXX
+signal: SG_ Test : 3|3@0+ (0.25,-40) [-40|215] "rpm" Vector__XXX
+
+[87]
+id: 2333930079
+bits: 59 2 big unsigned
+scale: 100 2.5
+range: -40 215
+unit: %
+bytes: B0 CF BF 5D D2 7B F9 03
+whole: 0
+message: BO_ 2333930079 Test: 8 Vector__XXX
+signal: SG_ Test : 59|2@0+ (100,2.5) [-40|215] "%" Vector__XXX
+
+[88]
+id: 539
+bits: 12 36 big signed
+scale: 1 0
+range: -40 215
+unit: rpm
+bytes: B3 B3 3B 89 E5 45 26 FB
+whole: -27417840990
+message: BO_ 539 Test: 8 Vector__XXX
+signal: SG_ Test : 12|36@0- (1,0) [-40|215] "rpm" Vector__XXX
+
+[89]
+id: 2227536821
+bits: 13 1 little unsigned
+scale: 100 2.5
+range: 0 0
+unit: rpm
+bytes: C6 1A C2 0E 04 E7 7A 8D
+whole: 0
+message: BO_ 2227536821 Test: 8 Vector__XXX
+signal: SG_ Test : 13|1@1+ (100,2.5) [0|0] "rpm" Vector__XXX
+
+[90]
+id: 1151
+bits: 48 7 big signed
+scale: 100 0
+range: -40 215
+unit: rpm
+bytes: E7 AD 6B 55 83 2C 6B 84
+whole: -31
+message: BO_ 1151 Test: 8 Vector__XXX
+signal: SG_ Test : 48|7@0- (100,0) [-40|215] "rpm" Vector__XXX
+
+[91]
+id: 1459
+bits: 23 27 little unsigned
+scale: -1.5 0
+range: -40 215
+unit: rpm
+bytes: C7 E2 B1 B0 AC CA C0 47
+whole: 26564961
+message: BO_ 1459 Test: 8 Vector__XXX
+signal: SG_ Test : 23|27@1+ (-1.5,0) [-40|215] "rpm" Vector__XXX
+
+[92]
+id: 659
+bits: 13 42 little signed
+scale: -1.5 2.5
+range: 0 0
+unit: %
+bytes: D7 22 2F F8 E0 5D ED 80
+whole: -640234831495
+message: BO_ 659 Test: 8 Vector__XXX
+signal: SG_ Test : 13|42@1- (-1.5,2.5) [0|0] "%" Vector__XXX
+
+[93]
+id: 1836
+bits: 10 39 little unsigned
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: %
+bytes: FC 0E 86 11 5C 36 68 55
+whole: 58368221571
+message: BO_ 1836 Test: 8 Vector__XXX
+signal: SG_ Test : 10|39@1+ (0.00390625,-40) [0.5|99.75] "%" Vector__XXX
+
+[94]
+id: 226
+bits: 15 6 little unsigned
+scale: 0.00390625 2.5
+range: 0.5 99.75
+unit: %
+bytes: 3A 1B 5C EF 11 9E 9F A4
+whole: 56
+message: BO_ 226 Test: 8 Vector__XXX
+signal: SG_ Test : 15|6@1+ (0.00390625,2.5) [0.5|99.75] "%" Vector__XXX
+
+[95]
+id: 2483138818
+bits: 21 30 little signed
+scale: 0.25 0
+range: -40 215
+unit: %
+bytes: 62 FB 88 13 F8 D5 DC 0E
+whole: -424689508
+message: BO_ 2483138818 Test: 8 Vector__XXX
+signal: SG_ Test : 21|30@1- (0.25,0) [-40|215] "%" Vector__XXX
+
+[96]
+id: 2005
+bits: 4 57 big unsigned
+scale: 100 2.5
+range: 0.5 99.75
+unit: %
+bytes: 7B 66 16 C4 12 CA 6F 78
+whole: 123393157377074935
+message: BO_ 2005 Test: 8 Vector__XXX
+signal: SG_ Test : 4|57@0+ (100,2.5) [0.5|99.75] "%" Vector__XXX
+
+[97]
+id: 1449
+bits: 10 45 little unsigned
+scale: 100 0
+range: 0.5 99.75
+unit: %
+bytes: 32 EA F0 6B AE 77 F9 02
+whole: 33388733594682
+message: BO_ 1449 Test: 8 Vector__XXX
+signal: SG_ Test : 10|45@1+ (100,0) [0.5|99.75] "%" Vector__XXX
+
+[98]
+id: 322
+bits: 15 30 big unsigned
+scale: 100 0
+range: 0.5 99.75
+unit: %
+bytes: 2F 57 35 6C BC 14 51 04
+whole: 365779759
+message: BO_ 322 Test: 8 Vector__XXX
+signal: SG_ Test : 15|30@0+ (100,0) [0.5|99.75] "%" Vector__XXX
+
+[99]
+id: 2616758729
+bits: 6 30 big signed
+scale: 1 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: 6C DF B0 88 6B B1 67 92
+whole: -160442300
+message: BO_ 2616758729 Test: 8 Vector__XXX
+signal: SG_ Test : 6|30@0- (1,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[100]
+id: 2496129919
+bits: 26 13 little signed
+scale: 100 2.5
+range: 0.5 99.75
+unit: %
+bytes: 8F 57 D0 A4 79 64 08 A6
+whole: -407
+message: BO_ 2496129919 Test: 8 Vector__XXX
+signal: SG_ Test : 26|13@1- (100,2.5) [0.5|99.75] "%" Vector__XXX
+
+[101]
+id: 2419821562
+bits: 28 37 big signed
+scale: 100 2.5
+range: 0.5 99.75
+unit: rpm
+bytes: 36 70 E3 1D AA 4A 6D 27
+whole: -10027897561
+message: BO_ 2419821562 Test: 8 Vector__XXX
+signal: SG_ Test : 28|37@0- (100,2.5) [0.5|99.75] "rpm" Vector__XXX
+
+[102]
+id: 734
+bits: 1 17 little signed
+scale: 1 -40
+range: 0.5 99.75
+unit: km/h
+bytes: EA 00 3C 69 74 5B B6 E7
+whole: 117
+message: BO_ 734 Test: 8 Vector__XXX
+signal: SG_ Test : 1|17@1- (1,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[103]
+id: 931
+bits: 59 2 little unsigned
+scale: 0.00390625 0
+range: 0 0
+unit: rpm
+bytes: E0 21 9E 19 FE 18 82 A5
+whole: 0
+message: BO_ 931 Test: 8 Vector__XXX
+signal: SG_ Test : 59|2@1+ (0.00390625,0) [0|0] "rpm" Vector__XXX
+
+[104]
+id: 2298232689
+bits: 40 12 big signed
+scale: 0.25 0
+range: 0.5 99.75
+unit: km/h
+bytes: 64 F2 05 3E BF 23 79 65
+whole: -1077
+message: BO_ 2298232689 Test: 8 Vector__XXX
+signal: SG_ Test : 40|12@0- (0.25,0) [0.5|99.75] "km/h" Vector__XXX
+
+[105]
+id: 1703
+bits: 1 16 little signed
+scale: -1.5 2.5
+range: -40 215
+unit: rpm
+bytes: 56 05 9E AE 25 48 76 45
+whole: 683
+message: BO_ 1703 Test: 8 Vector__XXX
+signal: SG_ Test : 1|16@1- (-1.5,2.5) [-40|215] "rpm" Vector__XXX
+
+[106]
+id: 145
+bits: 19 8 little unsigned
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: km/h
+bytes: 89 55 60 BD 2D 5E 94 73
+whole: 172
+message: BO_ 145 Test: 8 Vector__XXX
+signal: SG_ Test : 19|8@1+ (0.00390625,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[107]
+id: 2578636339
+bits: 31 20 big signed
+scale: -1.5 0
+range: 0.5 99.75
+unit: km/h
+bytes: E3 F0 5F A2 B3 50 BA 45
+whole: -382155
+message: BO_ 2578636339 Test: 8 Vector__XXX
+signal: SG_ Test : 31|20@0- (-1.5,0) [0.5|99.75] "km/h" Vector__XXX
+
+[108]
+id: 1015
+bits: 5 38 little signed
+scale: 0.25 0
+range: -40 215
+unit: %
+bytes: EE 99 66 C3 72 F8 84 2B
+whole: 15403267279
+message: BO_ 1015 Test: 8 Vector__XXX
+signal: SG_ Test : 5|38@1- (0.25,0) [-40|215] "%" Vector__XXX
+
+[109]
+id: 682
+bits: 26 22 big signed
+scale: 1 -40
+range: -40 215
+unit: rpm
+bytes: 47 B0 95 76 E2 97 23 DE
+whole: -584519
+message: BO_ 682 Test: 8 Vector__XXX
+signal: SG_ Test : 26|22@0- (1,-40) [-40|215] "rpm" Vector__XXX
+
+[110]
+id: 2254891921
+bits: 0 55 big unsigned
+scale: -1.5 -40
+range: 0 0
+unit: km/h
+bytes: 27 4C 93 77 4C 57 61 A8
+whole: 23402958214781034
+message: BO_ 2254891921 Test: 8 Vector__XXX
+signal: SG_ Test : 0|55@0+ (-1.5,-40) [0|0] "km/h" Vector__XXX
+
+[111]
+id: 2374345698
+bits: 8 5 little signed
+scale: 0.25 -40
+range: 0.5 99.75
+unit: %
+bytes: 21 97 30 7A F4 EA 39 85
+whole: -9
+message: BO_ 2374345698 Test: 8 Vector__XXX
+signal: SG_ Test : 8|5@1- (0.25,-40) [0.5|99.75] "%" Vector__XXX
+
+[112]
+id: 2668548018
+bits: 47 6 big unsigned
+scale: -1.5 -40
+range: 0 0
+unit: km/h
+bytes: 6A 62 7F 75 53 F6 1E D7
+whole: 61
+message: BO_ 2668548018 Test: 8 Vector__XXX
+signal: SG_ Test : 47|6@0+ (-1.5,-40) [0|0] "km/h" Vector__XXX
+
+[113]
+id: 1780
+bits: 24 20 little signed
+scale: 0.25 -40
+range: -40 215
+unit: km/h
+bytes: 15 13 CC F0 90 D0 AE 59
+whole: 37104
+message: BO_ 1780 Test: 8 Vector__XXX
+signal: SG_ Test : 24|20@1- (0.25,-40) [-40|215] "km/h" Vector__XXX
+
+[114]
+id: 2378915945
+bits: 3 60 little unsigned
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: km/h
+bytes: 15 FC 8B 96 2F BF 5A 0F
+whole: 138300858697875330
+message: BO_ 2378915945 Test: 8 Vector__XXX
+signal: SG_ Test : 3|60@1+ (0.00390625,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[115]
+id: 1391
+bits: 9 36 big unsigned
+scale: 0.25 -40
+range: 0.5 99.75
+unit: km/h
+bytes: 72 AC 49 EE 2C F0 52 2C
+whole: 4961383361
+message: BO_ 1391 Test: 8 Vector__XXX
+signal: SG_ Test : 9|36@0+ (0.25,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[116]
+id: 321
+bits: 38 5 little unsigned
+scale: 0.00390625 2.5
+range: 0.5 99.75
+unit: %
+bytes: 61 1E AA 11 3C B2 C9 C7
+whole: 8
+message: BO_ 321 Test: 8 Vector__XXX
+signal: SG_ Test : 38|5@1+ (0.00390625,2.5) [0.5|99.75] "%" Vector__XXX
+
+[117]
+id: 1879
+bits: 13 10 little unsigned
+scale: 0.00390625 -40
+range: 0 0
+unit: %
+bytes: 2D C9 04 C1 92 6A 2F 12
+whole: 38
+message: BO_ 1879 Test: 8 Vector__XXX
+signal: SG_ Test : 13|10@1+ (0.00390625,-40) [0|0] "%" Vector__XXX
+
+[118]
+id: 989
+bits: 34 22 big unsigned
+scale: 0.00390625 -40
+range: -40 215
+unit: rpm
+bytes: 21 10 50 EF 32 68 B7 04
+whole: 1263032
+message: BO_ 989 Test: 8 Vector__XXX
+signal: SG_ Test : 34|22@0+ (0.00390625,-40) [-40|215] "rpm" Vector__XXX
+
+[119]
+id: 565
+bits: 12 29 big unsigned
+scale: 0.25 0
+range: 0.5 99.75
+unit: rpm
+bytes: EE DA 9B 5D 20 38 8B A1
+whole: 446389536
+message: BO_ 565 Test: 8 Vector__XXX
+signal: SG_ Test : 12|29@0+ (0.25,0) [0.5|99.75] "rpm" Vector__XXX
+
+[120]
+id: 584
+bits: 11 33 big unsigned
+scale: -1.5 0
+range: 0 0
+unit: %
+bytes: B7 4B 7C 02 89 D2 CE 5C
+whole: 6165647674
+message: BO_ 584 Test: 8 Vector__XXX
+signal: SG_ Test : 11|33@0+ (-1.5,0) [0|0] "%" Vector__XXX
+
+[121]
+id: 2299835871
+bits: 6 25 big unsigned
+scale: 100 2.5
+range: 0 0
+unit: km/h
+bytes: 1F 54 6D 73 F0 2A E6 44
+whole: 8212917
+message: BO_ 2299835871 Test: 8 Vector__XXX
+signal: SG_ Test : 6|25@0+ (100,2.5) [0|0] "km/h" Vector__XXX
+
+[122]
+id: 2269638065
+bits: 27 2 little unsigned
+scale: 1 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: 92 FC F3 87 30 B0 1A BB
+whole: 0
+message: BO_ 2269638065 Test: 8 Vector__XXX
+signal: SG_ Test : 27|2@1+ (1,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[123]
+id: 1771
+bits: 1 30 little unsigned
+scale: -1.5 0
+range: 0.5 99.75
+unit: %
+bytes: CE F2 53 9E 7F 89 00 6E
+whole: 254409063
+message: BO_ 1771 Test: 8 Vector__XXX
+signal: SG_ Test : 1|30@1+ (-1.5,0) [0.5|99.75] "%" Vector__XXX
+
+[124]
+id: 2361350641
+bits: 14 36 little signed
+scale: 100 0
+range: 0 0
+unit: rpm
+bytes: 37 99 66 5E C1 02 C6 58
+whole: -34174830182
+message: BO_ 2361350641 Test: 8 Vector__XXX
+signal: SG_ Test : 14|36@1- (100,0) [0|0] "rpm" Vector__XXX
+
+[125]
+id: 744
+bits: 38 15 little signed
+scale: 100 -40
+range: 0.5 99.75
+unit: km/h
+bytes: C3 0E 86 DE 3D DF 8D 25
+whole: 14204
+message: BO_ 744 Test: 8 Vector__XXX
+signal: SG_ Test : 38|15@1- (100,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[126]
+id: 2580900838
+bits: 6 13 little unsigned
+scale: 0.25 2.5
+range: 0.5 99.75
+unit: %
+bytes: 79 6E 3E 95 C9 B0 8F 49
+whole: 6585
+message: BO_ 2580900838 Test: 8 Vector__XXX
+signal: SG_ Test : 6|13@1+ (0.25,2.5) [0.5|99.75] "%" Vector__XXX
+
+[127]
+id: 2316084748
+bits: 40 6 little signed
+scale: -1.5 0
+range: 0.5 99.75
+unit: rpm
+bytes: 90 FF B0 8E 85 9A A6 BE
+whole: 26
+message: BO_ 2316084748 Test: 8 Vector__XXX
+signal: SG_ Test : 40|6@1- (-1.5,0) [0.5|99.75] "rpm" Vector__XXX
+
+[128]
+id: 403
+bits: 17 17 big signed
+scale: -1.5 2.5
+range: -40 215
+unit: %
+bytes: C2 2C F9 38 2E AC 20 33
+whole: 39959
+message: BO_ 403 Test: 8 Vector__XXX
+signal: SG_ Test : 17|17@0- (-1.5,2.5) [-40|215] "%" Vector__XXX
+
+[129]
+id: 906
+bits: 11 53 little unsigned
+scale: 0.25 -40
+range: 0 0
+unit: %
+bytes: 22 F6 68 5C BD A9 B8 E2
+whole: 7977047987817758
+message: BO_ 906 Test: 8 Vector__XXX
+signal: SG_ Test : 11|53@1+ (0.25,-40) [0|0] "%" Vector__XXX
+
+[130]
+id: 1923
+bits: 32 23 little signed
+scale: 0.25 2.5
+range: 0 0
+unit: km/h
+bytes: 2E 3C 0F A2 4D 43 B7 4A
+whole: 3621709
+message: BO_ 1923 Test: 8 Vector__XXX
+signal: SG_ Test : 32|23@1- (0.25,2.5) [0|0] "km/h" Vector__XXX
+
+[131]
+id: 1255
+bits: 42 18 big unsigned
+scale: 0.25 0
+range: 0 0
+unit: km/h
+bytes: B2 3D F5 4D 2A 49 AF 82
+whole: 55233
+message: BO_ 1255 Test: 8 Vector__XXX
+signal: SG_ Test : 42|18@0+ (0.25,0) [0|0] "km/h" Vector__XXX
+
+[132]
+id: 115
+bits: 44 16 big unsigned
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: %
+bytes: 8B 1E 45 40 26 9B 4D 8D
+whole: 55916
+message: BO_ 115 Test: 8 Vector__XXX
+signal: SG_ Test : 44|16@0+ (0.00390625,-40) [0.5|99.75] "%" Vector__XXX
+
+[133]
+id: 1526
+bits: 2 34 little signed
+scale: 1 2.5
+range: -40 215
+unit: %
+bytes: F9 7A 97 B0 84 C5 B8 F5
+whole: 5035646654
+message: BO_ 1526 Test: 8 Vector__XXX
+signal: SG_ Test : 2|34@1- (1,2.5) [-40|215] "%" Vector__XXX
+
+[134]
+id: 2574200964
+bits: 9 16 big signed
+scale: 1 0
+range: 0.5 99.75
+unit: %
+bytes: 2C C7 17 D6 AB A3 1A B7
+whole: -14859
+message: BO_ 2574200964 Test: 8 Vector__XXX
+signal: SG_ Test : 9|16@0- (1,0) [0.5|99.75] "%" Vector__XXX
+
+[135]
+id: 806
+bits: 3 56 big signed
+scale: 1 2.5
+range: -40 215
+unit: rpm
+bytes: 90 C2 34 6D 2B DE 56 F4
+whole: 3416486810871151
+message: BO_ 806 Test: 8 Vector__XXX
+signal: SG_ Test : 3|56@0- (1,2.5) [-40|215] "rpm" Vector__XXX
+
+[136]
+id: 2201543144
+bits: 2 7 little unsigned
+scale: 0.25 -40
+range: 0.5 99.75
+unit: %
+bytes: 69 8B 88 E6 DF 97 38 FB
+whole: 90
+message: BO_ 2201543144 Test: 8 Vector__XXX
+signal: SG_ Test : 2|7@1+ (0.25,-40) [0.5|99.75] "%" Vector__XXX
+
+[137]
+id: 2172905945
+bits: 24 6 big unsigned
+scale: 100 2.5
+range: 0 0
+unit: km/h
+bytes: 7D C2 DA 40 00 30 0E 7B
+whole: 0
+message: BO_ 2172905945 Test: 8 Vector__XXX
+signal: SG_ Test : 24|6@0+ (100,2.5) [0|0] "km/h" Vector__XXX
+
+[138]
+id: 42
+bits: 11 23 big unsigned
+scale: 100 2.5
+range: 0 0
+unit: %
+bytes: 69 B8 40 33 B2 87 4C 65
+whole: 4325789
+message: BO_ 42 Test: 8 Vector__XXX
+signal: SG_ Test : 11|23@0+ (100,2.5) [0|0] "%" Vector__XXX
+
+[139]
+id: 97
+bits: 9 14 little signed
+scale: 100 -40
+range: 0 0
+unit: rpm
+bytes: DE C4 6F 1A FC 74 A6 09
+whole: -2078
+message: BO_ 97 Test: 8 Vector__XXX
+signal: SG_ Test : 9|14@1- (100,-40) [0|0] "rpm" Vector__XXX
+
+[140]
+id: 2518736072
+bits: 42 2 big unsigned
+scale: -1.5 -40
+range: -40 215
+unit: km/h
+bytes: F2 60 C1 63 CB 94 B8 02
+whole: 2
+message: BO_ 2518736072 Test: 8 Vector__XXX
+signal: SG_ Test : 42|2@0+ (-1.5,-40) [-40|215] "km/h" Vector__XXX
+
+[141]
+id: 2430592073
+bits: 3 16 little signed
+scale: 0.25 -40
+range: 0.5 99.75
+unit: km/h
+bytes: F6 E9 FF DF 60 0A 93 CD
+whole: -706
+message: BO_ 2430592073 Test: 8 Vector__XXX
+signal: SG_ Test : 3|16@1- (0.25,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[142]
+id: 1568
+bits: 5 9 big unsigned
+scale: -1.5 -40
+range: 0.5 99.75
+unit: rpm
+bytes: 5E E4 DF 1D C2 FF A3 5C
+whole: 247
+message: BO_ 1568 Test: 8 Vector__XXX
+signal: SG_ Test : 5|9@0+ (-1.5,-40) [0.5|99.75] "rpm" Vector__XXX
+
+[143]
+id: 1008
+bits: 1 3 little unsigned
+scale: 100 -40
+range: 0.5 99.75
+unit: %
+bytes: 09 37 27 98 31 BA 85 67
+whole: 4
+message: BO_ 1008 Test: 8 Vector__XXX
+signal: SG_ Test : 1|3@1+ (100,-40) [0.5|99.75] "%" Vector__XXX
+
+[144]
+id: 1017
+bits: 29 16 little signed
+scale: -1.5 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: 1A DA 29 3B 40 28 2B D2
+whole: 16897
+message: BO_ 1017 Test: 8 Vector__XXX
+signal: SG_ Test : 29|16@1- (-1.5,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[145]
+id: 2199907344
+bits: 36 19 little signed
+scale: 100 -40
+range: -40 215
+unit: km/h
+bytes: 5C A1 64 C5 F8 C3 65 40
+whole: -107457
+message: BO_ 2199907344 Test: 8 Vector__XXX
+signal: SG_ Test : 36|19@1- (100,-40) [-40|215] "km/h" Vector__XXX
+
+[146]
+id: 2038
+bits: 0 29 big unsigned
+scale: 0.25 -40
+range: 0 0
+unit: rpm
+bytes: 84 37 9C B1 7F 54 AF CF
+whole: 58313495
+message: BO_ 2038 Test: 8 Vector__XXX
+signal: SG_ Test : 0|29@0+ (0.25,-40) [0|0] "rpm" Vector__XXX
+
+[147]
+id: 2291967562
+bits: 51 3 little unsigned
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: km/h
+bytes: DA 94 DF 74 33 51 9F 59
+whole: 3
+message: BO_ 2291967562 Test: 8 Vector__XXX
+signal: SG_ Test : 51|3@1+ (0.00390625,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[148]
+id: 2459344681
+bits: 2 25 big signed
+scale: 1 -40
+range: -40 215
+unit: %
+bytes: E3 1D 3F A7 4D FE C3 7D
+whole: 13062121
+message: BO_ 2459344681 Test: 8 Vector__XXX
+signal: SG_ Test : 2|25@0- (1,-40) [-40|215] "%" Vector__XXX
+
+[149]
+id: 1800
+bits: 21 8 little unsigned
+scale: 1 2.5
+range: 0.5 99.75
+unit: km/h
+bytes: 06 DF 04 2E CE 05 DE BF
+whole: 112
+message: BO_ 1800 Test: 8 Vector__XXX
+signal: SG_ Test : 21|8@1+ (1,2.5) [0.5|99.75] "km/h" Vector__XXX
+
+[150]
+id: 244
+bits: 4 56 big signed
+scale: 0.25 -40
+range: -40 215
+unit: km/h
+bytes: C9 C4 CA 93 95 50 8F 32
+whole: 21997193030960249
+message: BO_ 244 Test: 8 Vector__XXX
+signal: SG_ Test : 4|56@0- (0.25,-40) [-40|215] "km/h" Vector__XXX
+
+[151]
+id: 2607348560
+bits: 28 9 little unsigned
+scale: -1.5 -40
+range: -40 215
+unit: rpm
+bytes: 03 64 32 CA 5A 28 E7 6E
+whole: 428
+message: BO_ 2607348560 Test: 8 Vector__XXX
+signal: SG_ Test : 28|9@1+ (-1.5,-40) [-40|215] "rpm" Vector__XXX
+
+[152]
+id: 2457605751
+bits: 2 50 little unsigned
+scale: 0.25 -40
+range: 0.5 99.75
+unit: rpm
+bytes: 5B 1D 44 E9 68 0C 81 19
+whole: 73779926599510
+message: BO_ 2457605751 Test: 8 Vector__XXX
+signal: SG_ Test : 2|50@1+ (0.25,-40) [0.5|99.75] "rpm" Vector__XXX
+
+[153]
+id: 1817
+bits: 37 12 big signed
+scale: 0.00390625 -40
+range: 0.5 99.75
+unit: %
+bytes: 2D A9 DD 55 BB C8 87 56
+whole: -270
+message: BO_ 1817 Test: 8 Vector__XXX
+signal: SG_ Test : 37|12@0- (0.00390625,-40) [0.5|99.75] "%" Vector__XXX
+
+[154]
+id: 2303702547
+bits: 9 31 little unsigned
+scale: 100 -40
+range: -40 215
+unit: %
+bytes: 7E 52 A4 59 AD 15 AB 5D
+whole: 1454166569
+message: BO_ 2303702547 Test: 8 Vector__XXX
+signal: SG_ Test : 9|31@1+ (100,-40) [-40|215] "%" Vector__XXX
+
+[155]
+id: 2578267448
+bits: 42 17 little unsigned
+scale: 100 -40
+range: 0.5 99.75
+unit: km/h
+bytes: FC A5 AF 7F 4F D5 F5 7A
+whole: 48501
+message: BO_ 2578267448 Test: 8 Vector__XXX
+signal: SG_ Test : 42|17@1+ (100,-40) [0.5|99.75] "km/h" Vector__XXX
+
+[156]
+id: 44
+bits: 10 24 little signed
+scale: -1.5 -40
+range: 0.5 99.75
+unit: %
+bytes: 58 3A 57 C6 EA 12 56 42
+whole: -5138994
+message: BO_ 44 Test: 8 Vector__XXX
+signal: SG_ Test : 10|24@1- (-1.5,-40) [0.5|99.75] "%" Vector__XXX
+
+[157]
+id: 1600
+bits: 5 53 big signed
+scale: -1.5 0
+range: -40 215
+unit: %
+bytes: 1F 6B 68 B9 AA 76 22 DC
+whole: 4421910906878737
+message: BO_ 1600 Test: 8 Vector__XXX
+signal: SG_ Test : 5|53@0- (-1.5,0) [-40|215] "%" Vector__XXX
+
+[158]
+id: 1786
+bits: 24 18 little signed
+scale: -1.5 -40
+range: 0 0
+unit: %
+bytes: FF B3 1A A2 97 2D 00 30
+whole: 104354
+message: BO_ 1786 Test: 8 Vector__XXX
+signal: SG_ Test : 24|18@1- (-1.5,-40) [0|0] "%" Vector__XXX
+
+[159]
+id: 2577068887
+bits: 1 41 big unsigned
+scale: 0.00390625 2.5
+range: -40 215
+unit: rpm
+bytes: 28 9D AC 46 87 19 6A 22
+whole: 338600084364
+message: BO_ 2577068887 Test: 8 Vector__XXX
+signal: SG_ Test : 1|41@0+ (0.00390625,2.5) [-40|215] "rpm" Vector__XXX
+
+[160]
+id: 1874
+bits: 53 8 big unsigned
+scale: 0.25 -40
+range: 0.5 99.75
+unit: %
+bytes: E8 02 50 91 93 4E 27 29
+whole: 156
+message: BO_ 1874 Test: 8 Vector__XXX
+signal: SG_ Test : 53|8@0+ (0.25,-40) [0.5|99.75] "%" Vector__XXX

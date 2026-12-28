@@ -17,7 +17,7 @@ enum SettingCounts {
 
 // Lists the settings of the device and of its areas, a few at a time.
 message SettingsList {
-  option (operation) = {effect: READS, tool: SETTINGS_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: SETTINGS_READ};
   // Only those of one screen, such as "settings.display". Empty for all of them.
   string page = 1 [(size) = {bytes: 32}];
   // How many to leave out: `next` of the answer before.
@@ -39,7 +39,7 @@ message SettingsListResult {
 
 // Says all about one setting: what it is, and what it can be.
 message SettingsGet {
-  option (operation) = {effect: READS, tool: SETTINGS_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: SETTINGS_READ};
   // Such as "display.light".
   string key = 1 [(size) = {bytes: 48, is_required: true}];
 }
@@ -77,7 +77,7 @@ message SettingsGetResult {
 
 // Changes a setting. What would let a program do more than the person did is refused.
 message SettingsSet {
-  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE};
   string key = 1 [(size) = {bytes: 48, is_target: true}];
   string value = 2 [(size) = {bytes: 96}];
   // Gives it the value that it came with, and `value` says nothing.
@@ -107,7 +107,7 @@ message Alarm {
 
 // Lists the alarms of the device. There are eight at most.
 message AlarmList {
-  option (operation) = {effect: READS, tool: SETTINGS_READ, is_planned: true};
+  option (operation) = {effect: READS, tool: SETTINGS_READ};
 }
 
 message AlarmListResult {
@@ -116,7 +116,7 @@ message AlarmListResult {
 
 // Makes an alarm, or changes one.
 message AlarmSave {
-  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE};
   // 0 for a new one.
   uint32 number = 1;
   uint32 hour = 2;
@@ -128,13 +128,13 @@ message AlarmSave {
 
 // Deletes an alarm. The answer says which one it was, so it can be made again.
 message AlarmDelete {
-  option (operation) = {effect: REPLACES, tool: ERASE, is_planned: true};
+  option (operation) = {effect: REPLACES, tool: ERASE};
   uint32 number = 1 [(size) = {is_required: true}];
 }
 
 // Answers the alarm that rings right now, as a key of the device does.
 message AlarmAnswer {
-  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE};
   enum Answer {
     STOP = 0;
     // It rings again in a few minutes.
@@ -182,7 +182,7 @@ message BatteryReadResult {
 
 // Turns the device off, and the connection ends. Nothing turns it on again but the person.
 message DeviceOff {
-  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE, is_planned: true};
+  option (operation) = {effect: CHANGES, tool: SETTINGS_CHANGE};
 }
 
 message DeviceOffResult {}

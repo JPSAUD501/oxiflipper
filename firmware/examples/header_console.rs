@@ -28,7 +28,7 @@ use embassy_stm32::{
     interrupt::InterruptExt,
     pac, spi,
 };
-use embassy_time::{Duration, Timer};
+use embassy_time::{Duration, Timer, with_timeout};
 use oxiflipper_header::{Divider, Line, Parity, Pin, Scale, Source, Stop};
 use oxiflipper_ports::{
     Broken, Bus, ByteFormat, HeardByte, Modules, Receiving, SerialEar, SerialLine, SerialListening, SerialPins, Taken,
@@ -36,6 +36,8 @@ use oxiflipper_ports::{
 };
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -79,10 +81,13 @@ mod light;
 #[path = "../src/log.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/ports"]
 mod ports {
     pub mod gps;
     pub mod modules;
+    pub mod pins;
     pub mod serial_ear;
     pub mod wires;
 }
@@ -156,6 +161,9 @@ fn main() -> ! {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
+    let arena: &arena::Arena =
+        defmt::unwrap!(cortex_m::singleton!(: arena::Arena = defmt::unwrap!(arena::Arena::take())));
+    arena.share();
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
@@ -658,12 +666,13 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
                     HeardByte::Bytes(count) => {
                         let bytes = &bytes[..count];
                         if bytes.contains(&b'!') {
-                            listening.send(bytes, &OnAWire).await;
+                            listening.send(bytes, &OnAWire).await.map_err(taken)?;
                         }
                         say!(speaks, "{}", bytes.escape_ascii());
                     }
                     HeardByte::Broken(Broken::Quiet) => {}
                     HeardByte::Broken(what) => say!(speaks, "{what:?}"),
+                    HeardByte::Taken(by) => say!(speaks, "{}", taken(by)),
                 }
             }
         }
@@ -718,10 +727,37 @@ async fn use_port(shared: &'static Shared, line: &str, speaks: &mut Speaks<'_>) 
             let bytes: [u8; 200] = core::array::from_fn(|place| b'a' + (place % 26) as u8);
             let mut left = &bytes[..];
             while !left.is_empty() {
-                left = &left[poll_fn(|context| ear.poll_send(context, left)).await..];
+                left = &left[poll_fn(|context| ear.poll_send(context, left)).await.map_err(taken)?..];
             }
             ear.rest();
             say!(speaks, "sent");
+        }
+        // Pin 4 before it sends, while it does and after. Then RTS and DTR on 3 and 5, before they are told and once the
+        // first one is raised.
+        "turns" => {
+            let level = |port: pac::gpio::Gpio, pin: usize| match port.moder().read().moder(pin) {
+                pac::gpio::vals::Moder::Output if port.idr().read().idr(pin) == pac::gpio::vals::Idr::High => "high",
+                pac::gpio::vals::Moder::Output => "low",
+                _ => "free",
+            };
+            let turn = || level(pac::GPIOA, 4);
+            let lines = || [level(pac::GPIOA, 6), level(pac::GPIOB, 3)];
+            let lines_at = Some([oxiflipper_ports::Pin::A6, oxiflipper_ports::Pin::B3]);
+            let line = SerialLine { sends_high: Some(true), lines: lines_at, ..second(1_200) };
+            let mut ear = ports::serial_ear::Ear::default();
+            ear.begin(&line, false).map_err(taken)?;
+            let mut byte = [0];
+            // It has the port once it was asked for something.
+            _ = with_timeout(Duration::from_millis(50), poll_fn(|context| ear.poll_hear(context, &mut byte))).await;
+            let (before, untold) = (turn(), lines());
+            ear.tell(true, false);
+            once(poll_fn(|context| ear.poll_send(context, &[0x55; 40]))).await;
+            Timer::after_millis(100).await;
+            let (sends, told) = (turn(), lines());
+            Timer::after_millis(500).await;
+            let after = turn();
+            ear.rest();
+            say!(speaks, "{before} {sends} {after} {untold:?} {told:?} {} {:?}", turn(), lines());
         }
         // While a radio works, which is what the CC1101 stands for here. After the first words of the GPS another job wants
         // its pins for a second.
@@ -840,7 +876,7 @@ impl oxiflipper_ports::Permit for OnAWire {}
 /// The port on C1 and C0.
 const fn second(speed: u32) -> SerialLine {
     let format = ByteFormat { bits: 8, parity: oxiflipper_ports::Parity::None, stop: oxiflipper_ports::StopBits::One };
-    SerialLine { uart: Uart::Second, speed, format }
+    SerialLine { uart: Uart::Second, speed, format, sends_high: None, lines: None, inverts: false }
 }
 
 /// Lets it begin, and drops it.

@@ -2,13 +2,13 @@
 
 //! What is heard of an app, and when it is over.
 
-mod common;
+use crate::common;
 
 use oxiflipper_design::{HOLD, Key, Touch, Turn, View};
 use oxiflipper_kit::{About, App, Ask, Card, Change, Language, NOTES, Note, Pitch, SAMPLES, Scene, With};
 use oxiflipper_stage::{Heard, Slot, Stage};
 
-fn stage<A: App>() -> Stage<A> {
+fn stage<A: App + 'static>() -> Stage<A> {
     Stage::new(Slot::new(Card::In(&[])), Language::English, Turn::Landscape)
 }
 

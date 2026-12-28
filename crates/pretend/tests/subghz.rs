@@ -8,11 +8,13 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
-    Changes, Chosen, Counter, Course, Finding, Found, Given, Hearing, Held, How, Kind, Learning as Lesson, ListEdit,
-    Listening, Model, Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats, Sending, Serial, Setting,
-    Subghz, Tables, Tools, Wants, Watching, What, WhenFull, Where, Which, Work, does, work,
+    Celsius, Changes, Chosen, Counter, Course, Finding, Found, Gist, Given, Hearing, Held, How, Kind,
+    Learning as Lesson, ListEdit, Listening, Model, Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats,
+    Report, Reports, Sending, Serial, Setting, Subghz, Tables, Tools, Wants, Watching, What, WhenFull, Where, Which,
+    Work, does, work,
 };
 use oxiflipper_design::Line;
+use oxiflipper_ears::Listener;
 use oxiflipper_ports::{self as ports, Antenna, Band, Barred, Desk, Files, Limits, Region, SerialPins, Slot, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -23,6 +25,7 @@ use oxiflipper_subghz::{
     Remote, Saying, Secret, Selection, Signal, Step, Strength, SubReader,
 };
 use oxiflipper_ui::{Area as _, Language};
+use oxiflipper_weather::Sensor;
 
 const SETTING: Setting = Setting {
     frequency: 433_420_000,
@@ -34,6 +37,7 @@ const LISTENING: Listening = Listening {
     setting: SETTING,
     hop: None,
     selection: Selection::ALL,
+    reports: Reports::ALL,
     finds_unknown: false,
     repeats: Repeats::OneRow,
     when_full: WhenFull::Stop,
@@ -87,7 +91,7 @@ impl Room {
     }
 
     async fn work(&self) {
-        let (mut held, mut codes) = (Held::default(), Engine::default());
+        let (mut held, mut codes, mut ears) = (Held::default(), Engine::default(), Listener::default());
         loop {
             let (running, asked) = self.jobs.next().await;
             let mut radio = self.device.radio.clone();
@@ -99,6 +103,7 @@ impl Room {
                 gps: &mut self.device.gps.clone(),
                 cipher: &mut NoKeys,
                 codes: &mut codes,
+                ears: &mut ears,
                 random: &self.device.random,
                 permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
                 language: Language::English,
@@ -135,7 +140,13 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.device.clock,
+            )
+            .await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
         tasks.settle();
@@ -281,7 +292,8 @@ fn a_remote_is_heard_saved_and_sent_one_count_further() {
     stage.give(&pressed(&remote(7)));
     let found = stage.stop(Why::Person);
     let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
-    assert_eq!((heard.protocol, heard.is_again), (Some(Protocol::CameAtomo), false));
+    let is_it = matches!(heard.gist, Gist::Remote { protocol: Protocol::CameAtomo, .. });
+    assert!(is_it && !heard.is_again, "{heard:?}");
 
     let heard = What::Heard(heard.at);
     assert_eq!(stage.does(save(heard.clone(), "Gate")), (Ok(()), vec![]));
@@ -341,6 +353,13 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     stage.start(send(&kept, How::Times(1)));
     stage.run_for(50);
     assert_eq!(stage.stop(Why::Person), [Found::Sent(0)]);
+    // It has no end of a code to wait for, so a program that lets go of its button ends it, too.
+    stage.start(send(&kept, How::Held));
+    stage.run_for(1);
+    stage.stop(Why::LetGo);
+    let plays = room.device.radio.emitter.plays();
+    let cut = &plays.last().expect("it began").pulses;
+    assert!(!cut.is_empty() && cut.len() < sent.len(), "{} of {}", cut.len(), sent.len());
 
     // It begins again while the key is down, and the last one goes to its end.
     let length = pulses.iter().map(|pulse| u64::from(pulse.length())).sum::<u64>() / 1_000;
@@ -466,19 +485,24 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
     let listen = |name| Work::Listen(Listening { setting: set(name), ..LISTENING });
     let (result, found) = stage.does(listen("Gone"));
     assert_eq!((result, &found[..]), (Err(ProblemCode::NotFound), &[Found::NoModulation][..]));
-    stage.start(listen("Wide"));
-    stage.give(&pressed(&remote(7)));
-    let found = stage.stop(Why::Person);
-    let [Found::Heard(gate)] = &found[..] else { panic!("{found:?}") };
-    assert_eq!(stage.does(save(What::Heard(gate.at), "Gate")).0, Ok(()));
     let has_it =
         |file: Vec<u8>| String::from_utf8(file).expect("it is text").contains(&format!("Custom_preset_data: {wide}\n"));
+    stage.start(listen("Wide"));
+    stage.give(&pressed(&remote(7)));
+    stage.run_for(1_000);
+    stage.give(&nexus(0x781B_1F39));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(gate), Found::Heard(sensor)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(gate.at), "Gate")).0, Ok(()));
+    let long_name = "A thermometer with a long name";
+    assert_eq!(stage.does(save(What::Heard(sensor.at), long_name)).0, Ok(()));
+    assert!(has_it(stage.file(&format!("subghz/{long_name}.sub"))));
     assert!(has_it(stage.file("subghz/Gate.sub")));
 
     // Also after the device was off, and out of a recording.
     drop(stage);
     let mut stage = Stage::new(&room);
-    assert_eq!(stage.does(Work::Recall).1.len(), 1);
+    assert_eq!(stage.does(Work::Recall).1.len(), 2);
     assert_eq!(stage.does(save(What::Heard(gate.at), "Again")).0, Ok(()));
     assert!(has_it(stage.file("subghz/Again.sub")));
     let path = Line::of("/ext/subghz/Tape.sub");
@@ -531,7 +555,8 @@ fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name()
     let [Found::Heard(first), Found::Heard(second)] = &found[..] else { panic!("{found:?}") };
     let name = first.maker.as_ref().map(|name| name.as_str());
     assert_eq!((first.at, name, first.is_saved), (gate, Some("Gate"), true));
-    assert_eq!((second.at, second.protocol, second.is_saved), (bell, Some(Protocol::Princeton), false));
+    assert_eq!((second.at, second.is_saved), (bell, false));
+    assert!(matches!(second.gist, Gist::Remote { protocol: Protocol::Princeton, .. }), "{second:?}");
     let (_, found) = stage.does(Work::Open { what: What::Heard(gate) });
     assert_eq!(counter_of(opened(&found)), Some(7));
     let Some(Found::Opened(Opened { place, .. })) = found.last() else { panic!("{found:?}") };
@@ -542,6 +567,92 @@ fn what_was_heard_is_still_there_for_the_next_time_with_its_place_and_its_name()
     stage.stop(Why::Person);
     drop(stage);
     assert_eq!(Stage::new(&room).does(Work::Recall).1.len(), 2);
+}
+
+/// As a thermometer that says its message three times.
+fn nexus(message: u64) -> Vec<Pulse> {
+    let bit = |at: u32| [Pulse::high(500), Pulse::low(if message >> at & 1 == 1 { 2_000 } else { 1_000 })];
+    let once = || (0..36).rev().flat_map(bit).chain([Pulse::high(500), Pulse::low(4_000)]);
+    [Pulse::low(4_000)].into_iter().chain((0..3).flat_map(|_| once())).chain([Pulse::low(200_000)]).collect()
+}
+
+#[track_caller]
+fn report(found: &[Found]) -> &Report {
+    match found.last() {
+        Some(Found::Opened(Opened { kind: Kind::Report(report), .. })) => report,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_sensor_has_one_row_with_what_it_says_now_and_its_file_opens() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    stage.start(LISTEN);
+    stage.give(&nexus(0x781B_1F39));
+    stage.run_for(40_000);
+    stage.give(&nexus(0x780C_DF2D));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(first), Found::Heard(now)] = &found[..] else { panic!("{found:?}") };
+    let gist = |hundredths, percent| Gist::Weather {
+        sensor: Sensor::NexusTh,
+        celsius: Some(Celsius::new(hundredths)),
+        humidity: Some(percent),
+    };
+    assert_eq!(first.gist, gist(4_330, 57));
+    assert_eq!((now.at, now.gist, now.is_again), (first.at, gist(2_050, 45), true));
+
+    assert_eq!(stage.does(save(What::Heard(now.at), "Room")), (Ok(()), vec![]));
+    let (_, heard) = stage.does(Work::Open { what: What::Heard(now.at) });
+    let (_, opened) = stage.does(Work::Open { what: What::File(Line::of("/ext/subghz/Room.sub")) });
+    assert_eq!(report(&opened), report(&heard));
+    assert!(stage.does(send("/ext/subghz/Room.sub", How::Times(1))).0.is_err());
+    let Work::Send(sending) = send("", How::Times(1)) else { unreachable!() };
+    assert!(stage.does(Work::Send(Sending { what: What::Heard(now.at), ..sending })).0.is_err());
+    assert!(room.device.radio.emitter.plays().is_empty());
+
+    // The device was off.
+    drop(stage);
+    let (_, found) = Stage::new(&room).does(Work::Recall);
+    let [Found::Heard(back)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((back.gist, back.times, back.is_saved), (now.gist, 2, true));
+}
+
+#[test]
+fn the_text_of_a_page_is_there_in_the_list_in_its_file_and_the_next_time() {
+    let room = Room::new();
+    let pages = oxiflipper_golden::open("apps/pocsag");
+    let mut stage = Stage::new(&room);
+    stage.start(Work::Listen(Listening {
+        setting: Setting { modulation: Chosen::Ours(Modulation::Fm95), ..SETTING },
+        ..LISTENING
+    }));
+    for name in ["all letters", "1200 text", "1200 text"] {
+        let case = pages.cases().iter().find(|case| case.name() == name).expect("it was recorded");
+        let pulse = |length: i32| {
+            if length > 0 { Pulse::high(length.unsigned_abs()) } else { Pulse::low(length.unsigned_abs()) }
+        };
+        stage.give(&case.pulses("pulses").into_iter().map(pulse).collect::<Vec<_>>());
+        stage.run_for(2_000);
+    }
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(letters), Found::Heard(text), Found::Heard(again)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((again.at, again.times), (text.at, 2), "the network says it twice");
+
+    let ats = [letters.at, text.at];
+    let heard = ats.map(|at| stage.does(Work::Open { what: What::Heard(at) }).1);
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::Recall).1.len(), 2);
+    for (at, before) in ats.into_iter().zip(&heard) {
+        let Report::Page(page) = report(before) else { panic!("{before:?}") };
+        assert!(!page.text.as_str().is_empty());
+        assert_eq!(report(&stage.does(Work::Open { what: What::Heard(at) }).1), report(before));
+        let name = format!("Page {at}");
+        assert_eq!(stage.does(save(What::Heard(at), &name)).0, Ok(()));
+        let path = Line::of(&format!("/ext/subghz/{name}.sub"));
+        assert_eq!(report(&stage.does(Work::Open { what: What::File(path) }).1), report(before));
+    }
 }
 
 #[test]
@@ -576,7 +687,8 @@ fn what_is_heard_over_the_list_comes_to_the_card_when_the_list_is_back() {
     drop(stage);
     let (_, found) = Stage::new(&room).does(Work::Recall);
     let [Found::Heard(gate), Found::Heard(bell)] = &found[..] else { panic!("{found:?}") };
-    assert_eq!((gate.is_saved, bell.protocol, bell.is_saved), (true, Some(Protocol::Princeton), false));
+    assert_eq!((gate.is_saved, bell.is_saved), (true, false));
+    assert!(matches!(bell.gist, Gist::Remote { protocol: Protocol::Princeton, .. }), "{bell:?}");
 }
 
 #[test]
@@ -780,7 +892,7 @@ fn every_kind_of_new_remote_is_heard_as_itself_with_the_numbers_it_was_given() {
             };
             assert_eq!(parts_of(&same, &secret), Some(remote), "{what}");
         };
-        let numbers = recipe.roll(codes, &random).expect("there is always one");
+        let numbers = recipe.roll(codes, &random).expect("there are numbers");
         is_heard(numbers);
         // The largest that can be typed for each is one that it can have, or the keyboard does not take it.
         for (part, digits) in recipe.parts() {
@@ -855,7 +967,7 @@ fn a_new_remote_gets_what_only_the_old_one_of_its_gate_says() {
     let new = |stage: &mut Stage<'_>, maker: &str, protocol, name: &str| {
         let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
         let model = Model::all().find(is_it).expect("it can be made");
-        let numbers = model.recipe().roll(&Engine::default(), &room.device.random).expect("there is always one");
+        let numbers = model.recipe().roll(&Engine::default(), &room.device.random).expect("there are numbers");
         assert_eq!(stage.does(save(What::New { model, numbers }, name)), (Ok(()), vec![]));
         numbers
     };

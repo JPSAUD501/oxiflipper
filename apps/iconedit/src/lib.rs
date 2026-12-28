@@ -10,8 +10,7 @@
 
 pub mod album;
 mod draw;
-mod inflate;
-mod packed;
+mod icon;
 pub mod pen;
 pub mod png;
 pub mod read;
@@ -22,10 +21,11 @@ mod write;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture, Question, Row, Scroll, Tabs,
-    Touch, Turn, View, is_same_name, step, within,
+    Touch, Turn, View, cut, is_same_name, step, within,
 };
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Card, Change, Group, Language, Origin, Scene, Step, Trouble, With, name_of,
+    About, Answer, App, Ask, Both, Card, Change, End, Group, Language, Origin, Right, Rights, Scene, Step, Stroke,
+    Through, Trouble, Typed, With, name_of, try_again,
 };
 
 use album::{Album, RATES, Size};
@@ -60,6 +60,22 @@ pub struct IconEdit {
     format_row: usize,
     /// How large the picture is seen alone. None is as large as fits.
     zoom: Option<u8>,
+    piece: Piece,
+}
+
+/// A part of what is typed. To get to its place all that is before it is worked out again, so it is a long one.
+struct Piece {
+    from: u32,
+    letters: [char; 256],
+    count: usize,
+}
+
+impl Piece {
+    const NONE: Self = Self { from: 0, letters: ['\0'; 256], count: 0 };
+
+    fn from(&self, from: u32) -> Option<&[char]> {
+        self.letters[..self.count].get(from.checked_sub(self.from)? as usize..).filter(|rest| !rest.is_empty())
+    }
 }
 
 enum Screen {
@@ -99,9 +115,11 @@ enum Screen {
         frames: Frames,
         selected: usize,
     },
-    NoTyping {
+    /// What came of it.
+    Typed {
         format: Format,
         frames: Frames,
+        typed: Typed,
     },
     Help {
         page: usize,
@@ -147,7 +165,7 @@ enum Told {
     NoRoom,
     Fault(Fault),
     /// Of a save, which goes back to the formats.
-    Save(Trouble),
+    Save(Trouble, Format, Frames),
 }
 
 /// The one of [`App::ABOUT`], from the top of the card.
@@ -225,27 +243,6 @@ impl Player {
 }
 
 impl IconEdit {
-    fn new(language: Language) -> Self {
-        Self {
-            album: Album::default(),
-            name: line(WORDS.of(language).new_name),
-            is_named: false,
-            place: Line::default(),
-            own: Own::default(),
-            is_unsaved: false,
-            draft: None,
-            is_kept: false,
-            pen: Pen::new(Tool::Dots, Size::FIRST),
-            screen: Screen::Menu,
-            tab: DRAW,
-            rows: [0; TABS.len()],
-            size_row: 1,
-            other_size: Size::FIRST,
-            format_row: 0,
-            zoom: None,
-        }
-    }
-
     fn change(&mut self) {
         (self.is_unsaved, self.is_kept) = (true, false);
     }
@@ -283,16 +280,16 @@ impl IconEdit {
     }
 
     /// Another picture is in the album, and the pen goes to its first place.
-    fn begin(&mut self, name: &str, place: &str) {
+    fn begin_with(&mut self, name: &str, place: &str) {
         (self.name, self.place) = (line(name), line(place));
-        (self.own, self.zoom) = (Own::default(), None);
+        (self.own, self.zoom) = (Own::NONE, None);
         (self.pen, self.tab) = (Pen::new(self.pen.tool, self.album.size()), DRAW);
     }
 
     fn start(&mut self, size: Size, with: &mut With<'_>) -> Change {
         self.settle(with);
         self.album.clear(size);
-        self.begin(WORDS.of(with.language).new_name, "");
+        self.begin_with(WORDS.of(with.language).new_name, "");
         self.is_named = false;
         self.draw_on()
     }
@@ -324,9 +321,9 @@ impl IconEdit {
         let file = if opened.is_folder { file.trim_end_matches(|letter| letter != '/') } else { file };
         let file = file.trim_end_matches('/');
         let name = name_of(file, "");
-        let place = &file[..file.len() - name.len()];
+        let place = cut(file, ..file.len() - name.len());
         let end = name.rfind('.').filter(|end| *end > 0 && !opened.is_folder).unwrap_or(name.len());
-        self.begin(&name[..end], place);
+        self.begin_with(cut(name, ..end), place);
         self.is_named = true;
         if is_here && opened.is_ours && opened.is_whole {
             let count = self.album.count();
@@ -338,7 +335,7 @@ impl IconEdit {
 
     /// The picture that is in the album now was not saved the last time.
     fn restore(&mut self, draft: Draft, name: &str) -> Change {
-        self.begin(name, "");
+        self.begin_with(name, "");
         let is_new = |words: &Words| words.new_name == name;
         self.is_named = !is_new(&WORDS.english) && !is_new(&WORDS.portuguese);
         self.draft = Some(draft);
@@ -348,7 +345,7 @@ impl IconEdit {
 
     fn rename(&mut self, name: &str) {
         if self.name.as_str() != name {
-            (self.name, self.own) = (line(name), Own::default());
+            (self.name, self.own) = (line(name), Own::NONE);
             self.change();
         }
         self.is_named = true;
@@ -358,6 +355,16 @@ impl IconEdit {
         Target { album: &self.album, place: self.place.as_str(), name: self.name.as_str(), format, frames }
     }
 
+    fn type_out(&mut self, format: Format, frames: Frames, selected: usize, words: &'static Words) -> Change {
+        let mut count = 0;
+        self.target(format, frames).type_out(parts(format)[selected], &mut |_| {
+            count += 1;
+            true
+        });
+        self.piece = Piece::NONE;
+        Change::Ask(Ask::Type { title: words.type_it, through: Through::Cable, count })
+    }
+
     fn ask_file(&self, words: &'static Words) -> Ask {
         // The list opens where this picture is, or in the folder of the app.
         let at = Line::from_format(format_args!("{FOLDER}{}{}", self.place.as_str(), self.name.as_str()));
@@ -365,7 +372,12 @@ impl IconEdit {
         Ask::Browse { title: words.open, ends, empty: words.none_here, top: "/ext", at: Some(at) }
     }
 
-    fn ask_file_name(&self, format: Format, frames: Frames, words: &'static Words) -> Change {
+    /// What the keyboard opens with.
+    fn name_to_ask(&self, with: &mut With<'_>) -> Line {
+        if self.is_named { self.name.clone() } else { with.new_name(self.name.as_str()) }
+    }
+
+    fn ask_file_name(&self, format: Format, frames: Frames, with: &mut With<'_>) -> Change {
         let ends = match (format, frames) {
             (Format::Png, Frames::All) => "",
             (Format::Xbm, Frames::All) => "_0.xbm",
@@ -375,12 +387,12 @@ impl IconEdit {
         // Its files are looked for beside this one.
         let own = Line::from_format(format_args!("{}{}{ends}", self.place.as_str(), self.name.as_str()));
         let own = (!self.place.as_str().is_empty()).then_some(own);
-        Change::Ask(Ask::Name { title: words.name, ends, name: self.name.clone(), own })
+        Change::Ask(Ask::Name { title: WORDS.of(with.language).name, ends, name: self.name_to_ask(with), own })
     }
 
     fn save(&mut self, format: Format, frames: Frames, is_sure: bool, with: &mut With<'_>) -> Change {
         if !self.is_named {
-            return self.ask_file_name(format, frames, WORDS.of(with.language));
+            return self.ask_file_name(format, frames, with);
         }
         let mut own = self.own;
         let target = self.target(format, frames);
@@ -399,7 +411,7 @@ impl IconEdit {
                 self.go_to(Screen::Saved { format, frames })
             }
             Err(Trouble::Taken) if !is_sure => self.go_to(Screen::Replace { format, frames, selected: 0 }),
-            Err(trouble) => self.go_to(Screen::Told(Told::Save(trouble))),
+            Err(trouble) => self.go_to(Screen::Told(Told::Save(trouble, format, frames))),
         }
     }
 
@@ -477,7 +489,7 @@ impl IconEdit {
                 let own = self
                     .is_named
                     .then(|| Line::from_format(format_args!("{}{}", self.place.as_str(), self.name.as_str())));
-                Change::Ask(Ask::Name { title: words.name, ends: "", name: self.name.clone(), own })
+                Change::Ask(Ask::Name { title: words.name, ends: "", name: self.name_to_ask(with), own })
             }
             Do::Read(page) => self.go_to(Screen::Help { page, scroll: Scroll::default() }),
         }
@@ -558,7 +570,7 @@ impl IconEdit {
         let Screen::Player(player) = &mut self.screen else { return Change::Stay };
         let count = self.album.count();
         let is_portrait = with.turn == Turn::Portrait;
-        let fitting = zoom(self.album.size(), is_portrait, player.is_paused);
+        let fitting = zoom(self.album.size(), is_portrait, player.is_paused, count == 1);
         let size = self.zoom.unwrap_or(fitting);
         match touch {
             Touch::Press(Key::Up) | Touch::Repeat(Key::Up) if size < LARGEST => self.zoom = Some(size + 1),
@@ -629,7 +641,7 @@ impl IconEdit {
     fn answer_replace(&mut self, format: Format, frames: Frames, selected: usize, with: &mut With<'_>) -> Change {
         match selected {
             0 => self.return_to(Screen::Formats { way: Way::Save, frames }),
-            1 => self.ask_file_name(format, frames, WORDS.of(with.language)),
+            1 => self.ask_file_name(format, frames, with),
             _ => self.save(format, frames, true, with),
         }
     }
@@ -757,6 +769,21 @@ impl IconEdit {
         show(&View::new(Name(self.target(format, frames).title().as_str()), Content::Menu(list)));
     }
 
+    fn show_typed(typed: Typed, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
+        let (icon, (heading, body)) = match typed {
+            Typed { end: End::NotAllowed, .. } => {
+                let message = Trouble::NotAllowed.message(language);
+                return show(&View::new(words.type_it, Content::Message(message)));
+            }
+            Typed { end: End::Whole, left_out: 0, .. } => (Icon::Check, words.typed),
+            Typed { end: End::Whole, .. } => (Icon::Warning, words.left_out),
+            Typed { end: End::Stopped | End::Lost, .. } => (Icon::Usb, words.lost),
+        };
+        let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
+        show(&View::new(words.type_it, Content::Message(message)));
+    }
+
     fn show_told(&self, told: Told, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let (icon, (heading, body)) = match told {
@@ -766,7 +793,11 @@ impl IconEdit {
             Told::Fault(Fault::OtherKind) => (Icon::Warning, words.other_kind),
             Told::Fault(Fault::Damaged) => (Icon::Warning, words.damaged),
             Told::Fault(Fault::TooLarge | Fault::NoRoom) => (Icon::Warning, words.too_large),
-            Told::Fault(Fault::Card(trouble)) | Told::Save(trouble) => {
+            Told::Save(trouble, ..) => {
+                let view = View::new(Name(self.name.as_str()), Content::Message(trouble.message(language)));
+                return show(&View { action: Some(try_again(language)), ..view });
+            }
+            Told::Fault(Fault::Card(trouble)) => {
                 return show(&View::new(words.name_of_app, Content::Message(trouble.message(language))));
             }
         };
@@ -785,16 +816,17 @@ impl IconEdit {
     fn show_player(&self, player: &Player, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
         let size = self.album.size();
         let picture = self.album.frame(player.frame);
+        let is_alone = self.album.count() == 1;
         let draw = |canvas: &mut Canvas<'_>| {
             let (is_portrait, is_paused) = (canvas.is_portrait(), player.is_paused);
-            let zoom = self.zoom.unwrap_or(zoom(size, is_portrait, is_paused));
+            let zoom = self.zoom.unwrap_or(zoom(size, is_portrait, is_paused, is_alone));
             let size = player.told.map(|_| zoom_text(size, zoom, is_portrait, is_paused));
             let note = size.as_ref().map(Line::as_str);
             if is_paused {
                 let frame = Line::from_format(format_args!("{}/{}", player.frame + 1, self.album.count()));
                 draw_choice(picture, self.zoom, note, words.paused, frame.as_str(), [true; 2], canvas);
             } else {
-                draw_view(picture, self.zoom, note, canvas);
+                draw_view(picture, self.zoom, is_alone, note, canvas);
             }
         };
         show(&View::new("", Content::Drawing(&draw)));
@@ -852,19 +884,46 @@ impl App for IconEdit {
             authors: "Roberto De Feo (rdefeo)",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
+
+    /// It types the picture on a computer.
+    const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard);
+    const HAS_LINKS: bool = false;
 
     const SCENES: &'static [Scene] = SCENES;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self::new(with.language);
+    const CLOSED: Option<Self> = Some(Self {
+        album: Album::NEW,
+        name: Line::EMPTY,
+        is_named: false,
+        place: Line::EMPTY,
+        own: Own::NONE,
+        is_unsaved: false,
+        draft: None,
+        is_kept: false,
+        pen: Pen::new(Tool::Dots, Size::FIRST),
+        screen: Screen::Menu,
+        tab: DRAW,
+        rows: [0; TABS.len()],
+        size_row: 1,
+        other_size: Size::FIRST,
+        format_row: 0,
+        zoom: None,
+        piece: Piece::NONE,
+    });
+
+    fn begin(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.name = line(WORDS.of(with.language).new_name);
+    }
+
+    fn opened(&mut self, file: Option<&str>, with: &mut With<'_>) {
         if let Some(file) = file {
-            app.load(file, with);
+            self.load(file, with);
         } else if let Some((draft, name)) = Draft::find(with.files)
-            && open(with.files, draft.path().as_str(), &mut app.album, png::is_dark).is_ok()
+            && open(with.files, draft.path().as_str(), &mut self.album, png::is_dark).is_ok()
         {
-            app.restore(draft, name.as_str());
+            self.restore(draft, name.as_str());
         }
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -910,7 +969,7 @@ impl App for IconEdit {
             Screen::Typing { format, frames, selected } => {
                 self.show_typing((*format, *frames), *selected, words, show);
             }
-            Screen::NoTyping { .. } => show(&View::new(words.type_it, told(Icon::Usb, words.no_typing))),
+            Screen::Typed { typed, .. } => Self::show_typed(*typed, language, show),
             Screen::Help { page, scroll } => {
                 let (name, text) = words.pages[*page];
                 show(&View::new(name, Content::Page(Page::new(text, scroll))));
@@ -972,9 +1031,9 @@ impl App for IconEdit {
                 *selected = step(*selected, 3, touch);
                 Change::Moved
             }
-            Screen::Typing { format, frames, .. } if is_ok => {
-                let (format, frames) = (*format, *frames);
-                self.go_to(Screen::NoTyping { format, frames })
+            Screen::Typing { format, frames, selected } if is_ok => {
+                let (format, frames, selected) = (*format, *frames, *selected);
+                self.type_out(format, frames, selected, WORDS.of(with.language))
             }
             Screen::Typing { format, selected, .. } => {
                 *selected = step(*selected, parts(*format).len(), touch);
@@ -985,12 +1044,16 @@ impl App for IconEdit {
                 Change::Stay
             }
             Screen::Told(Told::Cut) if is_ok => self.draw_on(),
+            Screen::Told(Told::Save(_, format, frames)) if is_ok => {
+                let (format, frames) = (*format, *frames);
+                self.save(format, frames, false, with)
+            }
             Screen::Saved { .. } | Screen::Told(Told::Restored) | Screen::NotKept(_)
                 if matches!(touch, Touch::Press(Key::Ok)) =>
             {
                 self.return_to(Screen::Menu)
             }
-            Screen::Saved { .. } | Screen::NoTyping { .. } | Screen::Told(_) | Screen::NotKept(_) => Change::Stay,
+            Screen::Saved { .. } | Screen::Typed { .. } | Screen::Told(_) | Screen::NotKept(_) => Change::Stay,
         }
     }
 
@@ -1020,9 +1083,10 @@ impl App for IconEdit {
             }
             Screen::OtherSize { .. } => Screen::Sizes,
             Screen::Replace { frames, .. } => Screen::Formats { way: Way::Save, frames: *frames },
-            Screen::Told(Told::Save(_)) => Screen::Formats { way: Way::Save, frames: self.all_frames() },
+            Screen::Told(Told::Save(..)) => Screen::Formats { way: Way::Save, frames: self.all_frames() },
             Screen::Typing { frames, .. } => Screen::Formats { way: Way::Type, frames: *frames },
-            Screen::NoTyping { format, frames } => {
+            // After its name comes the picture.
+            Screen::Typed { format, frames, .. } => {
                 Screen::Typing { format: *format, frames: *frames, selected: parts(*format).len() - 1 }
             }
             Screen::Canvas { .. }
@@ -1037,9 +1101,34 @@ impl App for IconEdit {
         Some(self.return_to(to))
     }
 
+    fn strokes(&mut self, from: u32, into: &mut [Stroke], _with: &mut With<'_>) -> usize {
+        let Screen::Typing { format, frames, selected } = self.screen else { return 0 };
+        if self.piece.from(from).is_none() {
+            let mut piece = Piece { from, ..Piece::NONE };
+            let mut before = from;
+            self.target(format, frames).type_out(parts(format)[selected], &mut |letter| {
+                if before > 0 {
+                    before -= 1;
+                } else {
+                    piece.letters[piece.count] = letter;
+                    piece.count += 1;
+                }
+                piece.count < piece.letters.len()
+            });
+            self.piece = piece;
+        }
+        let letters = into.iter_mut().zip(self.piece.from(from).unwrap_or_default());
+        letters.map(|(stroke, letter)| *stroke = Stroke::Letter(*letter)).count()
+    }
+
     fn answered(&mut self, answer: Answer<'_>, with: &mut With<'_>) -> Change {
         match answer {
             Answer::File(file) => return self.load(file.as_str(), with),
+            Answer::Typed(typed) if typed.end != End::Stopped => {
+                if let Screen::Typing { format, frames, .. } = self.screen {
+                    return self.go_to(Screen::Typed { format, frames, typed });
+                }
+            }
             Answer::Name(name) => {
                 self.rename(name);
                 // It was asked for on the way to a save.
@@ -1294,7 +1383,7 @@ const SCENES: &[Scene] = &[
         steps: &[RIGHT, RIGHT, DOWN, OK, DOWN, OK, BACK, RIGHT, RIGHT, DOWN, DOWN, OK, OK],
     },
     Scene {
-        name: "this version does not type",
+        name: "it waits for a computer",
         card: PICTURES,
         steps: &[RIGHT, RIGHT, DOWN, OK, DOWN, OK, BACK, RIGHT, RIGHT, DOWN, DOWN, OK, OK, OK],
     },

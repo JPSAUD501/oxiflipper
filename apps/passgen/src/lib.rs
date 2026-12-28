@@ -7,17 +7,23 @@
 #![forbid(unsafe_code)]
 
 mod draw;
+mod icon;
 mod password;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, Touch, View};
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, NoRandom, Origin, Scene, Step, With};
+use oxiflipper_design::{Canvas, Content, Key, Line, Touch, View};
+use oxiflipper_kit::{
+    About, App, Both, Card, Change, Group, Language, License, NoRandom, Origin, Rgb, Scene, Step, With, try_again,
+};
 
 use draw::{Shown, draw};
 use password::{LONGEST, Password};
 use words::WORDS;
 
 pub use password::Kind;
+
+/// How long the light says that there is a new password, or that there is nothing further on, in milliseconds.
+const BLINK: u16 = 100;
 
 pub struct PasswordGenerator {
     kind: Kind,
@@ -40,6 +46,9 @@ impl PasswordGenerator {
 
     fn make(&mut self, with: &mut With<'_>) {
         self.password = Password::new(self.kind, self.length, with.device);
+        if self.password.is_ok() {
+            with.device.blink(Rgb::BLUE, BLINK);
+        }
     }
 }
 
@@ -58,6 +67,7 @@ impl App for PasswordGenerator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: Card::Out, steps: &[] },
@@ -76,7 +86,7 @@ impl App for PasswordGenerator {
         let password = match &self.password {
             Ok(password) => password.text(),
             Err(none) => {
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 return show(&View { action, ..View::new(words.title, Content::Message(none.message(language))) });
             }
         };
@@ -97,7 +107,10 @@ impl App for PasswordGenerator {
             }
             Touch::Press(key) | Touch::Repeat(key) if self.password.is_ok() => {
                 // At an end the password stays, because nothing else changed.
-                let Some(changed) = self.changed(key) else { return Change::Stay };
+                let Some(changed) = self.changed(key) else {
+                    with.device.blink(Rgb::RED, BLINK);
+                    return Change::Stay;
+                };
                 (self.kind, self.length) = changed;
                 self.make(with);
                 Change::Moved

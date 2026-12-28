@@ -9,17 +9,18 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Area, Around, At, Card, Returned, Route, Spot, Step, To, has},
+    area::{Answer, Area, Around, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
     beside::Beside,
     favorites::Favorites,
-    guests::Guest,
+    guests::{Arrival, Guest},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
-    memory::{Inline, Memory, PartId},
+    memory::{First, Memory, PartId},
     options::Groups,
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     seat::{Lack, OnLine, Screens, Seat, Whose},
     settings::Settings,
+    shell::LentPicture,
     shown::Shown,
     ticket::{Kept, Ticket},
     words::Both,
@@ -49,12 +50,13 @@ pub trait Registry: Sized + 'static {
     const AREAS: &'static [Resident];
 
     /// The first screen of the device, which is always open, with its code in the program.
-    fn first() -> Seat<Self, 0, Inline>
+    fn first<M: Memory>(memory: &mut M) -> Seat<Self, 0, First<M>>
     where
         Self: OnLine<0>;
     fn lasting(beside: Beside, options: &Self::Options) -> Option<Self::Work>;
     fn does(area: u8, request: &Request<'_>, with: &mut With<'_, '_, Self>) -> Option<Result<Self::Work, ProblemCode>>;
     fn gave(found: &Self::Found) -> JobFound<'_>;
+    fn unheard(found: &Self::Found) -> Option<Arrival>;
     /// The line of the one that has this work.
     fn area_of(work: &Self::Work) -> u8;
 }
@@ -118,10 +120,10 @@ enum Left<R: Registry, M: Memory> {
     Away(<R::Here<M> as Seats<R, M>>::Away),
 }
 
-/// What the card is in the way of, in the area of this place.
-struct Stood {
-    place: Place,
-    stand: Stand,
+/// What stands in for the screen of an area while the card is in its way.
+#[derive(Stays)]
+pub struct Stood {
+    pub(crate) stand: Stand,
     /// The card that was in as the last work of its screen began.
     began_with: Option<u32>,
     /// The card that can be read since then, while something else was over the area.
@@ -156,7 +158,7 @@ enum Seating {
 /// itself, and never asks the person what to close: first the code of what is under others goes, then the lowest area
 /// folds, and one that would lose something with that is put on the card and comes back as it was.
 pub struct System<R: Registry + OnLine<0>, M: Memory> {
-    first: Seat<R, 0, Inline>,
+    first: Seat<R, 0, First<M>>,
     /// Each has the number of its opening.
     rooms: [Option<(u32, R::Here<M>)>; OPEN],
     folded: [Option<Left<R, M>>; FOLDED],
@@ -175,8 +177,6 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     card: Option<SdCard>,
     /// The card that was in as the last work of a screen began.
     began_with: Option<u32>,
-    /// One for each area that is open. That of one which is closed counts for nothing.
-    stood: [Option<Stood>; OPEN + 1],
     lacks: Option<u64>,
     /// The last number that a work of a screen got.
     last: u32,
@@ -192,7 +192,7 @@ const fn apart(beside: Beside) -> Option<usize> {
         Beside::FiveVolts => Some(0),
         Beside::Beacon => Some(1),
         Beside::Asked => Some(2),
-        Beside::Listening | Beside::Gps => None,
+        Beside::Listening | Beside::Gps | Beside::Lock => None,
     }
 }
 
@@ -207,7 +207,9 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
     /// pictures of the documentation come from here, and so do the checks that go over all screens.
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         <<R as OnLine<0>>::Area as Area>::scenes(&mut |words, first| {
-            give(words, Self { first: Seat::inline(first), ..Self::default() }.ready());
+            let mut system = Self::default();
+            system.first.show_scene(first);
+            give(words, system.ready());
         });
         R::Here::<M>::scenes(&mut |words, make| {
             let mut system = Self::default();
@@ -238,9 +240,11 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
 impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     const LEADS: Leads = Leads(R::AREAS);
 
-    pub fn new(memory: M) -> Self {
+    /// Apart, or whoever gives it to the shell would have it on the stack twice.
+    #[inline(never)]
+    pub fn new(mut memory: M) -> Self {
         let mut system = Self {
-            first: R::first(),
+            first: R::first(&mut memory),
             rooms: [const { None }; OPEN],
             folded: [const { None }; FOLDED],
             chain: [None; DEEPEST_CHAIN],
@@ -250,7 +254,6 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             is_in_use: false,
             card: None,
             began_with: None,
-            stood: [const { None }; _],
             lacks: None,
             last: 0,
             apart: [const { None }; 3],
@@ -307,12 +310,6 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
 
     pub const fn memory(&self) -> &M {
         &self.memory
-    }
-
-    /// Whether something that nobody saved is open.
-    pub fn is_unsaved(&self) -> bool {
-        self.rooms.iter().flatten().any(|(_, here)| here.screens().is_unsaved())
-            || self.folded.iter().flatten().any(|left| matches!(left, Left::Away(_)))
     }
 
     fn links(&self) -> impl DoubleEndedIterator<Item = Link> {
@@ -377,26 +374,45 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         what(top, &mut With { options, device })
     }
 
+    /// Tells something to every area that is open and says to each whether it is on. What the one that is on wants after it
+    /// comes back.
+    fn tell_all(
+        &mut self,
+        device: &mut Device<'_>,
+        mut tell: impl FnMut(&mut dyn Screens<R>, &mut With<'_, '_, R>, bool) -> Step,
+    ) -> Step {
+        let on = self.place();
+        let mut step = Step::Here(Change::Stay);
+        let mut places = [None; OPEN + 1];
+        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
+        for place in places.into_iter().flatten() {
+            let Some((here, options)) = self.at_mut(place) else { continue };
+            let own = tell(here, &mut With { options, device }, place == on);
+            if place == on {
+                step = own;
+            }
+        }
+        step
+    }
+
     /// What stands in for the screen that is on.
     fn stand(&self) -> Option<&Stand> {
-        let here = self.place();
-        self.stood[here.index()].as_ref().filter(|stood| stood.place == here).map(|stood| &stood.stand)
+        self.top().stand()
     }
 
     fn stood_mut(&mut self) -> Option<&mut Stood> {
-        let here = self.place();
-        self.stood[here.index()].as_mut().filter(|stood| stood.place == here)
+        self.top_mut().0.stood().as_mut()
     }
 
     /// This comes over the screen that is on.
     fn stands(&mut self, stand: Stand) {
-        let place = self.place();
-        self.stood[place.index()] = Some(Stood { place, stand, began_with: self.began_with, is_back: None });
+        let stood = Stood { stand, began_with: self.began_with, is_back: None };
+        *self.top_mut().0.stood() = Some(stood);
     }
 
     /// And goes again.
     fn stands_no_more(&mut self) {
-        self.stood[self.place().index()] = None;
+        *self.top_mut().0.stood() = None;
     }
 
     /// The screen that is on may want another work now, and whoever asks after this hears of it.
@@ -763,8 +779,11 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     fn follow_here(&mut self, step: Step, device: &mut Device<'_>) -> Change {
         match step {
             Step::Here(change) => change,
-            Step::Leave => self.leave(None, device),
-            Step::Give(answer) => self.leave(Some(answer), device),
+            Step::Leave => self.leave(Returned::Left, device),
+            Step::Give(answer) => self.leave(Returned::Answer(&answer), device),
+            // What is under it did not ask for what a program opened.
+            Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
+            Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
             Step::Card(mut trouble) => {
                 if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
                     *bytes = bytes.or(self.lacks);
@@ -780,14 +799,14 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
     }
 
-    fn leave(&mut self, answer: Option<Answer>, device: &mut Device<'_>) -> Change {
+    fn leave(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
         // There is nowhere to go from the first screen.
         let Some(last) = self.links().count().checked_sub(1) else { return Change::Stay };
         if let Some(Link::Open(at)) = self.chain[last].take() {
             self.rooms[at] = None;
         }
         self.is_asked = false;
-        self.unfold(answer.as_ref().map_or(Returned::Left, Returned::Answer), device)
+        self.unfold(with, device)
     }
 
     /// The one that is on now may have no room any more. The file that a spot is about may be gone, and then the one before
@@ -868,7 +887,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         self.folded.fill_with(|| None);
         self.chain = [None; DEEPEST_CHAIN];
         self.is_asked = false;
-        self.stood = [const { None }; _];
+        *self.first.stood() = None;
         self.loading = None;
     }
 
@@ -943,7 +962,9 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                     self.loading.as_ref().is_some_and(|loading| !loading.waits() && self.can_leave(loading));
                 return if is_no_better { self.give_up(device) } else { change };
             }
-            What::GoesOn { .. } if has_failed && !self.top().is_unsaved() => return self.leave(None, device),
+            What::GoesOn { .. } if has_failed && !self.top().is_unsaved() => {
+                return self.leave(Returned::Left, device);
+            }
             What::GoesOn { .. } if has_failed => {}
             What::GoesOn { is_back, .. } => *is_back = true,
         }
@@ -1084,6 +1105,7 @@ fn parts(screen: &str) -> (&str, &str) {
 impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     type Work = Ticket;
     type Found = R::Found;
+    type Picture = M::Place<LentPicture>;
 
     fn has_unsaved(&self, area: &str) -> bool {
         let is_it = |part: PartId| R::CARDS.get(usize::from(part.area)).is_some_and(|card| card.name == area);
@@ -1201,6 +1223,10 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.all().find_map(|(place, here)| Some((here.beside(beside)?, place)))
     }
 
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        self.first.backdrop()
+    }
+
     fn lasting(&self, beside: Beside) -> Option<Ticket> {
         let work = R::lasting(beside, &self.options)?;
         let mark = Kept::beside(self.apart[apart(beside)?].as_ref(), &work);
@@ -1255,26 +1281,18 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let is_between = self.last_folded().is_some();
         let before = self.card.replace(card);
-        let on = self.place();
-        let mut step = Step::Here(Change::Stay);
-        let mut places = [None; OPEN + 1];
-        places.iter_mut().zip(self.all()).for_each(|(slot, (place, _))| *slot = Some(place));
-        for place in places.into_iter().flatten() {
-            let Some((here, options)) = self.at_mut(place) else { continue };
-            let own = here.sd_card(card, &mut With { options, device });
-            if place == on {
-                step = own;
-            }
-        }
         let mut is_other = false;
-        for stood in self.stood.iter_mut().flatten() {
+        let step = self.tell_all(device, |here, with, is_on| {
+            let step = here.sd_card(card, with);
+            let Some(stood) = here.stood() else { return step };
             let is_another = stood.stand.hear(before, card);
             stood.is_back = match card {
                 SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
                 _ => None,
             };
-            is_other |= is_another && stood.place == on;
-        }
+            is_other |= is_another && is_on;
+            step
+        });
         // The ones below hear of it when the person comes back to them.
         let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
             None if is_between => Change::Stay,
@@ -1289,6 +1307,13 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             Some(loading) if loading.is_about_card() && is_usable => self.load_again(device),
             _ => change,
         };
+        self.done(change, device)
+    }
+
+    fn lists_changed(&mut self, device: &mut Device<'_>) -> Change {
+        let is_between = self.last_folded().is_some();
+        let step = self.tell_all(device, |here, with, _| here.lists_changed(with));
+        let change = if is_between { Change::Stay } else { self.follow_here(step, device) };
         self.done(change, device)
     }
 
@@ -1329,6 +1354,10 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.done(change, device)
     }
 
+    fn place_for_picture(&mut self) -> Option<M::Place<LentPicture>> {
+        self.memory.place().ok()
+    }
+
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let part = Self::LEADS.operation(request)?;
         self.admit_program()?;
@@ -1362,6 +1391,34 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.admit_program()?;
         let opened = self.open_in(area, to, Way::ForProgram, device);
         self.opened_for_program(opened, part, device)
+    }
+
+    fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        let route = Route::Spot(spot.clone());
+        let part = Self::part_of(&route).ok_or(ProblemCode::NotFound)?;
+        self.admit_program()?;
+        let opened = self.go_to(&route, Way::ForProgram, device);
+        self.opened_for_program(opened, part, device)
+    }
+
+    fn keep(&mut self) {
+        self.is_asked = false;
+    }
+
+    fn is_open(&self, place: Place) -> bool {
+        self.all().any(|(open, _)| open == place)
+    }
+
+    fn close_for_program(&mut self, place: Place, device: &mut Device<'_>) -> Change {
+        let mut change = Change::Stay;
+        while place.opening != 0
+            && self.is_open(place)
+            && (self.place() == place || self.is_asked)
+            && !self.top().is_unsaved()
+        {
+            change = self.leave(Returned::Left, device);
+        }
+        self.done(change, device)
     }
 
     fn go(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
@@ -1410,12 +1467,22 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         Self::guests().find(|guest| guest.operation() == Some(operation))
     }
 
+    fn unheard(&self, work: &Ticket, found: &R::Found) -> Option<Arrival> {
+        let is_open = self.all().any(|(_, here)| here.part().area == work.part.area);
+        if is_open { None } else { R::unheard(found) }
+    }
+
     fn options(&self) -> &dyn Groups {
         &self.options
     }
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         Some(&mut self.options)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.rooms.iter().flatten().any(|(_, here)| here.screens().is_unsaved())
+            || self.folded.iter().flatten().any(|left| matches!(left, Left::Away(_)))
     }
 
     fn found(&self) -> JobFound<'_> {
@@ -1472,8 +1539,8 @@ macro_rules! areas {
             const CARDS: &'static [&'static $crate::Card] = CARDS;
             const AREAS: &'static [$crate::Resident] = AREAS;
 
-            fn first() -> $crate::Seat<Self, 0, $crate::Inline> {
-                $crate::Seat::inline(::core::default::Default::default())
+            fn first<M: $crate::Memory>(memory: &mut M) -> $crate::Seat<Self, 0, $crate::First<M>> {
+                $crate::Seat::first(memory)
             }
 
             fn lasting(beside: $crate::Beside, options: &Options) -> Option<Work> {
@@ -1508,6 +1575,13 @@ macro_rules! areas {
                 match work {
                     Work::$First(_) => AreaLine::$First as u8,
                     $(Work::$Name(_) => AreaLine::$Name as u8,)*
+                }
+            }
+
+            fn unheard(found: &Found) -> Option<$crate::Arrival> {
+                match found {
+                    Found::$First(found) => <$First as $crate::Area>::unheard(found),
+                    $(Found::$Name(found) => <$Name as $crate::Area>::unheard(found),)*
                 }
             }
         }

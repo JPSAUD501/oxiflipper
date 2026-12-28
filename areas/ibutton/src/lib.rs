@@ -59,6 +59,8 @@ pub struct Ibutton {
     is_from_list: bool,
     /// What is wrong with the last file that did not open.
     fault: Option<Wrong>,
+    /// Pin 1 had no 5 V, the last time that somebody asked what is on the pins.
+    is_unfed: bool,
     copied: Copied,
     /// How often a reader asked for the number, the last time that it was used.
     served: u32,
@@ -324,6 +326,7 @@ impl Ibutton {
             devices: Devices::NONE,
             is_from_list: false,
             fault: None,
+            is_unfed: false,
             copied: Copied::over(None),
             served: 0,
             id: Text::default(),
@@ -812,6 +815,10 @@ impl Ibutton {
 
     fn hear(&mut self, found: Found) -> Step {
         let change = match (&mut self.screen, found) {
+            (_, Found::Unfed(now)) => {
+                self.is_unfed = now;
+                Change::Progress
+            }
             (Screen::Read { seen, .. }, Found::Seen(now)) => {
                 *seen = now;
                 Change::Progress
@@ -1096,7 +1103,7 @@ impl Area for Ibutton {
     }
 
     fn begins(&mut self, work: &Work) {
-        self.fault = None;
+        (self.fault, self.is_unfed) = (None, false);
         match (work, &mut self.screen) {
             (Work::Read(_), Screen::Read { seen, .. }) => *seen = Seen::Nothing,
             (Work::Search { .. }, _) => self.devices.nobody_is_there(),
@@ -1133,7 +1140,7 @@ impl Area for Ibutton {
                 Some(step) => return step,
                 None => Screen::NotSaved { why, keep: None },
             },
-            (Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
+            (Work::Read(_) | Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
                 return self.fail(code);
             }
             (Work::Keep(_), _) => {

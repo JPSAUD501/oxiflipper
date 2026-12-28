@@ -6,13 +6,14 @@ use core::task::{Context, Poll, Waker};
 
 use oxiflipper_app::{InUse, Job, Loan, Needs, News, Progress, Runner, Runners, Running, Why};
 use oxiflipper_area_nfc::line::Line;
+use oxiflipper_chat::Chat;
 use oxiflipper_console::Effect;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Clock, Stop, Tone, WakerSlot};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{App, Ending, Permit, Shell};
 
-use crate::{Chat, Found, Settings, Work, chat::Texts, nfc::Nfc};
+use crate::{Found, Settings, Talk, Work, nfc::Nfc};
 
 /// How many things that a job found wait for the command.
 const FACTS: usize = 6;
@@ -23,14 +24,11 @@ pub(crate) struct Order {
     permit: Option<Permit>,
 }
 
-/// What a job is called.
-pub(crate) type Name = Text<32>;
-
 /// Why a command does not get what it needs.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub(crate) enum Refused {
-    /// The name of the job of the device that has it.
-    By(Name),
+    /// A job of the device has it. [`Station::holder`] has its name.
+    ByJob,
     /// Something that goes on by itself has it.
     ByService,
     /// The person has a card there that is saved nowhere, and it would be gone.
@@ -39,7 +37,7 @@ pub(crate) enum Refused {
     Now(ProblemCode),
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 enum Turn {
     /// No command has anything.
     Free,
@@ -78,12 +76,14 @@ pub struct Station {
     ending: Cell<Option<Ending>>,
     /// Why a job failed where the command has no word for it.
     failure: Cell<Option<ProblemCode>>,
-    turn: RefCell<Turn>,
+    turn: Cell<Turn>,
+    /// The job of the device that had what the last command wanted.
+    holder: Cell<Text<32>>,
     /// Back was pressed, and whoever has the command line did not hear it yet.
     is_news: Cell<bool>,
     permit: Cell<Option<Permit>>,
     settings: Cell<Settings>,
-    pub(crate) texts: Texts,
+    pub(crate) chat: Chat,
     pub(crate) line: Line,
     /// The command is over, and what it left on is for the next one.
     is_kept: Cell<bool>,
@@ -109,11 +109,12 @@ impl Station {
             goes_on: Cell::new(false),
             ending: Cell::new(None),
             failure: Cell::new(None),
-            turn: RefCell::new(Turn::Free),
+            turn: Cell::new(Turn::Free),
+            holder: Cell::new(Text::default()),
             is_news: Cell::new(false),
             permit: Cell::new(None),
             settings: Cell::new(Settings::default()),
-            texts: Texts::new(),
+            chat: Chat::new(),
             line: Line::new(),
             is_kept: Cell::new(false),
             has_notice: Cell::new(false),
@@ -151,21 +152,22 @@ impl Station {
         self.host.wake();
     }
 
-    pub(crate) fn is_stopped(&self) -> bool {
-        *self.turn.borrow() == Turn::Stopped
+    /// The name of the job that is in the way after [`Refused::ByJob`]. It is told once.
+    pub(crate) fn holder(&self) -> Text<32> {
+        self.holder.take()
     }
 
-    fn turn(&self) -> Turn {
-        self.turn.borrow().clone()
+    pub(crate) fn is_stopped(&self) -> bool {
+        self.turn.get() == Turn::Stopped
     }
 
     /// Waits for the device to say yes.
     pub(crate) async fn begin(&self, effect: Effect, needs: Needs) -> Result<(), Refused> {
         self.failure.set(None);
         self.set(Turn::Wanted(effect, needs));
-        poll_fn(|cx| match self.turn() {
+        poll_fn(|cx| match self.turn.get() {
             Turn::Refused(why) => {
-                self.turn.replace(Turn::Free);
+                self.turn.set(Turn::Free);
                 Poll::Ready(Err(why))
             }
             Turn::Wanted(..) => {
@@ -180,13 +182,12 @@ impl Station {
     /// Ends what goes on, and gives back what the command had. It can be dropped, and then it is called again.
     pub(crate) async fn end(&self) {
         self.finish().await;
-        self.texts.clear();
         self.line.clear();
         self.is_kept.set(false);
         self.failure.set(None);
         self.is_news.set(false);
         self.permit.set(None);
-        if *self.turn.borrow() != Turn::Free {
+        if self.turn.get() != Turn::Free {
             self.set(Turn::Over);
         }
     }
@@ -198,11 +199,11 @@ impl Station {
 
     /// Whether the last command left something on, which the next one has from now on.
     pub(crate) fn take_kept(&self) -> bool {
-        self.is_kept.take() && self.goes_on() && matches!(*self.turn.borrow(), Turn::Given(_))
+        self.is_kept.take() && self.goes_on() && matches!(self.turn.get(), Turn::Given(_))
     }
 
     fn set(&self, turn: Turn) {
-        self.turn.replace(turn);
+        self.turn.set(turn);
         self.host.wake();
     }
 
@@ -240,6 +241,15 @@ impl Station {
     /// Tells the job to stop. [`Station::end`] waits for that.
     pub(crate) fn stop(&self) {
         self.jobs.stop(self.number.get(), Why::Person);
+    }
+
+    /// How the job ends. What else it tells is let go of.
+    pub(crate) async fn over(&self) -> Ending {
+        loop {
+            if let Came::Over(ending) = self.news().await {
+                return ending;
+            }
+        }
     }
 
     /// Stops the job, and waits until all that it had is free.
@@ -316,7 +326,7 @@ impl Station {
             Work::Rfid(work) => Due::Rfid(Doing { work, duty }),
             Work::Ibutton(work) => Due::Ibutton(Doing { work, duty }),
             Work::Subghz(work) => Due::Subghz(Doing { work, duty }),
-            Work::Chat(work) => Due::Chat(Doing { work, duty }),
+            Work::Talk(work) => Due::Talk(Doing { work, duty }),
             Work::Tone(work) => Due::Tone(Doing { work, duty }),
             Work::Nfc(work) => Due::Nfc(Doing { work, duty }),
         }
@@ -330,7 +340,7 @@ pub enum Due<'s> {
     Rfid(Doing<'s, oxiflipper_area_rfid::Work>),
     Ibutton(Doing<'s, oxiflipper_area_ibutton::Work>),
     Subghz(Doing<'s, oxiflipper_area_subghz::Work>),
-    Chat(Doing<'s, Chat>),
+    Talk(Doing<'s, Talk>),
     Tone(Doing<'s, Tone>),
     Nfc(Doing<'s, Nfc>),
 }
@@ -368,8 +378,8 @@ impl<W> Doing<'_, W> {
         self.duty.permit.as_ref()
     }
 
-    pub(crate) fn texts(&self) -> &Texts {
-        &self.duty.station.texts
+    pub(crate) fn station(&self) -> &Station {
+        self.duty.station
     }
 
     pub(crate) fn line(&self) -> &Line {
@@ -405,7 +415,7 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
 
     /// Ready when a command wants something or gives something back, for whoever sleeps between two keys.
     pub fn poll_called(&self, cx: &mut Context<'_>) -> Poll<()> {
-        if self.station.has_notice.get() || matches!(*self.station.turn.borrow(), Turn::Wanted(..) | Turn::Over) {
+        if self.station.has_notice.get() || matches!(self.station.turn.get(), Turn::Wanted(..) | Turn::Over) {
             return Poll::Ready(());
         }
         self.station.host.register(cx.waker());
@@ -418,7 +428,7 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
         if station.has_notice.take() {
             shell.tell_typed();
         }
-        match station.turn() {
+        match station.turn.get() {
             Turn::Wanted(effect, needs) => {
                 self.loan.take();
                 // The memory for a card is there once, for the screens and for the commands.
@@ -426,12 +436,13 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
                 let answer = match self.runners.lend(needs) {
                     _ if is_in_the_way => Err(Refused::Unsaved),
                     Err(InUse::ByJob(number)) => {
-                        Err(Refused::By(Name::of(shell.name_of(number).unwrap_or("another job"))))
+                        station.holder.set(Text::of(shell.name_of(number).unwrap_or("another job")));
+                        Err(Refused::ByJob)
                     }
                     Err(InUse::ByService) => Err(Refused::ByService),
                     Ok(loan) => shell.terminal(Some(effect)).map(|()| loan).map_err(Refused::Now),
                 };
-                station.turn.replace(match answer {
+                station.turn.set(match answer {
                     Ok(loan) => {
                         self.loan.replace(Some(loan));
                         station.permit.set(shell.permit_terminal());
@@ -444,7 +455,7 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
             Turn::Given(effect) => {
                 if shell.terminal(Some(effect)).is_err() {
                     station.stop();
-                    station.turn.replace(Turn::Stopped);
+                    station.turn.set(Turn::Stopped);
                     station.is_news.set(true);
                     station.back.wake();
                 }
@@ -453,7 +464,7 @@ impl<'r, W, F, const FACTS_OF: usize, const SIDES: usize> Host<'r, W, F, FACTS_O
                 self.loan.take();
                 // It says yes to that.
                 let _ = shell.terminal(None);
-                station.turn.replace(Turn::Free);
+                station.turn.set(Turn::Free);
             }
             Turn::Free | Turn::Refused(_) | Turn::Stopped => {}
         }

@@ -20,6 +20,7 @@ use core::{
     mem::{ManuallyDrop, MaybeUninit, size_of},
     ptr,
     sync::atomic::{AtomicPtr, AtomicU8, AtomicU32, Ordering::Relaxed},
+    task::{Context, Poll},
 };
 
 use cortex_m::asm;
@@ -36,7 +37,10 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::{Contacts, Pace},
 };
-use oxiflipper_ports::{Files as Card, Pool};
+use oxiflipper_ports::{
+    Files as Card, Pool,
+    mods::{Answer, Ask, Mods, Shelf, Trouble},
+};
 use oxiflipper_ui::{
     Ending, Order, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
     oxi::{ProblemCode, Request, ScreenContent},
@@ -81,6 +85,8 @@ mod keys;
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -386,10 +392,12 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
                 let tell = running.tell();
                 let mut found = heapless::Vec::<_, 8>::new();
                 let mut files = Card::new(desk.card());
+                let mut mods = Mods::new(&NoMods);
                 let is_there = |_: &str| true;
                 let done = running
                     .run(clock, || async {
-                        oxiflipper_area_home::run(&mut files, work, &is_there, &mut |new| _ = found.push(new)).await
+                        let mut tell = |new| _ = found.push(new);
+                        oxiflipper_area_home::run(&mut files, &mut mods, work, &is_there, &mut tell).await
                     })
                     .await;
                 for found in found {
@@ -403,6 +411,17 @@ async fn work(jobs: &'static Jobs, over: &'static Over, shared: &'static Shared,
         note_rest();
         drop(running);
     }
+}
+
+/// Nobody installs a mod here.
+struct NoMods;
+
+impl Shelf for NoMods {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Ask<'_>) -> Poll<Result<Answer, Trouble>> {
+        Poll::Ready(Err(Trouble::NotFound))
+    }
+
+    fn give_up(&self) {}
 }
 
 fn weighed<F: Future>(future: F) -> F {
@@ -503,7 +522,7 @@ async fn interface(
         now = Instant::now();
         match contacts.read(keys.closed()) {
             Some((key, true)) => {
-                power::used();
+                power::used(now);
                 if key == Key::Back {
                     note_asked(now);
                 }

@@ -72,6 +72,8 @@ mod loader;
 mod log;
 #[path = "nfc_radio_test/parts.rs"]
 mod parts;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/ports"]
 mod ports {
     pub mod antenna;

@@ -8,24 +8,23 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
-hmac = "0.13"
+aes = { version = "0.9", default-features = false, features = ["zeroize"] }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-kit.workspace = true
 oxiflipper-qr.workspace = true
-pbkdf2 = "0.13"
-sha1 = { version = "0.11", default-features = false }
-sha2 = { version = "0.11", default-features = false }
 zeroize = { version = "1.9", default-features = false }
 
-# A computer has no secure keys, so the pictures and the tests have some that everybody can read.
-[target.'cfg(not(target_os = "none"))'.dependencies]
-aes = "0.9"
-
 [dev-dependencies]
+hmac = "0.13"
 oxiflipper-golden.workspace = true
 oxiflipper-stage.workspace = true
+pbkdf2 = "0.13"
+proptest.workspace = true
+sha1 = { version = "0.11", default-features = false }
+sha2 = { version = "0.11", default-features = false }
 
 [lints]
 workspace = true

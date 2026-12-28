@@ -4,7 +4,7 @@
 //! read: they leave room for others, and whoever does the work knows whether two need the same part of the device. What
 //! the person starts with the keys is here too, so that a number means the same job everywhere.
 
-use core::array;
+use core::mem::MaybeUninit;
 
 use oxiflipper_protocol::{
     Kept, Writer,
@@ -16,7 +16,9 @@ use crate::{
     history::actor,
     pairings::Paired,
     problem,
+    room::fill,
     stops::{Place, Stops},
+    words::Words,
 };
 
 /// How many are kept, with those that run. An agent asks for the result after the job ended.
@@ -37,7 +39,7 @@ pub enum End {
 pub(crate) struct Job {
     pub number: u32,
     /// As [`Operation::name`] has it.
-    operation: &'static str,
+    operation: Words<32>,
     /// None is the person, with the keys.
     pub by: Option<Actor>,
     effect: Effect,
@@ -62,10 +64,10 @@ pub(crate) struct Job {
 }
 
 impl Job {
-    fn new(operation: &'static str, effect: Effect, now: u64) -> Self {
+    fn new(operation: &str, effect: Effect, now: u64) -> Self {
         Self {
             number: 0,
-            operation,
+            operation: Words::end_of(operation),
             by: None,
             effect,
             state: JobState::Running,
@@ -108,7 +110,7 @@ impl Job {
     }
 
     /// Without what it found, as an event has it. Why it ended can be about its program alone, so the reader counts.
-    pub fn as_event(&self, reader: Place, stops: &Stops, now: u64) -> Message<'_> {
+    pub fn as_event(&self, reader: Place, stops: &Stops<'_>, now: u64) -> Message<'_> {
         let is_own = self.by.as_ref().is_some_and(|by| by.place() == reader);
         let why = match self.code {
             code if is_own => stops.explain(code, reader, now),
@@ -118,7 +120,7 @@ impl Job {
         };
         Message {
             job: self.number,
-            operation: self.operation,
+            operation: self.operation.as_str(),
             by: self.by.as_ref().map(|by| actor(&by.who)),
             state: self.state,
             done: self.done,
@@ -128,19 +130,19 @@ impl Job {
         }
     }
 
-    pub fn as_message(&self, reader: Place, stops: &Stops, now: u64) -> Message<'_> {
+    pub fn as_message(&self, reader: Place, stops: &Stops<'_>, now: u64) -> Message<'_> {
         Message { found: Kept(&self.found[..self.found_length]), ..self.as_event(reader, stops, now) }
     }
 }
 
-pub(crate) struct Jobs {
-    kept: [Option<Job>; MOST],
+pub(crate) struct Jobs<'a> {
+    kept: [&'a mut Option<Job>; MOST],
     last: u32,
 }
 
-impl Jobs {
-    pub fn new() -> Self {
-        Self { kept: array::from_fn(|_| None), last: 0 }
+impl<'a> Jobs<'a> {
+    pub fn new(places: &'a mut [MaybeUninit<Option<Job>>; MOST]) -> Self {
+        Self { kept: fill(places, || None), last: 0 }
     }
 
     pub fn get(&self, number: u32) -> Option<&Job> {
@@ -148,11 +150,15 @@ impl Jobs {
     }
 
     pub fn get_mut(&mut self, number: u32) -> Option<&mut Job> {
-        self.kept.iter_mut().flatten().find(|job| job.number == number)
+        self.iter_mut().find(|job| job.number == number)
+    }
+
+    fn iter_mut(&mut self) -> impl Iterator<Item = &mut Job> {
+        self.kept.iter_mut().filter_map(|job| job.as_mut())
     }
 
     pub fn iter(&self) -> impl Iterator<Item = &Job> {
-        self.kept.iter().flatten()
+        self.kept.iter().filter_map(|job| job.as_ref())
     }
 
     pub fn running(&self) -> impl Iterator<Item = &Job> {
@@ -161,7 +167,7 @@ impl Jobs {
 
     /// The programs that they are of.
     pub fn owners(&mut self) -> impl Iterator<Item = &mut Actor> {
-        self.kept.iter_mut().flatten().filter_map(|job| job.by.as_mut())
+        self.iter_mut().filter_map(|job| job.by.as_mut())
     }
 
     /// The one that does most, for who asks what goes on.
@@ -178,27 +184,34 @@ impl Jobs {
 
     /// Starts one for a program, when none is [in the way](Self::in_the_way). It takes the place of the oldest that is
     /// kept and over, whose last event is given back.
-    pub fn start(&mut self, operation: Operation, by: Actor, entry: u32, now: u64) -> (u32, u32) {
+    pub fn start(
+        &mut self,
+        operation: Operation,
+        by: Actor,
+        entry: u32,
+        longest_ms: Option<u32>,
+        now: u64,
+    ) -> (u32, u32) {
         self.put(Job {
             by: Some(by),
-            ends_at: Some(now + u64::from(operation.longest_ms().unwrap_or(0))),
+            ends_at: longest_ms.map(|longest| now + u64::from(longest)),
             entry,
             ..Job::new(operation.name(), operation.effect(), now)
         })
     }
 
     /// The same, for the person.
-    pub fn start_for_person(&mut self, operation: &'static str, effect: Effect, now: u64) -> (u32, u32) {
+    pub fn start_for_person(&mut self, operation: &str, effect: Effect, now: u64) -> (u32, u32) {
         self.put(Job::new(operation, effect, now))
     }
 
     fn put(&mut self, job: Job) -> (u32, u32) {
         self.last += 1;
         let oldest = |job: &Option<Job>| job.as_ref().map_or((false, 0), |job| (job.runs(), job.number));
-        let at = (0..MOST).min_by_key(|at| oldest(&self.kept[*at])).unwrap_or(0);
+        let at = (0..MOST).min_by_key(|at| oldest(self.kept[*at])).unwrap_or(0);
         let place = &mut self.kept[at];
         let lost = place.as_ref().map_or(0, |job| job.event);
-        *place = Some(Job { number: self.last, ..job });
+        **place = Some(Job { number: self.last, ..job });
         (self.last, lost)
     }
 
@@ -218,7 +231,7 @@ impl Jobs {
 
     /// The job that has to stop and does not know it yet, and why.
     pub fn next_to_tell(&mut self) -> Option<(u32, ProblemCode)> {
-        let job = self.kept.iter_mut().flatten().find(|job| job.state == JobState::Stopping && !job.is_told)?;
+        let job = self.iter_mut().find(|job| job.state == JobState::Stopping && !job.is_told)?;
         job.is_told = true;
         Some((job.number, job.code))
     }

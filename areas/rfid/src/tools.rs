@@ -12,6 +12,7 @@ use oxiflipper_ui::{Around, At, Both, Change, Choice, Ending, Route, Shown, Sigh
 use crate::{
     Done, Found, Half, InHand, Kind, Options, Recording, Rfid, Stem, Ways, Work, bytes_of,
     card::{numbers, with_number, wrong},
+    digits_of,
     rest::Does,
     screen::{Hand, Place, Screen, Then},
 };
@@ -99,6 +100,9 @@ impl Rfid {
         let Some(draft) = self.draft else { return Change::Stay.into() };
         let rows = numbers(&draft).count();
         if let Some(number) = numbers(&draft).nth(selected) {
+            if number.is_hex {
+                return self.open_screen(digits_of(number.text().as_str(), Some(selected)));
+            }
             let digits = decimal(number.most).count();
             let text = Line::from_format(format_args!("{:0digits$}", number.value));
             return self.open_screen(Screen::Dial { dial: Dial::new(text.as_str()), at: selected });
@@ -190,10 +194,15 @@ impl Rfid {
     fn touch_tools(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         self.is_touched(touch, around);
         // Whoever types has a Back of their own.
-        if let Screen::Bytes { keyboard } = &mut self.screen {
+        if let Screen::Bytes { keyboard, at } = &mut self.screen {
             return match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
                 Typing::Going => Change::Moved.into(),
                 Typing::Left => self.back(),
+                Typing::Saved if let Some(at) = *at => {
+                    let number = u64::from_str_radix(keyboard.text(), 16).ok();
+                    let card = self.draft.zip(number).and_then(|(card, number)| with_number(&card, at, number));
+                    self.take_draft(card, at)
+                }
                 Typing::Saved => {
                     let card = self.draft.and_then(|old| card_of(&old, keyboard.text()));
                     let row = card.map_or(0, |card| numbers(&card).count());

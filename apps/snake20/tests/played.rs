@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Key, Turn};
-use oxiflipper_kit::{App, Card, Language, Note, Pitch, Trouble};
+use oxiflipper_design::{Key, Signal, Turn};
+use oxiflipper_kit::{App, Card, Language, Note, Pitch, Rgb, Trouble};
 use oxiflipper_snake20::Snake20;
 use oxiflipper_stage::{Slot, Stage};
 
@@ -31,15 +31,36 @@ fn a_game_goes_on_where_it_was_when_the_app_opens_again() {
     }
 }
 
-/// The first fruit is in the way of the snake, and then there is a wall.
+/// The first fruit is in the way of the snake, and then there is a wall, which is the end but for the endless mode.
 #[test]
-fn a_fruit_and_a_wall_are_heard() {
-    let mut stage = stage(empty(), Turn::Landscape);
-    stage.press(Key::Ok);
-    stage.wait(8_000);
-    let heard: Vec<_> = stage.heard().iter().filter(|heard| heard.note.volume > 0).map(|heard| heard.note).collect();
-    let bump = Note::new(Pitch::key(63), 10);
-    assert_eq!(heard, [Note::new(Pitch::hertz(2093), 50), bump, bump, bump]);
+fn a_fruit_a_wall_and_the_end_are_told_apart() {
+    let (fruit, bump) = (Note::new(Pitch::hertz(2093), 50), Note::new(Pitch::key(63), 10));
+    for is_endless in [false, true] {
+        let mut stage = stage(empty(), Turn::Landscape);
+        if is_endless {
+            [Key::Down, Key::Ok, Key::Up].into_iter().for_each(|key| stage.press(key));
+        }
+        stage.press(Key::Ok);
+        while stage.felt() == 0 {
+            stage.wait(10);
+        }
+        assert_eq!(stage.light(), Some(Rgb::RED));
+        let notes = |stage: &Stage<Snake20>| {
+            stage.heard().iter().filter(|heard| heard.note.volume > 0).map(|heard| heard.note).collect::<Vec<_>>()
+        };
+        while notes(&stage).len() < 2 && stage.said().is_empty() {
+            stage.wait(10);
+        }
+        if is_endless {
+            assert_eq!((stage.said().len(), notes(&stage)[1]), (0, bump));
+            continue;
+        }
+        assert_eq!((stage.said(), notes(&stage)), (&[Signal::Failed.pattern()][..], vec![fruit]));
+        // The person sees where it ended before the list comes.
+        assert!(stage.app().is_playing());
+        stage.wait(2_000);
+        assert!(!stage.app().is_playing());
+    }
 }
 
 #[test]
@@ -82,6 +103,8 @@ fn what_was_not_saved_is_saved_once_there_is_a_card() {
         let scene = Snake20::SCENES.last().expect("a scene");
         let mut stage = Stage::<Snake20>::play(scene, Language::English, Turn::Landscape);
         stage.change_slot(|slot| *slot = Slot::new(card));
+        // From the list to the end, and then out.
+        stage.press(Key::Back);
         stage.press(Key::Back);
         assert!(stage.has_left());
         assert_eq!(stage.slot().text("best.txt"), Some(kept));

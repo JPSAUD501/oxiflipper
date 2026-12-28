@@ -5,6 +5,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod icon;
 mod options;
 mod space;
 
@@ -63,6 +64,7 @@ impl Scenery for Playground {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
     /// For the options, in the file that Momentum's app has at the top of the card.
     const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles).with(Right::Write);
     const TITLE: Both<&'static str> = Both { english: "Space", portuguese: "Espaço" };
@@ -81,10 +83,11 @@ impl Scenery for Playground {
     const CHOICES: &'static [Choice] = Choice::ALL;
     const OTHER: Option<Both<&'static str>> = Some(Both { english: "New planets", portuguese: "Outro mapa" });
 
-    fn open(with: &mut With<'_>) -> Self {
-        let options = Options::read(with.files);
-        let space = Space::new(&options, with.random);
-        Self { options, space }
+    const CLOSED: Self = Self { options: Options::FIRST, space: Space::EMPTY };
+
+    fn open(&mut self, with: &mut With<'_>) {
+        self.options = Options::read(with.files);
+        self.space.place_planets(&self.options, with.random);
     }
 
     fn name(choice: Choice) -> Both<&'static str> {
@@ -105,7 +108,8 @@ impl Scenery for Playground {
 
     fn reset(&mut self, random: &mut Random) {
         self.options = Options::FIRST;
-        self.space = Space::new(&self.options, random);
+        self.space.clear();
+        self.space.place_planets(&self.options, random);
     }
 
     fn other(&mut self, random: &mut Random) {

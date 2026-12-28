@@ -4,7 +4,7 @@
 //! package from the card.
 
 use cortex_m::{asm, peripheral::SCB};
-use embassy_stm32::pac::{FLASH, PWR, SYSCFG, syscfg::vals::MemMode};
+use embassy_stm32::pac::{FLASH, SYSCFG, syscfg::vals::MemMode};
 use oxiflipper_rescue::Mode;
 
 use crate::calendar;
@@ -26,7 +26,6 @@ fn keep(mode: Mode) {
 /// the bootloader expects the chip as it is after a reset.
 pub fn obey() {
     calendar::open();
-    hold_low();
     if Mode::read(Mode::WORDS.map(calendar::kept)) != Mode::Rom {
         return;
     }
@@ -40,17 +39,4 @@ pub fn obey() {
     const BOOTLOADER: *const u32 = 0x1fff_0000 as _;
     // SAFETY: ST's bootloader starts there with its table of interrupts, which the core now also finds at 0, where it looks.
     unsafe { asm::bootload(BOOTLOADER) }
-}
-
-/// Four pins send, move something or take current when they are high. A reset opens them, and no program holds them until
-/// ours got that far, or at all in ST's bootloader. These resistors are not the ones of the pins, and stay on through a
-/// reset (**Read** in upstream's `furi_hal_resources.c`, which has them for all but the one of RFID).
-fn hold_low() {
-    const MOTOR_ON_A: usize = 8;
-    const SPEAKER_ON_B: usize = 8;
-    const INFRARED_ON_B: usize = 9;
-    const RFID_ON_B: usize = 13;
-    PWR.pdcr(0).modify(|w| w.set_p(MOTOR_ON_A, true));
-    PWR.pdcr(1).modify(|w| [SPEAKER_ON_B, INFRARED_ON_B, RFID_ON_B].into_iter().for_each(|pin| w.set_p(pin, true)));
-    PWR.cr3().modify(|w| w.set_apc(true));
 }

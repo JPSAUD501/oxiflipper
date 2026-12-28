@@ -33,6 +33,9 @@ use core::{
 use oxiflipper_console::{Greeting, Shell, Trust, Work};
 #[cfg(feature = "messages")]
 use oxiflipper_device::Messages;
+use oxiflipper_device::{
+    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task, Unpacked,
+};
 #[cfg(feature = "shell")]
 use oxiflipper_device::{
     AboutCommands, DeviceCommands, FileCommands, apps::AppCommands, bluetooth::BluetoothCommands,
@@ -40,12 +43,7 @@ use oxiflipper_device::{
     rfid::RfidCommands, scripts::ScriptCommands, secrets::SecretCommands, subghz::SubGhzCommands,
     updates::UpdateCommands,
 };
-use oxiflipper_device::{
-    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task, Unpacked,
-};
-#[cfg(feature = "shell")]
-use oxiflipper_device::{DeviceCommands, FileCommands};
-use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order};
+use oxiflipper_link::{Area, Areas, Link, MOST_PAIRINGS, Manners, Order, Room};
 #[cfg(feature = "messages")]
 use oxiflipper_link::{Asked, Ticket};
 #[cfg(feature = "messages")]
@@ -54,7 +52,7 @@ use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::ActorWay,
 };
-use oxiflipper_storage::{Block, Blocks, Entry, Fault, Place, Storage, sd};
+use oxiflipper_storage::{Block, Blocks, Entry, Fault, Format, Place, Storage, sd};
 
 /// It answers with whatever is there. The compiler does not know what.
 struct Chip;
@@ -97,9 +95,10 @@ impl Card for Files<'_> {
         = RefMut<'a, Storage<Chip>>
     where
         Self: 'a;
+    type Format = Format;
 
-    async fn storage(&mut self) -> Self::Guard<'_> {
-        self.0.borrow_mut()
+    async fn storage(&mut self) -> Result<Self::Guard<'_>, oxiflipper_storage::Error> {
+        self.0.try_borrow_mut().map_err(|_| oxiflipper_storage::Error::InUse)
     }
 
     fn changed(&mut self) {
@@ -118,8 +117,12 @@ impl Card for Files<'_> {
         some(Some("name"))
     }
 
-    fn serial(&mut self) -> u32 {
-        some(1)
+    async fn start_format(&mut self) -> Result<Format, oxiflipper_storage::Error> {
+        self.storage().await?.start_format("Flipper SD", some(1)).await
+    }
+
+    async fn go_on_formatting(&mut self, format: &mut Format) -> Result<bool, oxiflipper_storage::Error> {
+        Ok(self.storage().await?.go_on_formatting(format).await?.1.is_some())
     }
 
     calls! {
@@ -173,15 +176,16 @@ impl Device for Chip {
         some(setting);
     }
 
-    fn end(&mut self, end: End) {
+    fn end(&mut self, end: End) -> bool {
         some(end);
+        some(true)
     }
 
     fn light(&mut self, light: Light, level: u8) {
         some((light, level));
     }
 
-    fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
+    async fn vibrate(&mut self, is_on: bool) -> Result<(), Still> {
         some(is_on);
         some(Ok(()))
     }
@@ -280,7 +284,8 @@ async fn work(files: Files<'_>) {
         .with(Area::Storage)
         .with(Area::Keys)
         .with(Area::Lock);
-    let mut link = Link::<2>::new(areas, [None; MOST_PAIRINGS], some(1));
+    let mut room = Room::<2>::new();
+    let mut link = Link::new(&mut room, areas, [None; MOST_PAIRINGS], some(1));
     #[cfg(feature = "messages")]
     let mut messages = Messages::<2>::new();
     #[cfg(feature = "shell")]
@@ -374,7 +379,7 @@ static MESSAGES_BYTES: usize = size_of::<Messages<2>>();
 #[cfg(feature = "shell")]
 #[unsafe(no_mangle)]
 static SHELL_WAIT_BYTES: usize =
-    size_of_result(&|(shell, commands): (&'static mut Shell<Commands>, &'static mut Commands)| {
+    size_of_result(&|(shell, commands): (&'static mut Shell<Commands<'static>>, &'static mut Commands<'static>)| {
         shell.close(commands, 0)
     });
 #[cfg(feature = "messages")]

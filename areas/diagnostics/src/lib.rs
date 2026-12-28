@@ -131,10 +131,11 @@ macro_rules! places {
                 }
             }
 
-            fn screen(self, row: usize, about: &str, around: &Around<'_, '_, Options>) -> Screen {
+            /// Puts its screen in place of this one. It is made where it stays, because the largest take too much of the stack.
+            fn opens(self, screen: &mut Screen, row: usize, about: &str, around: &Around<'_, '_, Options>) {
                 match self {
-                    Self::Start => Screen::Start(start::Start::new(row)),
-                    $($(Self::$place => Screen::$place(($make)(row, about, around)),)*)*
+                    Self::Start => *screen = Screen::Start(start::Start::new(row)),
+                    $($(Self::$place => *screen = Screen::$place(($make)(row, about, around)),)*)*
                 }
             }
         }
@@ -166,8 +167,9 @@ macro_rules! places {
             fn ask(
                 request: &Request<'_>,
                 around: &Around<'_, '_, Options>,
-            ) -> Result<(Place, Screen, Option<u32>), ProblemCode> {
-                $ask(request, around)
+                screen: &mut Screen,
+            ) -> Result<(Place, Option<u32>), ProblemCode> {
+                $ask(request, around, screen)
             }
         })*
     };
@@ -247,7 +249,7 @@ impl Default for Diagnostics {
 
 impl Diagnostics {
     fn go(&mut self, place: Place, row: usize, around: &Around<'_, '_, Options>) {
-        self.screen = place.screen(row, "", around);
+        place.opens(&mut self.screen, row, "", around);
         (self.place, self.limit, self.is_over) = (place, None, false);
     }
 

@@ -2,9 +2,9 @@
 
 use oxiflipper_design::{
     Action, Commands, Content, Detail, Details, Drawing, Icon, Label, Line, List, Message, Name, Picture, Progress,
-    Question, Row, Scroll, View, within,
+    Question, Row, Scroll, Turn, View, within,
 };
-use oxiflipper_ports::mods::{Key, Listed, Right};
+use oxiflipper_ports::mods::{Key, Listed, Right, picture};
 use oxiflipper_ui::{Both, NoOptions, Shown, Sight, words::common};
 
 use crate::{
@@ -169,7 +169,12 @@ impl Mods {
 
     fn show_list(&self, to: &mut Shown<'_>, sight: &Seen<'_>) {
         let is_managing = matches!(self.screen, Screen::Manage);
-        let screen = if is_managing { "manage" } else { "list" };
+        let screen = match self.file() {
+            _ if is_managing => "manage",
+            Some(_) if self.window.count().is_none() => return self.show_opening("opening", to, sight),
+            Some(_) => "with",
+            None => "list",
+        };
         let title = if is_managing { sight.say(MANAGE).into() } else { self.list_title(sight) };
         let Some(mods) = self.window.count() else {
             return to.view(screen, &View::new(title, Content::Loading(sight.say(OPENING))));
@@ -244,7 +249,9 @@ impl Mods {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some((right, was)) = known.about.rights.asked().nth(at) else { return };
             let is_allowed = change.filter(|(changed, _)| *changed == right).map_or(was, |(_, is_allowed)| is_allowed);
-            show(Row::new(sight.say(crate::words::right(right)), act).detail(Detail::Switch(is_allowed)));
+            let is_short = at != selected && sight.settings.turn == Turn::Portrait;
+            let words = if is_short { crate::words::short_right(right) } else { crate::words::right(right) };
+            show(Row::new(sight.say(words), act).detail(Detail::Switch(is_allowed)));
         };
         let list = List { count: known.about.rights.asked().count(), selected, row: &row, empty: None };
         to.view("rights", &View::new(sight.say(MAY_DO), Content::List(list)));
@@ -258,11 +265,11 @@ enum Pictured<'a> {
 }
 
 fn with_icon(listed: &Listed, show: impl FnOnce(Pictured<'_>)) {
-    let drawing = listed.icon.as_ref().and_then(|dots| Drawing::of(9, 9, dots));
+    let drawing = picture(listed.icon.as_ref());
     match (&listed.key, &drawing) {
         (Key::Script(_), _) => show(Pictured::Ours(Icon::Keyboard)),
         (_, Some(drawing)) => show(Pictured::Its(drawing)),
-        (_, None) => show(Pictured::Ours(Icon::Mod)),
+        (_, None) => show(Pictured::Ours(Icon::App)),
     }
 }
 

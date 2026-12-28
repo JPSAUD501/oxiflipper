@@ -5,7 +5,8 @@
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_flip_crypt::FlipCrypt;
 use oxiflipper_kit::{Card, Language, Trouble};
-use oxiflipper_stage::{Slot, Stage};
+use oxiflipper_ndef::{Area, Meaning};
+use oxiflipper_stage::{Act, Slot, Stage};
 
 fn stage(files: &[(&str, &str)]) -> Stage<FlipCrypt> {
     let mut slot = Slot::new(Card::In(&[]));
@@ -224,4 +225,53 @@ fn a_long_secret_opens_again() {
         save(&mut stage, "Text");
         assert_eq!(stage.slot().text("Text.txt"), Some(text.as_str()), "{group} {method}");
     }
+}
+
+/// The options of what Atbash makes of a text of this length.
+fn atbash(length: usize) -> Stage<FlipCrypt> {
+    let mut stage = stage(&[("A.txt", &"a".repeat(length))]);
+    open(&mut stage, 0, 2);
+    press(&mut stage, &[Key::Down, Key::Ok, Key::Ok, Key::Ok, Key::Ok]);
+    stage
+}
+
+#[test]
+fn a_phone_reads_the_whole_result() {
+    // Around where the length of a message, of a record and of the smaller tags have no more room, and the longest one.
+    for length in [1, 129, 130, 240, 241, 247, 248, 255, 256, 481, 482, 489, 490, 857] {
+        let mut stage = atbash(length);
+        press(&mut stage, &[Key::Down, Key::Down, Key::Ok]);
+        let Some(Act::IsNtag(id, memory)) = stage.done().last().map(|done| done.act.clone()) else {
+            panic!("it is no tag, {length}")
+        };
+        assert_eq!(id.as_slice().len(), 7);
+        // How much of the memory of the smallest tag that has room is for a message, and is said to be on its page 3.
+        let room = match memory.len() {
+            ..=144 => 144,
+            145..=504 => 496,
+            _ => 872,
+        };
+        let page = [0xE1, 0x10, (room / 8) as u8, 0];
+        let tag = |at: usize| match at {
+            12..16 => Some(page[at - 12]),
+            _ => Some(memory.get(at.checked_sub(16)?).copied().unwrap_or(0)),
+        };
+        let area = Area::type_2(&tag).expect("it is made for a message");
+        let message = area.messages().next().expect("there is one");
+        let record = message.records().next().expect("it has a record");
+        let Meaning::Text { text, .. } = record.meaning() else { panic!("it is no text") };
+        assert_eq!(text.letters().collect::<String>(), "z".repeat(length));
+
+        // Back ends the tag, and the options are there again.
+        press(&mut stage, &[Key::Back, Key::Up, Key::Up, Key::Ok]);
+        stage.type_text("Kept");
+        assert!(stage.slot().text("Kept.txt").is_some());
+    }
+}
+
+#[test]
+fn a_result_that_no_tag_holds_does_not_go_out() {
+    let mut stage = atbash(858);
+    press(&mut stage, &[Key::Down, Key::Down, Key::Ok]);
+    assert!(stage.done().is_empty());
 }

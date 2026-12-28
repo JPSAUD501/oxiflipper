@@ -2,7 +2,7 @@
 
 How a program outside the device talks to it, and what it may do. `crates/protocol` has the messages and their framing, and `crates/link` decides who acts and in which order. Both are state machines: bytes and time go in, bytes and orders come out. `crates/client` is the other end, a library for a program on a computer, and `tools/oxi` is that program.
 
-The firmware does not use them yet, and nothing here was tried on a device or against a real app. The simulated device of `oxi` uses them all. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
+The firmware has them on the cable, in `platform/console.rs`, but does not start them yet, and nothing here was tried on a device or against a real app. The simulated device of `oxi` uses them all. What is said of upstream was **Read** in Momentum at `mntm-012` and in the definitions that it pins.
 
 ## One protocol, and ours inside it
 
@@ -34,7 +34,9 @@ The `.proto` files say it all: the messages, how large each text can be, and for
 | micropb 0.8.0 | 44.5 KB | 6,584 bytes |
 | Ours | 16.3 KB | 48 bytes |
 
-Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 45.7 KB, in a test program that calls everything, and 9.4 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.1 KB off.
+Both write a full reader and writer for every message. Ours has one of each, and a message only adds which fields it has. It also has no code to write what the device only hears, nor to read what it only says, and what it reads stays in the frame that it came in. `crates/link` with all of that takes 45.7 KB, in a test program that calls everything, and 12.2 KB of RAM for two sessions. Optimizing these crates for size alone (`opt-level = "z"`) would take 4.1 KB off.
+
+**A link is made in the memory where it stays.** Whoever has the memory gives a `Room`, and `Link::new` makes each part in its place there. A link that is given back by value takes 15 KB of stack while it is made. This way it takes less than 1 KB, by the frames in the code for the chip.
 
 ## Who may act
 
@@ -58,6 +60,10 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **An app is led from the moment that a program asks for it,** and not only once it says that it is ready, or Back in between would stop nothing. It is led when it is started with the arguments `RPC`, as in upstream. Only the program that leads it can press its buttons, load a file or end it. One that is started with other arguments only runs, and is the person's.
 
+**A led app is what the areas do already.** What upstream has as apps are areas here, and none of them hears those messages itself. So [`crates/led`](../../crates/led/src/lib.rs) has a table with the names that upstream's apps go by and the area behind each, and turns every message into an operation that a paired agent has too. To load a card or a key is `tag.use`, for as long as the app is open. A button that goes down is `signal.send` with `is_held`, and it ends when the button comes up, with the connection, with the lock and with Back. One way does it all, so what an agent may do and what the display says are the same for both. An area that the device does not have answers as an app that does not exist.
+
+**It answers as upstream does, because the phone app goes by that,** with the same states, refusals, error numbers and texts (**Read**). Upstream differs from app to app, and in three places we take the better one for all. A second file is refused where one is loaded, also for an iButton key. That refusal comes at once, where upstream's infrared app never answers it. And a signal can be sent again without loading its file again.
+
 **The pins and the 5 V output are not in `take_back` yet.** What a program set stays after Back, the lock and the end of the connection, as in upstream. The link does not know what a pin was before, so whoever writes that area has to bring it, and until then Back does not stop a motor on the header.
 
 **Back stops a program, tells it so, and refuses it for 10 seconds.** What it asked for ends, with an answer that says so, what it has is taken back, and until the time is over it can only read, on every connection that it has or opens. Then it is free again by itself. A lock that the person has to open again would protect nobody better. An agent of today that reads "the person pressed Back to interrupt you" stops, and one that wants to do harm has the computer of the person anyway. It would only be one more thing for them to do. What ends an agent for good is to take its pairing back. Something like erasing a folder ends as soon as nothing is left half done, so a part of it may be gone.
@@ -72,7 +78,9 @@ Both write a full reader and writer for every message. Ours has one of each, and
 
 **A stop is about a pairing, on every way that it comes by, or about all that nobody paired on one way,** as nothing tells those apart. Nobody else hears that they were stopped, as that would not be true. Who waits for a job of another program is told `OTHER_STOPPED`, or `OTHER_NOT_PAIRED` when that one's pairing was taken back, with nothing that they should do. What a program began before it showed its secret becomes that of its pairing, and the stop goes with it. So it does when the pairing is taken back. A yes to a new pairing ends it, as the person said that after they pressed Back. A program that ends its connection and comes back without its secret is a stranger, and where the person set that nobody is asked, nobody knows that it was stopped. The device keeps all of this in memory only, so after a restart every program may act.
 
-**Back stays a key for an old app, which never says what it is.** Someone who uses the phone as a remote control presses Back all the time, and must not be shut out for it. So `Link::stop` stops nothing then, and the shell does what Back does on that screen: it leaves it, and ends what the screen sends. An app that the phone leads is such a screen. When the phone has the display, a short Back goes to it like any other key, and one that is held takes the display from it.
+**Back stays a key for an old app, which never says what it is.** Someone who uses the phone as a remote control presses Back all the time, and must not be shut out for it. So `Link::stop` stops nothing then, and the shell does what Back does on that screen: it leaves it, and ends what the screen sends. An app that the phone leads is such a screen.
+
+**The display is the exception: Back takes it from any program, and no program hears of that key.** What such a program draws can look like any screen of the device, so there has to be one key that always leads out of it. Upstream gives Back to the program, which may do nothing with it (**Read**). An old app that waits for Back only sees that its display is over. A picture has 1024 bytes, and the link drops one of another size, where upstream does not look (**Read**). How it looks and what comes over it is in [The shell](../design/shell.md#a-display-that-a-program-has).
 
 ## The program on a computer
 
@@ -153,7 +161,13 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 
 **A file that comes in messages is written beside the old one,** hidden in the root of the card, and gets its name with the last part. So a cable that is pulled out leaves the old file and not half of the new one, and the card needs room for both. `storage write_chunk` cannot do that, as nothing says which one is the last: scripts send a file in pieces that are commands of their own, and check its MD5 at the end.
 
-**What was only read.** No program was run against ours: not qFlipper, not a phone app. What qFlipper waits for was read in its source, at `1d26683f`, and `storage.py` of upstream is played back in a test. The answers about keys, the display and the alert are from our reading of upstream.
+**The card is taken in turns with the person.** What a program asks of a file takes the card like any job of the device, and waits for it for 3 seconds, without counting the time that a card needs to start. After that the program is told that the file is already open, as `ERROR_STORAGE_ALREADY_OPEN` or in the words of the command line, which the old programs know. So a cable never takes a file away from what the person does, and never hangs on it either.
+
+**The port only carries bytes.** One task with a long life reads them, and goes from one program to the next. So when a program closes the port, what it sent before is still done, and a half-written file is put in order before the next one is heard. Only a cable that is out ends the yes of the person. A restart, or turning off, waits until its answer went out.
+
+**What needs a part that is not there says no.** An update or a factory reset that comes in the old messages is answered as not there, and the facts about the radio's second core are left out as if it did not answer.
+
+**What was tried, and what was only read.** [`run.py`](../../scripts/console-test/run.py) plays the computer for the firmware in the emulator: a person who types, every old message in `old_messages.txt`, a cable that is pulled out in the middle and a restart. No real program was run against ours: not qFlipper, not a phone app. What qFlipper waits for was read in its source, at `1d26683f`, and `storage.py` of upstream is played back in a test. The answers about keys, the display and the alert are from our reading of upstream.
 
 ## The screen, for an agent
 
@@ -174,6 +188,7 @@ Two things of upstream do not match its own definitions, and whoever writes thos
 Still missing:
 
 - **The question of a pairing,** with the program, the way it came by and the four digits, and a list of the pairings to take one back.
-- **An app that a program leads.** It says when it is ready and when it closed with `Link::app_is`, and gives data with `Link::app_says`, as the phone apps wait for that without asking. `Order::LeaveApp` says that nobody leads it any more, also while it is still starting, and then it stops what it does and closes.
-- **Back goes to `Link::stop` first,** then to `Link::key`, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. The shell does so by itself for an agent that acts on a screen. `Link::stop` takes the time. It says no to a press that only starts the time again, and then that press is a key of the screen. Both keep when it was stopped, and the link also knows which one it was, so whoever joins them keeps only what the link knows.
+- **An app that a program leads, on the device.** `Led` is not joined to the firmware yet. Whoever does it asks `Led::order` in the place of `Shell::order`, gives it `Order::LeaveApp`, and tells it of every job. None of our areas exchanges bytes with a program, so that message is refused, and `Link::app_says` waits for an app that does.
+- **The display that a program has.** `Shell` has all of it: `lends` answers whether the program gets it, `draws` takes `Order::Draw`, `lent_is_over` takes `Order::EndDisplay`, and `give_keys` brings the keys for `Link::key`. `tools/oxi/src/simulate/device.rs` joins them as the firmware has to, with `Condition::programs` and the colors of `oxiflipper_catalog::tv_colors` for the pictures that go out.
+- **Back goes to `Link::stop` first,** unless `Shell::is_over_lent` says that it is for something over the display that a program has, and only then is it a key of the screen. One press of Back does one thing: once it stopped a program or took the display, the shell drops what still comes of that press, its release too. If not, it would also stop the next program or leave a screen. The shell does so by itself for an agent that acts on a screen. `Link::stop` takes the time. It says no to a press that only starts the time again, and then that press is a key of the screen. Both keep when it was stopped, and the link also knows which one it was, so whoever joins them keeps only what the link knows.
 - **What the messages cannot say.** The value of a row has no mark for words from outside, and nobody is told what the arrows and Right do, except on a remote, where they are rows. No operation opens a screen by its name.

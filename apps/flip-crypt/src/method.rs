@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::Line;
+use oxiflipper_design::LONGEST;
+use zeroize::Zeroizing;
 
 /// All that can be done with a text.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -93,8 +94,31 @@ pub enum Phrase {
 /// What the person chose, for all the methods that have the same kind of key. So one word can be tried in each of them.
 pub struct Keys {
     numbers: [u8; 5],
-    word: Line,
-    secret: Line,
+    word: Hidden,
+    secret: Hidden,
+}
+
+/// A key as it was typed. It is wiped when another one takes its place, and as the app closes.
+pub struct Hidden {
+    bytes: Zeroizing<[u8; 4 * LONGEST]>,
+    length: usize,
+}
+
+impl Hidden {
+    fn new() -> Self {
+        Self { bytes: Zeroizing::new([0; 4 * LONGEST]), length: 0 }
+    }
+
+    /// The keyboard gives no more than there is room for.
+    fn set(&mut self, text: &str) {
+        self.bytes.fill(0);
+        self.length = text.len().min(self.bytes.len());
+        self.bytes.iter_mut().zip(text.bytes()).for_each(|(place, byte)| *place = byte);
+    }
+
+    pub fn as_str(&self) -> &str {
+        str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
+    }
 }
 
 impl Group {
@@ -160,7 +184,7 @@ impl Number {
 
 impl Default for Keys {
     fn default() -> Self {
-        Self { numbers: [3, 5, 8, 3, 3], word: Line::default(), secret: Line::default() }
+        Self { numbers: [3, 5, 8, 3, 3], word: Hidden::new(), secret: Hidden::new() }
     }
 }
 
@@ -180,17 +204,17 @@ impl Keys {
         }
     }
 
-    pub const fn phrase(&self, phrase: Phrase) -> &Line {
+    pub const fn phrase(&self, phrase: Phrase) -> &Hidden {
         match phrase {
             Phrase::Word => &self.word,
             Phrase::Secret | Phrase::Sixteen => &self.secret,
         }
     }
 
-    pub fn set_phrase(&mut self, phrase: Phrase, text: Line) {
+    pub fn set_phrase(&mut self, phrase: Phrase, text: &str) {
         match phrase {
-            Phrase::Word => self.word = text,
-            Phrase::Secret | Phrase::Sixteen => self.secret = text,
+            Phrase::Word => self.word.set(text),
+            Phrase::Secret | Phrase::Sixteen => self.secret.set(text),
         }
     }
 }

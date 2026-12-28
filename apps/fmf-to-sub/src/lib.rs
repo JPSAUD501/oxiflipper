@@ -6,6 +6,7 @@
 #![forbid(unsafe_code)]
 
 mod convert;
+mod icon;
 mod settings;
 mod words;
 
@@ -96,9 +97,14 @@ impl FmfToSub {
         Change::Opened
     }
 
+    /// The recording of the song that was chosen last, without its ending.
+    fn name(&self) -> Line {
+        self.settings.name(self.last.as_ref().map_or("", Line::as_str))
+    }
+
     fn end(&mut self, replaces: bool, with: &mut With<'_>) -> Change {
         let folder = Line::from_format(format_args!("{FOLDER}"));
-        let given = file_named(self.settings.name().as_str(), ENDS, Some(&folder))
+        let given = file_named(self.name().as_str(), ENDS, Some(&folder))
             .and_then(|name| give_name(with.files, name.as_str(), replaces));
         match given {
             Ok(()) => {
@@ -144,18 +150,19 @@ impl FmfToSub {
         Change::Moved
     }
 
-    fn show_home(&self, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_home(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+        let words = WORDS.of(language);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let mut choice = |name: &str, value: &str| {
                 show(Row::new(name, Action::press(words.change)).detail(Detail::Choice(value.into())));
             };
             match HOME[at] {
-                Home::Setting(Setting::Frequency) => choice(words.frequency, self.settings.megahertz().as_str()),
+                Home::Setting(Setting::Frequency) => {
+                    choice(words.frequency, self.settings.megahertz(language).as_str());
+                }
                 Home::Setting(Setting::Modulation) => choice(words.modulation, self.settings.modulation()),
                 Home::Setting(Setting::Keys) => {
-                    let (name, keys) = (self.settings.name(), self.settings.keys());
-                    let value = Line::from_format(format_args!("{} ({})", name.as_str(), keys.as_str()));
-                    choice(words.keys, value.as_str());
+                    choice(words.keys, self.settings.keys().as_ref().map_or(words.no_keys, Line::as_str));
                 }
                 Home::Song => show(Row::new(words.song, Action::press(words.open)).icon(Icon::Sound)),
                 Home::Help => show(Row::new(words.help, Action::press(words.read)).icon(Icon::Info)),
@@ -184,13 +191,14 @@ impl App for FmfToSub {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SONG, steps: &[] },
         Scene {
-            name: "the last keys",
+            name: "all of the keys",
             card: SONG,
             steps: &[Step::Press(Key::Up), Step::Press(Key::Up), Step::Press(Key::Left)],
         },
@@ -198,6 +206,19 @@ impl App for FmfToSub {
         Scene { name: "the songs", card: SONG, steps: &[Step::Press(Key::Ok)] },
         Scene { name: "a long song on its way", card: LONG, steps: CONVERT },
         Scene { name: "it is saved", card: SONG, steps: CONVERT },
+        Scene {
+            name: "one for a FlipBoard is saved",
+            card: SONG,
+            steps: &[
+                Step::Press(Key::Up),
+                Step::Press(Key::Up),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Down),
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Ok),
+            ],
+        },
         Scene {
             name: "there is one from before",
             card: SONG,
@@ -228,13 +249,13 @@ impl App for FmfToSub {
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
-        let name = Line::from_format(format_args!("{}{ENDS}", self.settings.name().as_str()));
+        let name = Line::from_format(format_args!("{}{ENDS}", self.name().as_str()));
         let mut offer = |title: &str, message: Message<'_>, action: &str| {
             let action = Some(Action::press(action));
             show(&View { action, ..View::new(title, Content::Message(message)) });
         };
         match &self.screen {
-            Screen::Home => self.show_home(words, show),
+            Screen::Home => self.show_home(language, show),
             Screen::Help(scroll) => show(&View::new(words.help, Content::Page(Page::new(words.text, scroll)))),
             Screen::Converting(conversion) => {
                 let body = name_of(conversion.source().as_str(), "");
@@ -248,7 +269,7 @@ impl App for FmfToSub {
                 show(&View::new(words.is_there, Content::Question(question)));
             }
             Screen::Saved => {
-                let ([before, after], megahertz) = (words.saved_body, self.settings.megahertz());
+                let ([before, after], megahertz) = (words.saved_body, self.settings.megahertz(language));
                 let body = Line::from_format(format_args!("{before}{}{after}", megahertz.as_str()));
                 offer(name.as_str(), message(Icon::Check, words.saved, body.as_str()), words.another);
             }

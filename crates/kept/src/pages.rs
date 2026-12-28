@@ -6,16 +6,16 @@ pub const PIECE: usize = size_of::<Piece>();
 /// What an erase leaves.
 const BLANK: Piece = [0xff; PIECE];
 
-/// The pages that belong to the store, one right after the other.
+/// Pages that belong to one user, one right after the other.
 pub trait Pages {
-    /// At least two, and an even number.
+    /// For a [`Store`](crate::Store) at least two, and an even number.
     const COUNT: usize;
 
     /// From this byte on, counted from the start of the first page.
     fn read(&self, from: usize, into: &mut [u8]) -> Result<(), Torn>;
 }
 
-/// The right to change them. An error is for what the chip did not do, and the store takes another place then.
+/// The right to change them. An error is for what the chip did not do, and a store takes another place then.
 #[allow(async_fn_in_trait, reason = "the device has one core and one executor, so no future is ever sent")]
 pub trait Writer {
     type Pages: Pages;

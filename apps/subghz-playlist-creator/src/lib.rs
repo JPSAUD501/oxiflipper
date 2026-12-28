@@ -5,15 +5,19 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod folder;
+mod icon;
 mod playlist;
 mod words;
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Question, Row, Touch, View, leap, step,
+    Action, Content, Detail, Icon, Key, Line, List, Message, Name, Picture, Progress, Question, Row, Touch, View, leap,
+    step,
 };
 use oxiflipper_kit::{About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Over, Scene};
-use oxiflipper_kit::{Right, Rights, Step, Trouble, With, file_named, name_of};
+use oxiflipper_kit::{Right, Rights, Step, Trouble, With, file_named, name_of, path_in};
 
+use folder::{Folders, Gathering, TOP};
 use playlist::{ENDS, FOLDER, Playlist, Unread};
 use words::{WORDS, Words};
 
@@ -23,6 +27,9 @@ pub struct PlaylistCreator {
     draft: Draft,
     /// The signal that was added last, so that the next one is looked for beside it.
     last: Option<Line>,
+    /// The folder that is open to add all of it, and what is in the works of adding.
+    folders: Option<Folders>,
+    gathering: Option<Gathering>,
     /// It was opened with a file, so there is no first screen to go back to.
     has_no_home: bool,
 }
@@ -50,6 +57,13 @@ enum Screen {
         at: usize,
         selected: usize,
     },
+    /// All that is in the folder, the folders in it, and that there are more of these when they are too many.
+    Folders {
+        selected: usize,
+    },
+    Gathering {
+        since: u32,
+    },
     /// The answers are those of [`answers`].
     Leaving {
         selected: usize,
@@ -67,15 +81,22 @@ enum Problem {
     Unread(Unread),
     Card(Trouble),
     Full,
+    /// The folder has none.
+    Nothing,
+    Part {
+        added: usize,
+        left_out: u32,
+    },
 }
 
 #[derive(Clone, Copy)]
 enum After {
     Add,
+    Folder,
     Save,
 }
 
-const AFTER: [After; 2] = [After::Add, After::Save];
+const AFTER: [After; 3] = [After::Add, After::Folder, After::Save];
 
 #[derive(Clone, Copy)]
 enum Deed {
@@ -150,6 +171,71 @@ impl PlaylistCreator {
         Change::Returned
     }
 
+    /// Shows what is in a folder. Coming back from one of those in it, that one is selected.
+    fn open_folder(&mut self, path: Line, from: Option<&str>, with: &mut With<'_>) -> Change {
+        self.folders = None;
+        match Folders::read(with.files, path) {
+            Ok(folders) => {
+                let place = from.and_then(|from| folders.iter().position(|name| name == from));
+                self.screen = Screen::Folders { selected: place.map_or(0, |place| place + 1) };
+                self.folders = Some(folders);
+                if from.is_some() { Change::Returned } else { Change::Opened }
+            }
+            Err(Trouble::Gone) => self.show_problem(Problem::Nothing, true),
+            Err(trouble) => self.show_problem(Problem::Card(trouble), true),
+        }
+    }
+
+    fn touch_folders(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
+        let Some(folders) = &self.folders else { return Change::Stay };
+        if !is_ok {
+            let count = 1 + folders.iter().count() + usize::from(folders.is_cut);
+            self.screen = Screen::Folders { selected: leap(selected, count, touch) };
+            return Change::Moved;
+        }
+        let opened = match selected.checked_sub(1) {
+            None => Gathering::new(&folders.path, &self.draft.list).map(|gathering| {
+                self.gathering = Some(gathering);
+                self.screen = Screen::Gathering { since: with.now };
+                None
+            }),
+            Some(at) => {
+                let Some(name) = folders.iter().nth(at) else { return Change::Stay };
+                path_in(folders.path.as_str(), name).map(Some)
+            }
+        };
+        match opened {
+            Ok(None) => Change::Opened,
+            Ok(Some(path)) => self.open_folder(path, None, with),
+            Err(trouble) => self.show_problem(Problem::Card(trouble), true),
+        }
+    }
+
+    fn gather(&mut self, with: &mut With<'_>) -> Change {
+        let Some(gathering) = &mut self.gathering else { return Change::Stay };
+        let list = &mut self.draft.list;
+        match gathering.step(with.files, list) {
+            Ok(true) => return Change::Progress,
+            Ok(false) => {}
+            Err(trouble) => {
+                gathering.undo(list);
+                self.gathering = None;
+                return self.show_problem(Problem::Card(trouble), true);
+            }
+        }
+        let (added, left_out) = (gathering.added(list), gathering.left_out());
+        self.gathering = None;
+        self.draft.has_changed |= added > 0;
+        match (added, left_out) {
+            (0, 0) => self.show_problem(Problem::Nothing, true),
+            (_, 0) => {
+                self.screen = Screen::Editor { selected: self.draft.list.count(), carries: false };
+                Change::Returned
+            }
+            _ => self.show_problem(Problem::Part { added, left_out }, true),
+        }
+    }
+
     fn touch_editor(&mut self, selected: usize, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let words = WORDS.of(with.language);
         let count = self.draft.list.count();
@@ -169,6 +255,7 @@ impl PlaylistCreator {
                 top: "/ext/subghz",
                 at: self.last.clone(),
             }),
+            Some(Some(After::Folder)) => self.open_folder(line(TOP), None, with),
             Some(Some(After::Save)) => self.save(with),
             Some(None) => Change::Stay,
         }
@@ -230,6 +317,7 @@ impl PlaylistCreator {
             let Some(file) = self.draft.list.signal(at) else {
                 return show(match AFTER[at - count] {
                     After::Add => Row::of(Action::press(words.add)).icon(Icon::Plus),
+                    After::Folder => Row::of(Action::press(words.add_folder)).icon(Icon::Folder),
                     After::Save => Row::of(Action::press(words.save)).icon(Icon::Check),
                 });
             };
@@ -242,6 +330,20 @@ impl PlaylistCreator {
         };
         let list = List { count: count + AFTER.len(), selected, row: &row, empty: None };
         show(&View::new(Name(self.draft.name()), Content::List(list)));
+    }
+
+    fn show_folders(&self, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
+        let Some(folders) = &self.folders else { return };
+        let count = 1 + folders.iter().count();
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            show(match at.checked_sub(1).map(|at| folders.iter().nth(at)) {
+                None => Row::of(Action::press(words.add_all)).icon(Icon::Plus),
+                Some(Some(name)) => Row::new(Name(name), Action::press(words.open)).icon(Icon::Folder),
+                Some(None) => Row::fact(words.more_folders, ""),
+            });
+        };
+        let list = List { count: count + usize::from(folders.is_cut), selected, row: &row, empty: None };
+        show(&View::new(Name(name_of(folders.path.as_str(), "")), Content::List(list)));
     }
 
     fn show_signal(&self, at: usize, selected: usize, words: &Words, show: &mut dyn FnMut(&View<'_>)) {
@@ -262,6 +364,7 @@ impl PlaylistCreator {
 
 fn show_problem(problem: Problem, language: Language, show: &mut dyn FnMut(&View<'_>)) {
     let words = WORDS.of(language);
+    let counts;
     let tell = |heading, body| Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
     let message = match problem {
         Problem::Unread(Unread::Fault(fault)) => fault.message(language),
@@ -269,6 +372,11 @@ fn show_problem(problem: Problem, language: Language, show: &mut dyn FnMut(&View
         Problem::Unread(Unread::NotText) => tell(words.not_text, words.not_text_body),
         Problem::Card(trouble) => trouble.message(language),
         Problem::Full => tell(words.full, words.full_body),
+        Problem::Nothing => tell(words.nothing, words.no_signals),
+        Problem::Part { added, left_out } => {
+            counts = Line::from_format(format_args!("{added} {}, {left_out} {}", words.added, words.left_out));
+            tell(words.part, counts.as_str())
+        }
     };
     show(&View::new(words.title, Content::Message(message)));
 }
@@ -291,8 +399,9 @@ impl App for PlaylistCreator {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
-    const RIGHTS: Rights = Rights::NONE.with(Right::Write);
+    const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles).with(Right::Write);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SIGNALS, steps: &[] },
@@ -306,6 +415,46 @@ impl App for PlaylistCreator {
             name: "one signal is in it",
             card: SIGNALS,
             steps: &[Step::Press(Key::Ok), Step::Type("Home"), Step::Press(Key::Ok), Step::Press(Key::Ok)],
+        },
+        Scene { name: "a whole folder", card: SIGNALS, steps: FOLDERS },
+        Scene {
+            name: "a folder in it",
+            card: SIGNALS,
+            steps: &[
+                Step::Press(Key::Ok),
+                Step::Type("Home"),
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+            ],
+        },
+        Scene {
+            name: "a folder without signals",
+            card: SIGNALS,
+            steps: &[
+                Step::Press(Key::Ok),
+                Step::Type("Home"),
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Up),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Ok),
+                Step::Wait(500),
+            ],
+        },
+        Scene {
+            name: "a folder longer than what fits",
+            card: LONG,
+            steps: &[
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Down),
+                Step::Press(Key::Ok),
+                Step::Press(Key::Ok),
+                Step::Wait(500),
+            ],
         },
         Scene { name: "one from before", card: SIGNALS, steps: EDIT },
         Scene { name: "what to do with a signal", card: SIGNALS, steps: SIGNAL },
@@ -371,6 +520,8 @@ impl App for PlaylistCreator {
             home: 0,
             draft: Draft::new(Line::default()),
             last: None,
+            folders: None,
+            gathering: None,
             has_no_home: file.is_some(),
         };
         if let Some(file) = file {
@@ -385,6 +536,13 @@ impl App for PlaylistCreator {
             Screen::Home => self.show_home(words, show),
             Screen::Editor { selected, carries } => self.show_editor(selected, carries, words, show),
             Screen::Signal { at, selected } => self.show_signal(at, selected, words, show),
+            Screen::Folders { selected } => self.show_folders(selected, words, show),
+            Screen::Gathering { .. } => {
+                let (picture, progress) = (Picture::Icon(Icon::Folder), Some(Progress::Unknown));
+                let message = Message { picture, heading: words.adding, body: "", progress };
+                let view = View::new(Name(self.draft.name()), Content::Message(message));
+                show(&View { back: Some(words.stop), ..view });
+            }
             Screen::Leaving { selected } => {
                 let (thing, answers) = (Name(self.draft.name()), answers(words));
                 let question = Question { icon: Icon::Pencil, thing, words: "", by: "", answers: &answers, selected };
@@ -404,7 +562,8 @@ impl App for PlaylistCreator {
         let words = WORDS.of(with.language);
         match self.screen {
             Screen::Home if is_ok && self.home == 0 => {
-                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: Some(line(FOLDER)) })
+                let name = with.new_name("Playlist");
+                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: Some(line(FOLDER)) })
             }
             Screen::Home if is_ok => Change::Ask(Ask::Browse {
                 title: words.which,
@@ -420,6 +579,7 @@ impl App for PlaylistCreator {
             Screen::Editor { selected, carries: true } => self.carry(selected, touch, is_ok),
             Screen::Editor { selected, carries: false } => self.touch_editor(selected, touch, is_ok, with),
             Screen::Signal { at, selected } => self.touch_signal(at, selected, touch, is_ok),
+            Screen::Folders { selected } => self.touch_folders(selected, touch, is_ok, with),
             Screen::Leaving { selected: 0 } if is_ok => self.save(with),
             Screen::Leaving { .. } if is_ok => {
                 self.screen = Screen::Home;
@@ -433,11 +593,11 @@ impl App for PlaylistCreator {
                 self.screen = Screen::Home;
                 Change::Returned
             }
-            Screen::Saved | Screen::Problem { .. } => Change::Stay,
+            Screen::Gathering { .. } | Screen::Saved | Screen::Problem { .. } => Change::Stay,
         }
     }
 
-    fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
+    fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
         self.screen = match self.screen {
             Screen::Home => return None,
             Screen::Editor { selected, carries: true } => {
@@ -447,6 +607,22 @@ impl App for PlaylistCreator {
             Screen::Editor { .. } if self.draft.has_changed => {
                 self.screen = Screen::Leaving { selected: 0 };
                 return Some(Change::Opened);
+            }
+            Screen::Folders { .. } => {
+                let path = self.folders.as_ref().map(|folders| folders.path.clone()).unwrap_or_default();
+                match self.folders.as_ref().and_then(Folders::above) {
+                    Some(above) => return Some(self.open_folder(above, Some(name_of(path.as_str(), "")), with)),
+                    None => Screen::Editor { selected: self.draft.list.count() + 1, carries: false },
+                }
+            }
+            Screen::Gathering { .. } => {
+                if let Some(gathering) = self.gathering.take() {
+                    gathering.undo(&mut self.draft.list);
+                }
+                Screen::Folders { selected: 0 }
+            }
+            Screen::Problem { problem: Problem::Nothing, .. } if self.folders.is_some() => {
+                Screen::Folders { selected: 0 }
             }
             Screen::Signal { at, .. } => Screen::Editor { selected: at, carries: false },
             Screen::Leaving { .. } | Screen::Problem { is_editing: true, .. } => {
@@ -469,8 +645,18 @@ impl App for PlaylistCreator {
             _ => Change::Returned,
         }
     }
+
+    fn wakes(&self) -> Option<u32> {
+        // A time that is over is now.
+        if let Screen::Gathering { since } = self.screen { Some(since) } else { None }
+    }
+
+    fn wake(&mut self, with: &mut With<'_>) -> Change {
+        self.gather(with)
+    }
 }
 
+const FOLDERS: &[Step] = &[Step::Press(Key::Ok), Step::Type("Home"), Step::Press(Key::Down), Step::Press(Key::Ok)];
 const EDIT: &[Step] = &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Press(Key::Ok)];
 const SIGNAL: &[Step] = &[Step::Press(Key::Down), Step::Press(Key::Ok), Step::Press(Key::Ok), Step::Press(Key::Ok)];
 
@@ -484,3 +670,15 @@ const SIGNALS: Card = Card::In(&[
          sub: /ext/subghz/Awning.sub\n",
     ),
 ]);
+
+/// There is no room for all three after the notes in this one.
+const LONG: Card = Card::In(&[
+    ("/ext/subghz/Awning.sub", "Filetype: Flipper SubGhz Key File\n"),
+    ("/ext/subghz/Garage.sub", "Filetype: Flipper SubGhz Key File\n"),
+    ("/ext/subghz/lights/Living room.sub", "Filetype: Flipper SubGhz Key File\n"),
+    ("/ext/subghz/playlist/Evening.txt", NOTES),
+]);
+const NOTES: &str = match str::from_utf8(&[b'#'; 4000]) {
+    Ok(notes) => notes,
+    Err(_) => "",
+};

@@ -5,6 +5,7 @@
 //!
 //! - `listen`, `gate`, `name`, `make`, `teach`, `edit`, `record`, `folder_list`, `pages`, `finder`, `repeater`, `position`
 //!   and `trouble` are the screens, each file with those that belong together.
+//! - `report` is what is heard and is no remote: weather sensors, tires and pages. `say` puts it into words.
 //! - `recipes` is the table of the remotes that the device can make, and `lessons` the one of how a receiver learns them.
 //! - `asked` is what a program asks for, on a screen that says so.
 //! - `way` is how the person got to a screen. What several screens are about is in [`Subghz`] itself, so that listening
@@ -42,6 +43,8 @@ mod position;
 mod recipes;
 mod record;
 mod repeater;
+mod report;
+mod say;
 mod scenes;
 mod sheet;
 mod teach;
@@ -59,7 +62,7 @@ pub use held::{Hearing, Held, Kept, Moment};
 pub use job::{
     Tools, begins, chooses, counts, decodes_for_program, does, finds, hears, hears_for_program, learns,
     looks_for_program, looks_inside, makes, makes_for_program, names, names_recording, opens, records, searches,
-    sends_for_program, sets, teaches, tells, work,
+    sends_for_program, sets, teaches, tells, work, work_commands,
 };
 pub use lessons::Course;
 use lessons::Does;
@@ -70,6 +73,7 @@ pub use options::{
 use part::{ASKED, Cut, Group, any, has};
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
+pub use report::{Celsius, Gist, Page, Report, Reports};
 use sheet::{Few, Sheet};
 use teach::Stage;
 use trouble::{Problem, Why};
@@ -138,6 +142,8 @@ pub struct Subghz {
     problem: Problem,
     /// How often a program's signal went out.
     sent: u32,
+    /// So many seconds after it was used from the favorites, as the person chose, but never while it sends. 0 is not at all.
+    closes_after: u8,
     /// Of what is open, as a program gets it.
     key: [u8; 8],
     which: Which,
@@ -263,6 +269,7 @@ impl Subghz {
             why: None,
             problem: Problem::nothing(),
             sent: 0,
+            closes_after: 0,
             key: [0; 8],
             which: Which::Key(oxiflipper_ports::codes::Key::Ok),
         }
@@ -286,6 +293,11 @@ impl Subghz {
 
     fn screen(&self) -> Screen {
         self.way.top().screen
+    }
+
+    /// Whether the screen that is on goes by itself. What the person opened from there stays.
+    fn closes(&self) -> bool {
+        self.closes_after > 0 && self.way.is_first()
     }
 
     fn row(&self) -> usize {

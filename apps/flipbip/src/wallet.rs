@@ -3,7 +3,7 @@
 //! What a coin makes of a seed: BIP44, and the addresses of each.
 
 use oxiflipper_design::Line;
-use sha3::{Digest, Keccak256};
+use oxiflipper_hash::keccak256;
 
 use crate::{
     base58,
@@ -91,7 +91,7 @@ impl Coin {
         let Self::Ethereum = self else { return hash160(public) };
         let mut hash = [0; 20];
         if let Some(whole) = whole(public) {
-            hash.copy_from_slice(&Keccak256::digest(whole)[12..]);
+            hash.copy_from_slice(&keccak256(&whole)[12..]);
         }
         hash
     }
@@ -104,7 +104,7 @@ impl Coin {
             // Two bytes, for the "t1" of its public addresses.
             Self::Zcash => &[0x1c, 0xb8],
         };
-        Line::from_format(format_args!("{}", base58::text::<36>(&[version, hash]).as_str()))
+        Line::from_format(format_args!("{}", base58::text(&[version, hash]).as_str()))
     }
 }
 
@@ -114,7 +114,7 @@ fn checked(hash: &Hash) -> Line {
     let mut digits = [0; 40];
     let nibbles = hash.iter().flat_map(|byte| [byte >> 4, byte & 0xf]);
     digits.iter_mut().zip(nibbles).for_each(|(digit, nibble)| *digit = b"0123456789abcdef"[usize::from(nibble)]);
-    let check = Keccak256::digest(digits);
+    let check = keccak256(&digits);
     let mut line = Line::from_format(format_args!("0x"));
     for (digit, at) in digits.iter().zip(0..) {
         let is_large = check[at / 2] >> (4 * (1 - at % 2)) & 8 != 0;
@@ -165,7 +165,7 @@ impl Wallet {
         Line::from_format(format_args!("{}{}", self.coin.link(), self.address(at).as_str()))
     }
 
-    pub fn key(&self, key: Key) -> Secret<112> {
+    pub fn key(&self, key: Key) -> Secret<{ base58::LETTERS_AT_MOST }> {
         let (private, public) = self.coin.versions();
         match key {
             Key::RootPrivate => self.root.text(private),

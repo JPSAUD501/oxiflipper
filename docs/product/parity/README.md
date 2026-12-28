@@ -46,6 +46,7 @@ A line that is not `person` or `asset` asks for less, so its class is given twic
 - **`built`** has evidence from a computer, and **`done`** has a device too.
 - **`open`** may have evidence as well: what a computer already proves. It stays open for what that does not cover, such as the screen, the driver or the second reading of its class.
 - **Evidence** is a path in this repository, with `#name` for one test in a file. The ledger is not evidence of itself, and ours against ours is not evidence. When there was nothing outside to compare with, `only from our reading` stands beside the path, never in its place, and the line is among the first to try on a device.
+- **What the language does** needs no code of ours, and has no path: `language: <the expression, or why there is nothing to call>`. It is for a line whose whole need a developer meets that way.
 - **The second reading** of a class is `class: <who gave the same one, and when>`.
 - **A line for a person** also names the operation that does the same for a paired agent, as `agent: <operation>`. When seeing it is all there is to do, that is `agent: screen`.
 - **A device** is `device: <what was tried, against what, and when>`.

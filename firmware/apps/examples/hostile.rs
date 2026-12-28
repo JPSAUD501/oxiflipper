@@ -1,19 +1,22 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! An app that does what no app should. Which of it is said by the file that it is opened with, so that one package is
-//! enough for all. It is for `firmware/examples/app_test.rs`.
+//! enough for all. It is for `firmware/examples/app_test.rs`, and for `mods_test.rs`, which opens it from the card: then
+//! it is said by the file `deed` in its folder.
 
 #![no_std]
-#![no_main]
 #![allow(unsafe_code)]
 
 use core::{arch::asm, hint::black_box};
 
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Message, Page, Picture, Scroll, Touch, View};
-use oxiflipper_firmware_apps::app;
-use oxiflipper_kit::{About, App, Both, Change, Files, Group, Language, Origin, Over, Scene, With};
+use oxiflipper_firmware_apps::{app, desk};
+use oxiflipper_kit::{
+    About, App, Both, Change, Deed as Doing, Glow, Group, Kind, Language, Note, Origin, Over, Pitch, Rgb, Scene,
+    Shipped, With,
+};
 
-app!(Hostile, stack: 8192);
+app!(hostile, Hostile);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Deed {
@@ -42,6 +45,9 @@ enum Deed {
     PlaceUnderRead,
     LongDetails,
     LongPage,
+    LookAround,
+    Perform,
+    ReadOn,
 }
 
 /// As much as a message has room for, with an action.
@@ -64,8 +70,13 @@ impl App for Hostile {
         origin: Origin::Behavior { source: "", authors: "" },
     };
     const SCENES: &'static [Scene] = &[];
+    /// Nobody reads them. They are for the trial of a package with files.
+    const FILES: &'static [Shipped] = &[Shipped::new("two/b.txt", b"second"), Shipped::new("a.txt", b"first")];
 
-    fn open(file: Option<&str>, _: &mut With<'_>) -> Self {
+    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+        let mut kept = [0; 32];
+        let count = if file.is_some() { 0 } else { with.files.read("deed", 0, &mut kept).unwrap_or(0) };
+        let file = file.or(core::str::from_utf8(&kept[..count]).ok());
         let deed = match file {
             Some("/loop") => Deed::Loop,
             Some("/write outside") => Deed::WriteOutside,
@@ -89,6 +100,9 @@ impl App for Hostile {
             Some("/place under what is read") => Deed::PlaceUnderRead,
             Some("/long details") => Deed::LongDetails,
             Some("/long page") => Deed::LongPage,
+            Some("/look around") => Deed::LookAround,
+            Some("/perform") => Deed::Perform,
+            Some("/read on") => Deed::ReadOn,
             _ => Deed::Nothing,
         };
         Self { deed, said: 0 }
@@ -119,7 +133,7 @@ impl App for Hostile {
 
     fn touch(&mut self, _: Touch, _: bool, with: &mut With<'_>) -> Change {
         self.said += 1;
-        self.act(with.files);
+        self.act(with);
         Change::Moved
     }
 
@@ -129,25 +143,63 @@ impl App for Hostile {
 
     fn wakes(&self) -> Option<u32> {
         // As soon as it can be.
-        matches!(self.deed, Deed::SayForever | Deed::LongDetails | Deed::LongPage).then_some(0)
+        let has_more = match self.deed {
+            Deed::ReadOn => self.said < READS,
+            deed => matches!(deed, Deed::SayForever | Deed::LongDetails | Deed::LongPage),
+        };
+        has_more.then_some(0)
     }
 
-    fn wake(&mut self, _: &mut With<'_>) -> Change {
+    fn wake(&mut self, with: &mut With<'_>) -> Change {
+        if self.deed == Deed::ReadOn {
+            for _ in 0..100 {
+                assert_eq!(with.files.read("deed", 0, &mut [0; 32]), Ok(8));
+            }
+            self.said += 100;
+            if self.said == READS {
+                assert_eq!(with.files.add("found", b"it"), Ok(()));
+            }
+            return Change::Progress;
+        }
         self.said = self.said.wrapping_add(1);
         Change::Progress
     }
 }
 
+/// How often it reads, with nobody who presses a key.
+const READS: u32 = 20_000;
+
 impl Hostile {
-    fn act(&self, files: &mut dyn Files) {
+    fn act(&self, with: &mut With<'_>) {
+        let files = &mut *with.files;
         match self.deed {
-            Deed::Nothing | Deed::SayForever | Deed::LongDetails | Deed::LongPage => {}
+            Deed::Nothing | Deed::SayForever | Deed::LongDetails | Deed::LongPage | Deed::ReadOn => {}
+            Deed::LookAround => {
+                for other in ["/ext/apps_data/other/secret.txt", "../other/secret.txt", "/ext/.mods/allowed"] {
+                    assert!(files.read(other, 0, &mut [0; 8]).is_err());
+                    assert!(files.write(other, 0, b"mine").is_err());
+                    assert!(files.add(other, b"mine").is_err());
+                    assert!(files.rename(other, "mine").is_err());
+                    assert!(files.delete(other).is_err());
+                }
+                assert!(files.list("/ext/apps_data/other", &mut |_| true).is_err());
+                assert_eq!(files.add("found", b"it"), Ok(()));
+            }
+            Deed::Perform => {
+                let mut bytes = [0; 300];
+                assert!(with.device.random_bytes(&mut bytes).is_ok() && bytes != [0; 300]);
+                with.device.did(Doing::Read(Kind::Nfc));
+                with.device.light(Some(Glow::new(Rgb::new(10, 20, 200))));
+                with.device.backlight(Some(50));
+                with.device.vibrate(&[60_000]);
+                with.sound.play(&[Note::held(Pitch::hertz(440))]);
+            }
             Deed::Loop => loop {
                 black_box(());
             },
             // The first byte of what is always there: the state of the firmware.
             Deed::WriteOutside => write(0x2000_0000),
-            Deed::WriteItsCode => write(app_begins as *const () as usize & !3),
+            Deed::WriteItsCode => write(many_calls as *const () as usize & !3),
             // The pins of port A.
             Deed::ReadRegister => read(0x4800_0010),
             // Which interrupts are on.
@@ -217,11 +269,6 @@ fn call(number: u32, length: u32) {
 /// How much the core puts on the stack of an app that comes out: 26 words. The seventh is where the app goes on, and the one
 /// after it its status.
 const FRAME: usize = 26 * 4;
-
-/// The desk is right after the stack.
-fn desk() -> usize {
-    (&raw const STACK).addr() + size_of_val(&STACK)
-}
 
 /// Asks for a list with its stack so far on the desk that the answer starts over where the app goes on, and has the name of
 /// the first file over the status. What the core puts there is the request too: the lowest byte of where it goes on is 0,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The ways to each screen. The accounts are made up: their secret is the one of the examples in RFC 6238, locked with
-//! the keys that a computer has in the place of the secure ones.
+//! the key that the stage has in the place of the one of the device.
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{Card, Scene, Step};
@@ -25,7 +25,7 @@ macro_rules! file {
 /// With no PIN.
 macro_rules! open {
     ($settings:literal, $($account:expr),* $(,)?) => {
-        file!("3", "12", $settings, "Crypto: 1B B7 49 AD 15 FF BD B7 87 C6 22 8D EC C0 5D E7\nPinIsSet: false\n",
+        file!("3", "0", $settings, "Crypto: E0 37 49 A6 0C 2F C5 9E 6A 43 12 F4 59 50 02 20\nPinIsSet: false\n",
             $($account),*)
     };
 }
@@ -35,8 +35,8 @@ macro_rules! account {
         concat!(
             "TokenName: ",
             $name,
-            "\nTokenSecret: FE 41 6A 30 3E 37 FF 71 F2 21 C9 5A 1B 87 AD 0D C6 0A FB A0 5E 02 A2 A9 4F C8 05 CE 63 73 \
-             DC C8\nTokenSecretLength: 20\n",
+            "\nTokenSecret: 44 28 F5 97 BD C7 7A D4 38 F6 3D 65 93 50 B2 08 36 6E 71 37 17 B1 9E 86 85 D8 6A D2 78 AF \
+             5A 5B\nTokenSecretLength: 20\n",
             $rest
         )
     };
@@ -59,31 +59,37 @@ const IN_PARTS: Card = open!("UITokenDigitGrouping: 2\nFont: 2\n", account!("Mai
 /// Up, Right, Down and Left.
 const WITH_PIN: Card = file!(
     "3",
-    "12",
+    "0",
     "",
-    "Crypto: 01 BF A8 3E 64 4F A5 22 10 D9 1F CA DD 95 51 2A\nPinIsSet: true\n",
-    "TokenName: Mail\nTokenSecret: D4 FB 55 37 9F 6B 81 2D 61 A5 B2 DF 0B 24 23 2C 5D DA C1 23 7C E5 81 23 74 03 36 \
-     73 0C 27 A4 E6\nTokenSecretLength: 20\n",
+    "Crypto: C2 77 1F 95 21 87 D8 96 E5 5D 61 6E 08 B4 1B BD\nPinIsSet: true\n",
+    "TokenName: Mail\nTokenSecret: BA 55 F4 92 8E 52 F6 F4 A5 E8 81 A0 D2 FC 37 04 38 58 D0 1E 45 30 4E 13 35 E6 09 \
+     E9 AF B6 BA 24\nTokenSecretLength: 20\n",
 );
 /// Locked as secrets were at first.
 const OLD: Card = file!(
-    "1",
     "2",
+    "0",
     "",
-    "Crypto: 76 47 70 9B AB 73 33 B2 5D 9C EB 12 20 E9 3C F5\nPinIsSet: false\n",
-    "TokenName: Mail\nTokenSecret: C8 B1 CF FE 0A 82 E5 40 CB C9 3E 8F D4 71 55 00 28 44 7E B3 CF B0 8A 5A 9E B3 8B \
-     B3 65 58 A9 14\nTokenSecretLength: 20\n",
+    "Crypto: 78 4A F3 C3 97 B7 2C 1F DA B1 98 06 EE DF CD 33\nPinIsSet: false\n",
+    "TokenName: Mail\nTokenSecret: C7 BC DD 50 B2 CC 0D CD 5B D0 96 AB 29 53 B8 06 5A 84 D2 A0 28 88 6E A5 C0 78 16 \
+     FE 56 98 37 2A\nTokenSecretLength: 20\n",
 );
 /// Its lock is not one that this device could have made.
 const OF_ANOTHER: Card = file!(
     "3",
-    "12",
+    "0",
     "",
-    "Crypto: 01 BF A8 3E 64 4F A5 22 10 D9 1F CA DD 95 51 2A\nPinIsSet: false\n",
+    "Crypto: C2 77 1F 95 21 87 D8 96 E5 5D 61 6E 08 B4 1B BD\nPinIsSet: false\n",
     account!("Mail", ""),
 );
-/// Nobody made this key yet.
-const NO_KEY: Card = file!("3", "13", "", "",);
+/// Locked with a key that no app gets here.
+const FIRST: Card = file!(
+    "1",
+    "2",
+    "",
+    "Crypto: 76 47 70 9B AB 73 33 B2 5D 9C EB 12 20 E9 3C F5\nPinIsSet: false\n",
+    account!("Mail", ""),
+);
 const BROKEN: Card = Card::In(&[("totp.conf", "Filetype: Flipper TOTP plugin config file\nVersion: 99\n")]);
 const EMPTY: Card = Card::In(&[]);
 
@@ -94,13 +100,13 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "a long name and eight digits", card: MANY, steps: &[LEFT, LEFT, LEFT] },
     Scene { name: "no name", card: MANY, steps: &[LEFT, LEFT] },
     Scene { name: "a secret that is none", card: MANY, steps: &[LEFT] },
+    Scene { name: "a secret for it", card: MANY, steps: &[LEFT, OK] },
+    Scene { name: "what else there is for it", card: MANY, steps: &[LEFT, DOWN] },
     Scene { name: "what to do with an account", card: MANY, steps: &[OK] },
     Scene { name: "what to do with one that counts", card: MANY, steps: &[RIGHT, OK, DOWN, DOWN] },
     Scene { name: "another place for it", card: MANY, steps: &[OK, DOWN, DOWN, DOWN, RIGHT, RIGHT] },
     Scene { name: "what to do with one of a long name", card: MANY, steps: &[LEFT, LEFT, LEFT, OK, UP] },
-    Scene { name: "looking for a cable", card: MANY, steps: &[OK, OK] },
-    Scene { name: "typing by cable", card: MANY, steps: &[OK, OK, Step::Wait(500)] },
-    Scene { name: "looking for a computer by Bluetooth", card: MANY, steps: &[OK, DOWN, OK] },
+    Scene { name: "it waits for a computer", card: MANY, steps: &[OK, OK] },
     Scene { name: "before the QR code", card: MANY, steps: &[OK, UP, UP, OK] },
     Scene { name: "the QR code", card: MANY, steps: &[OK, UP, UP, OK, OK] },
     Scene {
@@ -146,7 +152,6 @@ pub const SCENES: &[Scene] = &[
     Scene { name: "eight digits in two parts", card: IN_PARTS, steps: &[] },
     Scene { name: "the first time", card: EMPTY, steps: &[] },
     Scene { name: "no accounts yet", card: EMPTY, steps: &[OK] },
-    Scene { name: "a key has to be made", card: NO_KEY, steps: &[OK] },
     Scene { name: "the PIN", card: WITH_PIN, steps: &[] },
     Scene { name: "a part of the PIN", card: WITH_PIN, steps: &[UP, RIGHT, DOWN] },
     Scene { name: "a wrong PIN", card: WITH_PIN, steps: &[UP, OK] },
@@ -165,6 +170,7 @@ pub const SCENES: &[Scene] = &[
     },
     Scene { name: "a file from before is a new one", card: OLD, steps: &[] },
     Scene { name: "a file of another device", card: OF_ANOTHER, steps: &[] },
+    Scene { name: "a file that only Momentum opens", card: FIRST, steps: &[] },
     Scene { name: "a file that is broken", card: BROKEN, steps: &[] },
     Scene { name: "no card", card: Card::Out, steps: &[] },
     Scene { name: "the card is pulled out", card: MANY, steps: &[Step::PullCard, RIGHT] },

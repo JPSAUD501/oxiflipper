@@ -19,6 +19,8 @@ use oxiflipper_header::{Line, Pin as Wired, Seen};
 use oxiflipper_ports::{Drives, Pin, PinSet, Pins, Power, Pull, Taken};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -67,6 +69,8 @@ mod ports {
     pub mod pins;
     pub mod power;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;
@@ -112,6 +116,7 @@ mod usb;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod watch;
 
+use arena::Arena;
 use header::{
     five_volts, modules,
     owner::{Ask, Brings, Loan, Lost, Parts},
@@ -135,6 +140,8 @@ fn main() -> ! {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(modules::run(Which::Lpuart, shared)));
     modules::listen(Some(Which::Lpuart));
@@ -309,8 +316,8 @@ async fn answer(
                     write!(text, "ok")
                 }
                 "rail-on" | "rail-off" => {
-                    power.set_low_rail(what == "rail-on");
-                    write!(text, "ok")
+                    let needs = power.needs_low_rail();
+                    write!(text, "{} needs {needs}", power.set_low_rail(what == "rail-on"))
                 }
                 _ => {
                     let supply = power.supply();
@@ -363,6 +370,10 @@ async fn answer(
             *other.loan.borrow_mut() = None;
             write!(text, "ok")
         }
+        "lost" => match port.lost() {
+            Some(taken) => return say_taken(Err(taken)),
+            None => write!(text, "none"),
+        },
         "other-is" => write!(text, "{} {:?}", other.loan.borrow().is_some(), other.why.borrow()),
 
         // A radio starts, listens and ends while the pins are as they are.

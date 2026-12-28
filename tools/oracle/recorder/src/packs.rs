@@ -518,11 +518,11 @@ fn home(oracle: &mut Oracle) -> Vec<Case> {
     cases
 }
 
-fn hex(bytes: &[u8]) -> String {
+pub fn hex(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02X}")).collect()
 }
 
-fn from_hex(digits: &str) -> Vec<u8> {
+pub fn from_hex(digits: &str) -> Vec<u8> {
     let digit = |at: usize| u8::from_str_radix(&digits[at..at + 2], 16).expect("the oracle writes hex");
     (0..digits.len()).step_by(2).map(digit).collect()
 }

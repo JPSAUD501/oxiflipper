@@ -2,7 +2,6 @@
   "name": "notice.list",
   "description": "Lists the notices that wait for the person. Only a key of the device answers them.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "home_read",
   "inputSchema": {
     "type": "object",
@@ -21,7 +20,7 @@
             "name": {
               "type": "string",
               "maxLength": 32,
-              "description": "The name of its screen, such as \"notice.crash\"."
+              "description": "The name of its screen, such as \"home.notice.crash\"."
             },
             "since_ms": {
               "type": "integer",

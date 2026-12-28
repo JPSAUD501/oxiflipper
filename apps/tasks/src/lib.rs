@@ -6,6 +6,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod icon;
 pub mod lists;
 mod words;
 
@@ -15,13 +16,14 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    try_again,
 };
 
 use lists::{Kind, Lists, Problem, Task};
 use words::{WORDS, Words};
 
-/// As many letters as the keyboard takes.
-const LONGEST: usize = 64;
+/// As many letters as the keyboard of Momentum's app takes.
+const LONGEST: usize = 127;
 
 pub struct Tasks {
     lists: Lists,
@@ -102,13 +104,15 @@ impl Tasks {
 
     fn ask(&mut self, asked: Asked, words: &'static Words) -> Change {
         let task = self.task();
-        let (title, text) = match asked {
-            Asked::New => (words.name, Line::default()),
-            Asked::Name => (words.name, line(task.name)),
-            Asked::About => (words.about, line(task.about)),
+        // One that was written on a computer may be longer, and all of it is there to be changed.
+        let longest = |text: &str| LONGEST.max(text.chars().count()).min(Ask::LONGEST);
+        let ask = match asked {
+            Asked::New => Ask::Text { title: words.name, longest: LONGEST, text: Line::default() },
+            Asked::Name => Ask::Text { title: words.name, longest: longest(task.name), text: line(task.name) },
+            Asked::About => Ask::Optional { title: words.about, longest: longest(task.about), text: line(task.about) },
         };
         self.asked = Some(asked);
-        Change::Ask(Ask::Text { title, longest: LONGEST, text })
+        Change::Ask(ask)
     }
 
     fn mark(&mut self, with: &mut With<'_>) -> Change {
@@ -212,6 +216,7 @@ impl App for Tasks {
             notice: include_str!("../NOTICE"),
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: EXAMPLES, steps: &[] },
@@ -244,11 +249,11 @@ impl App for Tasks {
         },
     ];
 
-    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut new =
-            Self { lists: Lists::default(), kind: Kind::ToDo, selected: 0, screen: Screen::List, asked: None };
-        new.load(with);
-        new
+    const CLOSED: Option<Self> =
+        Some(Self { lists: Lists::EMPTY, kind: Kind::ToDo, selected: 0, screen: Screen::List, asked: None });
+
+    fn begin(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.load(with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -269,14 +274,14 @@ impl App for Tasks {
                 show(&View::new(words.delete_question, Content::Question(question)));
             }
             Screen::NotRead(Problem::Card(trouble)) => {
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 show(&View { action, ..View::new(words.title, Content::Message(trouble.message(language))) });
             }
             Screen::NotRead(Problem::TooLong) => {
                 show(&View::new(words.title, message(words.too_long, words.too_long_body)));
             }
             Screen::NotSaved(trouble) => {
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 show(&View { action, ..View::new(words.not_saved, Content::Message(trouble.message(language))) });
             }
             Screen::NoRoom => show(&View::new(words.title, message(words.no_room, words.no_room_body))),

@@ -7,13 +7,17 @@
 
 mod draw;
 mod game;
+mod icon;
 mod kept;
 mod words;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Icon, Key, Line, List, Message, Name, Question, Row, Signal, Touch, View, step, within,
 };
-use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, OldFile, Origin, Scene, Step, Trouble, With};
+use oxiflipper_kit::{
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, NotSaved, OldFile, Origin, Scene, Step, Trouble,
+    With,
+};
 
 use draw::{Picture, Slide};
 use game::{Game, Way};
@@ -25,6 +29,8 @@ const LOOK: u32 = 1000;
 /// Who does not move a tile for this long is thinking, and then the card has time for the game. So it is there also
 /// when the power goes away.
 const REST: u32 = 3000;
+/// How long it is felt that a game begins or goes on, as in Momentum.
+const BEGINS: u16 = 100;
 
 pub struct Game15 {
     game: Game,
@@ -48,25 +54,18 @@ enum State {
     /// The last tile arrived, and the result comes at this time.
     Solved {
         until: u32,
-        is_best: bool,
+        ending: GameOver,
     },
     Paused {
         selected: usize,
     },
     /// The card does not keep the game, and leaving loses it.
-    NotKept {
-        trouble: Trouble,
-        /// For a game that is over, whether it is a new best.
-        result: Option<bool>,
-    },
+    NotKept(Trouble),
     /// Whether to begin another game, and lose this one.
     Asking {
         selected: usize,
     },
-    Over {
-        selected: usize,
-        is_best: bool,
-    },
+    Over(GameOver),
     /// What the card had is no game.
     Damaged,
 }
@@ -107,11 +106,13 @@ fn fewer(one: Option<u16>, other: Option<u16>) -> Option<u16> {
 
 impl Game15 {
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
+        // Once it is over, what there is beside another game.
+        let (first, facts): (&[Entry], &[Entry]) = match self.state {
+            State::Over(_) => (&[], &[Entry::Time]),
+            _ => (&[Entry::GoOn, Entry::NewGame], &[Entry::Moves, Entry::Time, Entry::Best]),
+        };
         // Before the others, because it has to be in sight.
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        let facts = [Entry::Moves, Entry::Time, Entry::Best];
-        go_on.into_iter().chain([Entry::NewGame]).chain(not_saved).chain(facts)
+        first.iter().copied().chain(self.trouble.map(Entry::NotSaved)).chain(facts.iter().copied())
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
@@ -181,30 +182,28 @@ impl Game15 {
         let before = self.best;
         self.best = fewer(before, Some(self.game.moves));
         self.keep(with);
-        let is_best = self.best == Some(self.game.moves) && self.best != before;
-        self.state = State::Solved { until: with.now.wrapping_add(LOOK), is_best };
+        // The card may know of a better one.
+        let before = if self.best < Some(self.game.moves) { self.best } else { before };
+        let ending = GameOver::solved_in_moves(self.game.moves.into(), before.map(u32::from));
+        self.state = State::Solved { until: with.now.wrapping_add(LOOK), ending };
         Change::Says(Signal::Done)
     }
 
-    fn show_result(&mut self, is_best: bool) -> Change {
+    fn show_end(&mut self, ending: GameOver) -> Change {
         self.slide = None;
-        self.state = State::Over { selected: 0, is_best };
+        self.state = State::Over(ending);
         Change::Opened
     }
 
     fn show_list(&self, title: &str, selected: usize, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
-        // With a game on the board it asks first. Who still plays as the last tile arrives does not begin another one.
-        let asks = matches!(self.state, State::Paused { .. });
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            Some(Entry::NewGame) if asks => show(Row::of(Action::press(words.new_game))),
-            Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
+            Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game))),
             Some(Entry::Moves) => show(Row::fact(words.moves, count(self.game.moves).as_str())),
             Some(Entry::Time) => show(Row::fact(words.time, clock(self.game.seconds()).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, best(self.best).as_str())),
-            // It opens the reason, which has no room in the row when the display is upright.
-            Some(Entry::NotSaved(_)) => show(Row::new(words.not_saved, Action::press(words.why))),
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -234,6 +233,7 @@ impl App for Game15 {
             authors: "x27",
         },
     };
+    const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const OLD_FILE: Option<OldFile> = Some(OldFile { from: "apps/Games/game15.save", to: "game15.save" });
 
@@ -287,8 +287,12 @@ impl App for Game15 {
                 show(&View::new(self.title(words.title).as_str(), Content::Drawing(&draw)));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.solved }, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show(words.moves, rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
             State::Asking { selected } => {
                 let answers = [Action::press(words.go_on), Action::press(words.new_game)];
@@ -303,7 +307,7 @@ impl App for Game15 {
                 };
                 show(&View::new(words.lose_it, Content::Question(question)));
             }
-            State::NotKept { trouble, .. } => {
+            State::NotKept(trouble) => {
                 let view = View::new(words.not_saved, Content::Message(trouble.message(language)));
                 show(&View { action: Some(Action::press(words.go_on)), back: Some(words.leave), ..view });
             }
@@ -324,15 +328,11 @@ impl App for Game15 {
         let count = self.entries().count();
         let at = match &mut self.state {
             State::Playing => return self.play(touch, with),
-            State::Solved { is_best, .. } => {
-                let is_best = *is_best;
-                return if matches!(touch, Touch::Press(_)) { self.show_result(is_best) } else { Change::Stay };
+            State::Solved { ending, .. } => {
+                let ending = *ending;
+                return if matches!(touch, Touch::Press(_)) { self.show_end(ending) } else { Change::Stay };
             }
-            State::NotKept { result: Some(is_best), .. } if is_ok => {
-                let is_best = *is_best;
-                return self.show_result(is_best);
-            }
-            State::Damaged | State::NotKept { .. } => return if is_ok { self.go_on(with) } else { Change::Stay },
+            State::Damaged | State::NotKept(_) => return if is_ok { self.go_on(with) } else { Change::Stay },
             State::Asking { selected } if is_ok => {
                 return if *selected == 0 { self.go_on(with) } else { self.begin(with) };
             }
@@ -340,23 +340,31 @@ impl App for Game15 {
                 *selected = step(*selected, 2, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } if is_ok => within(*selected, count),
-            State::Paused { selected } | State::Over { selected, .. } => {
+            State::Paused { selected } if is_ok => within(*selected, count),
+            State::Paused { selected } => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.begin(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
-            Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) if matches!(self.state, State::Paused { .. }) && self.game.moves > 0 => {
+            Some(Entry::GoOn) => {
+                with.device.vibrate(&[BEGINS]);
+                self.go_on(with)
+            }
+            Some(Entry::NewGame) if self.game.moves > 0 => {
                 self.state = State::Asking { selected: 0 };
                 Change::Opened
             }
             Some(Entry::NewGame) => self.begin(with),
-            Some(Entry::NotSaved(trouble)) => {
-                let result = if let State::Over { is_best, .. } = self.state { Some(is_best) } else { None };
-                self.state = State::NotKept { trouble, result };
-                Change::Opened
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
@@ -371,10 +379,11 @@ impl App for Game15 {
         match self.state {
             State::Playing => {
                 self.stop(with);
-                self.state = State::NotKept { trouble: self.trouble?, result: None };
+                self.state = State::NotKept(self.trouble?);
                 Some(Change::Opened)
             }
-            State::Solved { is_best, .. } => Some(self.show_result(is_best)),
+            State::Solved { ending, .. } => Some(self.show_end(ending)),
+            State::Over(ref mut ending) => ending.back(),
             State::Paused { .. } => {
                 self.go_on(with);
                 Some(Change::Returned)
@@ -383,7 +392,7 @@ impl App for Game15 {
                 self.state = State::Paused { selected: 0 };
                 Some(Change::Returned)
             }
-            State::NotKept { .. } | State::Over { .. } | State::Damaged => None,
+            State::NotKept(_) | State::Damaged => None,
         }
     }
 
@@ -398,10 +407,10 @@ impl App for Game15 {
     }
 
     fn wake(&mut self, with: &mut With<'_>) -> Change {
-        if let State::Solved { until, is_best } = self.state
+        if let State::Solved { until, ending } = self.state
             && is_over(until, with.now)
         {
-            return self.show_result(is_best);
+            return self.show_end(ending);
         }
         self.count(with.now);
         if self.slide.is_some() && is_over(self.slides, with.now) {
@@ -420,7 +429,7 @@ impl App for Game15 {
     fn pause(&mut self, with: &mut With<'_>) {
         match self.state {
             State::Playing => self.stop(with),
-            State::Solved { is_best, .. } => _ = self.show_result(is_best),
+            State::Solved { ending, .. } => _ = self.show_end(ending),
             _ => {}
         }
     }
