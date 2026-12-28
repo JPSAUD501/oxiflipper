@@ -52,7 +52,7 @@ pub mod system;
 
 pub use code::Code;
 pub use event::{Device, Devices};
-pub use host::{Host, News, Why};
+pub use host::{Host, LocalVersion, News, Why};
 pub use layout::Layout;
 pub use left_on::LeftOn;
 pub use packet::Packet;

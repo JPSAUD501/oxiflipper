@@ -21,7 +21,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::Timer;
-use oxiflipper_design::Frame;
+use oxiflipper_design::{Frame, HEIGHT, WIDTH};
 use oxiflipper_parts::{
     glass::Glass,
     identity::{Panel, Voltages},
@@ -63,8 +63,6 @@ static IS_LATE: AtomicBool = AtomicBool::new(false);
 static NEW: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 /// All that was there is done.
 static DONE: Signal<CriticalSectionRawMutex, ()> = Signal::new();
-/// There is a picture that a program does not have yet.
-static DRAWN: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -88,20 +86,20 @@ pub async fn show(frame: &Frame) {
     if glass.take(frame) {
         IS_LATE.store(true, Relaxed);
         NEW.signal(());
-        DRAWN.signal(());
     }
 }
 
-/// Waits for another picture after the last one that this told of. For one program that shows it too.
-#[allow(dead_code, reason = "only a program sees it")]
-pub async fn drawn() {
-    DRAWN.wait().await;
-}
+/// The bytes that the display has.
+pub type Picture = [u8; WIDTH * HEIGHT / 8];
 
-/// Gives the bytes of the last picture. The next one waits meanwhile.
+/// The last picture, without waiting. It gives nothing while that goes out: see [`is_free`].
 #[allow(dead_code, reason = "only a program sees it")]
-pub async fn picture<T>(with: impl FnOnce(&[u8]) -> T) -> T {
-    with(GLASS.lock().await.picture())
+pub fn look(give: impl FnOnce(&Picture)) {
+    if let Ok(glass) = GLASS.try_lock()
+        && let Some(picture) = glass.picture().as_array()
+    {
+        give(picture);
+    }
 }
 
 /// Waits until the last picture is on the display. Who draws the next one only then never draws one that nobody sees.

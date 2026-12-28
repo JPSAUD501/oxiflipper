@@ -9,7 +9,6 @@ mod areas;
 mod arena;
 mod bench;
 mod beside;
-#[expect(dead_code, reason = "no screen and no setting for it yet")]
 mod bluetooth;
 mod board;
 mod bus;
@@ -40,13 +39,10 @@ mod ports;
 mod power;
 #[expect(dead_code, reason = "no job runs yet")]
 mod radios;
-#[expect(dead_code, reason = "nobody keeps the pairings yet")]
 mod random;
 mod restart;
 mod rooms;
-#[expect(dead_code, reason = "nobody writes the flash or keeps the pairings yet")]
 mod second_core;
-#[expect(dead_code, reason = "nobody opens a file with these keys yet")]
 mod secrets;
 mod semaphore;
 mod shared;

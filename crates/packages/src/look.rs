@@ -4,7 +4,7 @@ use core::ops::ControlFlow;
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::Chip;
-use oxiflipper_rescue::{DESCRIPTION, PACKAGES, Package as Description, PackageReader};
+use oxiflipper_rescue::{DESCRIPTION, Options, PACKAGES, Package as Description, PackageReader};
 use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Files as _, Reason};
@@ -121,13 +121,22 @@ pub async fn describe(
     place: &Place,
     there: &[u8; 128],
 ) -> Result<Result<(Description, bool), Reason>, Error> {
+    let read = read(card, place).await?;
+    Ok(read.map(|(package, options)| (package, options.is_some_and(|options| !options.fit(there)))))
+}
+
+/// Reads a description, with the option bytes that the package expects.
+pub(crate) async fn read(
+    card: &mut OnCard<'_, '_>,
+    place: &Place,
+) -> Result<Result<(Description, Option<Options>), Reason>, Error> {
     let mut file = card.open(place.as_str()).await?;
     let (mut reader, mut at, mut text) = (PackageReader::new(), 0, [0; 256]);
     loop {
         let count = card.read(&mut file, at, &mut text).await?;
         if count == 0 {
-            let has_other_options = reader.options().is_some_and(|options| !options.fit(there));
-            return Ok(reader.finish().map(|package| (package, has_other_options)).map_err(Reason::from));
+            let options = reader.options().copied();
+            return Ok(reader.finish().map(|package| (package, options)).map_err(Reason::from));
         }
         if let Err(unread) = reader.read(&text[..count]) {
             return Ok(Err(unread.into()));

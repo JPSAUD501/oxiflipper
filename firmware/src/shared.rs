@@ -2,8 +2,6 @@
 
 //! Every part that more than one driver uses, each with its own turns.
 
-#![expect(dead_code, reason = "no driver yet for the radios and the header")]
-
 use core::{cell::RefCell, sync::atomic::AtomicBool};
 
 use embassy_stm32::{

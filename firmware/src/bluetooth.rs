@@ -28,7 +28,8 @@ use embassy_time::{Duration, Instant, Timer, with_timeout};
 use oxiflipper_bluetooth::{Beacon, Characteristic, RootKeys, serial};
 use oxiflipper_hid::{Lamps, Report};
 use oxiflipper_second_core::{
-    Code, Device, Found, Head, Host, Kind, Layout, News, Refusal, Role, Test, Unfit, Why, system::SystemEvent,
+    Code, Device, Found, Head, Host, Kind, Layout, LocalVersion, News, Refusal, Role, Test, Unfit, Why,
+    system::SystemEvent,
 };
 
 use crate::{
@@ -115,6 +116,8 @@ pub enum Order {
     Disconnect,
     /// Only with a stack that has them, while the device is [`Role::Alone`].
     Test(Option<Test>),
+    /// What the controller is, for [`Bluetooth::version`].
+    Version,
 }
 
 enum Ask {
@@ -175,6 +178,7 @@ pub struct Bluetooth {
     /// What a test found.
     pub count: Signal<Raw, u32>,
     pub strength: Signal<Raw, i16>,
+    pub version: Signal<Raw, LocalVersion>,
 }
 
 impl Bluetooth {
@@ -203,6 +207,7 @@ impl Bluetooth {
             lost: Signal::new(),
             count: Signal::new(),
             strength: Signal::new(),
+            version: Signal::new(),
         }
     }
 
@@ -652,6 +657,9 @@ impl Driver {
                             pass_on(bluetooth, role, news);
                         }
                     }
+                    if let Some(version) = host.take_version() {
+                        bluetooth.version.signal(version);
+                    }
                 }
                 Either::Second(Either4::First(ask)) => match ask {
                     Ask::Be(..) if bluetooth.is_over.load(Relaxed) => {}
@@ -678,6 +686,7 @@ impl Driver {
                             defmt::warn!("this stack or this role has no tests");
                         }
                     }
+                    Ask::Order(Order::Version) => host.ask_version(),
                     Ask::List => host.list(),
                     Ask::Forget(device) => host.forget(device),
                 },

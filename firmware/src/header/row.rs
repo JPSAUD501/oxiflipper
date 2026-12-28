@@ -29,11 +29,7 @@ use oxiflipper_edges::{Entry, Is, Progress, Queue, Row};
 use oxiflipper_header::{Parts, Pin};
 
 use super::{Claim, Header, Refusal, place, soon};
-use crate::{
-    held::Held,
-    sleep,
-    turns::stop,
-};
+use crate::{held::Held, sleep, turns::stop};
 
 /// How many places each half of the ring has: one for the times, and one for the pins.
 const RING: usize = 512;

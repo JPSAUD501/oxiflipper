@@ -16,6 +16,7 @@ use crate::{
     options::{Groups, NoOptions},
     sdcard::SdCard,
     settings::Settings,
+    shell::Lent,
     shown::Shown,
     work::{Place, Told, Work},
 };
@@ -94,6 +95,22 @@ pub trait App {
 
     /// The person closes it there. It has the time to save, and is over soon whatever it does.
     fn close_mod(&mut self, _: &mut Device<'_>) {}
+
+    /// Makes room for what a program shows while it has the display, and says whether there is any: see
+    /// [`Shell::lends`](crate::Shell::lends).
+    fn lend(&mut self) -> bool {
+        false
+    }
+
+    fn lent(&self) -> Option<&Lent> {
+        None
+    }
+
+    fn lent_mut(&mut self) -> Option<&mut Lent> {
+        None
+    }
+
+    fn end_lent(&mut self) {}
 
     /// What the screen that is on wants done, for as long as it does. See [`Shell::order`](crate::Shell::order).
     fn work(&self) -> Option<Self::Work>;

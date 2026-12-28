@@ -61,6 +61,8 @@ impl Terminal {
                     self.wakes = wakes;
                     return seen;
                 }
+                // The person says yes to every question of the display.
+                Work::AskFor(_) => self.shell.decide(Trust::Yes),
                 _ => return seen,
             }
         }

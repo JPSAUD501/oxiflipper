@@ -136,7 +136,8 @@ pub struct Question {
 /// What the device has to do.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Order<'a> {
-    /// Do it and answer. What it carries is only here until the link is touched again, so take what you need.
+    /// Do it and answer. What it carries is only here until the link is touched again, so take what you need, or
+    /// [`Link::keep`] it. One of ours that was kept is answered with [`Link::answer`].
     ///
     /// A file comes in parts. The same ticket comes back with each, and [`Link::go_on`] asks for the next one.
     /// Keys are pressed and let go in the order in which they come here, together with [`Order::Release`].
@@ -191,6 +192,8 @@ pub struct Link<'a, const SESSIONS: usize> {
     inboxes: [&'a mut Inbox; SESSIONS],
     /// The one whose message is in the hands of who asked for the last order.
     given: Option<usize>,
+    /// Those whose message stays where it is until it is done, and whether more parts of it come.
+    kept: [Option<(Ticket, bool)>; SESSIONS],
     state: State<'a, SESSIONS>,
 }
 
@@ -316,6 +319,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         Self {
             inboxes: fill(&mut room.inboxes, Inbox::new),
             given: None,
+            kept: [None; SESSIONS],
             state: State {
                 sessions: fill(&mut room.sessions, Session::new),
                 areas,
@@ -362,6 +366,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         }
         self.state.serial += 1;
         let opened = self.state.serial;
+        self.kept[index] = None;
         self.inboxes[index].clear();
         *self.state.sessions[index] = Session::open(opened, way, manners);
         Some(SessionId { index, opened })
@@ -401,32 +406,81 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
             Step::Other(order) => return Some(*order),
         };
         self.given = Some(index);
-        let mut main = HeardMain::default();
-        if let Frame::Whole(message) = self.inboxes[index].frame() {
-            // It was read a moment ago, to know what to do with it.
-            let _ = read(message, &mut main);
-        }
-        let ours = match main.content {
-            HeardMainContent::Oxi(HeardMessage::Request(request)) => request,
-            _ => Request::Unknown,
-        };
+        // It was read a moment ago, to know what to do with it.
+        let asked = asked(&*self.inboxes[index]).unwrap_or(Asked::Ours(Request::Unknown));
+        let ours = if let Asked::Ours(request) = asked { request } else { Request::Unknown };
         Some(match step {
-            Step::Do { ticket, who, has_more } => {
-                let asked = if ours == Request::Unknown { Asked::Old(main.content) } else { Asked::Ours(ours) };
-                Order::Do { ticket, who, asked, has_more }
-            }
+            Step::Do { ticket, who, has_more } => Order::Do { ticket, who, asked, has_more },
             Step::Start { job, who, .. } => Order::Start { job, who, asked: ours },
-            Step::Draw { .. } => match main.content {
-                HeardMainContent::GuiScreenFrame(picture) => Order::Draw(picture),
+            Step::Draw { .. } => match asked {
+                Asked::Old(HeardMainContent::GuiScreenFrame(picture)) => Order::Draw(picture),
                 _ => Order::Draw(ScreenFrame::default()),
             },
             Step::Other(order) => order,
         })
     }
 
+    /// Leaves the request of this [`Order::Do`] where it is, for whoever takes a while with it: a file that goes to the
+    /// card comes from there, and nobody holds the link meanwhile. [`Link::kept`] reads it, until [`Link::let_go`] or until
+    /// nobody waits for it any more. Nothing else of that program is heard before.
+    pub fn keep(&mut self, ticket: Ticket, has_more: bool) {
+        if let Some(index) = self.given.take_if(|index| *index == ticket.session.index) {
+            self.kept[index] = Some((ticket, has_more));
+        }
+    }
+
+    /// What [`Link::keep`] kept of the program in this place, and whether another part of it comes.
+    pub fn kept(&self, place: usize) -> Option<(Ticket, Asked<'_>, bool)> {
+        let (ticket, has_more) = (*self.kept.get(place)?)?;
+        let asked = asked(&*self.inboxes[place])?;
+        self.waits_for(ticket).then_some((ticket, asked, has_more))
+    }
+
+    /// Answers a request of ours that was kept, with all that it carries at hand. `answer` hears who asked, and gives the
+    /// answer once. It is not called before there is room for the longest one, so it does what was asked for only once.
+    /// True when there was such a request, and then it is over.
+    pub fn answer(&mut self, place: usize, answer: impl FnOnce(Who, &Request<'_>, &mut dyn FnMut(Reply<'_>))) -> bool {
+        let Some((ticket, _)) = self.kept.get(place).copied().flatten() else { return false };
+        if !self.waits_for(ticket) || !self.state.sessions[place].outbox.is_empty() {
+            return false;
+        }
+        let Some(Asked::Ours(request)) = asked(&*self.inboxes[place]) else { return false };
+        let who = self.state.who(place);
+        let state = &mut self.state;
+        let mut result = Err(NotSaid::TooLong);
+        answer(who, &request, &mut |reply| result = state.reply(ticket, reply));
+        if result == Err(NotSaid::TooLong) {
+            // What does not fit in any message is a mistake of the device, and its program does not wait for it forever.
+            let _ = self.state.reply(ticket, Reply::Problem(problem(ProblemCode::Failed)));
+        }
+        self.let_go(ticket);
+        true
+    }
+
+    /// What was kept of this request was used, and the next one of that program can come once this one is answered.
+    pub fn let_go(&mut self, ticket: Ticket) {
+        let place = ticket.session.index;
+        if self.kept[place].take_if(|(kept, _)| *kept == ticket).is_some() {
+            self.inboxes[place].clear();
+        }
+    }
+
+    /// Whether anybody still waits for the answer, or for the next part of the file.
+    pub fn waits_for(&self, ticket: Ticket) -> bool {
+        let session = &self.state.sessions[ticket.session.index];
+        session.is(ticket.session) && session.tickets().contains(&Some(ticket))
+    }
+
     fn release(&mut self) {
         if let Some(index) = self.given.take() {
             self.inboxes[index].clear();
+        }
+        for place in 0..SESSIONS {
+            if let Some((ticket, _)) = self.kept[place]
+                && !self.waits_for(ticket)
+            {
+                self.let_go(ticket);
+            }
         }
     }
 
@@ -438,7 +492,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
             let mut went_on = false;
             for offset in 0..SESSIONS {
                 let index = (self.state.turn + offset) % SESSIONS;
-                let heard = self.state.hear(index, self.inboxes[index].frame()).unwrap_or(Heard::Waits);
+                let frame = if self.kept[index].is_some() { Frame::Coming } else { self.inboxes[index].frame() };
+                let heard = self.state.hear(index, frame).unwrap_or(Heard::Waits);
                 match heard {
                     Heard::Waits => continue,
                     Heard::Done => self.inboxes[index].clear(),
@@ -511,25 +566,8 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
     }
 
     /// Answers a request of ours, in any order.
-    pub fn reply(&mut self, ticket: Ticket, mut reply: Reply<'_>) -> Result<(), NotSaid> {
-        let is_locked = self.state.is_locked;
-        let job = self.state.jobs.running().map_or(0, |job| job.number);
-        let session = self.state.session(ticket.session).ok_or(NotSaid::Gone)?;
-        if let Reply::Status(status) = &mut reply {
-            let is_shut_out = session.is_shut_out(is_locked);
-            status.is_locked = is_locked;
-            status.job = if is_shut_out { 0 } else { job };
-            status.has_card &= !is_shut_out;
-        }
-        if !session.pending.contains(&Some(ticket)) {
-            return Err(NotSaid::Gone);
-        }
-        session.reply(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
-        session.finish(ticket);
-        if let Reply::Problem(problem) = reply {
-            self.state.history.went_wrong(ticket.entry, problem.code);
-        }
-        Ok(())
+    pub fn reply(&mut self, ticket: Ticket, reply: Reply<'_>) -> Result<(), NotSaid> {
+        self.state.reply(ticket, reply)
     }
 
     /// Answers with a reply that was written down first, because what was asked for lies in the memory of the link until
@@ -845,6 +883,50 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
         self.state.sessions.iter().any(|session| session.is_open && !session.is_ending && session.way == way)
     }
 
+    /// Whether the person let whoever is there act, as long as the cable is in. It is a program that cannot say who it is.
+    pub fn is_allowed(&self, way: ActorWay) -> bool {
+        self.state.strangers[way as usize] == Some(true)
+    }
+
+    /// The person takes that yes back. What those programs do ends now, and the next one has to ask.
+    pub fn disallow(&mut self, way: ActorWay) {
+        self.ask_again(way);
+        for index in 0..SESSIONS {
+            let session = &self.state.sessions[index];
+            if session.is_open && session.way == way && session.paired.is_none() && session.manners.asks {
+                self.state.revoke(index, ProblemCode::NotPaired);
+            }
+        }
+    }
+
+    /// How the program in this session calls itself, or how it did when the person let it in. None when it never said it.
+    pub fn program(&self, session: SessionId) -> Option<Program> {
+        let index = self.state.sessions.iter().position(|open| open.is(session))?;
+        Some(self.state.who(index).program).filter(|program| !program.is_empty())
+    }
+
+    /// The way by which the program with this place in [`Link::pairings`] is connected, if it is.
+    pub fn way_of(&self, pairing: usize) -> Option<ActorWay> {
+        let is_it =
+            |session: &Session| session.is_open && !session.is_ending && session.paired == Some(Paired(pairing));
+        self.state.sessions.iter().find(|session| is_it(session)).map(|session| session.way)
+    }
+
+    /// Whether a job of the program with this name is not over yet.
+    pub fn has_job(&self, program: &str) -> bool {
+        self.state.jobs.running().and_then(|job| job.by).is_some_and(|by| by.who.program.as_str() == program)
+    }
+
+    /// Whether what an [`Entry`] tells of still goes on.
+    pub fn goes_on(&self, entry: &Entry) -> bool {
+        self.state.jobs.running().is_some_and(|job| job.entry == entry.number)
+    }
+
+    /// Whether a program wants to hear when something changes, such as the screen.
+    pub fn is_followed(&self) -> bool {
+        self.state.sessions.iter().any(|session| session.is_open && session.follows.is_some())
+    }
+
     /// Whether a program gets the pictures of the display as they come. The person has to see that.
     pub fn is_watched(&self) -> bool {
         let is_locked = self.state.is_locked;
@@ -862,6 +944,27 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
 impl<const SESSIONS: usize> State<'_, SESSIONS> {
     fn session(&mut self, id: SessionId) -> Option<&mut Session> {
         self.sessions.get_mut(id.index).map(|session| &mut **session).filter(|session| session.is(id))
+    }
+
+    fn reply(&mut self, ticket: Ticket, mut reply: Reply<'_>) -> Result<(), NotSaid> {
+        let is_locked = self.is_locked;
+        let job = self.jobs.running().map_or(0, |job| job.number);
+        let session = self.session(ticket.session).ok_or(NotSaid::Gone)?;
+        if let Reply::Status(status) = &mut reply {
+            let is_shut_out = session.is_shut_out(is_locked);
+            status.is_locked = is_locked;
+            status.job = if is_shut_out { 0 } else { job };
+            status.has_card &= !is_shut_out;
+        }
+        if !session.pending.contains(&Some(ticket)) {
+            return Err(NotSaid::Gone);
+        }
+        session.reply(ticket.command_id, reply).map_err(|full| session.not_said(full))?;
+        session.finish(ticket);
+        if let Reply::Problem(problem) = reply {
+            self.history.went_wrong(ticket.entry, problem.code);
+        }
+        Ok(())
     }
 
     fn id(&self, index: usize) -> SessionId {
@@ -1835,6 +1938,17 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             self.stop_job(ProblemCode::LinkLost);
         }
     }
+}
+
+/// What is in there, once all of it came.
+fn asked(inbox: &Inbox) -> Option<Asked<'_>> {
+    let Frame::Whole(message) = inbox.frame() else { return None };
+    let mut main = HeardMain::default();
+    read(message, &mut main).ok()?;
+    Some(match main.content {
+        HeardMainContent::Oxi(HeardMessage::Request(request)) => Asked::Ours(request),
+        content => Asked::Old(content),
+    })
 }
 
 /// A name that can be shown in a question. One that is empty, or that has letters that look like others, cannot.

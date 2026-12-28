@@ -2,7 +2,9 @@
 
 use core::ops::ControlFlow;
 
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Operation, Page, Wrong,
+};
 use oxiflipper_hash::Md5;
 use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, Storage, System};
 
@@ -676,6 +678,10 @@ impl<C: Card> Commands for FileCommands<C> {
             Run::Remove | Run::Rename | Run::Migrate(_) | Run::Extract(_) => Effect::Replaces,
             Run::Format(_) => Effect::Critical,
         }
+    }
+
+    fn needs_yes(run: &Run<C::Format>) -> Option<Operation> {
+        matches!(run, Run::Format(_)).then_some(Operation::CardFormat)
     }
 
     fn hears(run: &Run<C::Format>) -> Hears {

@@ -17,6 +17,7 @@ use crate::{
     shown::{Eye, Seen},
     words::Both,
 };
+use oxiflipper_stays::Stays;
 
 const HAS_IT: Both = Both("It has the display", "Está com a tela");
 const COMES_HERE: Both = Both("What it shows comes here", "O que ele mostra vem aqui");
@@ -32,7 +33,9 @@ const REPEAT: u32 = 150;
 /// 128 by 64 dots, row by row, with the first dot in the lowest bit.
 pub const LENT_PICTURE: usize = 1024;
 
-pub(super) struct Lent {
+/// What there is of it for as long as it lasts. The [`App`] has it, in the memory where the open areas are.
+#[derive(Default, Stays)]
+pub struct Lent {
     who: Text<32>,
     way: ActorWay,
     /// Since when the person sees it.
@@ -43,7 +46,7 @@ pub(super) struct Lent {
 }
 
 /// A key that went down for the program.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Stays)]
 struct Down {
     key: InputKey,
     since: u32,
@@ -52,6 +55,7 @@ struct Down {
 }
 
 /// What the keys say to the program, until its link has room for it.
+#[derive(Default, Stays)]
 struct Handed {
     /// By what the key is on the device.
     down: [Option<Down>; Key::ALL.len()],
@@ -60,8 +64,6 @@ struct Handed {
 }
 
 impl Handed {
-    const NONE: Self = Self { down: [None; _], events: [None; _] };
-
     fn say(&mut self, key: InputKey, r#type: InputType) -> bool {
         // The end of each key that is down has a place, however long the program hears nothing.
         let kept = if r#type == InputType::Release { 0 } else { Key::ALL.len() };
@@ -124,12 +126,12 @@ impl<A: App> Shell<A> {
             if self.refused.is_some() {
                 return Err(ProblemCode::StoppedByPerson);
             }
-            if self.lent.is_some() || self.scene.is_some() {
+            if self.is_lent || self.scene.is_some() || !self.app.lend() {
                 return Err(ProblemCode::Busy);
             }
         } else {
             self.admit(0)?;
-            if self.is_covered() || self.app.nature().goes_on() || self.nature().is_sending() {
+            if self.is_covered() || self.app.nature().goes_on() || self.nature().is_sending() || !self.app.lend() {
                 return Err(ProblemCode::Busy);
             }
             // It comes again when the program is done.
@@ -137,8 +139,10 @@ impl<A: App> Shell<A> {
             self.quiet();
             self.acts();
         }
-        let who = Text::of(who);
-        self.lent = Some(Lent { who, way, since: self.now, is_read: false, picture: None, keys: Handed::NONE });
+        self.is_lent = true;
+        if let Some(lent) = self.app.lent_mut() {
+            (lent.who, lent.way, lent.since) = (Text::of(who), way, self.now);
+        }
         (self.changed, self.is_stale) = (self.now, true);
         self.settle();
         self.fingers.forget();
@@ -147,7 +151,7 @@ impl<A: App> Shell<A> {
 
     /// A picture of the program that has the display. It is nothing when none has it any more.
     pub fn draws(&mut self, picture: &[u8; LENT_PICTURE]) {
-        if let Some(lent) = &mut self.lent {
+        if let Some(lent) = self.app.lent_mut() {
             lent.picture = Some(*picture);
             self.is_stale |= lent.is_read;
         }
@@ -155,9 +159,10 @@ impl<A: App> Shell<A> {
 
     /// The program gave the display back, or its link ended. The person finds the screen where they were.
     pub fn lent_is_over(&mut self) {
-        if self.lent.take().is_none() {
+        if !self.is_lent {
             return;
         }
+        self.end_lent();
         if self.is_covered() {
             self.is_stale = true;
         } else if self.guests.is_on() {
@@ -171,13 +176,13 @@ impl<A: App> Shell<A> {
     /// Whether something of the device is over the display that a program has. Then Back is for that, and takes nothing
     /// from the program: whoever stops programs at the link with Back asks here first.
     pub fn is_over_lent(&self) -> bool {
-        self.lent.is_some() && !self.is_lent_in_front()
+        self.is_lent && !self.is_lent_in_front()
     }
 
     /// Gives the program what the keys said, in order, until `give` is false because there is no room at its link. The
     /// rest is there the next time.
     pub fn give_keys(&mut self, mut give: impl FnMut(InputKey, InputType) -> bool) {
-        let Some(lent) = &mut self.lent else { return };
+        let Some(lent) = self.app.lent_mut() else { return };
         while let Some((key, r#type)) = lent.keys.events[0] {
             if !give(key, r#type) {
                 return;
@@ -191,12 +196,17 @@ impl<A: App> Shell<A> {
 
     pub(super) fn is_lent_in_front(&self) -> bool {
         let is_under = self.locked.is_some() || self.panel.is_some() || self.scene.is_some();
-        self.lent.is_some() && !is_under && !self.guests.is_on()
+        self.is_lent && !is_under && !self.guests.is_on()
+    }
+
+    fn end_lent(&mut self) {
+        self.is_lent = false;
+        self.app.end_lent();
     }
 
     /// Whether the screens are out of sight, also when something that came by itself is over what covers them.
     pub(super) fn is_behind(&self) -> bool {
-        self.is_locked() || self.lent.is_some()
+        self.is_locked() || self.is_lent
     }
 
     /// Back went down. It says whether that took the display from a program. The program is refused for a while, as after
@@ -205,7 +215,7 @@ impl<A: App> Shell<A> {
         if !self.is_lent_in_front() {
             return false;
         }
-        self.lent = None;
+        self.end_lent();
         (self.refused, self.acted) = (Some(self.now), None);
         self.take_from_program();
         self.uncover();
@@ -221,21 +231,21 @@ impl<A: App> Shell<A> {
         (self.used, self.lit, self.is_delayed) = (self.now, Some(self.now), false);
         // Its picture stays as it was made, and so do its keys, unless all of it is the other way round.
         let turn = if self.settings.turn == Turn::LeftHanded { Turn::LeftHanded } else { Turn::Landscape };
-        if let Some(lent) = self.lent.as_mut().filter(|lent| lent.is_read) {
+        if let Some(lent) = self.app.lent_mut().filter(|lent| lent.is_read) {
             lent.keys.press(pressed, named(turn.key(pressed)), self.now);
         }
         true
     }
 
     pub(super) fn lift_lent(&mut self, pressed: Key) {
-        if let Some(lent) = &mut self.lent {
+        if let Some(lent) = self.app.lent_mut() {
             lent.keys.lift(pressed);
         }
     }
 
     pub(super) fn go_on_lent(&mut self) {
         let (is_in_front, now) = (self.is_lent_in_front(), self.now);
-        let Some(lent) = &mut self.lent else { return };
+        let Some(lent) = self.app.lent_mut() else { return };
         if !is_in_front {
             lent.keys.let_go();
             if !lent.is_read {

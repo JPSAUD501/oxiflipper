@@ -182,6 +182,11 @@ impl Own {
         self.identity.name()
     }
 
+    /// A program asked for this, and may.
+    pub fn end(&self, end: End) {
+        self.end.set(Some(end));
+    }
+
     /// What a program asked for, once everything was said that it waits for.
     pub fn take_end(&self) -> Option<End> {
         self.end.take()
@@ -430,13 +435,8 @@ impl Device for Asked {
     }
 
     fn end(&mut self, end: End) -> bool {
-        // No message looks yet at what an update left on the card. And all that the person set only goes when they say so
-        // themselves, on a screen that says what is lost.
-        let can = !matches!(end, End::Update | End::FactoryReset);
-        if can {
-            self.0.end.set(Some(end));
-        }
-        can
+        self.0.end(end);
+        true
     }
 
     fn light(&mut self, light: Light, level: u8) {
