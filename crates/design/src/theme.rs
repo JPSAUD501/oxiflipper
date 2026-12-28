@@ -273,8 +273,7 @@ impl<'f> Canvas<'f> {
         self.write_ours(text, x, y, align, weight);
     }
 
-    /// Writes with the top of the capitals at `y`.
-    pub fn write(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
+    pub(crate) fn write_here(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight) {
         match weight.face() {
             Some(face) => self.write_as(text, x, y, align, weight, face),
             None => self.write_ours(text, x, y, align, weight),

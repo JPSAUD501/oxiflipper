@@ -294,7 +294,8 @@ impl Room {
             }
             (Work::Look(work), _) => {
                 let (files, bench) = (&mut Files::new(desk), &mut memory.bench);
-                let tools = look::Tools { files, bench, backlight: &self.device.backlight, fitting: self.wardrobe.fitting() };
+                let tools =
+                    look::Tools { files, bench, backlight: &self.device.backlight, fitting: self.wardrobe.fitting() };
                 let tell = running.tell();
                 let done = stop.race(|| look::work(&work, permit.as_ref(), tools, &tell)).await;
                 done.map_or(Ending::Stopped, ended)

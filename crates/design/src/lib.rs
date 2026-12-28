@@ -25,6 +25,7 @@ mod icons;
 mod keyboard;
 mod keys;
 mod launcher;
+mod lent;
 mod letters;
 mod line;
 mod list;

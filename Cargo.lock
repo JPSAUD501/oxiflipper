@@ -3068,6 +3068,7 @@ dependencies = [
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
+ "oxiflipper-design",
  "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-ports",

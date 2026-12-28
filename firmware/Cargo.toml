@@ -47,7 +47,7 @@ oxiflipper-catalog.workspace = true
 oxiflipper-cc1101 = { path = "../crates/cc1101" }
 oxiflipper-choices.workspace = true
 oxiflipper-console.workspace = true
-oxiflipper-design.workspace = true
+oxiflipper-design = { workspace = true, features = ["lends"] }
 oxiflipper-device.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true

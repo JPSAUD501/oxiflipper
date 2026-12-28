@@ -1064,12 +1064,6 @@ impl Canvas<'_> {
         }
     }
 
-    /// Writes on as many lines as it takes, and says how many. What happens when the area is too small for it depends
-    /// on whose words they are: see [`Label`].
-    pub fn write_lines<'a>(&mut self, label: impl Into<Label<'a>>, area: Area, align: Align, weight: Weight) -> i32 {
-        self.write_label(label.into(), area, align, weight)
-    }
-
     /// Writes what OK acts on. A name that is longer than its lines goes by, one line after the other, and stays at its
     /// end. On a single line both of its ends stay. Until then nothing that takes a held key is offered. With no line
     /// at all for it the picture is broken.
@@ -1132,7 +1126,13 @@ impl Canvas<'_> {
         most
     }
 
-    fn write_label(&mut self, Label { text, rule }: Label<'_>, area: Area, align: Align, weight: Weight) -> i32 {
+    pub(crate) fn write_label(
+        &mut self,
+        Label { text, rule }: Label<'_>,
+        area: Area,
+        align: Align,
+        weight: Weight,
+    ) -> i32 {
         // An area can be taller than the display when what is over it had no room.
         let most = (area.height / LINE).min(TOO_MANY as i32 - 1);
         // Nobody sees the spaces around our words.
