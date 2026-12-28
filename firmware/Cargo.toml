@@ -33,6 +33,7 @@ oxiflipper-app.workspace = true
 oxiflipper-archive.workspace = true
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-infrared = { path = "../areas/infrared" }
+oxiflipper-area-login = { path = "../areas/login" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
 oxiflipper-calls.workspace = true

@@ -45,7 +45,8 @@ def end_when_stopped() -> None:
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
     `given` are options of its `run`. `flash` is what the chip had before, from `off`, `card` is the image of an SD card, and
-    keeps what is written to it, `keys` are the ones in the slots of the chip that the factory leaves empty, and `parts` are
+    keeps what is written to it, `keys` are the ones in slots of the chip, in the place of what the factory puts
+    there or in one that it leaves empty, and `parts` are
     options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
@@ -79,6 +80,10 @@ class Trial:
             (self.device / "flash.img").write_bytes(flash)
         if keys:
             self._fill_slots(keys)
+        if card:
+            (self.device / "sd.img").symlink_to(card.absolute())
+        else:
+            given = ("--no-sd", *given)
         self.scratch = tempfile.TemporaryDirectory(prefix="trial-")
         self.said = Path(self.scratch.name) / "said"
         self.monitor = None

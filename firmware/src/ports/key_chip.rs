@@ -3,7 +3,8 @@
 //! What the security key needs of the chip: random numbers, the keys that nobody can read, and signatures.
 
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_ports::{KeySlot, Keys, NoCipher, Random};
+use oxiflipper_area_login::job::KeyChip;
+use oxiflipper_ports::{KeySlot, Keys, NoCipher, Permit, Random};
 use oxiflipper_u2f::{Chip, ChipFault, Slot};
 
 use crate::curve::PrivateKey;
@@ -59,6 +60,14 @@ impl Chip for LoginChip<'_> {
     ) -> Result<Option<[u8; 64]>, ChipFault> {
         let key = PrivateKey::new(private).ok_or(ChipFault::Failed)?;
         Ok(key.sign(digest, number).await)
+    }
+}
+
+impl KeyChip for LoginChip<'_> {
+    /// It only looks whether a key is there, and an empty place stays empty: what fills it does so for good, and that is
+    /// not made yet.
+    async fn fill_own(&mut self, _: &impl Permit) -> Result<(), ChipFault> {
+        self.encrypt(Slot::Own, &[0; 16], &mut [0; 16]).await
     }
 }
 

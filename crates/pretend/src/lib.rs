@@ -120,7 +120,7 @@ impl Device {
             person: Person::new(),
             battery: Battery::new(),
             disk: Disk::new(),
-            cable: Cable::new(),
+            cable: Cable::new(clock.clone()),
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(),
             header: Header::default(),

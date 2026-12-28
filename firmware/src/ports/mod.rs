@@ -21,6 +21,7 @@ pub mod ear;
 pub mod emitter;
 pub mod files;
 pub mod gps;
+pub mod key_cable;
 pub mod key_chip;
 pub mod keyboard;
 pub mod links;

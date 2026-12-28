@@ -83,8 +83,10 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
-#[path = "../src/jobs/mod.rs"]
-mod jobs;
+#[path = "../src/jobs"]
+mod jobs {
+    pub mod files;
+}
 #[path = "../src/keys.rs"]
 mod keys;
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -138,6 +140,9 @@ mod strip;
 mod time;
 #[path = "../src/turns.rs"]
 mod turns;
+#[path = "../src/urgent.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod urgent;
 #[path = "../src/usb.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod usb;
@@ -513,7 +518,7 @@ async fn interface(seat: Seat) {
 
         match contacts.read(keys.closed()) {
             Some((key, true)) => {
-                power::used();
+                power::used(now);
                 pressed = Some(now);
                 shell.down(key, millis(now));
             }

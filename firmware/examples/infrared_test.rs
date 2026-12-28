@@ -46,7 +46,6 @@ use oxiflipper_ui::{
     Ending, Order, Place, SdCard, Settings, Shell, Told, Work as _,
     oxi::{Effect, ProblemCode, ScreenContent},
 };
-use oxiflipper_update::Workspace;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -79,16 +78,19 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
-#[path = "../src/jobs/mod.rs"]
-mod jobs;
-#[path = "../src/kept.rs"]
-mod kept;
+#[path = "../src/jobs"]
+mod jobs {
+    pub mod files;
+    pub mod infrared;
+}
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
@@ -246,8 +248,8 @@ static ENDING: Signal<CriticalSectionRawMutex, Option<Ending>> = Signal::new();
 static DROP: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static OTHER: Signal<CriticalSectionRawMutex, bool> = Signal::new();
 
-/// A work, and what its area keeps for it. The first screen keeps nothing.
-type Doing = (Order<Work>, Option<Held>);
+/// A work, the part of its area that does it, and what the area keeps for it. The first screen keeps nothing.
+type Doing = (Order<Work>, u8, Option<Held>);
 
 struct Jobs {
     runner: Runner<Doing, Found, 2>,
@@ -307,11 +309,11 @@ async fn begin(parts: Parts) {
     let keeper = card_keeper(card, shared);
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let ports::files::Desks { front, .. } = platform::card::start(tasks, keeper, &Ticking);
+    let ports::files::Desks { front, image, .. } = platform::card::start(tasks, keeper, &Ticking);
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let jobs: &Jobs =
         defmt::unwrap!(cortex_m::singleton!(: Jobs = Jobs { runner: Runner::new(), back: RefCell::new(None) }));
-    tasks.spawn(defmt::unwrap!(work(jobs, shared, front, arena)));
+    tasks.spawn(defmt::unwrap!(work(jobs, shared, front, image, arena)));
     tasks.spawn(defmt::unwrap!(another()));
     tasks.spawn(defmt::unwrap!(outside()));
     tasks.spawn(defmt::unwrap!(interface(jobs, arena, keeper, shared, display, panel, keys)));
@@ -319,14 +321,14 @@ async fn begin(parts: Parts) {
 
 /// The task that has the drivers.
 #[embassy_executor::task]
-async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, arena: &'static Arena) {
-    let mut desk = desk;
+async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image: OwnDesk, arena: &'static Arena) {
+    let (mut desk, mut image) = (desk, image);
     let memory = cortex_m::singleton!(
         : [[AtomicU32; jobs::infrared::PLACES]; 2] = [const { [const { AtomicU32::new(0) }; jobs::infrared::PLACES] }; 2]
     );
     let mut rings = Rings::new(defmt::unwrap!(memory));
     loop {
-        let (running, (Order { work, permit, place, .. }, mut held)) = jobs.runner.next().await;
+        let (running, (Order { work, permit, place, .. }, part, mut held)) = jobs.runner.next().await;
         DROP.reset();
         let (stop, clock) = (running.stop(), &Ticking);
         let ending = match (&work, &mut held) {
@@ -341,9 +343,9 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, arena
             }
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
-                let worker = oxiflipper_area_files::Worker { card: desk.card(), clock, stop, tell: &tell };
-                let mut space = defmt::unwrap!(kept::Kept::new(arena, || const { Workspace::new() }));
-                running.run(clock, || worker.run(work, held, permit.as_ref(), &mut space)).await
+                let (card, image) = (desk.card(), image.card());
+                let job = || jobs::files::work(part, work, permit.as_ref(), card, image, arena, held, stop, &tell);
+                running.run(clock, job).await
             }
             (Work::Home(work), _) => {
                 let tell = running.tell();
@@ -570,6 +572,7 @@ fn go_on(shell: &mut Shell<System>, jobs: &Jobs, number: &mut u32, why: Why) {
     let next = *number + 1;
     let Some(order) = shell.order(|_| Some(next)) else { return };
     *number = next;
+    let part = order.work.part.part;
     let Some(order) = shell.whole(order) else {
         shell.tell(next, Told::Over(Ending::Stopped));
         return;
@@ -584,7 +587,7 @@ fn go_on(shell: &mut Shell<System>, jobs: &Jobs, number: &mut u32, why: Why) {
     REPORT.began.fetch_add(1, Relaxed);
     let held = shell.lend(order.place);
     // Nobody else has any of the hardware here, and no job goes on.
-    if jobs.runner.start(Job { number: next, effect, needs, work: (order, held) }).is_err() {
+    if jobs.runner.start(Job { number: next, effect, needs, work: (order, part, held) }).is_err() {
         shell.tell(next, Told::Over(Ending::Failed(ProblemCode::Busy)));
     }
 }
