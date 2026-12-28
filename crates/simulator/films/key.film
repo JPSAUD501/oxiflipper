@@ -15,11 +15,9 @@ press ok
 wait 300
 screen ibutton.saved
 wait 1700
-screen home.read
-press right x3
 screen home.cards
 wait 500
-press down ok
+press ok
 wait 200
 screen ibutton.ready
 wait 900

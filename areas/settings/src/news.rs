@@ -21,7 +21,7 @@ pub struct News {
 
 impl News {
     /// More than all areas have together, and `crates/catalog` proves it.
-    pub const MOST: usize = 192;
+    pub const MOST: usize = 208;
 
     /// They are news from here on. Make it once the settings of the person are there.
     pub fn new<A: App>(shell: &Shell<A>) -> Self {

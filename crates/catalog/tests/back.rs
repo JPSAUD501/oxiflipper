@@ -909,6 +909,8 @@ impl<'a> Play<'a> {
         self.is_ending = false;
         self.worker = Worker::IsAway(0);
         self.rest();
+        // It may be on its way to turning off.
+        self.wait(CLOSING);
         self.shell.settings.lock.after = LockAfter::Never;
         if self.shell.is_off() {
             return self.is_quiet();

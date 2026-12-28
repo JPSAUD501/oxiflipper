@@ -45,7 +45,8 @@ use oxiflipper_ports::{Files, Folder, Pool, SerialPins, codes::Cipher};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    BadCard, Ending, Language, Order, Permit, Place, SdCard, Settings, Shell, Told, Work as _, settings::LockAfter,
+    BadCard, Ending, Language, NewNames, Order, Permit, Place, SdCard, Settings, Shell, Told, Work as _,
+    settings::LockAfter,
 };
 use panic_probe as _;
 
@@ -100,6 +101,8 @@ mod ports {
     pub mod radio_desk;
     pub mod random;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -408,7 +411,7 @@ impl Works<'_> {
                             ears: &mut ears,
                             random: self.pool,
                             permit: permit.as_ref(),
-                            language: Language::English,
+                            names: NewNames::START,
                             change: &|| changes.take().map(|todo| todo.work),
                         };
                         subghz::work(part, &work, tools, held, stop, &tell).await

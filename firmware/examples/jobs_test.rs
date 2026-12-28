@@ -238,7 +238,7 @@ mod areas {
     async fn listen(running: &Running<'_>, bench: &mut Bench, breaks: bool) -> Ending {
         let Some(frequency) = Frequency::new(REMOTE) else { return Ending::Failed(ProblemCode::Unsupported) };
         let radio = inside(wires!(bench).for_subghz(), &mut bench.subghz_select, &mut bench.subghz_antenna);
-        let receiving = radio.tune(&Preset::AM650, frequency).and_then(|tuned| tuned.isolate().receive());
+        let receiving = radio.tune(&Preset::AM650, frequency).and_then(|tuned| tuned.isolate(true).receive());
         let Ok(_receiving) = receiving else { return Ending::Failed(ProblemCode::Failed) };
         go_on(running, breaks).await
     }

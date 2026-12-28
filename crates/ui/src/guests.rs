@@ -600,6 +600,15 @@ impl Guests {
         }
     }
 
+    /// How long after `now` the number of one that counts down is another one.
+    pub fn next_count(&self, now: u32) -> Option<u32> {
+        let (on, arrival) = self.here()?;
+        let counts = matches!(on.stage, Stage::Asks { .. }) && arrival.guest.counts_down();
+        let lasts = arrival.guest.lasts().filter(|_| counts)?;
+        let left = lasts.checked_sub(now.wrapping_sub(on.since)).filter(|left| *left > 0)?;
+        Some((left - 1) % 1000 + 1)
+    }
+
     /// Its time is over. `is_touched` is whether a key is down, for what is there.
     pub fn tick(&mut self, now: u32, is_touched: bool) -> Next {
         self.count_down(now);

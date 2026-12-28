@@ -190,7 +190,9 @@ impl<A: App> Shell<A> {
         let waits = self.is_stale.then_some(STEP);
         // Another picture may be ready behind the words of the lock.
         let behind = self.goes_on(Beside::Lock).then_some(STEP);
-        [moves, is_moving.then_some(step), waits, behind].into_iter().flatten().min()
+        let counts = self.guests.next_count(self.drawn);
+        let refuses = self.locked.as_ref().and_then(|locked| locked.refuses_for(self.drawn));
+        [moves, is_moving.then_some(step), waits, behind, counts, refuses].into_iter().flatten().min()
     }
 
     pub(super) fn is_picture_due(&self) -> bool {

@@ -454,6 +454,11 @@ impl Locked {
         self.screen = Screen::Erased(what);
     }
 
+    /// How long after `now` it stops to say that another key opens it.
+    pub fn refuses_for(&self, now: u32) -> Option<u32> {
+        self.tried.map(|since| REFUSING.saturating_sub(now.wrapping_sub(since)))
+    }
+
     /// Whether it stops to say now that another key opens it.
     pub fn stops_refusing(&mut self, now: u32) -> bool {
         self.tried.take_if(|since| now.wrapping_sub(*since) >= REFUSING).is_some()
