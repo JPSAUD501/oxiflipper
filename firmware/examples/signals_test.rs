@@ -233,6 +233,7 @@ impl InTheArena {
 }
 
 /// Room for one of these in the arena, and nobody else's from then on.
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn place<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
     let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
     let mut place = block.start().cast::<MaybeUninit<T>>();

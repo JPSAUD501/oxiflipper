@@ -285,9 +285,8 @@ fn start() {
     let board = board::Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper = defmt::unwrap!(singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(shared, keeper, board.keys)));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(shared, board.card, board.keys)));
 }
 
 /// A work, on its way to who does it.
@@ -323,11 +322,18 @@ struct Room {
     arena: &'static Arena,
 }
 
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
+
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
-async fn begin(shared: &'static Shared, keeper: &'static card::Keeper, keys: keys::Wires) {
+async fn begin(shared: &'static Shared, card: board::Card, keys: keys::Wires) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let keeper = card_keeper(card, shared);
     let users: &Users = defmt::unwrap!(singleton!(: Users = Users::new()));
     let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let adapter: &Adapter<Quiet> = defmt::unwrap!(singleton!(: Adapter<Quiet> = Adapter::new(users, DEVICE, Quiet)));
@@ -448,6 +454,7 @@ async fn beside(room: &'static Room) {
 /// In the arena, because the RAM that is always there has no room for it here. Not in the task, which would need the room
 /// for it on the stack each time that it runs.
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;

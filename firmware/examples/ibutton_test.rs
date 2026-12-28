@@ -193,6 +193,7 @@ impl Deref for InTheArena {
 }
 
 /// Room for one of these in the arena, and nobody else's from then on.
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn place<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
     let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
     let mut place = block.start().cast::<MaybeUninit<T>>();
@@ -262,7 +263,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     display: display::Wires,
     panel: Panel,
     keys: keys::Wires,
@@ -275,11 +276,16 @@ fn start() {
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     radios::rest(&mut *defmt::unwrap!(shared.bench.try_take()));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, keys: board.keys };
+    let parts =
+        Parts { shared, card: board.card, display: board.display, panel: board.identity.panel, keys: board.keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// What only tasks share is made here, as in the firmware.
@@ -287,7 +293,8 @@ fn start() {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, display, panel, keys } = parts;
+    let Parts { shared, card, display, panel, keys } = parts;
+    let keeper = card_keeper(card, shared);
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     REPORT.lie_in(arena);
     REPORT.start();
