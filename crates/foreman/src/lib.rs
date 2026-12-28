@@ -152,6 +152,10 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
             self.desk(spot).given.set(Some(Given::of(&order)));
             self.runners.change(number, order);
         }
+        self.end_unwanted(spot, number, shell);
+    }
+
+    fn end_unwanted<M: Memory>(&self, spot: Spot, number: u32, shell: &mut Shell<System<R, M>>) {
         if !shell.wants(number) {
             // Only what is in front goes on for as long as a key is down.
             let is_let_go = spot == Spot::Front && !shell.ends_at_once();
@@ -312,9 +316,11 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize, H> Foreman
 
 /// For a firmware with nothing beside the front, nothing lent and no programs. It hears the news with [`Shell::tell`].
 impl<R: Registry + OnLine<0>, const FACTS: usize> Foreman<R, FACTS, 0> {
-    /// The round of [`Foreman::round_with`], for the front alone.
+    /// The round of [`Foreman::round_with`], for the front alone. No work there goes on with another value yet.
     pub fn round<M: Memory>(&self, shell: &mut Shell<System<R, M>>) {
-        self.look_after(Spot::Front, shell);
+        if let Some(number) = self.front() {
+            self.end_unwanted(Spot::Front, number, shell);
+        }
         let number = self.last.get().wrapping_add(1).max(1);
         // Asked in any case, because the shell keeps a short press for when there is room.
         let Some(order) = shell.order(|_| self.front().is_none().then_some(number)) else { return };
@@ -330,11 +336,14 @@ impl<R: Registry + OnLine<0>, const FACTS: usize> Foreman<R, FACTS, 0> {
     /// See [`Foreman::work_with`].
     pub async fn work(
         &self,
-        spot: Spot,
+        _: Spot,
         clock: &dyn Clock,
         mut does: impl AsyncFnMut(&Running<'_, R, FACTS>, &Order<R::Work>) -> Ending,
     ) -> ! {
-        self.work_with(spot, clock, async |running, order, _| does(running, order).await).await
+        loop {
+            let (running, order) = self.runners.next().await;
+            self.front.ending.set(running.run(clock, || does(&running, &order)).await);
+        }
     }
 }
 
