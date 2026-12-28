@@ -18,8 +18,8 @@ use core::{
     fmt::{self, Write as _},
     future::Future,
     mem::{self, MaybeUninit, size_of},
-    ptr::addr_of,
-    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
+    ptr,
+    sync::atomic::{AtomicPtr, AtomicU8, AtomicU32, Ordering::Relaxed},
     task::{Context, Poll},
 };
 
@@ -45,6 +45,7 @@ use oxiflipper_ports::{
 use oxiflipper_ui::{
     Ending, Order, Place, SdCard, Settings, Shell, Told, Work as _,
     oxi::{Effect, ProblemCode, ScreenContent},
+    settings::{LockAfter, StaysLit},
 };
 use panic_probe as _;
 
@@ -265,8 +266,43 @@ fn LCD() {
     unsafe { EXECUTOR.on_interrupt() }
 }
 
+/// In words. What is always there leaves less beside it than all of this at once needs, so it is in the arena.
+const STACK: usize = 8 * 1024;
+/// What it is filled with at the start.
+const PAINT: u32 = 0xcccc_cccc;
+
+static END_OF_STACK: AtomicPtr<u32> = AtomicPtr::new(ptr::null_mut());
+static ARENA: AtomicPtr<Arena> = AtomicPtr::new(ptr::null_mut());
+
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    let arena: &'static mut Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    ARENA.store(arena, Relaxed);
+    let end = place::<[u64; STACK / 2]>(the_arena()).as_mut_ptr().cast::<u32>();
+    END_OF_STACK.store(end, Relaxed);
+    // SAFETY: the block is only for this, and nobody comes back to what is on the stack until now.
+    unsafe {
+        (0..STACK).for_each(|at| end.add(at).write_volatile(PAINT));
+        asm::bootstrap(end.add(STACK), go as *const u32)
+    }
+}
+
+fn the_arena() -> &'static Arena {
+    // SAFETY: `main` puts it there before anything else, for good, and nobody changes it by itself.
+    defmt::unwrap!(unsafe { ARENA.load(Relaxed).as_ref() })
+}
+
+/// Room for one of these in the arena, and nobody else's from then on.
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
+fn place<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
+    let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
+    let mut place = block.start().cast::<MaybeUninit<T>>();
+    mem::forget(block);
+    // SAFETY: the block is as large as one and lies as one has to. It is never given back, so nobody else gets it.
+    unsafe { place.as_mut() }
+}
+
+extern "C" fn go() -> ! {
     start();
     loop {
         asm::wfi();
@@ -310,7 +346,8 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, image, .. } = platform::card::start(tasks, keeper, &Ticking);
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let arena = the_arena();
+    arena.share();
     let jobs: &Jobs =
         defmt::unwrap!(cortex_m::singleton!(: Jobs = Jobs { runner: Runner::new(), back: RefCell::new(None) }));
     tasks.spawn(defmt::unwrap!(work(jobs, shared, front, image, arena)));
@@ -603,11 +640,11 @@ static SENDS: AtomicU32 = AtomicU32::new(0);
 #[inline(never)]
 #[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
-    let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System>>()));
-    let mut place = block.start().cast::<MaybeUninit<Shell<System>>>();
-    mem::forget(block);
-    // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
-    let shell = Shell::new_in(unsafe { place.as_mut() }, || System::new(Rooms(arena)), Settings::default());
+    // To look at what went out takes longer than the device waits for a key.
+    let mut settings = Settings::default();
+    settings.lock.after = LockAfter::Never;
+    settings.display.stays_lit = StaysLit::Always;
+    let shell = Shell::new_in(place(arena), || System::new(Rooms(arena)), settings);
     shell.condition = Some(platform::condition::now(&shell.settings.clock));
     shell.sd_card(SdCard::Reading);
     shell
@@ -665,15 +702,10 @@ impl fmt::Write for Pen {
 
 /// How much of the stack was never used, in bytes.
 fn stack_left() -> u32 {
-    unsafe extern "C" {
-        static _stack_start: u32;
-        static __euninit: u32;
-    }
-    /// What cortex-m-rt fills it with at the start.
-    const PAINT: u32 = 0xcccc_cccc;
-    let words = (addr_of!(__euninit) as u32..addr_of!(_stack_start) as u32).step_by(4);
+    let end = END_OF_STACK.load(Relaxed);
     // SAFETY: all of it is memory.
-    words.take_while(|at| unsafe { (*at as *const u32).read_volatile() } == PAINT).count() as u32 * 4
+    let is_free = |at: &usize| unsafe { end.add(*at).read_volatile() } == PAINT;
+    (0..STACK).take_while(is_free).count() as u32 * 4
 }
 
 /// The clock of the interface goes round every 49 days, which it allows for.

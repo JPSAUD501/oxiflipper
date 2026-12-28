@@ -124,6 +124,14 @@ class Report:
     def says(self, words: str) -> bool:
         return any(words in line for line in (self.title, *self.lines))
 
+    @property
+    def said_length(self) -> int:
+        return 0
+
+    def said(self, _: int) -> str:
+        """It keeps no list of what it said: this is what the screen says."""
+        return str(self)
+
     def __str__(self) -> str:
         return " / ".join((self.name, self.title, *self.lines))
 
@@ -246,7 +254,7 @@ class Remote(Signals):
 
     def open(self, remote: str) -> Report:
         """All the buttons of a remote, with the first one selected."""
-        self.go_to("Saved ones")
+        self.go_to("Saved")
         self.comes("files.pick")
         self.choose(remote)
         now = self.until(lambda report: report.name.startswith("infrared.remote"), f"the remote {remote}")
@@ -385,7 +393,7 @@ class Remote(Signals):
         self.press("back")
         self.comes("infrared.learned", f"{len(codes)} buttons")
         self.is_over_at_once("Back", STOPPED)
-        self.has_all("TV Living room", codes)
+        self.has_all("Living room TV", codes)
 
     def has_all(self, name: str, codes: list[Code]) -> None:
         saved = [code_of(signal) for signal in self.save_as(name)]
@@ -432,7 +440,7 @@ class Remote(Signals):
         codes.append(code)
         self.press("back")
         self.comes("infrared.learned", "4 buttons")
-        self.has_all("TV Bedroom", codes)
+        self.has_all("Bedroom TV", codes)
 
     def judge_code(self, what: str, play: Play | None, code: Code, lamp: str = "inside") -> None:
         """Its first frame, by the encoder of the emulator, which is not ours."""
@@ -562,7 +570,7 @@ class Remote(Signals):
         for name, (title, buttons) in LIBRARIES.items():
             signals = fe_ir.signals(str(self.libraries / f"{name}.ir"))
             for row, wanted in buttons.items():
-                self.go_to("Universal", title)
+                self.go_to("No remote", title)
                 self.comes("infrared.universal.keys")
                 self.plays()
                 self.choose(row)
@@ -575,14 +583,14 @@ class Remote(Signals):
                           if (fault := wrong(play, ways, frequency))]
                 self.expect(f"{title}, {row}: all {len(all_of_it)} go out", len(plays) == len(all_of_it) and not faults,
                             f"{len(plays)} did{', ' if faults else ''}{'; '.join(faults[:3])}")
-        self.go_to("Universal", "Monitor")
+        self.go_to("No remote", "Monitor")
         now = self.comes("infrared.problem")
         self.expect("a library that is not there is told", now.says("Library missing"), now)
         self.is_quiet("without a library")
 
     def stop_a_library(self) -> None:
         """OK when the TV answers, and the number that is told is the one that went out last."""
-        self.go_to("Universal", "TV")
+        self.go_to("No remote", "TV")
         self.comes("infrared.universal.keys")
         self.is_quiet("before OK")
         self.choose("Power")
@@ -721,9 +729,9 @@ class Remote(Signals):
         self.press("back")
         self.comes("infrared.learned", "2 buttons")
         self.card_is(True)
-        self.has_all("TV Office", [code for _, code in heard])
+        self.has_all("Office TV", [code for _, code in heard])
 
-        self.go_to("Universal", "TV")
+        self.go_to("No remote", "TV")
         self.comes("infrared.universal.keys")
         self.choose("Power")
         self.rest(2000)
