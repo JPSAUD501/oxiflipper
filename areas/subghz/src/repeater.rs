@@ -7,15 +7,22 @@ use oxiflipper_design::{Action, Content, Detail, Icon, Key, Line, List, Message,
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
-use crate::{For, Of, Options, Problem, STAY, Screen, Subghz, Why, listen::long, pages::next, words};
+use crate::{
+    For, Of, Options, Problem, STAY, Screen, Subghz, Why,
+    listen::{long, short},
+    pages::next,
+    words,
+};
 
 const ALL_IT_HEARS: Both = Both("Repeat all it hears", "Repetir o que ouvir");
-const BY_ITSELF: Both = Both("It sends by itself", "Ele envia sozinho");
+const BY_ITSELF: Both = Both("Sends by itself", "Envia sozinho");
 const START: Both = Both("Start", "Começar");
-const IS_ON: Both = Both("Repeater is on", "Repetidor ligado");
-const SENT_SO_FAR: Both = Both("sent so far", "enviados");
+const IS_ON: Both = Both("It is on", "Está ligado");
+const SENT_SO_FAR: Both = Both("sent", "enviados");
 const REPEATED: Both = Both("Repeated", "Repetidos");
 const NOTHING_HEARD: Both = Both("Nothing was heard", "Não ouviu nada");
+const PRESS_CLOSE_TO_IT: Both = Both("Press the remote close to it", "Aperte o controle perto dele");
+const AGAIN: Both = Both("Again", "De novo");
 const SEVERAL: Both = Both("Several", "Várias");
 
 /// How many rows its options have.
@@ -64,13 +71,20 @@ impl Subghz {
         self.fail(Problem::radio(self.why.as_ref(), code))
     }
 
-    /// "433.920 MHz, AM650".
+    /// From what it repeated, back to where it begins with a key.
+    pub(crate) fn repeat_again(&mut self) -> Step {
+        self.way.replace(Screen::Repeater { is_on: false });
+        Change::Opened.into()
+    }
+
+    /// "on 433.92".
     fn where_it_sends(&self, sight: &Sight<'_, Options>) -> Line {
-        let setting = self.radio.listening.setting;
-        let modulation = setting.modulation.as_str();
         match self.radio.listening.hop {
-            Some(_) => Line::from_format(format_args!("{}, {modulation}", sight.say(SEVERAL))),
-            None => Line::from_format(format_args!("{} MHz, {modulation}", long(setting.frequency).as_str())),
+            Some(_) => Line::of(sight.say(Both("on several", "em várias"))),
+            None => {
+                let frequency = short(self.radio.listening.setting.frequency);
+                Line::from_format(format_args!("{} {}", sight.say(Both("on", "em")), frequency.as_str()))
+            }
         }
     }
 
@@ -78,16 +92,17 @@ impl Subghz {
         match self.screen() {
             Screen::Repeater { is_on: true } => self.show_repeating(to, sight),
             Screen::Repeater { .. } => {
-                let title = self.where_it_sends(sight);
+                let place = self.where_it_sends(sight);
+                let body = Line::from_format(format_args!("{} {}", sight.say(BY_ITSELF), place.as_str()));
                 let message = Message {
                     picture: Picture::Icon(Icon::Turn),
                     heading: sight.say(ALL_IT_HEARS),
-                    body: sight.say(BY_ITSELF),
+                    body: body.as_str(),
                     progress: None,
                 };
                 let action = Some(Action::press(sight.say(START)).sends());
                 let more = Some(sight.say(words::OPTIONS));
-                let view = View::new(Name(title.as_str()), Content::Invite(message));
+                let view = View::new(Name(sight.say(words::REPEATER)), Content::Invite(message));
                 to.view("repeater", &View { action, more, ..view });
             }
             _ => {
@@ -118,29 +133,37 @@ impl Subghz {
 
     /// It is on, for a person or for a program.
     pub(crate) fn show_repeating(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let title = self.where_it_sends(sight);
-        let sent = Line::from_format(format_args!("{} {}", self.sent, sight.say(SENT_SO_FAR)));
+        let place = self.where_it_sends(sight);
         let (picture, heading) = if self.repeats_now {
             (Picture::Emitting(Icon::Turn), words::SENDING)
         } else {
             (Picture::Receiving(Icon::Turn), IS_ON)
         };
-        let message = Message { picture, heading: sight.say(heading), body: sent.as_str(), progress: None };
+        let heading = Line::from_format(format_args!("{} {}", sight.say(heading), place.as_str()));
+        let sent = Line::from_format(format_args!("{} {}", self.sent, sight.say(SENT_SO_FAR)));
+        let message = Message { picture, heading: heading.as_str(), body: sent.as_str(), progress: None };
         let back = Some(sight.say(common::STOP));
-        to.view("repeating", &View { back, ..View::new(Name(title.as_str()), Content::Message(message)) });
+        let view = View::new(Name(sight.say(words::REPEATER)), Content::Message(message));
+        to.view("repeating", &View { back, ..view });
     }
 
     pub(crate) fn show_repeated(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(row) = self.rows.get(Of::Repeated, at) else { return };
-            let times = Line::from_format(format_args!("{}x", row.times));
+            let times = words::times(row.times, sight.language());
             let name = self.rows.name(row, sight.settings);
             let open = Action::press(sight.say(common::OPEN));
             show(Row::new(Name(name.as_str()), open).detail(Detail::Text(times.as_str().into())));
         };
-        let empty =
-            Message { picture: Picture::Icon(Icon::Turn), heading: sight.say(NOTHING_HEARD), body: "", progress: None };
-        let list = List { count: self.rows.count(Of::Repeated), selected: self.row(), row: &row, empty: Some(empty) };
-        to.view("repeated", &View::new(sight.say(REPEATED), Content::List(list)));
+        let empty = Message {
+            picture: Picture::Icon(Icon::Turn),
+            heading: sight.say(NOTHING_HEARD),
+            body: sight.say(PRESS_CLOSE_TO_IT),
+            progress: None,
+        };
+        let count = self.rows.count(Of::Repeated);
+        let list = List { count, selected: self.row(), row: &row, empty: Some(empty) };
+        let action = (count == 0).then(|| Action::press(sight.say(AGAIN)));
+        to.view("repeated", &View { action, ..View::new(sight.say(REPEATED), Content::List(list)) });
     }
 }

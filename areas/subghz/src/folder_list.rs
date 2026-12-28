@@ -8,9 +8,13 @@ use oxiflipper_design::{
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Shown, Sight, Step, words::common};
 
-use crate::{FOLDER, Folder, Options, Problem, Screen, Sent, Sheet, Subghz, name_of, words};
+use crate::{
+    FOLDER, Folder, Options, Problem, Screen, Sent, Sheet, Subghz, folder::AUTOSAVE, name::icon_of, name_of, words,
+};
 
 const TO_SAVE_IT: Both = Both("Listen to a remote to save it", "Ouça um controle para salvar");
+const THERE_ARE_MORE: Both = Both("There are more", "Há mais");
+const USE_FOLDERS: Both = Both("Use folders", "Use pastas");
 const TO_SEE_THEM: Both = Both("Put one in to see them", "Coloque um para ver");
 
 impl Subghz {
@@ -79,6 +83,7 @@ impl Subghz {
         let inside = self.inside.as_str().rsplit('/').next().unwrap_or_default();
         let view = |content| match inside {
             "" => View::new(sight.say(words::SAVED_ONES), content),
+            _ if self.inside.as_str() == AUTOSAVE => View::new(sight.say(words::AUTOSAVED), content),
             folder => View::new(Name(folder), content),
         };
         let Some(folder) = self.sheet.folder() else {
@@ -88,7 +93,10 @@ impl Subghz {
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let open = Action::press(sight.say(common::OPEN));
             show(match folder.get(at) {
-                None => Row::fact(sight.say(common::NOT_ALL), ""),
+                None => Row::fact(sight.say(THERE_ARE_MORE), sight.say(USE_FOLDERS)),
+                Some(entry) if entry.is_folder && entry.name == AUTOSAVE && inside.is_empty() => {
+                    Row::new(sight.say(words::AUTOSAVED), open).icon(Icon::Folder).detail(Detail::More)
+                }
                 Some(entry) if entry.is_folder => {
                     Row::new(Name(entry.name), open).icon(Icon::Folder).detail(Detail::More)
                 }
@@ -96,7 +104,9 @@ impl Subghz {
                     let send = Action::hold(sight.say(common::SEND)).harmless().sends();
                     let is_sent = at == self.row() && sent != Sent::Nothing;
                     let detail = if is_sent { Detail::Chosen(true) } else { Detail::None };
-                    Row::new(Name(name_of(entry.name)), open).icon(Icon::Radio).held(send).detail(detail)
+                    let name = name_of(entry.name);
+                    let row = Row::new(Name(name), open).held(send).detail(detail);
+                    if let Some(icon) = icon_of(name) { row.icon(icon) } else { row }
                 }
             });
         };

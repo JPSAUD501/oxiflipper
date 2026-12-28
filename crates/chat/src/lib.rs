@@ -23,8 +23,8 @@ use core::{
 
 use oxiflipper_design::Signal;
 use oxiflipper_ports::{
-    Antenna, Barred, Clock, Exchange, LONGEST_PACKET, Limits, Packet, Packets, Permit, Person, Stop, Tuning, Unheard,
-    Untuned, WakerSlot, RadioGone,
+    Antenna, Barred, Clock, Copies, Exchange, LONGEST_PACKET, Limits, Packet, Packets, Permit, Person, RadioGone, Stop,
+    Tuning, Unheard, Untuned, WakerSlot,
 };
 
 use ring::Ring;
@@ -141,7 +141,10 @@ impl Chat {
         if self.state.get() != State::New {
             return Ok(());
         }
-        let exchange = Exchange::new(radio, Tuning { hertz, registers: &REGISTERS, from, has_sound: false })?;
+        let exchange = Exchange::new(
+            radio,
+            Tuning { hertz, registers: &REGISTERS, from, is_isolated: false, copies: Copies::default() },
+        )?;
         self.become_(State::On);
         if let Ok(Err(RadioGone)) = around.stop.race(|| self.talk(exchange, &around)).await {
             self.trouble.set(Some(Trouble::Gone));

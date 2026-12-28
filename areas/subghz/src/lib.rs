@@ -39,6 +39,7 @@ mod name;
 mod options;
 mod pages;
 mod part;
+mod pictures;
 mod position;
 mod recipes;
 mod record;
@@ -75,7 +76,7 @@ pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
 pub use report::{Celsius, Gist, Page, Report, Reports};
 use sheet::{Few, Sheet};
-use teach::Stage;
+use teach::{Clock, Stage};
 use trouble::{Problem, Why};
 use way::{About, For, Place, Screen, Sent, Way};
 pub use work::{
@@ -119,6 +120,7 @@ pub struct Subghz {
     lately: [u32; 4],
     /// Nothing came for so long that something may be wrong.
     is_quiet: bool,
+    clock: Clock,
     hears_from: HearsFrom,
     /// None while the GPS is off, or before it said anything.
     sky: Option<Sky>,
@@ -255,6 +257,7 @@ impl Subghz {
             finder: Finder::default(),
             lately: [433_920_000, 868_350_000, 315_000_000, 434_420_000],
             is_quiet: false,
+            clock: Clock::default(),
             hears_from: HearsFrom::Inside,
             sky: None,
             has_module: None,
@@ -406,14 +409,17 @@ impl Subghz {
             Group::New if const { has::<C>(Group::New) } => self.press_make(around.options),
             Group::Lesson if const { has::<C>(Group::Lesson) } => self.press_teach(around.options),
             Group::Gate if const { has::<C>(Group::Gate) } => self.press_gate(),
-            Group::Details if const { has::<C>(Group::Details) } => self.press_edit(around),
+            Group::Details if const { has::<C>(Group::Details) } => match self.screen() {
+                Screen::Position(_) => self.press_position(around.options),
+                _ => self.press_edit(around),
+            },
             Group::Counter if const { has::<C>(Group::Counter) } => self.press_counter(),
             Group::Record | Group::Recorded if const { any::<C>(&[Group::Record, Group::Recorded]) } => {
                 self.press_record(around)
             }
             Group::Saved if const { has::<C>(Group::Saved) } => self.press_folder(touch),
             Group::Options | Group::Frequency | Group::Radio | Group::Lists => self.press_page::<C>(around),
-            Group::Trouble => self.press_trouble(),
+            Group::Trouble => self.press_trouble(around.options),
             _ => STAY,
         }
     }
@@ -424,12 +430,20 @@ impl Subghz {
         match (self.screen(), key) {
             (Screen::Listen { is_on: true }, _) if const { has::<C>(Group::List) } && self.rows.count(Of::Air) == 0 => {
                 match key {
+                    // Whoever comes back listens anew, and has the options again.
+                    Key::Down if is_press && self.is_quiet => {
+                        self.is_quiet = false;
+                        Some(self.go(Screen::Analyzer { is_on: true }))
+                    }
                     Key::Down if is_press => Some(self.go(Screen::Options)),
                     Key::Right if is_press => Some(self.go_record()),
                     _ => Some(Change::Stay.into()),
                 }
             }
-            (Screen::Gate, Key::Down) if const { has::<C>(Group::Gate) } && is_press => self.open_details(),
+            (Screen::Gate, _) if const { has::<C>(Group::Gate) } && is_press => self.turn_gate(key),
+            (Screen::Found, _) if const { has::<C>(Group::Found) } && is_press => {
+                self.turn_found(key, around.settings())
+            }
             (Screen::Teach(stage), _) if const { has::<C>(Group::Lesson) } && stage.does() != Does::Chooses => {
                 Some(self.turn_teach(stage, key, is_press))
             }
@@ -450,7 +464,10 @@ impl Subghz {
             (Screen::RepeaterOptions, Key::Left | Key::Right) if const { has::<C>(Group::Repeater) } && is_press => {
                 self.change_repeater(key, around.options)
             }
-            (Screen::Details(_) | Screen::Position(_) | Screen::Fault | Screen::Bands, _) => {
+            (Screen::Position(about), _) if const { has::<C>(Group::Details) } => {
+                Some(if is_press { self.turn_position(about, key) } else { STAY })
+            }
+            (Screen::Details(_) | Screen::Places(_) | Screen::Fault | Screen::Bands, _) => {
                 self.scroll.touch(touch);
                 Some(Change::Stay.into())
             }
@@ -609,7 +626,7 @@ impl Subghz {
                 // Somebody took the card out, or the file away.
                 self.fail_instead(match failure {
                     Some(code) => Problem::file(words::DOES_NOT_OPEN, code),
-                    None => Problem::new(words::NONE_YET, words::NOTHING),
+                    None => Problem::nothing_heard(),
                 })
             }
             Work::LookBack if const { has::<C>(Group::Start) } => {
@@ -678,7 +695,7 @@ impl Area for Subghz {
         entries: &[
             Entry { name: "listen", words: words::LISTEN },
             Entry { name: "record", words: words::RECORD },
-            Entry { name: "analyzer", words: words::FIND },
+            Entry { name: "analyzer", words: words::FREQUENCY },
             Entry { name: "new.brand", words: make::NEW },
             Entry { name: "saved", words: words::SAVED_ONES },
             Entry { name: "radio", words: words::RADIO },

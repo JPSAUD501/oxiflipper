@@ -48,7 +48,7 @@ pub struct Tuning<'a> {
 }
 
 /// Where the signal goes as well, the one that the radio hears and the one that it sends.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Copies {
     /// Unless somebody else has the speaker.
     pub on_speaker: bool,

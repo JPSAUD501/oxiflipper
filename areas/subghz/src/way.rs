@@ -102,6 +102,10 @@ pub(crate) enum Screen {
     /// The old remote may be lost with this way.
     TeachWarning(Lesson),
     Teach(Stage),
+    /// The last step was done, and only the person knows whether the gate moved.
+    Worked(Stage),
+    Taught,
+    DidNotWork(Stage),
 
     /// A gate, or a recording: its file says which.
     Gate,
@@ -144,8 +148,10 @@ pub(crate) enum Screen {
     /// What the repeater sent again.
     Repeated,
 
-    /// Where it was heard, and where the device is.
+    /// How far it is to where it was heard.
     Position(About),
+    /// Both places, as they are written down.
+    Places(About),
 
     Options,
     Ignore,
@@ -161,6 +167,8 @@ pub(crate) enum Screen {
     },
     Lists,
     Own(List),
+    /// One of them.
+    OwnFrequency(List, u32),
     ChangingLists(ListEdit),
     RemovedFrequency(List, u32),
 
@@ -190,9 +198,13 @@ impl Screen {
             | Self::TypeName(about)
             | Self::Details(about)
             | Self::Edit(about)
-            | Self::Position(about) => Some(about),
+            | Self::Position(about)
+            | Self::Places(about) => Some(about),
             Self::Gate
             | Self::Teach(_)
+            | Self::Worked(_)
+            | Self::Taught
+            | Self::DidNotWork(_)
             | Self::Buttons
             | Self::Counter
             | Self::Moves

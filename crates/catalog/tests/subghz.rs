@@ -510,7 +510,7 @@ fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() 
     };
 
     // The person takes over with the first key.
-    press(&mut port, &[Key::Up, Key::Down, Key::Down, Key::Ok]);
+    press(&mut port, &[Key::Up, Key::Down, Key::Ok, Key::Ok]);
     assert_eq!(port.device.screen(), "subghz.teach.how");
     press(&mut port, &[Key::Down, Key::Ok, Key::Ok]);
     assert!(is_learning(&port));
@@ -522,17 +522,45 @@ fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() 
     port.wait(1_500);
     assert_eq!((port.air.going.is_none(), port.air.sent.len()), (true, 0), "to be at a step sends nothing");
 
-    // Right only goes on from what was sent.
+    // Right only goes on from what was sent, and what was let go of too early does not count.
     press(&mut port, &[Key::Right, Key::Up]);
-    port.press_for(Key::Ok, 1_500);
+    for held in [1_000, 2_200, 2_200, 2_200] {
+        port.press_for(Key::Ok, held);
+        port.wait(500);
+    }
+    assert_eq!(port.air.sent, [(How::Held, By::Person); 4]);
+    // After the last one it goes on by itself, to the seconds that the receiver needs. OK sends nothing in them.
+    press(&mut port, &[Key::Right, Key::Ok]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach", 4));
+    port.press_for(Key::Ok, 2_200);
+    press(&mut port, &[Key::Right]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach.worked", 5));
+    // Yes is over by itself.
+    press(&mut port, &[Key::Ok]);
+    port.wait(2_000);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 5));
+}
+
+#[test]
+fn a_lesson_counts_the_seconds_and_goes_on_when_they_are_over() {
+    let mut port = Port::new();
+    port.air.code = Some(rolling());
+    port.device.shell.open("", Some(GATE)).expect("it opens");
+    port.air.run(&mut port.device);
     port.wait(3_000);
-    port.press_for(Key::Ok, 1_500);
-    assert_eq!(port.air.sent, [(How::Held, By::Person); 2]);
-    press(&mut port, &[Key::Right]);
-    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach", 2));
-    port.press_for(Key::Ok, 1_500);
-    press(&mut port, &[Key::Right]);
-    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 3));
+    [Key::Up, Key::Down, Key::Ok, Key::Ok, Key::Down, Key::Ok, Key::Ok].iter().for_each(|key| port.press_for(*key, 50));
+    port.find(Found::Seed(NonZeroU32::MIN));
+    port.wait(1_500);
+    for _ in 0..3 {
+        port.press_for(Key::Ok, 2_200);
+        port.wait(500);
+    }
+    // Before the five seconds are over there is nothing that sends.
+    port.wait(3_000);
+    assert_eq!(port.air.sent.len(), 3);
+    port.wait(4_000);
+    port.press_for(Key::Ok, 2_200);
+    assert_eq!(port.air.sent.len(), 4);
 }
 
 #[test]

@@ -29,6 +29,11 @@ pub struct View<'a> {
     pub tabs: Option<Tabs<'a>>,
     pub status: Option<Status<'a>>,
     pub content: Content<'a>,
+    /// What is good to know about the content and is no part of what OK does, in light letters. Under the thing of a
+    /// [`Content::Found`] it has one fact on each line, the most important first: a display that lies down has room for
+    /// one line of them. With an empty one the thing is all there is to say. Under the number of a [`Content::Graph`]
+    /// it is the last news, and an empty one keeps its place.
+    pub note: Option<Label<'a>>,
     /// What OK does. In a list each row says it, and this one is for while the list is empty.
     pub action: Option<Action<'a>>,
     /// What Back does, when it does more than go back: "Stops sending".
@@ -37,8 +42,8 @@ pub struct View<'a> {
     /// it. Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Down does nothing else.
     pub more: Option<&'a str>,
     /// What Right does, beside what OK does: a script that is paused goes on with it, and OK ends it. It is a press,
-    /// and counts as OK would. Only on a [`Content::Message`] or a [`Content::Graph`], where Right does nothing else.
-    /// On a text it goes on reading.
+    /// and counts as OK would. Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Right
+    /// does nothing else. On a text it goes on reading.
     pub right: Option<Action<'a>>,
     /// The same for Left, on a [`Content::Message`] alone: the first of the three answers that a script gives.
     pub left: Option<Action<'a>>,
@@ -99,6 +104,7 @@ impl<'a> View<'a> {
             tabs: None,
             status: None,
             content,
+            note: None,
             action: None,
             back: None,
             more: None,
@@ -142,15 +148,17 @@ impl<'a> View<'a> {
             }
         }
         self.title(content, canvas, &mut area);
-        if self.more.is_some() && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_)) {
-            canvas.worsen(Fit::Broken);
-        }
-        if self.right.is_some() && !matches!(content, Content::Message(_) | Content::Graph(_)) {
+        let is_free = matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_));
+        if (self.more.is_some() || self.right.is_some()) && !is_free {
             canvas.worsen(Fit::Broken);
         }
         if self.left.is_some() && !matches!(content, Content::Message(_))
             || self.held.is_some() && !matches!(content, Content::Pad(_))
         {
+            canvas.worsen(Fit::Broken);
+        }
+
+        if self.note.is_some() && !matches!(content, Content::Found(_) | Content::Graph(_)) {
             canvas.worsen(Fit::Broken);
         }
 
@@ -165,7 +173,7 @@ impl<'a> View<'a> {
             Content::Journey(journey) => apart(|| journey.draw(part)),
             Content::Loading(words) => apart(|| load(part, words)),
             Content::Question(question) => apart(|| question.draw(part)),
-            Content::Found(found) => apart(|| found.draw(part)),
+            Content::Found(found) => apart(|| found.draw(self.note.map(Label::text), part)),
             Content::Pad(pad) => {
                 apart(|| pad.draw(part));
                 if let (Some(held), false) = (&self.held, portrait) {
@@ -176,7 +184,7 @@ impl<'a> View<'a> {
             Content::Dial(dialing) => apart(|| dialing.draw(part)),
             Content::Details(details) => apart(|| details.draw(part, is_target)),
             Content::Page(page) => apart(|| page.draw(part, is_target)),
-            Content::Graph(graph) => apart(|| graph.draw(part)),
+            Content::Graph(graph) => apart(|| graph.draw(self.note, part)),
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }

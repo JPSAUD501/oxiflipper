@@ -9,7 +9,7 @@ use oxiflipper_ports::{Clock, Files, Radio};
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::Stamp;
 
-use super::air::{News, OnCard, There, tune};
+use super::air::{News, OnCard, There, listening};
 use super::{Trouble, card, place, read, secret};
 use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting};
 
@@ -26,7 +26,7 @@ pub async fn air(
 ) -> Result<(), Trouble> {
     let frequency = setting.frequency;
     let preset = card::preset_of(&setting.modulation, files).await?;
-    let used = tune(radio, setting, &preset, frequency)?;
+    let used = radio.tune(&listening(setting, &preset, frequency))?;
     let tuned = Tuned { frequency, preset, position: None };
     let mut hearing = Hearing::new(codes, Selection::ALL);
     let mut there = There::new(radio, clock, used);

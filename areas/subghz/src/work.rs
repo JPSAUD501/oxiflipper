@@ -4,7 +4,6 @@
 
 use core::num::NonZeroU32;
 
-use oxiflipper_app::Needs;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Decimal;
 use oxiflipper_gps::{self as gps, Time};

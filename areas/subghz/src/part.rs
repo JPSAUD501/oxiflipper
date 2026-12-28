@@ -146,14 +146,19 @@ impl Screen {
             Self::Found | Self::Removed => Group::Found,
             Self::Decode { .. } => Group::Inside,
             Self::Names(_) | Self::TypeName(_) | Self::Saving(_) | Self::Saved => Group::Names,
-            Self::Details(_) | Self::Edit(_) | Self::Position(_) => Group::Details,
+            Self::Details(_) | Self::Edit(_) | Self::Position(_) | Self::Places(_) => Group::Details,
             Self::Counter | Self::Moves | Self::Move(_) | Self::TypeCounter | Self::FarAhead | Self::Changing(_) => {
                 Group::Counter
             }
             Self::Makers | Self::Kinds(_) | Self::NoKeys | Self::Numbers | Self::TypeNumber(_) | Self::Made(_) => {
                 Group::New
             }
-            Self::Teaches(_) | Self::TeachWarning(_) | Self::Teach(_) => Group::Lesson,
+            Self::Teaches(_)
+            | Self::TeachWarning(_)
+            | Self::Teach(_)
+            | Self::Worked(_)
+            | Self::Taught
+            | Self::DidNotWork(_) => Group::Lesson,
             Self::Gate | Self::Buttons => Group::Gate,
             Self::Broken | Self::Fault | Self::Refused | Self::Problem => Group::Trouble,
             Self::Record | Self::RecordOptions => Group::Record,
@@ -165,7 +170,11 @@ impl Screen {
             Self::Options | Self::Ignore | Self::Reset => Group::Options,
             Self::Frequency(_) | Self::AllFrequencies(_) | Self::TypeFrequency(_) => Group::Frequency,
             Self::Radio | Self::Region | Self::Bands | Self::Allow { .. } => Group::Radio,
-            Self::Lists | Self::Own(_) | Self::ChangingLists(_) | Self::RemovedFrequency(..) => Group::Lists,
+            Self::Lists
+            | Self::Own(_)
+            | Self::OwnFrequency(..)
+            | Self::ChangingLists(_)
+            | Self::RemovedFrequency(..) => Group::Lists,
             Self::Asked(asked) | Self::Done(asked) => asked.group(),
         }
     }
@@ -230,7 +239,9 @@ impl Subghz {
 
     /// Whether what the screen is about has to be read first.
     fn opens(&self) -> bool {
-        self.about().is_some() && (self.facts().is_none() || self.is_old)
+        // A lesson has no time for it, and shows nothing that a sending changes.
+        let is_lesson = self.screen().group() == Group::Lesson;
+        self.about().is_some() && (self.facts().is_none() || self.is_old && !is_lesson)
     }
 
     /// Back, before the part of this screen is there.
@@ -395,7 +406,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             (Sent::Nothing, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } && stage.hears() => {
                 Says::Signal(Signal::Working)
             }
-            (_, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } && stage.hears() => {
+            (Sent::Done, Screen::Teach(stage))
+                if const { has::<C>(Group::Lesson) } && (stage.hears() || stage.waits().is_some()) =>
+            {
                 Says::Signal(Signal::Done)
             }
             // Also while it waits, because it sends without another key.
@@ -405,26 +418,20 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 | Screen::Asked(Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat),
             ) => Says::Signal(Signal::Sending),
             (_, Screen::Asked(_)) => Says::Signal(Signal::Working),
-            (_, Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Done(_)) => {
-                Says::Signal(Signal::Done)
-            }
+            (
+                _,
+                Screen::Found | Screen::Recorded | Screen::Saved | Screen::Made(_) | Screen::Taught | Screen::Done(_),
+            ) => Says::Signal(Signal::Done),
             (_, Screen::Broken | Screen::Refused | Screen::Problem) => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match (place.sent, place.screen) {
-            (Sent::Done, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } => {
-                stage.hears().then_some(End::Screen(1000))
-            }
-            (Sent::Nothing, Screen::Teach(stage))
-                if const { has::<C>(Group::Lesson) } && stage.hears() && !area.is_quiet =>
-            {
-                Some(End::Mark(20_000))
-            }
+            (_, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } => area.end_of_stage(stage),
             (Sent::Nothing | Sent::Done, Screen::Gate) if area.closes() => {
                 Some(End::Screen(u32::from(area.closes_after) * 1000))
             }
             (Sent::Done, _) => Some(End::Mark(1000)),
-            (_, Screen::Saved | Screen::Done(_)) => Some(End::Screen(1000)),
+            (_, Screen::Saved | Screen::Taught | Screen::Done(_)) => Some(End::Screen(1000)),
             (_, Screen::Removed | Screen::RemovedFrequency(..)) => Some(End::Screen(4000)),
             (Sent::Nothing, Screen::Listen { is_on: true }) if is_empty && !area.is_quiet => Some(End::Mark(20_000)),
             _ => None,
@@ -433,7 +440,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             place.screen,
             Screen::Asked(_) | Screen::Decode { is_on: true } | Screen::Repeater { is_on: true }
         ) || area.is_sending_recording()
-            || matches!((place.sent, place.screen), (Sent::Nothing, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } && stage.hears());
+            || matches!((place.sent, place.screen), (Sent::Nothing, Screen::Teach(stage)) if const { has::<C>(Group::Lesson) } && (stage.hears() || stage.waits().is_some()));
         let keeps = area.goes_on().map(|goes_on| match goes_on {
             GoesOn::Recording => Signal::Working,
             GoesOn::Listening => area.listens(),
@@ -520,7 +527,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
     }
 
     fn touch(&self, area: &mut Subghz, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        area.on = C::NUMBER;
+        (area.on, area.clock.now) = (C::NUMBER, around.now);
         let is_typing = matches!(area.screen(), Screen::TypeName(_) | Screen::TypeCounter | Screen::TypeNumber(_));
         let step = match touch {
             _ if const { any::<C>(&[Group::Names, Group::Counter, Group::New]) } && is_typing => {
@@ -530,6 +537,11 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 let is_it = matches!(area.way.top().sent, Sent::Now(sent) if gate::key_of(sent) == key);
                 if !is_it {
                     return Change::Stay.into();
+                }
+                if let Screen::Teach(stage) = area.screen()
+                    && const { has::<C>(Group::Lesson) }
+                {
+                    return area.let_go_of(stage);
                 }
                 if area.is_sending_recording() {
                     area.way.top_mut().sent = Sent::ToItsEnd;
@@ -545,6 +557,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 Screen::Analyzer { is_on: true } if const { has::<C>(Group::Finder) } => area.end_search(),
                 Screen::Repeater { is_on: true } if const { has::<C>(Group::Repeater) } => area.end_repeater(),
                 Screen::Teach(stage) if const { has::<C>(Group::Lesson) } => area.step_back(stage),
+                Screen::Worked(stage) if const { has::<C>(Group::Lesson) } => area.ask_later(stage),
                 _ => area.leave(),
             },
             Touch::Hold(key) if const { has::<C>(Group::Gate) } && area.screen() == Screen::Buttons => {
@@ -572,8 +585,8 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         step
     }
 
-    fn end(&self, area: &mut Subghz, _: &mut Around<'_, '_, Options>) -> Step {
-        area.on = C::NUMBER;
+    fn end(&self, area: &mut Subghz, around: &mut Around<'_, '_, Options>) -> Step {
+        (area.on, area.clock.now) = (C::NUMBER, around.now);
         let closes = area.closes();
         let place = area.way.top_mut();
         match (place.sent, place.screen) {
@@ -582,6 +595,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             (Sent::Done, _) => place.sent = Sent::Nothing,
             (_, Screen::Listen { is_on: true }) => area.is_quiet = true,
             (_, Screen::Saved) => return area.leave_thing(),
+            (_, Screen::Taught) if const { has::<C>(Group::Lesson) } => return area.end_lesson(),
             (_, Screen::Removed | Screen::RemovedFrequency(..)) => return area.leave(),
             (_, Screen::Done(_)) => return Step::Leave,
             _ => return Change::Stay.into(),
@@ -589,8 +603,8 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         Change::Moved.into()
     }
 
-    fn stop(&self, area: &mut Subghz, _: &mut Around<'_, '_, Options>) -> Step {
-        area.on = C::NUMBER;
+    fn stop(&self, area: &mut Subghz, around: &mut Around<'_, '_, Options>) -> Step {
+        (area.on, area.clock.now) = (C::NUMBER, around.now);
         let is_top = matches!(area.screen(), Screen::Listen { .. } | Screen::Decode { .. });
         let was_sending = area.way.top().sent.is_going();
         match self.work(area) {
@@ -691,7 +705,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             _ => None,
         };
         let look = || {
-            let about = area.about().filter(|_| area.facts().is_none() || area.is_old)?;
+            let about = area.about().filter(|_| area.opens())?;
             Some(Work::Open { what: area.what(about)? })
         };
         let goes_on = || match area.goes_on()? {
@@ -702,7 +716,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         let watch = || {
             let watching = match place.screen {
                 Screen::Radio => area.radio.watching,
-                Screen::Position(_) => Watching { looks_outside: false, ..area.radio.watching },
+                Screen::Position(_) | Screen::Places(_) => Watching { looks_outside: false, ..area.radio.watching },
                 _ => return None,
             };
             let has_any = watching.gps.is_some() || watching.looks_outside;
@@ -751,7 +765,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
     }
 
     fn heard(&self, area: &mut Subghz, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
-        area.on = C::NUMBER;
+        (area.on, area.clock.now) = (C::NUMBER, around.now);
         let found = match told {
             Told::Found(found) => found,
             Told::Progress { done, total } => {

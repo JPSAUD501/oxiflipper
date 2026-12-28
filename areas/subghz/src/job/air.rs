@@ -126,9 +126,7 @@ impl<'a> Tuner<'a> {
     }
 
     pub fn tuning(&self, hertz: u32) -> Tuning<'_> {
-        let registers = self.preset.registers().bytes();
-        let Setting { antenna: from, copies, .. } = *self.setting;
-        Tuning { hertz, registers, from, is_isolated: false, copies }
+        listening(self.setting, &self.preset, hertz)
     }
 
     pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<Used, Untuned> {
@@ -140,6 +138,12 @@ impl<'a> Tuner<'a> {
         }
         Ok(used)
     }
+}
+
+/// How the radio is set to listen there.
+pub fn listening<'t>(setting: &Setting, preset: &'t Preset, hertz: u32) -> Tuning<'t> {
+    let Setting { antenna: from, copies, .. } = *setting;
+    Tuning { hertz, registers: preset.registers().bytes(), from, is_isolated: false, copies }
 }
 
 /// The modulation of what is heard with this from now on, for a [`Moment`].

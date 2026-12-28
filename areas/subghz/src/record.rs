@@ -3,7 +3,7 @@
 //! Recording what comes, exactly as it comes.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Found as Choices, Graph, Icon, Line, List, Marks, Name, Row, Text, View,
+    Action, Content, Detail, Found as Choices, Graph, Icon, Label, Line, List, Marks, Name, Row, Text, View,
 };
 use oxiflipper_ports::Copies;
 use oxiflipper_ports::codes::Strength;
@@ -20,8 +20,11 @@ use crate::{
     words,
 };
 
+const RECORDING_ON: Both = Both("Recording", "Gravando");
+const SECONDS: Both = Both("seconds", "segundos");
+const PRESS: Both = Both("Press the remote", "Aperte o controle");
 const WAITING: Both = Both("Waiting for a signal", "Esperando sinal");
-const FROM_OUTSIDE: Both = Both("From outside", "Pelo externo");
+const FROM_OUTSIDE: Both = Both("From outside", "Pelo rádio externo");
 const LOST: Both = Both("Some of it was lost", "Perdeu um pedaço");
 const RECORDED: Both = Both("Recorded", "Gravado");
 const SAVE_REMOTE: Both = Both("Save remote", "Só o controle");
@@ -56,7 +59,7 @@ pub(crate) struct Samples {
     is_going_in: bool,
     pub percent: u8,
     pub is_cut: bool,
-    /// Since when the title says that something was lost.
+    /// Since when the screen says that something was lost.
     cut_for: u8,
     /// The remote that was recognized in it.
     pub known: Option<u8>,
@@ -91,6 +94,12 @@ impl Samples {
         &self.levels[..self.count]
     }
 
+    /// Whether no remote close by was heard in what the screen shows.
+    fn is_quiet(&self) -> bool {
+        const CLOSE: u8 = level(Strength(-700));
+        self.levels().iter().all(|level| *level < CLOSE)
+    }
+
     pub fn told(&mut self, done: u32, total: u32) {
         let percent = u64::from(done) * 100 / u64::from(total.max(1));
         self.percent = percent.min(100) as u8;
@@ -116,14 +125,26 @@ impl Samples {
 }
 
 /// From the noise at -100 dBm to a remote beside the antenna at -40 dBm (Assumed), as 0 to 100.
-pub(crate) fn level(strength: Strength) -> u8 {
-    ((i32::from(strength.0) + 1_000) / 6).clamp(0, 100) as u8
+pub(crate) const fn level(strength: Strength) -> u8 {
+    let level = (strength.0 as i32 + 1_000) / 6;
+    if level < 0 {
+        0
+    } else if level > 100 {
+        100
+    } else {
+        level as u8
+    }
 }
 
-/// "3.2 s", from tenths of a second.
-pub(crate) fn seconds(tenths: u32, language: Language) -> Text<16> {
+/// "3.2", from tenths of a second.
+fn number(tenths: u32, language: Language) -> Text<12> {
     let point = if language == Language::Portuguese { ',' } else { '.' };
-    Text::from_format(format_args!("{}{point}{} s", tenths / 10, tenths % 10))
+    Text::from_format(format_args!("{}{point}{}", tenths / 10, tenths % 10))
+}
+
+/// "3.2 s".
+pub(crate) fn seconds(tenths: u32, language: Language) -> Text<16> {
+    Text::from_format(format_args!("{} s", number(tenths, language).as_str()))
 }
 
 impl Subghz {
@@ -265,17 +286,17 @@ impl Subghz {
                     None => Line::of(sight.say(words::RECORDING)),
                 };
                 let frequency = self.facts().map_or(self.radio.listening.setting.frequency, |opened| opened.frequency);
-                let frequency = long(frequency);
-                let thing = format_args!("{}, {}, {}", what.as_str(), length.as_str(), frequency.as_str());
-                let thing = Line::from_format(thing);
+                let frequency = short(frequency);
+                let note = Line::from_format(format_args!("{}\n{}\u{a0}MHz", length.as_str(), frequency.as_str()));
                 let actions = [
                     Action::press(sight.say(words::SAVE)),
                     Action::press(sight.say(common::SEND)).sends(),
                     Action::press(sight.say(words::MORE)),
                 ];
-                let (thing, selected) = (Name(thing.as_str()), self.row());
+                let (thing, selected) = (Name(what.as_str()), self.row());
                 let found = Choices { icon: Icon::Sound, thing, actions: &actions, selected };
-                to.view("recorded", &View::new(sight.say(RECORDED), Content::Found(found)));
+                let note = Some(note.as_str().into());
+                to.view("recorded", &View { note, ..View::new(sight.say(RECORDED), Content::Found(found)) });
             }
             Screen::More => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
@@ -313,33 +334,30 @@ impl Subghz {
 
     fn show_graph(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let samples = &self.samples;
-        let length = seconds(samples.tenths, sight.language());
         let threshold = sight.options.above.strength();
-        let title = if samples.is_cut {
-            Line::of(sight.say(LOST))
-        } else if self.hears_from == HearsFrom::Outside && samples.came < u32::from(Samples::SHORT) {
-            Line::of(sight.say(FROM_OUTSIDE))
-        } else if threshold.is_some() && !samples.is_going_in {
-            Line::of(sight.say(WAITING))
-        } else {
-            let recording = sight.say(Both("Recording", "Gravando"));
-            Line::from_format(format_args!("{recording} {}", length.as_str()))
+        let known = samples.known.map(|_| self.title_of(About::Heard, sight));
+        let is_new = samples.came < u32::from(Samples::SHORT);
+        let note: Label<'_> = match &known {
+            _ if samples.is_cut => sight.say(LOST).into(),
+            _ if is_new && self.hears_from == HearsFrom::Outside => sight.say(FROM_OUTSIDE).into(),
+            Some(known) => Name(known.as_str()).into(),
+            None if threshold.is_some() && !samples.is_going_in => sight.say(WAITING).into(),
+            None if samples.is_quiet() => sight.say(PRESS).into(),
+            None => "".into(),
         };
         let frequency = short(sight.options.frequency.get());
+        let title = Line::from_format(format_args!("{} {}", sight.say(RECORDING_ON), frequency.as_str()));
+        let time = number(samples.tenths, sight.language());
         let graph = Graph {
-            number: frequency.as_str(),
-            unit: "MHz",
+            number: time.as_str(),
+            unit: sight.say(SECONDS),
             samples: samples.levels(),
             threshold: threshold.map_or(0, level),
             marks: Some(Marks { every: 10, since: samples.came as usize % 10 }),
         };
-        let known = samples.known.filter(|_| !samples.is_cut).map(|known| self.name_of(known, sight));
-        let view = match &known {
-            Some(known) => View::new(Name(known.as_str()), Content::Graph(graph)),
-            None => View::new(title.as_str(), Content::Graph(graph)),
-        };
         let action = Some(Action::press(sight.say(common::STOP)));
         let more = Some(sight.say(words::OPTIONS));
-        to.view("record", &View { action, more, ..view });
+        let view = View::new(title.as_str(), Content::Graph(graph));
+        to.view("record", &View { note: Some(note), action, more, ..view });
     }
 }

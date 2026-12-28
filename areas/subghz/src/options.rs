@@ -38,7 +38,7 @@ options! {
         pub begin_with_last: bool = true => Both("Begin with the last one", "Começar na última"),
         pub begin_with: Hertz = Hertz(433_920_000) => words::BEGIN_WITH,
         /// In dBm. From here on something counts when its frequency is looked for.
-        pub find_above: FindAbove = Number::near(-93) => Both("Find above", "Procurar acima"),
+        pub find_above: FindAbove = Number::near(-93) => Both("Find at least", "Mínimo ao procurar"),
         pub tell_by: TellBy = TellBy::All => words::TELL_BY,
         pub repeat_each: Each = Each::Normal => words::EACH_FOR,
         pub module: Module = Module::Automatic => words::MODULE,

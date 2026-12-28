@@ -95,6 +95,7 @@ impl<'s> SubGhzDoor<'s> {
             moves: settings.counter,
             limits: settings.limits,
             antenna,
+            copies: Copies::default(),
         }));
         loop {
             match self.station.news().await {
