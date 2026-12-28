@@ -19,7 +19,7 @@ use oxiflipper_ui::{
     Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Kinds, Language, Nature,
     NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told,
 };
-use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
+use oxiflipper_update::{Part, Problem, Reason, Repaired, Restored, Step as Stage};
 use oxiflipper_updating::{COPIED, Reader};
 
 mod doing;
@@ -142,7 +142,9 @@ enum Screen {
     Restore {
         from: Place,
     },
-    Restored,
+    Restored {
+        has_own: bool,
+    },
     NotRestored(ProblemCode),
     Repair,
     Repairing {
@@ -184,7 +186,7 @@ enum End {
     Refused(Problem),
     BatteryIsLow,
     Saved { bytes: u32 },
-    Restored { files: u32 },
+    Restored(Restored),
     Repaired(Repaired),
 }
 
@@ -343,7 +345,7 @@ impl Update {
             | Screen::Problem { .. }
             | Screen::Recovery(_)
             | Screen::NotRestarted(_) => Group::Install,
-            Screen::Restore { .. } | Screen::Restored | Screen::NotRestored(_) => Group::Restore,
+            Screen::Restore { .. } | Screen::Restored { .. } | Screen::NotRestored(_) => Group::Restore,
             Screen::Repair
             | Screen::Repairing { .. }
             | Screen::AskChanged { .. }
@@ -492,9 +494,11 @@ impl Update {
             Screen::Backups { .. } => self.back_to_more(Item::Backup),
             Screen::Last { .. } => self.back_to_more(Item::Last),
             Screen::Help { .. } => self.back_to_more(Item::Help),
-            Screen::Saved | Screen::Unsaved | Screen::AskRestore { .. } | Screen::Restored | Screen::NotRestored(_) => {
-                self.back_to(Screen::backups())
-            }
+            Screen::Saved
+            | Screen::Unsaved
+            | Screen::AskRestore { .. }
+            | Screen::Restored { .. }
+            | Screen::NotRestored(_) => self.back_to(Screen::backups()),
             Screen::Changed { .. } => {
                 let screen = core::mem::replace(&mut self.screen, Screen::Repair);
                 let Screen::Changed { names, done, .. } = screen else { return Change::Stay.into() };
@@ -571,7 +575,7 @@ impl Update {
             Screen::Done
             | Screen::Saved
             | Screen::Unsaved
-            | Screen::Restored
+            | Screen::Restored { .. }
             | Screen::NotRestored(_)
             | Screen::Repaired { .. }
             | Screen::PartsMissing
@@ -752,9 +756,9 @@ impl Update {
                 self.end = end;
                 Screen::Saved
             }
-            (Work::Restore { .. }, Some(End::Restored { .. })) => {
+            (Work::Restore { .. }, Some(End::Restored(Restored { has_own, .. }))) => {
                 self.end = end;
-                Screen::Restored
+                Screen::Restored { has_own }
             }
             (Work::Repair { replaces }, Some(End::Repaired(done))) => {
                 let Screen::Repairing { names, .. } = &mut self.screen else { return Change::Stay.into() };
@@ -838,7 +842,7 @@ impl Update {
             }
             (_, Found::Refused(problem)) => self.end = Some(End::Refused(problem)),
             (_, Found::BatteryIsLow) => self.end = Some(End::BatteryIsLow),
-            (_, Found::Restored { files }) => self.end = Some(End::Restored { files }),
+            (_, Found::Restored(restored)) => self.end = Some(End::Restored(restored)),
             (_, Found::Repaired(done)) => self.end = Some(End::Repaired(done)),
             (_, Found::Installing | Found::Unnamed | Found::HasLast) => {}
         }
@@ -975,7 +979,7 @@ impl Area for Update {
             | Screen::Backups { is_there: false, .. } => (Says::Signal(Signal::Working), true),
             // Half of the settings of one time and half of another are no settings.
             Screen::Install { .. } | Screen::Restore { .. } | Screen::Recovery(_) => (Says::Critical, true),
-            Screen::Done | Screen::Saved | Screen::Restored | Screen::Repaired { .. } => {
+            Screen::Done | Screen::Saved | Screen::Restored { .. } | Screen::Repaired { .. } => {
                 (Says::Signal(Signal::Done), false)
             }
             Screen::Refused(_)
@@ -1228,7 +1232,7 @@ impl Area for Update {
             (Some(Operation::SettingsSave), Some(End::Saved { bytes })) => {
                 JobFound::SettingsSave(SettingsSaveResult { path: self.said.as_str(), bytes: *bytes })
             }
-            (Some(Operation::SettingsRestore), Some(End::Restored { files })) => {
+            (Some(Operation::SettingsRestore), Some(End::Restored(Restored { files, .. }))) => {
                 JobFound::SettingsRestore(SettingsRestoreResult { files: *files, saved: self.said.as_str() })
             }
             (Some(Operation::DeviceRecovery), _) => JobFound::DeviceRecovery,

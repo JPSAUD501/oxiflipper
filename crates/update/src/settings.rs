@@ -3,9 +3,10 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_rescue::Path;
+use oxiflipper_stays::Stays;
 use oxiflipper_storage::{BLOCK, Error, File, Place};
 
-use crate::{Event, Files, Reason, Sink, Workspace, header, read_archive};
+use crate::{Event, Files, OWN, OwnCheck, Reason, Sink, Workspace, header, read_archive};
 
 /// The folder that Momentum shows as `/int`. Every setting is in it, and nobody else's files are.
 pub const SETTINGS: &str = ".int";
@@ -111,18 +112,29 @@ pub(crate) async fn remove<F: Files>(files: &mut F, path: &str) -> Result<(), Re
     }
 }
 
-/// Puts the settings of a copy in the place of the ones that are there, and gives how many files that were. The copy is
-/// read to its end first, so one that is damaged changes nothing. Settings that it does not have stay.
-pub async fn restore_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<u32, Reason> {
-    let mut look = Restore { writes: false, file: None, count: 0 };
+/// What came back from a copy.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub struct Restored {
+    pub files: u32,
+    /// What was set in Oxiflipper is among them, in [`OWN`]. A copy that another firmware made has none of it.
+    pub has_own: bool,
+}
+
+/// Puts the settings of a copy in the place of the ones that are there. The copy is read to its end first, so one that is
+/// damaged changes nothing. Settings that it does not have stay.
+pub async fn restore_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<Restored, Reason> {
+    let mut look = Restore { writes: false, file: None, count: 0, own: None, has_own: false };
     read_archive(files, from, work, &mut look).await?;
+    let has_own = look.has_own;
+    // One of another time must not pass for that of this copy, also when this is cut.
+    remove(files, OWN).await?;
     match files.make_folder(SETTINGS).await {
         Ok(()) | Err(Error::Exists) => {}
         Err(error) => return Err(Reason::writing(error)),
     }
-    let mut restore = Restore { writes: true, file: None, count: 0 };
+    let mut restore = Restore { writes: true, file: None, count: 0, own: None, has_own: false };
     read_archive(files, from, work, &mut restore).await?;
-    Ok(restore.count)
+    Ok(Restored { files: restore.count, has_own })
 }
 
 struct Restore {
@@ -130,6 +142,10 @@ struct Restore {
     /// The one that is being written, where it goes, and how much of it is there.
     file: Option<(File, Path, u64)>,
     count: u32,
+    /// What came so far of our own file, while that is the one that comes.
+    own: Option<OwnCheck>,
+    /// It came, and is whole.
+    has_own: bool,
 }
 
 /// A file is written under this name, and then takes the place of the one that is there.
@@ -146,6 +162,7 @@ impl<F: Files> Sink<F> for Restore {
                 if name.bytes().any(|letter| letter == b'/') {
                     return Err(Reason::Damaged);
                 }
+                self.own = (*path == *OWN).then(OwnCheck::new);
                 if self.writes {
                     remove(files, HALF).await?;
                     self.file = Some((files.create(HALF).await.map_err(Reason::writing)?, path, 0));
@@ -153,11 +170,18 @@ impl<F: Files> Sink<F> for Restore {
                 self.count += 1;
             }
             Event::Bytes(bytes) => {
+                if let Some(own) = &mut self.own {
+                    own.add(bytes);
+                }
                 if let Some((file, _, at)) = &mut self.file {
                     append(files, file, at, bytes).await?;
                 }
             }
             Event::End => {
+                if let Some(own) = self.own.take() {
+                    own.finish()?;
+                    self.has_own = true;
+                }
                 if let Some((_, path, _)) = self.file.take() {
                     files.replace(HALF, &path).await.map_err(Reason::writing)?;
                 }

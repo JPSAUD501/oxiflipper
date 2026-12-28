@@ -310,13 +310,15 @@ impl Update {
                 let content = Content::Message(Message { picture, heading, body: say(NOT_OFF), progress });
                 to.view("backup.restoring", &View::new(say(BACKUP), content));
             }
-            Screen::Restored => {
-                let content = message(Picture::Icon(Icon::Check), say(RESTORED), say(AS_BEFORE));
+            Screen::Restored { has_own } => {
+                let body = if *has_own { AS_IN_COPY } else { ONLY_MOMENTUM };
+                let content = message(Picture::Icon(Icon::Check), say(RESTORED), say(body));
                 to.view("backup.restored", &View { action: close, ..View::new(say(BACKUP), content) });
             }
             Screen::NotRestored(code) => {
                 let (heading, body) = match code {
                     ProblemCode::Invalid | ProblemCode::NotFound => (NOT_RESTORED, COPY_DAMAGED),
+                    ProblemCode::Unsupported => (NOT_RESTORED, COPY_NEWER),
                     _ => (NOT_RESTORED, CHECK_CARD),
                 };
                 let content = message(Picture::Icon(Icon::Warning), say(heading), say(body));

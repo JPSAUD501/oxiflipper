@@ -167,7 +167,7 @@ async fn begin(
     let wants = if wants.as_str().is_empty() { "parts" } else { wants.as_str() };
     let word =
         Word { date: ports.clock.date(), by_program: asker.program.is_some(), wants: Some(wants), reader: *reader };
-    leave_word(card, &place, word).await.map_err(card_code)?;
+    leave_word(card, &place, word, ports.own).await.map_err(card_code)?;
     Ok(true)
 }
 

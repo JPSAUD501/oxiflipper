@@ -84,7 +84,7 @@ pub use serial::{
     Bridge, BridgeNews, Bridging, Broken, ByteFormat, Computer, HeardByte, Parity, Passed, SerialBridge, SerialEar,
     SerialLine, SerialListening, StopBits, Uart,
 };
-pub use settings::{Settings, Store, Stored, Unkept};
+pub use settings::{CHOSEN, Chosen, Settings, Store, Stored, Unkept};
 pub use speaker::{Sounding, Speaker, Tone};
 pub use stop::{Stop, Stopped};
 pub use waker::WakerSlot;

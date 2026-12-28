@@ -2588,6 +2588,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

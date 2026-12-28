@@ -3,6 +3,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::task::{Context, Poll};
 
 use oxiflipper_bluetooth::{Address, Beacon, Name};
 use oxiflipper_design::Signal;
@@ -18,6 +19,7 @@ struct Kept {
     texts: RefCell<BTreeMap<String, Vec<u8>>>,
     is_busy: Cell<bool>,
     is_failing: Cell<bool>,
+    restored: Cell<u32>,
 }
 
 impl Store {
@@ -35,6 +37,11 @@ impl Store {
         self.0.is_failing.set(is_failing);
     }
 
+    /// How often the card got the settings of a copy.
+    pub fn restored(&self) -> u32 {
+        self.0.restored.get()
+    }
+
     /// The text that has this name.
     pub fn get(&self, name: &str) -> Option<Vec<u8>> {
         self.0.texts.borrow().get(name).cloned()
@@ -43,6 +50,19 @@ impl Store {
     /// What another firmware left here.
     pub fn put(&self, name: &str, text: impl Into<Vec<u8>>) {
         self.0.texts.borrow_mut().insert(name.to_owned(), text.into());
+    }
+}
+
+/// Nobody sets anything here behind the back of the store, so it always has all of it.
+impl ports::Chosen for Store {
+    fn keep_now(&self) {}
+
+    fn poll_kept(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn restored(&self) {
+        self.0.restored.update(|times| times + 1);
     }
 }
 

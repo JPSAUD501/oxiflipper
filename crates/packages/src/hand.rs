@@ -11,7 +11,7 @@ use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_update::Files as _;
 use oxiflipper_updating::{ASKED, Reader};
 
-use crate::{OnCard, Place, VERSION, path};
+use crate::{OnCard, Own, Place, VERSION, path};
 
 /// With less than this many percent and no cable the power could end in the middle.
 const ENOUGH: u8 = 30;
@@ -30,6 +30,7 @@ pub struct Ports<'p> {
     pub machine: &'p dyn Machine,
     /// The parts of this firmware that are on the card.
     pub parts: &'p [Listed],
+    pub own: Own<'p>,
 }
 
 /// Who asked, and what shows that they may.
@@ -58,8 +59,10 @@ pub struct Word<'a> {
     pub reader: Reader,
 }
 
-/// Writes down which package it is, for the updater, and who asked for it, for the screens after it.
-pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>) -> Result<(), Error> {
+/// Writes down which package it is, for the updater, and who asked for it, for the screens after it. What the person set
+/// goes to the card too, for the copy that the updater makes before it changes anything.
+pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>, own: Own<'_>) -> Result<(), Error> {
+    own.write(card).await?;
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
     let Stamp { year, month, day, hour, minute, .. } = word.date;
     let by = if word.by_program { "program" } else { "person" };

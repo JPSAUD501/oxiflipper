@@ -11,13 +11,14 @@ use oxiflipper_choices::{Choices, Guests, Why};
 use oxiflipper_design::{Key, Touch, Turn};
 use oxiflipper_golden::{open, unquote};
 use oxiflipper_old_settings::File;
+use oxiflipper_packages::{OnCard, Own};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::{self, ScreenContent};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{
     App, Arrival, By, Change, Favorites, Groups, Language, Nature, Settings, Shell, Shown, Ticket,
-    options::{Setting, Unset},
+    options::{Kind, Setting, Unset},
 };
 
 type System = oxiflipper_catalog::System<Heap>;
@@ -229,6 +230,10 @@ impl<A: App + Default> Room<A> {
 
     /// The task that has the card, from when it is in until it goes. The last one ends when all of it was read.
     fn card(&self) -> (Tasks<'_>, usize) {
+        self.card_for(Why::Card)
+    }
+
+    fn card_for(&self, why: Why) -> (Tasks<'_>, usize) {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(self.device.card.clone()));
@@ -240,17 +245,52 @@ impl<A: App + Default> Room<A> {
                 self.turn();
             }
         });
-        let reading = tasks.add(async {
+        let reading = tasks.add(async move {
             Slot::new(&self.desks[1]).mount().await?;
-            self.choices.read(&mut Files::new(&self.desks[0]), Why::Card, &|_| {}).await
+            self.choices.read(&mut Files::new(&self.desks[0]), why, &|_| {}).await
         });
         (tasks, reading)
     }
 
     fn read(&self) {
-        let (mut tasks, reading) = self.card();
+        self.read_for(Why::Card);
+    }
+
+    fn read_for(&self, why: Why) {
+        let (mut tasks, reading) = self.card_for(why);
         tasks.settle();
         assert!(tasks.is_over(reading));
+    }
+
+    fn all(&self) -> Vec<(String, String)> {
+        let mut all = Vec::new();
+        self.shell.borrow().each_setting(&mut |group, setting| {
+            all.push((format!("{group}.{}", setting.key), setting.now.to_owned()));
+        });
+        all
+    }
+
+    /// Everything that was set is as on a new device, and each switch that was not is the other way round.
+    fn set_otherwise(&self) {
+        let mut others = Vec::new();
+        self.shell.borrow().each_setting(&mut |group, setting| {
+            let other = match setting.kind {
+                _ if setting.now != setting.first => setting.first,
+                Kind::Switch => {
+                    if setting.now == "on" {
+                        "off"
+                    } else {
+                        "on"
+                    }
+                }
+                _ => return,
+            };
+            others.push((format!("{group}.{}", setting.key), other.to_owned()));
+        });
+        others.iter().for_each(|(name, value)| self.shell.borrow_mut().bring_back(name, value));
+        // What is brought back came from the store, so only a choice has it all kept.
+        self.shell.borrow_mut().change_for_program("speaker.volume", Some("45")).expect("it is a choice");
+        self.wait(3_000);
     }
 
     fn pull_out(&self) {
@@ -380,4 +420,49 @@ fn the_person_reads_where_each_damaged_file_is_now() {
         assert_eq!(room.device.card.file(File::Notification.path()), None);
         assert_eq!(room.is("display.dark").map(|(now, _)| now).as_deref(), Some("on"), "the others count");
     }
+}
+
+/// The copy is made in the moment after the last choice, and the device starts again after each answer.
+fn comes_back<A: App + Default>(questions: usize) {
+    let mut room = Room::<A>::new(Language::English);
+    room.read();
+    while room.asked().is_some() {
+        room.says(true);
+        room.read();
+    }
+    room.shell.borrow_mut().change_for_program("speaker.volume", Some("35")).expect("it is a choice");
+    let set = room.all();
+    let (mut tasks, _) = room.card();
+    let copying = tasks.add(async {
+        let own = Own { store: &room.device.store, chosen: &room.choices };
+        own.write(&mut OnCard::new(&room.desks[1], None)).await
+    });
+    tasks.settle();
+    assert!(tasks.is_over(copying));
+    drop(tasks);
+
+    room.set_otherwise();
+    assert_ne!(room.all(), set);
+    room.read_for(Why::Restored);
+    let mut asked = 0;
+    while room.asked().is_some() {
+        room.says(true);
+        asked += 1;
+        room = room.restart();
+        room.read();
+    }
+    assert!(asked >= questions, "{asked} questions");
+    assert_eq!(room.all(), set);
+    // It counts once, and the files of Momentum beside it do not count again.
+    room.set_otherwise();
+    let other = room.all();
+    let room = room.restart();
+    room.read();
+    assert_eq!((room.all(), room.asked()), (other, None));
+}
+
+#[test]
+fn a_copy_brings_back_all_that_was_set_and_nothing_else() {
+    comes_back::<System>(1);
+    comes_back::<Careful>(3);
 }
