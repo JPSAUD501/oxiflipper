@@ -35,7 +35,7 @@ pub(super) fn bring<C: Cards>(of: &Source, held: &mut Held) -> Result<Option<InH
 
 /// Makes a card and says where its file goes, which is there for nobody else.
 pub(super) async fn plan(files: &mut Files<'_>, path: &Line, is_numbered: bool) -> Result<Line, Trouble> {
-    if !file::is_there(files, path.as_str()).await? {
+    if !file::is_taken(files, path.as_str()).await? {
         return Ok(path.clone());
     }
     if !is_numbered {

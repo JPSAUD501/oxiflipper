@@ -776,6 +776,47 @@ fn a_program_makes_a_tag_changes_it_and_puts_it_on_another_one() {
     assert_eq!(facts.revision, first);
 }
 
+/// Momentum's ending in capitals, as an old computer writes it, opens too.
+#[test]
+fn a_change_goes_beside_the_card_however_its_ending_is_written() {
+    const BEAR: &str = "/ext/nfc/BEAR.NFC";
+    let room = Room::new();
+    let mut stage = Stage::new(&room, "nfc", None);
+    save_as_program(&mut stage, false).expect("it is saved");
+    let fox = room.device.card.file("nfc/Fox.nfc").expect("it is there");
+    room.device.card.put("nfc/BEAR.NFC", &fox);
+    let edit = Request::TagEdit(TagEdit { path: BEAR, revision: 0, from: 18, contents: &[7], ..TagEdit::default() });
+    assert!(matches!(stage.ask(&edit, 300), Ok(JobFound::TagEdit(_))));
+    assert_eq!(room.device.card.file("nfc/BEAR.NFC").as_ref(), Some(&fox));
+    assert_eq!(room.saved("nfc/BEAR.shd").and_then(|card| card.page(4)), Some([1, 3, 7, 12]));
+    let undo = Request::NfcUndo(NfcUndo { path: BEAR, revision: 0 });
+    assert!(matches!(stage.ask(&undo, 300), Ok(JobFound::NfcUndo(_))));
+    assert!(room.saved("nfc/BEAR.shd").is_none());
+}
+
+#[test]
+fn a_new_card_never_gets_the_changes_of_one_that_is_gone() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room, "nfc", None);
+    save_as_program(&mut stage, false).expect("it is saved");
+    let fox = room.device.card.file("nfc/Fox.nfc").expect("it is there");
+
+    // Somebody took only the card away, on a computer.
+    let room = Room::new();
+    room.device.card.put("nfc/Fox.shd", &fox);
+    let mut stage = Stage::new(&room, "nfc", None);
+    assert_eq!(save_as_program(&mut stage, false), None);
+    assert_eq!(save_as_program(&mut stage, true).as_deref(), Some("/ext/nfc/Fox 2.nfc"));
+    assert_eq!(room.device.card.names("nfc"), ["Fox.shd", "Fox 2.nfc"]);
+}
+
+/// Where the new card went, unless its name was taken.
+fn save_as_program(stage: &mut Stage<'_>, is_numbered: bool) -> Option<String> {
+    let uid = &[4, 1, 2, 3, 4, 5, 6];
+    let save = Request::TagSave(TagSave { path: FOX, kind: "NTAG213", uid, as_typed: false, is_numbered });
+    if let Ok(JobFound::TagSave(made)) = stage.ask(&save, 300) { Some(made.path.to_owned()) } else { None }
+}
+
 #[test]
 fn a_program_is_a_card_for_as_long_as_it_says() {
     let room = Room::new();
