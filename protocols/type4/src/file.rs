@@ -59,13 +59,14 @@ impl Stored for Tag<'_> {
 
 /// Reads the part of a file that belongs to a Type 4 Tag or an NTAG 4xx.
 ///
-/// A tag that was not finished well is empty.
+/// A tag that was not finished well is empty. One with a message that there is no room for has the start of it, and says how
+/// long all of it is.
 #[derive(Debug)]
 pub struct Loading<'r, 'a> {
     tag: &'r mut Tag<'a>,
     base: blocks::Loading,
     is_chip: bool,
-    size: Option<u32>,
+    size: Option<u16>,
     /// None is when the file has no such line, and then its message is a whole one.
     length: Option<Option<u16>>,
     has_no_container: bool,
@@ -91,11 +92,13 @@ impl<'r, 'a> Loading<'r, 'a> {
             return if self.tag.version.is_some() { Ok(()) } else { Err(Fault::Missing(VERSION)) };
         }
         let size = self.size.ok_or(Fault::Missing(SIZE))?;
-        if u32::from(self.tag.known) < size {
+        let kept = size.min(self.tag.room());
+        if self.tag.known < kept {
             return Err(Fault::Missing(DATA));
         }
-        self.tag.known = size as u16;
-        self.tag.length = self.length.flatten().unwrap_or(0).max(self.tag.known);
+        self.tag.known = kept;
+        // A file of ours says less in its size when it was cut before.
+        self.tag.length = self.length.flatten().unwrap_or(0).max(size);
         self.tag.is_length_told = self.length != Some(None);
         if !self.has_no_container {
             self.tag.container.get_or_insert(Container::DEFAULT);
@@ -121,10 +124,7 @@ impl Load for Loading<'_, '_> {
         match field.key {
             SIZE if self.size.is_none() && !self.is_chip => {
                 let size = value.numbers::<u32>().one()?;
-                if size > self.tag.room().into() {
-                    return Err(value.error(Fault::OutOfRange));
-                }
-                self.size = Some(size);
+                self.size = Some(size.try_into().map_err(|_| value.error(Fault::OutOfRange))?);
             }
             DATA if !self.is_chip => {
                 for byte in value.bytes() {

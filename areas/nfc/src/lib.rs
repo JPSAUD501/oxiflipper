@@ -62,6 +62,9 @@ pub use work::{
 
 /// Where cards are saved, here and in Momentum.
 const FOLDER: &str = "/ext/nfc";
+/// What the file of a card ends with, and the one beside it with what was changed.
+const ENDING: &str = ".nfc";
+const CHANGES: &str = ".shd";
 /// The last card that the person read and did not save yet. It is a file like any other, so it is still there after the
 /// device was off.
 const DRAFT: &str = "/ext/nfc/.draft.nfc";
@@ -601,7 +604,7 @@ impl Nfc {
 
     fn thing(&self) -> Option<Thing> {
         let path = self.hand.card()?.path.clone()?;
-        Some(Thing { path, name: self.hand.name(self.style), parts: Kinds::of(&[".nfc", ".shd"]) })
+        Some(Thing { path, name: self.hand.name(self.style), parts: Kinds::of(&[ENDING, CHANGES]) })
     }
 
     fn wanted(&self) -> Wanted {
@@ -1113,7 +1116,7 @@ const fn has_key(kind: Kind) -> bool {
 
 /// The person picks a card that is saved, from this folder on, or from where this file is or was.
 fn pick_card(from: Line) -> Step {
-    let files = Kinds::new(&[".nfc"]).unwrap_or_default();
+    let files = Kinds::new(&[ENDING]).unwrap_or_default();
     let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: from };
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
@@ -1589,7 +1592,7 @@ impl Area for Nfc {
             Entry { name: "open", words: Both("Unlock a tag", "Destravar tag") },
             Entry { name: "open.ready", words: Both("Unlock an Amiibo", "Destravar Amiibo") },
         ],
-        files: &[".nfc", ".shd"],
+        files: &[ENDING, CHANGES],
         operations: &[
             Operation::TagRead,
             Operation::TagFacts,

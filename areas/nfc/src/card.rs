@@ -13,6 +13,7 @@ use oxiflipper_ui::{Both, Language, Stays};
 use oxiflipper_ultralight::Model;
 
 use crate::{
+    CHANGES, ENDING,
     facts::{Fact, Style, What},
     file_name, is_draft,
     known::Known,
@@ -632,7 +633,13 @@ impl Tag for InHand {
 /// The name of a file without its folder and its ending.
 pub(crate) fn stem(path: &str) -> &str {
     let name = path.rsplit_once('/').map_or(path, |(_, name)| name);
-    [".nfc", ".shd"].iter().find_map(|end| name.strip_suffix(end)).unwrap_or(name)
+    [ENDING, CHANGES].iter().find_map(|end| without(name, end)).unwrap_or(name)
+}
+
+/// What is before this ending. `Casa.NFC` ends with ".nfc" too, as for whoever opens it.
+pub(crate) fn without<'a>(path: &'a str, end: &str) -> Option<&'a str> {
+    let (stem, last) = path.split_at_checked(path.len().checked_sub(end.len())?)?;
+    last.eq_ignore_ascii_case(end).then_some(stem)
 }
 
 pub(crate) fn folder(path: &str) -> &str {
