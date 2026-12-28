@@ -24,6 +24,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     // here counts on: wakers and rows of a table are compared, and two that are the same do the same.
     println!("cargo::rustc-link-arg=--icf=all");
     println!("cargo::rustc-link-arg=--ignore-data-address-equality");
+    silence();
 
     fs::write(Path::new(&folder).join("built.rs"), built()?)?;
 
@@ -38,6 +39,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let packages = env::var("OXIFLIPPER_APPS").map_or(Ok(String::new()), |folder| packages(Path::new(&folder)))?;
     fs::write(Path::new(&folder).join("packages.rs"), format!("pub static FILES: &[(&str, &[u8])] = &[{packages}];"))?;
     Ok(())
+}
+
+/// The firmware has nobody to tell anything without a probe, so it has no words for one. The examples say what went wrong.
+fn silence() {
+    const LEVELS: &str = "DEFMT_LOG";
+    println!("cargo::rerun-if-env-changed={LEVELS}");
+    if env::var_os("CARGO_FEATURE_PROBE").is_none() {
+        let levels = env::var(LEVELS).unwrap_or_else(|_| "error".into());
+        println!("cargo::rustc-env={LEVELS}={levels},oxiflipper=off");
+    }
 }
 
 /// Which commit this is and when it was made, so that two builds of one commit are the same. Who builds without git says

@@ -62,7 +62,7 @@ This is a rule for our code, and nobody has seen on a chip whether it holds. An 
 
 **The way back from the deep sleep is one exception.** The chip wakes on its slow clock, and no interrupt may run before the fast one is back. That takes about half a millisecond (**Assumed**, from how long both PLLs and the crystal need). No radio is at work then, because its turn keeps the chip awake.
 
-**A probe that reads the log is the other.** While one is attached and the buffer is full, `defmt-rtt` waits for it with the interrupts off (**Read** in its version 1.3.1). So a radio that fails only with a probe attached may have nothing wrong with it.
+**A probe that reads the log is the other.** Only a firmware built with `--features probe` has something for it: the one that a person gets would need the memory for nothing. While one is attached and the buffer is full, `defmt-rtt` waits for it with the interrupts off (**Read** in its version 1.3.1). So a radio that fails only with a probe attached may have nothing wrong with it.
 
 ## What the two cores take turns with
 

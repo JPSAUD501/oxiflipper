@@ -17,7 +17,8 @@ FIRMWARE is an .elf, a .dfu, or an update package (.tgz). Once it shows somethin
                      emulator's README has all of them
     log              what the firmware logged, printed. It is told after a crash too: ours starts again then, and says
                      there what went wrong
-                     It takes an .elf, and defmt-print in the PATH (cargo install --locked defmt-print)
+                     It takes an .elf, and defmt-print in the PATH (cargo install --locked defmt-print). Ours only logs
+                     when it was built for a probe: cargo firmware --locked --features probe
 
 It ends with 0 when the firmware held and every screen was as expected, 1 when the firmware crashed, 2 when the call was
 wrong, 3 when a screen was not as expected or never came, 4 when the emulator did not run, stopped or hung, and 5 when

@@ -143,5 +143,6 @@ rustflags = [
 ]
 
 [env]
-# How much a probe can fall behind. Nobody has one, and the memory is taken all the same, so it is not the usual 1,024.
+# How much a probe can fall behind, in a trial and in a firmware for one. It is memory that they need for more, so it is
+# not the usual 1,024.
 DEFMT_RTT_BUFFER_SIZE = "512"

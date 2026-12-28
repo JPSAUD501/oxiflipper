@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::fmt;
+use core::fmt::{self, Write as _};
 
 /// A text of at most this many bytes. What does not fit is cut off, between two letters.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -15,7 +15,7 @@ impl<const ROOM: usize> Text<ROOM> {
     pub fn from_format(text: fmt::Arguments<'_>) -> Self {
         let mut line = Self::EMPTY;
         // It only fails when something inside `text` does, and then what came before that is still worth having.
-        let _ = fmt::write(&mut line, text);
+        let _ = line.any().write_fmt(text);
         line
     }
 
@@ -29,22 +29,51 @@ impl<const ROOM: usize> Text<ROOM> {
     /// From memory that may hold anything. Bytes that are no letters end it.
     pub fn from_bytes(bytes: &[u8]) -> Self {
         let mut line = Self::EMPTY;
-        let letters = match str::from_utf8(bytes) {
-            Ok(letters) => letters,
-            Err(error) => str::from_utf8(&bytes[..error.valid_up_to()]).unwrap_or_default(),
-        };
-        line.push(letters);
+        line.push(letters(bytes, bytes.len()));
         line
     }
 
     pub fn push(&mut self, text: &str) {
-        let fits = &text.as_bytes()[..text.floor_char_boundary(ROOM - self.length)];
-        self.bytes[self.length..][..fits.len()].copy_from_slice(fits);
-        self.length += fits.len();
+        self.any().push(text);
     }
 
     pub fn as_str(&self) -> &str {
-        str::from_utf8(&self.bytes[..self.length]).unwrap_or_default()
+        letters(&self.bytes, self.length)
+    }
+
+    fn any(&mut self) -> Any<'_> {
+        Any { bytes: &mut self.bytes, length: &mut self.length }
+    }
+}
+
+/// A text of any size, so that what fills one is there once, and not again for each size.
+struct Any<'t> {
+    bytes: &'t mut [u8],
+    length: &'t mut usize,
+}
+
+impl Any<'_> {
+    fn push(&mut self, text: &str) {
+        let room = self.bytes.get_mut(*self.length..).unwrap_or_default();
+        let fits = text.floor_char_boundary(room.len());
+        room.iter_mut().zip(text.as_bytes().iter().take(fits)).for_each(|(to, byte)| *to = *byte);
+        *self.length += fits;
+    }
+}
+
+impl fmt::Write for Any<'_> {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        self.push(text);
+        Ok(())
+    }
+}
+
+/// These bytes up to the first one that is no letter.
+fn letters(bytes: &[u8], length: usize) -> &str {
+    let bytes = bytes.get(..length).unwrap_or_default();
+    match str::from_utf8(bytes) {
+        Ok(letters) => letters,
+        Err(error) => str::from_utf8(bytes.get(..error.valid_up_to()).unwrap_or_default()).unwrap_or_default(),
     }
 }
 
@@ -52,6 +81,10 @@ impl<const ROOM: usize> fmt::Write for Text<ROOM> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
         self.push(text);
         Ok(())
+    }
+
+    fn write_fmt(&mut self, text: fmt::Arguments<'_>) -> fmt::Result {
+        self.any().write_fmt(text)
     }
 }
 
