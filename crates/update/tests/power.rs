@@ -206,6 +206,41 @@ fn files_that_cannot_be_put_in_do_not_keep_the_firmware_from_starting() {
     assert_eq!(flipper.boot(), Boot::Firmware);
 }
 
+/// The resident part finds the updater with less of the card than the updater needs, so only the journal ends this.
+#[test]
+fn a_card_that_cannot_be_mounted_does_not_keep_the_firmware_from_starting() {
+    let mut flipper = Flipper::new(&ours(2, PAGE));
+    flipper.put("new", &package(None, &[("a.txt", "a")]).files());
+    let path = oxiflipper_rescue::Path::of(&["update/new/update.fuf"]).expect("it fits");
+    Journal::read(&mut flipper.chip).note(&mut flipper.chip, State::Files(path)).expect("a note");
+    assert_eq!(flipper.boot(), Boot::Updater);
+    flipper.card.damage(0);
+    assert!(matches!(flipper.update(), Ok(End::Ours(Some(_)))));
+    assert!(matches!(Journal::read(&mut flipper.chip).state(), State::Trying(_)));
+    flipper.card.pull_out();
+    Journal::read(&mut flipper.chip).note(&mut flipper.chip, State::Files(path)).expect("a note");
+    assert!(matches!(flipper.update(), Ok(End::Ours(Some(_)))));
+    assert!(matches!(Journal::read(&mut flipper.chip).state(), State::Files(_)));
+}
+
+#[test]
+fn what_was_asked_for_last_goes_before_the_files_of_an_update_that_was_cut() {
+    let (second, third) = (ours(3, PAGE), ours(4, PAGE));
+    for is_first_there in [true, false] {
+        let mut flipper = Flipper::new(&ours(2, PAGE));
+        if is_first_there {
+            flipper.put("second", &package(Some(&second), &[("a.txt", "2")]).files());
+        }
+        let path = oxiflipper_rescue::Path::of(&["update/second/update.fuf"]).expect("it fits");
+        Journal::read(&mut flipper.chip).note(&mut flipper.chip, State::Files(path)).expect("a note");
+        flipper.put("third", &package(Some(&third), &[("a.txt", "3")]).files());
+        flipper.ask("third");
+        assert_eq!(flipper.update(), Ok(End::Ours(None)));
+        assert!(flipper.chip.has_firmware(&third));
+        assert_eq!(flipper.card.file("a.txt").as_deref(), Some(&b"3"[..]));
+    }
+}
+
 #[test]
 fn a_firmware_that_never_says_that_it_works_ends_in_the_recovery() {
     let (old, new) = (ours(2, PAGE), ours(3, PAGE));

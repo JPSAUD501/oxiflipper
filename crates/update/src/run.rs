@@ -69,8 +69,9 @@ pub fn run<B: Blocks, F: Flash>(
     });
     if let (Err(problem), State::Files(path)) = (end, *journal.state()) {
         // Only the files are missing. A card that is gone can come back, and then this goes on. One that is there would
-        // fail at every start.
-        if finish(files.mount()).is_ok() {
+        // fail at every start, also when it is what cannot be read: the resident part, which starts this, is content
+        // with less of a card.
+        if !matches!(finish(files.mount()), Err(Error::Gone)) {
             _ = finish(remove(files, POINTER));
             _ = journal.note(flash, State::Trying(path));
         }
@@ -195,17 +196,25 @@ fn choose<B: Blocks>(
         }
         Ok(is_ours)
     };
+    let asked = named(files, folder).transpose();
+    // The firmware is whole, and what the person asked for since then goes before the files that it still misses.
+    if let (State::Files(begun), Some(Ok(asked))) = (state, &asked)
+        && begun != asked
+        && look(files, asked).is_ok()
+    {
+        return Ok(*asked);
+    }
     let mut problem = None;
     if let State::Writing(path) | State::Files(path) = state {
         match look(files, path) {
             Ok(_) => return Ok(*path),
-            // Only the files are missing, and nobody asked for those of another package.
+            // Only the files are missing.
             Err(problem) if !is_gone => return Err(problem),
             Err(other) => problem = Some(other),
         }
     }
-    if let Some(named) = named(files, folder).transpose() {
-        match named.and_then(|path| look(files, &path).map(|_| path)) {
+    if let Some(asked) = asked {
+        match asked.and_then(|path| look(files, &path).map(|_| path)) {
             Ok(path) => return Ok(path),
             // The person asked for one, and gets to know what is wrong with it, or that nobody can tell which it was.
             // Any other is only for a device that has nothing to start.
