@@ -1,13 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::future::poll_fn;
 use core::ops::{ControlFlow, Range};
-use core::pin::Pin;
-use core::task::{Context, Poll, ready};
 
 use oxiflipper_files::{self as text, Line, Part, Piece, Reader, Writer};
 use oxiflipper_storage::{Blank, Error, File, Info, Place, Space, System};
 
-use crate::{Answer, Ask, Card, Listed, Path, ROOM};
+use crate::{Answer, Ask, Card, Folder, Listed, Path, ROOM};
 
 /// An answer that belongs to another question. No [`Card`] gives one.
 const MIXED_UP: Error = Error::Corrupt;
@@ -37,31 +36,36 @@ impl<'p> Files<'p> {
         Slot::new(self.card)
     }
 
-    fn ask<'a>(&'a mut self, ask: Ask<'a>) -> Asking<'a, Answer> {
-        wait(self.card, ask)
+    async fn ask(&mut self, ask: Ask<'_>) -> Result<Answer, Error> {
+        wait(self.card, ask).await
     }
 
     /// Nothing stays open, so there is no call to close a file.
-    pub fn open<'a>(&'a mut self, path: Path<'a>) -> impl Future<Output = Result<File, Error>> {
-        Asking::new(self.card, Ok(Ask::Open(path)), |answer| match answer {
-            Answer::File(file) => Some(file),
-            _ => None,
-        })
-    }
-
-    /// Makes an empty file, to write to while something goes on. What is known as a whole is better [saved](Self::save).
-    pub async fn create(&mut self, path: Path<'_>) -> Result<File, Error> {
-        match self.ask_for_new(path, Ask::Create).await? {
+    pub async fn open(&mut self, path: Path<'_>) -> Result<File, Error> {
+        match self.ask(Ask::Open(path)).await? {
             Answer::File(file) => Ok(file),
             _ => Err(MIXED_UP),
         }
     }
 
-    pub fn stat<'a>(&'a mut self, path: Path<'a>) -> impl Future<Output = Result<Info, Error>> {
-        Asking::new(self.card, Ok(Ask::Stat(path)), |answer| match answer {
-            Answer::Info(info) => Some(info),
-            _ => None,
-        })
+    /// Makes an empty file, to write to while something goes on. What is known as a whole is better [saved](Self::save).
+    pub async fn create(&mut self, path: Path<'_>) -> Result<File, Error> {
+        let mut answer = self.ask(Ask::Create(path)).await;
+        if answer.as_ref().is_err_and(|error| *error == Error::NotFound) {
+            self.make(path.folder()).await?;
+            answer = self.ask(Ask::Create(path)).await;
+        }
+        match answer? {
+            Answer::File(file) => Ok(file),
+            _ => Err(MIXED_UP),
+        }
+    }
+
+    pub async fn stat(&mut self, path: Path<'_>) -> Result<Info, Error> {
+        match self.ask(Ask::Stat(path)).await? {
+            Answer::Info(info) => Ok(info),
+            _ => Err(MIXED_UP),
+        }
     }
 
     /// Goes through a folder, in the order of the card, from a place on. `each` breaks when it has no use for an entry
@@ -116,8 +120,8 @@ impl<'p> Files<'p> {
     }
 
     /// Takes away what the file has after this size.
-    pub fn shorten<'a>(&'a mut self, file: &'a mut File, size: u64) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, Ok(Ask::Shorten { file, size }))
+    pub async fn shorten(&mut self, file: &mut File, size: u64) -> Result<(), Error> {
+        self.ask(Ask::Shorten { file, size }).await.map(drop)
     }
 
     /// Makes a new file that is the image of a disk with nothing on it, for a [`Disk`](crate::Disk). The serial is any number
@@ -175,49 +179,51 @@ impl<'p> Files<'p> {
 
     /// Makes a folder in one that is there. The folder of the area is made when it is missing.
     pub async fn make_folder(&mut self, path: Path<'_>) -> Result<(), Error> {
-        self.ask_for_new(path, Ask::MakeFolder).await.map(drop)
+        let answer = self.ask(Ask::MakeFolder(path)).await;
+        if answer.as_ref().is_err_and(|error| *error == Error::NotFound) {
+            self.make(path.folder()).await?;
+            return self.ask(Ask::MakeFolder(path)).await.map(drop);
+        }
+        answer.map(drop)
     }
 
-    /// Asks for what is not there yet, and once more when the folder of the area had to be made for it.
-    async fn ask_for_new<'a>(&mut self, path: Path<'a>, ask: fn(Path<'a>) -> Ask<'a>) -> Result<Answer, Error>
-    where
-        'p: 'a,
-    {
-        let mut is_made = false;
-        loop {
-            match wait(self.card, ask(path)).await {
-                Err(Error::NotFound) if !is_made => {}
-                answer => return answer,
+    async fn make(&mut self, folder: Folder) -> Result<(), Error> {
+        for folder in folder.way() {
+            match self.ask(Ask::MakeFolder(folder.itself())).await {
+                Ok(_) | Err(Error::Exists) => {}
+                Err(error) => return Err(error),
             }
-            for folder in path.folder().way() {
-                match self.ask(Ask::MakeFolder(folder.itself())).await {
-                    Ok(_) | Err(Error::Exists) => {}
-                    Err(error) => return Err(error),
-                }
-            }
-            is_made = true;
         }
+        Ok(())
     }
 
     /// Deletes a file, or a folder that has nothing in it.
-    pub fn delete<'a>(&'a mut self, path: Path<'a>) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, named(path).map(|()| Ask::Delete(path)))
+    pub async fn delete(&mut self, path: Path<'_>) -> Result<(), Error> {
+        named(path)?;
+        self.ask(Ask::Delete(path)).await.map(drop)
     }
 
     /// Gives a file or folder another name or another place. Nothing may have that name yet.
-    pub fn rename<'a>(&'a mut self, from: Path<'a>, to: Path<'a>) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, named(from).map(|()| Ask::Rename { from, to }))
+    pub async fn rename(&mut self, from: Path<'_>, to: Path<'_>) -> Result<(), Error> {
+        named(from)?;
+        self.ask(Ask::Rename { from, to }).await.map(drop)
     }
 
     /// As [`Files::rename`], for a file that may take the place of another file.
-    pub fn replace<'a>(&'a mut self, from: Path<'a>, to: Path<'a>) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, named(from).map(|()| Ask::Replace { from, to }))
+    pub async fn replace(&mut self, from: Path<'_>, to: Path<'_>) -> Result<(), Error> {
+        named(from)?;
+        self.ask(Ask::Replace { from, to }).await.map(drop)
     }
 
     /// Starts to save a file, new or in the place of the one with this name. That one stays as it is until the new one
     /// is whole. The folder of the area is made when it is missing.
     pub async fn save(&mut self, path: Path<'_>) -> Result<Saving<'_>, Error> {
-        self.ask_for_new(path, Ask::Save).await?;
+        let mut answer = self.ask(Ask::Save(path)).await;
+        if answer.as_ref().is_err_and(|error| *error == Error::NotFound) {
+            self.make(path.folder()).await?;
+            answer = self.ask(Ask::Save(path)).await;
+        }
+        answer?;
         Ok(Saving { card: self.card, size: 0, is_over: false })
     }
 }
@@ -305,56 +311,22 @@ async fn read_parts(
     }
 }
 
-/// A question to the card. When this is dropped before the answer, the question is taken back.
-///
-/// Every job waits here for each thing that it does with a file, so what it takes to wait is there once, and not again at
-/// each of those places.
-struct Asking<'a, T> {
-    card: &'a dyn Card,
-    ask: Result<Ask<'a>, Error>,
-    take: fn(Answer) -> Option<T>,
-    is_asked: bool,
-}
-
-impl<'a, T> Asking<'a, T> {
-    /// `take` gives none for the answer to another question. An error is given back, and the card hears nothing of it.
-    const fn new(card: &'a dyn Card, ask: Result<Ask<'a>, Error>, take: fn(Answer) -> Option<T>) -> Self {
-        Self { card, ask, take, is_asked: false }
-    }
-}
-
-impl<T> Future for Asking<'_, T> {
-    type Output = Result<T, Error>;
-
-    #[inline(never)]
-    fn poll(self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<Self::Output> {
-        let Self { card, ask, take, is_asked } = self.get_mut();
-        let ask = match ask {
-            Ok(ask) => ask,
-            Err(error) => return Poll::Ready(Err(*error)),
-        };
-        *is_asked = true;
-        let answer = ready!(card.poll_ask(cx, ask));
-        *is_asked = false;
-        Poll::Ready(answer.and_then(|answer| take(answer).ok_or(MIXED_UP)))
-    }
-}
-
-impl<T> Drop for Asking<'_, T> {
-    fn drop(&mut self) {
-        if self.is_asked {
-            self.card.give_up();
+/// Waits for the answer, and takes the question back when this is dropped.
+async fn wait(card: &dyn Card, ask: Ask<'_>) -> Result<Answer, Error> {
+    struct Waiting<'c>(Option<&'c dyn Card>);
+    impl Drop for Waiting<'_> {
+        fn drop(&mut self) {
+            if let Some(card) = self.0 {
+                card.give_up();
+            }
         }
     }
-}
 
-const fn wait<'a>(card: &'a dyn Card, ask: Ask<'a>) -> Asking<'a, Answer> {
-    Asking::new(card, Ok(ask), Some)
-}
-
-/// For what has no more of an answer than that it is done.
-const fn order<'a>(card: &'a dyn Card, ask: Result<Ask<'a>, Error>) -> Asking<'a, ()> {
-    Asking::new(card, ask, |_| Some(()))
+    let mut ask = ask;
+    let mut waiting = Waiting(Some(card));
+    let answer = poll_fn(|cx| card.poll_ask(cx, &mut ask)).await;
+    waiting.0 = None;
+    answer
 }
 
 /// A file on its way to the card. It is there whole once it is [finished](Self::finish), and not at all before.
@@ -387,7 +359,7 @@ impl Saving<'_> {
         self.write_with(&mut |room| writer.fill(room)).await
     }
 
-    /// Asks for one room full after another, and ends with the first one that is not. So nobody else keeps the bytes meanwhile.
+    /// It ends with the first room that is not full.
     pub async fn write_with(&mut self, with: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Error> {
         loop {
             let mut count = 0;
@@ -414,8 +386,8 @@ impl Saving<'_> {
     /// Makes a file of what there is until now, as far as it fills clusters of the card. That stays when this is dropped, so it
     /// is for something large in a place where nobody takes the half of it for the whole: what is not kept would stay taken
     /// on a card that is pulled out, and no file would have it.
-    pub fn keep(&mut self) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, Ok(Ask::Keep))
+    pub async fn keep(&mut self) -> Result<(), Error> {
+        wait(self.card, Ask::Keep).await.map(drop)
     }
 
     /// Makes a file again from the one that exists, with what changed in it.
@@ -450,9 +422,9 @@ impl Saving<'_> {
 
     /// The file is there.
     pub async fn finish(mut self) -> Result<(), Error> {
-        let answer = order(self.card, Ok(Ask::Finish)).await;
+        let answer = wait(self.card, Ask::Finish).await;
         self.is_over = true;
-        answer
+        answer.map(drop)
     }
 }
 
@@ -475,24 +447,24 @@ impl<'p> Slot<'p> {
     }
 
     /// Finds the files of the card that is in the slot.
-    pub fn mount(&mut self) -> impl Future<Output = Result<System, Error>> {
-        Asking::new(self.card, Ok(Ask::Mount), |answer| match answer {
-            Answer::System(system) => Some(system),
-            _ => None,
-        })
+    pub async fn mount(&mut self) -> Result<System, Error> {
+        match wait(self.card, Ask::Mount).await? {
+            Answer::System(system) => Ok(system),
+            _ => Err(MIXED_UP),
+        }
     }
 
     /// Completes what goes on, and lets go of the card. Whoever looks after the card on a device mounts it again right
     /// away, so for the person to take it out, that one is asked.
-    pub fn unmount(&mut self) -> impl Future<Output = Result<(), Error>> {
-        order(self.card, Ok(Ask::Unmount))
+    pub async fn unmount(&mut self) -> Result<(), Error> {
+        wait(self.card, Ask::Unmount).await.map(drop)
     }
 
     /// How large the card is, and how much of it is free. The first time this can take seconds.
-    pub fn space(&mut self) -> impl Future<Output = Result<Space, Error>> {
-        Asking::new(self.card, Ok(Ask::Space), |answer| match answer {
-            Answer::Space(space) => Some(space),
-            _ => None,
-        })
+    pub async fn space(&mut self) -> Result<Space, Error> {
+        match wait(self.card, Ask::Space).await? {
+            Answer::Space(space) => Ok(space),
+            _ => Err(MIXED_UP),
+        }
     }
 }
