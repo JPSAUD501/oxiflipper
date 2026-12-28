@@ -4,8 +4,10 @@
 import argparse
 import json
 import os
+import re
 import shutil
 import signal
+import socket
 import struct
 import subprocess
 import sys
@@ -146,6 +148,26 @@ class Trial:
             CHECK.unpack_from(memory, STATE.size + at * CHECK.size)[0].rstrip(bytes(1))
             for at in range(STATE.unpack_from(memory)[1])
         ]
+
+    def leave(self, *pieces: tuple[int, bytes]) -> None:
+        """Writes each of these at its address, in this order, while the chip stands still. The monitor only reads, so this
+        is the door for a debugger."""
+        path = Path(self.scratch.name) / "gdb"
+        self.ask(f'gdbserver "unix:{path},server=on,wait=off"')
+        with socket.socket(socket.AF_UNIX) as debugger:
+            debugger.settimeout(PATIENCE)
+            debugger.connect(str(path))
+            small = [(at + start, data[start : start + 256]) for at, data in pieces for start in range(0, len(data), 256)]
+            for text in [f"M{at:x},{len(piece):x}:{piece.hex()}" for at, piece in small] + ["D"]:
+                debugger.sendall(f"${text}#{sum(text.encode()) % 256:02x}".encode())
+                answer = b""
+                while not re.search(rb"\$.*#..", answer):
+                    answer += debugger.recv(4096)
+                if b"$OK#" not in answer:
+                    raise NoEmulator(f"the debugger of the emulator said {answer}")
+                debugger.sendall(b"+")
+        self.ask("gdbserver none")
+        self.ask("cont")
 
     def fault(self) -> str:
         """What stopped the chip, or nothing. A panic is one too."""

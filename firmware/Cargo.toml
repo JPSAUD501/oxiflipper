@@ -82,6 +82,7 @@ heapless = "0.9.4"
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-ibutton = { path = "../areas/ibutton" }
+oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-chat.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
