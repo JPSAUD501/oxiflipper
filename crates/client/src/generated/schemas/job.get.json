@@ -110,9 +110,10 @@
               "IN_THE_WAY",
               "DAMAGED",
               "PROTECTED",
-              "SILENT"
+              "SILENT",
+              "FILE_IN_USE"
             ],
-            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row, or no keyboard on the screen. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading. SILENT: A setting of the person keeps the device silent. Only they change it."
+            "description": "NONE: Nothing went wrong. UNSUPPORTED: This device does not know the operation, or cannot do it yet. NOT_PAIRED: Nobody paired this program. Ask with \"pair\". REFUSED: The person said no. Do not ask again, unless the person says so. NOT_ANSWERED: The person did not answer in time. LOCKED: The device is locked. BUSY: Something else is going on, or something on the screen is not saved yet. When it is a job, `job` says which. INVALID: What was asked makes no sense. NOT_FOUND: There is no such file, job or row, or no keyboard on the screen. CHANGED: The screen is not the one that was read. Look again. NO_CARD: There is no SD card. FULL: There is no room for it. STOPPED: A program asked the job to stop. STOPPED_BY_PERSON: The person pressed Back on the device to stop this program. It was a decision, and not a fault: try nothing again, and no other way either, until the person says so. `again_after_ms` is how long the device refuses. TOO_LONG: It took longer than it may. LINK_LOST: The connection of its program ended while it was sending. REGION: It is not allowed where the device is. FAILED: It did not work. EXISTS: There is something with that name already. OTHER_STOPPED: The person pressed Back on the device to stop another program, and this job is of that one: `by` says which. This program was not stopped. OTHER_NOT_PAIRED: This job is of another program, which is not paired any more: `by` says which. Nothing changed for this program. TOO_MANY_OPEN: Too many screens are open on the device, one over the other. Go back first, and then ask again. CARD_UNREADABLE: There is a card, and the device cannot read it. The person has to take it out or format it. FOLDER_FULL: The folder takes no more names, however much room the card has. CARD_LOCKED: The card can be read and not be written. IN_THE_WAY: A file that is not ours has the name of the one that keeps what is saved safe. Nothing can be saved until it is gone. DAMAGED: What is in the file is broken, or it is of another kind than its name says. PROTECTED: The file says that it is only for reading. SILENT: A setting of the person keeps the device silent. Only they change it. FILE_IN_USE: Something else has the file, such as a computer that has it as a disk. It can be used again after that."
           },
           "retry": {
             "type": "string",
@@ -435,6 +436,59 @@
             },
             "required": [
               "files"
+            ]
+          },
+          "disk_lend": {
+            "type": "object",
+            "properties": {
+              "state": {
+                "type": "string",
+                "enum": [
+                  "NO_CABLE",
+                  "WAITS",
+                  "LENT",
+                  "EJECTED",
+                  "UNPLUGGED",
+                  "TAKEN",
+                  "EMPTY",
+                  "STOPPED"
+                ],
+                "description": "NO_CABLE: The cable is not in. WAITS: The computer has not asked for it yet. LENT: The computer has it. EJECTED: It was ejected at the computer, and all is saved. UNPLUGGED: The cable came out. What the computer wanted to write last may be missing. TAKEN: Something else uses the cable: `user`. EMPTY: There is no disk in the file. STOPPED: It was stopped here."
+              },
+              "read_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "written_kilobytes": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295
+              },
+              "user": {
+                "type": "string",
+                "maxLength": 48,
+                "description": "Who has the cable, by the name that the person knows it by. Empty when it has none."
+              }
+            },
+            "required": [
+              "state",
+              "read_kilobytes",
+              "written_kilobytes",
+              "user"
+            ]
+          },
+          "disk_make": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "maxLength": 255,
+                "description": "Where it is."
+              }
+            },
+            "required": [
+              "path"
             ]
           },
           "look_themes": {
@@ -1534,9 +1588,10 @@
                   "WAITS",
                   "CONNECTED",
                   "IN_USE",
-                  "NO_BLUETOOTH"
+                  "NO_BLUETOOTH",
+                  "ASLEEP"
                 ],
-                "description": "NOTHING: The device is no keyboard right now. WAITS: It waits for somebody who chooses it, or for the cable. IN_USE: Something else in the device has the cable or the radio."
+                "description": "NOTHING: The device is no keyboard right now. WAITS: It waits for somebody who chooses it, or for the cable. IN_USE: Something else in the device has the cable or the radio. ASLEEP: It is on the cable, and sleeps. \"computer.connect\" asks it to wake up, which not every computer lets a keyboard do."
               },
               "way": {
                 "type": "string",

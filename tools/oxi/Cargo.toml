@@ -21,7 +21,6 @@ gethostname = "1.1.0"
 md-5 = "0.11.0"
 oxiflipper-app.workspace = true
 oxiflipper-area-connection = { path = "../../areas/connection" }
-oxiflipper-area-look = { path = "../../areas/look" }
 # The simulated device also shows what is only begun.
 oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-client.workspace = true

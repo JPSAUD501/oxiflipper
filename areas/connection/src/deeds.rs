@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a program did, in the words of the person: "Sent Gate".
+//! What a program did, in the words of the person: "Sent", with a picture of its kind.
 
-use oxiflipper_design::Line;
-use oxiflipper_ui::{Both, Language};
+use oxiflipper_design::Icon;
+use oxiflipper_ui::Language;
 
-use crate::Did;
+use crate::words::*;
 
-pub fn sentence(did: &Did, language: Language) -> Line {
-    let (operation, thing) = (did.operation.as_str(), name_of(did.thing.as_str()));
-    // What has no words of ours is there by its name.
-    let what = words(operation).map_or(operation, |words| words.of(language));
-    let space = if thing.is_empty() { "" } else { " " };
-    Line::from_format(format_args!("{what}{space}{thing}"))
+/// What has no words of ours is there by its name.
+pub fn verb(operation: &str, language: Language) -> &str {
+    words(operation).map_or(operation, |words| words.of(language))
+}
+
+/// So that who goes through them sees what was sent, written, deleted or read without a word. All else was run.
+pub fn icon(operation: &str) -> Icon {
+    let (area, act) = operation.split_once('.').unwrap_or(("", operation));
+    match (area, act) {
+        ("signal" | "radio", "send") => Icon::Radio,
+        (_, "delete" | "empty" | "format" | "wipe" | "reset" | "remove" | "forget") => Icon::Trash,
+        (_, "read" | "measure") => Icon::Eye,
+        (_, "move") => Icon::Move,
+        (_, "save" | "edit" | "record" | "write" | "mkdir" | "copy" | "create" | "add" | "set") => Icon::Pencil,
+        _ => Icon::Play,
+    }
 }
 
 /// The name of the file, for one that is on the card.
@@ -23,91 +33,91 @@ pub fn name_of(thing: &str) -> &str {
     }
 }
 
-/// Those with a thing go on with its name, and the others are whole. All that does more than read or listen is here, by
-/// the names that the link writes down.
-fn words(operation: &str) -> Option<Both> {
-    Some(match operation {
-        "signal.send" => Both("Sent", "Enviou"),
-        "subghz.save" | "tag.save" => Both("Saved", "Salvou"),
-        "subghz.record" => Both("Recorded", "Gravou"),
-        "subghz.edit" | "tag.edit" => Both("Changed", "Mudou"),
-        "subghz.frequencies" => Both("Changed the frequencies", "Mudou as frequências"),
-        "tag.read" => Both("Read a tag", "Leu uma tag"),
-        "tag.use" => Both("Was a tag for a reader", "Foi uma tag para um leitor"),
-        "tag.copy" => Both("Copied to a tag", "Copiou para uma tag"),
+/// What was done, by the names that the link writes down.
+macro_rules! deeds {
+    ($($names:literal => $words:ident,)+) => {
+        /// A line for each, with the names of what is said the same way.
+        const NAMES: &str = concat!($($names, "\n"),+);
+        static WORDS: [Word; [$($names),+].len()] = [$($words),+];
+    };
+}
 
-        "storage.write" => Both("Wrote", "Escreveu"),
-        "storage.mkdir" => Both("Made the folder", "Criou a pasta"),
-        "storage.move" | "file.move" => Both("Moved", "Moveu"),
-        "storage.delete" | "file.delete" => Both("Deleted", "Apagou"),
-        "storage.extract" | "file.unpack" => Both("Unpacked", "Extraiu"),
-        "file.copy" => Both("Copied", "Copiou"),
-        "trash.restore" => Both("Brought back from the trash", "Tirou algo da lixeira"),
-        "trash.empty" => Both("Emptied the trash", "Esvaziou a lixeira"),
-        "card.format" => Both("Erased the SD card", "Apagou o cartão SD"),
-        "card.release" => Both("Let go of the SD card", "Soltou o cartão SD"),
-        "card.use" => Both("Used the SD card again", "Voltou a usar o cartão SD"),
-        "card.measure" => Both("Measured the SD card", "Mediu o cartão SD"),
-        "backup.create" | "settings.save" => Both("Made a backup", "Fez um backup"),
-        "backup.restore" | "settings.restore" => Both("Restored a backup", "Restaurou um backup"),
+// All that does more than read or listen is here.
+deeds! {
+    "signal.send" => SENT,
+    "subghz.save tag.save" => SAVED,
+    "subghz.record" => RECORDED,
+    "subghz.edit tag.edit" => CHANGED,
+    "subghz.frequencies" => CHANGED_THE_FREQUENCIES,
+    "tag.read" => READ_A_TAG,
+    "tag.use" => WAS_A_TAG_FOR_A_READER,
+    "tag.copy" => COPIED_TO_A_TAG,
+    "storage.write" => WROTE,
+    "storage.mkdir" => MADE_THE_FOLDER,
+    "storage.move file.move" => MOVED,
+    "storage.delete file.delete" => DELETED,
+    "storage.extract file.unpack" => UNPACKED,
+    "file.copy" => COPIED,
+    "trash.restore" => BROUGHT_BACK,
+    "trash.empty" => EMPTIED_THE_TRASH,
+    "card.format" => ERASED_THE_SD_CARD,
+    "card.release" => LET_GO_OF_THE_SD_CARD,
+    "card.use" => USED_THE_CARD,
+    "card.measure" => MEASURED_THE_SD_CARD,
+    "backup.create settings.save" => MADE_A_BACKUP,
+    "backup.restore settings.restore" => RESTORED_A_BACKUP,
+    "app.start app.load home.open" => OPENED,
+    "app.exit" => CLOSED_THE_APP,
+    "app.press app.tap app.data app.signal" => USED_THE_APP,
+    "app.install" => INSTALLED_AN_APP,
+    "app.delete" => DELETED_AN_APP,
+    "badusb.type computer.type" => TYPED_ON_A_COMPUTER,
+    "computer.press meeting.press" => PRESSED_KEYS,
+    "computer.point computer.click" => USED_THE_MOUSE,
+    "computer.connect" => CONNECTED_TO_A_COMPUTER,
+    "computer.keep_awake" => KEPT_A_COMPUTER_AWAKE,
+    "pins.set pin.set_mode pin.set_pull pin.write" => USED_THE_PINS,
+    "pins.power pin.set_power" => SWITCHED_THE_5_V,
+    "serial.open" => OPENED_THE_SERIAL_PORT,
+    "chips.write" => WROTE_TO_A_CHIP,
+    "find.start" => TURNED_THE_BEACON_ON,
+    "find.stop" => TURNED_THE_BEACON_OFF,
+    "find.save" => CHANGED_THE_BEACON,
+    "settings.set" => CHANGED_THE_SETTING,
+    "clock.set" => SET_THE_CLOCK,
+    "alarm.save" => SET_AN_ALARM,
+    "alarm.delete" => DELETED_AN_ALARM,
+    "alarm.answer" => ANSWERED_AN_ALARM,
+    "look.use" => USED_THE_THEME,
+    "favorites.add" => ADDED_THE_FAVORITE,
+    "favorites.move" => MOVED_A_FAVORITE,
+    "favorites.remove" => REMOVED_A_FAVORITE,
+    "menu.add" => PUT_IN_THE_MENU,
+    "menu.move menu.remove menu.reset" => CHANGED_THE_MENU,
+    "arrows.set arrows.reset" => CHANGED_THE_ARROWS,
+    "dolphin.set dolphin.go_up" => CHANGED_THE_DOLPHIN,
+    "crash.delete" => DELETED_A_CRASH,
+    "screen.choose" => CHOSE,
+    "screen.press key.press" => PRESSED,
+    "key.type" => TYPED_HERE,
+    "display.start" => DREW_ON_THE_DISPLAY,
+    "lock.now" => LOCKED_THE_DEVICE,
+    "lock.open" => UNLOCKED_THE_DEVICE,
+    "device.alert" => MADE_THE_DEVICE_RING,
+    "device.reboot" => RESTARTED_THE_DEVICE,
+    "device.off" => TURNED_THE_DEVICE_OFF,
+    "device.reset" => RESET_THE_DEVICE,
+    "device.wipe" => ERASED_THE_DEVICE,
+    "device.recovery" => WENT_TO_THE_RECOVERY,
+    "device.update update.install" => INSTALLED,
+    "update.repair" => REPAIRED_THE_FILES,
+    "light.set vibration.set sound.play display.test radio.send infrared.test field.set usb.set card.follow" => TESTED_THE_DEVICE,
+    "connection.forget" => FORGOT,
+    "connection.leave" => LEFT,
+    "job.stop" => STOPPED_A_JOB,
+}
 
-        "app.start" | "app.load" | "home.open" => Both("Opened", "Abriu"),
-        "app.exit" => Both("Closed the app", "Fechou o app"),
-        "app.press" | "app.tap" | "app.data" | "app.signal" => Both("Used the app", "Usou o app"),
-        "app.install" => Both("Installed an app", "Instalou um app"),
-        "app.delete" => Both("Deleted an app", "Apagou um app"),
-
-        "badusb.type" | "computer.type" => Both("Typed on a computer", "Digitou em um computador"),
-        "computer.press" | "meeting.press" => Both("Pressed keys on a computer", "Apertou teclas em um computador"),
-        "computer.point" | "computer.click" => Both("Used the mouse of a computer", "Usou o mouse de um computador"),
-        "computer.connect" => Both("Connected to a computer", "Conectou a um computador"),
-        "computer.keep_awake" => Both("Kept a computer awake", "Manteve um computador acordado"),
-
-        "pins.set" | "pin.set_mode" | "pin.set_pull" | "pin.write" => Both("Used the pins", "Usou os pinos"),
-        "pins.power" | "pin.set_power" => Both("Switched the 5 V", "Ligou ou desligou os 5 V"),
-        "serial.open" => Both("Opened the serial port", "Abriu a porta serial"),
-        "chips.write" => Both("Wrote to a chip", "Escreveu em um chip"),
-
-        "find.start" => Both("Turned the beacon on", "Ligou o localizador"),
-        "find.stop" => Both("Turned the beacon off", "Desligou o localizador"),
-        "find.save" => Both("Changed the beacon", "Trocou o localizador"),
-
-        "settings.set" => Both("Changed the setting", "Mudou o ajuste"),
-        "clock.set" => Both("Set the clock", "Acertou o relógio"),
-        "alarm.save" => Both("Set an alarm", "Marcou um alarme"),
-        "alarm.delete" => Both("Deleted an alarm", "Apagou um alarme"),
-        "alarm.answer" => Both("Answered an alarm", "Respondeu a um alarme"),
-        "look.use" => Both("Used the theme", "Usou o tema"),
-        "favorites.add" => Both("Added the favorite", "Adicionou o favorito"),
-        "favorites.move" => Both("Moved a favorite", "Moveu um favorito"),
-        "favorites.remove" => Both("Removed a favorite", "Tirou um favorito"),
-        "menu.add" => Both("Put in the menu", "Colocou no menu"),
-        "menu.move" | "menu.remove" | "menu.reset" => Both("Changed the menu", "Mudou o menu"),
-        "arrows.set" | "arrows.reset" => Both("Changed the arrows", "Mudou as setas"),
-        "dolphin.set" | "dolphin.go_up" => Both("Changed the dolphin", "Mudou o golfinho"),
-        "crash.delete" => Both("Deleted a crash", "Apagou uma falha"),
-
-        "screen.choose" => Both("Chose", "Escolheu"),
-        "screen.press" | "key.press" => Both("Pressed", "Apertou"),
-        "key.type" => Both("Typed here", "Digitou aqui"),
-        "display.start" => Both("Drew on the display", "Desenhou na tela"),
-        "lock.now" => Both("Locked the device", "Bloqueou o aparelho"),
-        "lock.open" => Both("Unlocked the device", "Desbloqueou o aparelho"),
-        "device.alert" => Both("Made the device ring", "Fez o aparelho tocar"),
-        "device.reboot" => Both("Restarted the device", "Reiniciou o aparelho"),
-        "device.off" => Both("Turned the device off", "Desligou o aparelho"),
-        "device.reset" => Both("Reset the device", "Redefiniu o aparelho"),
-        "device.wipe" => Both("Erased the device", "Apagou o aparelho"),
-        "device.recovery" => Both("Went to the recovery", "Entrou na recuperação"),
-        "device.update" | "update.install" => Both("Installed", "Instalou"),
-        "update.repair" => Both("Repaired the files", "Reparou os arquivos"),
-
-        "light.set" | "vibration.set" | "sound.play" | "display.test" | "radio.send" | "infrared.test"
-        | "field.set" | "usb.set" | "card.follow" => Both("Tested the device", "Testou o aparelho"),
-
-        "connection.forget" => Both("Forgot", "Esqueceu"),
-        "connection.leave" => Both("Left", "Saiu"),
-        "job.stop" => Both("Stopped a job", "Parou um trabalho"),
-        _ => return None,
-    })
+fn words(operation: &str) -> Option<Word> {
+    let at = NAMES.lines().position(|names| names.split(' ').any(|name| name == operation))?;
+    WORDS.get(at).copied()
 }

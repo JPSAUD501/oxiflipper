@@ -8,23 +8,18 @@ use core::ops::Range;
 use oxiflipper_design::{About, Icon, Key, Launch, Launcher, Name, Style, Text, Touch, Turn, within};
 use oxiflipper_ports::mods::{Dots, picture};
 use oxiflipper_shortcuts::{Action as Does, List, TABS, icon, label};
-use oxiflipper_ui::{
-    Around, Beside, Both, Change, Language, NoOptions, Shown, Sight, Step, Target, settings::Menu, words::common,
-};
+use oxiflipper_ui::{Around, Beside, Change, Language, NoOptions, Shown, Sight, Step, Target, settings::Menu};
 
 use crate::{
     Home, Screen, TURN_OFF_PAGE, Under,
     rows::{Entry, Its},
     say_level,
-    tabs::{EMPTY, Tab, held_wish},
+    tabs::{Tab, held_wish},
+    words::*,
 };
 
 /// Four of its stones, for the pictures of the documentation.
 const TETRIS: Dots = [0xE0, 0, 0xA0, 0, 0xFC, 0x01, 0x24, 0x01, 0xFC, 0x01, 0, 0, 0xFF, 0x01, 0x49, 0x01, 0xFF, 0x01];
-
-const MENU: Both = Both("Menu", "Menu");
-const ON: Both = Both("On", "Sim");
-const OFF: Both = Both("Off", "Não");
 
 /// The tabs that are in it: More is the menu itself.
 const PLACES: [Tab; 4] = [Tab::Favorites, Tab::Read, Tab::Remotes, Tab::Cards];
@@ -83,21 +78,21 @@ pub fn seen(style: Style, selected: usize, turn: Turn) -> Range<usize> {
 fn short(target: &Target, language: Language) -> Option<&'static str> {
     let Target::Place(name) = target else { return None };
     let words = match name.as_str() {
-        "rfid" => Both("RFID", "RFID"),
-        "infrared" => Both("Infrared", "Infra"),
-        "files" => Both("Files", "Arq."),
-        "login" => Both("Login", "Login"),
-        "computer" => Both("PC", "PC"),
+        "rfid" => RFID,
+        "infrared" => INFRARED_SHORT,
+        "files" => FILES_SHORT,
+        "login" => LOGIN,
+        "computer" => COMPUTER_SHORT,
         _ => return None,
     };
     Some(words.of(language))
 }
 
 /// The same for a tab.
-const fn short_of(tab: Tab) -> Option<Both> {
+const fn short_of(tab: Tab) -> Option<Word> {
     match tab {
-        Tab::Remotes => Some(Both("Remotes", "TV")),
-        Tab::Favorites => Some(Both("Faves", "Favor.")),
+        Tab::Remotes => Some(REMOTES_SHORT),
+        Tab::Favorites => Some(FAVORITES_SHORT),
         _ => None,
     }
 }
@@ -115,6 +110,11 @@ impl Home {
             Place::Tab(_) => None,
             Place::Row(row) => Some(row),
         }
+    }
+
+    /// The row of the list where the person is, or the nearest one to a tab.
+    pub(crate) fn row_near(&self) -> usize {
+        self.on_menu.saturating_sub(PLACES.len())
     }
 
     fn menu_count(&self, has: &dyn Fn(&str) -> bool) -> usize {
@@ -135,9 +135,9 @@ impl Home {
                 });
             }
             Place::Row(row) => match self.of_menu(row, &has) {
-                Some((target, is_there)) => {
+                Some(Entry { target, is_there, its }) => {
                     let icon = if is_there { icon(&target) } else { Icon::Warning };
-                    let its = self.its(row);
+                    let its = its.as_ref();
                     let name = its.map_or_else(|| label(&target, language), |its| Name(its.name.as_str()).into());
                     let launch = Launch::new(name, icon);
                     let launch = short(&target, language).map_or(launch, |short| launch.short(short));
@@ -168,7 +168,7 @@ impl Home {
             count: self.menu_count(&has),
             selected: self.on_menu,
             launch: &launch,
-            open: sight.say(common::OPEN),
+            open: sight.say(OPEN),
             empty: sight.say(EMPTY),
             about: About {
                 name: name.unwrap_or("Oxiflipper"),
@@ -207,6 +207,7 @@ impl Home {
         };
         let selected = launcher.step(touch, around.settings().turn);
         let had = core::mem::replace(&mut self.on_menu, selected);
+        self.has_moved |= had != selected;
         if selected == had { Change::Stay.into() } else { Change::Moved.into() }
     }
 
@@ -220,9 +221,9 @@ impl Home {
             }
             Place::Row(row) => row,
         };
-        let Some((target, is_there)) = self.of_menu(row, &has) else { return Change::Stay.into() };
+        let Some(Entry { target, is_there, .. }) = self.of_menu(row, &has) else { return Change::Stay.into() };
         if !is_there {
-            return self.goes(Screen::Gone { from: self.under(), list: List::Menu, target });
+            return self.goes_about(target, Screen::Gone { from: self.under(), list: List::Menu });
         }
         let takes_a_hold = matches!(&target, Target::Action(name)
             if Does::find(name.as_str()).is_some_and(|does| held_wish(does, around.has(TURN_OFF_PAGE)).is_some()));
@@ -251,13 +252,15 @@ impl Home {
             let mut home = Self::at(Tab::More, 0);
             home.open_menu(style);
             let mods = [("tetris", "Tetris"), ("counter", "Counter")].into_iter().zip([Some(TETRIS), None]);
-            home.rows.put(Entry::new(0, Target::Place(Text::of("files")), true));
+            home.put_row(0, &Target::Place(Text::of("files")), true);
             for (index, ((id, name), icon)) in (1..).zip(mods) {
-                home.rows.put(Entry::new(index, Target::Mod(Text::of(id)), true));
-                home.rows.put_its(index, Its { name: Text::of(name), icon });
+                home.put_row(index, &Target::Mod(Text::of(id)), true);
+                if let Some(rows) = home.shared.rows_mut() {
+                    rows.put_its(index, &Its { name: Text::of(name), icon });
+                }
             }
-            home.rows.put(Entry::new(3, Target::Place(Text::of("mods")), true));
-            home.rows.is_read(4);
+            home.put_row(3, &Target::Place(Text::of("mods")), true);
+            home.has_rows(4);
             home.on_menu = PLACES.len() + 1;
             give(words, home);
         }

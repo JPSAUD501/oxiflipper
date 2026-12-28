@@ -98,14 +98,14 @@ parts! { on:
     /// The name of one that was heard.
     names as Names {
         Work::Listen(how) => on.listen::<Under>(how),
-        Work::LookForNames => on.look_for_names(),
+        Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Save { what: What::Heard(at), name } => on.save_heard(*at, name.as_str()),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
     }
     /// The name of a recording.
     names_recording as NamesRecording {
         Work::Listen(how) => on.listen::<Under>(how),
-        Work::LookForNames => on.look_for_names(),
+        Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Save { what: What::Draft, name } => on.name_draft(name.as_str()),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
@@ -151,7 +151,7 @@ parts! { on:
     /// A new remote.
     makes as Makes {
         Work::Roll { model, typed } => on.roll(*model, *typed),
-        Work::LookForNames => on.look_for_names(),
+        Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Save { what: What::New { model, numbers }, name } => on.save_new(*model, numbers, name.as_str()),
     }
     /// How a receiver learns a remote.

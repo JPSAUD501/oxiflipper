@@ -9,7 +9,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_rfid::Card as Badge;
 
 use crate::{
-    Done, Half, Recording, Rfid, Ways, Work, kinds,
+    Done, Half, Recording, Rfid, Stem, Ways, Work, kinds,
     screen::{Hand, Screen},
 };
 
@@ -17,7 +17,7 @@ impl Rfid {
     pub(super) fn ask_tools(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
         match request {
             Request::RfidRecord(record) => {
-                let stem = recording_stem(record.path)?;
+                let stem = recording_stem(record.path)?.map_or(Stem::New(self.names), Stem::Given);
                 let ways = match record.way {
                     TagReadWay::AnyWay => Ways::Both,
                     TagReadWay::Most => Ways::One(Half::First),
@@ -85,7 +85,7 @@ impl Rfid {
     }
 }
 
-/// The stem of a recording that a program names, with its folder, or none for a new "Record N". A file of another area
+/// The stem of a recording that a program names, with its folder, or none for a new one. A file of another area
 /// is UNSUPPORTED.
 fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
     if path.is_empty() {

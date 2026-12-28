@@ -15,14 +15,14 @@ use std::{
 use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_ports::{Desk, ImageSlot, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Card, Clock, Device as Hardware, Small, Tasks, run};
 use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
-use oxiflipper_ui::{App as _, Ending, Language, Order, Permit, SdCard, Told};
+use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Target, Told};
 use oxiflipper_update::Workspace;
 
 use crate::device;
@@ -216,6 +216,11 @@ impl Port {
         self.device.ask(number, request, None)
     }
 
+    fn hold(&mut self, key: Key) {
+        self.device.press_for(key, 1000, &mut |device| self.world.run(device));
+        self.wait(500);
+    }
+
     fn screen(&mut self) -> String {
         self.device.screen()
     }
@@ -238,6 +243,11 @@ impl Port {
 
     /// Goes down to this row, and presses OK there.
     fn choose(&mut self, words: &str) {
+        self.go_to(words);
+        self.press(Key::Ok);
+    }
+
+    fn go_to(&mut self, words: &str) {
         let first = self.selected();
         let mut row = first.clone();
         while row != words {
@@ -245,7 +255,6 @@ impl Port {
             row = self.selected();
             assert_ne!(row, first, "there is no {words}");
         }
-        self.press(Key::Ok);
     }
 
     /// Goes from the first letter of the keyboard to the last of the commands beside it, and presses OK there.
@@ -354,6 +363,7 @@ fn what_needs_other_code_waits_for_the_card_and_goes_on() {
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.item", "Delete"));
 
     port.choose("Copy");
+    port.press(Key::Back);
     choose_without_card(&mut port, "Copy here");
     port.wait(1500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
@@ -366,7 +376,10 @@ fn a_copy_never_takes_the_place_of_what_has_its_name() {
     port.choose("badusb");
     port.choose("olá.txt");
     port.choose("Copy");
-    assert_eq!(port.screen(), "files.place");
+    // The search for another place begins where it is.
+    let titled = port.device.shell.look(0).lend(|screen| format!("{:?}", screen.title));
+    assert!(port.screen() == "files.place" && titled.contains("badusb"), "{titled}");
+    port.press(Key::Back);
     port.choose("notes");
     port.choose("Copy here");
     assert_eq!(port.screen(), "files.name");
@@ -398,14 +411,14 @@ fn a_search_finds_files_and_folders_and_what_it_found_says_all_about_itself() {
     };
     let pair = |name: &str, value: &str| (name.to_owned(), value.to_owned());
     // First where things are saved. The packs of pictures are nobody's files.
-    let found = [pair("Cabana", "/ext/subghz"), pair("Crachá.txt", "/ext/notas"), pair("Find more", "")];
+    let found = [pair("Cabana", "subghz"), pair("Crachá.txt", "notas"), pair("New search", "")];
     assert_eq!((port.screen().as_str(), rows(&mut port, 0)), ("files.found", found.to_vec()));
 
     port.choose("Crachá.txt");
     port.choose("Details");
     let all = [rows(&mut port, 0), rows(&mut port, 5)].concat();
     // From RFC 1321.
-    let facts = [("Name", "Crachá.txt"), ("Folder", "/ext/notas"), ("Type", "Text"), ("Size", "3 B")];
+    let facts = [("Folder", "/ext/notas"), ("Type", "Text"), ("Size", "3 B")];
     for (name, value) in facts.into_iter().chain([("MD5", "900150983cd24fb0d6963f7d28e17f72")]) {
         assert!(all.contains(&pair(name, value)), "{name} in {all:?}");
     }
@@ -416,6 +429,11 @@ fn a_search_finds_files_and_folders_and_what_it_found_says_all_about_itself() {
 #[test]
 fn a_favorite_stays_one_under_another_name_and_in_a_new_folder() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), ("nfc/Casa.shd", b"shadow")]);
+    // The menu and an arrow lead there too.
+    let thing = |path| Target::Thing(Line::of(path));
+    let held_up = Arrow { key: Key::Up, is_held: true };
+    port.device.shell.home.menu.fill([thing("/ext/nfc/Casa.nfc")].into_iter());
+    port.device.shell.home.arrows.set(held_up, Some(thing("/ext/nfc/Casa.nfc")));
     let is_favorite = |port: &mut Port| {
         while port.selected() != "Favorite" {
             port.press(Key::Down);
@@ -437,12 +455,16 @@ fn a_favorite_stays_one_under_another_name_and_in_a_new_folder() {
     port.wait(1500);
     assert_eq!((port.screen().as_str(), is_favorite(&mut port)), ("files.item", true));
     assert_eq!(port.names("nfc"), ["Casaa.nfc", "Casaa.shd"]);
+    assert_eq!(port.device.shell.home.menu.row(&thing("/ext/nfc/Casaa.nfc")), Some(0));
+    assert_eq!(port.device.shell.home.arrows.get(held_up), Some(&thing("/ext/nfc/Casaa.nfc")));
 
     port.choose("Move to");
+    port.press(Key::Back);
+    assert_eq!(port.screen(), "files.place");
     port.choose("New folder");
     port.press(Key::Ok);
     port.save();
-    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.place", "Put here"));
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.place", "Move here"));
     port.press(Key::Ok);
     port.wait(1500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casaa.nfc"));
@@ -513,8 +535,8 @@ fn a_folder_shows_as_the_options_say() {
     );
     change(&mut port, "Order", 1);
     assert_eq!(rows(&mut port), ["a.txt", "b", "More"]);
-    for shown in ["/e/notes", "/ext/notes", "Files"] {
-        change(&mut port, "Path", 1);
+    for shown in ["notes", "notes", "Files"] {
+        change(&mut port, "In the title", 1);
         assert_eq!(title(&mut port), shown);
     }
 }
@@ -597,8 +619,9 @@ fn a_disk_image_is_a_folder_that_things_go_into_and_out_of() {
     port.press(Key::Up);
     port.choose("Casa.nfc");
     port.choose("Move to");
+    port.press(Key::Back);
     port.choose("Old.img");
-    port.choose("Put here");
+    port.choose("Move here");
     port.wait(1500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
     let file = |port: &Port| Disk::file_in(&port.world.hardware.card.file("Old.img").expect("the image"), "Casa.nfc");
@@ -607,7 +630,11 @@ fn a_disk_image_is_a_folder_that_things_go_into_and_out_of() {
     // There is no trash in it.
     port.choose("Casa.nfc");
     port.choose("Delete");
-    port.choose("Delete");
+    port.go_to("Delete");
+    // A press is not enough for what nothing brings back.
+    port.press(Key::Ok);
+    assert_eq!(port.screen(), "files.delete");
+    port.hold(Key::Ok);
     port.wait(1500);
     assert_eq!((port.selected().as_str(), file(&port)), ("LEIAME.TXT", None));
     port.press(Key::Back);

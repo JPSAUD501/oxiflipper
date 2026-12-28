@@ -46,6 +46,11 @@ impl Line {
         self.is_set_up.get() && !self.is_asleep.get()
     }
 
+    /// The computer set the device up, and sleeps. So it looks too when the cable went out after that.
+    pub fn is_asleep(&self) -> bool {
+        self.is_set_up.get() && self.is_asleep.get()
+    }
+
     pub async fn here(&self) {
         self.until(|| self.is_here().then_some(())).await;
     }

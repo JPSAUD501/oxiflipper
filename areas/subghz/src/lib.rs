@@ -66,6 +66,7 @@ pub use job::{
 };
 pub use lessons::Course;
 use lessons::Does;
+use name::Offered;
 pub use options::{
     Chosen, CounterStep, Each, FindAbove, Gps, GpsPins, Hertz, Loud, Modulation, Module, ModulePin, Options, Repeats,
     TellBy, WhenFull,
@@ -628,9 +629,9 @@ impl Subghz {
                 STAY
             }
             Work::Roll { .. } if const { has::<C>(Group::New) } => self.was_rolled(failure),
-            Work::LookForNames if const { has::<C>(Group::Names) } => {
-                if self.taken().is_none() {
-                    self.set_taken(0);
+            Work::LookForNames { .. } if const { has::<C>(Group::Names) } => {
+                if self.offered().is_none() {
+                    self.set_offered(Offered::default());
                 }
                 Change::Stay.into()
             }

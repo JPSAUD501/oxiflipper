@@ -55,11 +55,15 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 - **That it was done is in the same value as the settings,** so a lost battery cannot leave one without the other. After that no card is asked again, whoever had it. After a reset of the settings the mark has to be there too, or the next start would bring the old ones back. Whoever clears the store writes it.
 - **A restore counts more than what was chosen here,** because the person asked for it. But an update puts the same files back each time, so what was taken over before is known by its sum and not taken again.
 - **Two files are of both firmwares,** the options of BadUSB and the name of the remote, because a person can use both. The side that changed since they were the same counts, and when both did, the one here. A layout that is not on the card is the usual one, as in Momentum.
-- **Anybody can write a file,** so a setting that only the person may change is not taken from one. The device asks them, once for all of them, and a restart in between does not lose the question. A locked device takes nothing at all until it is open.
+- **Anybody can write a file,** so a setting that only the person may change is not taken from one without a yes. The other settings count at once, because a program may change them too.
+- **An answer is for what the question showed.** One question has room for eight settings, or for less when their values are long. The rest comes as the next one, for which the card is read again, so the device keeps only how many were answered. A card that goes takes its question with it, and asks again when it comes back or after a restart. Another card begins anew.
+- **A locked device takes nothing at all** until it is open.
 - **A file that is damaged gets another name beside its own,** `.old1` to `.old9`, and the person hears of it. One of another kind or version may be right for another firmware, so it stays, and only the log says so.
 - **Files under the names of older firmwares get those of today,** also from Xtreme and Unleashed. When both are there, the old one stays where it is.
 
-What this build has no setting for is left out and not asked for again. The two screens, for the question and for a damaged file, are not here yet.
+What this build has no setting for is left out and not asked for again. The screens are of [the settings](../../areas/settings/src/guests.rs), and [a test](../../crates/catalog/tests/taken.rs) has them with cards of Momentum.
+
+**The order of a start** is part of this. The shell gets what the store has before it starts up, or it would begin with the wrong language and without its lock. Only then is a card read, because what is as on a new device counts as no choice. What is to be said of the start comes after both. In each round of the shell the lists of the card go first, and then the settings, which are also kept there. Before the device turns off they get one more round, and then the store writes.
 
 ## The updater
 

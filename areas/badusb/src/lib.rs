@@ -3,9 +3,8 @@
 //! The scripts that type on a computer: one is read, checked, typed, paused and ended here, and here is with which
 //! keyboard and as whom.
 //!
-//! On the display this has no name of its own. The list of all scripts is of another area, which is to lead here for a
-//! script that types, and until it does the first screen of this one is a short list. It is begun and not finished, so the
-//! device does not show it yet.
+//! It is not in the menu. The list of what a computer or a phone can be used with leads here, and so does the file of a
+//! script.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -250,6 +249,17 @@ impl Script {
         usize::try_from(self.checked.size).unwrap_or(usize::MAX)
     }
 
+    /// Letters are missing on its keyboard, which another one may have, and that is the worst of it.
+    fn lacks_letters(&self) -> bool {
+        self.checked.missing.lines > 0 && self.checked.can_finish
+    }
+
+    /// There are none when it takes longer than anybody could know, or when the script waits for the person somewhere.
+    fn seconds_left(&self, done: u32) -> Option<u32> {
+        let all = u32::try_from(duration(self.checked.length, self.way).div_ceil(1000)).ok()?;
+        all.checked_sub(done).filter(|left| *left > 0 && !self.checked.awaits_person)
+    }
+
     /// What a person has to know before it runs.
     fn has_news(&self) -> bool {
         let Checked { lines, can_finish, ref missing, ref never, .. } = self.checked;
@@ -373,8 +383,7 @@ impl Badusb {
     }
 
     fn pick(folder: &str) -> Step {
-        let files = Kinds::new(&[SCRIPT]).unwrap_or_default();
-        let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: Line::of(folder) };
+        let pick = Pick::new(Title::ours(WHICH), Kinds::new(&[SCRIPT]).unwrap_or_default(), Line::of(folder));
         Step::Go(Route::Errand(Errand::Pick(pick)))
     }
 
@@ -429,7 +438,7 @@ fn is_script(path: &str) -> bool {
 impl Area for Badusb {
     const CARD: Card = Card {
         name: "badusb",
-        title: TYPING,
+        title: BADUSB,
         icon: Icon::Keyboard,
         is_in_menu: false,
         entries: &[Entry { name: "options", words: OPTIONS }, Entry { name: "layout", words: KEYBOARD }],
@@ -546,6 +555,8 @@ impl Area for Badusb {
             end,
             is_awaited: matches!(self.screen, Screen::Running | Screen::Moving),
             is_only_for_person: matches!(self.screen, Screen::Taken { selected: 1, .. }),
+            is_meeting: matches!(self.screen, Screen::Running)
+                && self.going.as_ref().is_some_and(|going| going.state.doing == Doing::AwaitsComputer),
             ..Nature::STILL
         }
     }
@@ -605,6 +616,7 @@ impl Area for Badusb {
                 self.screen = Screen::Start { selected: 1 };
                 Change::Returned.into()
             }
+            Screen::Lost(Lost::Layout) if is_ok && !self.script.is_asked => self.choose(self.script.keyboards()),
             Screen::Lost(_) if is_ok || is_back => self.leave_lost(),
             Screen::Choosing(choosing) => {
                 let reached = choosing.touch(touch, is_ok, around);
@@ -798,6 +810,12 @@ impl Area for Badusb {
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
         show::scenes(give);
+    }
+
+    fn scenes_with(give: &mut dyn FnMut(&'static str, Self, Options)) {
+        Choosing::scenes_with(&mut |words, choosing, options| {
+            give(words, Self { screen: Screen::Choosing(choosing), ..Self::default() }, options);
+        });
     }
 }
 

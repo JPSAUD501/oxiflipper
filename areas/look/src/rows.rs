@@ -8,11 +8,12 @@ use oxiflipper_ui::{
     options::{Number, Rgb},
     settings,
     settings::Rainbow,
+    words::common,
 };
 
 use crate::words::{
-    ALL_THREE, ANIMATIONS, COLORS, EACH, EVERY, FAVORITE, INSTALLED, LIGHT, LOOK, MENU, NEXT, RAINBOW, REVERSED,
-    SHOW_ALL, SPEED, STEP, STRENGTH, THEME,
+    ALL_THREE, ANIMATIONS, COLORS, DOLPHIN, EACH, EVERY, INSTALLED, LIGHT, LOOK, MENU, NEXT, RAINBOW, REVERSED,
+    SHOW_ALL, SPEED, STEP, STRENGTH, THEME, TOP_BAR,
 };
 
 /// A screen with settings.
@@ -28,6 +29,8 @@ pub(crate) enum Item {
     Theme,
     Menu,
     Animations,
+    Dolphin,
+    TopBar,
     Light,
     Speed,
     Next,
@@ -86,7 +89,9 @@ impl Page {
         ];
         const STILL: [Item; 7] = [LIGHT[0], LIGHT[1], LIGHT[2], LIGHT[3], LIGHT[4], LIGHT[5], LIGHT[10]];
         match self {
-            Self::First => &[Item::Theme, Item::Menu, Item::Animations, Item::Light, Item::Favorite],
+            Self::First => {
+                &[Item::Theme, Item::Menu, Item::Animations, Item::Dolphin, Item::TopBar, Item::Light, Item::Favorite]
+            }
             Self::Animations => &[Item::Speed, Item::Next, Item::ShowAll, Item::Favorite],
             // Rows that do nothing are not there.
             Self::Light if !look.has_color => &[Item::Installed, Item::Favorite],
@@ -106,6 +111,8 @@ impl Item {
             Self::Theme => THEME,
             Self::Menu => MENU,
             Self::Animations => ANIMATIONS,
+            Self::Dolphin => DOLPHIN,
+            Self::TopBar => TOP_BAR,
             Self::Light => LIGHT,
             Self::Speed => SPEED,
             Self::Next => NEXT,
@@ -118,7 +125,17 @@ impl Item {
             Self::Reversed => REVERSED,
             Self::Every => EVERY,
             Self::Strength => STRENGTH,
-            Self::Favorite => FAVORITE,
+            Self::Favorite => common::IN_FAVORITES,
+        }
+    }
+
+    /// The same where a row held upright has no room for more than one word beside its value.
+    pub const fn short(self) -> Both {
+        match self {
+            Self::Favorite => common::FAVORITE,
+            Self::ShowAll => Both("All", "Todas"),
+            Self::TopBar => Both("Top bar", "Barra"),
+            _ => self.words(),
         }
     }
 
@@ -134,6 +151,8 @@ impl Item {
             Self::Theme
             | Self::Menu
             | Self::Animations
+            | Self::Dolphin
+            | Self::TopBar
             | Self::Light
             | Self::ShowAll
             | Self::Installed

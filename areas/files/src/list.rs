@@ -74,11 +74,12 @@ pub enum On<'a> {
     Thing(Row<'a>),
     /// It comes in a moment.
     Unread,
-    NotAll,
     /// Ours, after the things.
     Last,
 }
 
+/// More rows than the display shows, whichever way it is held.
+const LONG: usize = 8;
 /// Nearer than this to the end of what is at hand, the next part is read. Left and Right go over five rows.
 const NEAR: usize = 5;
 
@@ -112,7 +113,7 @@ impl List {
             Kind::Browse | Kind::Trash => usize::from(has_things),
             Kind::Pick => 0,
             Kind::Results if self.is_searching() => 0,
-            Kind::Results => usize::from(self.is_cut) + usize::from(has_things),
+            Kind::Results => usize::from(has_things),
         }
     }
 
@@ -120,10 +121,15 @@ impl List {
         front + self.total + self.last()
     }
 
+    /// Whether the row after the things is far away.
+    pub const fn is_long(&self) -> bool {
+        self.total > LONG
+    }
+
     pub fn on(&self, front: usize, row: usize) -> On<'_> {
         let Some(at) = row.checked_sub(front) else { return On::Front };
         if at >= self.total {
-            return if self.is_cut && at == self.total { On::NotAll } else { On::Last };
+            return On::Last;
         }
         at.checked_sub(self.first).and_then(|at| self.rows.get(at)).map_or(On::Unread, On::Thing)
     }

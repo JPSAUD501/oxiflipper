@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! A list as it is changed: which rows it has and where each one is written, and none of the paths, because a hundred of
-//! them would be 26 KB.
+//! A list as it is changed: which rows it has and where each one is written, and none of the paths, because two
+//! hundred of them would be 51 KB.
 
 use oxiflipper_ui::{Edit, Favorites};
 
@@ -18,7 +18,7 @@ pub enum At {
     New,
 }
 
-/// Two lists of a hundred of these are in memory while a file is read, so all but the id is in one number: where the line
+/// Two lists of two hundred of these are in memory while a file is read, so all but the id is in one number: where the line
 /// is in the lowest 29 bits, in which file in the next two, and whether it is shared in the last one.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Row {
@@ -53,7 +53,7 @@ impl Row {
         }
     }
 
-    const fn is_shared(self) -> bool {
+    pub const fn is_shared(self) -> bool {
         self.place & Self::SHARED != 0
     }
 }
@@ -64,11 +64,13 @@ pub const MOST: usize = Favorites::MOST;
 pub struct Rows {
     rows: [Row; MOST],
     count: usize,
+    /// There are more in the files.
+    is_cut: bool,
 }
 
 impl Default for Rows {
     fn default() -> Self {
-        Self { rows: [Row { id: 0, place: 0 }; MOST], count: 0 }
+        Self { rows: [Row { id: 0, place: 0 }; MOST], count: 0, is_cut: false }
     }
 }
 
@@ -81,11 +83,22 @@ impl Rows {
         self.all().iter().any(|row| row.id == id)
     }
 
+    /// Whether these are not all that the files have. A list like that is only shown, and never written.
+    pub const fn is_cut(&self) -> bool {
+        self.is_cut
+    }
+
     /// At the end, unless it is there or there is no more room.
     pub fn push(&mut self, row: Row) {
-        if self.count < MOST && !self.has(row.id) {
-            self.rows[self.count] = row;
-            self.count += 1;
+        if self.has(row.id) {
+            return;
+        }
+        match self.rows.get_mut(self.count) {
+            Some(place) => {
+                *place = row;
+                self.count += 1;
+            }
+            None => self.is_cut = true,
         }
     }
 
@@ -98,11 +111,6 @@ impl Rows {
         self.ids().eq(other.ids())
     }
 
-    /// Whether what the other firmware knows of the two is the same.
-    pub fn shares_with(&self, other: &Self) -> bool {
-        self.shared().eq(other.shared())
-    }
-
     fn shared(&self) -> impl Iterator<Item = u32> {
         self.all().iter().filter(|row| row.is_shared()).map(|row| row.id)
     }
@@ -113,7 +121,7 @@ impl Rows {
         if self.shared().eq(theirs.ids()) {
             return self.clone();
         }
-        let mut all = Self::default();
+        let mut all = Self { is_cut: self.is_cut || theirs.is_cut, ..Self::default() };
         self.follow(None, theirs, &mut all);
         for row in theirs.all() {
             all.push(self.all().iter().find(|ours| ours.id == row.id).copied().unwrap_or(*row));
@@ -131,6 +139,20 @@ impl Rows {
             } else if before == id {
                 all.push(*row);
             }
+        }
+    }
+
+    /// Whether the file of the other firmware is another one after this edit.
+    pub fn edit_is_shared(&self, edit: &Edit, added: Option<Row>) -> bool {
+        let is_shared = |at: usize| self.all().get(at).is_some_and(|row| row.is_shared());
+        match *edit {
+            Edit::Add { .. } => added.is_some_and(Row::is_shared),
+            Edit::Remove { at } => is_shared(at),
+            Edit::Shift { from, to } => {
+                let mut others = (from.min(to)..=from.max(to)).filter(|at| *at != from);
+                is_shared(from) && others.any(is_shared)
+            }
+            Edit::Moved { .. } | Edit::Reset => true,
         }
     }
 

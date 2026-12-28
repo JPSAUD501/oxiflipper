@@ -47,7 +47,7 @@ mod apps {
 }
 
 mod bluetooth {
-    use oxiflipper_device::bluetooth::{Bluetooth, Test, Version};
+    use oxiflipper_device::bluetooth::{Bluetooth, NotTested, Test, Version};
 
     use super::Chip;
 
@@ -55,9 +55,11 @@ mod bluetooth {
         calls! {
             fn can_test(&self) -> bool;
             async fn version(&mut self) -> Option<Version>;
-            async fn test(&mut self, test: Option<Test>);
-            fn strength(&self) -> i32;
-            fn packets(&self) -> u32;
+            fn has_company(&self) -> bool;
+            async fn begin(&mut self, test: Test) -> Result<(), NotTested>;
+            fn goes_on(&self) -> bool;
+            fn strength(&mut self) -> Option<i32>;
+            async fn end(&mut self) -> u32;
         }
     }
 }
@@ -150,7 +152,7 @@ mod nfc {
 }
 
 mod pins {
-    use oxiflipper_device::pins::{Pin, PinMode, Pins};
+    use oxiflipper_device::pins::{NotSet, Pin, PinMode, Pins, Pull};
 
     use super::Chip;
 
@@ -159,10 +161,14 @@ mod pins {
             fn is_debug(&self) -> bool;
             fn pin(&self, number: usize) -> Option<Pin>;
             fn mode(&self, number: usize) -> PinMode;
-            fn set_mode(&mut self, number: usize, mode: PinMode);
-            fn is_high(&self, number: usize) -> bool;
-            fn set_high(&mut self, number: usize, is_high: bool);
-            async fn answers(&mut self, address: u8) -> bool;
+            async fn set_mode(&mut self, number: usize, mode: PinMode) -> Result<(), NotSet>;
+            async fn set_pull(&mut self, number: usize, pull: Pull) -> Result<(), NotSet>;
+            async fn is_high(&mut self, number: usize) -> Result<bool, NotSet>;
+            async fn set_high(&mut self, number: usize, is_high: bool) -> Result<(), NotSet>;
+            async fn has_power(&mut self) -> bool;
+            async fn set_power(&mut self, is_on: bool) -> Result<(), NotSet>;
+            fn let_go(&mut self);
+            async fn find_chips(&mut self) -> Option<u128>;
         }
     }
 }
@@ -224,8 +230,8 @@ mod secrets {
 
 mod subghz {
     use oxiflipper_device::subghz::{
-        ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, SimpleKey,
-        SubGhz,
+        ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio,
+        SimpleKey, SubGhz,
     };
 
     use super::Chip;

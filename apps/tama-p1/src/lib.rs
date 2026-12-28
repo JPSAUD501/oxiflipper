@@ -284,7 +284,7 @@ impl Tamagotchi {
         match touch {
             Touch::Press(key) => self.down |= 1 << key as usize,
             Touch::Release(key) => self.down &= !(1 << key as usize),
-            Touch::Repeat(_) | Touch::Hold(_) | Touch::Letter(_) => return change,
+            _ => return change,
         }
         self.toy.press(self.buttons());
         // Upright its keys are on the screen too.

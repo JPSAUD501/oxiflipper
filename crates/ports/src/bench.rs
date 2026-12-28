@@ -23,6 +23,10 @@ pub trait Inside {
     /// The tasks in the order in which they started, and none after the last. The one that is idle is not here.
     fn task(&self, at: usize) -> Option<Task>;
 
+    /// Whether the clock comes from the crystal. When that stops, the chip goes on with one of its own, which is not exact
+    /// enough for the radios.
+    fn crystal_runs(&self) -> bool;
+
     /// For how much of the last second nothing ran, in tenths of a percent.
     fn idle(&self) -> u16;
 

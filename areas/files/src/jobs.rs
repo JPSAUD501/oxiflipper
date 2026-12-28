@@ -3,10 +3,13 @@
 //! What takes long: the third part copies, moves between the card and a disk image, packs and gives back, and the last one
 //! unpacks. The screens are the same, so they have the same door, and only what does the work is another one.
 
-use oxiflipper_design::{Action, Content, Message, Picture, Progress, View};
-use oxiflipper_protocol::oxi::{FileCopyResult, FileMoveResult, FilePackResult, FileUnpackResult, TrashRestoreResult};
+use oxiflipper_design::{Action, Content, Message, Name, Picture, Progress, Turn, View};
+use oxiflipper_protocol::oxi::{
+    DiskMake, DiskMakeResult, FileCopyResult, FileMoveResult, FilePackResult, FileUnpackResult, TrashRestoreResult,
+};
+use oxiflipper_ui::Language;
 
-use crate::show::{DELETE, Seen, TRASH, message};
+use crate::show::{ONLY_FOR_GOOD, Seen, TRASH, message};
 #[allow(clippy::wildcard_imports, reason = "it is one part of the same thing")]
 use crate::*;
 
@@ -59,6 +62,11 @@ impl Files {
                 self.go_to_it(Under::Out)
             }
             (Task::ToTrash | Task::Delete | Task::Remove(_) | Task::Empty, _) => self.go_from_it(),
+            // Its menu, where it goes to the computer with one more key.
+            (Task::MakeDisk { .. }, _) => {
+                self.chosen = Do::ToComputer;
+                self.back_to_menu()
+            }
         }
     }
 
@@ -110,6 +118,10 @@ impl Files {
             }
             Told::Found(Found::Now { path, is_folder, favorite }) => job.now = Some(Now { path, is_folder, favorite }),
             Told::Found(Found::Free(path)) if !matches!(self.why, Why::Program) => {
+                if let Task::MakeDisk { megabytes } = task {
+                    self.type_name(Naming::NewDisk { megabytes }, split(path.as_str()).1);
+                    return Change::Opened.into();
+                }
                 let act = match task {
                     Task::Unpack => Act::Unpack,
                     Task::Move { .. } => Act::Move,
@@ -131,18 +143,20 @@ impl Files {
                 job.state = State::Done;
                 let now = job.now.take();
                 if let Task::ToTrash | Task::Delete = task {
+                    // A list that cannot take it says on the row that the thing is gone.
                     let _ = around.favorites().remove(&self.target());
                 }
                 if let Some(Now { path, is_folder, favorite }) = now {
                     if let Task::Move { .. } = task {
-                        // Nothing says it to the person when no more changes can wait. Its row leads to nowhere then, and
-                        // says so.
-                        let _ = match image_of(path.as_str()) {
-                            Some(_) => around.favorites().remove(&self.target()).map(|_| ()),
-                            None => around.favorites().moved(&self.path, &path, is_folder),
-                        };
+                        // A list that cannot let go of it says on the row that the thing is gone.
+                        if image_of(path.as_str()).is_some() {
+                            let _ = around.favorites().remove(&self.target());
+                        } else {
+                            around.has_moved(&self.path, &path, is_folder);
+                        }
                     }
-                    self.take(path, is_folder, self.source);
+                    let source = if let Task::MakeDisk { .. } = task { Source::List } else { self.source };
+                    self.take(path, is_folder, source);
                     if let (Task::Restore(_), Some(row)) = (task, favorite) {
                         let _ = around.favorites().add(self.target(), Some(row as usize));
                     }
@@ -172,7 +186,11 @@ impl Files {
 
     pub(crate) fn show_job(&self, job: &Job, to: &mut Shown<'_>, sight: Seen<'_, '_>) {
         let task = job.task;
-        let title = if task == Task::Empty { sight.say(TRASH).into() } else { self.title(sight) };
+        let title = match task {
+            Task::Empty => sight.say(TRASH).into(),
+            Task::MakeDisk { .. } => Name(split(job.to.as_str()).1).into(),
+            _ => self.title(sight),
+        };
         let press = |words: Both| Some(Action::press(sight.say(words)));
         let view = match job.state {
             State::Going { done, total } => {
@@ -182,7 +200,7 @@ impl Files {
                 } else {
                     let percent = u64::from(done.min(total)) * 100 / u64::from(total);
                     let progress = Some(Progress::Known(percent as u8));
-                    let is_new = matches!(task, Task::Copy | Task::Move { .. } | Task::Unpack | Task::Pack);
+                    let is_new = !matches!(task, Task::Delete | Task::Remove(_) | Task::Empty);
                     let picture = Picture::Icon(if is_new { Icon::SdCard } else { Icon::Trash });
                     Content::Message(Message { picture, heading, body: sight.say(KEEP_IN), progress })
                 };
@@ -192,7 +210,17 @@ impl Files {
                 let content = message(Picture::Icon(Icon::SdCard), sight.say(card::GONE), sight.say(card::PUT_BACK));
                 View { back: Some(sight.say(common::STOP)), ..View::new(title, content) }
             }
-            State::Done => View::new(title, message(Picture::Icon(Icon::Check), sight.say(task.done()), "")),
+            State::Done => {
+                let folder = names::on_card(split(self.path.as_str()).0);
+                let body = match sight.language() {
+                    _ if !task.leaves_it_there() => Line::default(),
+                    _ if folder.is_empty() => Line::of(sight.say(Both("On the SD card", "No cartão SD"))),
+                    Language::English => Line::from_format(format_args!("In {folder}")),
+                    Language::Portuguese => Line::from_format(format_args!("Em {folder}")),
+                };
+                let content = message(Picture::Icon(Icon::Check), sight.say(task.done()), body.as_str());
+                return to.view(task.on_screen(), &View::new(title, content));
+            }
             State::Stopped => {
                 let heading = sight.say(Both("Stopped", "Parado"));
                 let content = message(Picture::Icon(Icon::Stop), heading, sight.say(task.stopped()));
@@ -200,15 +228,16 @@ impl Files {
             }
             State::Failed(code) => {
                 let action = match code {
-                    _ if job.has_to_go_for_good() => press(DELETE),
+                    // It opens the question.
+                    _ if job.has_to_go_for_good() => press(match sight.settings.turn {
+                        Turn::Portrait => ONLY_FOR_GOOD,
+                        Turn::Landscape | Turn::LeftHanded => Both("Delete for good", "Apagar de vez"),
+                    }),
                     ProblemCode::NotFound => press(common::CLOSE),
                     _ => press(common::TRY_AGAIN).map(Action::commits),
                 };
-                let content = message(
-                    Picture::Icon(Icon::Warning),
-                    sight.say(task.failed()),
-                    sight.say(task.why(code, self.writes_in_image())),
-                );
+                let (heading, body) = task.trouble(code, self.writes_in_image());
+                let content = message(Picture::Icon(Icon::Warning), sight.say(heading), sight.say(body));
                 View { action, ..View::new(title, content) }
             }
         };
@@ -238,6 +267,11 @@ impl Door<Files> for Jobs {
             Request::TrashRestore(request) => {
                 (Line::of(CARD), Job::new(Task::Restore(request.number), Line::default()))
             }
+            Request::DiskMake(DiskMake { megabytes: 0, .. }) => return Err(ProblemCode::Invalid),
+            Request::DiskMake(request) => {
+                let (path, task) = (disks::path_of(request.path)?, Task::MakeDisk { megabytes: request.megabytes });
+                (path.clone(), Job::new(task, path))
+            }
             _ => return Err(ProblemCode::Unsupported),
         };
         area.asked(path.as_str(), job, around)
@@ -247,7 +281,7 @@ impl Door<Files> for Jobs {
         area.nature()
     }
 
-    fn show(&self, area: &Files, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    fn show(&self, area: &Files, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         if let Some(job) = area.job() {
             area.show_job(job, to, sight);
         }
@@ -296,6 +330,7 @@ impl Door<Files> for Jobs {
             Task::Move { .. } => JobFound::FileMove(FileMoveResult { path, renamed: number }),
             Task::Unpack => JobFound::FileUnpack(FileUnpackResult { files: number }),
             Task::Pack => JobFound::FilePack(FilePackResult { files: number }),
+            Task::MakeDisk { .. } => JobFound::DiskMake(DiskMakeResult { path }),
             Task::Restore(_) => JobFound::TrashRestore(TrashRestoreResult { path }),
             _ => JobFound::Unknown,
         }

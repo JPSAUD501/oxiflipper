@@ -7,11 +7,10 @@ use oxiflipper_design::{
     Typing as Typed, View,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
-    About, Counter, Kind, Opened, Options, Problem, Report, Screen, Sheet, Subghz,
+    About, Counter, Kind, Opened, Options, Problem, Report, Screen, Sheet, Subghz, Work,
     make::NOT_VALID,
     part::{Cut, Group, has},
     say, words,
@@ -30,19 +29,32 @@ const FAR: u32 = 1_000;
 /// In letters.
 const LONGEST: usize = 64;
 
-/// The names that the device proposes. The work says which of them are taken, in this order.
+/// The names of places that the device proposes, after the one that it makes. The work says which of them are taken, in
+/// this order.
 pub(crate) const PROPOSED: [(Both, Icon); 3] = [
     (Both("Garage", "Garagem"), Icon::Door),
     (Both("Front gate", "Portão"), Icon::Gate),
     (Both("Lamp", "Lâmpada"), Icon::Light),
 ];
 
+/// Has room for all that the keyboard takes, with an accent on each letter.
+type Chosen = Text<{ LONGEST * 2 }>;
+
+/// What the device proposes.
+#[derive(Default, Stays)]
+pub(crate) struct Offered {
+    /// One bit for each of [`PROPOSED`].
+    pub taken: u8,
+    /// What it is and when it came, as the person wants new things to be called. It is empty when nobody could look. A
+    /// protocol, a date and a number are never longer than this.
+    pub made: Text<64>,
+}
+
 #[derive(Default, Stays)]
 pub(crate) struct Naming {
-    /// One bit for each of [`PROPOSED`]. None until somebody looked.
-    pub taken: Option<u8>,
-    /// Has room for all that the keyboard takes, with an accent on each letter.
-    pub name: Text<{ LONGEST * 2 }>,
+    /// None until somebody looked.
+    pub offered: Option<Offered>,
+    pub name: Chosen,
     /// For a name that is typed.
     pub keyboard: Option<Keyboard>,
 }
@@ -50,18 +62,11 @@ pub(crate) struct Naming {
 /// A row of the names.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Wanted {
-    Proposed(usize),
-    /// What it is and when it came.
     Made,
+    Proposed(usize),
     Typed,
     /// The numbers of a new remote, before it has a name.
     Numbers,
-}
-
-/// "2026-12-25 14.30.05". A name of a file takes no colon.
-pub(crate) fn moment(when: Stamp) -> Line {
-    let Stamp { year, month, day, hour, minute, second } = when;
-    Line::from_format(format_args!("{year}-{month:02}-{day:02} {hour:02}.{minute:02}.{second:02}"))
 }
 
 impl Subghz {
@@ -70,21 +75,44 @@ impl Subghz {
         self.go(Screen::Names(about))
     }
 
-    /// Which of the proposed names are taken. None until somebody looked.
-    pub(crate) fn taken(&self) -> Option<u8> {
-        self.sheet.naming().and_then(|naming| naming.taken)
+    /// None until somebody looked.
+    pub(crate) fn offered(&self) -> Option<&Offered> {
+        self.sheet.naming().and_then(|naming| naming.offered.as_ref())
     }
 
-    pub(crate) fn set_taken(&mut self, taken: u8) {
+    /// Without any there is still the keyboard, and the names of places.
+    pub(crate) fn set_offered(&mut self, offered: Offered) {
         if let Some(naming) = self.sheet.naming_mut() {
-            naming.taken = Some(taken);
+            naming.offered = Some(offered);
         }
     }
 
     pub(crate) fn look_for_names_again(&mut self) {
         if let Some(naming) = self.sheet.naming_mut() {
-            naming.taken = None;
+            naming.offered = None;
         }
+    }
+
+    /// Makes the name, once it is known what the thing is.
+    pub(crate) fn look_for_names(&self, about: About) -> Option<Work> {
+        if self.offered().is_some() {
+            return None;
+        }
+        if about == About::New {
+            let kind = self.making().map(|(model, _)| model.recipe().protocol.name()).filter(|_| self.radio.names_kind);
+            return Some(Work::LookForNames { word: kind.map_or(GATE, |kind| Both(kind, kind)).into(), when: None });
+        }
+        let is_there = self.opened_of == Some((about, self.of_heard(about)));
+        let opened = self.opened.as_ref().filter(|_| is_there)?;
+        let word = match &opened.kind {
+            kind if self.radio.names_kind => Both(kind.name(), kind.name()),
+            Kind::Recording { .. } => words::RECORDING,
+            Kind::Report(Report::Tire(_)) => say::TIRE,
+            Kind::Report(Report::Page(_)) => say::PAGE,
+            Kind::Report(report) => Both(report.kind(), report.kind()),
+            Kind::Code { .. } | Kind::Bits { .. } => GATE,
+        };
+        Some(Work::LookForNames { word: word.into(), when: Some(opened.when) })
     }
 
     /// The name that was chosen.
@@ -99,41 +127,30 @@ impl Subghz {
         self.go(Screen::Saving(about))
     }
 
+    /// With the name that the device made, to be taken or to be typed over.
     fn give_keyboard(&mut self) {
         if let Some(naming) = self.sheet.naming_mut() {
-            naming.keyboard = Some(Keyboard::new(Alphabet::File, LONGEST));
+            let made = naming.offered.as_ref().map_or("", |offered| offered.made.as_str());
+            naming.keyboard = Some(Keyboard::new(Alphabet::File, LONGEST).with_suggestion(made));
         }
     }
 
     pub(crate) fn names(&self, about: About) -> impl Iterator<Item = Wanted> + use<> {
-        let taken = self.taken().unwrap_or(0);
+        let (taken, has_made) =
+            self.offered().map_or((0, false), |offered| (offered.taken, !offered.made.as_str().is_empty()));
+        let made = has_made.then_some(Wanted::Made);
         // They are names of what a remote opens.
         let is_report = matches!(self.opened, Some(Opened { kind: Kind::Report(_), .. })) && about == About::Heard;
         let proposed = (0..PROPOSED.len()).filter(move |at| !is_report && taken & 1 << at == 0).map(Wanted::Proposed);
-        // Nothing says yet when it came.
-        let has_moment = self.opened.is_some() && self.opened_of == Some((about, self.of_heard(about)));
         let numbers = (about == About::New).then_some(Wanted::Numbers);
-        proposed.chain(has_moment.then_some(Wanted::Made)).chain([Wanted::Typed]).chain(numbers)
+        made.into_iter().chain(proposed).chain([Wanted::Typed]).chain(numbers)
     }
 
     /// None for what opens another screen.
     fn wanted(&self, wanted: Wanted, language: oxiflipper_ui::Language) -> Option<Line> {
         match wanted {
             Wanted::Proposed(at) => Some(Line::of(PROPOSED.get(at)?.0.of(language))),
-            Wanted::Made => {
-                let opened = self.opened.as_ref()?;
-                let kind = match &opened.kind {
-                    Kind::Code { code, .. } if self.radio.names_kind => code.protocol().name(),
-                    Kind::Bits { .. } if self.radio.names_kind => "BinRAW",
-                    Kind::Recording { .. } if self.radio.names_kind => "RAW",
-                    Kind::Recording { .. } => words::RECORDING.of(language),
-                    Kind::Report(Report::Tire(_)) if !self.radio.names_kind => say::TIRE.of(language),
-                    Kind::Report(Report::Page(_)) if !self.radio.names_kind => say::PAGE.of(language),
-                    Kind::Report(report) => report.kind(),
-                    Kind::Code { .. } | Kind::Bits { .. } => GATE.of(language),
-                };
-                Some(Line::from_format(format_args!("{kind} {}", moment(opened.when).as_str())))
-            }
+            Wanted::Made => Some(Line::of(self.offered()?.made.as_str())),
             Wanted::Typed | Wanted::Numbers => None,
         }
     }

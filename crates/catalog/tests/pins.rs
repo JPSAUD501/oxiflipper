@@ -261,7 +261,9 @@ impl World<'_> {
         [FRONT, BESIDE].into_iter().for_each(|lane| self.hear(lane, device));
         for (lane, going) in self.going.into_iter().enumerate() {
             let Some((number, effect)) = going else { continue };
-            if let Some(order) = device.change(number) {
+            if lane == FRONT
+                && let Some(order) = device.change(number)
+            {
                 let task = Task { order, part: device.part, held: None };
                 assert!(self.room.lanes[lane].jobs.change(number, task));
             }
@@ -336,7 +338,7 @@ fn a_pin_does_what_the_keys_say_and_is_let_go() {
     stage.press(&[Key::Back]);
     assert_eq!((header.pins.drives(Pin::A7), stage.device.screen().as_str()), (None, "pins.pin"));
     stage.press(&[Key::Back]);
-    assert_eq!(stage.device.screen(), "home.favorites");
+    assert_eq!(stage.device.screen(), "home.read");
 }
 
 #[test]
@@ -601,8 +603,9 @@ fn a_chip_is_found_read_and_saved() {
         stage.shows("pins.chip.registers", &[]);
     }
     let names = room.device.card.names("pins");
-    assert_eq!(names, ["Chip 68.txt", "Chip 68 2.txt"]);
-    let file = String::from_utf8(room.device.card.file("pins/Chip 68.txt").expect("it is there")).expect("text");
+    assert_eq!(names, ["Chip 68 25-12-2026 12.30.txt", "Chip 68 25-12-2026 12.30 2.txt"]);
+    let file = String::from_utf8(room.device.card.file("pins/Chip 68 25-12-2026 12.30.txt").expect("it is there"))
+        .expect("text");
     let lines: Vec<_> = file.lines().collect();
     assert_eq!(lines[..2], ["Address: 0x68", "Maybe: DS3231, DS1307, MPU-6050"]);
     assert_eq!((lines[2], lines.len()), ("00: 00 01 02 03 04 05 06 07 08 09 0A 0B 0C 0D 0E 0F", 18));
@@ -878,7 +881,7 @@ fn a_program_that_asks_for_nonsense_gets_nothing() {
     let lines = oxiflipper_protocol::oxi::SerialOpenLines::Pins1615;
     let open = SerialOpen { port: SerialOpenPort::Pins1516, lines, ..SerialOpen::default() };
     assert_eq!(stage.ask(&Request::SerialOpen(open)), Err(ProblemCode::Invalid));
-    assert_eq!(stage.device.screen(), "home.favorites");
+    assert_eq!(stage.device.screen(), "home.read");
 }
 
 /// All of it goes out in its order and once, through the port that a program opened and no other.

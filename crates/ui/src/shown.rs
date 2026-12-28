@@ -147,7 +147,7 @@ impl<'a> Shown<'a> {
         self.eye.see(self.area, name, Seen::Prompt(prompt));
     }
 
-    /// How many steps were given, and never which ones. Only for a screen that is
+    /// How many steps were given, and which one was the last only for the eyes of the person. Only for a screen that is
     /// [`is_only_for_person`](crate::Nature::is_only_for_person).
     pub fn passcode(&mut self, name: &'static str, passcode: &Passcode<'_>) {
         self.eye.see(self.area, name, Seen::Passcode(passcode));
@@ -169,6 +169,8 @@ pub(crate) struct Painter<'c, 'f> {
     pub canvas: &'c mut Canvas<'f>,
     /// What goes on beside a screen is on it, too, without the screen having to say so.
     pub marks: Marks,
+    /// A program can ask for the picture, and it is not told the steps of a passcode.
+    pub is_seen_by_others: bool,
 }
 
 /// A line with nothing in it but the marks.
@@ -199,7 +201,10 @@ impl Eye for Painter<'_, '_> {
             Seen::View(view) | Seen::Speaking { view, .. } => self.view(view),
             Seen::Prompt(prompt) => prompt.draw(self.canvas),
             Seen::Lock(lock) => lock.draw(self.canvas),
-            Seen::Passcode(passcode) => passcode.draw(self.canvas),
+            Seen::Passcode(passcode) => {
+                let last = passcode.last.filter(|_| !self.is_seen_by_others);
+                Passcode { last, ..*passcode }.draw(self.canvas);
+            }
             Seen::Launcher { title, launcher, .. } => {
                 self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
             }

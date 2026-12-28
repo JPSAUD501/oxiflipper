@@ -17,6 +17,7 @@ oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
+oxiflipper-second-core = { path = "../second-core" }
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true

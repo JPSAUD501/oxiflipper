@@ -2,7 +2,12 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::mods::{Bus, Refusal, Right, Wiring};
-use oxiflipper_ui::{Both, Language, words::common};
+use oxiflipper_ui::{
+    Both, Language,
+    words::{card, common},
+};
+
+use crate::Reason;
 
 pub use common::{ALLOW, DETAILS, NO, OPENING, TRY_AGAIN};
 
@@ -17,14 +22,19 @@ pub const ERASE: Both = Both("Erase", "Apagar");
 pub const EVERYTHING: Both = Both("All", "Tudo");
 
 pub const NONE_YET: Both = Both("None yet", "Nenhum ainda");
-pub const COPY_THEM: Both = Both("Copy them to the SD card", "Copie para o cartão SD");
-pub const PUT_BACK: Both = Both("Put back", "Repor");
+pub const COPY_THEM: Both = Both("Copy them to apps on the SD card", "Copie para apps no cartão SD");
+/// Those that come with the device, when they are missing. It is all that fits under a screen that is upright.
+pub const PUT_BACK: Both = Both("Install ours", "Os nossos");
+/// Right over the row that finds.
+pub const MORE_OF_THEM: Both = Both("And more", "Há mais");
+pub const USE_FIND: Both = Both("Use Find", "Use Procurar");
 pub const KEPT_ON_IT: Both = Both("Mods are kept on it", "Os mods ficam nele");
 pub const NOTHING_FOUND: Both = Both("Nothing found", "Nada encontrado");
 pub const SHORTER: Both = Both("Try a shorter word", "Tente uma palavra menor");
 
-pub const MANAGE: Both = Both("Manage", "Gerenciar");
-pub const MAY_DO: Both = Both("May do", "Permissões");
+/// All that can be done with a mod, and is known about it.
+pub const MORE: Both = Both("More", "Mais");
+pub const MAY_DO: Both = Both("Allowed to", "Permissões");
 pub const ITS_FILES: Both = Both("Its files", "Arquivos");
 pub const FAVORITE: Both = Both("Favorite", "Favorito");
 pub const MOVE: Both = Both("Move", "Mover");
@@ -49,42 +59,74 @@ pub const ERROR: Both = Both("Error", "Erro");
 pub const THIS_ONE_HAS: Both = Both("This one has", "Este tem");
 
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
+pub const NOBODY_KNOWS: Both = Both("We do not know who made it", "Não sabemos quem fez");
+pub const NOBODY_KNOWS_AND_SENDS: Both = Both("Maker unknown, and it transmits", "Autor desconhecido, e transmite");
 pub const TRANSMITS: Both = Both("This mod transmits", "Este mod transmite");
 pub const ON_A_KEY: Both = Both("Only on a key that you press", "Só na tecla que você apertar");
 pub const UPDATE: Both = Both("Update", "Atualizar");
 
-pub const NOT_DONE: Both = Both("It did not work", "Não deu certo");
-pub const NOT_HERE: Both = Both("It is not here yet", "Ainda não existe aqui");
-pub const TOO_MANY_FAVORITES: Both = Both("There are 100 already", "Já há 100");
-pub const ONE_IS_OPEN: Both = Both("Another mod is open", "Outro mod está aberto");
+pub const FAVORITES: Both = Both("Favorites", "Favoritos");
 pub const INSTALLING: Both = Both("Installing", "Instalando");
 pub const INSTALLED: Both = Both("Installed", "Instalado");
 pub const DELETING: Both = Both("Deleting", "Apagando");
 pub const DELETED: Both = Both("Deleted", "Apagado");
 pub const IN_THE_TRASH: Both = Both("In the trash", "Na lixeira");
 
-pub const WRITE: Both = Both("Write", "Gravar");
+pub const WRITE_TO_IT: Both = Both("Write to it", "Gravar nela");
 
-pub const fn right(right: Right) -> Both {
-    match right {
-        Right::Keyboard => Both("Keyboard", "Teclado"),
-        Right::AllFiles => Both("All files", "Arquivos"),
-        Right::Write => WRITE,
-        Right::Pins => PINS,
-        Right::Radio => Both("Radio", "Rádio"),
-        Right::Card => Both("Card", "Cartão"),
-        Right::Internet => Both("Internet", "Internet"),
-        Right::Accessory => Both("Accessory", "Acessório"),
-        Right::Terminal => Both("Terminal", "Terminal"),
-        Right::Identity => Both("Knows which Flipper", "Sabe qual Flipper é"),
+/// What a problem that is not of the mod says, and what to do about it.
+pub const fn not_done(why: Reason) -> (Both, Both) {
+    const NOT_DONE: Both = Both("It did not work", "Não deu certo");
+    match why {
+        Reason::Failed => (NOT_DONE, Both("Nothing was changed", "Nada mudou")),
+        Reason::NotDeleted => (NOT_DONE, Both("Part of it may still be there", "Uma parte pode ter ficado")),
+        Reason::Damaged => (NOT_DONE, Both("The file is damaged", "O arquivo está com defeito")),
+        Reason::FavoritesFull => (
+            Both("Favorites are full", "Favoritos cheios"),
+            Both("There is room for 100. Take one out first", "Cabem 100. Tire um antes"),
+        ),
+        Reason::Busy => (
+            Both("Another mod is open", "Outro mod está aberto"),
+            Both("Close it, and this one opens", "Feche-o para abrir este"),
+        ),
+        Reason::IsOpen => (Both("This mod is open", "Este mod está aberto"), Both("Close it first", "Feche-o antes")),
+        Reason::NotHere => {
+            (Both("Not in this version", "Não nesta versão"), Both("It comes in a later one", "Vem em uma próxima"))
+        }
+        Reason::TooManyOpen => (NOT_DONE, common::TOO_MANY),
+        Reason::NotRead => (card::NOT_READ, card::TRY_ANOTHER),
     }
 }
 
-/// The same in a list that is held upright, where only the selected row has room for more than a word or two.
-pub const fn short_right(name: Right) -> Both {
-    match name {
+/// What it may do, under [`MAY_DO`].
+pub const fn right(right: Right) -> Both {
+    match right {
+        Right::Keyboard => Both("Type on a PC", "Digitar no PC"),
+        Right::AllFiles => Both("See your files", "Ver arquivos"),
+        Right::Write => Both("Change files", "Mudar arquivos"),
+        Right::Pins => Both("Use the pins", "Usar pinos"),
+        Right::Radio => Both("Hear the radio", "Ouvir o rádio"),
+        Right::Card => Both("Read cards", "Ler cartões"),
+        Right::Internet => Both("Use internet", "Usar internet"),
+        Right::Accessory => Both("Be an accessory", "Ser um acessório"),
+        Right::Terminal => Both("Use the terminal", "Usar o terminal"),
+        Right::Identity => Both("Know which Flipper", "Saber qual Flipper é"),
+    }
+}
+
+/// The same in a word, for a row that has its switch beside it and is not selected.
+pub const fn right_in_short(right: Right) -> Both {
+    match right {
+        Right::Keyboard => Both("Type", "Digitar"),
+        Right::AllFiles => Both("Files", "Arquivos"),
+        Right::Write => Both("Change", "Mudar"),
+        Right::Pins => Both("Pins", "Pinos"),
+        Right::Radio => Both("Radio", "Rádio"),
+        Right::Card => Both("Cards", "Cartões"),
+        Right::Internet => Both("Internet", "Internet"),
+        Right::Accessory => Both("Accessory", "Acessório"),
+        Right::Terminal => Both("Terminal", "Terminal"),
         Right::Identity => Both("Which one", "Qual é"),
-        name => right(name),
     }
 }
 

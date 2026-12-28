@@ -407,6 +407,7 @@ impl<B: Blocks> Storage<B> {
         if let Some(free) = self.free
             && self.count != Count::Shown
             && shape.count_at.is_some()
+            && !self.card.is_locked()
         {
             self.write_count(&shape, free).await?;
             self.count = Count::Shown;
@@ -434,6 +435,9 @@ impl<B: Blocks> Storage<B> {
     }
 
     async fn begin_inside(&mut self) -> Result<Shape, Error> {
+        if self.shape.is_some() && self.card.is_locked() {
+            return Err(Error::Locked);
+        }
         self.settle().await?;
         let shape = self.mounted()?;
         if self.has_more() {

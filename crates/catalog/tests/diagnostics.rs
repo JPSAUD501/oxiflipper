@@ -129,6 +129,10 @@ impl bench::Inside for Bench {
         None
     }
 
+    fn crystal_runs(&self) -> bool {
+        true
+    }
+
     fn idle(&self) -> u16 {
         1000
     }
@@ -543,7 +547,7 @@ fn back_stops_it_and_then_leaves() {
         desktop.press(&[Key::Back]);
         assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![Did::Rest], name));
         desktop.press(&[Key::Back]);
-        assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "home.favorites"), "{name}");
+        assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "home.read"), "{name}");
     }
 }
 

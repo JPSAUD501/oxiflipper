@@ -437,6 +437,7 @@ fn show(remote: Option<RemoteState>, bluetooth: State) {
         Some(Link::Here(Way::Bluetooth)) => 4,
         Some(Link::InUse) => 5,
         Some(Link::NoRadio) => 6,
+        Some(Link::Asleep) => 7,
     };
     REPORT.link.store(link, Relaxed);
     REPORT.has_caps_lock.store(remote.is_some_and(|state| state.lamps.caps_lock).into(), Relaxed);

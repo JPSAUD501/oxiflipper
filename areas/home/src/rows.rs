@@ -4,67 +4,44 @@
 
 use core::ops::Range;
 
-use oxiflipper_design::Text;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::mods::{Dots, ModName};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::List;
 use oxiflipper_ui::{Stays, Target};
 
-use crate::work::{Edge, Shelf, Work};
+use crate::work::{Edge, Part, Shelf, Work};
 
 /// So many rows are read at once. It is more than the display ever shows, so the next one is there when a key goes to it.
 /// A page of the main menu has as many, in the style that shows the most.
 pub const WINDOW: usize = 18;
 /// The most that a list shows at once, held upright.
 const SEEN: usize = 8;
+/// For the letters and the pictures of all of them. Those that a list shows always fit, however long their paths are, and all of a window do
+/// with paths of an ordinary length.
+const BYTES: usize = SEEN * 256;
 
-#[derive(Stays)]
+/// A row, as whoever shows it takes it out of the [`Window`].
 pub struct Entry {
-    pub index: usize,
-    thing: Thing,
+    pub target: Target,
     /// Its file is still on the card.
     pub is_there: bool,
+    /// Of a mod, once somebody said it.
+    pub its: Option<Its>,
 }
 
-/// What a mod says of itself, in the place of the path that another thing has. So a row with it takes no more room.
-///
-/// Which of the two it is takes one byte, and a row that is not there is another value of it. So [`Rows`] is empty when all
-/// of its bytes are that one, and the compiler makes it where it stays. With more bytes it makes all of them on the stack.
-#[derive(Stays)]
-#[repr(u8)]
-#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
-enum Thing {
-    Mod(Text<32>, Option<Its>),
-    Other(Target),
+impl Entry {
+    /// Something of the firmware itself, which is always there.
+    pub const fn ours(target: Target) -> Self {
+        Self { target, is_there: true, its: None }
+    }
 }
 
-/// The name of a mod, and the picture that it brought.
+/// What a mod says of itself: its name, and the picture that it brought.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 pub struct Its {
     pub name: ModName,
     pub icon: Option<Dots>,
-}
-
-impl Entry {
-    pub fn new(index: usize, target: Target, is_there: bool) -> Self {
-        let thing = match target {
-            Target::Mod(id) => Thing::Mod(id, None),
-            target => Thing::Other(target),
-        };
-        Self { index, thing, is_there }
-    }
-
-    pub fn target(&self) -> Target {
-        match &self.thing {
-            Thing::Mod(id, _) => Target::Mod(id.clone()),
-            Thing::Other(target) => target.clone(),
-        }
-    }
-
-    /// Of a mod, once somebody said it.
-    pub const fn its(&self) -> Option<&Its> {
-        if let Thing::Mod(_, its) = &self.thing { its.as_ref() } else { None }
-    }
 }
 
 /// What a tab has that is read from the card.
@@ -74,55 +51,230 @@ pub enum Source {
     Shelf(Shelf),
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+enum Kind {
+    Thing,
+    Mod,
+    File,
+    Folder,
+    Place,
+    Action,
+}
+
+impl Kind {
+    fn of(target: &Target) -> (Self, &str) {
+        match target {
+            Target::Thing(path) => (Self::Thing, path.as_str()),
+            Target::Mod(name) => (Self::Mod, name.as_str()),
+            Target::File(path) => (Self::File, path.as_str()),
+            Target::Folder(path) => (Self::Folder, path.as_str()),
+            Target::Place(name) => (Self::Place, name.as_str()),
+            Target::Action(name) => (Self::Action, name.as_str()),
+        }
+    }
+
+    fn target(self, text: &str) -> Target {
+        match self {
+            Self::Thing => Target::Thing(Line::of(text)),
+            Self::Mod => Target::Mod(Text::of(text)),
+            Self::File => Target::File(Line::of(text)),
+            Self::Folder => Target::Folder(Line::of(text)),
+            Self::Place => Target::Place(Text::of(text)),
+            Self::Action => Target::Action(Text::of(text)),
+        }
+    }
+}
+
+/// A row, without its bytes.
+#[derive(Clone, Copy, Stays)]
+struct Slot {
+    index: u32,
+    /// Of the path or the name that leads to it.
+    length: u16,
+    /// Of what a mod is called. It comes after that, and its picture after both.
+    named: u8,
+    has_icon: bool,
+    kind: Kind,
+    /// Its file is still on the card.
+    is_there: bool,
+}
+
+impl Slot {
+    fn bytes(&self) -> usize {
+        usize::from(self.length) + usize::from(self.named) + if self.has_icon { size_of::<Dots>() } else { 0 }
+    }
+}
+
+/// The rows themselves, in no order. The bytes of each are after those of the one before it.
 #[derive(Stays)]
+pub struct Window {
+    slots: [Slot; WINDOW],
+    count: usize,
+    bytes: [u8; BYTES],
+}
+
+impl Window {
+    pub const fn new() -> Self {
+        let none = Slot { index: 0, length: 0, named: 0, has_icon: false, kind: Kind::Thing, is_there: false };
+        Self { slots: [none; WINDOW], count: 0, bytes: [0; BYTES] }
+    }
+
+    pub const fn clear(&mut self) {
+        self.count = 0;
+    }
+
+    fn slots(&self) -> impl Iterator<Item = &Slot> {
+        self.slots.iter().take(self.count)
+    }
+
+    fn place(&self, index: usize) -> Option<usize> {
+        self.slots().position(|slot| slot.index as usize == index)
+    }
+
+    fn start(&self, place: usize) -> usize {
+        self.slots().take(place).map(Slot::bytes).sum()
+    }
+
+    fn part(&self, start: usize, length: usize) -> &[u8] {
+        self.bytes.get(start..start + length).unwrap_or_default()
+    }
+
+    /// What leads to the row that is in this place.
+    fn text(&self, place: usize) -> &str {
+        let length = self.slots.get(place).map_or(0, |slot| slot.length.into());
+        core::str::from_utf8(self.part(self.start(place), length)).unwrap_or_default()
+    }
+
+    fn its(&self, place: usize) -> Option<Its> {
+        let slot = self.slots.get(place).filter(|slot| slot.named > 0)?;
+        let start = self.start(place) + usize::from(slot.length);
+        let name = core::str::from_utf8(self.part(start, slot.named.into())).unwrap_or_default();
+        let dots = self.part(start + usize::from(slot.named), size_of::<Dots>());
+        let icon = if slot.has_icon { dots.try_into().ok() } else { None };
+        Some(Its { name: Text::of(name), icon })
+    }
+
+    pub fn get(&self, index: usize) -> Option<Entry> {
+        let place = self.place(index)?;
+        let slot = self.slots[place];
+        Some(Entry { target: slot.kind.target(self.text(place)), is_there: slot.is_there, its: self.its(place) })
+    }
+
+    fn has(&self, index: usize) -> bool {
+        self.place(index).is_some()
+    }
+
+    fn indexes(&self) -> impl Iterator<Item = usize> {
+        self.slots().map(|slot| slot.index as usize)
+    }
+
+    fn drop_row(&mut self, place: usize) {
+        let (start, end) = (self.start(place), self.start(self.count));
+        let after = start + self.slots[place].bytes();
+        self.bytes.copy_within(after..end, start);
+        self.slots.copy_within(place + 1..self.count, place);
+        self.count -= 1;
+    }
+
+    fn add(&mut self, slot: Slot, text: &str) {
+        let end = self.start(self.count);
+        if let (Some(place), Some(free)) = (self.slots.get_mut(self.count), self.bytes.get_mut(end..end + text.len())) {
+            *place = slot;
+            free.copy_from_slice(text.as_bytes());
+            self.count += 1;
+        }
+    }
+
+    /// What a mod says of itself takes the place of what it said before. Without room for it the row stays as it is.
+    pub fn put_its(&mut self, index: usize, new: &Its) {
+        let Some(place) = self.place(index).filter(|place| self.slots[*place].kind == Kind::Mod) else { return };
+        let (slot, name) = (self.slots[place], new.name.as_str().as_bytes());
+        let from = self.start(place) + usize::from(slot.length);
+        let (after, end) = (self.start(place) + slot.bytes(), self.start(self.count));
+        let dots = new.icon.as_ref().map_or(&[][..], |icon| icon);
+        let to = from + name.len() + dots.len();
+        let Ok(named) = u8::try_from(name.len()) else { return };
+        if to + (end - after) > BYTES {
+            return;
+        }
+        self.bytes.copy_within(after..end, to);
+        self.bytes[from..from + name.len()].copy_from_slice(name);
+        self.bytes[from + name.len()..to].copy_from_slice(dots);
+        self.slots[place] = Slot { named, has_icon: new.icon.is_some(), ..slot };
+    }
+
+    fn keep_before(&mut self, count: usize) {
+        for place in (0..self.count).rev() {
+            if self.slots[place].index as usize >= count {
+                self.drop_row(place);
+            }
+        }
+    }
+
+    /// The row goes to another place, and those in between make room for it.
+    fn shift(&mut self, from: usize, to: usize) {
+        for slot in self.slots.iter_mut().take(self.count) {
+            slot.index = match slot.index as usize {
+                index if index == from => to,
+                index if from < index && index <= to => index - 1,
+                index if to <= index && index < from => index + 1,
+                index => index,
+            } as u32;
+        }
+    }
+}
+
+/// What is known of the list, beside the rows in the [`Window`].
+#[derive(Default, Stays)]
 pub struct Rows {
-    /// Each one is where the rest of its index by [`WINDOW`] says, so a row stays there while others come.
-    entries: [Option<Entry>; WINDOW],
     /// Nobody knows it before the list was read to its end.
     pub count: Option<usize>,
     /// Something may have changed since they were read.
     is_stale: bool,
-    /// The work that goes on. It stays the same one while the person goes to other rows.
-    asked: Option<Work>,
+    /// Where the work that goes on began. It stays the same one while the person goes to other rows.
+    asked: Option<usize>,
+    /// Those around one file are read first, wherever it is in the list.
+    pub seeks: bool,
+    /// Some that were read had no room for their letters.
+    lacks_room: bool,
     /// Why the last work ended, until one goes well.
     pub problem: Option<ProblemCode>,
     /// Nothing is tried again before [`Rows::read_again`].
     waits: bool,
 }
 
-impl Default for Rows {
-    fn default() -> Self {
-        let entries = [const { None }; WINDOW];
-        Self { entries, count: None, is_stale: false, asked: None, problem: None, waits: false }
-    }
-}
-
 impl Rows {
-    pub fn get(&self, index: usize) -> Option<&Entry> {
-        self.entries[index % WINDOW].as_ref().filter(|entry| entry.index == index)
-    }
-
-    /// Says whether another thing is in the place of the one that was there.
-    pub fn put(&mut self, mut entry: Entry) -> bool {
-        let is_same = match (self.get(entry.index).map(|old| &old.thing), &mut entry.thing) {
-            // Its picture stays until the one of now is there.
-            (Some(Thing::Mod(old, had)), Thing::Mod(id, its)) if old == id => {
-                its.clone_from(had);
-                true
+    /// Says whether another thing is in the place of the one that was there. When there is no room for all, those stay that
+    /// are nearest to the row where the person is.
+    pub fn put(&mut self, window: &mut Window, index: usize, (target, is_there): (&Target, bool), near: usize) -> bool {
+        let (kind, text) = Kind::of(target);
+        if let Some(place) = window.place(index) {
+            let slot = &mut window.slots[place];
+            slot.is_there = is_there;
+            if slot.kind == kind && window.text(place) == text {
+                return false;
             }
-            (Some(Thing::Other(old)), Thing::Other(target)) => old == target,
-            _ => false,
-        };
-        let place = entry.index % WINDOW;
-        self.entries[place] = Some(entry);
-        !is_same
-    }
-
-    pub fn put_its(&mut self, index: usize, new: Its) {
-        let entry = self.entries[index % WINDOW].as_mut().filter(|entry| entry.index == index);
-        if let Some(Entry { thing: Thing::Mod(_, its), .. }) = entry {
-            *its = Some(new);
+            window.drop_row(place);
         }
+        let asked = self.asked;
+        let far = |index: usize| {
+            let is_asked = asked.is_none_or(|from| (from..from + WINDOW).contains(&index));
+            (!is_asked, index.abs_diff(near), index)
+        };
+        loop {
+            let has_letters = window.start(window.count) + text.len() <= BYTES;
+            if has_letters && window.count < WINDOW {
+                break;
+            }
+            self.lacks_room |= !has_letters;
+            match window.indexes().map(far).enumerate().max_by_key(|(_, far)| *far) {
+                Some((place, farthest)) if farthest > far(index) => window.drop_row(place),
+                _ => return true,
+            }
+        }
+        let slot = Slot { index: index as u32, length: text.len() as u16, named: 0, has_icon: false, kind, is_there };
+        window.add(slot, text);
+        true
     }
 
     /// They stay until those of now are there, so nothing goes away and comes back in the meantime.
@@ -131,103 +283,104 @@ impl Rows {
     }
 
     /// The person put one more at the end, which is in sight at once.
-    pub fn add(&mut self, entry: Entry) {
-        self.count = Some(entry.index + 1);
-        self.put(entry);
+    pub fn add(&mut self, window: &mut Window, index: usize, target: &Target) {
+        self.count = Some(index + 1);
+        self.put(window, index, (target, true), index);
         self.read_again();
     }
 
     /// The person carried this row to another place. It and those in between are in sight there at once.
-    pub fn shift(&mut self, from: usize, to: usize) {
-        let carried = self.take(from);
-        if from < to {
-            (from..to).for_each(|index| self.carry(index + 1, index));
-        } else {
-            (to..from).rev().for_each(|index| self.carry(index, index + 1));
-        }
-        if let Some(entry) = carried {
-            self.put(Entry { index: to, ..entry });
-        }
+    pub fn shift(&mut self, window: &mut Window, from: usize, to: usize) {
+        window.shift(from, to);
         self.read_again();
     }
 
-    fn take(&mut self, index: usize) -> Option<Entry> {
-        self.entries[index % WINDOW].take_if(|entry| entry.index == index)
+    pub fn begins(&mut self, from: usize) {
+        (self.asked, self.lacks_room) = (Some(from), false);
     }
 
-    fn carry(&mut self, from: usize, to: usize) {
-        if let Some(entry) = self.take(from) {
-            self.put(Entry { index: to, ..entry });
-        }
-    }
-
-    /// Nothing is known any more. It is done where they are, because all of them are too large for the stack.
-    pub fn clear(&mut self) {
-        self.entries.iter_mut().for_each(|entry| *entry = None);
-        (self.count, self.is_stale, self.asked, self.problem, self.waits) = (None, false, None, None, false);
-    }
-
-    pub fn begins(&mut self, work: &Work) {
-        self.asked = Some(work.clone());
-    }
-
-    pub fn is_read(&mut self, count: usize) {
+    pub fn is_read(&mut self, window: &mut Window, count: usize) {
         (self.count, self.problem) = (Some(count), None);
-        for entry in &mut self.entries {
-            *entry = entry.take().filter(|entry| entry.index < count);
-        }
+        window.keep_before(count);
     }
 
     pub fn is_over(&mut self, problem: Option<ProblemCode>) {
-        (self.is_stale, self.asked, self.waits) = (false, None, problem.is_some());
+        (self.is_stale, self.asked, self.seeks, self.waits) = (false, None, false, problem.is_some());
         self.problem = problem.or(self.problem);
     }
 
     /// What is to be read for the person who is on this row of a list.
-    pub fn work(&self, source: Source, selected: usize) -> Option<Work> {
+    pub fn work(&self, window: Option<&Window>, source: Source, selected: usize) -> Option<Work> {
         let first = selected.saturating_sub(SEEN / 2).min(self.count.unwrap_or(0).saturating_sub(SEEN));
-        self.work_to_see(source, first..first + SEEN)
+        self.work_to_see(window, source, first..first + SEEN, selected)
     }
 
     /// The same for whoever shows these rows. They are never more than [`WINDOW`].
-    pub fn work_to_see(&self, source: Source, seen: Range<usize>) -> Option<Work> {
-        if self.asked.is_some() || self.waits {
-            return self.asked.clone();
-        }
-        let count = self.count.unwrap_or(0);
-        let seen = seen.start.min(count)..seen.end.min(count);
-        if self.count.is_some() && !self.is_stale && seen.clone().all(|index| self.get(index).is_some()) {
+    pub fn work_to_see(
+        &self,
+        window: Option<&Window>,
+        source: Source,
+        seen: Range<usize>,
+        near: usize,
+    ) -> Option<Work> {
+        if self.waits {
             return None;
         }
-        let around = WINDOW.saturating_sub(seen.len()) / 2;
-        let from = seen.start.saturating_sub(around).min(count.saturating_sub(WINDOW));
+        let count = self.count.unwrap_or(0);
+        let from = match self.asked {
+            Some(from) => from,
+            None => {
+                let mut seen = seen.start.min(count)..seen.end.min(count);
+                let around = WINDOW.saturating_sub(seen.len()) / 2;
+                let from = seen.start.saturating_sub(around).min(count.saturating_sub(WINDOW));
+                if self.lacks_room {
+                    seen = seen.start.max(near.saturating_sub(SEEN / 2))..seen.end.min(near + SEEN / 2);
+                }
+                let has = |index| window.is_some_and(|window| window.has(index));
+                if self.count.is_some() && !self.is_stale && seen.clone().all(has) {
+                    return None;
+                }
+                from
+            }
+        };
         Some(match source {
             Source::List(list) => Work::Rows { list, from },
-            Source::Shelf(shelf) => Work::Files { shelf, from: self.edge(from, count) },
+            Source::Shelf(shelf) => {
+                let edge = window.map_or(Edge::First, |window| self.edge(window, from, count));
+                Work::Files(Part { shelf, from, edge })
+            }
         })
     }
 
-    fn edge(&self, from: usize, count: usize) -> Edge {
+    fn edge(&self, window: &Window, from: usize, count: usize) -> Edge {
         if from == 0 {
             return Edge::First;
         }
         if from + WINDOW >= count {
             return Edge::Last;
         }
-        let target = Entry::target;
-        let entries = || self.entries.iter().flatten();
-        let within = entries().filter(|entry| (from..from + WINDOW).contains(&entry.index));
+        let end = from + WINDOW;
+        let within = || window.indexes().filter(|index| (from..end).contains(index));
+        let target = |index: usize| window.get(index).map(|entry| entry.target);
         if self.is_stale
-            && let Some(first) = within.min_by_key(|entry| entry.index).map(target)
+            && let Some(first) = within().min().and_then(target)
         {
             return Edge::From(first);
         }
-        let before = entries().filter(|entry| entry.index < from).max_by_key(|entry| entry.index);
-        let after = entries().filter(|entry| entry.index >= from + WINDOW).min_by_key(|entry| entry.index);
-        match (before.map(target), after.map(target)) {
-            (Some(target), _) => Edge::After(target),
-            (None, Some(target)) => Edge::Before(target),
-            (None, None) => Edge::First,
+        let before = window.indexes().filter(|index| *index < from).max();
+        let after = window.indexes().filter(|index| *index >= end).min();
+        if let Some(target) = before.and_then(target) {
+            return Edge::After(target);
+        }
+        if let Some(target) = after.and_then(target) {
+            return Edge::Before(target);
+        }
+        // Long paths left room for only a few, and all of them are in this part. It begins or ends with one of them.
+        let (first, last) = (within().min(), within().max());
+        match (first, last) {
+            (Some(first), _) if first <= from + (WINDOW - SEEN) / 2 => target(first).map_or(Edge::First, Edge::From),
+            (_, Some(last)) => target(last).map_or(Edge::First, Edge::Before),
+            _ => Edge::First,
         }
     }
 }

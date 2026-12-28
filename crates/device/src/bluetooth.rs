@@ -14,13 +14,27 @@ pub trait Bluetooth {
     fn can_test(&self) -> bool;
     /// None while the second core does not answer.
     async fn version(&mut self) -> Option<Version>;
+    /// Whether a phone or a computer is connected by Bluetooth.
+    fn has_company(&self) -> bool;
 
-    /// Hangs up, and has the radio for a test. Without one, everything is again as it was before.
-    async fn test(&mut self, test: Option<Test>);
-    /// In tenths of a dBm.
-    fn strength(&self) -> i32;
-    /// How many packets the test sent or got.
-    fn packets(&self) -> u32;
+    /// Hangs up, takes the radio and begins a test.
+    async fn begin(&mut self, test: Test) -> Result<(), NotTested>;
+    /// Whether the test still has the radio. The person can open something that needs it.
+    fn goes_on(&self) -> bool;
+    /// In tenths of a dBm. None before the first one.
+    fn strength(&mut self) -> Option<i32>;
+    /// Ends the test, and everything is again as it was before, with the phones too. It says how many packets the test sent
+    /// or got. Nothing happens without a test, so it can be called again when it was dropped.
+    async fn end(&mut self) -> u32;
+}
+
+/// Why a test did not begin.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotTested {
+    /// Something else on the device has the radio.
+    InUse,
+    /// The second core does not answer.
+    NotReady,
 }
 
 /// What the radio stack says of itself, as the numbers of the Bluetooth standard.
@@ -68,6 +82,8 @@ const TESTS: &str = "\ttx_carrier <channel:0-39> <power:0-6>\t - start tx carrie
     \trx_carrier <channel:0-39>\t - start rx carrier test\r\n\
     \ttx_packet <channel:0-39> <pattern:0-5> <datarate:1-2>\t - start tx packet test\r\n\
     \trx_packet <channel:0-39> <datarate:1-2>\t - start rx packer test\r\n";
+const HANGS_UP: &str = "Whoever is connected by Bluetooth is disconnected until this ends.\r\n";
+const IN_USE: &str = "Something else on the device uses Bluetooth. Stop that there first.\r\n";
 const PATTERNS: &str = "Incorrect or missing pattern, expected int 0-5 \r\n\
     0 - Pseudo-Random bit sequence 9\r\n\
     1 - Pattern of alternating bits '11110000'\r\n\
@@ -214,14 +230,27 @@ impl<B: Bluetooth> Commands for BluetoothCommands<B> {
             }
             Run::Test { test, is_on } => {
                 if !*is_on {
-                    say_start(*test, page);
+                    let has_company = self.bluetooth.has_company();
+                    // It is ended also when this is dropped halfway.
                     *is_on = true;
-                    self.bluetooth.test(Some(*test)).await;
+                    if let Err(why) = self.bluetooth.begin(*test).await {
+                        page.text(match why {
+                            NotTested::InUse => IN_USE,
+                            NotTested::NotReady => "BLE not ready",
+                        });
+                        return Next::Done;
+                    }
+                    page.text(if has_company { HANGS_UP } else { "" });
+                    say_start(*test, page);
                     return Next::At(now + SAY_EVERY);
                 }
-                if is_stopped(heard) {
-                    let packets = self.bluetooth.packets();
-                    self.bluetooth.test(None).await;
+                let is_lost = !self.bluetooth.goes_on();
+                if is_lost || is_stopped(heard) {
+                    let packets = self.bluetooth.end().await;
+                    if is_lost {
+                        page.text("\r\n").text(IN_USE);
+                        return Next::Done;
+                    }
                     match test {
                         Test::SendPackets { .. } => page.text("Transmitted ").number(packets.into()).text(" packets"),
                         Test::HearPackets { .. } => page.text("Received ").number(packets.into()).text(" packets"),
@@ -229,10 +258,15 @@ impl<B: Bluetooth> Commands for BluetoothCommands<B> {
                     };
                     return Next::Done;
                 }
-                match test {
-                    Test::HearTone { .. } => say_strength(self.bluetooth.strength(), 6, page),
-                    Test::HearPackets { .. } => say_strength(self.bluetooth.strength(), 0, page),
-                    Test::SendTone { .. } | Test::SendPackets { .. } => {}
+                let width = match test {
+                    Test::HearTone { .. } => Some(6),
+                    Test::HearPackets { .. } => Some(0),
+                    Test::SendTone { .. } | Test::SendPackets { .. } => None,
+                };
+                if let Some(width) = width
+                    && let Some(strength) = self.bluetooth.strength()
+                {
+                    say_strength(strength, width, page);
                 }
                 return Next::At(now + SAY_EVERY);
             }
@@ -242,7 +276,7 @@ impl<B: Bluetooth> Commands for BluetoothCommands<B> {
 
     async fn stop(&mut self, run: &mut Run) {
         if let Run::Test { is_on: true, .. } = run {
-            self.bluetooth.test(None).await;
+            self.bluetooth.end().await;
         }
     }
 }

@@ -34,8 +34,8 @@ impl Scenes for Saving {
     fn see(area: &Infrared, to: &mut Shown<'_>, sight: &See<'_>) {
         match &area.screen {
             Screen::Learned { selected } => area.see_learned(*selected, to, sight),
-            Screen::Names { source, selected, taken, is_ready } => {
-                area.see_names(*source, *selected, *taken, *is_ready, to, sight);
+            Screen::Names { source, selected, made, taken, is_ready } => {
+                area.see_names(*source, *selected, is_ready.then_some(made), *taken, to, sight);
             }
             Screen::Typing { what, keyboard } => see_typing(*what, keyboard, to, sight),
             _ => area.see_any(to, sight),
@@ -45,7 +45,9 @@ impl Scenes for Saving {
     fn arrow(area: &mut Infrared, touch: Touch, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut area.screen {
             Screen::Learned { selected } => *selected = step(*selected, 3, touch),
-            Screen::Names { selected, taken, .. } => *selected = step(*selected, Infrared::name_rows(*taken), touch),
+            Screen::Names { selected, made, taken, .. } => {
+                *selected = step(*selected, Infrared::name_rows(made, *taken), touch);
+            }
             _ => return area.arrow_any(touch),
         }
         Change::Moved.into()
@@ -73,7 +75,10 @@ impl Scenes for Saving {
         };
         match &area.screen {
             Screen::Opening { .. } => Some(Work::Draft { session: area.session }),
-            Screen::Names { is_ready: false, .. } => Some(Work::Remotes),
+            Screen::Names { source, is_ready: false, .. } => {
+                let [word, ..] = area.offers(*source, area.names.language());
+                Some(Work::Names { word, names: area.names })
+            }
             Screen::Writing(Write::New(Source::Learned), name) => learned(To::New(Infrared::new_path(name))),
             Screen::Writing(Write::Learned, _) => learned(To::Path(area.path.clone())),
             Screen::Writing(Write::New(Source::Library { at, number }), name) => {
@@ -95,6 +100,7 @@ impl Scenes for Saving {
             (Found::Kept { name, heard }, Screen::Opening { .. }, Keys::Learned(learned)) => {
                 learned.take(name.as_str(), heard);
             }
+            (Found::Made(name), Screen::Names { made, .. }, _) => *made = name,
             (Found::Remote(name), ..) => area.is_taken(&name, language),
             (Found::Free(name), ..) => return area.is_free(&name),
             (found, ..) => return area.finds_any(found),

@@ -194,6 +194,7 @@ impl<C: Commands> Shell<C> {
             _ => {}
         }
         self.release(commands).await;
+        commands.leave().await;
         self.now = Now::Closed;
         self.console.clear();
         self.heard.clear();

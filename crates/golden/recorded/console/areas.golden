@@ -612,6 +612,152 @@ said: "ir decode /ext/a.ir /ext/none/b.ir\r\nWriting output to file: \"/ext/none
 send: "ir decode /ext/a.ir /ext/b.ir\r"
 said: "ir decode /ext/a.ir /ext/b.ir\r\nWriting output to file: \"/ext/b.ir\"\r\nSkipping decoded signal\r\nRaw signal: Pulses, 69 samples\r\nProtocol: Samsung32 address: 0x7 command: 0x2 \r\nRaw signal: Noise, 3 samples\r\nFile successfully decoded.\r\n\r\n>: "
 
+[a library with a repeat and a signal that is none]
+card: fat32
+send: "storage write_chunk /ext/library.ir 765\r"
+said: "storage write_chunk /ext/library.ir 765\r\nReady\r\n"
+send: "Filetype: IR library file\nVersion: 1\n#\n# Model: Of nobody\n#\nname: Power\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: 9000 4500 560 560 560 560 560 1690 560 560 560 560 560 560 560 560 560 560 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 560 560 560 560 1690 560 560 560 560 560 560 560 560 560 1690 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 40000 9000 2250 560\n#\nname: Mute\ntype: parsed\nprotocol: Samsung32\naddress: 07 00 00 00\ncommand: 02 00 00 00\n#\nname: Slow\ntype: raw\nfrequency: 5000\nduty_cycle: 0.330000\ndata: 100 200 100\n#\nname: Broken\ntype: parsed\nprotocol: NEC\naddress: 04 01 00 00\ncommand: 08 00 00 00\n#\nname: Later\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 08 00 00 00\n"
+said: "\r\n>: "
+send: "ir decode /ext/library.ir\r"
+said: "ir decode /ext/library.ir\r\nRaw signal: Power, 71 samples\r\nProtocol: NEC address: 0x4 command: 0x8 \r\nProtocol: NEC address: 0x4 command: 0x8 R\r\nSkipping decoded signal\r\nRaw signal: Slow, 3 samples\r\nFile successfully decoded.\r\n\r\n>: "
+send: "ir decode /ext/library.ir /ext/found.ir\r"
+said: "ir decode /ext/library.ir /ext/found.ir\r\nWriting output to file: \"/ext/found.ir\"\r\nRaw signal: Power, 71 samples\r\nProtocol: NEC address: 0x4 command: 0x8 \r\nProtocol: NEC address: 0x4 command: 0x8 R\r\nSkipping decoded signal\r\nRaw signal: Slow, 3 samples\r\nFile successfully decoded.\r\n\r\n>: "
+send: "storage read /ext/found.ir\r"
+said: "storage read /ext/found.ir\r\nSize: 290\r\nFiletype: IR library file\nVersion: 1\n# \nname: Power\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 08 00 00 00\n# \nname: Mute\ntype: parsed\nprotocol: Samsung32\naddress: 07 00 00 00\ncommand: 02 00 00 00\n# \nname: Slow\ntype: raw\nfrequency: 10000\nduty_cycle: 0.330000\ndata: 100 200 100\n\r\n\r\n>: "
+
+[words that are longer than a command of infrared]
+card: fat32
+send: "ir rxfoo\r"
+said: "ir rxfoo\r\nReceiving  INFRARED...\r\nPress Ctrl+C to abort\r\nNEC, A:0x04, C:0x08\r\nNEC, A:0x04, C:0x08 R\r\nRAW, 7 samples:\r\n9000 4500 560 1690 560 40000 560 \r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ir txfoo NEC 04 08\r"
+said: "ir txfoo NEC 04 08\r\n\r\n>: "
+send: "ir decoded /ext/none.ir\r"
+said: "ir decoded /ext/none.ir\r\nFailed to open file for reading: \"/ext/none.ir\"\r\n\r\n>: "
+did: send NEC 0x4 0x8
+
+[pulses come faster than they are read]
+card: fat32
+send: "subghz rx 434420000 0\r"
+said: "subghz rx 434420000 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at frequency: 434419957 device: 0. Press CTRL+C to stop\r\n.Princeton 24bit\r\nKey:0x0074BADE\r\nTe:403us\r\n"
+send: "\x03"
+said: "\r\nPackets received 1\r\n\r\n>: "
+
+[a chat where the radio does not start]
+card: fat32
+send: "subghz chat 434420000 0\r"
+said: "subghz chat 434420000 0\r\nStartup error SubGhzChatWorker\r\n\r\n>: "
+
+[a file with a modulation of its own is sent]
+card: fat32
+send: "storage write_chunk /ext/custom.sub 346\r"
+said: "storage write_chunk /ext/custom.sub 346\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetCustom\nCustom_preset_module: CC1101\nCustom_preset_data: 02 0D 0B 06 08 32 07 04 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00 00\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/custom.sub 3 0\r"
+said: "subghz tx_from_file /ext/custom.sub 3 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nListening at \x1B[0;33m/ext/custom.sub\x1B[0m. Frequency=433920000, Protocol=Princeton\r\n\r\nPress CTRL+C to stop\r\n\r\n..\r\n>: "
+did: send Inside 433920000 74bade 403 3
+
+[a file that cannot be sent]
+card: fat32
+send: "storage write_chunk /ext/version.sub 170\r"
+said: "storage write_chunk /ext/version.sub 170\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 2\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/version.sub 1 0\r"
+said: "subghz tx_from_file /ext/version.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mType or version mismatch\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/no_frequency.sub 149\r"
+said: "storage write_chunk /ext/no_frequency.sub 149\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/no_frequency.sub 1 0\r"
+said: "subghz tx_from_file /ext/no_frequency.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mMissing Frequency\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/frequency.sub 170\r"
+said: "storage write_chunk /ext/frequency.sub 170\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 100000000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/frequency.sub 1 0\r"
+said: "subghz tx_from_file /ext/frequency.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mFrequency not supported\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/no_preset.sub 131\r"
+said: "storage write_chunk /ext/no_preset.sub 131\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/no_preset.sub 1 0\r"
+said: "subghz tx_from_file /ext/no_preset.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mMissing Preset\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/preset.sub 144\r"
+said: "storage write_chunk /ext/preset.sub 144\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433420000\nPreset: Mine\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/preset.sub 1 0\r"
+said: "subghz tx_from_file /ext/preset.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: unknown presetListening at \x1B[0;33m/ext/preset.sub\x1B[0m. Frequency=433420000, Protocol=Princeton\r\n\r\nPress CTRL+C to stop\r\n\r\n..\r\n>: "
+send: "storage write_chunk /ext/size.sub 343\r"
+said: "storage write_chunk /ext/size.sub 343\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetCustom\nCustom_preset_module: CC1101\nCustom_preset_data: 02 0D 0B 06 08 32 07 04 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/size.sub 1 0\r"
+said: "subghz tx_from_file /ext/size.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mCustom_preset_data size error\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/data.sub 346\r"
+said: "storage write_chunk /ext/data.sub 346\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetCustom\nCustom_preset_module: CC1101\nCustom_preset_data: 02 0D 0B 06 08 32 07 04 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00 GG\nProtocol: Princeton\nBit: 24\nKey: 00 00 00 00 00 74 BA DE\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/data.sub 1 0\r"
+said: "subghz tx_from_file /ext/data.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mCustom_preset_data read error\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/no_protocol.sub 105\r"
+said: "storage write_chunk /ext/no_protocol.sub 105\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/no_protocol.sub 1 0\r"
+said: "subghz tx_from_file /ext/no_protocol.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mMissing protocol\x1B[0m\r\n\r\n>: "
+send: "storage write_chunk /ext/no_key.sub 141\r"
+said: "storage write_chunk /ext/no_key.sub 141\r\nReady\r\n"
+send: "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: 433920000\nPreset: FuriHalSubGhzPresetOok650Async\nProtocol: Princeton\nBit: 24\nTE: 403\n"
+said: "\r\n>: "
+send: "subghz tx_from_file /ext/no_key.sub 1 0\r"
+said: "subghz tx_from_file /ext/no_key.sub 1 0\r\nLoad_keystore keeloq_mfcodes \x1B[0;32mOK\x1B[0m\r\nLoad_keystore keeloq_mfcodes_user \x1B[0;33mAbsent\x1B[0m\r\nsubghz tx_from_file: \x1B[0;31mError deserialize protocol\x1B[0m -10\r\n\r\n>: "
+did: send Inside 433420000 74bade 403 1
+
+[a recording of a tag that is read too slowly]
+card: fat32
+send: "storage write_chunk /ext/slow.raw 34\r"
+said: "storage write_chunk /ext/slow.raw 34\r\nReady\r\n"
+send: "RIFL\x01\x00\x00\x00\x00\x00\x00G\x00\x00\x00?@\x00\x00\x00\n\x00\x00\x002x<}Fddx2d"
+said: "\r\n>: "
+send: "rfid raw_emulate /ext/slow.raw\r"
+said: "rfid raw_emulate /ext/slow.raw\r\nOverrun\r\n"
+send: "\x03"
+said: "An overrun occurred during emulation\r\n\r\n>: "
+did: send pulses /ext/slow.raw
+
+[keys of the other types]
+card: fat32
+send: "ikey emulate DS1992 0811223344556693\r"
+said: "ikey emulate DS1992 0811223344556693\r\nEmulating key Dallas 0811223344556693\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey emulate DS1996 0C11223344556693\r"
+said: "ikey emulate DS1996 0C11223344556693\r\nEmulating key Dallas 0C11223344556693\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey emulate DS1971 1411223344556693\r"
+said: "ikey emulate DS1971 1411223344556693\r\nEmulating key Dallas 1411223344556693\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey emulate DSGeneric 7711223344556693\r"
+said: "ikey emulate DSGeneric 7711223344556693\r\nEmulating key (non-specific) 7711223344556693\r\nPress Ctrl+C to abort\r\n"
+send: "\x03"
+said: "\r\n>: "
+send: "ikey emulate DS1992 08\r"
+said: "ikey emulate DS1992 08\r\nUsage:\r\nikey read\r\nikey emulate <key_type> <key_data>\r\nikey write Dallas <key_data>\r\n\t<key_type> choose from:\r\n\tDallas (8 bytes key_data)\r\n\tCyfral (2 bytes key_data)\r\n\tMetakom (4 bytes key_data), must contain correct parity\r\n\t<key_data> are hex-formatted\r\n\r\n>: "
+did: emulate DS1992
+did: key 0811223344556693
+did: emulate DS1996
+did: key 0c11223344556693
+did: emulate DS1971
+did: key 1411223344556693
+did: emulate (non-specific)
+did: key 7711223344556693
+
 [remotes are heard]
 card: fat32
 send: "subghz\r"

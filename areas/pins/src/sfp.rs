@@ -6,18 +6,16 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Line, Name, Picture, Scroll, Signal, Text, Touch, View};
-use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words::common};
+use oxiflipper_ui::{Both, Change, Decimal, Nature, Says, Shown, Sight, Stays, Told, words::common};
 
 use crate::{
     options::{Options, same},
-    tool::{Near, Tool, Went, is_back, message, waiting},
+    tool::{Near, TWO_WIRES, Tool, Went, is_back, is_upright, message, wires},
     words,
     work::{Does, Found, Keep, NoModule},
 };
 
-const NO_MODULE: Both = Both("No module yet", "Nenhum módulo");
-const WIRES: Both =
-    Both("Data on 15, clock on 16, power on 9, ground on 18", "Dados no 15, relógio no 16, energia no 9, terra no 18");
+const LOOKING_FOR: Both = Both("Looking for a module", "Procurando módulo");
 const NO_SENSE: Both = Both("It answers, but makes no sense", "Responde, mas não faz sentido");
 const MAKER: Both = Both("Maker", "Fabricante");
 const PART: Both = Both("Part", "Modelo");
@@ -181,7 +179,7 @@ impl Module {
 
     /// Gives each fact that is there, for a screen and for a file.
     pub(crate) fn facts(&self, say: &dyn Fn(Both) -> &'static str, give: &mut dyn FnMut(&'static str, &str)) {
-        let id = &self.id;
+        let (id, point) = (&self.id, say(Decimal::POINT));
         let mut give = |name: Both, value: &str| {
             if !value.is_empty() {
                 give(say(name), value);
@@ -213,7 +211,7 @@ impl Module {
         match u32::from(id[12]) {
             0 => {}
             rate @ ..10 => give(words::SPEED, format(format_args!("{} Mbit/s", rate * 100)).as_str()),
-            rate => give(words::SPEED, format(format_args!("{}.{} Gbit/s", rate / 10, rate % 10)).as_str()),
+            rate => give(words::SPEED, format(format_args!("{}{point}{} Gbit/s", rate / 10, rate % 10)).as_str()),
         }
         if id[14] != 0 {
             give(REACH_SINGLE, format(format_args!("{} km", id[14])).as_str());
@@ -227,24 +225,24 @@ impl Module {
         give(MAKER_CODE, format(format_args!("{:02X}:{:02X}:{:02X}", id[37], id[38], id[39])).as_str());
         give(words::CHECKSUM, say(if self.is_right() { words::RIGHT } else { words::WRONG }));
         let names = [TEMPERATURE, words::VOLTAGE, LASER_CURRENT, LIGHT_OUT, LIGHT_IN];
-        for (name, value) in names.into_iter().zip(self.measured().iter().flatten()) {
+        for (name, value) in names.into_iter().zip(self.measured(point).iter().flatten()) {
             give(name, value.as_str());
         }
     }
 
     /// How warm it is, its voltage, the current of its laser, and the light that goes out and that comes in.
-    pub(crate) fn measured(&self) -> Option<[Text<32>; 5]> {
+    pub(crate) fn measured(&self, point: &str) -> Option<[Text<32>; 5]> {
         let live = self.live.as_ref()?;
         let degrees = i32::from(live.temperature) * 10 / 256;
         let sign = if degrees < 0 { "-" } else { "" };
         let degrees = degrees.unsigned_abs();
         let (volts, current) = (live.voltage / 100, live.current / 50);
         Some([
-            format(format_args!("{sign}{}.{} °C", degrees / 10, degrees % 10)),
-            format(format_args!("{}.{:02} V", volts / 100, volts % 100)),
-            format(format_args!("{}.{} mA", current / 10, current % 10)),
-            decibels(live.light_out),
-            decibels(live.light_in),
+            format(format_args!("{sign}{}{point}{} °C", degrees / 10, degrees % 10)),
+            format(format_args!("{}{point}{:02} V", volts / 100, volts % 100)),
+            format(format_args!("{}{point}{} mA", current / 10, current % 10)),
+            decibels(live.light_out, point),
+            decibels(live.light_in, point),
         ])
     }
 
@@ -268,7 +266,7 @@ fn received(from: &[u8; Module::LIVE], raw: u16) -> u16 {
 }
 
 /// `-2.1 dBm`, from tenths of a microwatt.
-fn decibels(light: u16) -> Text<32> {
+fn decibels(light: u16, point: &str) -> Text<32> {
     if light == 0 {
         return Text::of("-");
     }
@@ -289,7 +287,7 @@ fn decibels(light: u16) -> Text<32> {
     let tenths = tenths - 400;
     let sign = if tenths < 0 { "-" } else { "" };
     let tenths = tenths.unsigned_abs();
-    format(format_args!("{sign}{}.{} dBm", tenths / 10, tenths % 10))
+    format(format_args!("{sign}{}{point}{} dBm", tenths / 10, tenths % 10))
 }
 
 #[derive(Stays)]
@@ -358,15 +356,17 @@ impl Tool for Sfp {
         if let Some(module) = &self.module {
             return self.show_module(module, to, sight);
         }
-        let heading = sight.say(if self.is_nonsense { NO_SENSE } else { NO_MODULE });
-        let (title, body) = (sight.say(words::SFP), sight.say(WIRES));
-        if self.is_on {
-            let back = Some(sight.say(common::STOP));
-            return to.view("sfp", &View { back, ..waiting(title, Icon::Pins, heading, body) });
-        }
-        let action = Some(Action::press(sight.say(words::FIND)));
-        let content = message(Picture::Icon(Icon::Pins), heading, body);
-        to.view("sfp", &View { action, ..View::new(Name(title), content) });
+        let back = self.is_on.then(|| sight.say(common::STOP));
+        let action = (!self.is_on).then(|| Action::press(sight.say(words::FIND)));
+        let content = if self.is_nonsense {
+            let picture = if self.is_on { Picture::Receiving(Icon::Pins) } else { Picture::Icon(Icon::Pins) };
+            message(picture, sight.say(NO_SENSE), sight.say(words::CHECK_WIRES))
+        } else {
+            Content::Message(wires(TWO_WIRES, self.is_on, sight))
+        };
+        let is_looking = self.is_on && !self.is_nonsense && !is_upright(sight);
+        let title = sight.say(if is_looking { LOOKING_FOR } else { words::SFP });
+        to.view("sfp", &View { action, back, ..View::new(title, content) });
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, _: &mut Near<'_, '_>) -> Went {
@@ -488,7 +488,7 @@ mod tests {
     #[test]
     fn light_is_a_logarithm() {
         for (light, words) in [(6166, "-2.1 dBm"), (20_000, "3.0 dBm"), (5, "-33.0 dBm"), (0, "-")] {
-            assert_eq!(decibels(light).as_str(), words);
+            assert_eq!(decibels(light, ".").as_str(), words);
         }
     }
 }

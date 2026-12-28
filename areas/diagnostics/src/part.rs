@@ -13,7 +13,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Diagnostics, GOT_IT, Options, Place, Screen, TITLE, Work,
+    Diagnostics, Options, Place, Screen, Work,
     page::{Page, STAY, at_work, icon},
     work::Found,
 };
@@ -53,19 +53,22 @@ pub(crate) const fn door(part: u8) -> &'static dyn Door<Diagnostics> {
     if part == Reach::PART { &Part::<Reach>(PhantomData) } else { &Part::<Own>(PhantomData) }
 }
 
-const FAILED: Both = Both("It did not work", "Não funcionou");
-const NOT_HERE: Both = Both("Not on this Flipper yet", "Este Flipper ainda não tem isso");
-const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
-const CANNOT: Both = Both("This device cannot do it", "Este aparelho não faz isso");
-const NO_ANSWER: Both = Both("It does not answer", "Não responde");
-
-fn why(code: ProblemCode) -> Both {
+/// What happened, and what to do about it.
+const fn why(code: ProblemCode) -> (Both, Both) {
     match code {
-        ProblemCode::NotFound => NOT_HERE,
-        ProblemCode::Busy => IN_USE,
-        ProblemCode::TooManyOpen => common::TOO_MANY,
-        ProblemCode::Unsupported => CANNOT,
-        _ => NO_ANSWER,
+        ProblemCode::NotFound => {
+            (Both("Not in this version", "Não nesta versão"), Both("It comes in a later one", "Vem em uma próxima"))
+        }
+        ProblemCode::Busy => (
+            Both("Something else uses it", "Outra coisa está usando"),
+            Both("Close it and try again", "Feche e tente de novo"),
+        ),
+        ProblemCode::TooManyOpen => (Both("It does not open", "Não abre"), common::TOO_MANY),
+        ProblemCode::Unsupported => (Both("This device cannot do it", "Este aparelho não faz isso"), Both("", "")),
+        _ => (
+            Both("It does not answer", "Não responde"),
+            Both("Turn the Flipper off and on", "Desligue e ligue o Flipper"),
+        ),
     }
 }
 
@@ -96,10 +99,11 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
             }
             return;
         };
-        let said = icon(Icon::Warning, sight.say(FAILED), sight.say(why(code)));
-        let action = Some(oxiflipper_design::Action::press(sight.say(GOT_IT)));
+        let (heading, body) = why(code);
+        let said = icon(Icon::Warning, sight.say(heading), sight.say(body));
+        let action = area.can_try_again().then(|| oxiflipper_design::Action::press(sight.say(common::TRY_AGAIN)));
         let content = oxiflipper_design::Content::Message(said);
-        to.view("problem", &View { action, ..View::new(sight.say(TITLE), content) });
+        to.view("problem", &View { action, ..View::new(sight.say(area.place.title()), content) });
     }
 
     fn touch(&self, area: &mut Diagnostics, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
@@ -109,6 +113,10 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
                 return Change::Stay.into();
             }
             area.problem = None;
+            if is_ok {
+                (area.is_over, area.limit) = (false, None);
+                return Change::Returned.into();
+            }
             // There is nothing to see on a screen that only shows what could not be read.
             return if area.is_over { area.back(around) } else { Change::Returned.into() };
         }

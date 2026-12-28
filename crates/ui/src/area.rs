@@ -25,7 +25,7 @@ use crate::{
     sdcard::{CardTrouble, SdCard},
     settings::Settings,
     shown::{Known, Shown},
-    words::{Both, Language, Words},
+    words::{Both, Language, Spoken, Words},
     work::{NoWork, Told, Work},
 };
 
@@ -144,6 +144,9 @@ pub enum Errand {
     /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
     /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
     Delete(Thing),
+    /// The same for a mod, by the path of its file. Its own files go with it, and only its area knows which they are.
+    /// [`Answer::NotDone`] without a question says that nobody knows the mod.
+    DeleteMod(Line),
     /// Gives it another name: [`Answer::Path`] is the new one.
     Name(Thing),
     /// Puts it in another folder: [`Answer::Path`] is where it is now.
@@ -174,6 +177,18 @@ pub struct Pick {
     /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
     /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
+    /// A file that is of one of these kinds and nothing to pick, such as one that the area itself keeps there. Empty for
+    /// none.
+    pub without: Line,
+    /// What the person can do when there is nothing to pick. Without it the list says which files it looks for.
+    pub empty: Option<Words>,
+}
+
+impl Pick {
+    /// One file, and any of these.
+    pub fn new(title: Title, files: Kinds, folder: Line) -> Self {
+        Self { title, files, takes_folder: false, folder, without: Line::default(), empty: None }
+    }
 }
 
 /// What a screen is called.
@@ -273,6 +288,16 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.home
     }
 
+    /// What was at `from` is at `to` now, with all that is in it. Whoever renames something, or puts it in another folder,
+    /// says so here, and what led to it leads there: the favorites, the main menu and the arrows. When one of the lists
+    /// cannot take it, its row says that the thing is gone.
+    pub fn has_moved(&mut self, from: &Line, to: &Line, is_folder: bool) {
+        for list in [&mut *self.device.favorites, &mut self.device.home.menu] {
+            let _ = list.moved(from, to, is_folder);
+        }
+        self.device.home.arrows.moved(from.as_str(), to.as_str());
+    }
+
     /// There is none while nobody knows how the device is.
     pub const fn condition(&self) -> Option<&Condition> {
         self.device.condition
@@ -322,6 +347,12 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
         self.device.goes.is_on(beside)
     }
 
+    /// Whether something does it at this moment. One that is on can still wait for what it needs, and one that was turned
+    /// off takes a moment to end.
+    pub const fn is_at_work(&self, beside: Beside) -> bool {
+        self.device.goes.is_at_work(beside)
+    }
+
     /// The areas that the menu shows, in its order.
     pub fn menu(&self) -> impl Iterator<Item = &'static Card> + Clone + use<O> {
         menu(self.cards)
@@ -356,6 +387,11 @@ impl<'a, O> Sight<'a, O> {
     /// Whether this goes on now, whoever began it.
     pub const fn is_on(&self, beside: Beside) -> bool {
         self.known.goes.is_on(beside)
+    }
+
+    /// See [`Around::is_at_work`].
+    pub const fn is_at_work(&self, beside: Beside) -> bool {
+        self.known.goes.is_at_work(beside)
     }
 
     /// There is none while nobody knows how the device is.
@@ -397,8 +433,8 @@ impl<'a, O> Sight<'a, O> {
     }
 
     /// In the language of the person.
-    pub const fn say(&self, words: Both) -> &'static str {
-        words.of(self.settings.language)
+    pub fn say(&self, words: impl Spoken) -> &'static str {
+        words.within(self.settings.language)
     }
 
     pub const fn language(&self) -> Language {
@@ -439,6 +475,10 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// This area is done, and another one takes its place: after a save, the list that the thing is in now. It may come by
+    /// itself, because the person sees where it leads. Whoever came here from another area goes back to that one when the
+    /// way is to the first screen.
+    Instead(Route),
     /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
     /// the card is there again or the person leaves. See [`CardTrouble::of`].
     Card(CardTrouble),
@@ -603,6 +643,13 @@ pub trait Area: Default + Stays + Sized {
         None
     }
 
+    /// What one that lasts says, whether this area is open or not, and also after somebody turned it off. Its options keep
+    /// what is to be known of it. An area that is open hears the same with [`Area::heard`] after this. Where no screen of it
+    /// changed with that, what this gives comes to the person by itself.
+    fn lasted(_: &Self::Work, _: Told<&Self::Found>, _: &mut Self::Options, _now: u32) -> Option<Arrival> {
+        None
+    }
+
     /// The card went in or out, on every area that is open. The screens for that come by themselves with [`Step::Card`], so
     /// this is for what the area keeps, such as how much room there was. Under another area only its own state may change.
     fn sd_card(&mut self, _: SdCard, _: &mut Around<'_, '_, Self::Options>) -> Step {
@@ -657,12 +704,6 @@ pub trait Area: Default + Stays + Sized {
         JobFound::Unknown
     }
 
-    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when the area is not open: that it
-    /// went off by itself, and why.
-    fn unheard(_: &Self::Found) -> Option<Arrival> {
-        None
-    }
-
     /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is
     /// open. [`Area::work`] has it from then on. There is no answer when this work has no use for the request.
     fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
@@ -684,6 +725,9 @@ pub trait Area: Default + Stays + Sized {
     /// Gives each of its screens with made-up things in it, for the pictures of the documentation and the checks that go
     /// over all of them. The words say what is special about it, such as "empty", or are empty.
     fn scenes(give: &mut dyn FnMut(&'static str, Self));
+
+    /// The same for a screen that looks different when the person chose something else in the settings of the area.
+    fn scenes_with(_: &mut dyn FnMut(&'static str, Self, Self::Options)) {}
 }
 
 /// An area that is not begun. The device shows nothing of it.

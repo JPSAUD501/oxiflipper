@@ -11,7 +11,7 @@ use core::{
 
 use oxiflipper_firmware_modules::Listed;
 use oxiflipper_modules::Refusal;
-use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Registry, Stays, oxi::ProblemCode};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, Own, PartId, Registry, Stays, oxi::ProblemCode};
 
 use crate::{
     Stored,
@@ -99,6 +99,7 @@ impl Memory for Lent {
     type Place<T: Stays> = Room<T>;
     type Away<T: Stays> = Room<T>;
     type Code<A: Area> = Code<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Self::Place<T>, NotHere> {
         Rooms(&self.0.arena).place()

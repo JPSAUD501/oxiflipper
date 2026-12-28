@@ -9,7 +9,9 @@
 //! - Two files are of both firmwares, so each reads what the other writes: the options of BadUSB and the name of the
 //!   remote. When only one side changed since they were the same, that side counts. When both did, it is the choice that
 //!   was made here.
-//! - What only the person may change is never taken from a card without a yes, because anybody can write a file.
+//! - What only the person may change is never taken from a card without a yes, because anybody can write a file. The yes and
+//!   the no are for those that the question showed. The card has the others, and is read again for the next question. So
+//!   without the card there is no question, and with another one it begins anew.
 //! - All settings of all areas have room there: [`longest`] counts it from the settings themselves.
 //!
 //! [`Choices`] stands between the task that has the shell, which calls [`Choices::turn`], and the one that has the files,
@@ -31,11 +33,12 @@ use core::{
     task::Poll,
 };
 
-use oxiflipper_old_settings::Old;
+use oxiflipper_design::Text;
+use oxiflipper_old_settings::{File as OldFile, Old};
 use oxiflipper_ports::{Store, Unkept, WakerSlot};
 use oxiflipper_ui::{App, Arrival, Guest, Reply, Shell};
 
-use kept::Kept;
+use kept::{Asks, Kept};
 use shared::Shared;
 
 pub use card::{Said, Why};
@@ -45,10 +48,9 @@ pub use shared::Which;
 /// The screens for what a card leaves to say. The area that has them gives them.
 #[derive(Clone, Copy)]
 pub struct Guests {
-    /// A file of settings that cannot be read was put aside. It is about its path.
+    /// A file of settings that cannot be read was put aside. It is about the path that it has now.
     pub unreadable: &'static dyn Guest,
-    /// Whether the settings count that only the person may change. It is about their names, with a space between two, and
-    /// its number is how many there are.
+    /// Whether the settings of the card count that only the person may change: see [`Arrival::settings`].
     pub asks: &'static dyn Guest,
     /// The device could not keep something, whatever it was: the settings, the passcode or who paired. It counts until the
     /// device turns off. That is said once, and again only after everything was kept.
@@ -63,24 +65,71 @@ pub struct Choices {
     card: WakerSlot,
     /// Why the files are to be read again.
     why: Cell<Option<Why>>,
-    /// More can still come from the card.
-    is_reading: Cell<bool>,
+    is_gone: Cell<bool>,
     /// What is in the store does not count any more, whatever the shell says.
     is_stale: Cell<bool>,
-    unreadable: Cell<Option<&'static str>>,
+    /// The number in the name that each file got when it was put aside, until the person knows. 0 is for none.
+    unreadable: RefCell<[u8; FILES]>,
+    question: RefCell<Question>,
     visits: Cell<Visits>,
+}
+
+/// Those that can be put aside: the old ones, and after them the ones of both firmwares.
+const FILES: usize = OldFile::ALL.len() + Which::ALL.len();
+
+/// What the card that is in asks the person. It grows while the files are read.
+struct Question {
+    /// Before this one.
+    asks: Asks,
+    /// All else was taken over before.
+    is_rest: bool,
+    /// What the person sees, when there is something to ask.
+    arrival: Option<Arrival>,
+    /// How many that only the person may change the files had so far.
+    count: u16,
+    /// As many are answered with this one.
+    until: u16,
+    /// There are more than it has room for.
+    has_more: bool,
+    /// The files were all gone through.
+    is_whole: bool,
+}
+
+impl Question {
+    const fn after(asks: Asks, is_rest: bool) -> Self {
+        Self { asks, is_rest, arrival: None, count: 0, until: 0, has_more: false, is_whole: false }
+    }
+
+    const NONE: Self = Self::after(Asks { answered: 0, wins: false }, false);
+
+    /// The next one that only the person may change. `counts` is whether a yes would change anything.
+    fn meet(&mut self, name: &str, value: &str, counts: bool, guest: Option<&'static dyn Guest>) {
+        self.count += 1;
+        if self.count <= self.asks.answered || self.has_more {
+            return;
+        }
+        if counts {
+            let is_first = self.arrival.is_none();
+            let mut arrival = self.arrival.take().or_else(|| guest.map(Arrival::new));
+            let has_room = arrival.as_mut().is_some_and(|arrival| arrival.add_setting(name, value));
+            self.arrival = arrival.filter(|_| has_room || !is_first);
+            self.has_more = !has_room;
+        }
+        if !self.has_more {
+            self.until = self.count;
+        }
+    }
 }
 
 /// What the shell shows for us, by its numbers.
 #[derive(Clone, Copy)]
 struct Visits {
-    unreadable: Option<u32>,
+    /// With the place of the file and the number in its name.
+    unreadable: Option<(u32, usize, u8)>,
     asks: Option<u32>,
     unkept: Option<u32>,
     /// It was said that something is not kept.
     is_failing: bool,
-    /// Nobody answered, so it only comes again after the next start.
-    was_left: bool,
 }
 
 /// What a card has goes to the shell over this, one after the other, and the answer goes back.
@@ -92,11 +141,12 @@ enum Desk {
 }
 
 enum Offer {
-    /// `wins` is whether it counts more than what was chosen here.
-    Old {
-        old: Old,
-        wins: bool,
+    /// The files of old settings come next, with `is_rest` only for what they still ask.
+    Begins {
+        asks: Asks,
+        is_rest: bool,
     },
+    Old(Old),
     /// The files of old settings were all gone through, and these are they, in short.
     Taken(u32),
     Shared {
@@ -108,7 +158,7 @@ enum Offer {
 }
 
 impl Visits {
-    const NONE: Self = Self { unreadable: None, asks: None, unkept: None, is_failing: false, was_left: false };
+    const NONE: Self = Self { unreadable: None, asks: None, unkept: None, is_failing: false };
 }
 
 impl Choices {
@@ -120,9 +170,10 @@ impl Choices {
             shell: WakerSlot::new(),
             card: WakerSlot::new(),
             why: Cell::new(None),
-            is_reading: Cell::new(false),
+            is_gone: Cell::new(false),
             is_stale: Cell::new(false),
-            unreadable: Cell::new(None),
+            unreadable: RefCell::new([0; FILES]),
+            question: RefCell::new(Question::NONE),
             visits: Cell::new(Visits::NONE),
         }
     }
@@ -133,12 +184,13 @@ impl Choices {
         shell.settings_are_kept(shell.settings_in_short());
     }
 
-    /// Waits until a card has something for the shell, which then needs a [`turn`](Self::turn). On a locked device that is
+    /// Waits until a card has something for the shell or is gone, which then needs a [`turn`](Self::turn). On a locked device that is
     /// so until it is open, so whoever has the shell only asks this while it is.
     pub async fn waits(&self) {
         poll_fn(|cx| {
             self.shell.register(cx.waker());
-            if matches!(&*self.desk.borrow(), Desk::Offered(_)) { Poll::Ready(()) } else { Poll::Pending }
+            let is_offered = matches!(&*self.desk.borrow(), Desk::Offered(_));
+            if is_offered || self.is_gone.get() { Poll::Ready(()) } else { Poll::Pending }
         })
         .await;
     }
@@ -149,7 +201,12 @@ impl Choices {
     /// next turn tries it again, so whoever turns the device off takes one more after the store has written.
     pub fn turn<A: App>(&self, shell: &mut Shell<A>, store: &dyn Store, guests: Option<&Guests>) -> Result<(), Unkept> {
         if !shell.is_locked() {
-            self.answer_card(shell);
+            self.hear(shell);
+            // An answer that came before the card went counts.
+            if self.is_gone.take() {
+                self.ask_anew(shell, Question::NONE);
+            }
+            self.answer_card(shell, guests);
             if let Some(guests) = guests {
                 self.visit(shell, store, guests);
             }
@@ -175,20 +232,35 @@ impl Choices {
         result
     }
 
-    fn answer_card<A: App>(&self, shell: &mut Shell<A>) {
+    fn answer_card<A: App>(&self, shell: &mut Shell<A>, guests: Option<&Guests>) {
         let offer = match &mut *self.desk.borrow_mut() {
             desk @ Desk::Offered(_) => mem::replace(desk, Desk::Free),
             _ => return,
         };
         let Desk::Offered(offer) = offer else { return };
         let answer = match offer {
-            Offer::Old { old, wins } => {
-                old::each_choice(&old, &mut |name, value| self.take(shell, name, value, wins));
+            Offer::Begins { asks, is_rest } => {
+                self.ask_anew(shell, Question::after(asks, is_rest));
+                None
+            }
+            Offer::Old(old) => {
+                let mut question = self.question.borrow_mut();
+                old::each_choice(&old, &mut |name, value| {
+                    let wanted = Wanted::of(shell, name, value, question.asks.wins);
+                    if wanted.is_only_for_person {
+                        question.meet(name, value, wanted.counts, guests.map(|guests| guests.asks));
+                    } else if wanted.counts && !question.is_rest {
+                        shell.bring_back(name, value);
+                        self.is_stale.set(true);
+                    }
+                });
                 None
             }
             Offer::Taken(what) => {
-                self.kept.borrow_mut().old = Some(what);
-                self.is_stale.set(true);
+                let mut question = self.question.borrow_mut();
+                question.is_whole = true;
+                let is_open = question.arrival.is_some() || question.has_more;
+                self.went_through(Some(what), is_open.then_some(question.asks));
                 None
             }
             Offer::Shared { which, theirs } => self.meet(shell, which, theirs.as_ref()),
@@ -215,7 +287,14 @@ impl Choices {
             return Some(ours);
         }
         let is_as_it_was = last == Some(ours.in_short());
-        theirs.each(&mut |name, value| self.take(shell, name, value, is_as_it_was));
+        theirs.each(&mut |name, value| {
+            // This file is read for as long as there is a device, so nobody is asked for one that only they may change.
+            let wanted = Wanted::of(shell, name, value, is_as_it_was);
+            if wanted.counts && !wanted.is_only_for_person {
+                shell.bring_back(name, value);
+                self.is_stale.set(true);
+            }
+        });
         let now = Shared::of(shell, which)?;
         if is_as_it_was || now == *theirs {
             // The file can have something that is no choice here. It stays there until something is chosen here.
@@ -233,58 +312,64 @@ impl Choices {
         }
     }
 
-    fn take<A: App>(&self, shell: &mut Shell<A>, name: &str, value: &str, wins: bool) {
-        let (mut counts, mut is_only_for_person) = (false, false);
-        shell.each_setting(&mut |group, setting| {
-            if name.split_once('.') == Some((group, setting.key)) {
-                counts = setting.now != value && (wins || setting.now == setting.first);
-                is_only_for_person = setting.is_only_for_person;
-            }
-        });
-        if !counts {
-            return;
+    /// The files of old settings were gone through until here.
+    fn went_through(&self, old: Option<u32>, asks: Option<Asks>) {
+        let mut kept = self.kept.borrow_mut();
+        if (kept.old, kept.asks) != (old, asks) {
+            (kept.old, kept.asks) = (old, asks);
+            self.is_stale.set(true);
         }
-        if is_only_for_person {
-            self.kept.borrow_mut().ask(name, value);
-            // A yes is only for what the person saw.
-            let mut visits = self.visits.get();
-            if let Some(number) = visits.asks.take() {
-                shell.withdraw(number);
-            }
-            self.visits.set(visits);
-        } else {
-            shell.bring_back(name, value);
-        }
-        self.is_stale.set(true);
     }
 
-    fn visit<A: App>(&self, shell: &mut Shell<A>, store: &dyn Store, guests: &Guests) {
+    /// What was asked before is not to be answered any more.
+    fn ask_anew<A: App>(&self, shell: &mut Shell<A>, question: Question) {
+        self.question.replace(question);
         let mut visits = self.visits.get();
-        let numbers = [visits.unreadable, visits.asks, visits.unkept];
+        if let Some(number) = visits.asks.take() {
+            shell.withdraw(number);
+        }
+        self.visits.set(visits);
+    }
+
+    /// Takes what the person said.
+    fn hear<A: App>(&self, shell: &mut Shell<A>) {
+        let mut visits = self.visits.get();
+        let numbers = [visits.unreadable.map(|(number, ..)| number), visits.asks, visits.unkept];
         while let Some((number, reply)) = shell.reply(|number| numbers.contains(&Some(number))) {
-            if visits.asks.take_if(|mine| *mine == number).is_none() {
-                visits.unreadable.take_if(|mine| *mine == number);
-                if visits.unkept.take_if(|mine| *mine == number).is_some() {
-                    // On a locked device nobody read it.
-                    visits.is_failing = reply != Reply::Locked;
+            // On a locked device nobody read it, so it comes again when the device is open.
+            let is_read = reply != Reply::Locked;
+            if visits.asks.take_if(|mine| *mine == number).is_some() {
+                match reply {
+                    Reply::Yes(_) => self.answer(shell, true),
+                    Reply::No => self.answer(shell, false),
+                    // Then the card asks when it is read the next time.
+                    Reply::Right | Reply::NotAnswered | Reply::NotDone(_) => self.question.borrow_mut().arrival = None,
+                    Reply::Locked => {}
                 }
-                continue;
-            }
-            match reply {
-                Reply::Yes(_) => self.answer(shell, true),
-                Reply::No => self.answer(shell, false),
-                Reply::Right | Reply::NotAnswered | Reply::NotDone(_) => visits.was_left = true,
-                // It comes again when the device is open.
-                Reply::Locked => {}
+            } else if let Some((_, place, aside)) = visits.unreadable.take_if(|(mine, ..)| *mine == number) {
+                let unread = &mut self.unreadable.borrow_mut()[place];
+                if !is_read && *unread == 0 {
+                    *unread = aside;
+                }
+            } else if visits.unkept.take_if(|mine| *mine == number).is_some() {
+                visits.is_failing = is_read;
             }
         }
+        self.visits.set(visits);
+    }
+
+    /// Lets come what there is to say.
+    fn visit<A: App>(&self, shell: &mut Shell<A>, store: &dyn Store, guests: &Guests) {
+        let mut visits = self.visits.get();
+        let mut unreadable = self.unreadable.borrow_mut();
+        let paths = OldFile::ALL.map(OldFile::path).into_iter().chain(Which::ALL.map(Which::path));
+        let first = paths.zip(unreadable.iter_mut()).enumerate().find(|(_, (_, number))| **number != 0);
         if visits.unreadable.is_none()
-            && let Some(path) = self.unreadable.get()
-            && let Some(arrival) = Arrival::new(guests.unreadable).about(path)
-            && let Ok(number) = shell.come(arrival)
+            && let Some((place, (path, number))) = first
+            && let Some(arrival) = Arrival::new(guests.unreadable).about(aside(path, *number).as_str())
+            && let Ok(visit) = shell.come(arrival)
         {
-            visits.unreadable = Some(number);
-            self.unreadable.set(None);
+            visits.unreadable = Some((visit, place, mem::take(number)));
         }
         if !store.is_failing() {
             visits.is_failing = false;
@@ -293,33 +378,52 @@ impl Choices {
         {
             (visits.unkept, visits.is_failing) = (Some(number), true);
         }
-        let is_time = visits.asks.is_none() && !visits.was_left && !self.is_reading.get();
-        if is_time && self.kept.borrow().asks().next().is_some() {
-            visits.asks = shell.come(self.arrival(guests.asks)).ok();
+        let question = self.question.borrow();
+        if visits.asks.is_none()
+            && let Some(arrival) = question.arrival.as_ref().filter(|_| question.is_whole)
+        {
+            visits.asks = shell.come(arrival.clone()).ok();
         }
         self.visits.set(visits);
     }
 
-    fn arrival(&self, guest: &'static dyn Guest) -> Arrival {
-        let mut arrival = Arrival::new(guest);
-        for (name, _) in self.kept.borrow().asks() {
-            let before = if arrival.number == 0 { "" } else { " " };
-            let _ = core::fmt::Write::write_fmt(&mut arrival.thing, format_args!("{before}{name}"));
-            arrival.number += 1;
-        }
-        arrival
-    }
-
-    /// Gives what waits for the yes of the person: the name of each setting, and the value that a card has for it.
-    pub fn each_ask(&self, give: &mut dyn FnMut(&str, &str)) {
-        self.kept.borrow().asks().for_each(|(name, value)| give(name, value));
-    }
-
+    /// The answer is for what the question showed, and the card is read again for the next one.
     fn answer<A: App>(&self, shell: &mut Shell<A>, is_yes: bool) {
+        let Question { arrival, asks, until, has_more, .. } = self.question.replace(Question::NONE);
         if is_yes {
-            self.kept.borrow().asks().for_each(|(name, value)| shell.bring_back(name, value));
+            let settings = arrival.iter().flat_map(Arrival::settings);
+            settings.for_each(|(name, value)| shell.bring_back(name, value));
+            self.is_stale.set(true);
         }
-        self.kept.borrow_mut().forget_asks();
-        self.is_stale.set(true);
+        let old = self.kept.borrow().old;
+        self.went_through(old, has_more.then_some(Asks { answered: until, ..asks }));
+        if has_more {
+            self.read_again(Why::Card);
+        }
     }
+}
+
+/// What a value of a card is for the setting with this name.
+struct Wanted {
+    /// It would change something, and may. `wins` is whether it does so also where something was chosen here.
+    counts: bool,
+    is_only_for_person: bool,
+}
+
+impl Wanted {
+    fn of<A: App>(shell: &Shell<A>, name: &str, value: &str, wins: bool) -> Self {
+        let mut wanted = Self { counts: false, is_only_for_person: false };
+        shell.each_setting(&mut |group, setting| {
+            if name.split_once('.') == Some((group, setting.key)) {
+                let counts = setting.now != value && (wins || setting.now == setting.first);
+                wanted = Self { counts, is_only_for_person: setting.is_only_for_person };
+            }
+        });
+        wanted
+    }
+}
+
+/// Where a file is once it could not be read, as the person knows it.
+fn aside(path: &str, number: u8) -> Text<64> {
+    Text::from_format(format_args!("/ext/{path}.old{number}"))
 }

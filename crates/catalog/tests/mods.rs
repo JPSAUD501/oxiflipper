@@ -5,14 +5,15 @@
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
+use oxiflipper_area_files as files;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key as Button, Text, Turn};
+use oxiflipper_design::{Key as Button, Line, Text, Turn};
 use oxiflipper_ports::{
     Permit,
     mods::{Mods, Refusal, Right, Trust},
 };
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
-use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
+use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Spot, Target, Told};
 
 use crate::device;
 use crate::shelf;
@@ -27,6 +28,13 @@ struct Port {
     going: Option<Order<Work>>,
     jobs: u32,
     found: Option<String>,
+}
+
+/// The names of the files that the mods have in this folder.
+fn files_in(shelf: &Pretend, folder: &str) -> Vec<String> {
+    let items = shelf.items.borrow();
+    let paths = items.iter().filter_map(|item| item.about.path.as_str().rsplit_once('/'));
+    paths.filter(|(place, _)| *place == folder).map(|(_, name)| name.to_owned()).collect()
 }
 
 impl Port {
@@ -55,7 +63,27 @@ impl Port {
             }) else {
                 return;
             };
-            let Work::Mods(work) = &order.work else { panic!("nothing else has any work") };
+            let work = match &order.work {
+                Work::Mods(work) => work,
+                Work::Files(files::Work::List { folder, .. }) => {
+                    let mut names = files_in(&self.shelf, folder.as_str());
+                    names.push("Old.oxi".to_owned());
+                    let window = files::Found::Window { first: 0, total: names.len(), at: 0 };
+                    let rows =
+                        names.iter().map(|name| files::Found::Row { name: Line::of(name), is_folder: false, id: 0 });
+                    for one in [window].into_iter().chain(rows) {
+                        self.device.shell.tell(order.number, Told::Found(Found::Files(one)));
+                    }
+                    self.device.shell.tell(order.number, Told::Over(Ending::Done));
+                    continue;
+                }
+                // The question about a file that is no mod.
+                Work::Files(files::Work::Weigh { .. }) => {
+                    self.going = Some(order);
+                    return;
+                }
+                _ => panic!("nothing else has any work"),
+            };
             let mut told = Vec::new();
             let ended = {
                 let mut mods = Mods::new(&self.shelf);
@@ -100,6 +128,12 @@ impl Port {
         }
     }
 
+    /// Holds OK for as long as it takes.
+    fn hold(&mut self) {
+        self.device.press_for(Button::Ok, 700, &mut |_| {});
+        self.wait();
+    }
+
     fn ask(&mut self, request: Request<'_>) -> Option<String> {
         self.jobs += 1;
         self.going = Some(self.device.ask(self.jobs, &request, None).expect("it opens"));
@@ -116,6 +150,33 @@ impl Port {
 }
 
 #[test]
+fn a_mod_that_is_deleted_in_the_files_takes_its_own_with_it() {
+    let mut port = Port::new();
+    let folder = Spot::new("files.list").about(Line::of("/ext/apps/Da Ana"));
+    assert_eq!(port.device.shell.open_spot(&folder), Ok(()));
+    port.wait();
+    let delete = |port: &mut Port| {
+        port.press(&[Button::Ok]);
+        while port.device.selected() != "Delete" {
+            port.press(&[Button::Down]);
+        }
+        port.press(&[Button::Ok]);
+    };
+    assert_eq!(port.device.selected(), "Agenda.oxi");
+    delete(&mut port);
+    assert_eq!(port.screen(), "mods.delete");
+    port.press(&[Button::Back]);
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("files.item", "Delete"));
+    port.press(&[Button::Ok, Button::Down, Button::Ok]);
+    assert_eq!(*port.shelf.trashed.borrow(), ["Agenda"]);
+    port.wait();
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("files.list", "Old.oxi"));
+    // Nobody knows that one, so the files ask about it as about any other.
+    delete(&mut port);
+    assert!(matches!(&port.going, Some(Order { work: Work::Files(files::Work::Weigh { .. }), .. })));
+}
+
+#[test]
 fn a_long_list_has_every_mod_on_its_row() {
     let mut port = Port::in_games();
     for at in 1..40 {
@@ -123,8 +184,8 @@ fn a_long_list_has_every_mod_on_its_row() {
         assert_eq!(port.device.selected(), format!("Game {at:02}"));
     }
     port.press(&[Button::Down]);
-    assert_eq!(port.device.selected(), "Manage");
-    port.press(&[Button::Down, Button::Up, Button::Up]);
+    assert_eq!(port.device.selected(), "Game 00");
+    port.press(&[Button::Up]);
     assert_eq!(port.device.selected(), "Game 39");
     port.press(&[Button::Ok]);
     assert_eq!(*port.shelf.opened.borrow(), ["Game 39"]);
@@ -186,13 +247,15 @@ fn one_that_transmits_says_so_each_time_before_it_opens() {
 #[test]
 fn a_mod_goes_to_the_trash_with_its_files() {
     let mut port = Port::in_games();
-    port.press(&[Button::Up, Button::Ok, Button::Down, Button::Ok, Button::Up, Button::Ok]);
+    port.press(&[Button::Down]);
+    port.hold();
+    port.press(&[Button::Up, Button::Ok]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.delete", "Keep"));
     port.press(&[Button::Ok]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.item", "Delete"));
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
     port.wait();
-    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.manage", "Game 02"));
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.list", "Game 02"));
     assert_eq!(*port.shelf.trashed.borrow(), ["Game 01"]);
 }
 
@@ -225,9 +288,10 @@ fn a_card_that_goes_in_again_brings_the_list_back() {
 #[test]
 fn only_a_key_of_the_device_changes_what_a_mod_may_do() {
     let mut port = Port::in_games();
-    // Manage, the first one, and what it may do.
-    port.press(&[Button::Up, Button::Ok, Button::Ok, Button::Down, Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.rights", "Radio"));
+    // The page of the first one, and what it may do.
+    port.hold();
+    port.press(&[Button::Down, Button::Ok]);
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.rights", "Hear the radio"));
     let may = |port: &Port| port.shelf.items.borrow()[0].about.rights.get(Right::Radio);
     let look = port.device.shell.look(0);
     assert_eq!(port.device.shell.choose(look.revision(), 1), Err(ProblemCode::Refused));

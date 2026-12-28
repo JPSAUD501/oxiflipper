@@ -3,6 +3,8 @@
 //! The dolphin: what the person did, what that is worth, and how it feels about it. The numbers are those of the other
 //! firmware (Read, `applications/services/dolphin/helpers`), so a dolphin that comes from there goes on as it was.
 
+use oxiflipper_stays::Stays;
+
 /// What was done, said by the area that did it, and only once it was done.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Deed {
@@ -91,7 +93,7 @@ pub enum Mood {
 }
 
 /// Its state, as the file has it.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Dolphin {
     points: u32,
     anger: u8,

@@ -7,7 +7,7 @@ use core::{
     task::{Context, Poll},
 };
 
-use embassy_futures::select::{Either, Either4, select, select4};
+use embassy_futures::select::{Either3, Either4, select, select3, select4};
 use embassy_sync::waitqueue::MultiWakerRegistration;
 use embassy_time::{Instant, Timer};
 use oxiflipper_bluetooth::Address;
@@ -88,20 +88,31 @@ impl<W> Typist<W> {
     pub async fn serve(&self, turn: u32, wire: &mut impl Wire) {
         loop {
             // The turn comes first: after it the wire is for somebody else.
-            if let Either::First(()) = select(self.turned(turn), wire.here()).await {
+            if let Either3::First(()) = select3(self.turned(turn), wire.here(), self.wakes(turn, wire)).await {
                 return;
             }
             // Keys may still be down there from before it went away.
             if let Err(Gone) = let_go(wire).await {
+                self.change(|desk| desk.sleeps(turn, wire.is_asleep()));
                 continue;
             }
             let arrival = Arrival::new(self, turn);
             if let Err(Gone) = self.carry(turn, wire).await {
+                drop(arrival);
+                self.change(|desk| desk.sleeps(turn, wire.is_asleep()));
                 continue;
             }
             _ = self.end(turn, wire).await;
             drop(arrival);
             return;
+        }
+    }
+
+    /// Wakes the computer each time that somebody asks for it. It is never over.
+    async fn wakes(&self, turn: u32, wire: &impl Wire) {
+        loop {
+            self.until(|desk| desk.has_to_wake(turn).then_some(())).await;
+            wire.wake().await;
         }
     }
 
@@ -259,6 +270,10 @@ impl<W: Ways> Computer for Typist<W> {
             self.bell.borrow_mut().wake();
         }
         sent
+    }
+
+    fn wake(&self) {
+        self.change(Desk::wake);
     }
 
     fn down(&self) -> Down {

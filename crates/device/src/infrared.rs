@@ -84,7 +84,7 @@ pub enum NotDecoded {
     NoFile,
     /// It is not a file with signals.
     BadHead,
-    /// The file where they go.
+    /// The file where they go cannot be made.
     NotWritten,
 }
 
@@ -100,12 +100,21 @@ pub enum Decoded {
     /// It has a protocol already.
     Known,
     /// It is no signal, and it ends here.
-    Invalid,
-    /// The signal with a name of this length was not written, and it ends here.
-    NotSaved {
-        name: usize,
-    },
+    Invalid(Which),
+    /// It was not written, and it ends here.
+    NotSaved(Which),
+    /// The card failed, and there is no new file.
+    Cut,
     End,
+}
+
+/// A signal of a file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Which {
+    /// The length of its name.
+    pub name: usize,
+    /// Its place in the file, from 1.
+    pub number: u32,
 }
 
 const LIST: List = List::These(&[Command::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
@@ -340,9 +349,9 @@ impl<I: Infrared> InfraredCommands<I> {
     }
 
     async fn decode(&mut self, names: &str, is_on: &mut bool, page: &mut Page<'_>) -> Next {
+        let mut names = Arguments::new(names);
+        let (from, to) = (names.quoted().unwrap_or_default(), names.quoted());
         if !*is_on {
-            let mut names = Arguments::new(names);
-            let (from, to) = (names.quoted().unwrap_or_default(), names.quoted());
             *is_on = true;
             let result = self.infrared.decode(from, to).await;
             if let (Some(to), Ok(()) | Err(NotDecoded::NotWritten)) = (to, result) {
@@ -358,6 +367,7 @@ impl<I: Infrared> InfraredCommands<I> {
             return Next::Done;
         }
         const BEFORE: &str = "Failed to save signal: \"";
+        const INVALID: &str = "Invalid signal: \"";
         while page.room() > LINE {
             let found = self.infrared.decoded(&mut page.spare()[BEFORE.len()..][..LINE / 2]).await;
             let mut name = |before: &str, count: usize| {
@@ -378,13 +388,15 @@ impl<I: Infrared> InfraredCommands<I> {
                     page.text(if message.is_repeat { " R\r\n" } else { " \r\n" });
                 }
                 Decoded::Known => _ = page.text("Skipping decoded signal\r\n"),
-                Decoded::Invalid => {
-                    page.text("Invalid signal\r\n");
+                Decoded::Invalid(which) | Decoded::NotSaved(which) => {
+                    name(if matches!(found, Decoded::Invalid(_)) { INVALID } else { BEFORE }, which.name);
+                    page.text("\", number ").number(which.number.into()).text(" of the file\r\n");
                     return Next::Done;
                 }
-                Decoded::NotSaved { name: count } => {
-                    name(BEFORE, count);
-                    page.text("\"\r\n");
+                Decoded::Cut => {
+                    if let Some(to) = to {
+                        page.text("Failed to write to the output file: \"").text(to).text("\"\r\n");
+                    }
                     return Next::Done;
                 }
                 Decoded::End => {

@@ -134,6 +134,7 @@ impl Header {
         ];
         let count = facts.iter().take_while(|fact| !fact.value.is_empty()).count();
         let details = Details { facts: facts.get(..count).unwrap_or(&facts), scroll };
+        let pins = [self.number()];
         let action = match self.pin() {
             _ if !is_debug => None,
             Some(_) => Some(Action::press(sight.say(CONTROL))),
@@ -141,7 +142,8 @@ impl Header {
             None if self.has_low_rail() => Some(Action::press(sight.say(words::TURN_OFF))),
             None => Some(Action::press(sight.say(words::TURN_ON)).sends()),
         };
-        to.view("header.about", &View { action, ..View::new(Name(title.as_str()), Content::Details(details)) });
+        let view = View::new(Name(title.as_str()), Content::Details(details));
+        to.view("header.about", &View { action, pins: &pins, ..view });
     }
 
     fn show_warning(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -198,8 +200,10 @@ impl Tool for Header {
             show(Row::new(name.as_str(), open).detail(Detail::News(words.into())));
         };
         let count = places(sight.settings.system.debug);
-        let list = List { count, selected: self.selected.min(count - 1), row: &row, empty: None };
-        to.view("header", &View::new(sight.say(words::ALL_PINS), Content::List(list)));
+        let selected = self.selected.min(count - 1);
+        let pins = [selected as u8 + 1];
+        let list = List { count, selected, row: &row, empty: None };
+        to.view("header", &View { pins: &pins, ..View::new(sight.say(words::ALL_PINS), Content::List(list)) });
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Near<'_, '_>) -> Went {
@@ -211,6 +215,7 @@ impl Tool for Header {
             };
             return Change::Returned.into();
         }
+        self.is_blind = false;
         let is_debug = around.settings().system.debug;
         match &self.page {
             Page::About(_) if is_ok => return self.control(is_debug),
@@ -246,7 +251,8 @@ impl Tool for Header {
 
     fn stop(&mut self) -> Went {
         if self.rail.take().is_none() {
-            self.is_blind = true;
+            // What it saw is not so for long, and nobody looks again until the person does something here.
+            (self.is_blind, self.look) = (true, Look::default());
         }
         Change::Returned.into()
     }

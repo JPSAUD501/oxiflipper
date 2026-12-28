@@ -48,12 +48,14 @@ pub struct Keeper<'p> {
     /// Which of them is in use.
     key: Option<u32>,
     on: Option<(Owner, LastingYes)>,
-    /// What goes out.
-    sent: Option<Beacon>,
+    /// What the port was told last. Until it is told anything, the one that the device kept goes on.
+    told: Option<Option<Beacon>>,
     kept: Kept,
     /// The one that was there before, on its way to a file of its own.
     old: Option<Tag>,
-    /// The file that has it now, for the program that put another one in its place.
+    /// The file that somebody read last.
+    file: Line,
+    /// The file that has the old one now, for the program that put another one in its place.
     replaced: Line,
 }
 
@@ -64,21 +66,28 @@ struct Kept {
     is_read: bool,
     /// Something is not as the file has it.
     is_changed: bool,
+    /// Who has the settings said how often and how strong, so that counts over what a card has.
+    has_options: bool,
+    /// Whether it is on was decided here, so that counts over what a card has.
+    has_switch: bool,
     /// The file there is of another kind or version.
     is_not_ours: bool,
 }
 
 impl<'p> Keeper<'p> {
-    pub fn new(parts: Parts<'p>) -> Self {
+    /// `is_left_on` says that the device goes on by itself with the beacon that the person left on, before there is a card.
+    /// Then it is on here too, and stays as it is until a card says whose signal it is.
+    pub fn new(parts: Parts<'p>, is_left_on: bool) -> Self {
         Self {
             parts,
-            state: State::default(),
+            state: State { is_on: is_left_on, ..State::default() },
             keys: 0,
             key: None,
-            on: None,
-            sent: None,
-            kept: Kept::default(),
+            on: is_left_on.then(|| (Owner::Person, LastingYes::that_was_kept())),
+            told: None,
+            kept: Kept { has_switch: is_left_on, ..Kept::default() },
             old: None,
+            file: Line::default(),
             replaced: Line::default(),
         }
     }
@@ -89,6 +98,7 @@ impl<'p> Keeper<'p> {
             keys: if self.state.tag.is_some() { self.keys.max(1) } else { 0 },
             owner: self.on.as_ref().map(|(owner, _)| owner.clone()),
             silent: self.parts.beacons.silent(),
+            file: self.file.clone(),
         }
     }
 
@@ -105,6 +115,7 @@ impl<'p> Keeper<'p> {
         let done = match (work, permit) {
             (Work::Watch, _) => return None,
             (Work::Read { path }, _) => {
+                self.file = path.clone();
                 let read = self.read(path.as_str()).await.map(tell);
                 return Some(read.map_or_else(Ending::Failed, |()| Ending::Done));
             }
@@ -140,7 +151,7 @@ impl<'p> Keeper<'p> {
 
     /// The options, whenever they may be others. They count at once.
     pub fn set(&mut self, options: &Options) {
-        self.kept.is_changed |= options.show_address != self.state.shows_address;
+        self.options_are(options.show_address != self.state.shows_address);
         self.state.shows_address = options.show_address;
         self.pace(options.every, options.strength);
     }
@@ -149,22 +160,27 @@ impl<'p> Keeper<'p> {
         let number = |number: i32| u32::try_from(number).ok();
         let every = number(every.get()).and_then(Seconds::new).unwrap_or_default();
         let strength = number(strength.get()).and_then(Strength::new).unwrap_or_default();
-        self.kept.is_changed |= (every, strength) != (self.state.every, self.state.strength);
+        self.options_are((every, strength) != (self.state.every, self.state.strength));
         (self.state.every, self.state.strength) = (every, strength);
         self.send();
     }
 
-    /// Whether it can be on for whoever this is. `who` is the name of the program.
+    const fn options_are(&mut self, others: bool) {
+        self.kept.is_changed |= others;
+        self.kept.has_options |= others;
+    }
+
+    /// Whether it can be on for whoever this is. `who` is the name of the program. One that is on goes on, whatever keeps
+    /// it silent and also without a finder tag, because that may only be for a while.
     pub fn can_begin(&self, by: By, who: &str) -> Result<(), ProblemCode> {
-        if self.state.tag.is_none() {
-            return Err(ProblemCode::Invalid);
-        }
-        if matches!(self.parts.beacons.silent(), Some(Silent::NoStack | Silent::CannotDoIt)) {
-            return Err(ProblemCode::Failed);
-        }
         match &self.on {
             Some((Owner::Agent(other), _)) if by == By::Agent && other.as_str() != who => Err(ProblemCode::Busy),
-            _ => Ok(()),
+            Some(_) => Ok(()),
+            None if self.state.tag.is_none() => Err(ProblemCode::Invalid),
+            None => match self.parts.beacons.silent() {
+                Some(Silent::NoStack | Silent::CannotDoIt) => Err(ProblemCode::Failed),
+                Some(Silent::InUse) | None => Ok(()),
+            },
         }
     }
 
@@ -177,7 +193,7 @@ impl<'p> Keeper<'p> {
             return Ok(());
         }
         if owner == Owner::Person {
-            (self.state.is_on, self.kept.is_changed) = (true, true);
+            self.switch(true);
         }
         self.on = Some((owner, LastingYes::from_permit(permit)));
         self.send();
@@ -189,15 +205,21 @@ impl<'p> Keeper<'p> {
     /// and what the card has stays as it is.
     pub fn ends(&mut self, comes_back: bool) {
         self.on = None;
-        if !comes_back {
-            self.kept.is_changed |= self.state.is_on;
-            self.state.is_on = false;
+        if !comes_back && self.state.is_on {
+            self.switch(false);
         }
         self.send();
     }
 
-    /// The person left it on before the device started. Whoever has the shell tells it with
-    /// [`Shell::was_on`](oxiflipper_ui::Shell::was_on), once the card was read.
+    /// The switch of the person.
+    const fn switch(&mut self, is_on: bool) {
+        self.state.is_on = is_on;
+        (self.kept.is_changed, self.kept.has_switch) = (true, true);
+    }
+
+    /// Whether the person has it on, so it comes back after a restart. Whoever has the shell tells it with
+    /// [`Shell::was_on`](oxiflipper_ui::Shell::was_on), at the start and once a card was read. The device keeps the beacon
+    /// by this, each time that this did something.
     pub fn was_on(&self) -> bool {
         self.state.is_on
     }
@@ -220,7 +242,8 @@ impl<'p> Keeper<'p> {
             New::Tag(_) => (None, 1),
             New::Keys { path, count, .. } => (Some(Name::new(path.as_str())), *count),
         };
-        self.kept.is_changed = true;
+        // A card that comes later does not turn it on.
+        (self.kept.is_changed, self.kept.has_switch) = (true, true);
         self.go_on_to_the_next_key().await;
         match self.keep().await {
             // It is written once there is a card.
@@ -342,19 +365,23 @@ impl<'p> Keeper<'p> {
 
     /// Sends what there is to send now, when that is another thing than before.
     fn send(&mut self) {
+        // Nobody knows the finder tag yet, or any more, and what the device kept is right as it is.
+        if self.on.is_some() && self.state.tag.is_none() {
+            return;
+        }
         let state = State { is_on: self.on.is_some(), ..self.state };
         let beacon = state.beacon(self.level());
-        if beacon == self.sent {
+        if self.told == Some(beacon) {
             return;
         }
         match (&beacon, &self.on) {
             (Some(beacon), Some((_, yes))) => self.parts.beacons.send(beacon, yes),
             _ => self.parts.beacons.rest(),
         }
-        self.sent = beacon;
+        self.told = Some(beacon);
     }
 
-    /// Reads what was kept. A finder tag that was put in since the device started, before there was a card, stays.
+    /// Reads what was kept. What was decided since the device started, before there was a card, counts over it.
     async fn fetch(&mut self) -> Result<(), Error> {
         let mut files = Files::new(self.parts.card);
         let mut text = [0; 1024];
@@ -371,24 +398,32 @@ impl<'p> Keeper<'p> {
             self.kept.is_not_ours = true;
             return Ok(());
         };
-        if self.state.tag.is_some() {
-            self.old = there.tag.filter(|tag| there.keys.is_none() && Some(*tag) != self.state.tag);
+        let ours = self.state;
+        if !self.kept.has_options {
+            let State { every, strength, shows_address, .. } = there;
+            self.state = State { every, strength, shows_address, ..self.state };
+        }
+        if ours.tag.is_some() {
+            self.old = there.tag.filter(|tag| there.keys.is_none() && Some(*tag) != ours.tag);
             return Ok(());
         }
-        self.state = if self.kept.is_changed {
-            let State { every, strength, shows_address, .. } = self.state;
-            State { every, strength, shows_address, ..there }
-        } else {
-            there
-        };
-        self.keys = 1;
+        (self.state.tag, self.state.keys, self.keys) = (there.tag, there.keys, 1);
+        if let (Some(path), "") = (&there.keys, self.file.as_str()) {
+            self.file = Line::of(path.as_str());
+        }
         if let Some(path) = &there.keys
             && let Some(place) = on_card(path.as_str())
             && let Ok(Ok((_, count))) = self.keys_in(place).await
         {
             self.keys = count;
         }
-        if there.is_on && there.tag.is_some() {
+        if there.tag.is_none() {
+            return Ok(());
+        }
+        if self.kept.has_switch {
+            self.kept.is_changed |= ours.is_on != there.is_on;
+        } else if there.is_on {
+            self.state.is_on = true;
             self.on = Some((Owner::Person, LastingYes::that_was_kept()));
         }
         Ok(())

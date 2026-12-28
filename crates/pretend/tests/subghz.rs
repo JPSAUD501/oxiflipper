@@ -24,7 +24,7 @@ use oxiflipper_subghz::{
     BinRaw, Cipher, Code, Codes, Engine, Extra, Key, Learning, Maker, MakerKey, Name, New, Owner, Pace, Protocol,
     Remote, Saying, Secret, Selection, Signal, Step, Strength, SubReader,
 };
-use oxiflipper_ui::{Area as _, Language};
+use oxiflipper_ui::{Area as _, NewNames};
 use oxiflipper_weather::Sensor;
 
 const SETTING: Setting = Setting {
@@ -106,7 +106,7 @@ impl Room {
                 ears: &mut ears,
                 random: &self.device.random,
                 permit: matches!(asked, Work::Send(_) | Work::Repeat(_)).then_some(&Permit),
-                language: Language::English,
+                names: NewNames::START,
                 change: &|| changes.take(),
             };
             let part = self.part.take().unwrap_or_else(|| part_of(&asked));

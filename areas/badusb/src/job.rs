@@ -229,6 +229,7 @@ impl<'a> Script<'a> {
             lines: summary.lines,
             length: summary.length,
             can_finish: summary.can_finish,
+            awaits_person: summary.awaits_person,
             stops_at,
             count,
             identity: summary.identity,

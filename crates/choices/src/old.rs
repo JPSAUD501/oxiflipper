@@ -299,7 +299,6 @@ fn of_line(options: &Momentum, give: &mut Give<'_>) {
 fn of_files(options: &Momentum, give: &mut Give<'_>) {
     give("files.order", if options.folders_come_first { "folders_first" } else { "by_name" });
     give("files.hidden", switch(options.shows_hidden_files));
-    give("files.internal", switch(options.shows_internal));
     give(
         "files.path",
         match options.path {

@@ -22,9 +22,8 @@ use oxiflipper_design::{
 use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, Area, Around, At, Both, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
-    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Words,
-    words::{card, common},
+    Answer, Area, Around, At, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
+    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window,
 };
 
 pub use groups::Among;
@@ -41,13 +40,12 @@ const LONGEST_WORD: usize = 30;
 #[derive(Stays)]
 pub struct Mods {
     screen: Screen,
-    /// It is opened for somebody who wants one, and gives it instead of opening it.
-    is_picking: bool,
+    why: Why,
     /// Whether the groups are under the list, or it was opened by itself.
     has_groups: bool,
     groups: Groups,
     group: usize,
-    /// What the list has, and the row in it. The rows of "Manage" are the same.
+    /// What the list has, and the row in it.
     among: Among,
     window: Rows,
     row: usize,
@@ -61,6 +59,16 @@ pub struct Mods {
 
 /// Those of the list that are at hand.
 type Rows = Window<Listed, 14>;
+
+/// What this was opened for.
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+enum Why {
+    Itself,
+    /// Somebody wants a mod, and gets it instead of it being opened.
+    Pick,
+    /// The files want one of them gone. It goes with all that is its own, and they hear how that went.
+    Delete,
+}
 
 /// Where a mod was opened from.
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
@@ -77,7 +85,6 @@ enum Under {
 enum Screen {
     Groups,
     List,
-    Manage,
     Find(Keyboard),
     Opening {
         under: Under,
@@ -104,8 +111,8 @@ enum Screen {
     /// Something that is not about whether the mod runs.
     NotDone {
         under: Under,
-        heading: Words,
-        why: Words,
+        why: Reason,
+        again: Again,
     },
     Item {
         selected: usize,
@@ -126,6 +133,10 @@ enum Screen {
         percent: Option<u8>,
     },
     Installed(Installed),
+    /// Which mod this file is, before the question whether it goes.
+    Looking {
+        path: Line,
+    },
     /// The question of the files, asked here because only whoever has the mods takes one and its files as one thing.
     Delete {
         selected: usize,
@@ -142,6 +153,46 @@ enum Screen {
         under: Under,
         number: Option<u32>,
     },
+}
+
+/// Why something did not work, when that is not about the mod itself.
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+enum Reason {
+    /// All is as it was.
+    Failed,
+    /// Nobody knows how much of it went.
+    NotDeleted,
+    /// The file that a program wanted to install.
+    Damaged,
+    FavoritesFull,
+    /// Another one is open.
+    Busy,
+    /// The one to delete is.
+    IsOpen,
+    NotHere,
+    TooManyOpen,
+    NotRead,
+}
+
+/// What OK does about it.
+#[derive(Clone, PartialEq, Eq, Stays)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+enum Again {
+    Groups,
+    List,
+    Item,
+    Open(What),
+    Favorite,
+    /// Asks before it deletes, as the first time.
+    Delete,
+    Right {
+        selected: usize,
+        right: Right,
+        is_allowed: bool,
+    },
+    /// It does not do it again: it leads to where a favorite is taken out.
+    Favorites,
+    Nothing,
 }
 
 /// What can be done with a mod, in the order of every thing.
@@ -166,7 +217,7 @@ impl Mods {
     fn new(screen: Screen) -> Self {
         Self {
             screen,
-            is_picking: false,
+            why: Why::Itself,
             has_groups: false,
             groups: Groups::default(),
             group: 0,
@@ -193,12 +244,9 @@ impl Mods {
         if let Among::For(path) = &self.among { Some(path) } else { None }
     }
 
-    /// How many rows the list or "Manage" has. Neither has one while there is no mod.
+    /// How many rows the list has.
     fn rows(&self) -> usize {
-        let count = usize::from(self.window.count().unwrap_or_default());
-        let is_choice = self.is_picking || self.file().is_some();
-        let has_manage = matches!(self.screen, Screen::List) && !is_choice && count > 0;
-        count + usize::from(has_manage)
+        self.window.count().unwrap_or_default().into()
     }
 
     fn group_rows(&self) -> usize {
@@ -260,14 +308,50 @@ impl Mods {
         self.screen = match under {
             Under::Groups => Screen::Groups,
             Under::List => Screen::List,
+            Under::Item if self.why == Why::Delete => return Step::Leave,
             Under::Item => Screen::Item { selected: 0 },
             Under::Nothing => return Step::Leave,
         };
         Change::Returned.into()
     }
 
-    fn not_done(&mut self, under: Under, heading: Both, why: Both) -> Step {
-        self.screen = Screen::NotDone { under, heading: heading.into(), why: why.into() };
+    fn not_done(&mut self, under: Under, why: Reason, again: Again) -> Step {
+        self.screen = Screen::NotDone { under, why, again };
+        Change::Opened.into()
+    }
+
+    /// What would do once more what this screen wanted.
+    fn once_more(&self) -> Again {
+        match &self.screen {
+            Screen::Groups => Again::Groups,
+            Screen::List => Again::List,
+            Screen::Opening { what, .. } => Again::Open(what.clone()),
+            Screen::Rights { selected, change: Some((right, is_allowed)) } => {
+                Again::Right { selected: *selected, right: *right, is_allowed: *is_allowed }
+            }
+            Screen::Item { .. } | Screen::Rights { .. } | Screen::Details { is_alone: false, .. } => Again::Item,
+            Screen::Deleting { under: Under::Item, .. } => Again::Delete,
+            _ => Again::Nothing,
+        }
+    }
+
+    fn do_again(&mut self, under: Under, again: Again, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        self.screen = match again {
+            Again::Groups => Screen::Groups,
+            Again::List => Screen::List,
+            Again::Item => Screen::Item { selected: self.item },
+            Again::Open(what) => Screen::Opening { under, what, how: How::Asking },
+            Again::Favorite => {
+                self.screen = Screen::Item { selected: self.item };
+                return self.do_with(self.item, around);
+            }
+            Again::Delete => Screen::Delete { selected: 0, fits_trash: true },
+            Again::Right { selected, right, is_allowed } => {
+                Screen::Rights { selected, change: Some((right, is_allowed)) }
+            }
+            Again::Favorites => return Step::Go(Route::to("home.edit.favorites")),
+            Again::Nothing => return Change::Stay.into(),
+        };
         Change::Opened.into()
     }
 
@@ -292,14 +376,10 @@ impl Mods {
     fn back(&mut self) -> Step {
         self.screen = match self.screen {
             Screen::List if self.has_groups => Screen::Groups,
-            Screen::Manage => {
-                // On the row that led there.
-                self.row = usize::from(self.window.count().unwrap_or_default());
-                Screen::List
-            }
             Screen::Find(_) if self.has_groups => Screen::Groups,
             Screen::Reason { under, refusal, .. } => Screen::Problem { under, refusal },
-            Screen::Item { .. } if self.window.count().is_some() => Screen::Manage,
+            Screen::Item { .. } if self.window.count().is_some() => Screen::List,
+            Screen::Delete { .. } if self.why == Why::Delete => return Step::Leave,
             Screen::Details { is_alone: false, .. } | Screen::Rights { .. } | Screen::Delete { .. } => {
                 Screen::Item { selected: self.item }
             }
@@ -321,7 +401,7 @@ impl Mods {
         let rights = self.known.as_ref().map_or(0, |known| known.about.rights.asked().count());
         match &mut self.screen {
             Screen::Groups => self.group = leap(self.group, group_rows, touch),
-            Screen::List | Screen::Manage => self.row = leap(self.row, rows, touch),
+            Screen::List => self.row = leap(self.row, rows, touch),
             Screen::Unknown { selected, .. } => *selected = step(*selected, 2, touch),
             Screen::Item { selected } => *selected = leap(*selected, doings, touch),
             Screen::Delete { selected, fits_trash } => {
@@ -354,28 +434,25 @@ impl Mods {
         }
     }
 
-    /// OK on a row of the list, or on the one of a list that only the empty one has.
-    fn choose(&mut self) -> Step {
+    /// OK on a row of the list, or on the one of a list that only the empty one has. Held, it opens the page about the mod.
+    fn choose(&mut self, is_held: bool) -> Step {
         let Some(listed) = self.window.get(self.row) else {
-            return match (&self.among, self.window.count()) {
-                (_, None) => Change::Stay.into(),
-                (Among::With(_), Some(0)) => {
-                    self.screen = Self::find();
-                    Change::Opened.into()
-                }
-                (_, Some(count)) if self.row >= usize::from(count) => {
-                    (self.screen, self.row) = (Screen::Manage, 0);
-                    Change::Opened.into()
-                }
-                _ => Change::Stay.into(),
-            };
+            if matches!(self.among, Among::With(_)) && self.window.count() == Some(0) {
+                self.screen = Self::find();
+                return Change::Opened.into();
+            }
+            return Change::Stay.into();
         };
-        if self.is_picking {
+        if self.why == Why::Pick {
             return Step::Give(Answer::Picked(target(&listed.key)));
         }
         let listed = listed.clone();
         self.take(&listed);
-        self.start(Under::List, How::Asking)
+        if !is_held {
+            return self.start(Under::List, How::Asking);
+        }
+        self.screen = Screen::Item { selected: 0 };
+        Change::Opened.into()
     }
 
     fn choose_group(&mut self) -> Step {
@@ -422,8 +499,8 @@ impl Mods {
                 };
                 return match done {
                     Ok(()) => Change::Moved.into(),
-                    Err(ProblemCode::Full) => self.not_done(Under::Item, NOT_DONE, TOO_MANY_FAVORITES),
-                    Err(_) => self.not_done(Under::Item, NOT_DONE, Both("", "")),
+                    Err(ProblemCode::Full) => self.not_done(Under::Item, Reason::FavoritesFull, Again::Favorites),
+                    Err(_) => self.not_done(Under::Item, Reason::Failed, Again::Favorite),
                 };
             }
             Doing::Move => {
@@ -525,6 +602,10 @@ impl Mods {
             Found::About(about) => {
                 (self.name, self.key) = (about.name.clone(), Some(about.key.clone()));
                 self.known = Some(Known::new(about));
+                if let Screen::Looking { .. } = self.screen {
+                    self.screen = Screen::Delete { selected: 0, fits_trash: true };
+                    return Change::Opened.into();
+                }
                 return match self.screen {
                     Screen::Item { .. } | Screen::Details { .. } | Screen::Rights { .. } => Change::Opened.into(),
                     // The name of it comes over the words.
@@ -544,6 +625,7 @@ impl Mods {
                 return Change::Opened.into();
             }
             Found::Installed(installed) => {
+                self.key = Some(Key::Mod(installed.id.clone()));
                 self.screen = Screen::Installed(installed);
                 return Change::Opened.into();
             }
@@ -578,10 +660,13 @@ impl Mods {
 
     /// The person is at the mod that took its place in the list.
     fn after_delete(&mut self) -> Step {
+        if let (Why::Delete, Screen::Deleted { number, .. }) = (self.why, &self.screen) {
+            return Step::Give(number.map_or(Answer::Deleted, Answer::Trashed));
+        }
         if self.under() != Under::Item || self.window.count().is_none() {
             return Step::Leave;
         }
-        self.screen = Screen::Manage;
+        self.screen = Screen::List;
         Change::Returned.into()
     }
 
@@ -596,22 +681,24 @@ impl Mods {
         if let Some(trouble) = CardTrouble::of(code) {
             return Step::Card(trouble.saying(KEPT_ON_IT));
         }
-        let under = self.under();
+        if self.why == Why::Delete && (code == ProblemCode::NotFound || matches!(self.screen, Screen::Looking { .. })) {
+            return Step::Give(Answer::NotDone(code));
+        }
+        let (under, again) = (self.under(), self.once_more());
+        let is_deleting = matches!(self.screen, Screen::Deleting { .. });
         let why = match code {
+            _ if matches!(self.screen, Screen::Groups | Screen::List) => Reason::NotRead,
             ProblemCode::NotFound => {
                 self.screen = Screen::Problem { under, refusal: Refusal::Gone };
                 return Change::Opened.into();
             }
-            ProblemCode::Busy => ONE_IS_OPEN,
-            ProblemCode::Invalid => reason(Refusal::Damaged),
-            _ => Both("", ""),
+            ProblemCode::Busy if is_deleting => Reason::IsOpen,
+            ProblemCode::Busy => Reason::Busy,
+            ProblemCode::Invalid => Reason::Damaged,
+            _ if is_deleting => Reason::NotDeleted,
+            _ => Reason::Failed,
         };
-        match &mut self.screen {
-            Screen::Groups | Screen::List | Screen::Manage => {
-                self.not_done(Under::Nothing, card::NOT_READ, Both("", ""))
-            }
-            _ => self.not_done(under, NOT_DONE, why),
-        }
+        self.not_done(under, why, again)
     }
 }
 
@@ -627,7 +714,8 @@ impl Area for Mods {
         operations: &[Operation::AppGet, Operation::AppInstall, Operation::AppDelete],
         guests: questions::GUESTS,
     };
-    const LEADS: &'static [(Lead, u8)] = &[(Lead::Errand(ErrandKind::PickMod), 0)];
+    const LEADS: &'static [(Lead, u8)] =
+        &[(Lead::Errand(ErrandKind::PickMod), 0), (Lead::Errand(ErrandKind::DeleteMod), 0)];
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
@@ -659,8 +747,12 @@ impl Area for Mods {
                 Screen::List
             }
             To::Errand(Errand::PickMod) => {
-                (self.is_picking, self.has_groups) = (true, true);
+                (self.why, self.has_groups) = (Why::Pick, true);
                 Screen::Groups
+            }
+            To::Errand(Errand::DeleteMod(path)) => {
+                self.why = Why::Delete;
+                Screen::Looking { path: path.clone() }
             }
             To::Screen(_) | To::Use(_) | To::Errand(_) => return None,
         };
@@ -670,11 +762,16 @@ impl Area for Mods {
     fn nature(&self) -> Nature {
         let failed = Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL };
         match &self.screen {
+            Screen::NotDone { again: Again::Right { .. }, .. } => Nature { is_only_for_person: true, ..failed },
             Screen::Problem { .. } | Screen::NotDone { .. } => failed,
             Screen::Installing { .. } | Screen::Deleting { .. } => {
                 Nature { says: Says::Signal(Signal::Working), is_awaited: true, ..Nature::STILL }
             }
-            Screen::Installed(_) | Screen::Deleted { .. } => {
+            // It stays for as long as somebody takes to press what is on OK.
+            Screen::Installed(_) => {
+                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(4000)), ..Nature::STILL }
+            }
+            Screen::Deleted { .. } => {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(1000)), ..Nature::STILL }
             }
             // What a mod may do is only said with a key of the device, and so is whether to trust one that nobody known
@@ -708,13 +805,7 @@ impl Area for Mods {
         }
         match &mut self.screen {
             Screen::Groups => self.choose_group(),
-            Screen::List => self.choose(),
-            Screen::Manage => {
-                let Some(listed) = self.window.get(self.row).cloned() else { return Change::Stay.into() };
-                self.take(&listed);
-                self.screen = Screen::Item { selected: 0 };
-                Change::Opened.into()
-            }
+            Screen::List => self.choose(touch == Touch::Hold(Button::Ok)),
             Screen::Unknown { under, selected: 0 } => {
                 let under = *under;
                 self.back_to(under)
@@ -738,6 +829,11 @@ impl Area for Mods {
                 let (under, refusal) = (*under, *refusal);
                 self.mend(under, refusal)
             }
+            Screen::NotDone { under, again, .. } => {
+                let (under, again) = (*under, again.clone());
+                self.do_again(under, again, around)
+            }
+            Screen::Installed(_) => self.start(Under::Nothing, How::Asking),
             Screen::Item { selected } => {
                 let selected = *selected;
                 self.do_with(selected, around)
@@ -763,20 +859,25 @@ impl Area for Mods {
                 self.back_to(under)
             }
             Screen::Installing { .. } | Screen::Deleting { under: Under::Nothing, .. } => Step::Leave,
+            Screen::Looking { .. } => Step::Leave,
+            Screen::Deleting { .. } if self.why == Why::Delete => Step::Leave,
             // It is all there or all gone, and reading it again says which.
             Screen::Deleting { .. } => {
                 (self.known, self.screen) = (None, Screen::Item { selected: 0 });
                 Change::Returned.into()
             }
             // Whoever looks for it gave up before there was all that this shows.
-            _ => self.not_done(Under::Nothing, card::NOT_READ, Both("", "")),
+            _ => {
+                let again = self.once_more();
+                self.not_done(Under::Nothing, Reason::NotRead, again)
+            }
         }
     }
 
     fn work(&self) -> Option<Work> {
         match &self.screen {
             Screen::Groups => self.groups.mods.is_none().then_some(Work::Groups),
-            Screen::List | Screen::Manage => {
+            Screen::List => {
                 let from = self.window.wants(self.row)?;
                 Some(Work::List { among: self.among.clone(), from })
             }
@@ -789,6 +890,7 @@ impl Area for Mods {
             Screen::Item { .. } | Screen::Details { .. } | Screen::Rights { .. } if self.known.is_none() => {
                 Some(Work::About(What::Key(self.key.clone()?)))
             }
+            Screen::Looking { path } => Some(Work::About(What::Path(path.clone()))),
             Screen::Installing { path, folder, is_unsigned, .. } => {
                 Some(Work::Install { path: path.clone(), folder: folder.clone(), is_unsigned: *is_unsigned })
             }
@@ -842,19 +944,19 @@ impl Area for Mods {
             }
             Returned::Answer(_) => Change::Returned.into(),
             Returned::NotOpened(code) => {
-                let why = if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { NOT_HERE };
+                let why = if code == ProblemCode::TooManyOpen { Reason::TooManyOpen } else { Reason::NotHere };
                 let under = match self.screen {
                     Screen::Groups => Under::Groups,
                     Screen::List => Under::List,
                     _ => self.under(),
                 };
-                self.not_done(under, NOT_DONE, why)
+                self.not_done(under, why, Again::Nothing)
             }
         }
     }
 
     fn fold(&self) -> Option<Spot> {
-        if self.is_picking {
+        if self.why != Why::Itself {
             return None;
         }
         match (&self.screen, &self.key) {

@@ -662,6 +662,11 @@ impl App for Flows {
     type Work = Sending;
     type Found = NoWork;
     type Picture = &'static mut oxiflipper_ui::LentPicture;
+    type Home = Box<oxiflipper_ui::AtHome>;
+
+    fn at_home(&mut self) -> Self::Home {
+        Box::default()
+    }
 
     fn work(&self) -> Option<Sending> {
         Some(Sending)

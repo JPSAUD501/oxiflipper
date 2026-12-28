@@ -36,7 +36,7 @@ pub struct Worker<'a> {
 }
 
 /// Why it is over before its end.
-enum Cut {
+pub(crate) enum Cut {
     Stopped,
     Failed(ProblemCode),
 }
@@ -53,18 +53,18 @@ impl core::convert::From<Error> for Cut {
     }
 }
 
-type Done = Result<(), Cut>;
+pub(crate) type Done = Result<(), Cut>;
 
-/// Of another part, or without the yes that it needs. The shell starts no such work.
-const NOT_OURS: Cut = Cut::Failed(ProblemCode::Refused);
-
-fn ending(done: Done) -> Ending {
+pub(crate) fn ending(done: Done) -> Ending {
     match done {
         Ok(()) => Ending::Done,
         Err(Cut::Stopped) => Ending::Stopped,
         Err(Cut::Failed(code)) => Ending::Failed(code),
     }
 }
+
+/// Of another part, or without the yes that it needs. The shell starts no such work.
+const NOT_OURS: Cut = Cut::Failed(ProblemCode::Refused);
 
 /// It is not the card that cannot be read.
 fn of_image(cut: Cut) -> Cut {
@@ -86,7 +86,8 @@ impl Worker<'_> {
         }
     }
 
-    fn outside(&self) -> On<'_> {
+    /// The files of the card itself.
+    pub(crate) fn outside(&self) -> On<'_> {
         let Self { card, clock, stop, tell, .. } = *self;
         On { card, image: None, clock, stop, tell }
     }
@@ -104,7 +105,7 @@ impl Worker<'_> {
 
 /// The files that a work is done with: those of the card, or those in a disk image, where each path begins with "/ext" too.
 #[derive(Clone, Copy)]
-struct On<'a> {
+pub(crate) struct On<'a> {
     card: &'a dyn Card,
     /// Where it is on the card, when it is an image.
     image: Option<&'a str>,
@@ -114,7 +115,7 @@ struct On<'a> {
 }
 
 impl<'a> On<'a> {
-    fn files(self) -> Files<'a> {
+    pub(crate) fn files(self) -> Files<'a> {
         Files::new(self.card)
     }
 
@@ -182,7 +183,7 @@ impl<'a> On<'a> {
     }
 
     /// Nothing is done when the name is taken, and the screen hears one that is free.
-    async fn refuse_taken(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
+    pub(crate) async fn refuse_taken(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
         if trash::is_taken(files, path, parts).await? {
             let (folder, name) = split(path);
             let free = trash::find_free(files, folder, name, parts).await?;

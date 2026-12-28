@@ -16,14 +16,15 @@ use oxiflipper_ports::{
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_storage::{Error, File};
+use oxiflipper_ui::NewNames;
 
-use super::settle::{Then, Under};
+use super::settle::{Called, Then, Under};
 use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, report, secret, teach, update};
 use crate::edit::can_count;
 use crate::{
     Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report, Reports, Sending,
-    Setting, What, WhenFull, Where, Which, Work, report::Senses,
+    Setting, What, WhenFull, Where, Which, Work, report::Senses, words,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -293,6 +294,7 @@ pub async fn keep(
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub(super) async fn listen<T: Then>(
     how: &Listening,
+    names: NewNames,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -303,7 +305,8 @@ pub(super) async fn listen<T: Then>(
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u8>, Trouble> {
-    T::begin(how, files, cipher, codes, held, tell).await?;
+    let called = Called { names, clock };
+    T::begin(how, called, files, cipher, codes, held, tell).await?;
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
     let senses = Senses::new(ears, &tuner.preset, how.reports);
@@ -363,7 +366,7 @@ pub(super) async fn listen<T: Then>(
                 return Ok(Some(at));
             }
             held.note(at, moment.strength, is_again);
-            T::settle(how.saves_all, files, cipher, codes, held, tell).await?;
+            T::settle(how.saves_all, called, files, cipher, codes, held, tell).await?;
         }
         drop(there);
         catcher.reset(codes);
@@ -450,7 +453,14 @@ impl<'p> Draft<'p> {
         }))
     }
 
-    async fn begin(path: &'p str, seconds: Option<u32>, radio: &Tuned, files: &mut Files<'_>) -> Result<Self, Trouble> {
+    async fn begin(
+        path: &'p str,
+        seconds: Option<u32>,
+        radio: &Tuned,
+        names: NewNames,
+        files: &mut Files<'_>,
+        clock: &dyn Clock,
+    ) -> Result<Self, Trouble> {
         // One that nobody gave a name is not lost.
         if path == crate::DRAFT
             && let Ok(old) = files.stat(place(path)?).await
@@ -459,7 +469,8 @@ impl<'p> Draft<'p> {
                 Error::Exists => Ok(()),
                 error => Err(error),
             })?;
-            let name = card::free(files, AUTOSAVE, card::moment(old.modified).as_str()).await?;
+            let name = names.name(words::RECORDING.of(names.language()), old.modified, clock.now());
+            let name = card::free(files, AUTOSAVE, name.as_str()).await?;
             files.rename(place(path)?, AUTOSAVE.path(card::file_of(name.as_str()).as_str())?).await?;
         }
         let new = card::is_free(path, files).await?;
@@ -530,6 +541,7 @@ pub async fn record(
     how: &Recording,
     path: &str,
     seconds: Option<u32>,
+    names: NewNames,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -549,7 +561,7 @@ pub async fn record(
             return Ok(draft);
         }
         let radio = Tuned { frequency: how.setting.frequency, preset, position: None };
-        Draft::begin(path, seconds, &radio, files).await
+        Draft::begin(path, seconds, &radio, names, files, clock).await
     };
     let Ok(draft) = stop.race(begin).await else { return Ok(()) };
     let mut draft: Draft<'_> = draft?;
@@ -701,6 +713,7 @@ pub async fn go_through(
 pub async fn catch_to<'f>(
     path: &str,
     how: &Listening,
+    names: NewNames,
     files: &'f mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -713,8 +726,9 @@ pub async fn catch_to<'f>(
 ) -> Result<Saving<'f>, Trouble> {
     // Nobody presses a key again because of a name.
     let to = card::is_free(path, files).await?;
-    let at =
-        listen::<Under>(how, files, clock, radio, gps, cipher, codes, ears, held, tell).await?.ok_or(Trouble::Gone)?;
+    let at = listen::<Under>(how, names, files, clock, radio, gps, cipher, codes, ears, held, tell)
+        .await?
+        .ok_or(Trouble::Gone)?;
     card::open_heard(at, files, cipher, codes, held, tell).await?;
     let (kept, tuned, _) = held.get(at).ok_or(Trouble::Gone)?;
     Ok(card::write(files, to, &kept, &tuned).await?)

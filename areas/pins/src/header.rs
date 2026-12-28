@@ -25,6 +25,9 @@ const fn hole(letters: &'static str, chip: &'static str, what: Both) -> Hole {
     Hole { letters, chip, what }
 }
 
+/// Those that all go high and low together.
+pub(crate) const CONTROLLED: &[u8] = &[2, 3, 4, 5, 6, 7, 15, 16];
+
 /// How many there are on the case.
 pub(crate) const ON_THE_CASE: usize = 18;
 

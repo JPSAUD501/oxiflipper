@@ -120,7 +120,13 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Nfc)) {
     give("", of(&classic, Screen::NotYet));
     give("", of(&tag, Screen::At(Place::More(0))));
     give("part", of(&part, Screen::At(Place::More(0))));
-    give("", of(&tag, Screen::Naming { naming: Naming::on_row(0), is_known: true, saving: None }));
+    give(
+        "",
+        of(
+            &tag,
+            Screen::Naming { naming: Naming::on_row(0, "NTAG215 25-12-2026 14.32"), is_known: true, saving: None },
+        ),
+    );
     let name = Line::of("Raposa");
     give("", of(&tag, Screen::Saved { name: name.clone(), problem: None }));
     give("", of(&tag, Screen::Saved { name: name.clone(), problem: Some(ProblemCode::Exists) }));

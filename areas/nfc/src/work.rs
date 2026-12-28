@@ -780,8 +780,8 @@ pub enum Found {
         is_kept: bool,
     },
     Free(Free),
-    /// Something has the name already, and this number makes it free. Nothing was saved.
-    Taken(u8),
+    /// Something has the name already, and this one is free. Nothing was saved.
+    Taken(Line),
     /// Where the new file is.
     Saved {
         path: Line,

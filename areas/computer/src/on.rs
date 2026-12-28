@@ -10,7 +10,7 @@ use oxiflipper_hid::Modifiers;
 use oxiflipper_ports::computer::{Link, Role, State, Way};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Around, Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Stays, Step, Told, words::common,
+    Around, Both, Change, Choice, End, Ending, Nature, Says, Shared, Shown, Sight, Stays, Step, Told, words::common,
 };
 
 use crate::{
@@ -74,6 +74,11 @@ enum Over {
     /// Nobody is there.
     Waiting {
         is_lost: bool,
+    },
+    /// The computer on the cable sleeps.
+    Asleep {
+        /// The person asked it to wake up.
+        is_asked: bool,
     },
     Help {
         scroll: Scroll,
@@ -150,7 +155,8 @@ impl On {
     pub fn nature(&self) -> Nature {
         let says = match (&self.over, &self.doing) {
             (Over::Connecting | Over::Waiting { is_lost: false }, _) => Says::Signal(Signal::Working),
-            (Over::Waiting { is_lost: true }, _) => Says::Signal(Signal::Attention),
+            (Over::Asleep { is_asked: true }, _) => Says::Signal(Signal::Sending),
+            (Over::Waiting { is_lost: true } | Over::Asleep { is_asked: false }, _) => Says::Signal(Signal::Attention),
             (Over::Nothing, Doing::Stirs | Doing::Clicker { is_on: true, .. }) => Says::Signal(Signal::Sending),
             (Over::Nothing, Doing::Pad(pad)) if pad.is_held() => Says::SendingWhileHeld,
             (Over::Nothing, Doing::Typing(typing)) if typing.is_held() => Says::SendingWhileHeld,
@@ -162,12 +168,12 @@ impl On {
             _ => false,
         };
         let is_kept = matches!((&self.over, &self.doing), (Over::Nothing, Doing::Pad(pad)) if pad.keeps());
-        Nature {
-            says,
-            end: (self.is_open() && has_mark).then_some(End::Mark(200)),
-            keeps: is_kept.then_some(Signal::Sending),
-            ..Nature::STILL
-        }
+        // Who has the remote sees that a computer is there, also when nothing on the screen moves.
+        let is_there = self.is_open() && self.way == Way::Bluetooth;
+        let keeps = if is_kept { Some(Signal::Sending) } else { is_there.then_some(Signal::Working) };
+        let end = (self.is_open() && has_mark).then_some(End::Mark(200));
+        let is_meeting = matches!(self.over, Over::Connecting | Over::Waiting { .. });
+        Nature { says, end, keeps, is_meeting, ..Nature::STILL }
     }
 
     pub fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>, known: Option<&Known>) {
@@ -187,6 +193,12 @@ impl On {
                     to.view("waiting", &View { right, more: Some(sight.say(HELP)), ..*view });
                 });
             }
+            Over::Asleep { is_asked } => asleep(sight, self.remote.words(), *is_asked, &mut |view| {
+                let right = Some(Action::press(sight.say(BLUETOOTH)));
+                let wakes = Action::press(sight.say(Both("Wake", "Acordar"))).sends();
+                let action = (!is_asked).then_some(wakes);
+                to.view(if *is_asked { "waking" } else { "asleep" }, &View { action, right, ..*view });
+            }),
             Over::Help { scroll, .. } => {
                 let page = Page::new(sight.say(WAITING_HELP), scroll);
                 to.view("waiting.help", &View::new(sight.say(HELP), Content::Page(page)));
@@ -195,8 +207,8 @@ impl On {
                 let is_cable = self.way == Way::Cable;
                 let message = Message {
                     picture: Picture::Icon(if is_cable { Icon::Usb } else { Icon::Bluetooth }),
-                    heading: sight.say(Both("In use", "Em uso")),
-                    body: sight.say(Both("It goes on when that is done", "Continua quando terminar")),
+                    heading: sight.say(if is_cable { Shared::Cable } else { Shared::Bluetooth }.is_in_use()),
+                    body: sight.say(Both("You go on when it ends", "Você continua quando terminar")),
                     progress: None,
                 };
                 let right = Some(Action::press(sight.say(if is_cable { BLUETOOTH } else { CABLE })));
@@ -218,7 +230,7 @@ impl On {
                     show(match program {
                         _ if at == 0 => {
                             let now = sight.say(sight.options.system.words());
-                            Row::new(sight.say(crate::PC), Action::press(sight.say(common::CHANGE)))
+                            Row::new(sight.say(crate::SYSTEM), Action::press(sight.say(common::CHANGE)))
                                 .detail(Detail::Choice(now.into()))
                         }
                         Some(program) => {
@@ -259,7 +271,7 @@ impl On {
                         0 => show(Row::of(Action::press(sight.say(START)).sends())),
                         1 => {
                             let every = sight.say(options.awake.words());
-                            show(change(crate::MOVE_EVERY).detail(Detail::Choice(every.into())));
+                            show(change(crate::EVERY).detail(Detail::Choice(every.into())));
                         }
                         2 => {
                             let least = minutes(options.awake_least.get());
@@ -275,10 +287,10 @@ impl On {
                 to.view("awake", &View::new(title, Content::Menu(list)));
             }
             Doing::Stirs => {
-                let moves = sight.say(Both("Moves every", "Mexe a cada"));
+                let moves = sight.say(Both("Moves the mouse every", "Mexe o mouse a cada"));
                 let body = match options.every() {
                     Every::Milliseconds(_) => {
-                        Text::<40>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
+                        Text::<48>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
                     }
                     Every::Between(least, most) => match (least / 60_000, most / 60_000) {
                         (least, most) if least == most => Text::from_format(format_args!("{moves} {least}\u{a0}min")),
@@ -290,7 +302,7 @@ impl On {
                 };
                 let message = Message {
                     picture: Picture::Emitting(Icon::Mouse),
-                    heading: sight.say(Both("It stays awake", "Não vai dormir")),
+                    heading: sight.say(Both("The PC stays awake", "O PC não dorme")),
                     body: body.as_str(),
                     progress: None,
                 };
@@ -328,7 +340,11 @@ impl On {
             Over::Nothing => return self.touch_open(touch, is_ok, around),
             _ if is_back => return self.back(),
             Over::Connecting => Change::Stay,
-            Over::Waiting { .. } | Over::InUse if touch == Touch::Press(Key::Right) => {
+            Over::Asleep { is_asked } if is_ok && !*is_asked => {
+                *is_asked = true;
+                Change::Opened
+            }
+            Over::Waiting { .. } | Over::Asleep { .. } | Over::InUse if touch == Touch::Press(Key::Right) => {
                 self.takes(if self.way == Way::Cable { Way::Bluetooth } else { Way::Cable });
                 self.over = Over::Waiting { is_lost: false };
                 Change::Keys
@@ -337,7 +353,7 @@ impl On {
                 self.over = Over::Help { scroll: Scroll::default(), is_lost: *is_lost };
                 Change::Opened
             }
-            Over::Waiting { .. } => Change::Stay,
+            Over::Waiting { .. } | Over::Asleep { .. } => Change::Stay,
             Over::Help { scroll, .. } | Over::MeetingHelp(scroll) => {
                 scroll.touch(touch);
                 Change::Stay
@@ -497,6 +513,7 @@ impl On {
         let does = match (&self.over, &self.doing) {
             // It cannot be there while the person says what to do.
             (Over::NoRadio, _) => return None,
+            (Over::Asleep { is_asked: true }, _) => Does::Connects,
             (Over::Nothing, Doing::Pad(pad)) => pad.does(self.chosen.meeting(), self.chosen.speed),
             (Over::Nothing, Doing::Typing(typing)) => typing.does(),
             (Over::Nothing, Doing::Stirs) => Does::Stirs { every: self.chosen.every, most_ms: 0 },
@@ -581,6 +598,14 @@ impl On {
                     _ => Over::Waiting { is_lost: was_here },
                 }
             }
+            Link::Asleep => {
+                self.way = Way::Cable;
+                self.leave_all();
+                match self.over {
+                    Over::Asleep { .. } => return Change::Stay,
+                    _ => Over::Asleep { is_asked: false },
+                }
+            }
             Link::InUse | Link::NoRadio => {
                 self.leave_all();
                 if link == Link::InUse { Over::InUse } else { Over::NoRadio }
@@ -638,28 +663,39 @@ pub fn waiting(
     show: &mut dyn FnMut(&View<'_>),
 ) {
     let name = known.map_or("", |known| known.name.as_str());
-    let (title, picture, heading, body) = match way {
-        Way::Bluetooth => (
-            name,
-            Picture::Receiving(Icon::Bluetooth),
-            Both("Choose this name", "Escolha este nome"),
-            Both("In Bluetooth on the PC or phone", "No Bluetooth do PC ou celular"),
-        ),
+    let (picture, heading, body) = match way {
+        // The name is what the person looks for over there.
+        Way::Bluetooth => (Picture::Receiving(Icon::Bluetooth), name, common::CHOOSE_IN_BLUETOOTH),
         Way::Cable => (
-            sight.say(what),
             Picture::Icon(Icon::Usb),
-            Both("Plug in the cable", "Ligue o cabo"),
-            Both("In the PC or phone", "No PC ou celular"),
+            sight.say(Both("Plug in the cable", "Ligue o cabo")),
+            Both("On the PC or phone", "No PC ou celular"),
         ),
     };
     let (heading, body) = match is_lost {
-        true => {
-            (Both("Connection lost", "Conexão perdida"), Both("It goes on when it is back", "Continua quando voltar"))
-        }
+        true => (
+            sight.say(Both("Connection lost", "Conexão perdida")),
+            Both("It goes on when it is back", "Continua quando voltar"),
+        ),
         false => (heading, body),
     };
+    let message = Message { picture, heading, body: sight.say(body), progress: None };
+    show(&View::new(Name(sight.say(what)), Content::Message(message)));
+}
+
+/// The computer on the cable sleeps, or was asked to wake up.
+pub fn asleep(sight: &Sight<'_, Options>, what: Both, is_asked: bool, show: &mut dyn FnMut(&View<'_>)) {
+    let (heading, body) = match is_asked {
+        // It never says that it will not.
+        true => (
+            Both("Waking it up", "Acordando"),
+            Both("If it stays off, use its own keys", "Se não ligar, use as teclas dele"),
+        ),
+        false => (Both("It is asleep", "Está dormindo"), Both("The PC on the cable", "O PC que está no cabo")),
+    };
+    let picture = Picture::Icon(Icon::Computer);
     let message = Message { picture, heading: sight.say(heading), body: sight.say(body), progress: None };
-    show(&View::new(Name(title), Content::Message(message)));
+    show(&View::new(Name(sight.say(what)), Content::Message(message)));
 }
 
 pub fn scenes(options: &Options, give: &mut dyn FnMut(&'static str, On)) {
@@ -674,6 +710,8 @@ pub fn scenes(options: &Options, give: &mut dyn FnMut(&'static str, On)) {
         }
     }
     give("connecting", On::new(Remote::Slides, options));
+    give("", On { doing: Doing::Stirs, ..on(Remote::Awake) });
+    give("on", On { doing: Doing::Clicker { is_on: true, pressed: None }, ..on(Remote::Clicker) });
     let mouse = Pad::new(Remote::Mouse);
     give("buttons", pad(Remote::Mouse, mouse.clone().after(false, true)));
     give("dragging", pad(Remote::Mouse, mouse.dragging()));
@@ -693,6 +731,8 @@ pub fn scenes(options: &Options, give: &mut dyn FnMut(&'static str, On)) {
     give("bluetooth", waiting(Way::Bluetooth, false));
     give("cable", waiting(Way::Cable, false));
     give("lost", waiting(Way::Bluetooth, true));
+    give("", on(Remote::Slides).with(Over::Asleep { is_asked: false }));
+    give("", on(Remote::Slides).with(Over::Asleep { is_asked: true }));
     give("", on(Remote::Slides).with(Over::Help { scroll: Scroll::default(), is_lost: false }));
     give("", on(Remote::Slides).with(Over::InUse));
     give("", on(Remote::Slides).with(Over::NoRadio));

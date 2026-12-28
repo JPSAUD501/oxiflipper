@@ -520,6 +520,76 @@ const AREAS: Typed = &[
         ],
     ),
     (
+        "a library with a repeat and a signal that is none",
+        &[
+            "storage write_chunk /ext/library.ir 765\r",
+            LIBRARY,
+            "ir decode /ext/library.ir\r",
+            "ir decode /ext/library.ir /ext/found.ir\r",
+            "storage read /ext/found.ir\r",
+        ],
+    ),
+    (
+        "words that are longer than a command of infrared",
+        &["ir rxfoo\r", "\x03", "ir txfoo NEC 04 08\r", "ir decoded /ext/none.ir\r"],
+    ),
+    ("pulses come faster than they are read", &["subghz rx 434420000 0\r", "\x03"]),
+    ("a chat where the radio does not start", &["subghz chat 434420000 0\r"]),
+    (
+        "a file with a modulation of its own is sent",
+        &["storage write_chunk /ext/custom.sub 346\r", CUSTOM, "subghz tx_from_file /ext/custom.sub 3 0\r"],
+    ),
+    (
+        "a file that cannot be sent",
+        &[
+            "storage write_chunk /ext/version.sub 170\r",
+            SUB_VERSION,
+            "subghz tx_from_file /ext/version.sub 1 0\r",
+            "storage write_chunk /ext/no_frequency.sub 149\r",
+            SUB_NO_FREQUENCY,
+            "subghz tx_from_file /ext/no_frequency.sub 1 0\r",
+            "storage write_chunk /ext/frequency.sub 170\r",
+            SUB_FREQUENCY,
+            "subghz tx_from_file /ext/frequency.sub 1 0\r",
+            "storage write_chunk /ext/no_preset.sub 131\r",
+            SUB_NO_PRESET,
+            "subghz tx_from_file /ext/no_preset.sub 1 0\r",
+            "storage write_chunk /ext/preset.sub 144\r",
+            SUB_PRESET,
+            "subghz tx_from_file /ext/preset.sub 1 0\r",
+            "storage write_chunk /ext/size.sub 343\r",
+            SUB_SIZE,
+            "subghz tx_from_file /ext/size.sub 1 0\r",
+            "storage write_chunk /ext/data.sub 346\r",
+            SUB_DATA,
+            "subghz tx_from_file /ext/data.sub 1 0\r",
+            "storage write_chunk /ext/no_protocol.sub 105\r",
+            SUB_NO_PROTOCOL,
+            "subghz tx_from_file /ext/no_protocol.sub 1 0\r",
+            "storage write_chunk /ext/no_key.sub 141\r",
+            SUB_NO_KEY,
+            "subghz tx_from_file /ext/no_key.sub 1 0\r",
+        ],
+    ),
+    (
+        "a recording of a tag that is read too slowly",
+        &["storage write_chunk /ext/slow.raw 34\r", TAG, "rfid raw_emulate /ext/slow.raw\r", "\x03"],
+    ),
+    (
+        "keys of the other types",
+        &[
+            "ikey emulate DS1992 0811223344556693\r",
+            "\x03",
+            "ikey emulate DS1996 0C11223344556693\r",
+            "\x03",
+            "ikey emulate DS1971 1411223344556693\r",
+            "\x03",
+            "ikey emulate DSGeneric 7711223344556693\r",
+            "\x03",
+            "ikey emulate DS1992 08\r",
+        ],
+    ),
+    (
         "remotes are heard",
         &[
             "subghz\r",
@@ -784,6 +854,138 @@ const SIGNALS: &str = "\
     frequency: 38000\n\
     duty_cycle: 0.330000\n\
     data: 100 200 100\n";
+/// The first one is a NEC with its repeat, the third one has a carrier that nobody sends, and the address of the fourth one
+/// is more than a NEC can say.
+const LIBRARY: &str = "\
+    Filetype: IR library file\n\
+    Version: 1\n\
+    #\n\
+    # Model: Of nobody\n\
+    #\n\
+    name: Power\n\
+    type: raw\n\
+    frequency: 38000\n\
+    duty_cycle: 0.330000\n\
+    data: 9000 4500 560 560 560 560 560 1690 560 560 560 560 560 560 560 560 560 560 560 1690 560 1690 560 560 \
+    560 1690 560 1690 560 1690 560 1690 560 1690 560 560 560 560 560 560 560 1690 560 560 560 560 560 560 560 \
+    560 560 1690 560 1690 560 1690 560 560 560 1690 560 1690 560 1690 560 1690 560 40000 9000 2250 560\n\
+    #\n\
+    name: Mute\n\
+    type: parsed\n\
+    protocol: Samsung32\n\
+    address: 07 00 00 00\n\
+    command: 02 00 00 00\n\
+    #\n\
+    name: Slow\n\
+    type: raw\n\
+    frequency: 5000\n\
+    duty_cycle: 0.330000\n\
+    data: 100 200 100\n\
+    #\n\
+    name: Broken\n\
+    type: parsed\n\
+    protocol: NEC\n\
+    address: 04 01 00 00\n\
+    command: 08 00 00 00\n\
+    #\n\
+    name: Later\n\
+    type: parsed\n\
+    protocol: NEC\n\
+    address: 04 00 00 00\n\
+    command: 08 00 00 00\n";
+/// The registers are those of the example in the documents of the format.
+const CUSTOM: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 433920000\n\
+    Preset: FuriHalSubGhzPresetCustom\n\
+    Custom_preset_module: CC1101\n\
+    Custom_preset_data: 02 0D 0B 06 08 32 07 04 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 \
+    FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00 00\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_VERSION: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 2\n\
+    Frequency: 433920000\n\
+    Preset: FuriHalSubGhzPresetOok650Async\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_NO_FREQUENCY: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Preset: FuriHalSubGhzPresetOok650Async\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_FREQUENCY: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 100000000\n\
+    Preset: FuriHalSubGhzPresetOok650Async\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_NO_PRESET: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 433920000\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_PRESET: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 433420000\n\
+    Preset: Mine\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_SIZE: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 433920000\n\
+    Preset: FuriHalSubGhzPresetCustom\n\
+    Custom_preset_module: CC1101\n\
+    Custom_preset_data: 02 0D 0B 06 08 32 07 04 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 \
+    FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_DATA: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 433920000\n\
+    Preset: FuriHalSubGhzPresetCustom\n\
+    Custom_preset_module: CC1101\n\
+    Custom_preset_data: 02 0D 0B 06 08 32 07 04 14 00 13 00 12 30 11 32 10 17 18 18 19 18 1D 91 1C 00 1B 07 20 \
+    FB 22 11 21 B6 00 00 00 C0 00 00 00 00 00 GG\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    Key: 00 00 00 00 00 74 BA DE\n\
+    TE: 403\n";
+const SUB_NO_PROTOCOL: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 433920000\n\
+    Preset: FuriHalSubGhzPresetOok650Async\n";
+const SUB_NO_KEY: &str = "\
+    Filetype: Flipper SubGhz Key File\n\
+    Version: 1\n\
+    Frequency: 433920000\n\
+    Preset: FuriHalSubGhzPresetOok650Async\n\
+    Protocol: Princeton\n\
+    Bit: 24\n\
+    TE: 403\n";
 const KEY: &str = "\
     Filetype: Flipper SubGhz Key File\n\
     Version: 1\n\

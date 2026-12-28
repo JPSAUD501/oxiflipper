@@ -6,7 +6,9 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Error, Fault};
 use oxiflipper_ibutton::{Blank, Key, Protocol, Rom};
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::{Language, Needs, Stays};
+use oxiflipper_ui::{Needs, NewNames, Stays};
+
+use crate::words::proposed;
 
 /// A key, and where its memory is. That can be 8 KB, so no screen ever has it.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -99,7 +101,7 @@ pub enum Work {
     },
     /// Finds which of the names that are proposed for a new key are free.
     Names {
-        language: Language,
+        names: NewNames,
         kind: Protocol,
     },
     /// As a new file. When the name is taken, it says which one is free, and uses that if it may.
@@ -226,8 +228,25 @@ pub enum End {
 /// So many bytes of a memory are at a screen at once.
 pub const WINDOW: usize = 256;
 
-/// How many names are proposed: some places, and what the key is.
+/// How many names are proposed: the one that is made for it, and some places.
 pub const NAMES: usize = 5;
+
+/// The names that no other key has, in the order of the rows.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Offered {
+    /// What the key is, as the person wants new things to be called.
+    pub made: Line,
+    /// The number that each of the places gets. The first one is 1.
+    pub numbers: [u16; NAMES - 1],
+}
+
+impl Offered {
+    /// There is none for the row that opens the keyboard.
+    pub fn name(&self, row: usize, names: NewNames) -> Option<Line> {
+        let Some(at) = row.checked_sub(1) else { return Some(self.made.clone()) };
+        proposed(at, *self.numbers.get(at)?, names.language())
+    }
+}
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the rest in")]
@@ -265,7 +284,7 @@ pub enum Found {
         bytes: [u8; WINDOW],
     },
     /// For each name, the number that makes it free. 1 is the name as it is.
-    Names([u16; NAMES]),
+    Names(Offered),
     /// The name is taken, and this path is free.
     Taken(Line),
     /// The file has this now, under the name that was asked for or the one that is [`Taken`](Self::Taken).

@@ -145,9 +145,13 @@ async fn reach(
         // It has a way of its own to stop.
         What::Bursts => Err(ProblemCode::Refused),
         // These are of the other part.
-        What::Memory | What::Tasks | What::Log { .. } | What::LogPins | What::Power | What::Registers => {
-            Err(ProblemCode::Unsupported)
-        }
+        What::Memory
+        | What::Tasks
+        | What::Health
+        | What::Log { .. }
+        | What::LogPins
+        | What::Power
+        | What::Registers => Err(ProblemCode::Unsupported),
         What::Keys(_) | What::Lamp(_) | What::Shake | What::Play { .. } | What::Panel(_) | What::Pictures => {
             Err(ProblemCode::Unsupported)
         }

@@ -186,7 +186,7 @@ fn a_program_can_choose_whatever_it_reads() {
             let done = device.shell.choose(look.revision(), node);
             // What is for the person alone is refused, in whatever way a program asks for it.
             let is_for_person = done == Err(ProblemCode::Refused)
-                && device.shell.press_key(0, Key::Ok, false) == Err(ProblemCode::Refused);
+                && device.shell.press_key(0, Key::Ok, true) == Err(ProblemCode::Refused);
             assert!(done.is_ok() || is_for_person, "{} {words}, {node}: {done:?}", look.name());
         });
         if is_over {

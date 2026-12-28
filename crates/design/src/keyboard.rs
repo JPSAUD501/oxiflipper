@@ -87,6 +87,20 @@ pub enum Typing {
     Left,
 }
 
+/// What a key of a computer does in the text, when it is not a letter.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
+pub enum Edit {
+    /// The cursor goes by a letter, or as far as it can.
+    Left,
+    Right,
+    Start,
+    End,
+    /// All of the text goes, at once.
+    Clear,
+    /// As OK on Save.
+    Save,
+}
+
 #[derive(Clone, Stays)]
 pub struct Keyboard {
     text: Line,
@@ -262,7 +276,8 @@ impl Keyboard {
         self.lengths == 0 || (letters < 128 && self.lengths >> letters & 1 == 1)
     }
 
-    fn can_save(&self) -> bool {
+    /// Whether there is a text that may be kept.
+    pub fn can_save(&self) -> bool {
         let has_any =
             if self.alphabet == Alphabet::Exact { !self.text().is_empty() } else { !self.text().trim().is_empty() };
         (has_any || self.may_be_empty) && self.may_have(self.text.count())
@@ -361,8 +376,8 @@ impl Keyboard {
         accents_of(letter).filter(|_| !matches!(self.alphabet, Alphabet::Hex | Alphabet::Plain))
     }
 
-    /// Types a letter that came some other way than by a key: from a program that acts for the person, as a
-    /// [`Touch::Letter`]. It goes where the cursor is, and [`Touch::ERASE`] takes away the one before. OK is on "Save"
+    /// Types a letter that came some other way than by a key: from a computer, or from a program that acts for the
+    /// person, as a [`Touch::Letter`]. It goes where the cursor is, and [`Touch::ERASE`] takes away the one before. OK is on "Save"
     /// after that, where there is something to save, because nobody goes there with the arrows for a text that is whole.
     /// Says whether it did: not when the text is full, or cannot have it.
     pub fn type_letter(&mut self, letter: char, now: u32) -> bool {
@@ -421,9 +436,13 @@ impl Keyboard {
         if !matches!(touch, Touch::Release(_)) {
             (self.new_letter, self.is_offered, self.is_refused) = (None, false, false);
         }
-        if let Touch::Letter(letter) = touch {
-            self.type_letter(letter, now);
-            return Typing::Going;
+        match touch {
+            Touch::Letter(letter) => {
+                self.type_letter(letter, now);
+                return Typing::Going;
+            }
+            Touch::Edit(edit) => return self.edit(edit),
+            _ => {}
         }
         if let Some((letter, selected)) = self.accents {
             self.choose_accent(letter, selected, touch, now);
@@ -431,9 +450,7 @@ impl Keyboard {
         }
         match (touch, self.place) {
             (Touch::Press(Key::Back), _) => return Typing::Left,
-            (Touch::Hold(Key::Ok), _) if is_ok && self.is_on(Command::Erase) => {
-                self.clear();
-            }
+            (Touch::Hold(Key::Ok), _) if is_ok && self.is_on(Command::Erase) => self.clear(),
             (Touch::Press(Key::Ok) | Touch::Hold(Key::Ok), Place::Command(at))
                 if is_ok || !self.is_on(Command::Save) =>
             {
@@ -459,6 +476,27 @@ impl Keyboard {
             _ => {}
         }
         Typing::Going
+    }
+
+    fn edit(&mut self, edit: Edit) -> Typing {
+        self.accents = None;
+        match edit {
+            Edit::Left => self.cursor = self.cursor.saturating_sub(1),
+            Edit::Right => self.cursor = (self.cursor + 1).min(self.text.count()),
+            Edit::Start => self.cursor = 0,
+            Edit::End => self.cursor = self.text.count(),
+            Edit::Clear => self.clear(),
+            Edit::Save if self.can_save() => return self.save(),
+            Edit::Save => {}
+        }
+        Typing::Going
+    }
+
+    fn save(&mut self) -> Typing {
+        if self.alphabet.is_tidied() {
+            *self = self.tidied();
+        }
+        Typing::Saved
     }
 
     fn choose_accent(&mut self, of: char, selected: usize, touch: Touch, now: u32) {
@@ -501,13 +539,9 @@ impl Keyboard {
 
     fn run(&mut self, at: usize, now: u32) -> Typing {
         match self.commands().get(at) {
-            Some(Command::Save) => {
-                if self.alphabet.is_tidied() {
-                    *self = self.tidied();
-                }
-                return Typing::Saved;
-            }
+            Some(Command::Save) => return self.save(),
             Some(Command::Space) => self.put(' ', now),
+            Some(Command::Erase) if self.is_suggested => self.clear(),
             Some(Command::Erase) => self.erase(),
             Some(Command::Case) => {
                 self.page = match self.page {
@@ -993,6 +1027,18 @@ mod tests {
     }
 
     #[test]
+    fn a_text_in_which_every_space_counts_keeps_them() {
+        for text in ["  a  b ", "   "] {
+            let save = |alphabet| {
+                let mut keyboard = Keyboard::new(alphabet, 30).with_text(text)?;
+                let end = type_keys(&mut keyboard, "uulo", Turn::Landscape);
+                Some((String::from(keyboard.text()), end))
+            };
+            assert_eq!(save(Alphabet::Exact), Some((String::from(text), Typing::Saved)));
+        }
+    }
+
+    #[test]
     fn what_comes_without_keys_goes_before_the_ending_and_can_be_saved() {
         let named = Keyboard::new(Alphabet::File, 30).with_text("Casa.nfc").expect("it is short");
         let mut keyboard = named.with_cursor(4);
@@ -1007,18 +1053,6 @@ mod tests {
         for (letter, is_whole) in [('0', false), ('4', true), ('\u{8}', false)] {
             assert!(keyboard.type_letter(letter, 0));
             assert_eq!(keyboard.is_on(Command::Save), is_whole);
-        }
-    }
-
-    #[test]
-    fn a_text_in_which_every_space_counts_keeps_them() {
-        for text in ["  a  b ", "   "] {
-            let save = |alphabet| {
-                let mut keyboard = Keyboard::new(alphabet, 30).with_text(text)?;
-                let end = type_keys(&mut keyboard, "uulo", Turn::Landscape);
-                Some((String::from(keyboard.text()), end))
-            };
-            assert_eq!(save(Alphabet::Exact), Some((String::from(text), Typing::Saved)));
         }
     }
 

@@ -25,8 +25,8 @@ use oxiflipper_ports::{
     Barred, Clock, Files, Folder, Gps, NoneLeft, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_storage::{Error, File};
-use oxiflipper_ui::{CardTrouble, Language, card_code};
+use oxiflipper_storage::{Error, File, Stamp};
+use oxiflipper_ui::{CardTrouble, NewNames, Words, card_code};
 
 use crate::{
     Brand, Changes, Fault, Finding, Found, Given, Gives, Held, Learning, ListEdit, Listening, Model, Numbers, Recipe,
@@ -47,7 +47,7 @@ mod sky;
 mod teach;
 
 pub use parts::*;
-use settle::{Then, Under};
+use settle::{Called, Then, Under};
 pub(crate) use teach::said_seed;
 
 /// What the device lends to a work.
@@ -66,8 +66,8 @@ pub struct Tools<'t, P> {
     pub random: &'t dyn Random,
     /// None for a work that sends nothing.
     pub permit: Option<&'t P>,
-    /// In which the names that the device proposes are looked for.
-    pub language: Language,
+    /// How the person wants what is new to be called.
+    pub names: NewNames,
     /// What the screen made of the work since this was asked the last time, if it is another value now.
     pub change: &'t dyn Fn() -> Option<Work>,
 }
@@ -84,17 +84,19 @@ type Done = Result<Result<(), Trouble>, Stopped>;
 
 impl<P: Permit> Doing<'_, '_, P> {
     async fn listen<T: Then>(&mut self, how: &Listening) -> Done {
-        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
-        let heard =
-            stop.race(|| air::listen::<T>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell)).await;
+        let Self { tools: Tools { files, names, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
+        let heard = stop
+            .race(|| air::listen::<T>(how, *names, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell))
+            .await;
         heard.map(|heard| heard.map(|_| ()))
     }
 
     /// Until one comes, which it opens.
     async fn catch(&mut self, how: &Listening) -> Done {
-        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
+        let Self { tools: Tools { files, names, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         let caught = async || {
-            let at = air::listen::<Under>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell).await?;
+            let at = air::listen::<Under>(how, *names, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell)
+                .await?;
             match at {
                 Some(at) => card::open_heard(at, files, *cipher, *codes, held, tell).await,
                 None => Ok(()),
@@ -104,10 +106,12 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn catch_to(&mut self, path: &str, how: &Listening) -> Done {
-        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
+        let Self { tools: Tools { files, names, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         card::finish(
-            stop.race(|| air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell))
-                .await,
+            stop.race(|| {
+                air::catch_to(path, how, *names, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell)
+            })
+            .await,
         )
         .await
     }
@@ -119,8 +123,9 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn settle(&mut self, saves_all: bool) -> Done {
-        let Self { tools: Tools { files, cipher, codes, .. }, held, stop, tell } = self;
-        stop.race(|| settle::settle(saves_all, files, *cipher, *codes, held, tell)).await
+        let Self { tools: Tools { files, clock, names, cipher, codes, .. }, held, stop, tell } = self;
+        let called = Called { names: *names, clock: *clock };
+        stop.race(|| settle::settle(saves_all, called, files, *cipher, *codes, held, tell)).await
     }
 
     async fn recall(&mut self) -> Done {
@@ -174,8 +179,8 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn record(&mut self, how: &Recording, path: &str, seconds: Option<u32>) -> Done {
-        let Self { tools: Tools { files, clock, radio, codes, .. }, held, stop, tell } = self;
-        Ok(air::record(how, path, seconds, files, *clock, *radio, *codes, held, stop, tell).await)
+        let Self { tools: Tools { files, names, clock, radio, codes, .. }, held, stop, tell } = self;
+        Ok(air::record(how, path, seconds, *names, files, *clock, *radio, *codes, held, stop, tell).await)
     }
 
     async fn decode(&mut self, what: &What) -> Done {
@@ -226,9 +231,9 @@ impl<P: Permit> Doing<'_, '_, P> {
         stop.race(|| card::roll(model, typed, files, *cipher, *codes, *random, tell)).await
     }
 
-    async fn look_for_names(&mut self) -> Done {
-        let Self { tools: Tools { files, language, .. }, stop, tell, .. } = self;
-        stop.race(|| card::look_for_names(files, *language, tell)).await
+    async fn look_for_names(&mut self, word: &Words, when: Option<Stamp>) -> Done {
+        let Self { tools: Tools { files, clock, names, .. }, stop, tell, .. } = self;
+        stop.race(|| card::look_for_names(word, when, *names, files, *clock, tell)).await
     }
 
     async fn check_name(&mut self, name: &str) -> Done {
@@ -347,7 +352,7 @@ impl<P: Permit> Doing<'_, '_, P> {
 #[derive(Debug)]
 enum Trouble {
     Card(Error),
-    File(files::Error),
+    File(Fault),
     Radio(Untuned),
     Barred(Barred),
     Refused(Refused),
@@ -379,7 +384,7 @@ impl From<Error> for Trouble {
 
 impl From<files::Error> for Trouble {
     fn from(error: files::Error) -> Self {
-        Self::File(error)
+        Self::File(fault(error, ""))
     }
 }
 
@@ -405,11 +410,10 @@ impl Trouble {
     async fn tell(self, tell: &Tell<'_, Found>) -> ProblemCode {
         let (found, code) = match self {
             Self::Card(error) => (None, card_code(error)),
-            Self::File(error) => {
-                let fault = fault(error);
+            Self::File(fault) => {
                 let code = match fault.wrong {
                     Wrong::OtherFile | Wrong::Newer | Wrong::Unknown => ProblemCode::Unsupported,
-                    Wrong::Missing | Wrong::Value => ProblemCode::Damaged,
+                    Wrong::Missing | Wrong::Count | Wrong::Value => ProblemCode::Damaged,
                 };
                 (Some(Found::Fault(fault)), code)
             }
@@ -432,13 +436,15 @@ impl Trouble {
     }
 }
 
-fn fault(error: files::Error) -> Fault {
+/// `key` is that of the line, or empty.
+fn fault(error: files::Error, key: &str) -> Fault {
     let (wrong, field) = match error.fault {
         files::Fault::OtherKind => (Wrong::OtherFile, ""),
         files::Fault::OtherVersion(_) => (Wrong::Newer, ""),
         files::Fault::Missing(field) => (Wrong::Missing, field),
-        files::Fault::Unknown => (Wrong::Unknown, ""),
-        _ => (Wrong::Value, ""),
+        files::Fault::Unknown => (Wrong::Unknown, key),
+        files::Fault::TooFew | files::Fault::TooMany => (Wrong::Count, key),
+        _ => (Wrong::Value, key),
     };
     Fault { line: error.line, field: Text::of(field), wrong }
 }
@@ -469,10 +475,10 @@ async fn read(files: &mut Files<'_>, path: Path<'_>, bits: &mut BinRaw) -> Resul
     let flow = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
         Ok(false) => ControlFlow::Continue(()),
         Ok(true) => ControlFlow::Break(Ok(())),
-        Err(error) => ControlFlow::Break(Err(error)),
+        Err(error) => ControlFlow::Break(Err(fault(error, part.field.map_or("", |field| field.key)))),
     });
-    if let ControlFlow::Break(Err(error)) = flow.await? {
-        return Err(error.into());
+    if let ControlFlow::Break(Err(fault)) = flow.await? {
+        return Err(Trouble::File(fault));
     }
     Ok((reader.finish()?, file))
 }

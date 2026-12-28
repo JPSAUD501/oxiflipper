@@ -45,6 +45,7 @@ impl Worker<'_> {
     async fn begin_job(&self, work: &Work, permit: &Permit) -> Done {
         let (from, to) = match work {
             Work::Copy { from, to, .. } | Work::Move { from, to, .. } | Work::Pack { from, to } => (from, to),
+            Work::MakeImage { path, megabytes } => return self.make_image(path.as_str(), *megabytes).await,
             Work::Restore { id } => return self.outside().restore(*id).await,
             _ => return Err(NOT_OURS),
         };
@@ -204,7 +205,7 @@ impl Worker<'_> {
         Ok(())
     }
 
-    pub(super) async fn now_in(&self, image: Option<&str>, path: &str, is_folder: bool) {
+    pub(crate) async fn now_in(&self, image: Option<&str>, path: &str, is_folder: bool) {
         let path = known(image, path).unwrap_or_default();
         self.tell.fact(Found::Now { path, is_folder, favorite: None }).await;
     }
@@ -274,7 +275,7 @@ impl On<'_> {
         Ok(())
     }
 
-    pub(super) async fn check_room(&self, bytes: u64) -> Done {
+    pub(crate) async fn check_room(&self, bytes: u64) -> Done {
         let free = self.space().await?.free;
         if bytes <= free {
             return Ok(());

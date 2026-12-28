@@ -30,6 +30,11 @@ impl App for Menu {
     type Work = NoWork;
     type Found = NoWork;
     type Picture = &'static mut oxiflipper_ui::LentPicture;
+    type Home = Box<oxiflipper_ui::AtHome>;
+
+    fn at_home(&mut self) -> Self::Home {
+        Box::default()
+    }
 
     fn nature(&self) -> Nature {
         Nature::STILL

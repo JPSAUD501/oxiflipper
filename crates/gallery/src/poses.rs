@@ -245,6 +245,8 @@ type Motion = (&'static str, fn(Gallery) -> Gallery, u32);
 pub const MOTIONS: &[Motion] = &[
     ("start", started, 160),
     ("off", |gallery| gallery.hold(Key::Back).press(&[Key::Up]).hold(Key::Ok), 80),
+    ("cover-down", |gallery| gallery.after(100).locked(), 80),
+    ("cover-up", |gallery| gallery.locked().press(&[Key::Back]).press(&PASSCODE), 80),
     ("dolphin", |gallery| gallery.show(Screen::Welcome), 80),
     ("done", |gallery| gallery.show(Screen::Saved { about: About::Thing(BADGE), is_new: true }), 80),
     ("failed", |gallery| gallery.show(Screen::Moved), 80),
@@ -606,8 +608,8 @@ pub const EXTREMES: &[Extreme] = &[
     ("long-work", START, work),
     ("passcode-ten", START, |canvas, language| {
         let hint = say(language, "Wrong. Wait 240 s", "Errado. Espere 240 s");
-        Passcode { heading: say(language, "Passcode", "Código"), length: 10, given: 7, refused_for: None, hint }
-            .draw(canvas);
+        let heading = say(language, "Passcode", "Código");
+        Passcode { heading, length: 10, given: 7, last: None, refused_for: None, hint }.draw(canvas);
     }),
 ];
 

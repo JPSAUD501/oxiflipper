@@ -160,6 +160,11 @@ pub trait Commands {
     /// What a command left on with [`Next::Keeps`] goes off: Back was pressed, the inner command line is left, or nobody
     /// is there. The next command does the same by itself, unless it needs what is on.
     async fn release(&mut self) {}
+
+    /// Nobody is there any more, so what stays from one command to the next goes off too, such as the level of a pin. While
+    /// it is on, whoever has it shows that on the display, and Back ends it there. When this is dropped where it waits, it
+    /// is called again.
+    async fn leave(&mut self) {}
 }
 
 /// What runs, when two areas are joined.
@@ -212,5 +217,10 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
     async fn release(&mut self) {
         self.0.release().await;
         self.1.release().await;
+    }
+
+    async fn leave(&mut self) {
+        self.0.leave().await;
+        self.1.leave().await;
     }
 }

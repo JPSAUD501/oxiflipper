@@ -3,7 +3,6 @@
 //! What is in the store: the settings, and a few things of our own whose names have no group, so that none of them can be
 //! a setting. They are one value because what was taken and that it was taken are kept at once or not at all.
 
-use oxiflipper_design::Text;
 use oxiflipper_ports::{Store, Unkept};
 use oxiflipper_ui::{App, Shell, options::Listed};
 
@@ -22,21 +21,34 @@ pub const AFTER_RESET: &[u8] = &{
     [form::FORM, a, b, c, 0xa1, 0]
 };
 
-/// No card can have more of those that only the person may change.
-const ASKS: usize = 8;
 /// A sum has as many bytes as the longest number.
 const SUM: usize = 4;
 const OLD: &str = "old_settings";
-const ASK: &str = "asks";
-const OWN: [&str; 4] = [OLD, ASK, Which::ALL[0].key(), Which::ALL[1].key()];
-
-/// A setting with its value: "lock.usb on".
-type Ask = Text<ASK_ROOM>;
-const ASK_ROOM: usize = 56;
+const ASKS: &str = "asks";
+const OWN: [&str; 4] = [OLD, ASKS, Which::ALL[0].key(), Which::ALL[1].key()];
 
 /// The most bytes that all of it can have, on a device with these areas.
 pub const fn longest<O: Listed>() -> usize {
-    1 + (1 + Which::ALL.len()) * (HEAD + SUM) + ASKS * (HEAD + ASK_ROOM) + form::longest::<O>(&OWN)
+    1 + OWN.len() * (HEAD + SUM) + form::longest::<O>(&OWN)
+}
+
+/// How far the person is with what the old settings of a card ask them. The card has the rest, so nothing of that is here.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct Asks {
+    /// Of those that only the person may change, how many they answered for, from the first one that the card has.
+    pub answered: u16,
+    /// The card counts more than what was chosen here.
+    pub wins: bool,
+}
+
+impl Asks {
+    const fn of(number: i32) -> Self {
+        Self { answered: (number >> 1) as u16, wins: number & 1 == 1 }
+    }
+
+    const fn number(self) -> i32 {
+        (self.answered as i32) << 1 | self.wins as i32
+    }
 }
 
 /// What is of our own.
@@ -45,12 +57,13 @@ pub struct Kept {
     pub old: Option<u32>,
     /// What each file of both firmwares was when both sides were the same, in short.
     shared: [Option<u32>; Which::ALL.len()],
-    asks: [Option<Ask>; ASKS],
+    /// Until all was answered that those files ask.
+    pub asks: Option<Asks>,
 }
 
 impl Kept {
     const fn new() -> Self {
-        Self { old: None, shared: [None; Which::ALL.len()], asks: [const { None }; ASKS] }
+        Self { old: None, shared: [None; Which::ALL.len()], asks: None }
     }
 
     pub fn shared(&self, which: Which) -> Option<u32> {
@@ -61,42 +74,17 @@ impl Kept {
         self.shared[both.which() as usize] = Some(both.in_short());
     }
 
-    /// It takes the place of an older one about the same setting.
-    pub fn ask(&mut self, name: &str, value: &str) {
-        let mut ask = Ask::default();
-        let is_whole = core::fmt::Write::write_fmt(&mut ask, format_args!("{name} {value}")).is_ok();
-        let same = self.asks().position(|(asked, _)| asked == name);
-        let place = same.or_else(|| self.asks.iter().position(Option::is_none));
-        if let Some(place) = place.filter(|_| is_whole) {
-            self.asks[place] = Some(ask);
-        }
-    }
-
-    pub fn asks(&self) -> impl Iterator<Item = (&str, &str)> {
-        self.asks.iter().flatten().filter_map(|ask| ask.as_str().split_once(' '))
-    }
-
-    pub fn forget_asks(&mut self) {
-        self.asks = [const { None }; ASKS];
-    }
-
     /// Takes what is of our own, and leaves the settings.
     fn take(&mut self, record: Record<'_>) {
         let (number, value) = match record {
             Record::Now(number, value) => (number, value),
             Record::Old(name, value) => {
-                let sum = || u32::from_str_radix(value, 16).ok().map(|sum| Value::Number(sum.cast_signed()));
-                let value = if name == ASK { Some(Value::Text(value)) } else { sum() };
-                let Some(value) = value else { return };
-                (Number::of(name), value)
+                let Ok(sum) = u32::from_str_radix(value, 16) else { return };
+                (Number::of(name), Value::Number(sum.cast_signed()))
             }
         };
         match value {
-            Value::Text(ask) if number == Number::of(ASK) => {
-                if let Some((name, value)) = ask.split_once(' ') {
-                    self.ask(name, value);
-                }
-            }
+            Value::Number(asks) if number == Number::of(ASKS) => self.asks = Some(Asks::of(asks)),
             Value::Number(sum) if number == Number::of(OLD) => self.old = Some(sum.cast_unsigned()),
             Value::Number(sum) => {
                 if let Some(which) = Which::ALL.into_iter().find(|which| number == Number::of(which.key())) {
@@ -113,8 +101,8 @@ impl Kept {
         for (name, sum) in old.into_iter().chain(shared) {
             Value::Number(sum.cast_signed()).write(Number::of(name), to);
         }
-        for ask in self.asks.iter().flatten() {
-            Value::Text(ask.as_str()).write(Number::of(ASK), to);
+        if let Some(asks) = self.asks {
+            Value::Number(asks.number()).write(Number::of(ASKS), to);
         }
     }
 }

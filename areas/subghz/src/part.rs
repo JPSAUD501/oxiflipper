@@ -8,7 +8,7 @@
 
 use core::marker::PhantomData;
 
-use oxiflipper_design::{Key, Line, Signal, Touch, leap};
+use oxiflipper_design::{Key, Line, Signal, Text, Touch, leap};
 use oxiflipper_ports::Region;
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
@@ -24,6 +24,7 @@ use crate::{
     heard::{Row, Rows},
     job::does,
     lessons::Does,
+    name::Offered,
     sheet::Few,
 };
 
@@ -446,7 +447,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Screen::Allow { .. } => true,
             _ => false,
         };
-        Nature { says, end, is_awaited, is_only_for_person, stays_open: keeps.is_some(), keeps, ..Nature::STILL }
+        let listens_locked = matches!(place.screen, Screen::Listen { is_on: true });
+        let stays_open = keeps.is_some();
+        Nature { says, end, is_awaited, is_only_for_person, stays_open, keeps, listens_locked, ..Nature::STILL }
     }
 
     fn show(&self, area: &Subghz, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -528,7 +531,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             _ if const { any::<C>(&[Group::Names, Group::Counter, Group::New]) } && is_typing => {
                 area.type_on::<C>(touch, is_ok, around)
             }
-            Touch::Letter(_) => return Change::Stay.into(),
+            Touch::Letter(_) | Touch::Edit(_) => return Change::Stay.into(),
             Touch::Release(key) => {
                 let is_it = matches!(area.way.top().sent, Sent::Now(sent) if gate::key_of(sent) == key);
                 if !is_it {
@@ -684,7 +687,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             Screen::Folder if const { has::<C>(Group::Saved) } && area.sheet.folder().is_none() => {
                 Some(Work::List { folder: area.inside.clone() })
             }
-            Screen::Names(_) if area.taken().is_none() => Some(Work::LookForNames),
+            Screen::Names(about) if const { has::<C>(Group::Names) } => area.look_for_names(about),
             Screen::Region | Screen::Bands if area.sheet.region().is_none() => Some(Work::ReadRegion),
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)
                 if area.sheet.lists().is_none() =>
@@ -874,8 +877,8 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 Change::Moved.into()
             }
             Found::Rolled(numbers) if const { has::<C>(Group::New) } => area.rolled(numbers),
-            Found::Taken(names) if const { any::<C>(&[Group::Names]) } => {
-                area.set_taken(names);
+            Found::Names { made, taken } if const { has::<C>(Group::Names) } => {
+                area.set_offered(Offered { made: Text::of(made.as_str()), taken });
                 Change::Moved.into()
             }
             Found::NameTaken(name) if const { any::<C>(&[Group::Names, Group::ToMake, Group::ToDecode]) } => {
@@ -961,7 +964,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             | Found::Full
             | Found::Louder { .. }
             | Found::Lost
-            | Found::Taken(_)
+            | Found::Names { .. }
             | Found::NameTaken(_)
             | Found::Own(_)
             | Found::Region(_)

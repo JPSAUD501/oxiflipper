@@ -320,7 +320,7 @@ fn of(trouble: Trouble<Error>) -> Found {
 /// What this saves is in one file with one name, so nothing but a card that takes no writes is in its way.
 const fn of_card(error: Error) -> ProblemCode {
     match error {
-        Error::Protected => ProblemCode::CardLocked,
+        Error::Protected | Error::Locked => ProblemCode::CardLocked,
         _ => match card_code(error) {
             code @ (ProblemCode::NoCard | ProblemCode::Full | ProblemCode::FolderFull | ProblemCode::InTheWay) => code,
             _ => ProblemCode::CardUnreadable,

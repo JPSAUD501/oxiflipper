@@ -54,7 +54,7 @@ pub use clock::Clock;
 pub use coil::{Coil, Write};
 pub use computer::{Computer, Other, Told};
 pub use contacts::{AtPins, Contacts, HeldKey};
-pub use disk::Disk;
+pub use disk::{Disk, Files};
 pub use gps::Gps;
 pub use header::{Bridge, DoorReader, Header, Modules, Pins, Power, SerialEar, Wires};
 pub use keyboard::Keyboard;
@@ -98,7 +98,7 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> Self {
-        let (clock, card, ear) = (Clock::new(), Card::new(), Ear::new());
+        let (clock, card, ear, store) = (Clock::new(), Card::new(), Ear::new(), Store::new());
         Self {
             parts: Parts::new(card.clone()),
             card,
@@ -111,14 +111,14 @@ impl Device {
             near: Near::new(clock.clone()),
             radio: Radio::new(clock.clone()),
             gps: Gps::default(),
-            store: Store::new(),
             random: Random::new(),
             person: Person::new(),
             battery: Battery::new(),
             disk: Disk::new(),
             cable: Cable::new(),
             machine: Machine::new(clock.clone()),
-            beacons: Beacons::new(),
+            beacons: Beacons::new(store.clone()),
+            store,
             header: Header::default(),
             backlight: Backlight::new(),
             speaker: Speaker::new(),

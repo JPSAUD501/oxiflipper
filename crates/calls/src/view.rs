@@ -26,7 +26,7 @@ const MOST_ROWS: usize = WIDTH / ROW as usize;
 const PICTURE: usize = WIDTH * HEIGHT / 8;
 
 /// The place of an icon here is its number, so a new one goes to the end.
-pub(crate) const ICONS: [Icon; 57] = [
+pub(crate) const ICONS: [Icon; 58] = [
     Icon::Star,
     Icon::Read,
     Icon::All,
@@ -84,10 +84,11 @@ pub(crate) const ICONS: [Icon; 57] = [
     Icon::File,
     Icon::Disk,
     Icon::App,
+    Icon::Battery,
 ];
 /// How many of them each version has, from the first on. An older firmware does not know an icon that came later, so it has
 /// to know that the app is too new for it.
-pub(crate) const ICONS_OF: [usize; VERSION as usize] = [57];
+pub(crate) const ICONS_OF: [usize; VERSION as usize] = [58];
 const _: () = {
     assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
     assert!(ICONS.len() == ICONS_OF[ICONS_OF.len() - 1], "a new icon is a new version of the calls");
@@ -105,6 +106,7 @@ crosses_as!(Detail<'a> {
     6 => More,
     7 => Carried,
     8 => Strength(level),
+    9 => Level(percent),
 });
 crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown, 3 => Left(percent) });
 crosses_as!(Grown { 0 => Calf, 1 => Adult, 2 => Old });
@@ -655,7 +657,7 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
     let (right, left, held) = (from.take()?, from.take()?, from.take()?);
     let mut show = |from: &Reader<'_>, content: Content<'_>| {
         from.clone().finish()?;
-        show(&View { title, tabs, status: None, content, action, back, more, right, left, held });
+        show(&View { tabs, action, back, more, right, left, held, ..View::new(title, content) });
         Ok(())
     };
     match from.take::<u8>()? {

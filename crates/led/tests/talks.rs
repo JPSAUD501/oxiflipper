@@ -365,7 +365,7 @@ fn a_phone_uses_a_remote_by_the_names_and_the_places_of_its_buttons() {
     assert_eq!(flipper.say(phone, press("Mute", 0)), [OK], "and it goes on after all of that");
     assert_eq!(flipper.say(phone, exit()), [OK, "closed"]);
     assert_eq!(flipper.acts, None, "the button went up with it");
-    assert_eq!(flipper.shell.look(0).name(), "home.favorites");
+    assert_eq!(flipper.shell.look(0).name(), "home.read");
     assert_eq!(flipper.say(phone, release()), [NOT_RUNNING]);
     assert_eq!(flipper.say(phone, status()), ["free"]);
 }
@@ -462,7 +462,7 @@ fn the_device_is_the_key_that_a_phone_chose() {
     }
     assert_eq!(flipper.acts.as_deref(), Some("Door"), "what it refuses changes nothing");
     assert_eq!(flipper.say(phone, exit()), [OK, "closed"]);
-    assert_eq!((flipper.acts.take(), flipper.shell.look(0).name()), (None, "home.favorites"));
+    assert_eq!((flipper.acts.take(), flipper.shell.look(0).name()), (None, "home.read"));
 }
 
 #[test]
@@ -486,7 +486,7 @@ fn what_a_phone_holds_ends_with_the_connection_with_the_lock_and_with_back() {
         flipper.run();
         assert_eq!(flipper.acts, None, "at once, and not after a while");
         flipper.wait(500);
-        assert_eq!(flipper.shell.look(0).name(), "home.favorites");
+        assert_eq!(flipper.shell.look(0).name(), "home.read");
         let phone = flipper.connect();
         assert_eq!(flipper.say(phone, release()), [NOT_RUNNING]);
         assert_eq!(flipper.say(phone, status()), ["free"]);

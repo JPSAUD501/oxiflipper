@@ -78,6 +78,11 @@ impl<A: App, D: Door> App for Beside<A, D> {
     type Work = A::Work;
     type Found = A::Found;
     type Picture = A::Picture;
+    type Home = A::Home;
+
+    fn at_home(&mut self) -> A::Home {
+        self.system.at_home()
+    }
 
     fn nature(&self) -> Nature {
         self.front(|visit| visit.nature()).unwrap_or_else(|| self.system.nature())

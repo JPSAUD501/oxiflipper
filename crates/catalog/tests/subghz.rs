@@ -328,7 +328,7 @@ fn what_was_heard_stays_until_the_person_leaves() {
     port.press_for(Key::Back, 50);
     assert!(port.air.going.is_none() && port.rows() > 1);
     port.press_for(Key::Back, 50);
-    assert_eq!(port.device.screen(), "home.favorites");
+    assert_eq!(port.device.screen(), "home.read");
 
     // The first screen offers what the last time left.
     let mut port = Port::new();
