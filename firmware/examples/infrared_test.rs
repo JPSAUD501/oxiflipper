@@ -345,7 +345,9 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image
                 let tell = running.tell();
                 let (card, image) = (desk.card(), image.card());
                 running
-                    .run(clock, || jobs::files::work(part, work, permit.as_ref(), card, image, arena, held, stop, &tell))
+                    .run(clock, || {
+                        jobs::files::work(part, work, permit.as_ref(), card, image, arena, held, stop, &tell)
+                    })
                     .await
             }
             (Work::Home(work), _) => {

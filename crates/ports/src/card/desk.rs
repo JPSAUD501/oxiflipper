@@ -376,7 +376,9 @@ impl Paper {
             Wish::Unmount => storage.unmount().await?,
             Wish::Space => return storage.space().await.map(Answer::Space),
             // They go on with a file that was given up, except the first, which does not come here.
-            Wish::Save | Wish::Append | Wish::Copy { .. } | Wish::Keep | Wish::Finish | Wish::Nothing => return Err(Error::Changed),
+            Wish::Save | Wish::Append | Wish::Copy { .. } | Wish::Keep | Wish::Finish | Wish::Nothing => {
+                return Err(Error::Changed);
+            }
         }
         Ok(Answer::Done)
     }
