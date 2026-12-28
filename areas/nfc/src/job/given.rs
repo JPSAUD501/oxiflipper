@@ -75,7 +75,7 @@ pub(super) fn edit(edit: &Edit, card: &InHand, dump: &mut Dump) -> Result<(), Pr
         }
         Edit::Memory { from, bytes, count } => {
             let (from, bytes) = (*from as usize, &bytes[..usize::from(*count)]);
-            let end = from + bytes.len();
+            let end = from.checked_add(bytes.len()).ok_or(ProblemCode::Invalid)?;
             match dump {
                 Dump::Ultralight(card) => {
                     /// What comes before is the number of the tag, which has seven bytes and two checks.
