@@ -225,7 +225,7 @@ pub fn reason(why: Fault, about: &str, language: Language) -> Line {
                 Both("The radio listens. setIdle comes first", "O rádio escuta. Use setIdle antes")
             }
             Some(Refusal::OutOfReach) => {
-                Both("This radio cannot reach that frequency", "Este rádio não alcança essa frequência")
+                Both("This radio cannot reach that frequency", "O rádio não chega a essa frequência")
             }
             Some(Refusal::NotInRegion) => Both("Not allowed in your region", "Proibido na sua região"),
             Some(Refusal::NoRegion) => Both("Region not set", "Região não definida"),
@@ -233,12 +233,12 @@ pub fn reason(why: Fault, about: &str, language: Language) -> Line {
             Some(Refusal::NoOutsideRadio) => Both("Outside radio not found", "Rádio externo não encontrado"),
             Some(Refusal::NoRadio) => Both("The radio does not answer", "O rádio não responde"),
             Some(Refusal::NotASignal) => Both("This is not a saved signal", "Isto não é um sinal salvo"),
-            Some(Refusal::UnknownSignal) => Both("This kind of signal is unknown", "Este tipo de sinal é desconhecido"),
+            Some(Refusal::UnknownSignal) => Both("This kind of signal is unknown", "Tipo de sinal desconhecido"),
             Some(Refusal::LacksField) => Both("The file has no ‹", "Falta ‹ no arquivo"),
             Some(Refusal::BadSignal) => Both("The signal is damaged", "O sinal está com defeito"),
             Some(Refusal::CannotBeSent) => Both("This signal cannot be sent", "Este sinal não pode ser enviado"),
             Some(Refusal::NoMakerKey) => {
-                Both("The SD card lacks the key of its maker", "Falta no cartão SD a chave do fabricante")
+                Both("No key of its maker on the SD card", "Cartão SD sem a chave do fabricante")
             }
             Some(Refusal::SlowCard) => Both("The SD card is too slow", "O cartão SD é lento demais"),
             Some(Refusal::Check) => Both("‹", "‹"),

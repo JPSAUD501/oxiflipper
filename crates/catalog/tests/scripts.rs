@@ -218,7 +218,8 @@ fn a_script_is_read_run_paused_and_left_with_keys() {
 /// One yes is for all of its screens, and there is another one after a pause.
 #[test]
 fn a_script_that_sends_says_so_and_goes_the_same_way() {
-    let page = goes_all_the_way(&format!("{LAMPS}function other() {{ require(\"subghz\"); }}\n"));
+    let page =
+        goes_all_the_way(&format!("{LAMPS}function other() {{ require(\"subghz\").transmitFile(\"/ext/a.sub\"); }}\n"));
     assert!(page.contains("This script transmits"), "{page}");
 }
 
