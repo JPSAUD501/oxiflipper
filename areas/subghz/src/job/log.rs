@@ -9,11 +9,11 @@
 
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
-use oxiflipper_ports::codes::{BinRaw, Codes, Lines, Name, Radio, Saved, Signal, Strength, SubReader, lines};
-use oxiflipper_storage::{Error, File};
+use oxiflipper_ports::codes::{BinRaw, Code, Codes, Lines, Name, Radio, Saved, Signal, Strength, SubReader, lines};
+use oxiflipper_storage::{Error, File, Stamp};
 
 use super::{Tell, Trouble, card, place, read, report};
-use crate::{DRAFT, Found, HEARD, Held, Kept, Moment, Of, Report, Where, heard::Rows, held::When};
+use crate::{Again, DRAFT, Found, HEARD, Held, Kept, Moment, Of, Report, Where, heard::Rows, held::When};
 
 /// The bits of a signal that nobody knows are too long for a slot, and there is never more than one of those.
 const UNKNOWN: &str = "/ext/subghz/.unknown.sub";
@@ -97,9 +97,17 @@ async fn slot(files: &mut Files<'_>, file: &mut File, at: u8, into: &mut [u8; SL
     Ok((count == SLOT && into[0] != 0).then(|| Beside::read(into)))
 }
 
-/// Writes one that is held into its slot. Its strength, when it was not heard since, and its name, when there is none
-/// here, stay as they are there. What did not come from the air has no slot, and nothing has one without the card.
-pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Option<&str>) -> Result<(), Trouble> {
+/// Writes one that is held into its slot, which `fill` does with what the slot has beside the signal. Its strength,
+/// when it was not heard since, and its name, when there is none here, stay as they are there. What did not come from the
+/// air has no slot, and nothing has one without the card.
+async fn put(
+    files: &mut Files<'_>,
+    held: &Held,
+    at: u8,
+    (when, is_unknown): (Stamp, bool),
+    saved_as: Option<&str>,
+    fill: &mut dyn FnMut(&Beside, &mut [u8]) -> usize,
+) -> Result<(), Trouble> {
     if !held.is_on_card || !held.is_of(at, Of::Air) {
         return Ok(());
     }
@@ -115,37 +123,62 @@ pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Opti
         _ => slot(files, &mut file, at, &mut text).await?,
     };
     let before = before.unwrap_or_default();
-    let times = held.times(at);
-    let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
     let beside = Beside {
         strength: strength.map_or(before.strength, |strength| strength.0),
-        times,
+        times: held.times(at),
         when: When::of(when).0,
         saved_as: saved_as.and_then(name).or(before.saved_as),
-        is_unknown: matches!(kept, Kept::Bits(_)),
+        is_unknown,
     };
-    let signal = match &kept {
-        Kept::Code(code) => Some(code.lines()),
-        Kept::Bits(_) => {
-            card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
-            Some(lines(&[]))
-        }
-        Kept::Report { .. } => None,
-    };
-    let length = match (signal, &kept) {
-        (Some(signal), _) => {
-            let all: &mut dyn Iterator<Item = Line<'_>> =
-                &mut [radio.lines(), signal, beside.lines()].into_iter().flatten();
-            Writer::new(all).fill(&mut text)
-        }
-        (None, Kept::Report { report, when }) => report::fill(report, (&radio, *when), beside.lines(), &mut text),
-        (None, _) => 0,
-    };
+    let length = fill(&beside, &mut text);
     match text.get_mut(length..) {
         Some([]) | None => text = [0; SLOT],
         Some(rest) => rest.fill(b'\n'),
     }
     Ok(files.write(&mut file, start(at), &text).await?)
+}
+
+/// The slot of a code. Whoever only has codes has no need of what writes the others.
+pub async fn keep_code(
+    files: &mut Files<'_>,
+    held: &Held,
+    at: u8,
+    (code, radio, when): (&Code, &Radio, Stamp),
+    saved_as: Option<&str>,
+) -> Result<(), Trouble> {
+    put(files, held, at, (when, false), saved_as, &mut |beside, text| {
+        Writer::new([radio.lines(), code.lines(), beside.lines()].into_iter().flatten()).fill(text)
+    })
+    .await
+}
+
+/// The slot of whatever is in this place.
+pub async fn keep(
+    files: &mut Files<'_>,
+    held: &Held,
+    again: Again,
+    at: u8,
+    saved_as: Option<&str>,
+) -> Result<(), Trouble> {
+    let (kept, radio, when) = held.get(at, again).ok_or(Trouble::Gone)?;
+    match &kept {
+        Kept::Code(code) => keep_code(files, held, at, (code, &radio, when), saved_as).await,
+        Kept::Bits(_) => {
+            if held.is_on_card && held.is_of(at, Of::Air) {
+                card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
+            }
+            put(files, held, at, (when, true), saved_as, &mut |beside, text| {
+                Writer::new(radio.lines().chain(beside.lines())).fill(text)
+            })
+            .await
+        }
+        Kept::Report { report, when } => {
+            put(files, held, at, (*when, false), saved_as, &mut |beside, text| {
+                report::fill(report, (&radio, *when), beside.lines(), text)
+            })
+            .await
+        }
+    }
 }
 
 /// There is nothing in this place any more.
@@ -160,13 +193,13 @@ pub async fn forget(files: &mut Files<'_>, held: &Held, at: u8) -> Result<(), Tr
 }
 
 /// Two of them are one now, which keeps the name that either had.
-pub async fn join(files: &mut Files<'_>, held: &mut Held, into: u8, gone: u8) -> Result<(), Trouble> {
+pub async fn join(files: &mut Files<'_>, held: &Held, again: Again, into: u8, gone: u8) -> Result<(), Trouble> {
     if !held.is_on_card {
         return Ok(());
     }
     let mut file = files.open(place(HEARD)?).await?;
     let name = slot(files, &mut file, gone, &mut [0; SLOT]).await?.and_then(|gone| gone.saved_as);
-    keep(files, held, into, name.as_ref().map(Name::as_str)).await
+    keep(files, held, again, into, name.as_ref().map(Name::as_str)).await
 }
 
 async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
@@ -178,15 +211,16 @@ async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 }
 
 /// The signal of a slot. What makes no sense any more is left out, and the others are still there.
-fn code_of(text: &[u8], bits: &mut BinRaw) -> Option<Saved> {
+fn code_of(text: &[u8], codes: &dyn Codes, bits: &mut BinRaw) -> Option<Saved> {
     let mut reader = SubReader::new(bits);
-    parts(text, |part| reader.read(&part).map(drop)).ok()?;
-    reader.finish().ok()
+    parts(text, |part| codes.read(&mut reader, &part).map(drop)).ok()?;
+    codes.finish(reader).ok()
 }
 
 pub async fn recall(
     files: &mut Files<'_>,
     codes: &dyn Codes,
+    again: Again,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
@@ -203,7 +237,7 @@ pub async fn recall(
             unknown = Some((at, beside));
             continue;
         }
-        if let Some(Saved { radio, signal: Signal::Code(code), .. }) = code_of(&text, held.bits())
+        if let Some(Saved { radio, signal: Signal::Code(code), .. }) = code_of(&text, codes, held.bits())
             && let Some(moment) = beside.moment(&radio, held)
         {
             held.restore(at, Some(&code), &moment, beside.times, beside.saved_as.is_some());
@@ -215,7 +249,8 @@ pub async fn recall(
     }
     // Its bits come last, because each of the others is read into the same place.
     if let Some((at, beside)) = unknown
-        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) = read(files, place(UNKNOWN)?, held.bits()).await
+        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) =
+            read(files, codes, place(UNKNOWN)?, held.bits()).await
         && let Some(moment) = beside.moment(&radio, held)
     {
         held.restore(at, None, &moment, beside.times, beside.saved_as.is_some());
@@ -228,7 +263,7 @@ pub async fn recall(
         if let Some((Report::Page(page), _)) = report::recall(&text) {
             held.put_text(at, page.text.as_str());
         }
-        if let Some(mut heard) = held.heard(codes, at, Strength(beside.strength)) {
+        if let Some(mut heard) = held.heard(codes, again, at, Strength(beside.strength)) {
             heard.maker = beside.saved_as.or(heard.maker);
             tell.fact(Found::Heard(heard)).await;
         }

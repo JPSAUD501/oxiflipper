@@ -1,10 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_area_subghz::{Tools, Work};
+use oxiflipper_area_subghz::{Remembers, Tools, Work};
 use oxiflipper_ports::{
     Clock, Files, Gps, Radio, Random,
     codes::{Cipher, Codes},
-    ears::Ears,
 };
 use oxiflipper_ui::{NewNames, Permit};
 
@@ -16,7 +15,7 @@ pub struct SubghzPorts<'p> {
     pub gps: &'p mut dyn Gps,
     pub cipher: &'p mut dyn Cipher,
     pub codes: &'p mut dyn Codes,
-    pub ears: &'p mut dyn Ears,
+    pub ears: &'p mut dyn Remembers,
     pub random: &'p dyn Random,
     pub names: NewNames,
 }

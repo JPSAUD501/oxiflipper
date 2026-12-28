@@ -75,7 +75,7 @@ pub use options::{
 use part::{ASKED, Cut, Group, any, has};
 pub use recipes::{Brand, Given, Model, Numbers, Part, Recipe};
 use record::Samples;
-pub use report::{Celsius, Gist, Page, Report, Reports};
+pub use report::{Again, Celsius, Gist, Page, Remembers, Report, Reports};
 use sheet::{Few, Sheet};
 use teach::{Clock, Stage};
 use trouble::{Problem, Why};

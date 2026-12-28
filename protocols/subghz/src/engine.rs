@@ -1,12 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_files::{Error, Part};
 use oxiflipper_signal::{Decoder, Encoder, Pulse};
 
 use crate::protocols;
 use crate::receiver::Receiver;
 use crate::sender::Sender;
 use crate::{
-    Code, Codes, Extra, Fact, Key, Maker, MakerKey, New, Owner, Press, Refused, Remote, Secret, Selection, Sending,
+    Cipher, Code, Codes, Extra, Fact, Key, Maker, MakerKey, New, Owner, Press, Refused, Remote, Saved, Secret,
+    SecretReader, Secrets, Selection, Sending, SubReader,
 };
 
 /// Knows how each protocol does it. It has room for all of them to listen, and for one code that it says.
@@ -115,6 +117,23 @@ impl Codes for Engine {
         if let Some(sender) = &mut self.sender {
             sender.again();
         }
+    }
+
+    fn read(&self, reader: &mut SubReader<'_>, part: &Part<'_>) -> Result<bool, Error> {
+        reader.read(part)
+    }
+
+    fn finish(&self, reader: SubReader<'_>) -> Result<Saved, Error> {
+        reader.finish()
+    }
+
+    fn read_secret(
+        &self,
+        reader: &mut SecretReader,
+        part: &Part<'_>,
+        cipher: &mut dyn Cipher,
+    ) -> Result<Option<Secrets>, Error> {
+        reader.read(part, cipher)
     }
 }
 

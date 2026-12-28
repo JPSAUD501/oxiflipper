@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_files::{Error, Part};
 use oxiflipper_signal::{Encoder, Pulse};
 
-use crate::{Code, Fact, Key, MakerKey, New, Owner, Press, Refused, Remote, Secret, Selection, Sending};
+use crate::{
+    Cipher, Code, Fact, Key, MakerKey, New, Owner, Press, Refused, Remote, Saved, Secret, SecretReader, Secrets,
+    Selection, Sending, SubReader,
+};
 
 /// After a silence as long as this one, in microseconds, whoever listens calls [`Codes::silence`]. No code has a longer
 /// one inside, and upstream has nothing like it.
@@ -65,6 +69,21 @@ pub trait Codes {
 
     /// Says the same from its start. These remotes have no short way to say that a button is still held.
     fn again(&mut self);
+
+    /// As [`SubReader::read`]. Most works open a file, and what reads it is as large as a few protocols, so it is here for
+    /// the same reason as they are.
+    fn read(&self, reader: &mut SubReader<'_>, part: &Part<'_>) -> Result<bool, Error>;
+
+    /// As [`SubReader::finish`].
+    fn finish(&self, reader: SubReader<'_>) -> Result<Saved, Error>;
+
+    /// As [`SecretReader::read`].
+    fn read_secret(
+        &self,
+        reader: &mut SecretReader,
+        part: &Part<'_>,
+        cipher: &mut dyn Cipher,
+    ) -> Result<Option<Secrets>, Error>;
 }
 
 /// The pulses of what somebody is ready to say, for whoever sends them.

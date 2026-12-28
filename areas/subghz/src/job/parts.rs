@@ -8,7 +8,6 @@ use oxiflipper_app::Tell;
 use oxiflipper_ports::{Permit, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 
-use super::settle::{Under, WithCard};
 use super::{Doing, Tools};
 use crate::part::{self, Cut};
 use crate::{DRAFT, Found, Held, Origin, Sending, Stream, What, Work};
@@ -87,40 +86,40 @@ parts! { on:
     }
     /// The list of what is heard.
     hears as Hears {
-        Work::Listen(how) => on.listen::<WithCard>(how),
+        Work::Listen(how) => on.listen::<true>(how),
         Work::Settle { saves_all } => on.settle(*saves_all),
         Work::Remove(at) => on.remove(*at),
     }
     /// One of that list.
     finds as Finds {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
         Work::Send(how @ Sending { what: What::Heard(at), .. }) => on.send_heard(how, *at),
     }
     /// The name of one that was heard.
     names as Names {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Save { what: What::Heard(at), name } => on.save_heard(*at, name.as_str()),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
     }
     /// The name of a recording.
     names_recording as NamesRecording {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::LookForNames { word, when } => on.look_for_names(word, *when),
         Work::Save { what: What::Draft, name } => on.name_draft(name.as_str()),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }
     /// All that is known of one.
     tells as Tells {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::Open { what: What::Heard(at) } => on.open_heard(*at),
         Work::Open { what } => on.open_any(what),
         Work::Watch(how) => on.watch(how),
     }
     /// How the radio is set.
     sets as Sets {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::ReadOwn => on.read_own(),
         Work::ReadLists => on.read_lists(),
         Work::ChangeLists(edit) => on.change_lists(*edit),
@@ -135,7 +134,7 @@ parts! { on:
     }
     /// What is in a recording.
     looks_inside as LooksInside {
-        Work::Listen(how) => on.listen::<Under>(how),
+        Work::Listen(how) => on.listen::<false>(how),
         Work::Decode { what, .. } => on.decode(what),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
     }

@@ -33,7 +33,7 @@ pub async fn learn(
 ) -> Result<(), Trouble> {
     let old = match how.wants {
         Wants::Seed(_) => None,
-        Wants::Remote { maker, seed } => match owner(files, cipher, maker.key()).await {
+        Wants::Remote { maker, seed } => match owner(files, cipher, codes, maker.key()).await {
             Some(owner) => Some((owner, seed)),
             None => return Err(without(files, Refused::NoMaker).await),
         },
@@ -138,7 +138,7 @@ pub async fn others(
                 return ControlFlow::Continue(());
             }
             // A file that makes no sense is of another maker.
-            let Ok((saved, _)) = read(files, other, &mut bits).await else { return ControlFlow::Continue(()) };
+            let Ok((saved, _)) = read(files, codes, other, &mut bits).await else { return ControlFlow::Continue(()) };
             let Signal::Code(code) = saved.signal else { return ControlFlow::Continue(()) };
             // Only a file without a name has to be opened with the keys.
             let code = match code.maker().name {
