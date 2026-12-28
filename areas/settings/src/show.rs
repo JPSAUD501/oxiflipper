@@ -434,7 +434,7 @@ impl Settings {
             Screen::Time { dial, began, what } => {
                 let (name, title, ok) = match what {
                     What::Clock => ("clock.time", TIME, Action::press(say(SET)).commits()),
-                    What::Alarm(_) => ("alarm.time", RINGS_AT, Action::press(say(SAVE)).commits()),
+                    What::Alarm | What::NewAlarm => ("alarm.time", RINGS_AT, Action::press(say(SAVE)).commits()),
                 };
                 let time = read(dial);
                 let note = if time.is_some() { "" } else { say(NO_SUCH_TIME) };

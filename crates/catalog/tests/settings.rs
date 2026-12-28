@@ -708,6 +708,39 @@ fn a_program_saves_and_deletes_an_alarm() {
     assert_eq!(port.answer(&save(0, 6, "")), Err(ProblemCode::Full));
 }
 
+/// The number of an alarm is that of another one as soon as one before it is gone.
+#[test]
+fn what_is_done_with_an_open_alarm_never_reaches_another_one() {
+    let hours = |port: &Port| port.device.shell.settings.alarms.iter().map(Alarm::hour).collect::<Vec<_>>();
+    let with_open = |hour: &str| {
+        let mut port = Port::new();
+        (7..=9).for_each(|hour| port.add_alarm(hour, 0, Days::NONE));
+        port.open("settings.alarms");
+        port.go_to(hour);
+        port.press(&[Key::Ok]);
+        port
+    };
+    let delete = |port: &mut Port, number| {
+        assert!(port.answer(&Request::AlarmDelete(AlarmDelete { number })).is_ok());
+    };
+
+    let mut port = with_open("08:00");
+    port.go_to("Delete");
+    port.press(&[Key::Ok]);
+    assert_eq!(port.device.screen(), "settings.alarm.delete");
+    delete(&mut port, 2);
+    port.press(&[Key::Down, Key::Ok]);
+    assert_eq!(hours(&port), [7, 9]);
+
+    // The one that is open has another number now.
+    let mut port = with_open("08:00");
+    delete(&mut port, 1);
+    port.go_to("On");
+    port.press(&[Key::Ok]);
+    let alarms = port.device.shell.settings.alarms;
+    assert_eq!(alarms.iter().map(|alarm| (alarm.hour(), alarm.is_on)).collect::<Vec<_>>(), [(8, false), (9, true)]);
+}
+
 #[test]
 fn what_a_computer_types_is_kept_by_enter_and_goes_nowhere_else() {
     let mut port = Port::new();
