@@ -11,7 +11,7 @@ use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
-    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
+    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Stayed, Walk, Weighed, Yes, hand_over, told, untold, weigh,
 };
 use oxiflipper_ports::{
     Charge, Desk, Permit, Sheet, Slot,
@@ -308,6 +308,29 @@ fn a_card_that_goes_while_the_files_are_put_in_is_told_as_that() {
         *if expected == Outcome::Done { &mut done } else { &mut without_files } += 1;
     }
     assert!(without_files > 0 && done > 0, "{without_files} without files, {done} done");
+}
+
+#[test]
+fn a_package_is_found_wherever_a_person_puts_it() {
+    let room = Room::new(&ours(2, PAGE));
+    let walk = || {
+        let mut walk = Walk::START;
+        let found = room.run(async |ports| {
+            let (card, mut found) = (&mut OnCard::new(ports.card, None), Vec::new());
+            while let Some(place) = walk.next(card).await.expect("a card that is read") {
+                found.push(place.expect("it is short").as_str().to_owned());
+            }
+            found
+        });
+        found.expect("it ends")
+    };
+    for path in ["update/new/update.fuf", "update.fuf", "as it came/update.fuf"] {
+        room.device.card.put(path, b"a package");
+    }
+    // The one at the root is no folder's, and comes last wherever the card has it.
+    assert_eq!(walk(), ["update/new/update.fuf", "as it came/update.fuf", "update.fuf"]);
+    room.device.card.put("mine.txt", b"no package");
+    assert_eq!(walk(), ["update/new/update.fuf", "as it came/update.fuf", "update.fuf"]);
 }
 
 #[test]
