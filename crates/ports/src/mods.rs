@@ -27,7 +27,7 @@ pub enum Ask<'a> {
     Folders(&'a mut dyn FnMut(&str)),
     List { of: Among<'a>, from: u16, each: &'a mut dyn FnMut(Listed) -> ControlFlow<()> },
     About { which: Which<'a>, show: &'a mut dyn FnMut(About) },
-    Trust(&'a Key),
+    Trust { key: &'a Key, kin: Kin },
     Allow { key: &'a Key, right: Right, is_allowed: bool },
     Open(&'a Key),
     Install { from: &'a str, folder: &'a str, is_unsigned: bool, progress: &'a mut dyn FnMut(u32, u32) },
@@ -100,6 +100,10 @@ pub struct About {
     pub bytes: u32,
     /// In its folder in `apps_data`. None when there is no such folder, or nothing in it.
     pub file_bytes: Option<u32>,
+    /// What that folder is called.
+    pub folder: Text<48>,
+    /// What the person allowed before, when nobody allowed this one and it could be a newer version of that.
+    pub before: Option<ModName>,
     pub rights: Rights,
     pub wiring: Wiring,
     /// Its file says that it sends: by radio, by infrared, over Bluetooth, or as a card in front of a reader. One whose
@@ -121,6 +125,16 @@ pub enum Trust {
     /// Nobody did, and the person or a program said that this file may open.
     Accepted,
     Unknown,
+}
+
+/// Which mod a file is, by the word of the person. Anybody can write the name, the id and the folder of another one in
+/// theirs.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Kin {
+    /// One of its own, with a folder and a key of its own.
+    Another,
+    /// A newer version of [`About::before`], which gets the folder and the key of that one.
+    Newer,
 }
 
 /// What a mod may do for good, in the order in which a person reads them. Sending is none of them: that is
@@ -280,9 +294,10 @@ impl<'p> Mods<'p> {
         about.ok_or(Trouble::NotFound)
     }
 
-    /// The person opens it although nobody we know signed it. It is not asked again until the file is another one.
-    pub async fn trust(&mut self, key: &Key) -> Result<(), Trouble> {
-        self.ask(Ask::Trust(key)).await.map(drop)
+    /// The person opens it although nobody we know signed it. It is not asked again until the file is another one. One that
+    /// is a newer version of nothing that they allowed is [`Trouble::Unsigned`].
+    pub async fn trust(&mut self, key: &Key, kin: Kin) -> Result<(), Trouble> {
+        self.ask(Ask::Trust { key, kin }).await.map(drop)
     }
 
     /// Only the person says this, with a key of the device. It counts at once, also for a mod that is open.

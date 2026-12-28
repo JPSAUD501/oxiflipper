@@ -7,7 +7,7 @@ use core::ops::ControlFlow;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{
     Permit,
-    mods::{About, Delete, Installed, Key, Listed, Mods, Refusal, Right, Trouble, Trust, Which},
+    mods::{About, Delete, Installed, Key, Kin, Listed, Mods, Refusal, Right, Trouble, Trust, Which},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{Ending, Needs, Stays, Told};
@@ -66,6 +66,8 @@ pub enum How {
     Asking,
     /// The person said that this one may open, although nobody we know signed it. That page said whether it transmits.
     Trusted,
+    /// The person said that it is a newer version of the one that they have.
+    Newer,
     /// The page that says that it transmits was open, and OK there is the yes for this time.
     Told,
 }
@@ -228,7 +230,13 @@ async fn open(
         return Err(Trouble::Refused(refusal));
     }
     match how {
-        How::Trusted => mods.trust(&key).await?,
+        How::Trusted => mods.trust(&key, Kin::Another).await?,
+        How::Newer => match mods.trust(&key, Kin::Newer).await {
+            Ok(()) if transmits => return Ok(Some(Asks::ToTransmit)),
+            Ok(()) => {}
+            Err(Trouble::Unsigned) => return Ok(Some(Asks::ToTrust)),
+            Err(trouble) => return Err(trouble),
+        },
         How::Asking if trust == Trust::Unknown => return Ok(Some(Asks::ToTrust)),
         How::Asking if transmits => return Ok(Some(Asks::ToTransmit)),
         How::Asking | How::Told => {}

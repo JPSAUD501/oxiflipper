@@ -88,6 +88,11 @@ enum Screen {
         under: Under,
         selected: usize,
     },
+    /// It could be a newer version of one that the person allowed, and only they can say so.
+    Newer {
+        under: Under,
+        selected: usize,
+    },
     /// It transmits, and the person knows before it opens.
     Transmits {
         under: Under,
@@ -270,6 +275,7 @@ impl Mods {
         match self.screen {
             Screen::Opening { under, .. }
             | Screen::Unknown { under, .. }
+            | Screen::Newer { under, .. }
             | Screen::Transmits { under }
             | Screen::Problem { under, .. }
             | Screen::Reason { under, .. }
@@ -300,6 +306,7 @@ impl Mods {
             Screen::Deleted { .. } => return self.after_delete(),
             Screen::Opening { under, .. }
             | Screen::Unknown { under, .. }
+            | Screen::Newer { under, .. }
             | Screen::Transmits { under }
             | Screen::Problem { under, .. }
             | Screen::NotDone { under, .. } => return self.back_to(under),
@@ -316,7 +323,7 @@ impl Mods {
         match &mut self.screen {
             Screen::Groups => self.group = leap(self.group, group_rows, touch),
             Screen::List | Screen::Manage => self.row = leap(self.row, rows, touch),
-            Screen::Unknown { selected, .. } => *selected = step(*selected, 2, touch),
+            Screen::Unknown { selected, .. } | Screen::Newer { selected, .. } => *selected = step(*selected, 2, touch),
             Screen::Item { selected } => *selected = leap(*selected, doings, touch),
             Screen::Delete { selected, fits_trash } => {
                 *selected = step(*selected, 2 + usize::from(*fits_trash), touch);
@@ -517,7 +524,9 @@ impl Mods {
             }
             Found::Asks(asks) => {
                 let under = self.under();
+                let is_like_one = self.known.as_ref().is_some_and(|known| known.about.before.is_some());
                 self.screen = match asks {
+                    Asks::ToTrust if is_like_one => Screen::Newer { under, selected: 0 },
                     Asks::ToTrust => Screen::Unknown { under, selected: 0 },
                     Asks::ToTransmit => Screen::Transmits { under },
                 };
@@ -659,7 +668,9 @@ impl Area for Mods {
             // What a mod may do is only said with a key of the device.
             Screen::Rights { .. } => Nature { is_only_for_person: true, ..Nature::STILL },
             // So is the yes to one that nobody known signed. A program can still say no.
-            Screen::Unknown { selected, .. } => Nature { is_only_for_person: *selected == 1, ..Nature::STILL },
+            Screen::Unknown { selected, .. } | Screen::Newer { selected, .. } => {
+                Nature { is_only_for_person: *selected == 1, ..Nature::STILL }
+            }
             _ => Nature::STILL,
         }
     }
@@ -702,6 +713,14 @@ impl Area for Mods {
             Screen::Unknown { under, .. } => {
                 let under = *under;
                 self.start(under, How::Trusted)
+            }
+            Screen::Newer { under, selected: 0 } => {
+                self.screen = Screen::Unknown { under: *under, selected: 0 };
+                Change::Opened.into()
+            }
+            Screen::Newer { under, .. } => {
+                let under = *under;
+                self.start(under, How::Newer)
             }
             Screen::Transmits { under } => {
                 let under = *under;

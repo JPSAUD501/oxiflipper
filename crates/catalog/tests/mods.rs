@@ -49,6 +49,8 @@ fn item(folder: &'static str, name: &str) -> Item {
         trust: Trust::Checked,
         bytes: 2048,
         file_bytes: None,
+        folder: Text::default(),
+        before: None,
         rights,
         wiring: Wiring::default(),
         transmits: false,
@@ -110,7 +112,7 @@ impl Pretend {
                 show(items.iter().find(is_it).ok_or(Trouble::NotFound)?.about.clone());
                 Ok(Answer::Done)
             }
-            Ask::Trust(key) => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
+            Ask::Trust { key, .. } => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
             Ask::Allow { key, right, is_allowed } => {
                 self.change(key, |about| about.rights.set(*right, *is_allowed)).map(|()| Answer::Done)
             }
