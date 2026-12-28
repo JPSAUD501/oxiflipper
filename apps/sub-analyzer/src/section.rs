@@ -81,7 +81,7 @@ fn signal(sheet: &mut Sheet, said: &Said, language: Language) {
     let say = |english, portuguese| *Both { english, portuguese }.of(language);
     if let Some(frequency) = said.frequency {
         let (whole, rest) = (frequency / 1_000_000, frequency / 1_000 % 1_000);
-        sheet.add(say("Frequency", "Frequência"), format_args!("{whole}.{rest:03} MHz"));
+        sheet.number(language, say("Frequency", "Frequência"), format_args!("{whole}.{rest:03} MHz"));
     }
     if !said.preset.as_str().is_empty() {
         let preset = match Preset::named(said.preset.as_str()) {
@@ -89,7 +89,10 @@ fn signal(sheet: &mut Sheet, said: &Said, language: Language) {
             Some(Preset::Am650) => "AM650",
             Some(Preset::Fm238) => "FM238",
             Some(Preset::Fm476) => "FM476",
-            _ => said.preset.as_str().trim_start_matches("FuriHalSubGhzPreset"),
+            _ => {
+                let name = said.preset.as_str();
+                name.strip_prefix("FuriHalSubGhzPreset").unwrap_or(name)
+            }
         };
         sheet.add(say("Modulation", "Modulação"), format_args!("{preset}"));
     }
@@ -114,7 +117,7 @@ fn signal(sheet: &mut Sheet, said: &Said, language: Language) {
         sheet.add(say("Key", "Chave"), format_args!("{}", Hex(said.key())));
     }
     if let Some(pulse) = said.pace.pulse {
-        sheet.add(say("Pulse", "Pulso"), format_args!("{}", Time(pulse.into())));
+        sheet.number(language, say("Pulse", "Pulso"), format_args!("{}", Time(pulse.into())));
     }
     if let Some(baud) = said.pace.baud {
         sheet.add(say("Speed", "Velocidade"), format_args!("{baud} bps"));
@@ -161,13 +164,13 @@ fn recording(sheet: &mut Sheet, counting: &Counting, size: u32, language: Langua
     if !counting.is_over {
         sheet.add(say("Counting", "Contando"), format_args!("{}%", counting.percent(size)));
     }
-    sheet.add(say("Lasts", "Duração"), format_args!("{}", Time(counts.time)));
+    sheet.number(language, say("Lasts", "Duração"), format_args!("{}", Time(counts.time)));
     sheet.add(say("Pulses", "Pulsos"), format_args!("{}", counts.high + counts.low));
     sheet.add(say("High", "Altos"), format_args!("{}", counts.high));
     sheet.add(say("Low", "Baixos"), format_args!("{}", counts.low));
     if let Some(shortest) = counts.shortest {
-        sheet.add(say("Shortest", "Mais curto"), format_args!("{}", Time(shortest.into())));
-        sheet.add(say("Longest", "Mais longo"), format_args!("{}", Time(counts.longest.into())));
+        sheet.number(language, say("Shortest", "Mais curto"), format_args!("{}", Time(shortest.into())));
+        sheet.number(language, say("Longest", "Mais longo"), format_args!("{}", Time(counts.longest.into())));
         let rate = 1_000_000 / shortest.max(1);
         sheet.add(say("Symbols", "Símbolos"), format_args!("{rate} Hz"));
         possible(sheet, rate, ["Manchester", "PWM", "PPM"]);
@@ -190,14 +193,14 @@ fn timing(sheet: &mut Sheet, said: &Said, language: Language) {
     let pace = &said.pace;
     if let Some(pulse) = pace.pulse {
         let rate = 1_000_000 / pulse;
-        sheet.add(say("Symbol", "Símbolo"), format_args!("{}", Time(pulse.into())));
+        sheet.number(language, say("Symbol", "Símbolo"), format_args!("{}", Time(pulse.into())));
         sheet.add(say("Symbols", "Símbolos"), format_args!("{rate} Hz"));
         if pace.baud.is_none() {
             possible(sheet, rate, ["Manchester", "3-PWM", "4-PWM"]);
         }
     }
     if let Some(tenths) = pace.pulses_in_bit() {
-        sheet.add(say("In a bit", "Em um bit"), format_args!("{}.{}", tenths / 10, tenths % 10));
+        sheet.number(language, say("In a bit", "Em um bit"), format_args!("{}.{}", tenths / 10, tenths % 10));
         let encoding = match pace.encoding() {
             Some(Encoding::Nrz) => "NRZ",
             Some(Encoding::Manchester) => "Manchester",
@@ -210,19 +213,23 @@ fn timing(sheet: &mut Sheet, said: &Said, language: Language) {
     if let Some(baud) = pace.baud {
         let kilo = |value: u64| (value / 1_000, value % 1_000 / 100);
         let ((least, rest), (usual, tenth)) = (kilo(baud.into()), kilo(2 * u64::from(baud)));
-        sheet.add(say("Bit", "Bit"), format_args!("{}", Time(u64::from(1_000_000 / baud))));
-        sheet.add(say("Speed", "Velocidade"), format_args!("{}.{:02} kbps", baud / 1_000, baud % 1_000 / 10));
-        sheet.add(say("Least width", "Banda mín."), format_args!("{least}.{rest} kHz"));
-        sheet.add(say("Usual width", "Banda usual"), format_args!("{usual}.{tenth} kHz"));
+        sheet.number(language, say("Bit", "Bit"), format_args!("{}", Time(u64::from(1_000_000 / baud))));
+        sheet.number(
+            language,
+            say("Speed", "Velocidade"),
+            format_args!("{}.{:02} kbps", baud / 1_000, baud % 1_000 / 10),
+        );
+        sheet.number(language, say("Least width", "Banda mín."), format_args!("{least}.{rest} kHz"));
+        sheet.number(language, say("Usual width", "Banda usual"), format_args!("{usual}.{tenth} kHz"));
     }
     if let Some(sending) = pace.sending() {
-        sheet.add(say("One time", "Uma vez"), format_args!("{}", Time(sending.once)));
+        sheet.number(language, say("One time", "Uma vez"), format_args!("{}", Time(sending.once)));
         if let Some(all) = sending.all {
-            sheet.add(say("All times", "Todas"), format_args!("{}", Time(all.time)));
+            sheet.number(language, say("All times", "Todas"), format_args!("{}", Time(all.time)));
             if let Some(rest) = all.rest {
                 let (whole, tenth) = (rest.current / 1_000, rest.current % 1_000 / 100);
                 sheet.add(say("On the air", "No ar"), format_args!("{}%", rest.duty));
-                sheet.add(say("Takes about", "Gasta cerca"), format_args!("{whole}.{tenth} mA"));
+                sheet.number(language, say("Takes about", "Gasta cerca"), format_args!("{whole}.{tenth} mA"));
             }
         }
     }
@@ -232,14 +239,14 @@ fn range(sheet: &mut Sheet, said: &Said, language: Language) {
     let say = |english, portuguese| *Both { english, portuguese }.of(language);
     let Some(frequency) = said.frequency else { return };
     let wave = wavelength(frequency);
-    sheet.add(say("Wave", "Onda"), format_args!("{}.{} cm", wave / 10, wave % 10));
+    sheet.number(language, say("Wave", "Onda"), format_args!("{}.{} cm", wave / 10, wave % 10));
     let quarter = wave / 4;
-    sheet.add(say("Antenna", "Antena"), format_args!("{}.{} cm", quarter / 10, quarter % 10));
+    sheet.number(language, say("Antenna", "Antena"), format_args!("{}.{} cm", quarter / 10, quarter % 10));
     let names = [say("Loss, 1 m", "Perda, 1 m"), say("At 10 m", "A 10 m"), say("At 100 m", "A 100 m")];
     for (name, more) in names.into_iter().zip([0, 200, 400]) {
         let tenths = loss(frequency) + more;
         let sign = if tenths < 0 { "-" } else { "" };
-        sheet.add(name, format_args!("{sign}{}.{} dB", tenths.abs() / 10, tenths.abs() % 10));
+        sheet.number(language, name, format_args!("{sign}{}.{} dB", tenths.abs() / 10, tenths.abs() % 10));
     }
 }
 
@@ -268,7 +275,7 @@ fn key(sheet: &mut Sheet, said: &Said, language: Language) {
     }
     sheet.add(say("Different", "Diferentes"), format_args!("{} / {}", chance.different, key.len()));
     let (whole, rest) = (chance.entropy / 100, chance.entropy % 100);
-    sheet.add(say("Entropy", "Entropia"), format_args!("{whole}.{rest:02} bits"));
+    sheet.number(language, say("Entropy", "Entropia"), format_args!("{whole}.{rest:02} bits"));
     let randomness = match chance.randomness() {
         Randomness::Low => say("Low", "Baixo"),
         Randomness::Medium => say("Medium", "Médio"),

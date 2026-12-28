@@ -92,8 +92,9 @@ impl Work {
         self.file.as_ref().map_or("", |file| name_of(file.as_str(), ENDS))
     }
 
-    fn ask_name(&self, words: &'static Words) -> Change {
-        Change::Ask(Ask::Name { title: words.save, ends: ENDS, name: line(self.name()), own: self.file.clone() })
+    fn ask_name(&self, words: &'static Words, with: &mut With<'_>) -> Change {
+        let name = if self.file.is_some() { line(self.name()) } else { with.new_name(self.key.format().name) };
+        Change::Ask(Ask::Name { title: words.save, ends: ENDS, name, own: self.file.clone() })
     }
 
     /// With another name it is another file, as in Momentum, and the one that was opened stays as it was.
@@ -177,7 +178,7 @@ impl KeyCopier {
         let words = WORDS.of(with.language);
         let Some(work) = &mut self.work else { return Change::Stay };
         match (&mut self.screen, touch) {
-            (Screen::Measure, Touch::Press(Button::Ok)) => work.ask_name(words),
+            (Screen::Measure, Touch::Press(Button::Ok)) => work.ask_name(words, with),
             (Screen::Measure, Touch::Press(button) | Touch::Repeat(button)) => {
                 work.touch(button, with.turn);
                 Change::Moved
@@ -189,7 +190,7 @@ impl KeyCopier {
                 }
                 Sure::Save => {
                     self.screen = Screen::Measure;
-                    work.ask_name(words)
+                    work.ask_name(words, with)
                 }
                 Sure::Leave => self.go_home(),
             },

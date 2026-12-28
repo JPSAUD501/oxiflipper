@@ -3,11 +3,10 @@
 //! How the secrets are locked, the same in both firmwares: a key that never leaves the device, and a start that comes
 //! from the number of the chip, the PIN and some noise in the file.
 
-use hmac::{Hmac, KeyInit, Mac};
 use oxiflipper_kit::{Crypt, Device, NoKey};
-use sha2::Sha512;
 use zeroize::Zeroizing;
 
+use crate::hash::{Hash, Mac};
 use crate::keys::{BLOCK, Slot};
 
 pub const LONGEST_PIN: usize = 16;
@@ -97,14 +96,8 @@ impl Lock {
         let mut password = Zeroizing::new([0; 8 + LONGEST_PIN]);
         password[..8].copy_from_slice(&id);
         password[8..8 + pin.count].copy_from_slice(pin.as_slice());
-        let password = &password[..8 + pin.count];
-        let mut hash = Zeroizing::new([0; 64]);
-        if scheme == Scheme::Third {
-            pbkdf2::pbkdf2_hmac::<Sha512>(password, salt, 200, &mut *hash);
-        } else if let Ok(mut mac) = <Hmac<Sha512> as KeyInit>::new_from_slice(password) {
-            mac.update(salt);
-            hash.copy_from_slice(&mac.finalize().into_bytes());
-        }
+        let mac = Mac::new(Hash::SHA512, &password[..8 + pin.count]);
+        let hash = if scheme == Scheme::Third { mac.stretch(salt, 200) } else { mac.of(salt) };
         // The last place that there is room for is never taken, because of a "- 1" upstream.
         let from = usize::from(hash[63]) % (64 - BLOCK - 1);
         iv.copy_from_slice(&hash[from..from + BLOCK]);

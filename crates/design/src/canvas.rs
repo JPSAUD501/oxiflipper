@@ -185,6 +185,12 @@ impl<'f> Canvas<'f> {
         Canvas::new(self.frame, Turn::Portrait, self.moment).in_theme(self.theme)
     }
 
+    /// All of the display, as whoever turns it to have the keys on the right sees it, however it is held now. For a wide
+    /// picture that would lose its dots in portrait. What a key means there is what was [pressed](Turn::pressed).
+    pub fn landscape(&mut self) -> Canvas<'_> {
+        Canvas::new(self.frame, Turn::Landscape, self.moment)
+    }
+
     /// All of the display, as whoever holds it in landscape sees it, however it is held now. For a picture that is as wide
     /// as the display.
     pub fn sideways(&mut self) -> Canvas<'_> {

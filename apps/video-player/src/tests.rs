@@ -5,7 +5,7 @@ extern crate std;
 use std::string::String;
 use std::vec::Vec;
 
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{HOLD, Key, Turn};
 use oxiflipper_kit::{Card, Language};
 use oxiflipper_stage::{Slot, Stage};
 
@@ -33,7 +33,7 @@ fn open(file: &[u8]) -> Stage<VideoPlayer> {
 }
 
 fn shown(stage: &Stage<VideoPlayer>) -> (u32, u8) {
-    let reel = &stage.app().film.as_ref().expect("it is open").reel;
+    let reel = &stage.app().film().expect("it is open").reel;
     (reel.at(), reel.bits()[0])
 }
 
@@ -85,6 +85,22 @@ fn it_winds_and_stays_where_it_was() {
     assert_eq!(stage.samples()[samples], ((i32::from(before.1) - 128) * 256 * 24 / 25) as i16);
 }
 
+/// The picture lies along the display in portrait, and whoever turned the device to see it has the keys on the right.
+#[test]
+fn the_keys_turn_with_the_picture() {
+    let mut slot = Slot::new(Card::In(&[]));
+    slot.choose(FILE, &film(200, 1470, 44_100, 64, 128));
+    let mut stage = Stage::<VideoPlayer>::with_file(slot, FILE, Language::English, Turn::Portrait);
+    stage.press(Key::Ok);
+    let start = shown(&stage).0;
+    stage.hold(Key::Ok, HOLD);
+    let mut goes = |pressed: Key| {
+        stage.press(Turn::Portrait.key(pressed));
+        (shown(&stage).0 - start, stage.app().volume)
+    };
+    assert_eq!([Key::Right, Key::Down, Key::Up, Key::Left].map(&mut goes), [(4, 25), (4, 24), (4, 25), (0, 25)]);
+}
+
 #[test]
 fn what_is_no_video_is_told() {
     let long = |file: Vec<u8>| Vec::from(&file[..file.len() - 5]);
@@ -99,5 +115,5 @@ fn what_is_no_video_is_told() {
         assert_eq!(String::from(name), std::format!("{wrong:?}"));
     }
     let stage = open(&long(film(3, 1_000, 8_000, 64, 128)));
-    assert_eq!(stage.app().film.as_ref().map(|film| film.reel.video.frames), Some(2));
+    assert_eq!(stage.app().film().map(|film| film.reel.video.frames), Some(2));
 }

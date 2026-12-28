@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Files, Trouble};
+use oxiflipper_kit::{Files, GameOver, Trouble};
 
 use crate::Best;
 
@@ -27,6 +27,11 @@ impl Record {
 
     pub const fn is_beaten_by(&self, score: u32) -> bool {
         score > self.before
+    }
+
+    /// How a game with this many ends. It is asked after [`Record::keep`], because the card may know of a better one.
+    pub const fn ending(&self, score: u32) -> GameOver {
+        GameOver::scored(score, self.before)
     }
 
     /// The game with this many is over for good, and the next one has it to beat.

@@ -133,25 +133,8 @@ impl<'a> View<'a> {
         };
         let canvas = &mut canvas.plain_if(self.is_plain());
         let portrait = canvas.is_portrait();
-        let mut area = canvas.area();
-        if let (Some(tabs), false) = (&self.tabs, portrait) {
-            let place = area.take_left(15);
-            tabs.draw(&mut canvas.part(place));
-            area.take_left(1);
-        }
-        let mut foot = Area::new(0, 0, 0, 0);
-        self.foot(content, portrait, &mut |part| foot = area.take_bottom(part.height(canvas)));
-        if portrait {
-            if let Some(status) = &self.status {
-                let place = area.take_top(11);
-                status.draw(&mut canvas.part(place));
-            }
-            if let Some(tabs) = &self.tabs {
-                let place = area.take_top(14);
-                tabs.draw(&mut canvas.part(place));
-            }
-        }
-        self.title(content, canvas, &mut area);
+        let [mut area, foot] = self.places(content, canvas);
+        // Not among the places: an app that draws its own picture would carry it too.
         if !self.pins.is_empty() && (portrait || !matches!(content, Content::Pad(_))) {
             let place = area.take_top(pins::holes_height(area.width));
             pins::draw_holes(&mut canvas.part(place), &|pin| self.pins.contains(&pin));
@@ -199,6 +182,42 @@ impl<'a> View<'a> {
         }
         // After the words, because what they look like decides what OK may do.
         self.foot(content, portrait, &mut |part| part.draw(&mut canvas.part(foot)));
+    }
+
+    /// Draws what is around the picture and the words of a message, and gives the place for those. It is for an app that
+    /// draws that part itself, and has nothing in it of all the other contents, which an app would have a copy of.
+    pub fn draw_around(&self, canvas: &mut Canvas<'_>) -> Area {
+        let [mut area, foot] = self.places(&self.content, canvas);
+        if let Content::Message(message) = &self.content {
+            message.draw_progress(canvas, &mut area);
+        }
+        self.foot(&self.content, canvas.is_portrait(), &mut |part| part.draw(&mut canvas.part(foot)));
+        area
+    }
+
+    /// Draws what is over the content, and beside it, and gives the place for the content and that for the foot.
+    fn places(&self, content: &Content<'_>, canvas: &mut Canvas<'_>) -> [Area; 2] {
+        let portrait = canvas.is_portrait();
+        let mut area = canvas.area();
+        if let (Some(tabs), false) = (&self.tabs, portrait) {
+            let place = area.take_left(15);
+            tabs.draw(&mut canvas.part(place));
+            area.take_left(1);
+        }
+        let mut foot = Area::new(0, 0, 0, 0);
+        self.foot(content, portrait, &mut |part| foot = area.take_bottom(part.height(canvas)));
+        if portrait {
+            if let Some(status) = &self.status {
+                let place = area.take_top(11);
+                status.draw(&mut canvas.part(place));
+            }
+            if let Some(tabs) = &self.tabs {
+                let place = area.take_top(14);
+                tabs.draw(&mut canvas.part(place));
+            }
+        }
+        self.title(content, canvas, &mut area);
+        [area, foot]
     }
 
     /// Whether something here acts on the thing in the title.

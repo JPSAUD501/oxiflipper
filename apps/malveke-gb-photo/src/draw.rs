@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Line, Weight, drawing};
+use oxiflipper_kit::{Mark, draw_key};
 
 use crate::{
     photo::{HEIGHT, Photo, WIDTH},
@@ -9,7 +10,6 @@ use crate::{
 
 const BEFORE: Drawing = drawing!("..#" ".##" "###" ".##" "..#");
 const AFTER: Drawing = drawing!("#.." "##." "###" "##." "#..");
-const DOWN: Drawing = drawing!("#####" ".###." "..#..");
 
 /// How far a step of Up and Down goes over a picture that is larger than the display.
 const STEP: usize = 8;
@@ -65,8 +65,9 @@ impl Shown<'_> {
         let middle = (HALF.0 + 4 + canvas.width()) / 2;
         self.write_count(middle, 5, canvas);
         canvas.write(self.state(), middle, 21, Align::Center, Weight::Regular);
-        write_larger(middle, 38, canvas);
-        canvas.write(self.words.ok_saves, middle, 51, Align::Center, Weight::Regular);
+        // Down shows every dot of the camera.
+        draw_key(canvas, (Mark::Down, "1:1"), middle, 38, Align::Center);
+        draw_key(canvas, (Mark::Ok, self.words.save), middle, 51, Align::Center);
     }
 
     fn draw_half_tall(&self, canvas: &mut Canvas<'_>) {
@@ -74,8 +75,8 @@ impl Shown<'_> {
         self.write_count(middle, 2, canvas);
         self.draw_half(0, 15, canvas);
         canvas.write(self.state(), middle, 78, Align::Center, Weight::Regular);
-        write_larger(middle, 100, canvas);
-        canvas.write(self.words.ok_saves, middle, 115, Align::Center, Weight::Regular);
+        draw_key(canvas, (Mark::Down, "1:1"), middle, 100, Align::Center);
+        draw_key(canvas, (Mark::Ok, self.words.save), middle, 115, Align::Center);
     }
 
     /// Between the arrows that go to the others.
@@ -129,12 +130,4 @@ impl Shown<'_> {
         canvas.write(self.count().as_str(), 0, y, Align::Left, Weight::Regular);
         canvas.write(self.state(), canvas.width(), y, Align::Right, Weight::Regular);
     }
-}
-
-/// Down shows every dot of the camera.
-fn write_larger(middle: i32, y: i32, canvas: &mut Canvas<'_>) {
-    const TEXT: &str = "1:1";
-    let width = Weight::Regular.width(TEXT);
-    canvas.draw(&DOWN, middle - (width + 8) / 2, y + 3);
-    canvas.write(TEXT, middle - (width + 8) / 2 + 8, y, Align::Left, Weight::Regular);
 }

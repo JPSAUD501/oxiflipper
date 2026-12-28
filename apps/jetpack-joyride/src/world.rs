@@ -2,7 +2,8 @@
 
 //! All that flies, runs and goes by, with no time and no display in it. It goes on in steps of a dot. The numbers are
 //! from the ledger, which has them from Momentum's game. A place is the top left corner of a thing, and a thing that
-//! comes in from the right is still beside the display.
+//! comes in from the right is still beside the display. Upright the hall is higher, and what is over that of Momentum has a
+//! place under zero, so the floor and all that is on it stay the same.
 
 use oxiflipper_kit::Random;
 
@@ -17,6 +18,8 @@ pub const IN_SIGHT: i32 = 128;
 const COIN: i32 = 7;
 /// From one coin to the next.
 const APART: i32 = 8;
+/// As much as there is between the highest place of a flyer and the floor.
+const SMOKE: usize = 56;
 /// Steps for each metre.
 pub const METER: u32 = 10;
 
@@ -94,6 +97,8 @@ impl<T: Copy, const ROOM: usize> Few<T, ROOM> {
 
 #[derive(Clone)]
 pub struct World {
+    /// How much higher the hall is than Momentum's.
+    pub higher: i32,
     /// The top of the flyer.
     pub y: i32,
     speed: f32,
@@ -104,7 +109,7 @@ pub struct World {
     flying: Few<Place, 30>,
     rockets: Few<Place, 5>,
     scientists: Few<Scientist, 6>,
-    smoke: Few<Place, 32>,
+    smoke: Few<Place, SMOKE>,
     on_wall: Few<(OnWall, i32), 3>,
 }
 
@@ -147,7 +152,7 @@ impl Scientist {
         self.pace <= 2
     }
 
-    fn knocked(self, smoke: &Few<Place, 32>) -> Self {
+    fn knocked(self, smoke: &Few<Place, SMOKE>) -> Self {
         let is_under = |smoke: Place| {
             (self.x..=self.x + 2 * Self::WIDTH).contains(&(2 * smoke.x)) && (LOWEST..=63).contains(&smoke.y)
         };
@@ -181,6 +186,7 @@ const fn is_hit(flyer: i32, rocket: Place) -> bool {
 impl World {
     pub const fn new() -> Self {
         Self {
+            higher: 0,
             y: 32,
             speed: 0.0,
             distance: 0,
@@ -190,6 +196,15 @@ impl World {
             scientists: Few::new(),
             smoke: Few::new(),
             on_wall: Few::new(),
+        }
+    }
+
+    /// The device was turned. What flew is gone, and before the first step the flyer is in the middle.
+    pub fn fit(&mut self, higher: i32) {
+        if higher != self.higher {
+            self.higher = higher;
+            self.y = if self.distance == 0 { 32 - higher / 2 } else { self.y.max(-higher) };
+            (self.flying, self.rockets) = (Few::new(), Few::new());
         }
     }
 
@@ -245,9 +260,9 @@ impl World {
     /// The height is a whole number, and what is left over is lost each time, toward the top.
     fn fly(&mut self, is_up: bool) {
         self.speed += if is_up { -0.4 } else { 0.3 };
-        self.y = (self.y as f32 + self.speed) as i32;
-        if !(0..=LOWEST).contains(&self.y) {
-            (self.y, self.speed) = (self.y.clamp(0, LOWEST), 0.0);
+        self.y = ((self.y + self.higher) as f32 + self.speed) as i32 - self.higher;
+        if !(-self.higher..=LOWEST).contains(&self.y) {
+            (self.y, self.speed) = (self.y.clamp(-self.higher, LOWEST), 0.0);
         }
     }
 
@@ -267,10 +282,13 @@ impl World {
                 1 => Shape::Wave,
                 _ => Shape::Slope,
             };
-            self.add(New::Coins(shape, random.below(24) as i32, random.below(16) as i32));
+            let down = random.below((24 + self.higher) as u32) as i32 - self.higher;
+            self.add(New::Coins(shape, down, random.below(16) as i32));
         }
-        if self.distance.is_multiple_of(rocket_gap(self.distance)) && random.below(2) == 0 {
-            self.add(New::Rocket(random.below(52) as i32));
+        // Twice as many where there is twice as much room to get past them.
+        let is_higher = self.higher > 0;
+        if self.distance.is_multiple_of(rocket_gap(self.distance)) && (is_higher || random.below(2) == 0) {
+            self.add(New::Rocket(random.below((52 + self.higher) as u32) as i32 - self.higher));
         }
         let free = self.scientists.0.iter().filter(|place| place.is_none()).count();
         if (0..free).any(|_| random.below(100) == 0) {
@@ -310,7 +328,7 @@ impl World {
         // As the front half of one counts for 21 dots, one that is farther away than that is over before.
         let next = |other: &Place| rocket.x - other.x < 21;
         let at_once = |rocket: Place| Place { x: 45, ..rocket };
-        (0..=LOWEST).any(|flyer| {
+        (-self.higher..=LOWEST).any(|flyer| {
             let mut all = self.rockets.all().filter(next).chain([rocket]);
             !all.any(|rocket| is_hit(flyer, at_once(rocket)))
         })

@@ -20,11 +20,12 @@ mod tests;
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Icon, Key, Line, List, Message, Name, Page, Picture as Beside, Question, Row,
-    Scroll, Signal, Touch, Turn, View, step,
+    Scroll, Signal, Touch, Turn, View, step, within,
 };
 use oxiflipper_e0c6s46::{Rom, RomFault};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Clock, Fault, Group, Language, Origin, Scene, Trouble, With, file_named,
+    About, Answer, App, Ask, Both, Change, Clock, Group, Language, NotSaved, Origin, Scene, Trouble, With, file_named,
+    try_again,
 };
 
 use draw::Layout;
@@ -237,12 +238,13 @@ impl Tamagotchi {
         }
         let is_called = self.voice.give(with.sound) == Said::Unheard
             && self.called.is_none_or(|called| with.now.wrapping_sub(called) >= CALLS);
-        if self.tapped.is_some_and(|(_, since)| with.now.wrapping_sub(since) >= TAP) {
+        let is_tapped = self.tapped.is_some_and(|(_, since)| with.now.wrapping_sub(since) >= TAP);
+        if is_tapped {
             self.tapped = None;
-            self.press();
+            self.toy.press(self.buttons());
         }
         let picture = self.toy.picture();
-        let is_new = core::mem::replace(&mut self.shown, picture) != picture;
+        let is_new = core::mem::replace(&mut self.shown, picture) != picture || is_tapped;
         let had_trouble = matches!(self.saved, Saved::Not(_));
         if with.now.wrapping_sub(self.tried) >= SAVES {
             self.save(with);
@@ -260,14 +262,13 @@ impl Tamagotchi {
         }
     }
 
-    /// Gives the toy all of the keys that are down.
-    fn press(&mut self) {
+    /// All of the keys of the toy that are down.
+    fn buttons(&self) -> Buttons {
         let is_down =
             |key: Key| self.down >> key as usize & 1 != 0 || self.tapped.is_some_and(|(tapped, _)| tapped == key);
         let layout = self.layout();
         let buttons = Key::ALL.into_iter().filter(|key| is_down(*key)).map(|key| layout.buttons(key));
-        let buttons = buttons.fold(Buttons::NONE, Buttons::and);
-        self.toy.press(buttons);
+        buttons.fold(Buttons::NONE, Buttons::and)
     }
 
     /// The one that is seen. Held upright the device has one of its own, with the keys of the usual ones.
@@ -285,8 +286,9 @@ impl Tamagotchi {
             Touch::Release(key) => self.down &= !(1 << key as usize),
             _ => return change,
         }
-        self.press();
-        change
+        self.toy.press(self.buttons());
+        // Upright its keys are on the screen too.
+        if matches!(change, Change::Stay) { Change::Progress } else { change }
     }
 
     /// The rows of the list.
@@ -300,7 +302,7 @@ impl Tamagotchi {
     fn touch_list(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
         let is_left = touch == Touch::Press(Key::Left);
         let is_change = is_ok || is_left || touch == Touch::Press(Key::Right);
-        match self.entries().nth(self.selected) {
+        match self.entries().nth(within(self.selected, self.entries().count())) {
             Some(Entry::Speed) if is_change => {
                 self.toy.speed = if is_left { self.toy.speed.slower() } else { self.toy.speed.faster() };
                 Change::Moved
@@ -310,10 +312,10 @@ impl Tamagotchi {
                 Change::Moved
             }
             Some(Entry::GoOn) if is_ok => self.go_on(with),
-            Some(Entry::Save) if is_ok => {
+            Some(Entry::Save | Entry::NotSaved(_)) if is_ok => {
                 self.on_card.0 = None;
                 self.save(with);
-                Change::Says(if matches!(self.saved, Saved::Not(_)) { Signal::Failed } else { Signal::Done })
+                NotSaved::tried_again(!matches!(self.saved, Saved::Not(_)))
             }
             Some(Entry::Keys) if is_ok => {
                 self.screen = Screen::Keys(Scroll::default());
@@ -356,7 +358,7 @@ impl Tamagotchi {
             }
             Waiting::WrongSize => (warning(words.wrong, words.wrong_size), words.choose),
             Waiting::WrongContent => (warning(words.wrong, words.wrong_content), words.choose),
-            Waiting::Card(trouble) => (trouble.message(language), words.try_again),
+            Waiting::Card(trouble) => (trouble.message(language), try_again(language).label),
             Waiting::Broken => (warning(words.broken, words.broken_body), words.new_egg),
             Waiting::Stopped => (warning(words.stopped, words.stopped_body), words.open_again),
         };
@@ -386,9 +388,7 @@ impl Tamagotchi {
                         Saved::NotYet | Saved::Not(_) => row,
                     }
                 }
-                Some(Entry::NotSaved(trouble)) => {
-                    Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading)
-                }
+                Some(Entry::NotSaved(trouble)) => NotSaved::Card(trouble).row(language),
                 Some(Entry::Keys) => Row::of(Action::press(words.keys)).detail(Detail::More),
                 Some(Entry::NewEgg) => Row::of(Action::press(words.new_egg)).detail(Detail::More),
             });
@@ -403,7 +403,7 @@ impl Tamagotchi {
         for (_, name) in words.icons.iter().enumerate().filter(|(icon, _)| self.shown.is_lit(*icon)) {
             title = Line::from_format(format_args!("{}, {name}", title.as_str()));
         }
-        let picture = |canvas: &mut Canvas<'_>| draw::draw(&self.shown, self.layout, canvas);
+        let picture = |canvas: &mut Canvas<'_>| draw::draw(&self.shown, self.layout, self.buttons(), canvas);
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }
 }
@@ -432,29 +432,32 @@ impl App for Tamagotchi {
 
     const SCENES: &'static [Scene] = scenes::ALL;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
+    const CLOSED: Option<Self> = Some(Self {
+        rom: Rom::EMPTY,
+        toy: Toy::new(0),
+        voice: Voice::new(),
+        screen: Screen::Waiting(Waiting::NoRom),
+        selected: 0,
+        shown: Picture::EMPTY,
+        layout: Layout::Big,
+        turn: Turn::Landscape,
+        down: 0,
+        tapped: None,
+        saved: Saved::NotYet,
+        on_card: (None, Layout::Big),
+        tried: 0,
+        called: None,
+    });
+
+    fn begin(&mut self, file: Option<&str>, with: &mut With<'_>) {
         let layout = save::open_layout(with.files);
-        let mut app = Self {
-            rom: Rom::EMPTY,
-            toy: Toy::new(with.now),
-            voice: Voice::new(),
-            screen: Screen::Waiting(Waiting::NoRom),
-            selected: 0,
-            shown: Picture::EMPTY,
-            layout,
-            turn: with.turn,
-            down: 0,
-            tapped: None,
-            saved: Saved::NotYet,
-            on_card: (None, layout),
-            tried: with.now,
-            called: None,
-        };
+        (self.layout, self.on_card.1) = (layout, layout);
+        (self.turn, self.tried) = (with.turn, with.now);
+        self.toy.go_on_from(with.now);
         match file {
-            Some(file) => app.take_rom(file, with),
-            None => app.start(with),
+            Some(file) => self.take_rom(file, with),
+            None => self.start(with),
         };
-        app
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -485,7 +488,7 @@ impl App for Tamagotchi {
             }
             Screen::NotSaved(trouble) => {
                 let content = Content::Message(trouble.message(language));
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 show(&View { action, back: Some(words.leaves), ..View::new(words.not_saved, content) });
             }
         }
@@ -500,7 +503,7 @@ impl App for Tamagotchi {
                 let change = self.live(with);
                 if matches!(self.screen, Screen::Covered) {
                     (self.screen, self.tapped) = (Screen::Pet, Some((key, with.now)));
-                    self.press();
+                    self.toy.press(self.buttons());
                     return Change::Moved;
                 }
                 change

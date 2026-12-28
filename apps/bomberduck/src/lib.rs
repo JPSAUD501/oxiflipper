@@ -11,9 +11,11 @@ mod game;
 mod icon;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step};
+use oxiflipper_design::{
+    Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step, within,
+};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
 };
 
 use draw::draw;
@@ -155,9 +157,7 @@ impl Bomberduck {
                 show(Row::fact(words.furthest, number(self.furthest.max(self.game.level)).as_str()));
             }
             Some(Entry::HowToPlay) => show(Row::of(Action::press(words.how_to_play))),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let title = match end {
@@ -281,12 +281,13 @@ impl App for Bomberduck {
             }
             State::Stopped(menu) => *menu,
         };
+        let count = self.entries(menu.end).count();
         if !is_ok {
-            let selected = step(menu.selected, self.entries(menu.end).count(), touch);
+            let selected = step(menu.selected, count, touch);
             self.state = State::Stopped(Menu { selected, ..menu });
             return Change::Moved;
         }
-        match self.entries(menu.end).nth(menu.selected) {
+        match self.entries(menu.end).nth(within(menu.selected, count)) {
             Some(Entry::GoOn) => self.go_on(with),
             Some(Entry::TryAgain | Entry::NextLevel) => self.begin(self.game.level, with),
             Some(Entry::NewGame) => {
@@ -296,6 +297,10 @@ impl App for Bomberduck {
             Some(Entry::HowToPlay) => {
                 self.state = State::Reading(menu, Scroll::default());
                 Change::Opened
+            }
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }

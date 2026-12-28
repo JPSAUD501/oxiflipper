@@ -16,7 +16,6 @@ pub struct Words {
     pub go_on: &'static str,
     /// From zero.
     pub new_game: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -32,7 +31,6 @@ pub const WORDS: Both<Words> = Both {
         paused: "Paused",
         go_on: "Go on",
         new_game: "New game",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         name: "Jogo da velha",
@@ -46,6 +44,5 @@ pub const WORDS: Both<Words> = Both {
         paused: "Em pausa",
         go_on: "Continuar",
         new_game: "Novo jogo",
-        not_saved: "Não salvo",
     },
 };

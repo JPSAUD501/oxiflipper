@@ -258,6 +258,8 @@ struct Play {
     shell: Shell<Stage>,
     random: Random,
     now: u32,
+    /// How much time passes from one turn to the next.
+    pace: u32,
     going: Option<Going>,
     beside: Vec<Going>,
     jobs: u32,
@@ -286,6 +288,7 @@ impl Play {
             shell: Shell::new(Stage { system: scene, scene: 0, next, turns: turns.clone() }, settings),
             random: Random(seed),
             now: 0,
+            pace: 10,
             going: None,
             beside: Vec::new(),
             jobs: 0,
@@ -305,7 +308,7 @@ impl Play {
             let is_wanted = self.shell.wants(number);
             assert!(!is_wanted || self.shell.app().place() == going.order.place, "it is for another screen");
             let ending = if !is_wanted {
-                going.takes = going.takes.saturating_sub(10);
+                going.takes = going.takes.saturating_sub(self.pace);
                 (going.takes == 0).then_some(Ending::Stopped)
             } else if self.is_ending {
                 self.go_on(&going.order.work, number)
@@ -329,7 +332,7 @@ impl Play {
         for mut going in core::mem::take(&mut self.beside) {
             let number = going.order.number;
             if !self.shell.wants(number) {
-                going.takes = going.takes.saturating_sub(10);
+                going.takes = going.takes.saturating_sub(self.pace);
                 if going.takes == 0 {
                     self.shell.tell(number, Told::Over(Ending::Stopped));
                     continue;
@@ -440,12 +443,22 @@ impl Play {
     }
 
     fn wait(&mut self, milliseconds: u32) {
-        for _ in 0..milliseconds / 10 {
-            self.now += 10;
+        for _ in 0..milliseconds / self.pace {
+            self.now += self.pace;
             self.shell.tick(self.now);
             self.run();
             self.look_for_what_goes_on();
         }
+    }
+
+    /// Until all that was said is gone. What a key did is over soon, and then the shell is asked as seldom as it allows,
+    /// because most of the time of this test is spent here.
+    fn settle(&mut self) {
+        const SOON: u32 = 500;
+        self.wait(SOON);
+        self.pace = 100;
+        self.wait(Self::SEEN - SOON);
+        self.pace = 10;
     }
 
     /// The screen never says that something goes on when nothing does.
@@ -604,7 +617,7 @@ impl Play {
         self.down(Key::Back);
         self.wait(time);
         self.up(Key::Back);
-        self.wait(Self::SEEN);
+        self.settle();
     }
 
     /// What Back cannot stop comes to its end.
@@ -613,7 +626,7 @@ impl Play {
             && let Some(going) = self.going.take()
         {
             self.shell.tell(going.order.number, Told::Over(Ending::Done));
-            self.wait(Self::SEEN);
+            self.settle();
         }
     }
 
@@ -622,7 +635,7 @@ impl Play {
         /// The deepest way is that into a file of an NFC card, which has nine screens under it.
         const MOST: usize = 16;
         self.is_ending = false;
-        self.wait(Self::SEEN);
+        self.settle();
         for at in 0..MOST {
             self.finish();
             let before = self.read();
