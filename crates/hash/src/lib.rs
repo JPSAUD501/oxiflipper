@@ -92,10 +92,44 @@ impl Sha256 {
     }
 }
 
+fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
+    if cfg!(feature = "small") { round_by_round(state, block) } else { sixteen_at_a_time(state, block) }
+}
+
+fn round_by_round(state: &mut [u32; 8], block: &[u8; 64]) {
+    let mut words = [0; 16];
+    for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
+        *word = u32::from_be_bytes(*bytes);
+    }
+    let [mut a, mut b, mut c, mut d, mut e, mut f, mut g, mut h] = *state;
+    for (round, constant) in ROUNDS.iter().enumerate() {
+        let word = words[round % 16];
+        let choice = (e & f) ^ (!e & g);
+        let majority = (a & b) ^ (a & c) ^ (b & c);
+        let first = h
+            .wrapping_add(e.rotate_right(6) ^ e.rotate_right(11) ^ e.rotate_right(25))
+            .wrapping_add(choice)
+            .wrapping_add(*constant)
+            .wrapping_add(word);
+        let second = (a.rotate_right(2) ^ a.rotate_right(13) ^ a.rotate_right(22)).wrapping_add(majority);
+        (h, g, f, e) = (g, f, e, d.wrapping_add(first));
+        (d, c, b, a) = (c, b, a, first.wrapping_add(second));
+
+        let (older, newer) = (words[(round + 1) % 16], words[(round + 14) % 16]);
+        words[round % 16] = word
+            .wrapping_add(older.rotate_right(7) ^ older.rotate_right(18) ^ (older >> 3))
+            .wrapping_add(words[(round + 9) % 16])
+            .wrapping_add(newer.rotate_right(17) ^ newer.rotate_right(19) ^ (newer >> 10));
+    }
+    for (word, new) in state.iter_mut().zip([a, b, c, d, e, f, g, h]) {
+        *word = word.wrapping_add(new);
+    }
+}
+
 /// Sixteen rounds are written out, and gone through four times. So every word has a register or a place of its own, and
 /// nothing is moved from one round to the next. That takes 1 KB more than a loop over each round and a third of the time,
 /// and a person waits for the hash of each part of the firmware that comes from the card.
-fn compress(state: &mut [u32; 8], block: &[u8; 64]) {
+fn sixteen_at_a_time(state: &mut [u32; 8], block: &[u8; 64]) {
     let mut words = [0; 16];
     for (word, bytes) in words.iter_mut().zip(block.as_chunks().0) {
         *word = u32::from_be_bytes(*bytes);
@@ -160,6 +194,15 @@ mod tests {
     use super::*;
 
     proptest! {
+        #[test]
+        fn the_small_way_gives_what_the_fast_one_does(state: [u32; 8], block in prop::array::uniform32(any::<[u8; 2]>())) {
+            let (mut small, mut fast) = (state, state);
+            let block = block.as_flattened().try_into().expect("64 bytes");
+            round_by_round(&mut small, block);
+            sixteen_at_a_time(&mut fast, block);
+            prop_assert_eq!(small, fast);
+        }
+
         #[test]
         fn the_hash_is_that_of_another_program(bytes in prop::collection::vec(any::<u8>(), 0..300), cut in 0usize..300) {
             let (first, second) = bytes.split_at(cut.min(bytes.len()));

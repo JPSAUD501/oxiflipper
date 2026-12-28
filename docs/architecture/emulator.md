@@ -92,7 +92,7 @@ The ones from 115 on are about the time that an answer of a card takes:
 
 [`run.py`](../../scripts/platform-test/run.py) presses the six keys on every screen that they reach, in both languages and both ways to hold it, and says for each screen how much of the stack was left, how long the other tasks waited for a turn, when the picture answered and what Back does. It has no list of screens: it reads their words from the picture, with the letters of the design system, so a new area is walked as soon as the menu has it. Its top says when it fails. What it cannot say:
 
-- **How long a turn takes on a chip.** An instruction counts 16 ns, and flash, a multiplication and a division take longer on one. The wire to the display is added, and nothing else that a turn waits for. So 8 ms here are more there.
+- **How long a turn takes on a chip.** An instruction counts 16 ns, and flash, a multiplication and a division take longer on one. What a turn waits for is not in it. So 8 ms here are more there.
 - **What only comes from outside,** such as a card at the reader, a phone, or an SD card that is pulled out.
 - **What it leaves out:** what sends, writes or erases, by its words. What comes after such a key is not walked, and the list at the end says where that is.
 - **How deep the stack can get.** It says how deep it got. `cargo budget` works out the rest.

@@ -46,7 +46,7 @@ use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_ui::{
-    Ending, Language, Order, SdCard, Settings, Shell, Told, Work as _,
+    self as ui, Area, Door, Ending, Language, NotHere, Order, PartId, SdCard, Settings, Shell, Stays, Told, Work as _,
     oxi::{ProblemCode, ScreenSays},
 };
 use oxiflipper_update::Workspace;
@@ -201,7 +201,7 @@ use ports::{
 use rooms::{Rooms, Shelves};
 use shared::Shared;
 
-type App = System<Rooms>;
+type App = System<InProgram>;
 
 /// What each run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
@@ -426,7 +426,7 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<App> {
     let place = unsafe { &mut *place.as_ptr() };
     let shell = Shell::new_in(
         place,
-        || App::new(Rooms(Shelves::start(arena, &made::MANIFEST))),
+        || App::new(InProgram(Rooms(Shelves::start(arena, &made::MANIFEST)))),
         Settings::new(Language::English, Turn::Landscape),
     );
     shell.start_up(millis(Instant::now()));
@@ -467,6 +467,47 @@ async fn hold_the_card(keeper: &'static card::Keeper) {
             drop(files);
             REPORT.has_card.store(0, Relaxed);
         }
+    }
+}
+
+/// The memory of the device, with the code of every area in the program: the card of this trial has no parts.
+struct InProgram(Rooms);
+
+type Place<T> = <Rooms as ui::Memory>::Place<T>;
+type Away<T> = <Rooms as ui::Memory>::Away<T>;
+
+impl ui::Memory for InProgram {
+    type Place<T: Stays> = Place<T>;
+    type Away<T: Stays> = Away<T>;
+    type Code<A: Area> = &'static dyn Door<A>;
+    type Extra<T: Stays + Default> = ui::Own<T>;
+
+    fn place<T: Stays + Default>(&mut self) -> Result<Place<T>, NotHere> {
+        self.0.place()
+    }
+
+    fn first<T: Stays + Default>(&mut self) -> Place<T> {
+        self.0.first()
+    }
+
+    fn code<A: Area>(&mut self, part: PartId) -> Result<&'static dyn Door<A>, NotHere> {
+        Ok(A::code(part.part))
+    }
+
+    fn put_away<T: Stays, U: Stays>(
+        &mut self,
+        room: Place<T>,
+        held: Place<U>,
+    ) -> Result<(Away<T>, Away<U>), (Place<T>, Place<U>)> {
+        self.0.put_away(room, held)
+    }
+
+    fn bring_back<T: Stays, U: Stays>(
+        &mut self,
+        room: Away<T>,
+        held: Away<U>,
+    ) -> Result<(Place<T>, Place<U>), ((Away<T>, Away<U>), NotHere)> {
+        self.0.bring_back(room, held)
     }
 }
 

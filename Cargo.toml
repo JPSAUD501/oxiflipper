@@ -279,7 +279,7 @@ opt-level = "z"
 [profile.rescue.package.oxiflipper-hash]
 opt-level = "z"
 
-# What is in an app or in a part has little to put through it, and little room.
+# What an app or a part puts through it is short, and there is little room.
 [profile.apps.package.oxiflipper-hash]
 opt-level = "z"
 

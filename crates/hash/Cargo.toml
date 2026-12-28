@@ -7,6 +7,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# SHA-256 takes 1 KB less and three times as long. For what has little room and little to put through it, such as an app.
+small = []
+
 [dev-dependencies]
 oxiflipper-golden.workspace = true
 proptest.workspace = true

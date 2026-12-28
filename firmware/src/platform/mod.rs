@@ -31,8 +31,8 @@ pub mod presence;
 pub mod region;
 #[expect(dead_code, reason = "no area that is open takes the radio")]
 pub mod roles;
+pub mod rooms;
 pub mod settings;
 #[expect(dead_code, reason = "the shell does not ask what to wear yet")]
 pub mod theme;
-pub mod rooms;
 pub mod trash;

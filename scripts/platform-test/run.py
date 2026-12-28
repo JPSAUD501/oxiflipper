@@ -12,10 +12,10 @@ them. What it did not get to is counted at the end, and never taken for good.
 Each screen has a line with
 
     stack     how many bytes of it were never used, from the start to here by the shortest way
-    wait      the longest time for which no other task had a turn: the instructions, at 16 ns each, and the wire to the
-              display, 2.1 ms for a picture, which the emulator does not count. A real core takes more for each
-              instruction, so this finds what is too slow by far, and not what is only just within it
-    answer    from the key to the first picture that is another one, with the wire
+    wait      the longest time for which no other task had a turn: the instructions, at 16 ns each. A real core takes
+              more for each of them, so this finds what is too slow by far, and not what is only just within it
+    answer    from the key to the first picture that is another one, with the 2.1 ms of the wire to the display, which
+              the emulator does not count
     back      the key that leaves it, and the number of the screen where that leads
 
 It fails when less than 2 KB of the stack is left, when something waits for more than 8 ms, when Back and a held Back
@@ -39,7 +39,7 @@ from collections.abc import Iterator
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
 
-from machine import BROKEN, CRASHED, Failure, Wait, write_png
+from machine import BROKEN, CRASHED, Failure, write_png
 from walk import LANGUAGES, MS, Limits, Walk, said
 
 LIMITS = Limits(stack=2048, wait=8 * MS)
@@ -64,7 +64,7 @@ def told(walk: Walk) -> Iterator[str]:
     ended = "it ended" if walk.not_tried else "nothing was left to try"
     yield f"== {walk.name}: {len(walk.screens)} screens, {ended} after {walk.steps} steps"
     if walk.start:
-        wait = milliseconds(walk.start.wait.whole())
+        wait = milliseconds(walk.start.wait)
         yield f"The start: {walk.start.stack} bytes of the stack left, {wait} ms the longest wait"
     if walk.keys:
         yield f"To get there from a cold start: {said(walk.keys)}. Every way below begins with that"
@@ -78,7 +78,7 @@ def told(walk: Walk) -> Iterator[str]:
         keys = said(screen.keys[len(walk.keys) :])
         moves = ", moves" if screen.moves else ""
         yield (
-            f"{screen.number:>4}  {screen.stack:>6} {milliseconds(screen.wait.whole()):>5} {answer:>6}  {back:<15} "
+            f"{screen.number:>4}  {screen.stack:>6} {milliseconds(screen.wait):>5} {answer:>6}  {back:<15} "
             f"{screen.name}{moves} ({keys})"
         )
     if walk.others:
@@ -123,7 +123,7 @@ def main() -> int:
         if not kinds:
             parser.error(f"{given.only} is not a language and a way to hold it, such as pt-BR,portrait")
 
-    longest, least, faults, steps = Wait(0, 0), sys.maxsize, 0, 0
+    longest, least, faults, steps = 0, sys.maxsize, 0, 0
     with ProcessPoolExecutor(given.at_once, max_tasks_per_child=1) as walks:
         card = given.card and given.card.absolute()
         going = [walks.submit(walked, given.firmware.absolute(), card, *kind, given.steps) for kind in kinds]
@@ -134,13 +134,13 @@ def main() -> int:
             if given.pictures:
                 keep_pictures(walk, given.pictures)
             looks = [look for look in (walk.start, *walk.screens) if look]
-            longest = max(longest, *(look.wait for look in looks), key=Wait.whole)
+            longest = max(longest, *(look.wait for look in looks))
             least = min(least, *(look.stack for look in looks))
             faults += len(walk.faults)
             steps += walk.steps
     print(
-        f"In all: {steps} steps, at least {least} bytes of the stack left, {milliseconds(longest.whole())} ms "
-        f"the longest wait ({milliseconds(longest.work)} of work, {milliseconds(longest.wire)} of the wire), "
+        f"In all: {steps} steps, at least {least} bytes of the stack left, {milliseconds(longest)} ms the longest "
+        f"wait, "
         f"{faults} faults"
     )
     return CRASHED if faults else 0

@@ -423,7 +423,10 @@ fn take_place(arena: &'static Arena) -> Place {
     mem::forget(block);
     // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
     let place = unsafe { place.as_mut() };
-    Place { arena, shell: Shell::new_in(place, || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), Settings::default()) }
+    Place {
+        arena,
+        shell: Shell::new_in(place, || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), Settings::default()),
+    }
 }
 
 #[embassy_executor::task]
