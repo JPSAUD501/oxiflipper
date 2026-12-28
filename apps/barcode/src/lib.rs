@@ -202,7 +202,7 @@ impl Barcode {
             return ask_data(draft, words);
         }
         if draft.name.as_str().is_empty() {
-            return ask_name(draft, words);
+            return ask_name(draft, words, with);
         }
         let table = Table::on_card(draft.kind, with.files);
         if let Err(wrong) = draft.kind.complete(draft.data.as_str(), &table) {
@@ -262,7 +262,7 @@ impl Barcode {
                 draft.kind = Kind::ALL[(draft.kind as usize + step) % Kind::ALL.len()];
                 draft.has_changed = true;
             }
-            Some(Field::Name) if is_ok => return ask_name(draft, words),
+            Some(Field::Name) if is_ok => return ask_name(draft, words, with),
             Some(Field::Data) if is_ok => return ask_data(draft, words),
             Some(Field::Save) if is_ok => return self.save(with),
             Some(Field::Delete) if is_ok => {
@@ -308,8 +308,9 @@ impl Barcode {
     }
 }
 
-fn ask_name(draft: &Draft, words: &'static Words) -> Change {
-    Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: draft.name.clone(), own: draft.file.clone() })
+fn ask_name(draft: &Draft, words: &'static Words, with: &mut With<'_>) -> Change {
+    let name = if draft.name.as_str().is_empty() { with.new_name(draft.kind.name()) } else { draft.name.clone() };
+    Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: draft.file.clone() })
 }
 
 fn ask_data(draft: &Draft, words: &'static Words) -> Change {

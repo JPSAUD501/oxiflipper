@@ -41,7 +41,6 @@ pub struct Words {
     pub sound: &'static str,
     pub vibration: &'static str,
     pub change: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -82,7 +81,6 @@ pub const WORDS: Both<Words> = Both {
         sound: "Sound",
         vibration: "Vibration",
         change: "Change",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         chess: "Xadrez",
@@ -121,6 +119,5 @@ pub const WORDS: Both<Words> = Both {
         sound: "Som",
         vibration: "Vibração",
         change: "Mudar",
-        not_saved: "Não salvo",
     },
 };

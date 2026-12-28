@@ -6,6 +6,7 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
+mod aes;
 mod bytes;
 mod ciphers;
 mod codes;
@@ -29,12 +30,12 @@ use core::{mem, ops::Range};
 
 use bytes::is_text;
 use oxiflipper_design::{
-    Action, Area, Canvas, Content, Detail, Icon, Ink, Key as Button, Line, List, Message, Name, Page, Picture,
-    Question, Row, Scroll, Touch, View, leap, step, within,
+    Action, Content, Detail, Icon, Key as Button, Line, List, Message, Name, Page, Picture, Question, Row, Scroll,
+    Touch, View, cut, leap, step, within,
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, CardId, Change, Ending, Group as Kind, Language, License, News, Origin, Over, Part,
-    Refusal, Right, Rights, Role, Scene, Trouble, With, file_named,
+    Refusal, Right, Rights, Role, Scene, Shipped, Trouble, With, file_named,
 };
 use oxiflipper_qr::{LAST, Level, Mode};
 use parts::{end, parts};
@@ -69,8 +70,10 @@ enum Screen {
         method: Method,
         selected: usize,
     },
+    /// It is in the place of the result: up to here in English, and then in Portuguese.
     Lesson {
         method: Method,
+        english: usize,
         scroll: Scroll,
     },
     Setup {
@@ -123,6 +126,7 @@ struct Job {
 #[derive(Clone, Copy)]
 enum After {
     Home,
+    Method(Method),
     Setup(Job),
     Options(Job),
 }
@@ -199,30 +203,11 @@ fn code_of(text: &[u8]) -> Option<oxiflipper_qr::Code> {
     oxiflipper_qr::Code::new(text, mode, version, level)
 }
 
-fn draw(code: &oxiflipper_qr::Code, canvas: &mut Canvas<'_>) {
-    let area = canvas.area();
-    let side = code.side() as i32;
-    let dot = area.width.min(area.height) / side;
-    let place = area.center(dot * side, dot * side);
-    for (y, x) in (0..side).flat_map(|y| (0..side).map(move |x| (y, x))) {
-        if code.is_dark(x as usize, y as usize) {
-            canvas.fill(Area::new(place.x + x * dot, place.y + y * dot, dot, dot), Ink::Dark);
-        }
-    }
-}
-
 fn read(name: &str, text: &mut Bytes, with: &mut With<'_>) -> Result<(), Problem> {
     text.clear();
-    loop {
-        let mut piece = [0; 128];
-        let count = with.files.read(name, text.as_slice().len() as u32, &mut piece).map_err(Problem::Card)?;
-        if count == 0 {
-            break;
-        }
-        text.extend(&piece[..count]);
-        if text.is_cut() {
-            return Err(Problem::TooLong);
-        }
+    text.add_file(name, with.files).map_err(Problem::Card)?;
+    if text.is_cut() {
+        return Err(Problem::TooLong);
     }
     match text.as_slice() {
         [] => Err(Problem::Empty),
@@ -262,6 +247,25 @@ impl FlipCrypt {
         Screen::Methods { group, selected }
     }
 
+    /// Where its lesson is opened.
+    fn learning(method: Method) -> Screen {
+        Screen::Method { method, selected: method.group().ways().len() }
+    }
+
+    fn open_lesson(&mut self, method: Method, with: &mut With<'_>) -> Change {
+        self.made.clear();
+        let Both { english, portuguese } = method.lesson();
+        // Both of them, because the person may change the language while it is open.
+        let read = self.made.add_file(english, with.files).and_then(|()| {
+            let english = self.made.as_slice().len();
+            self.made.add_file(portuguese, with.files).map(|()| english)
+        });
+        match read {
+            Ok(english) => self.open_screen(Screen::Lesson { method, english, scroll: Scroll::default() }),
+            Err(trouble) => self.fail(Problem::Card(trouble), After::Method(method)),
+        }
+    }
+
     fn open_screen(&mut self, screen: Screen) -> Change {
         self.screen = screen;
         Change::Opened
@@ -283,7 +287,7 @@ impl FlipCrypt {
 
     /// This part of the text is in the keyboard, to be changed.
     fn ask_part(&mut self, title: &'static str, part: Range<usize>) -> Change {
-        let text = line(&self.text.as_str()[part.clone()]);
+        let text = line(cut(self.text.as_str(), part.clone()));
         self.ask_text(title, part, text)
     }
 
@@ -430,7 +434,8 @@ impl FlipCrypt {
         match chosen {
             Use::Save => {
                 self.asked = Asked::Name;
-                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name: Line::default(), own: None })
+                let name = with.new_name(job.method.name(with.language));
+                Change::Ask(Ask::Name { title: words.name, ends: ENDS, name, own: None })
             }
             Use::Code => match code_of(self.made.as_slice()) {
                 Some(code) => self.open_screen(Screen::Code { job, code }),
@@ -499,7 +504,7 @@ impl FlipCrypt {
     fn beginning(&self) -> Line {
         let text = self.text.as_str();
         let mut parts = parts(text);
-        let first = parts.next().map_or("", |part| &text[part]);
+        let first = parts.next().map_or("", |part| cut(text, part));
         Line::from_format(format_args!("{first}{}", if parts.next().is_some() { "..." } else { "" }))
     }
 
@@ -586,11 +591,12 @@ impl App for FlipCrypt {
 
     /// To be a tag.
     const RIGHTS: Rights = Rights::NONE.with(Right::Card);
+    const FILES: &'static [Shipped] = lessons::LESSONS;
 
     const SCENES: &'static [Scene] = scenes::SCENES;
 
-    fn open(file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
+    fn open(_file: Option<&str>, _with: &mut With<'_>) -> Self {
+        Self {
             screen: Screen::Home { selected: 0 },
             keys: Keys::default(),
             text: Bytes::default(),
@@ -598,12 +604,14 @@ impl App for FlipCrypt {
             made: Bytes::default(),
             form: Form::Text,
             asked: Asked::Name,
-        };
-        // With a file, its text is there for whatever the person chooses.
-        if let Some(problem) = file.and_then(|file| app.load(file, with).err()) {
-            app.screen = Screen::Problem { problem, after: After::Home };
         }
-        app
+    }
+
+    fn opened(&mut self, file: Option<&str>, with: &mut With<'_>) {
+        // With a file, its text is there for whatever the person chooses.
+        if let Some(problem) = file.and_then(|file| self.load(file, with).err()) {
+            self.screen = Screen::Problem { problem, after: After::Home };
+        }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -644,8 +652,13 @@ impl App for FlipCrypt {
                 let list = List { count: group.ways().len() + 1, selected: *selected, row: &row, empty: None };
                 show(&View::new(method.name(language), Content::List(list)));
             }
-            Screen::Lesson { method, scroll } => {
-                let page = Page::new(method.lesson(language), scroll);
+            Screen::Lesson { method, english, scroll } => {
+                let lesson = self.made.as_str();
+                let lesson = match language {
+                    Language::English => cut(lesson, ..*english),
+                    Language::Portuguese => cut(lesson, *english..),
+                };
+                let page = Page::new(lesson, scroll);
                 show(&View::new(method.name(language), Content::Page(page)));
             }
             Screen::Setup { job, selected } => self.show_setup(*job, *selected, language, show),
@@ -653,7 +666,7 @@ impl App for FlipCrypt {
                 let text = self.text.as_str();
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     show(match parts(text).nth(at) {
-                        Some(part) => Row::new(Name(&text[part]), Action::press(words.change)),
+                        Some(part) => Row::new(Name(cut(text, part)), Action::press(words.change)),
                         None => Row::of(Action::press(words.write_new)),
                     });
                 };
@@ -679,7 +692,8 @@ impl App for FlipCrypt {
                 show(&View::new(Name(job.method.name(language)), Content::Menu(list)));
             }
             Screen::Code { job, code } => {
-                show(&View::new(job.method.name(language), Content::Drawing(&|canvas| draw(code, canvas))));
+                let name = job.method.name(language);
+                show(&View::new(name, Content::Drawing(&|canvas| code.draw(name, self.made.as_str(), canvas))));
             }
             Screen::Tag { job } => {
                 let picture = Picture::Emitting(Icon::Card);
@@ -695,6 +709,7 @@ impl App for FlipCrypt {
             Screen::Problem { problem, after } => {
                 let title = match after {
                     After::Home => words.title,
+                    After::Method(method) => method.name(language),
                     After::Setup(job) | After::Options(job) => job.method.name(language),
                 };
                 show_problem(*problem, title, language, show);
@@ -745,10 +760,8 @@ impl App for FlipCrypt {
                     *selected = step(*selected, ways.len() + 1, touch);
                     return Change::Moved;
                 }
-                let screen = match ways.get(*selected) {
-                    Some(way) => self.setup(Job { method, way: *way }),
-                    None => Screen::Lesson { method, scroll: Scroll::default() },
-                };
+                let Some(way) = ways.get(*selected) else { return self.open_lesson(method, with) };
+                let screen = self.setup(Job { method, way: *way });
                 self.open_screen(screen)
             }
             Screen::Setup { job, selected } => {
@@ -809,7 +822,7 @@ impl App for FlipCrypt {
             Screen::About(_) => Screen::Home { selected: Group::ALL.len() },
             Screen::Methods { group, .. } => Screen::Home { selected: *group as usize },
             Screen::Method { method, .. } => Self::methods(*method),
-            Screen::Lesson { method, .. } => Screen::Method { method: *method, selected: method.group().ways().len() },
+            Screen::Lesson { method, .. } => Self::learning(*method),
             Screen::Setup { job, .. } => Self::method(job.method, job.way),
             Screen::Parts { job, .. } | Screen::Result { job, .. } => self.setup(*job),
             Screen::Options { job, .. } => Screen::Result { job: *job, scroll: Scroll::default() },
@@ -818,6 +831,7 @@ impl App for FlipCrypt {
             Screen::Saved { job, .. } => Screen::Options { job: *job, selected: 0 },
             Screen::Problem { after, .. } => match *after {
                 After::Home => Screen::Home { selected: 0 },
+                After::Method(method) => Self::learning(method),
                 After::Setup(job) => self.setup(job),
                 After::Options(job) => Screen::Options { job, selected: 0 },
             },

@@ -11,12 +11,15 @@ mod game;
 mod icon;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step};
+use oxiflipper_design::{
+    Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step, within,
+};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, OldFile, Origin, Scene, Step, Trouble, With,
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, OldFile, Origin, Scene, Step,
+    Trouble, With,
 };
 
-use draw::{count, draw};
+use draw::{draw, number};
 use game::{Game, Hands, Kind, TICK};
 use words::{WORDS, Words};
 
@@ -45,16 +48,9 @@ enum State {
 }
 
 #[derive(Clone, Copy)]
-struct Menu {
-    of: Stop,
-    selected: usize,
-}
-
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Stop {
-    Paused,
-    Over,
-    NewBest,
+enum Menu {
+    Paused { selected: usize },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -84,11 +80,19 @@ const fn is_upright(turn: Turn) -> bool {
 }
 
 impl Asteroids {
-    /// The rows of the list, when it is not playing.
-    fn entries(&self, of: Stop) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = (of == Stop::Paused).then_some(Entry::GoOn);
-        let not_saved = self.trouble.map(Entry::NotSaved);
-        go_on.into_iter().chain([Entry::NewGame, Entry::Score, Entry::Best, Entry::HowToPlay]).chain(not_saved)
+    /// The rows of the list, when it is not playing. Once it is over, what there is beside another game.
+    fn entries(&self, menu: Menu) -> impl Iterator<Item = Entry> + use<> {
+        let rows: &[Entry] = match menu {
+            Menu::Paused { .. } => &[Entry::GoOn, Entry::NewGame, Entry::Score, Entry::Best, Entry::HowToPlay],
+            Menu::Over(_) => &[Entry::HowToPlay],
+        };
+        rows.iter().copied().chain(self.trouble.map(Entry::NotSaved))
+    }
+
+    fn new_game(&mut self, with: &mut With<'_>) -> Change {
+        self.keep(with);
+        (self.game, self.picked) = (Game::new(is_upright(with.turn)), None);
+        self.go_on(with)
     }
 
     fn go_on(&mut self, with: &With<'_>) -> Change {
@@ -97,8 +101,8 @@ impl Asteroids {
         Change::Opened
     }
 
-    fn stop(&mut self, of: Stop) {
-        self.state = State::Stopped(Menu { of, selected: 0 });
+    fn stop(&mut self) {
+        self.state = State::Stopped(Menu::Paused { selected: 0 });
     }
 
     fn keep(&mut self, with: &mut With<'_>) {
@@ -133,26 +137,27 @@ impl Asteroids {
         }
     }
 
-    fn show_list(&self, Menu { of, selected }: Menu, language: Language, show: &mut dyn FnMut(&View<'_>)) {
+    fn show_menu(&self, menu: Menu, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
-        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries(of).nth(at) {
+        let count = self.entries(menu).count();
+        let (title, selected) = match menu {
+            Menu::Paused { selected } => (words.paused, selected),
+            Menu::Over(ending) => match ending.more(count) {
+                Some(selected) => (GameOver::more_title(language), selected),
+                None => return ending.show("Asteroids", count, self.trouble.map(NotSaved::Card), language, show),
+            },
+        };
+        let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries(menu).nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still shoots when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
-            Some(Entry::Score) => show(Row::fact(words.score, count(self.game.score).as_str())),
-            Some(Entry::Best) => show(Row::fact(words.best, count(self.best.max(self.game.score)).as_str())),
+            Some(Entry::Score) => show(Row::fact(words.score, number(self.game.score).as_str())),
+            Some(Entry::Best) => show(Row::fact(words.best, number(self.best.max(self.game.score)).as_str())),
             Some(Entry::HowToPlay) => show(Row::of(Action::press(words.how_to_play))),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
-        let title = match of {
-            Stop::Paused => words.paused,
-            Stop::Over => words.over,
-            Stop::NewBest => words.new_best,
-        };
-        let list = List { count: self.entries(of).count(), selected, row: &row, empty: None };
+        let list = List { count, selected, row: &row, empty: None };
         show(&View::new(title, Content::List(list)));
     }
 
@@ -294,7 +299,7 @@ impl App for Asteroids {
                 let picture = |canvas: &mut Canvas<'_>| draw(&self.game, picked, words, canvas);
                 show(&View::new(self.title(words).as_str(), Content::Drawing(&picture)));
             }
-            State::Stopped(menu) => self.show_list(*menu, language, show),
+            State::Stopped(menu) => self.show_menu(*menu, language, show),
             State::Reading(_, scroll) => {
                 show(&View::new(words.how_to_play, Content::Page(Page::new(words.rules, scroll))));
             }
@@ -302,7 +307,7 @@ impl App for Asteroids {
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, with: &mut With<'_>) -> Change {
-        let menu = match &mut self.state {
+        let mut menu = match &mut self.state {
             State::Playing => return self.play(touch),
             State::Reading(_, scroll) => {
                 scroll.touch(touch);
@@ -310,17 +315,31 @@ impl App for Asteroids {
             }
             State::Stopped(menu) => *menu,
         };
-        if !is_ok {
-            let selected = step(menu.selected, self.entries(menu.of).count(), touch);
-            self.state = State::Stopped(Menu { selected, ..menu });
-            return Change::Moved;
-        }
-        match self.entries(menu.of).nth(menu.selected) {
+        let count = self.entries(menu).count();
+        let at = match &mut menu {
+            Menu::Paused { selected } if !is_ok => {
+                *selected = step(*selected, count, touch);
+                self.state = State::Stopped(menu);
+                return Change::Moved;
+            }
+            Menu::Paused { selected } => within(*selected, count),
+            Menu::Over(ending) => {
+                let end = ending.touch(touch, is_ok, count);
+                self.state = State::Stopped(menu);
+                match end {
+                    AtEnd::NewGame => return self.new_game(with),
+                    AtEnd::Row(at) => at,
+                    AtEnd::Aside(_) => return Change::Stay,
+                    AtEnd::Screen(change) => return change,
+                }
+            }
+        };
+        match self.entries(menu).nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
-            Some(Entry::NewGame) => {
+            Some(Entry::NewGame) => self.new_game(with),
+            Some(Entry::NotSaved(_)) => {
                 self.keep(with);
-                (self.game, self.picked) = (Game::new(is_upright(with.turn)), None);
-                self.go_on(with)
+                NotSaved::tried_again(self.trouble.is_none())
             }
             Some(Entry::HowToPlay) => {
                 self.state = State::Reading(menu, Scroll::default());
@@ -336,16 +355,17 @@ impl App for Asteroids {
 
     /// The first one stops the game, and the next one closes the app.
     fn back(&mut self, _with: &mut With<'_>) -> Option<Change> {
-        match self.state {
+        match &mut self.state {
             State::Playing => {
-                self.stop(Stop::Paused);
+                self.stop();
                 Some(Change::Opened)
             }
             State::Reading(menu, _) => {
-                self.state = State::Stopped(menu);
+                self.state = State::Stopped(*menu);
                 Some(Change::Returned)
             }
-            State::Stopped(_) => None,
+            State::Stopped(Menu::Over(ending)) => ending.back(),
+            State::Stopped(Menu::Paused { .. }) => None,
         }
     }
 
@@ -369,8 +389,9 @@ impl App for Asteroids {
         if tick.is_end {
             let before = self.best;
             self.keep(with);
-            let is_best = self.best > before && self.best == self.game.score;
-            self.stop(if is_best { Stop::NewBest } else { Stop::Over });
+            // The card that is in now may have more than the one from before.
+            let before = if self.best > self.game.score { self.best } else { before };
+            self.state = State::Stopped(Menu::Over(GameOver::scored(self.game.score, before)));
             Change::Opened
         } else if tick.has_crashed {
             Change::Says(Signal::Failed)
@@ -385,7 +406,7 @@ impl App for Asteroids {
 
     fn pause(&mut self, _with: &mut With<'_>) {
         if self.is_playing() {
-            self.stop(Stop::Paused);
+            self.stop();
         }
     }
 

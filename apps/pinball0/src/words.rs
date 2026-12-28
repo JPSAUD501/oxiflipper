@@ -15,15 +15,12 @@ pub struct Words {
     pub launch: &'static str,
     pub tilt: &'static str,
     pub paused: &'static str,
-    pub over: &'static str,
-    pub new_best: &'static str,
     pub go_on: &'static str,
     pub new_game: &'static str,
     pub other_table: &'static str,
     pub points: &'static str,
     pub best: &'static str,
     pub balls: &'static str,
-    pub not_saved: &'static str,
 
     /// Another table takes the place of a game that is paused.
     pub end_it: &'static str,
@@ -54,7 +51,7 @@ pub const WORDS: Both<Words> = Both {
     english: Words {
         play: "Play",
         from_card: "SD card",
-        none_yet: "Put tables as .json files in apps_data/pinball0/tables",
+        none_yet: "Copy tables, .json files, to the card",
         settings: "Settings",
         help: "How to play",
         about: "Left and Right hold up the flippers.\n\
@@ -72,18 +69,15 @@ pub const WORDS: Both<Words> = Both {
                 for Pinball0 work here.\n\
                 \n\
                 With Tests on, the list has five more tables, and the arrows move the ball before OK.",
-        launch: "launch",
+        launch: "Launch",
         tilt: "TILT",
         paused: "Paused",
-        over: "Game over",
-        new_best: "New best",
         go_on: "Go on",
         new_game: "New game",
         other_table: "Other table",
         points: "Points",
         best: "Best",
         balls: "Balls",
-        not_saved: "Not saved",
         end_it: "End this game?",
         keep: "Keep it",
         end: "End it",
@@ -106,7 +100,7 @@ pub const WORDS: Both<Words> = Both {
     portuguese: Words {
         play: "Jogar",
         from_card: "Cartão SD",
-        none_yet: "Coloque mesas como arquivos .json em apps_data/pinball0/tables",
+        none_yet: "Copie mesas, arquivos .json, para o cartão",
         settings: "Ajustes",
         help: "Como jogar",
         about: "Esquerda e direita levantam as palhetas.\n\
@@ -124,18 +118,15 @@ pub const WORDS: Both<Words> = Both {
                 para o Pinball0 funcionam aqui.\n\
                 \n\
                 Com Testes ligado a lista tem mais cinco mesas, e as setas movem a bola antes do OK.",
-        launch: "lança",
+        launch: "Lançar",
         tilt: "TILT",
         paused: "Em pausa",
-        over: "Fim de jogo",
-        new_best: "Novo recorde",
         go_on: "Continuar",
         new_game: "Novo jogo",
         other_table: "Outra mesa",
         points: "Pontos",
         best: "Melhor",
         balls: "Bolas",
-        not_saved: "Não salvo",
         end_it: "Acabar o jogo?",
         keep: "Manter",
         end: "Acabar",

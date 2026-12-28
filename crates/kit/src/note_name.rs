@@ -15,7 +15,7 @@ pub fn name_of_key(key: u8) -> Line {
 /// one is "G9", and there is none for a name that is no note, or that says more than that.
 pub fn key_named(name: &str) -> Option<u8> {
     let octave = name.trim_start_matches(|letter: char| !letter.is_ascii_digit() && letter != '-');
-    let note = &name[..name.len() - octave.len()];
+    let note = name.get(..name.len() - octave.len())?;
     let is_same = |(own, given): (u8, u8)| match own {
         b'#' => matches!(given, b'#' | b's' | b'S'),
         _ => own == given.to_ascii_uppercase(),

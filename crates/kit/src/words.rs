@@ -21,12 +21,23 @@ impl Language {
 
     /// Numbers that were written with a dot, as this language has them.
     pub fn number(self, written: impl fmt::Display) -> Line {
-        let written = Line::from_format(format_args!("{written}"));
-        let mut line = Line::default();
-        for letter in written.as_str().chars() {
-            line.push(if letter == '.' { self.point() } else { letter });
-        }
-        line
+        let mut points = Points { line: Line::default(), point: self.point() };
+        // The only error is that it is full, and then it keeps the beginning.
+        let _ = fmt::write(&mut points, format_args!("{written}"));
+        points.line
+    }
+}
+
+/// A text with this in the place of each dot.
+struct Points {
+    line: Line,
+    point: char,
+}
+
+impl fmt::Write for Points {
+    fn write_str(&mut self, text: &str) -> fmt::Result {
+        let mut letters = text.chars().map(|letter| if letter == '.' { self.point } else { letter });
+        if letters.all(|letter| self.line.push(letter)) { Ok(()) } else { Err(fmt::Error) }
     }
 }
 

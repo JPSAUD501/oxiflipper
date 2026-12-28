@@ -16,7 +16,6 @@ pub struct Words {
     pub next: &'static str,
     pub time: &'static str,
     pub bumps: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -33,7 +32,6 @@ pub const WORDS: Both<Words> = Both {
         next: "Next maze",
         time: "Time",
         bumps: "Bumps",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         play: "Jogar",
@@ -48,6 +46,5 @@ pub const WORDS: Both<Words> = Both {
         next: "Próximo",
         time: "Tempo",
         bumps: "Batidas",
-        not_saved: "Não salvo",
     },
 };

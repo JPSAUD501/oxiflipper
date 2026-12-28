@@ -4,7 +4,7 @@
 //! + and −. It goes through it once, with two stacks, so no formula takes more memory than another.
 
 use oxiflipper_design::Line;
-use oxiflipper_keypad::{are_whole, sum};
+use oxiflipper_keypad::{are_whole, read_number, sum};
 
 use crate::{
     formula::{Formula, MOST, Operator, Token},
@@ -96,7 +96,7 @@ pub fn work_out(formula: &Formula, answer: f64) -> Result<f64, Trouble> {
             Token::Digit(_) | Token::Point => {
                 token.face().chars().for_each(|letter| _ = number.push(letter));
                 if !matches!(tokens.peek(), Some(Token::Digit(_) | Token::Point)) {
-                    values.push(number.as_str().parse().map_err(|_| Trouble::Unfinished)?)?;
+                    values.push(read_number(number.as_str()).ok_or(Trouble::Unfinished)?)?;
                     (number, is_value_next) = (Line::default(), false);
                 }
             }

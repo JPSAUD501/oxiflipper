@@ -108,12 +108,12 @@ pub const PADS: &[Pad] = &[
     },
     Pad {
         name: Both { english: "Red box", portuguese: "Red box" },
-        country: Some(Both { english: "UK", portuguese: "Reino Unido" }),
+        country: Some(Both { english: "UK", portuguese: "UK" }),
         keys: &[coin("10p", UK, 0, 1, 200, 0), coin("50p", UK, 1, 1, 350, 0)],
     },
     Pad {
         name: Both { english: "Red box", portuguese: "Red box" },
-        country: Some(Both { english: "Canada", portuguese: "Canadá" }),
+        country: Some(Both { english: "CAN", portuguese: "CAN" }),
         keys: &[
             coin("Nickel", CANADA, 0, 1, 66, 0),
             coin("Dime", CANADA, 1, 2, 66, 66),

@@ -9,13 +9,10 @@ pub struct Words {
     pub hold: &'static str,
     pub hold_ok: &'static str,
     pub paused: &'static str,
-    pub over: &'static str,
-    pub new_best: &'static str,
     pub go_on: &'static str,
     pub new_game: &'static str,
     pub zombies: &'static str,
     pub best: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -25,13 +22,10 @@ pub const WORDS: Both<Words> = Both {
         hold: "Hold",
         hold_ok: "Hold OK",
         paused: "Paused",
-        over: "Game over",
-        new_best: "New best",
         go_on: "Go on",
         new_game: "New game",
         zombies: "Zombies",
         best: "Best",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         how: "Setas miram e OK atira. Sem tiros? Segure OK",
@@ -39,12 +33,9 @@ pub const WORDS: Both<Words> = Both {
         hold: "Segure",
         hold_ok: "Segure OK",
         paused: "Em pausa",
-        over: "Fim de jogo",
-        new_best: "Novo recorde",
         go_on: "Continuar",
         new_game: "Novo jogo",
         zombies: "Zumbis",
         best: "Recorde",
-        not_saved: "Não salvo",
     },
 };

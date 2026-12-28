@@ -1,9 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::Row;
-use oxiflipper_kit::{Both, Fault, Files, Language, Trouble};
-
-use crate::GAME;
+use oxiflipper_kit::{Files, NotSaved, Trouble};
 
 /// A game that goes on the next time that the app opens, in a file of the app.
 pub trait Kept: Clone + PartialEq {
@@ -20,14 +17,6 @@ pub struct Keeper<G> {
     /// What the card had the last time.
     on_card: G,
     not_saved: Option<NotSaved>,
-}
-
-/// Why a game, or its best, is not on the card.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum NotSaved {
-    Card(Trouble),
-    /// The card that is in now has a game of another time.
-    Another,
 }
 
 impl<G: Kept> Keeper<G> {
@@ -53,17 +42,5 @@ impl<G: Kept> Keeper<G> {
 
     pub fn not_saved(&self) -> Option<NotSaved> {
         self.not_saved
-    }
-}
-
-impl NotSaved {
-    /// Says it, among the rows of a list.
-    pub fn row(self, language: Language) -> Row<'static> {
-        const ANOTHER: Both<&str> = Both { english: "Other game there", portuguese: "Há outro jogo" };
-        let why = match self {
-            Self::Card(trouble) => Fault::Card(trouble).message(language).heading,
-            Self::Another => ANOTHER.of(language),
-        };
-        Row::fact(GAME.of(language).not_saved, why)
     }
 }
