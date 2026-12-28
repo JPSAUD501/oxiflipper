@@ -57,11 +57,11 @@ const MARK: &[u8; 4] = b"OXI1";
 
 impl Journal {
     pub fn read(flash: &mut impl Flash) -> Self {
-        Self::read_with(&mut |page, from, into| flash.read(page, from, into))
+        Self::read_with(|page, from, into| flash.read(page, from, into))
     }
 
     /// The same for whoever only reads the flash.
-    pub fn read_with(read: &mut dyn FnMut(Page, usize, &mut [u8]) -> Result<(), Torn>) -> Self {
+    pub fn read_with(mut read: impl FnMut(Page, usize, &mut [u8]) -> Result<(), Torn>) -> Self {
         let mut journal = Self { state: State::Settled, newest: None };
         let mut bytes = [0; SLOT];
         for place in 0..SLOTS {

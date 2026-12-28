@@ -57,8 +57,8 @@ impl Updates {
 
     /// How the last update ended, when nobody told the person yet.
     pub async fn untold(&self, card: &dyn Card) -> Result<Option<Last>, Error> {
-        let mut read = |page: Page, from: usize, into: &mut [u8]| flash::look(page, from, into).map_err(|_| Torn);
-        let journal = Journal::read_with(&mut read);
+        let read = |page: Page, from: usize, into: &mut [u8]| flash::look(page, from, into).map_err(|_| Torn);
+        let journal = Journal::read_with(read);
         untold(&mut OnCard::new(card, None), journal.state()).await
     }
 
