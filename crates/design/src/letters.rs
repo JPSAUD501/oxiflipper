@@ -85,7 +85,8 @@ impl Iterator for OnlyLetters<'_> {
 impl Iterator for Letters<'_> {
     type Item = (usize, char);
 
-    #[inline(always)]
+    /// In the firmware each loop has it in its place, and an app has less room than time.
+    #[cfg_attr(feature = "said", inline(always))]
     fn next(&mut self) -> Option<(usize, char)> {
         let at = self.at;
         let first = *self.text.as_bytes().get(at)?;
@@ -159,7 +160,6 @@ impl Weight {
     }
 
     /// The same, without the signs that are only ours and look like others: "…" is like three dots.
-    #[inline(always)]
     pub(crate) fn has_in_names(self, character: char) -> bool {
         character.is_ascii_graphic() || self.has(character) && !is_only_ours(character)
     }
@@ -384,8 +384,6 @@ impl<'a> Label<'a> {
 /// wider than all of it. For words that are ours: where every letter of a name counts it is a sign like any other.
 pub(crate) const JOINED: char = '\u{a0}';
 /// Where a line may end. A file often has a name without spaces.
-const BREAKS: [char; 4] = [' ', '_', '-', '/'];
-
 #[inline(always)]
 const fn is_break(letter: char) -> bool {
     matches!(letter, ' ' | '_' | '-' | '/')
@@ -536,8 +534,13 @@ impl<'a> ExactLine<'a> {
     }
 }
 
+/// Each of them is one byte, and no part of a longer letter is like one.
+const fn is_break_byte(byte: u8) -> bool {
+    is_break(byte as char)
+}
+
 fn ends_with_break(text: &str) -> bool {
-    text.as_bytes().last().is_some_and(|last| is_break(char::from(*last)))
+    text.bytes().next_back().is_some_and(is_break_byte)
 }
 
 /// How a text that a machine reads is laid out. A line that goes on from the one over it starts this much further in, so
@@ -1044,13 +1047,14 @@ fn start_of(text: &str, room: i32, weight: Weight) -> &str {
 /// it is. It starts with a word, when there is one that fits.
 fn end_of(text: &str, room: i32, weight: Weight) -> &str {
     let end = longest_end(text, room * 3 / 5, 1, weight);
-    let word_in = |part: &'_ str| part.find(BREAKS).map(|at| part.len() - at - 1).filter(|length| *length > 0);
+    let word_in =
+        |part: &'_ str| part.bytes().position(is_break_byte).map(|at| part.len() - at - 1).filter(|length| *length > 0);
     // No letter takes less than two dots, so a word that fits is no longer than this.
     let near = text.char_indices().rev().take(room.max(0) as usize);
     let last_word = near.take_while(|(_, letter)| !is_break(*letter)).last();
-    let last_word = last_word.map(|(at, _)| at).filter(|at| cut(text, ..*at).ends_with(BREAKS));
+    let last_word = last_word.map(|(at, _)| at).filter(|at| ends_with_break(cut(text, ..*at)));
     let last_word = last_word.map(|at| cut(text, at..));
-    let is_whole = cut(text, ..text.len() - end.len()).ends_with(BREAKS);
+    let is_whole = ends_with_break(cut(text, ..text.len() - end.len()));
     match word_in(end) {
         _ if is_whole => end,
         Some(length) => cut(text, text.len() - length..),
@@ -1239,9 +1243,9 @@ impl Canvas<'_> {
                 let end = end_of(text, room, weight);
                 let start = start_of(text, room - weight.width(end) - 1, weight);
                 // At the end of a word, when that does not cost much.
-                let word = start
-                    .rfind(BREAKS)
-                    .filter(|at| 2 * at >= start.len() && !cut(text, start.len()..).starts_with(BREAKS));
+                let word = start.bytes().rposition(is_break_byte).filter(|at| {
+                    2 * at >= start.len() && !cut(text, start.len()..).bytes().next().is_some_and(is_break_byte)
+                });
                 write(self, [word.map_or(start, |at| cut(start, ..at)), MORE, end]);
                 return 1;
             }

@@ -11,7 +11,7 @@ use crate::{
     glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
     letters::{ABOVE, Align, LINE, MORE, Name, Weight, more, number_of, started},
-    line::{LONGEST, Line, Number, Text},
+    line::{LONGEST, Line, Number, Text, count_letters},
     theme::{Face, Room},
 };
 use oxiflipper_stays::Stays;
@@ -227,7 +227,7 @@ impl Keyboard {
             let letter = if self.alphabet == Alphabet::Hex { letter.to_ascii_uppercase() } else { letter };
             self.alphabet.takes(letter) && line.push(letter)
         };
-        if text.chars().count() > self.longest.max(LONGEST) || !text.chars().all(&mut takes) {
+        if count_letters(text) > self.longest.max(LONGEST) || !text.chars().all(&mut takes) {
             return None;
         }
         let page = if text.is_empty() { self.page } else { Page::Lower };
@@ -296,7 +296,7 @@ impl Keyboard {
             return self.text.count();
         }
         let words = self.text().split_whitespace();
-        words.map(|word| word.chars().count() + 1).sum::<usize>().saturating_sub(1)
+        words.map(|word| count_letters(word) + 1).sum::<usize>().saturating_sub(1)
     }
 
     /// Whether there is a text that may be kept.
@@ -526,7 +526,7 @@ impl Keyboard {
 
     fn choose_accent(&mut self, of: char, selected: usize, touch: Touch, now: u32) {
         let accents = accents_of(of).unwrap_or_default();
-        let count = accents.chars().count().max(1);
+        let count = count_letters(accents).max(1);
         match touch {
             Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => {
                 self.accents = Some((of, (selected + count - 1) % count));
@@ -909,7 +909,7 @@ impl Keyboard {
     fn grid(&self, canvas: &mut Canvas<'_>) {
         if let Some((letter, selected)) = self.accents {
             let accents = accents_of(letter).unwrap_or_default();
-            let panel = canvas.area().center(accents.chars().count() as i32 * 11 + 6, ROW + 6);
+            let panel = canvas.area().center(count_letters(accents) as i32 * 11 + 6, ROW + 6);
             canvas.outline(panel);
             for (letter, at) in accents.chars().zip(0..) {
                 let key = Area::new(panel.x + 3 + at * 11, panel.y + 3, 11, ROW);

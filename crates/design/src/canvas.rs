@@ -366,7 +366,9 @@ impl<'f> Canvas<'f> {
     ///
     /// A picture has thousands of dots, and one by one they take longer than all else that it needs. A byte of the
     /// display has eight of a column, so those go together, and the others at least share their place.
-    #[inline(always)]
+    ///
+    /// In the firmware each loop has it in its place. An app has a copy of what it draws with, and less room than time.
+    #[cfg_attr(feature = "said", inline(always))]
     fn dots(&mut self, x: i32, y: i32, dots: u16, way: Way) -> bool {
         use Toward::{Down, Left, Right, Up};
         let (start, line) = if let Way::Down = way { (y, x as usize) } else { (x, y as usize) };
@@ -378,11 +380,16 @@ impl<'f> Canvas<'f> {
             (Down, Way::Across) | (Right, Way::Down) => back_from(WIDTH),
             (Down, Way::Down) | (Left, Way::Across) => back_from(HEIGHT),
         };
-        match (self.top, way) {
-            (Up, Way::Down) | (Left, Way::Across) => self.frame.dots_down(line, first, dots, self.ink),
-            (Down, Way::Down) | (Right, Way::Across) => self.frame.dots_down(WIDTH - 1 - line, first, dots, self.ink),
-            (Up, Way::Across) | (Right, Way::Down) => self.frame.dots_across(first, line, dots, self.ink),
-            (Down, Way::Across) | (Left, Way::Down) => self.frame.dots_across(first, HEIGHT - 1 - line, dots, self.ink),
+        // One place for each of the two, because all of this is in the loop that writes a letter.
+        let line = match (self.top, way) {
+            (Up, _) | (Left, Way::Across) | (Right, Way::Down) => line,
+            (Down, Way::Down) | (Right, Way::Across) => WIDTH - 1 - line,
+            (Down, Way::Across) | (Left, Way::Down) => HEIGHT - 1 - line,
+        };
+        if matches!((self.top, way), (Up | Down, Way::Down) | (Left | Right, Way::Across)) {
+            self.frame.dots_down(line, first, dots, self.ink)
+        } else {
+            self.frame.dots_across(first, line, dots, self.ink)
         }
     }
 
@@ -630,7 +637,7 @@ impl<'f> Canvas<'f> {
     }
 
     /// Also just outside of this part.
-    #[inline(always)]
+    #[cfg_attr(feature = "said", inline(always))]
     pub fn is_dark(&self, x: i32, y: i32) -> bool {
         let (x, y) = (self.part.x + x, self.part.y + y);
         self.top.whole().contains(x, y) && {
