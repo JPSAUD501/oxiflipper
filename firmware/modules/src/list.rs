@@ -24,35 +24,29 @@ impl Listed {
 
 /// Makes everything about the parts from their one list.
 macro_rules! parts {
-    (@head $area:ty, $number:literal) => {
-        Head::screens::<$area, $number>()
-    };
-    (@head $area:ty, $number:literal, $job:ident) => {
-        Head::new::<$area, $number>()
-    };
     ($(
-        $area:ty $(, for<$p:lifetime> $ports:ty)? {
-            $($number:literal, $file:literal $(, |$job:ident| $does:expr)?;)+
+        $area:ty, for<$p:lifetime> $ports:ty {
+            $($number:literal, $file:literal, |$job:ident| $does:expr;)+
         }
     )+) => {
         $(
-            $(impl Works for $area {
+            impl Works for $area {
                 type Ports<$p> = $ports;
-            })?
+            }
 
             $(
-                $(impl Part<$number> for $area {
-                    async fn perform($job: Job<'_, Self>) -> Ending {
-                        $does.await
+                impl Part<$number> for $area {
+                    async fn perform($job: Job<'_, Self>) -> oxiflipper_ui::Ending {
+                        ended($does.await)
                     }
-                })?
+                }
 
                 #[cfg(feature = "code")]
                 #[allow(unsafe_code, reason = "a name can be there twice, and the linker says so")]
                 const _: () = {
                     // `cargo modules` finds the parts by these names.
                     #[unsafe(export_name = $file)]
-                    static HEAD: Head = parts!(@head $area, $number $(, $job)?);
+                    static HEAD: Head = Head::new::<$area, $number>();
                 };
             )+
 

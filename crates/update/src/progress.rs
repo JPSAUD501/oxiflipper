@@ -50,14 +50,14 @@ impl<'t> Teller<'t> {
     pub fn say(&mut self, step: Step, percent: u8) {
         let percent = u32::from(percent.min(100));
         let (before, takes) = match step {
-            Step::Package | Step::Check | Step::Bluetooth | Step::Options => (0, 0),
+            Step::Package | Step::Check | Step::Bluetooth | Step::Options | Step::Restore => (0, 0),
             Step::Save => (0, SAVE),
             Step::Write => (SAVE, self.write),
             Step::Compare => (SAVE + self.write, self.compare),
             Step::Clean | Step::Files => (SAVE + self.write + self.compare, self.files),
         };
         let now = match step {
-            Step::Package | Step::Bluetooth | Step::Options => 0,
+            Step::Package | Step::Bluetooth | Step::Options | Step::Restore => 0,
             Step::Check => CHECK * percent / 100,
             _ => {
                 let all = SAVE + self.write + self.compare + self.files;

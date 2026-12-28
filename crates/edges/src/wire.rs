@@ -52,6 +52,10 @@ pub trait Key {
     /// The wire is high again after it was low for this long, whoever pulled it. What it gives is to be done now.
     fn rose(&mut self, low: u32) -> Option<Hold>;
 
+    /// Somebody pulled the wire before the key did what its last [`Hold`] says, so how long it is low now does not only
+    /// follow from that.
+    fn missed(&mut self);
+
     /// Whether the reader may go on at overdrive speed. Then it looks 2 us after it pulls the wire, and an interrupt for
     /// each edge comes too late for that. A key that only waits for a reset says no.
     fn is_fast(&self) -> bool;
@@ -92,6 +96,10 @@ impl<K: Key + ?Sized> Key for &mut K {
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
         (**self).rose(low)
+    }
+
+    fn missed(&mut self) {
+        (**self).missed();
     }
 
     fn is_fast(&self) -> bool {
@@ -157,8 +165,9 @@ impl<K: Key> Responder<K> {
                 Action::None => self.fall(now),
                 // A reader that pulls the wire before the key said that it is there does not wait for it.
                 _ => {
+                    let action = self.fall(now);
                     self.pull = None;
-                    self.fall(now)
+                    action
                 }
             },
         }
@@ -221,6 +230,9 @@ impl<K: Key> Responder<K> {
 
     fn fall(&mut self, now: u32) -> Action {
         self.fell = Some(now);
+        if self.pull.is_some() {
+            self.key.missed();
+        }
         let answer = self.answer.take();
         self.is_pulling = answer.is_some();
         answer.map_or(Action::None, Action::Pull)

@@ -6,7 +6,7 @@ use std::cell::Cell;
 use std::future::pending;
 use std::task::{Context, Poll, Waker};
 
-use oxiflipper_app::{End, InUse, Job, Needs, News, Progress, Runner, Runners, Why};
+use oxiflipper_app::{End, InUse, Job, Needs, News, Outbox, Progress, Runner, Runners, Why};
 use oxiflipper_ports::Clock;
 use oxiflipper_pretend::{Clock as Hands, Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
@@ -19,6 +19,8 @@ enum Work {
     Deaf,
     /// Tells these numbers.
     Count(u32),
+    /// Finds these numbers all at once, in the middle of something that cannot wait.
+    List(u32),
     /// Looks at the stop only every 300 milliseconds, and then it needs another 300.
     Write,
     /// Tells its speed, and each other one that it gets.
@@ -49,6 +51,10 @@ async fn work(jobs: &Jobs, clock: &Hands) {
                         tell.progress(number, most);
                         tell.fact(number).await;
                     }
+                }
+                Work::List(most) => {
+                    let outbox = Outbox::<u32, 5>::new();
+                    outbox.empty_into(&tell, async { (0..most).for_each(|number| outbox.put(number)) }).await;
                 }
                 Work::Write => {
                     while !stop.is_stopped() {
@@ -97,6 +103,22 @@ fn facts_wait_for_who_reads_them_and_none_is_lost() {
     assert_eq!(all.last(), Some(&(1, ended(None, true))));
     // Only the last that was true when somebody looked.
     assert!(all.contains(&(1, News::Progress(Progress { done: 4, total: 5 }))));
+}
+
+#[test]
+fn what_is_found_at_once_is_all_told_before_the_end() {
+    let (jobs, clock) = (Jobs::new(), Device::new().clock);
+    let mut tasks = Tasks::new();
+    tasks.add(work(&jobs, &clock));
+    jobs.start(job(1, Work::List(5))).expect("it is free");
+    let mut all = Vec::new();
+    while jobs.front().is_some() {
+        tasks.settle();
+        all.extend(news(&jobs).into_iter().map(|(_, news)| news));
+    }
+    let mut told: Vec<_> = (0..5).map(News::Fact).collect();
+    told.push(ended(None, true));
+    assert_eq!(all, told);
 }
 
 #[test]

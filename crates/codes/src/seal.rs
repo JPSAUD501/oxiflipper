@@ -63,7 +63,7 @@ impl Sealer {
         header(name, 0).into_iter().chain(how).chain(ends)
     }
 
-    pub fn seal(&mut self, secret: &Secrets, cipher: &mut impl Cipher) -> Sealed {
+    pub fn seal(&mut self, secret: &Secrets, cipher: &mut dyn Cipher) -> Sealed {
         let mut sealed = Sealed { digits: [0; Sealed::LONGEST], length: 0 };
         match secret {
             Secrets::Key(key) => {
@@ -79,7 +79,7 @@ impl Sealer {
         sealed
     }
 
-    fn add(&mut self, plain: &[u8], to: &mut Sealed, cipher: &mut impl Cipher) {
+    fn add(&mut self, plain: &[u8], to: &mut Sealed, cipher: &mut dyn Cipher) {
         const DIGITS: &[u8; 16] = b"0123456789ABCDEF";
         for block in plain.chunks(16) {
             // What is left of the last one is zeros.

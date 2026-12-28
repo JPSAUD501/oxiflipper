@@ -64,6 +64,7 @@ mod urgent;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
 mod voice;
+mod wait_room;
 mod watch;
 
 /// What was made with this firmware by `cargo modules` or `cargo bundle`. It knows no part without them.

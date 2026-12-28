@@ -253,7 +253,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     factory: Option<identity::Region>,
     keys: keys::Wires,
 }
@@ -264,11 +264,15 @@ fn start() {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, factory: board.identity.region, keys: board.keys };
+    let parts = Parts { shared, card: board.card, factory: board.identity.region, keys: board.keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -276,7 +280,8 @@ fn start() {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, factory, keys } = parts;
+    let Parts { shared, card, factory, keys } = parts;
+    let keeper = keeper(card, shared);
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, device, .. } = platform::card::start(tasks, keeper, &Ticking);

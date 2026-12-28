@@ -9,13 +9,14 @@ use oxiflipper_ports::{
 };
 use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, POINTER, Program, SPARE};
 use oxiflipper_storage::Error;
+use oxiflipper_ui::Stays;
 use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
-use oxiflipper_updating::{Reader, Rest};
+use oxiflipper_updating::{Reader, Rest, Speed};
 
 use crate::{
     OnCard, Package, Place, Ports, Walk, Word, beside, described,
     hand::{LAST_PICTURE, RESTART},
-    is_too_low, kilobytes, leave_word,
+    is_too_low, kilobytes, known_speed, leave_word,
     look::read as read_description,
 };
 
@@ -26,22 +27,8 @@ pub enum Parts {
     InTheFlash,
 }
 
-/// What becomes of the radio stack. Nothing here writes one, so the one that is there stays, whichever it is.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum RadioStack {
-    /// The package has none, or the one that is there.
-    AsItIs,
-    /// The package has another one, and the rest of it goes without. A firmware that knows neither starts all the same,
-    /// and only has no Bluetooth (**Read** in upstream's `furi_hal_bt.c`, which writes that to its log and goes on).
-    Stays {
-        /// None when the second core did not say it.
-        there: Option<[u8; 6]>,
-        brings: [u8; 6],
-    },
-}
-
 /// What speaks against a package. More than one thing can.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Against {
     /// So many percent are too few, and there is no cable.
     pub battery: Option<u8>,
@@ -58,7 +45,7 @@ pub struct Against {
 }
 
 /// What the person was told of, and wants all the same.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Agreed {
     pub other_options: bool,
     pub unsigned: bool,
@@ -82,9 +69,12 @@ pub struct Weighed {
     pub package: Package,
     /// What its files need on the card. Another firmware puts them there by itself, and looks for the room then.
     pub kilobytes: u32,
-    pub radio: RadioStack,
     pub parts: Parts,
     pub against: Against,
+    /// Where the bar is once all of it was read. The updater goes on from there.
+    pub rest: Rest,
+    /// How fast this card was.
+    pub speed: Speed,
 }
 
 /// Reads all of a package and writes nothing. It tells how many kilobytes it read, and of how many, to whom the card was
@@ -96,23 +86,17 @@ pub async fn weigh(
     work: &mut Workspace,
 ) -> Result<Weighed, Error> {
     let chip = ports.machine.chip();
-    let (package, description) = described(card, place, chip).await?;
-    let mut radio = RadioStack::AsItIs;
-    if let Some(description) = description {
-        let mut total = 0;
-        for name in [&description.loader, &description.firmware, &description.radio.file, &description.resources] {
-            total += card.stat(beside(place, name).as_str()).await.map_or(0, |info| info.size);
-        }
-        card.count_to(total);
-        let brings = description.radio.version;
-        if !description.radio.file.is_empty() && chip.radio != Some(brings) {
-            radio = RadioStack::Stays { there: chip.radio, brings };
-        }
-    }
+    let known = known_speed(card).await?.unwrap_or_default();
+    let (package, _) = described(card, place, chip).await?;
+    let load = package.load;
+    card.count_to(u64::from(load.all()) * 1024);
+    let start = ports.clock.now();
     let (checked, mut problem) = match read(card, place, chip, work).await {
         Ok(checked) => (Some(checked), None),
         Err(problem) => (None, Some(problem)),
     };
+    let took = u32::try_from(ports.clock.now() - start).unwrap_or(u32::MAX);
+    let speed = Speed::of(load.all(), took).unwrap_or(known);
     let mut needs = 0;
     if let Some(checked) = checked {
         if checked.is_ours {
@@ -140,7 +124,8 @@ pub async fn weigh(
         has_other_options: checked.is_some_and(|checked| checked.has_other_options),
         is_unsigned: true,
     };
-    Ok(Weighed { package, kilobytes: kilobytes(needs), radio, parts: Parts::InTheFlash, against })
+    let rest = load.at(load.all(), known, speed);
+    Ok(Weighed { package, kilobytes: kilobytes(needs), parts: Parts::InTheFlash, against, rest, speed })
 }
 
 /// First what goes into the flash, and then what the archive has for the card.
@@ -248,8 +233,8 @@ pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Sta
         by_program: yes.by_program,
         wants: None,
         reader: yes.reader,
-        rest: Rest::default(),
-        speed: None,
+        rest: weighed.rest,
+        speed: Some(weighed.speed),
     };
     let stayed = match leave_word(card, &weighed.package.place, word, ports.own).await {
         Err(error) => Stayed::Card(error),

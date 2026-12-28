@@ -6,13 +6,13 @@ use oxiflipper_design::{Alphabet, Key, Keyboard, LONGEST, Line, Scroll, Text};
 use oxiflipper_files::Place;
 use oxiflipper_infrared::{Message, Protocol};
 use oxiflipper_ports::Fault;
-use oxiflipper_ui::Both;
+use oxiflipper_ui::{Both, Language};
 
 use crate::{
     ASSETS, Gave, Infrared, Looks, Reason, Trouble,
     button::{Button, Kind},
     keys::{Called, Heard, Keys, Learned, Mark, Names, Slot, State},
-    screen::{Asked, Goal, Heading, Layer, Naming, Screen, Sent, Source, Used, Wanted, Write},
+    screen::{Again, Asked, Goal, Heading, Layer, Models, Naming, Pressed, Screen, Sent, Source, Used, Wanted, Write},
     words,
     work::{Given, How},
 };
@@ -35,9 +35,18 @@ fn names(all: &[&str], state: State) -> Names {
 fn learned(kind: Kind, count: u32) -> Learned {
     let mut learned = Learned::new(kind);
     for heard in (0..count).filter_map(code).map(Heard::Known) {
-        learned.hear(learned.next(), heard);
+        hear(&mut learned, heard);
     }
     learned
+}
+
+/// As for a person: one that nobody asked for has a number.
+fn hear(learned: &mut Learned, heard: Heard) {
+    if let Some(Slot::More(at)) = learned.hear(learned.next(), heard)
+        && learned.has_no_name(at)
+    {
+        learned.number(at, Language::Portuguese);
+    }
 }
 
 pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
@@ -49,7 +58,7 @@ pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
     let recorded = || {
         let mut learned = Learned::new(Kind::Any);
         for (at, lengths) in [(0, 67), (1, 67), (2, 1024)] {
-            learned.hear(learned.next(), Heard::Recorded { at, lengths });
+            hear(&mut learned, Heard::Recorded { at, lengths });
         }
         learned
     };
@@ -60,8 +69,8 @@ pub fn all(give: &mut dyn FnMut(&'static str, Infrared)) {
         is_rooted: true,
         ..new(Screen::Root { selected, waits: Some(waits) }, Learned::new(Kind::Tv))
     };
-    give("", root(0, false));
-    give("waits", root(4, true));
+    give("", root(0, 0));
+    give("waits", root(4, 3));
     give("", new(Infrared::kinds(Kind::Tv), Learned::new(Kind::Tv)));
     give("", new(Screen::SetIt, Learned::new(Kind::Air)));
     learning(give, &new, &recorded, &of_tv);
@@ -115,7 +124,7 @@ fn learning(give: Give<'_>, new: New<'_>, recorded: &dyn Fn() -> Learned, of_tv:
     give("one", new(done(2), learned(Kind::Any, 1)));
     let with_two = |mut learned: Learned| {
         for heard in (0..2).filter_map(code).map(Heard::Known) {
-            learned.hear(learned.next(), heard);
+            hear(&mut learned, heard);
         }
         learned
     };
@@ -148,21 +157,19 @@ fn naming(give: Give<'_>, new: New<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     found.suggest(0, "Vol_up");
     give("library", new(naming(Naming::New(0)), found));
     let mut taken = Learned::more_for(&names(of_tv, State::Known));
-    code(1).map(Heard::Known).and_then(|heard| taken.hear(taken.next(), heard));
+    code(1).map(Heard::Known).into_iter().for_each(|heard| hear(&mut taken, heard));
     taken.suggest(0, "Vol_up");
     give("library-taken", new(naming(Naming::New(0)), taken));
     let mut air = learned(Kind::Air, 7);
     air.call(0, Called::Own);
     give("air", new(naming(Naming::New(0)), air));
-    let mut recorded = Learned::new(Kind::Any);
-    recorded.hear(0, Heard::Recorded { at: 0, lengths: 67 });
-    let own = recorded.name(Slot::More(0));
-    give("recorded", new(naming(Naming::New(0)), recorded));
+    let last = Screen::Naming { what: Naming::New(0), selected: Button::OF_TV + 1, is_looked_up: true };
+    give("last", new(last, learned(Kind::Any, 1)));
     give("rename", saved(naming(Naming::Key(0)), &of_tv[..12]));
 
     let empty = || Keyboard::new(Alphabet::Name, LONGEST);
     let typing = |what, text: &str| Screen::Typing { what, keyboard: empty().with_text(text).unwrap_or_else(empty) };
-    give("", new(typing(Naming::New(0), own.as_str()), learned(Kind::Any, 1)));
+    give("", new(typing(Naming::New(0), "Netflix"), learned(Kind::Any, 1)));
     give("rename", saved(typing(Naming::Key(0), "Netflix"), of_tv));
     let long = "The button that turns on the light of the balcony and all of the others too";
     give("", saved(Screen::TooLong { at: 0 }, &[long]));
@@ -200,13 +207,14 @@ fn remote(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("empty", saved(keys(0), &[]));
     give("too-many", saved(keys(99), &["Key"; 101]));
 
+    let pressed = |key, at| Some(Pressed { key, at, is_held: false });
     let air = |at, pressed, button| Infrared {
         path: Line::of(AIR),
         used: Used { button, climate: Some(at) },
         ..saved(Screen::Climate { at, pressed }, &CLIMATES)
     };
     give("", air(2, None, None));
-    give("sent", air(5, Some(Key::Up), Some(5)));
+    give("sent", air(5, pressed(Key::Up, 5), Some(5)));
     give("off", air(3, None, Some(0)));
     let sending = Screen::Sending { what: Wanted::Named(Text::of("Power")), how: How::Times(3) };
     give("", saved(sending, &[]));
@@ -238,7 +246,7 @@ fn editing(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("", saved(Screen::Details { scroll: Scroll::default() }, of_tv));
     give("mixed", mixed(Screen::Details { scroll: Scroll::default() }));
     give("", saved(Screen::Edit { selected: 0 }, of_tv));
-    give("favorite", saved(Screen::Edit { selected: 4 }, of_tv));
+    give("favorite", saved(Screen::Edit { selected: 2 }, of_tv));
     give("", saved(Screen::EditKeys { selected: 0 }, of_tv));
     give("broken", mixed(Screen::EditKeys { selected: raw + 2 }));
     give("empty", saved(Screen::EditKeys { selected: 0 }, &[]));
@@ -255,8 +263,7 @@ fn editing(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("raw", mixed(details(raw, timings)));
     give("broken", mixed(details(raw + 2, Some(Looks::Broken(damaged)))));
     give("wait", mixed(details(0, None)));
-    give("", mixed(Screen::DeleteKey { at: 0, looks, selected: 0 }));
-    give("raw", mixed(Screen::DeleteKey { at: raw, looks: timings, selected: 1 }));
+    give("", mixed(Screen::DeleteKey { at: 0, selected: 0 }));
 
     for (words, heading, body) in [
         ("", words::SAVED, words::IN_REMOTES),
@@ -284,12 +291,22 @@ fn universal(give: Give<'_>) {
     give("", tv(Screen::Universal { selected: 0 }));
     give("", tv(Screen::Library { selected: 0 }));
     give("favorite", library(Screen::Library { selected: 4 }, "digital_sign.ir"));
-    let trying = |model: &str| Screen::Trying { at: 0, from: 1, sent: 86, to: None, model: Line::of(model) };
+    let models = |model: &str| {
+        let mut models = Models::default();
+        models.change(Line::of(model), 80);
+        models.until(87)
+    };
+    let trying = |model: &str| Screen::Trying { at: 0, from: 1, sent: 86, to: None, models: models(model) };
     give("", tv(trying("LG 32LB5600")));
     give("no-model", tv(trying("")));
     give("", tv(Screen::NoneWorked { at: 0 }));
-    give("", tv(Screen::Tried { at: 0, number: 86, is_sending: false }));
-    give("projector", library(Screen::Tried { at: 1, number: 7, is_sending: false }, "projectors.ir"));
+    let tried =
+        |selected| Screen::Tried { at: 0, number: 86, selected, is_sending: false, models: models("LG 32LB5600") };
+    give("", tv(tried(0)));
+    give("tested", tv(tried(1)));
+    give("signal", tv(tried(3)));
+    give("projector", library(trying("Epson EB-S41"), "projectors.ir"));
+    give("some", Infrared { path: Line::of(TV), ..tv(Screen::SavedSome) });
     let source = Source::Library { at: 0, number: 86 };
     let made = Line::of("TV 25-12-2026 14.32");
     give("library", tv(Screen::Names { source, selected: 1, made, taken: 0, is_ready: true }));
@@ -306,21 +323,25 @@ fn problems(give: Give<'_>, saved: Saved<'_>, of_tv: &[&str]) {
     give("", saved(problem(words(words::DOES_NOT_OPEN), Reason::NotInfrared, Some(1), None), &[]));
     for (name, heading, reason, line) in [
         ("newer", words(words::DOES_NOT_OPEN), Reason::Newer, Some(2)),
-        ("gone", words(words::NOT_SENT), Reason::Gone, None),
+        ("gone", words(words::NOT_FOUND), Reason::Gone, None),
         ("late", words(words::NOT_SENT), Reason::Late, None),
         ("pin", words(words::NOT_SENT), Reason::PinInUse, None),
         ("power", words(words::NO_POWER), Reason::NoPower(Fault::Charging), None),
-        ("not-heard", words(words::NOT_READ), Reason::Unsaid, None),
-        ("taken", words(words::NOTHING_CHANGED), Reason::Taken, None),
-        ("changed", words(words::NOTHING_CHANGED), Reason::Changed, None),
+        ("not-heard", words(words::NOT_LISTENING), Reason::NoEar, None),
+        ("changed", words(words::NOT_SAVED), Reason::Changed, None),
         ("damaged", Heading::Damaged(11), Reason::Damaged, Some(152)),
         ("not-sendable", Heading::Damaged(11), Reason::NotSendable, Some(152)),
         ("long", Heading::Damaged(11), Reason::TooLong, Some(152)),
     ] {
         give(name, saved(problem(heading, reason, line, None), of_tv));
     }
-    let again = Some((Write::New(Source::Learned), Line::of("TV")));
-    give("not-saved", saved(problem(words(words::NOT_SAVED), Reason::Unsaid, None, again), of_tv));
+    for (name, heading, reason, again) in [
+        ("late-pad", words::NOT_SENT, Reason::Late, Again::Send { key: Key::Up, at: 1 }),
+        ("taken", words::IN_USE, Reason::Taken, Again::Name(Naming::Key(0), Line::of("Mute"))),
+        ("not-saved", words::NOT_SAVED, Reason::Unsaid, Again::Save(Write::New(Source::Learned), Line::of("TV"))),
+    ] {
+        give(name, saved(problem(words(heading), reason, None, Some(again)), of_tv));
+    }
     let missing = problem(words(words::LIBRARY_MISSING), Reason::Gone, None, None);
     let path = Line::from_format(format_args!("{ASSETS}tv.ir"));
     give("library", Infrared { path, ..saved(missing, &[]) });

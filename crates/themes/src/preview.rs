@@ -17,7 +17,7 @@ use oxiflipper_design::{Canvas, Frame, HEIGHT, Icon, Ink, Key, Moment, Turn, WID
 use oxiflipper_files::parts;
 use oxiflipper_packs::{Entry, Font, Letters, ManifestReader};
 use oxiflipper_ports::Files;
-use oxiflipper_pretend::{ThemePages, run};
+use oxiflipper_pretend::run;
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Order, Told};
@@ -76,8 +76,7 @@ impl Packed {
                 rows.push((format!("letters of {}", letters.file()), written(&font, letters)));
             }
         }
-        let mut pages = ThemePages::new();
-        let (theme, mut frame) = (room.worn(&mut pages), Frame::new());
+        let (theme, mut frame) = (room.worn(), Frame::new());
         let canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default()).in_theme(theme.as_ref());
         let icons = Icon::ALL.iter().map(|icon| (canvas.icon(*icon), icon.drawing()));
         let icons: Vec<_> =

@@ -63,9 +63,18 @@ impl Stop {
     ///
     /// It takes what makes the future: one that is handed over ready takes its memory twice.
     pub async fn race<F: Future>(&self, work: impl FnOnce() -> F) -> Result<F::Output, Stopped> {
+        self.race_until(Asked::ToStop, work).await
+    }
+
+    /// The same, and drops it when the key is let go too. It is for what has no end to wait for, such as being a card.
+    pub async fn while_wanted<F: Future>(&self, work: impl FnOnce() -> F) -> Result<F::Output, Stopped> {
+        self.race_until(Asked::ToFinish, work).await
+    }
+
+    async fn race_until<F: Future>(&self, asked: Asked, work: impl FnOnce() -> F) -> Result<F::Output, Stopped> {
         let mut future = pin!(work());
         poll_fn(|cx| {
-            if self.is_stopped() {
+            if self.asked.get() >= asked {
                 return Poll::Ready(Err(Stopped));
             }
             self.waker.register(cx.waker());

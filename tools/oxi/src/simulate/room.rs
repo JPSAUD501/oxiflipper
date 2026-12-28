@@ -6,6 +6,7 @@
 use std::cell::{Cell, RefCell};
 
 use oxiflipper_app::Tell;
+use oxiflipper_archive::WINDOW;
 use oxiflipper_area_diagnostics as diagnostics;
 use oxiflipper_area_files as files;
 use oxiflipper_area_find as find;
@@ -137,7 +138,7 @@ pub struct Room<'b> {
     /// The archive that a program lets the device take apart.
     pub unpacking: Mutex<Option<(Extraction, Box<Workspace>)>>,
     /// For what is in a disk image.
-    images: ImageSlot,
+    images: ImageSlot<'static>,
     disk: RefCell<Disk>,
     /// Of the key to log in with.
     pub asking: Asking,
@@ -147,7 +148,8 @@ pub struct Room<'b> {
 
 /// What the worker in front keeps from one work to the next.
 struct Own {
-    space: Box<Workspace>,
+    /// Where a packed archive comes out.
+    window: Box<[u8; WINDOW]>,
     hid: Box<Hid>,
 }
 
@@ -188,7 +190,7 @@ impl<'b> Room<'b> {
             serve(async || self.storage.lock().await, &[front, keeper, shell], Box::leak(Box::default()), clock).await
         });
         tasks.add(async {
-            let mut own = Own { space: Box::new(Workspace::new()), hid: Box::new(Hid::new(0)) };
+            let mut own = Own { window: Box::new([0; WINDOW]), hid: Box::new(Hid::new(0)) };
             let work = async |running: &Running<'_>, order: &Order<Work>, held: Option<&mut Held>| {
                 self.front(&mut own, running, order, held).await
             };
@@ -217,7 +219,7 @@ impl<'b> Room<'b> {
         order: &Order<Work>,
         held: Option<&mut Held>,
     ) -> Ending {
-        let Device { clock, bench, ear, emitter, cable, random, .. } = &self.body.parts;
+        let Device { clock, bench, ear, emitter, cable, .. } = &self.body.parts;
         let (desk, stop, permit) = (&self.desks[FRONT], running.stop(), order.permit.as_ref());
         let part = self.part.get();
         match (&order.work, held) {
@@ -236,7 +238,7 @@ impl<'b> Room<'b> {
             }
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = &running.tell();
-                let worker = files::Worker { card: desk, images: &self.images, clock, stop, tell };
+                let worker = files::Worker { card: desk, images: Some(&self.images), clock, stop, tell };
                 match part {
                     _ if matches!(work, files::Work::Lend { .. }) => {
                         files::Lends { clock, stop, tell, disk: &self.disk }.run(work, permit).await
@@ -244,7 +246,7 @@ impl<'b> Room<'b> {
                     0 => worker.look(work, held).await,
                     1 => worker.run_errand(work, held, permit).await,
                     2 => worker.run_job(work, permit).await,
-                    _ => worker.run_unpacking(work, permit, &mut own.space).await,
+                    _ => worker.run_unpacking(work, permit, &mut own.window).await,
                 }
             }
             (Work::Diagnostics(work), Some(Held::Diagnostics(held))) => {
@@ -281,7 +283,7 @@ impl<'b> Room<'b> {
                     login::Work::Serve { insists } => {
                         let (cable, chip) = (&mut cable.clone(), &mut chip);
                         let (hid, asking) = (&mut *own.hid, &self.asking);
-                        let parts = login::job::Parts { cable, files, chip, clock, random, hid, asking };
+                        let parts = login::job::Parts { cable, files, chip, clock, hid, asking };
                         login::job::serve(parts, insists, stop, &running.tell()).await;
                     }
                     login::Work::Make { start } => {

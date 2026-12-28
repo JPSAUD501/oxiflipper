@@ -14,7 +14,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_subghz as subghz;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Turn};
-use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, mods::Mods, serve};
+use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{self as pretend, Device as Hardware, Small, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_storage::{Stamp, Storage};
@@ -146,7 +146,7 @@ impl World {
         held: &mut Held,
     ) -> (Vec<Found>, Ending) {
         let Held::Files(held) = held else { panic!("it is of the files") };
-        let (clock, images) = (&self.hardware.clock, &ImageSlot::new());
+        let clock = &self.hardware.clock;
         let runner = Runner::<(), files::Found, 4>::new();
         runner
             .start(Job { number: order.number, effect: Effect::Reads, needs: Needs::NOTHING, work: () })
@@ -162,7 +162,8 @@ impl World {
                 Slot::new(&self.desks[0]).mount().await.expect("a card");
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
-                let worker = files::Worker { card: &self.desks[0], images, clock, stop: running.stop(), tell: &tell };
+                let (card, stop) = (&self.desks[0], running.stop());
+                let worker = files::Worker { card, images: None, clock, stop, tell: &tell };
                 let does = async || match part {
                     0 => worker.look(work, held).await,
                     _ => worker.run_errand(work, held, order.permit.as_ref()).await,
@@ -357,7 +358,7 @@ fn an_errand_comes_back_to_who_asked() {
     port.wait(300);
     port.device.shell.open("infrared", None).expect("it is there");
     port.wait(3000);
-    port.choose("Saved ones");
+    port.choose("Saved");
     assert_eq!(port.device.screen(), "files.pick");
     port.choose("TV.ir");
     assert_eq!(port.world.remote.as_ref().map(Line::as_str), Some("/ext/infrared/TV.ir"));

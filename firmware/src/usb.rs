@@ -10,6 +10,7 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use embassy_stm32::{
     Peri, bind_interrupts, interrupt,
     interrupt::InterruptExt,
+    pac::{self, usb::vals::Stat},
     peripherals::{PA11, PA12, USB},
     usb,
 };
@@ -238,4 +239,9 @@ pub async fn own<R>(stage: &mut Stage<'_, impl Copy>, shape: &Shape, desk: &Desk
         }
     };
     during(&mut Running { device, users: stage.users }, pin!(job)).await
+}
+
+/// Whether the computer took what was in this endpoint, for one that keeps a single packet.
+pub fn is_empty(endpoint: usize) -> bool {
+    pac::USB.epr(endpoint).read().stat_tx() != Stat::Valid
 }

@@ -76,6 +76,7 @@ pub(crate) struct Bits {
 #[derive(Clone, Debug)]
 enum Heard {
     Halves(Halves<2>),
+    Marked(Terminated),
     Changes(Changes<2>),
     Waves(Waves),
     Direct(Direct),
@@ -98,6 +99,11 @@ impl Bits {
         Self { whole: Whole::NEW, line }
     }
 
+    /// Those of a chip that marks where its code starts.
+    pub const fn marked() -> Self {
+        Self { whole: Whole::NEW, line: Heard::Marked(Terminated::NEW) }
+    }
+
     /// Takes a pulse, and gives what `find` finds in the bits until now. Where nobody knows which level is a one, or how
     /// long a bit is, they are given in each way that they may be.
     pub fn feed<Found>(&mut self, pulse: Pulse, find: impl Fn(&Register<[u32]>) -> Option<Found>) -> Option<Found> {
@@ -111,6 +117,23 @@ impl Bits {
             Heard::Halves(halves) => {
                 halves.feed(pulse, &[]);
                 find(&halves.register)
+            }
+            Heard::Marked(marked) => {
+                match marked.part(pulse) {
+                    // Between two marks there are the bits, all of them, and then a one of the mark. That is as sure as to
+                    // hear them twice.
+                    Part::Start => {
+                        let register: &mut Register<[u32]> = &mut marked.halves.register;
+                        let bits = register.last(33).filter(|_| register.fresh() == 33).map(|bits| bits >> 1);
+                        register.clear();
+                        bits.and_then(|bits| find(&Register::twice(bits as u32)))
+                    }
+                    Part::Rest => None,
+                    Part::Bits => {
+                        marked.halves.feed(pulse, &[]);
+                        None
+                    }
+                }
             }
             Heard::Changes(changes) => {
                 changes.feed(pulse, &[]);
@@ -174,7 +197,7 @@ struct Ask {
 
 impl Ask {
     const NEW: Self = Self {
-        rf32: Terminated { halves: Halves::new(128, 60), next: Terminator::Long },
+        rf32: Terminated::NEW,
         rf40: Halves::RF40,
         fdx_b: Changes::RF32,
         rf64: Changes::RF64,
@@ -249,8 +272,33 @@ enum Terminator {
     High,
 }
 
+/// What a pulse is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Part {
+    /// The start of a mark.
+    Start,
+    Rest,
+    Bits,
+}
+
 impl Terminated {
+    const NEW: Self = Self { halves: Halves::new(128, 60), next: Terminator::Long };
+
     fn feed(&mut self, pulse: Pulse) -> Option<Card> {
+        match self.part(pulse) {
+            Part::Start => {
+                let register: &mut Register<[u32]> = &mut self.halves.register;
+                // The mark starts with a one of its own.
+                let card = register.find(Protocol::InstaFob, 1);
+                register.clear();
+                card
+            }
+            Part::Rest => None,
+            Part::Bits => self.halves.feed(pulse, &[Protocol::Viking, Protocol::Gallagher, Protocol::Noralsy]),
+        }
+    }
+
+    fn part(&mut self, pulse: Pulse) -> Part {
         const CLOCK: u32 = 256;
         // Upstream's InstaFob takes this much.
         const TOLERANCE: u32 = 51;
@@ -260,27 +308,23 @@ impl Terminated {
         match (next, pulse.level()) {
             (_, Level::High) if next != Terminator::High && pulse.is_near(400, TOLERANCE) => {
                 self.next = Terminator::Short;
-                // The mark starts with a one of its own.
-                let card = register.find(Protocol::InstaFob, 1);
-                register.clear();
-                return card;
+                Part::Start
             }
             (Terminator::Short, Level::Low) if pulse.is_near(CLOCK / 2, TOLERANCE) => {
                 self.next = Terminator::High;
-                return None;
+                Part::Rest
             }
             (Terminator::High, Level::High) if pulse.is_near(CLOCK, TOLERANCE) => {
                 self.halves.place = Manchester::BETWEEN_BITS;
-                return None;
+                Part::Rest
             }
             (Terminator::High, Level::High) if pulse.is_near(CLOCK + CLOCK / 2, TOLERANCE) => {
                 self.halves.place = Manchester::INSIDE_BIT;
                 register.push(true);
-                return None;
+                Part::Rest
             }
-            _ => {}
+            _ => Part::Bits,
         }
-        self.halves.feed(pulse, &[Protocol::Viking, Protocol::Gallagher, Protocol::Noralsy])
     }
 }
 

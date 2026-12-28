@@ -15,6 +15,9 @@ const TYPE_IT: Both = Both("Type it", "Digitar");
 const SAVED: Both = Both("Saved", "Salvo");
 const IN_CARDS: Both = Both("It is in Cards", "Está em Cartões");
 const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+const ANOTHER_NAME: Both = Both("New name", "Outro nome");
+const LONG_NAME: Both = Both("The name is too long", "O nome é longo");
+const NOT_TAKEN: Both = Both("The SD card did not take it", "O cartão SD não aceitou");
 
 /// The words of a keyboard. `taken` is why a text cannot be used as it is.
 pub const fn commands(language: Language, save: Both, taken: Both) -> Commands<'static> {
@@ -37,7 +40,7 @@ pub struct Wanted {
 }
 
 /// How many places are offered, after the name that says what the thing is.
-const PLACES: usize = 3;
+const PLACES: usize = 4;
 
 /// The names that are offered, which no other thing has.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -75,9 +78,10 @@ impl Wanted {
 
     fn place(&self, at: usize, number: u8) -> Line {
         let place = match at {
-            0 => Both("Office", "Escritório"),
-            1 => Both("School", "Escola"),
-            _ => self.sort.say(Both("Building", "Prédio"), Both("Gate", "Portão")),
+            0 => Both("Gate", "Portão"),
+            1 => Both("Building", "Prédio"),
+            2 => Both("Office", "Escritório"),
+            _ => Both("School", "Escola"),
         };
         let place = place.of(self.names.language());
         if number > 1 { Line::from_format(format_args!("{place} {number}")) } else { Line::of(place) }
@@ -132,6 +136,13 @@ impl Naming {
         });
     }
 
+    /// With this name on the keyboard, for one that [cannot be used](needs_another).
+    pub fn typing(name: &str) -> Self {
+        let keyboard = Keyboard::new(Alphabet::File, LONGEST);
+        let keyboard = keyboard.clone().with_text(name).unwrap_or(keyboard);
+        Self { selected: Self::ROWS - 1, keyboard: Some(keyboard), ..Self::default() }
+    }
+
     pub fn is_typing(&self) -> bool {
         self.keyboard.is_some()
     }
@@ -175,11 +186,12 @@ impl Naming {
                 return show(Row::new(TYPE_IT.of(language), open).icon(Icon::Pencil));
             };
             let icon = match at {
+                0 if wanted.sort == Sort::Key => Icon::Contact,
                 0 => Icon::Card,
-                1 => Icon::Computer,
-                2 => Icon::Folder,
-                _ if wanted.sort == Sort::Key => Icon::Gate,
-                _ => Icon::House,
+                1 => Icon::Gate,
+                2 => Icon::House,
+                3 => Icon::Badge,
+                _ => Icon::Door,
             };
             show(Row::new(Name(name.as_str()), save).icon(icon));
         };
@@ -217,12 +229,26 @@ impl Naming {
     }
 }
 
-/// It is on the card, or why it is not. OK tries again with the same name.
+/// Whether the name is why it was not saved. Then the same one again would only fail again.
+pub const fn needs_another(problem: ProblemCode) -> bool {
+    matches!(problem, ProblemCode::Exists | ProblemCode::TooLong)
+}
+
+/// It is on the card, or why it is not. OK tries again with the same name, or leads to [another](needs_another).
 pub fn show_saved(name: &str, problem: Option<ProblemCode>, to: &mut Shown<'_>, language: Language) {
     let (icon, heading, body, action) = match problem {
         None => (Icon::Check, SAVED, IN_CARDS, None),
         Some(code) => {
-            (Icon::Warning, NOT_SAVED, why(code), Some(Action::press(common::TRY_AGAIN.of(language)).commits()))
+            let body = match code {
+                ProblemCode::Exists => why(code),
+                ProblemCode::TooLong => LONG_NAME,
+                _ => NOT_TAKEN,
+            };
+            let action = match needs_another(code) {
+                true => Action::press(ANOTHER_NAME.of(language)),
+                false => Action::press(common::TRY_AGAIN.of(language)).commits(),
+            };
+            (Icon::Warning, NOT_SAVED, body, Some(action))
         }
     };
     let message = Message {

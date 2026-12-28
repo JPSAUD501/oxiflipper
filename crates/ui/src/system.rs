@@ -543,6 +543,8 @@ impl<R: Registry, M: Memory> System<R, M> {
 
     /// The area is on again after something that was over it. While the card is in its way it does not hear of that: only
     /// what stands in for it asked for anything.
+    ///
+    /// Apart, because something opens before this and not while it runs, and that is the deepest way of all.
     #[inline(never)]
     fn returned(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
         if !self.has_code(|| Some(Came::of(with)), device) {
@@ -936,7 +938,7 @@ impl<R: Registry, M: Memory> System<R, M> {
     /// is on. What was put on the card is never lost by itself: it waits there for the person.
     fn unfold(&mut self, mut with: Returned<'_>, device: &mut Device<'_>) -> Change {
         while let Some((_, place)) = self.last_folded() {
-            let (part, opened) = self.unfold_one(place, device);
+            let (part, opened) = self.open_folded(place, device);
             let is_kept = matches!(self.folded[place], Some(Left::Away(_)));
             match (opened, part) {
                 (Ok(()), _) => break,
@@ -951,9 +953,9 @@ impl<R: Registry, M: Memory> System<R, M> {
         self.returned(with, device)
     }
 
-    /// Apart, as what comes next: whatever opens an area is under this on the stack.
+    /// Apart from the wait for its code, so that only one of them is on the stack.
     #[inline(never)]
-    fn unfold_one(&mut self, place: usize, device: &mut Device<'_>) -> (Option<PartId>, Result<(), Lack>) {
+    fn open_folded(&mut self, place: usize, device: &mut Device<'_>) -> (Option<PartId>, Result<(), Lack>) {
         match &self.folded[place] {
             Some(Left::Spot(spot)) => {
                 let spot = spot.clone();

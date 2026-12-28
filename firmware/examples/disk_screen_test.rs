@@ -435,7 +435,7 @@ async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk) {
         let telling = task.work.telling::<Files>(running.tell());
         let tell = Tell::new(&telling);
         let (clock, stop, tell) = (&Ticking, running.stop(), &tell);
-        let worker = Worker { card, images: &images, clock, stop, tell };
+        let worker = Worker { card, images: Some(&images), clock, stop, tell };
         let lends = Lends { clock, stop, tell, disk };
         let (work, permit) = (defmt::unwrap!(task.work.look::<Files>()), task.permit.as_ref());
         let part = task.work.part().map_or(0, |part| part.part);

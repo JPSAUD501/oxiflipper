@@ -1,9 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Updates as the person has them: at each start it says how the last one ended, once, then what speaks against each package
-//! on the card, and then OK on the device installs one of them. It is the firmware without its screens, behind the
-//! resident part. `cargo bundle --example update_test` makes a package of it, and scripts/update-test/run.py puts that on a
-//! card with others that must be refused, and walks through it in the emulator.
+//! The first screen and the area of updates on the real card, with their works as the firmware does them: an update that
+//! goes over the restart and the updater, what the next start tells of it, the copies of the settings and the repair.
+//! `cargo bundle --example update_test` makes a package of it, and scripts/update-test/run.py puts that on a card with others
+//! that must be refused, presses the keys and reads the display in the emulator.
+//!
+//! With Down held as it starts it is a device that was locked when it was turned off. Right on the first screen opens the
+//! updates as a program does, because the settings that lead there in the firmware have no room beside all of this.
 
 #![no_std]
 #![no_main]
@@ -11,26 +14,48 @@
 #![allow(dead_code, unused_macros, unfulfilled_lint_expectations)]
 
 use core::{
-    cell::Cell,
-    fmt,
-    mem::MaybeUninit,
+    alloc::Layout,
+    cell::{Cell, RefCell},
+    future::Future,
+    mem::{self, MaybeUninit},
+    pin::pin,
     ptr::addr_of_mut,
-    task::{Context, Poll},
+    task::{Context, Poll, Waker},
 };
 
-use cortex_m::asm;
+use cortex_m::{asm, singleton};
 use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_time::{Instant, Timer};
+use oxiflipper_app::{Job, Needs, News, Runner, Running, Tell, Why};
+use oxiflipper_area_home as home;
+use oxiflipper_area_update as update;
+use oxiflipper_card::{Seen, Step};
 use oxiflipper_design::Key;
-use oxiflipper_packages::{Agreed, OnCard, Outcome, Own, RadioStack, Walk, Weighed, Yes};
-use oxiflipper_parts::{identity::Identity, keys::KEYS};
-use oxiflipper_ports::{Chosen, Permit, Slot};
-use oxiflipper_services::Text;
-use oxiflipper_updating::Reader;
+use oxiflipper_packages::{Asker, Own};
+use oxiflipper_parts::{
+    identity::Identity,
+    keys::{Contacts, KEYS},
+};
+use oxiflipper_ports::{
+    Card, Chosen, Files, Permit,
+    mods::{self, Mods},
+};
+use oxiflipper_ui::{
+    BadCard, Ending, Order, SdCard, Settings, Shell, Told, Work as _,
+    options::Number,
+    oxi::ProblemCode,
+    settings::{LockAfter, StaysLit},
+};
 use panic_probe as _;
 
+mod areas {
+    oxiflipper_ui::areas! {
+        first home: Home = oxiflipper_area_home::Home;
+        update: Update = oxiflipper_area_update::Update;
+    }
+}
 #[path = "../src/arena.rs"]
 mod arena;
 #[path = "../src/bench.rs"]
@@ -59,12 +84,24 @@ mod gauge;
 mod header;
 #[path = "../src/held.rs"]
 mod held;
+#[path = "trial/in_flash.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod in_flash;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/jobs"]
+mod jobs {
+    pub mod update;
+}
+#[path = "../src/kept.rs"]
+mod kept;
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -72,10 +109,7 @@ mod placed;
 #[path = "../src/platform"]
 mod platform {
     pub mod card;
-    pub mod condition;
     pub mod ending;
-    pub mod factory_keys;
-    pub mod roles;
 }
 #[path = "../src/ports"]
 mod ports {
@@ -83,7 +117,6 @@ mod ports {
     pub mod built;
     pub mod clock;
     pub mod files;
-    pub mod links;
     pub mod machine;
     pub mod store;
     pub mod update;
@@ -96,6 +129,8 @@ mod radios;
 mod random;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -108,6 +143,9 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -127,9 +165,12 @@ mod watch;
 
 use arena::Arena;
 use board::Board;
+use in_flash::{InFlash, in_flash};
 use keys::Keys;
+use placed::Placed;
 use platform::ending;
 use ports::{
+    clock::Ticking,
     files::{Desks, OwnDesk},
     machine::{self, Machine},
     store::{self, Store},
@@ -138,20 +179,33 @@ use ports::{
 use shared::Shared;
 use trial::Trial;
 
-const ROOM: usize = 4096;
+type System = areas::System<InFlash>;
+
+/// In milliseconds.
+const LOOKS: u64 = 10;
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]
 struct Report {
     mark: [u8; 16],
-    length: u32,
-    said: [u8; ROOM],
+    which: [u8; 16],
+    /// The name of the screen that is on.
+    screen: [u8; 32],
+    /// How many came until now.
+    screens: u32,
+    /// How long after the last key went down it came, in milliseconds.
+    answer: u32,
+    /// The largest future of a job, in bytes, and the most that the jobs had of the arena.
+    job: u32,
+    arena: u32,
+    /// What nobody wrote to of the stack.
+    stack_left: u32,
 }
 
-const MARK: [u8; 16] = *b"oxi updatetest 1";
+const MARK: [u8; 16] = *b"oxi updatetest 3";
 /// run.py changes this in the older one of two.
 #[used]
-static WHICH: [u8; 13] = *b"the newer one";
+static WHICH: [u8; 16] = *b"the newer one...";
 
 #[unsafe(link_section = ".uninit.report")]
 static mut REPORT: MaybeUninit<Report> = MaybeUninit::uninit();
@@ -162,18 +216,37 @@ impl Report {
     fn open() -> &'static mut Self {
         // SAFETY: nothing else has it, this runs once in each start, and any bits are a report.
         let report = unsafe { (*addr_of_mut!(REPORT)).assume_init_mut() };
-        report.length = 0;
-        report.mark = MARK;
+        // SAFETY: it is a static of this program, and always there to read.
+        let which = unsafe { (&raw const WHICH).read_volatile() };
+        *report = Self { mark: MARK, which, screen: [0; 32], screens: 0, answer: 0, job: 0, arena: 0, stack_left: 0 };
         report
     }
 
-    fn say(&mut self, text: fmt::Arguments<'_>) {
-        let text = Text::<256>::from_format(format_args!("{text}\n"));
-        let room = &mut self.said[self.length as usize..];
-        let length = text.as_str().len().min(room.len());
-        room[..length].copy_from_slice(&text.as_str().as_bytes()[..length]);
-        self.length += length as u32;
+    fn shows(&mut self, name: &str, answer: u32) {
+        let mut screen = [0; 32];
+        for (to, from) in screen.iter_mut().zip(name.bytes()) {
+            *to = from;
+        }
+        (self.screen, self.screens, self.answer) = (screen, self.screens + 1, answer);
+        self.stack_left = stack_left();
     }
+}
+
+/// The start painted all of it.
+fn stack_left() -> u32 {
+    unsafe extern "C" {
+        // From the linker script of cortex-m-rt.
+        static __sheap: u32;
+        static _stack_start: u32;
+    }
+    const PAINT: u32 = 0xcccc_cccc;
+    let (start, end) = (&raw const __sheap, &raw const _stack_start);
+    let mut at = start;
+    // SAFETY: it stays between the two, which is memory that is always there to read.
+    while at < end && unsafe { at.read_volatile() } == PAINT {
+        at = at.wrapping_add(1);
+    }
+    (at.addr() - start.addr()) as u32
 }
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
@@ -194,21 +267,22 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     identity: Identity,
     mailbox: Peri<'static, IPCC>,
+    display: display::Wires,
     keys: keys::Wires,
 }
 
+/// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
 fn start() {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
-    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, identity: board.identity, mailbox: board.mailbox, keys: board.keys };
+    let shared: &Shared = defmt::unwrap!(singleton!(: Shared = board.shared));
+    let Board { identity, card, mailbox, display, keys, .. } = board;
     interrupt::LCD.set_priority(interrupts::TASKS);
+    let parts = Parts { shared, card, identity, mailbox, display, keys };
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
 }
 
@@ -217,12 +291,11 @@ fn start() {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, identity, mailbox, keys } = parts;
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let machine: &Machine = defmt::unwrap!(
-        cortex_m::singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared))
-    );
+    let Parts { shared, card, identity, mailbox, display, keys } = parts;
+    let panel = identity.panel;
+    let (keeper, store, arena) = (keeper(card, shared), the_store(shared), the_arena());
+    let (updates, machine) = updates(identity, store, keeper, arena, shared);
+    let desk = desk();
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -232,17 +305,42 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     tasks.spawn(defmt::unwrap!(ending::run(store, keeper, shared)));
-    let Desks { front, .. } = platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    tasks.spawn(defmt::unwrap!(walk(Keys::new(keys), machine, store, arena, front)));
+    let Desks { front, device, .. } = platform::card::start(tasks, keeper, &Ticking);
+    tasks.spawn(defmt::unwrap!(hands(desk, updates, front, arena)));
+    display::start(display, &shared.display_and_card, panel);
+    let seat = Seat { keys: Keys::new(keys), keeper, store, arena, device, updates, desk };
+    tasks.spawn(defmt::unwrap!(interface(seat)));
 }
 
-/// OK, pressed on the device after it said what speaks against the package.
-struct Pressed;
-impl Permit for Pressed {}
+/// Each is made apart from the first task, as in the firmware.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
 
-/// The package that OK installs, and the one after it that Right does.
-const NEW: &str = "update/new/update.fuf";
-const OPTIONS: &str = "update/options/update.fuf";
+#[inline(never)]
+fn the_store(shared: &'static Shared) -> &'static Store {
+    defmt::unwrap!(singleton!(: Store = Store::new(&shared.flash, &shared.second_core)))
+}
+
+#[inline(never)]
+fn the_arena() -> &'static Arena {
+    defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())))
+}
+
+#[inline(never)]
+fn updates(
+    identity: Identity,
+    store: &'static Store,
+    keeper: &'static card::Keeper,
+    arena: &'static Arena,
+    shared: &'static Shared,
+) -> (&'static Updates, &'static Machine) {
+    let machine: &Machine =
+        defmt::unwrap!(singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared)));
+    let own = Own { store, chosen: &Settled };
+    (defmt::unwrap!(singleton!(: Updates = Updates::new(machine, own, arena, &[]))), machine)
+}
 
 /// Nobody sets anything while this runs, so the store has all of it.
 struct Settled;
@@ -257,107 +355,239 @@ impl Chosen for Settled {
     fn restored(&self) {}
 }
 
+/// Between the one who has the shell and the one who has the card.
+struct Desk {
+    runner: Runner<(), slips::Found, 4>,
+    doing: RefCell<Option<Order<slips::Work>>>,
+    ending: Cell<Option<Ending>>,
+    /// The size of the last job.
+    job: Cell<usize>,
+}
+
+#[inline(never)]
+fn desk() -> &'static Desk {
+    defmt::unwrap!(singleton!(: Desk = Desk {
+        runner: Runner::new(),
+        doing: RefCell::new(None),
+        ending: Cell::new(None),
+        job: Cell::new(0),
+    }))
+}
+
 #[embassy_executor::task]
-async fn walk(keys: Keys, machine: &'static Machine, store: &'static Store, arena: &'static Arena, front: OwnDesk) {
-    let (mut front, report) = (front, Report::open());
-    let updates = Updates::new(machine, Own { store, chosen: &Settled }, arena);
-    // SAFETY: it is a static of this program, and always there to read.
-    let which = unsafe { (&raw const WHICH).read_volatile() };
-    report.say(format_args!("this is {}", str::from_utf8(&which).unwrap_or_default()));
-    let mut trial = Trial::default();
-    trial.shows(Instant::now());
-    let card = front.card();
-    // The card has to start first.
-    while Slot::new(card).mount().await.is_err() {
-        Timer::after_millis(50).await;
-    }
-    match updates.untold(card).await {
-        Ok(Some(last)) => {
-            let asked = last.asked.as_ref();
-            let reason = last.problem.map_or("nothing", |problem| problem.reason.name());
-            report.say(format_args!(
-                "told {} of {}, {reason} was wrong, asked from {}",
-                last.result.map_or("?", Outcome::name),
-                last.folder.as_str(),
-                asked.map_or("nowhere", |asked| asked.from.as_str()),
-            ));
-        }
-        Ok(None) => report.say(format_args!("nothing to tell")),
-        Err(error) => report.say(format_args!("BAD {error:?}")),
-    }
-    if let Err(error) = updates.told(card).await {
-        report.say(format_args!("BAD {error:?}"));
-    }
-    // The gauge and the second core take a while to say anything.
-    while updates.ports(card).battery.charge().percent.is_none()
-        || oxiflipper_ports::machine::Machine::chip(machine).radio.is_none()
-    {
-        trial.goes_on(Instant::now());
-        Timer::after_millis(50).await;
-    }
-    let mut weighed = [None, None];
-    let mut packages = Walk::START;
+async fn hands(desk: &'static Desk, updates: &'static Updates, front: OwnDesk, arena: &'static Arena) {
+    let mut front = front;
     loop {
-        let place = match packages.next(&mut OnCard::new(card, None)).await {
-            Ok(None) => break,
-            Ok(Some(None)) => continue,
-            Ok(Some(Some(place))) => place,
-            Err(error) => {
-                report.say(format_args!("BAD {error:?}"));
-                break;
+        let (running, ()) = desk.runner.next().await;
+        let Some(order) = desk.doing.take() else { continue };
+        let ending = Cell::new(Ending::Failed(ProblemCode::Busy));
+        let (card, order, running) = (front.card(), &order, &running);
+        // As large as the largest work, and only there while one goes on.
+        let placed = Placed::new(arena, || {
+            counted(desk, async {
+                ending.set(job(running, order, updates, card).await.unwrap_or(Ending::Stopped));
+            })
+        });
+        if let Some(work) = placed {
+            work.await;
+        }
+        desk.ending.set(Some(ending.get()));
+    }
+}
+
+fn counted<F: Future>(desk: &Desk, job: F) -> F {
+    desk.job.set(size_of::<F>());
+    job
+}
+
+async fn job(
+    running: &Running<'_, (), slips::Found, 4>,
+    order: &Order<slips::Work>,
+    updates: &Updates,
+    card: &dyn Card,
+) -> Option<Ending> {
+    match (order.work.look::<home::Home>(), order.work.look::<update::Update>()) {
+        (Some(work), _) => {
+            let mut found = heapless::Vec::<home::Found, 24>::new();
+            let (files, mods) = (&mut Files::new(card), &mut Mods::new(&NoMods));
+            let give = &mut |new| _ = found.push(new);
+            let done = running.run(&Ticking, || home::run(files, mods, work, &has_screen, give)).await?;
+            let telling = order.work.telling::<home::Home>(running.tell());
+            let tell = Tell::new(&telling);
+            for found in found {
+                tell.fact(found).await;
             }
-        };
-        let told = Cell::new(0);
-        match updates.weigh(card, &place, &|done, _| told.set(told.get().max(done))).await {
-            Ok(one) => {
-                describe(report, &one);
-                if let Some(at) = [NEW, OPTIONS].iter().position(|name| *name == place.as_str()) {
-                    weighed[at] = Some(one);
+            Some(done.map_or_else(Ending::Failed, |()| Ending::Done))
+        }
+        (_, Some(work)) => {
+            let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
+            let telling = order.work.telling::<update::Update>(running.tell());
+            let (asker, tell) = (Asker { permit, program: None }, Tell::new(&telling));
+            running.run(&Ticking, || jobs::update::work(work, updates, asker, card, running.stop(), &tell)).await
+        }
+        _ => Some(Ending::Failed(ProblemCode::Unsupported)),
+    }
+}
+
+fn has_screen(name: &str) -> bool {
+    System::has_screen(name)
+}
+
+/// There are no apps on this card.
+struct NoMods;
+
+impl mods::Shelf for NoMods {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut mods::Ask<'_>) -> Poll<Result<mods::Answer, mods::Trouble>> {
+        Poll::Ready(Err(mods::Trouble::NotFound))
+    }
+
+    fn give_up(&self) {}
+}
+
+/// What the interface has.
+struct Seat {
+    keys: Keys,
+    keeper: &'static card::Keeper,
+    store: &'static Store,
+    arena: &'static Arena,
+    device: OwnDesk,
+    updates: &'static Updates,
+    desk: &'static Desk,
+}
+
+/// As `src/interface.rs`, without its light, its sounds and its pauses.
+#[embassy_executor::task]
+async fn interface(seat: Seat) {
+    let Seat { keys, keeper, store, arena, mut device, updates, desk } = seat;
+    let report = Report::open();
+    let (mut contacts, mut trial) = (Contacts::default(), Trial::default());
+    let shell = shell(arena, keys.closed() & bit(Key::Down) != 0);
+    let mut listener = defmt::unwrap!(keeper.listen());
+    shell.start_up(millis());
+    let (mut has_card, mut number, mut revision, mut pressed) = (false, 0, 0, millis());
+    let all = arena.free();
+    loop {
+        Timer::after_millis(LOOKS).await;
+        if let Some(seen) = at_once(listener.next()) {
+            let is_first = matches!(seen, Seen::Ready { .. }) && !mem::replace(&mut has_card, true);
+            if is_first {
+                _ = updates.untold(device.card(), store).await;
+            }
+            shell.sd_card(sd_card(seen));
+            if is_first {
+                shell.welcome();
+            }
+        }
+        match contacts.read(keys.closed()) {
+            Some((key, true)) => {
+                power::used(Instant::now());
+                pressed = millis();
+                if key == Key::Right && is_first(shell.look(0).name()) {
+                    defmt::unwrap!(shell.open("update", None).ok(), "it is there");
+                } else {
+                    shell.down(key, millis());
                 }
             }
-            Err(error) => report.say(format_args!("BAD {} {error:?}", place.as_str())),
+            Some((key, false)) => shell.up(key, millis()),
+            None => shell.tick(millis()),
+        }
+        go_on(desk, shell, &mut number);
+        report.arena = report.arena.max((all - arena.free()) as u32);
+        report.job = report.job.max(desk.job.get() as u32);
+        if shell.is_due()
+            && let Some(picture) = shell.picture()
+        {
+            display::show(picture).await;
+            trial.shows(Instant::now());
+        }
+        let now = shell.revision();
+        if mem::replace(&mut revision, now) != now {
+            report.shows(shell.look(0).name(), millis() - pressed);
         }
         trial.goes_on(Instant::now());
     }
-    report.say(format_args!("{} KB of the arena are free", arena.free() / 1024));
-    report.say(format_args!("ready"));
-    // OK is a yes to a package that nobody signed. That to other option bytes it does not have, and says so.
-    let agreed = Agreed { unsigned: true, other_options: false };
-    let mut was = keys.closed();
-    loop {
-        Timer::after_millis(20).await;
-        trial.goes_on(Instant::now());
-        let closed = keys.closed();
-        let pressed = [Key::Ok, Key::Right].map(|key| (closed & !was) & bit(key) != 0);
-        was = closed;
-        for one in pressed.iter().zip(&weighed).filter_map(|(is_pressed, one)| one.as_ref().filter(|_| *is_pressed)) {
-            report.say(format_args!("asks for {}", one.package.folder()));
-            let yes = Yes { permit: &Pressed, agreed, by_program: false, reader: Reader::default() };
-            let stayed = updates.hand_over(card, one, yes).await;
-            report.say(format_args!("stayed, {stayed:?}"));
-        }
+}
+
+/// All that goes between the shell and the job.
+fn go_on(desk: &Desk, shell: &mut Shell<System>, last: &mut u32) {
+    while let Some((number, news)) = at_once(desk.runner.news()) {
+        let told = match news {
+            News::Fact(found) => Told::Found(found),
+            News::Progress(progress) => Told::Progress { done: progress.done, total: progress.total },
+            News::Ended(_) => Told::Over(desk.ending.take().unwrap_or(Ending::Stopped)),
+        };
+        shell.tell(number, told);
     }
+    if let Some(number) = desk.runner.front() {
+        if !shell.wants(number) {
+            desk.runner.stop(number, Why::Person);
+        }
+        return;
+    }
+    let next = shell.order(|_| {
+        *last += 1;
+        Some(*last)
+    });
+    let Some(order) = next else { return };
+    let (number, effect) = (order.number, order.work.effect());
+    let Ok(order) = shell.whole(order) else {
+        shell.tell(number, Told::Over(Ending::Stopped));
+        return;
+    };
+    desk.doing.replace(Some(order));
+    let job = Job { number, effect, needs: Needs::NOTHING, work: () };
+    defmt::assert!(desk.runner.start(job).is_ok(), "the one before is over");
+}
+
+/// Made here and not in the task, as in `src/interface.rs`. It stays in the arena, because the driver of Bluetooth and the
+/// store leave too little of the RAM for it and the stack.
+#[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
+fn shell(arena: &'static Arena, was_locked: bool) -> &'static mut Shell<System> {
+    let block = defmt::unwrap!(arena.block(Layout::new::<MaybeUninit<Shell<System>>>()));
+    // SAFETY: the block is as large as this and lies as it has to, nothing has to be in it, and it is never given back.
+    let place = unsafe { block.start().cast::<MaybeUninit<Shell<System>>>().as_mut() };
+    mem::forget(block);
+    let mut settings = Settings { was_locked, ..Settings::default() };
+    // The first start is over.
+    settings.home.start = Number::near(i32::MAX);
+    // On a busy computer, the script can be slower than any person.
+    (settings.display.stays_lit, settings.lock.after) = (StaysLit::Minutes10, LockAfter::Never);
+    let shell = Shell::new_in(place, || System::new(in_flash(arena)), settings);
+    shell.sd_card(SdCard::Reading);
+    shell
+}
+
+fn sd_card(seen: Seen) -> SdCard {
+    match seen {
+        Seen::Missing => SdCard::Missing,
+        Seen::Reading => SdCard::Reading,
+        Seen::Ready { serial } => SdCard::Ready { serial, has_trash: false },
+        Seen::Bad(step) => SdCard::Bad(match step {
+            Step::Start => BadCard::Start,
+            Step::Read => BadCard::Read,
+            Step::FileSystem => BadCard::FileSystem,
+        }),
+    }
+}
+
+/// The value, when it is there already.
+fn at_once<T>(future: impl Future<Output = T>) -> Option<T> {
+    match pin!(future).poll(&mut Context::from_waker(Waker::noop())) {
+        Poll::Ready(value) => Some(value),
+        Poll::Pending => None,
+    }
+}
+
+/// Whatever tab is on.
+fn is_first(screen: &str) -> bool {
+    screen.starts_with("home") && !screen.starts_with("home.news")
 }
 
 fn bit(key: Key) -> u8 {
     KEYS.iter().position(|each| *each == key).map_or(0, |at| 1 << at)
 }
 
-fn describe(report: &mut Report, one: &Weighed) {
-    let against = &one.against;
-    let (reason, part) = against
-        .problem
-        .map_or(("", ""), |problem| (problem.reason.name(), problem.part.map_or("", oxiflipper_update::Part::name)));
-    let radio = match one.radio {
-        RadioStack::AsItIs => "",
-        RadioStack::Stays { there: Some(_), .. } => " radio-stays",
-        RadioStack::Stays { there: None, .. } => " radio-unknown",
-    };
-    report.say(format_args!(
-        "{}: {reason} {part}{}{}{}{radio}",
-        one.package.folder(),
-        if against.battery.is_some() { " battery" } else { "" },
-        if against.has_other_options { " options" } else { "" },
-        if against.has_no_updater { " no-updater" } else { "" },
-    ));
+fn millis() -> u32 {
+    Instant::now().as_millis() as u32
 }

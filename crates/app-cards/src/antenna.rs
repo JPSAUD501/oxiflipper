@@ -173,7 +173,7 @@ impl<H: Host> AppCards<'_, H> {
         loop {
             // The pulses count the waves of a reader, so before one is there they do not begin.
             loading.reader(false).await;
-            if loading.load(&mut rounds.clone()).await.is_ok() {
+            if loading.load(&mut rounds.clone()).await == 0 {
                 self.host.clock().sleep(TAIL).await;
                 return Ending::Whole;
             }
@@ -244,9 +244,7 @@ const HALF: u32 = 500_000;
 async fn be(coil: &mut dyn Coil, pulses: &mut impl Iterator<Item = Pulse>) -> Ending {
     let mut loading = Loading::new(coil, &Began);
     // A reader reads a card again and again, so what came too late is only one time that it did not.
-    while loading.load(pulses).await == Err(Late) {
-        yield_now().await;
-    }
+    loading.load(pulses).await;
     Ending::Whole
 }
 

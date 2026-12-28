@@ -10,7 +10,7 @@ use oxiflipper_tags::{Broken, Copied, Copying as Goes, Tag as _, There};
 use oxiflipper_ui::{Around, At, Change, Ending, Shown, Sight, Step, To, Told, Wrong};
 
 use crate::{
-    Done, First, Found, InHand, Options, Rfid, Unlocked, Work, Written, pick_card,
+    Done, Draft, First, Found, InHand, Options, Rfid, Unlocked, Work, Written, pick_card,
     rest::Does,
     screen::{Hand, Place, Purpose, Screen},
 };
@@ -103,6 +103,10 @@ impl Rfid {
         };
         if let (Some(_), Hand::Card(hand)) = (password, &mut self.hand) {
             hand.password = password;
+            // What a program told us itself, it still has.
+            if hand.path.is_none() && self.asked.is_none() {
+                self.waiting.put(Draft { card: hand.card, password }, false);
+            }
         }
         let Screen::Copying { there, .. } = self.screen else { return Change::Stay.into() };
         self.screen = Screen::Copying { copying: Goes::Over(copied), there };

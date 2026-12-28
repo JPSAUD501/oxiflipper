@@ -53,6 +53,35 @@ struct Letter {
     width: u8,
 }
 
+/// Each letter of a text and its place in it, as `char_indices` gives them. A picture goes through a long text many times, and
+/// nearly all of it is one byte for each letter. What `core` has is made small in the firmware, and takes four calls for each.
+pub(crate) struct Letters<'a> {
+    text: &'a str,
+    at: usize,
+}
+
+pub(crate) const fn letters(text: &str) -> Letters<'_> {
+    Letters { text, at: 0 }
+}
+
+impl Iterator for Letters<'_> {
+    type Item = (usize, char);
+
+    #[inline(always)]
+    fn next(&mut self) -> Option<(usize, char)> {
+        let at = self.at;
+        let first = *self.text.as_bytes().get(at)?;
+        let letter = if first.is_ascii() { first.into() } else { long_letter(self.text, at)? };
+        self.at = at + if first.is_ascii() { 1 } else { letter.len_utf8() };
+        Some((at, letter))
+    }
+}
+
+#[inline(never)]
+fn long_letter(text: &str, at: usize) -> Option<char> {
+    cut(text, at..).chars().next()
+}
+
 impl Weight {
     const fn table(self) -> &'static [Letter; COUNT] {
         match self {
@@ -104,13 +133,20 @@ impl Weight {
     }
 
     /// A picture measures each letter of a long text a few times, so for most of them this only looks in a table.
-    #[inline]
+    #[inline(always)]
     pub(crate) fn width_of(self, character: char) -> i32 {
         if matches!(self, Self::Even) {
             return CELL - 1;
         }
-        let width = self.widths().get(character as usize).map(|width| width & !IS_BOX);
-        width.unwrap_or_else(|| self.place_of(self.sign(character).unwrap_or(&UNKNOWN))).into()
+        match self.widths().get(character as usize) {
+            Some(width) => (width & !IS_BOX).into(),
+            None => self.width_of_sign(character),
+        }
+    }
+
+    #[inline(never)]
+    fn width_of_sign(self, character: char) -> i32 {
+        self.place_of(self.sign(character).unwrap_or(&UNKNOWN)).into()
     }
 
     /// The same as [`Self::find`], which nobody has to ask about the letters of another alphabet.
@@ -158,13 +194,13 @@ impl Weight {
 
     /// How wide the text is, without the gap after its last letter.
     pub fn width(self, text: &str) -> i32 {
-        text.chars().map(|character| self.width_of(character) + 1).sum::<i32>().max(1) - 1
+        letters(text).map(|(_, character)| self.width_of(character) + 1).sum::<i32>().max(1) - 1
     }
 
     /// The same for whoever only asks whether there is room for it. One that is wider than any display may be wider still.
     pub(crate) fn width_or_more(self, text: &str) -> i32 {
         let mut width = -1;
-        for character in text.chars() {
+        for (_, character) in letters(text) {
             width += self.width_of(character) + 1;
             if width > WIDER {
                 break;
@@ -181,7 +217,7 @@ impl Weight {
     /// Where the text has to end to fit, on one line.
     fn end_within(self, text: &str, room: i32) -> usize {
         let mut width = -1;
-        text.char_indices()
+        letters(text)
             .find_map(|(at, character)| {
                 width += self.width_of(character) + 1;
                 (width > room || character == '\n').then_some(at)
@@ -504,7 +540,7 @@ impl Exactly {
         // Where a sign after it still has room, and behind the last place before that where the line may end.
         let (mut width, mut with_sign, mut after_break) = (-1, None, None);
         let mut last = ' ';
-        for (at, letter) in text.char_indices() {
+        for (at, letter) in letters(text) {
             if has_ends
                 && letter <= '\r'
                 && let Some(length) = end_at(text, at)
@@ -549,7 +585,7 @@ pub(crate) fn exact_width_within(text: &str, room: i32, weight: Weight) -> Optio
 /// `width_of` says how wide a letter is with the gap after it, and after the last one there is none.
 fn width_within(text: &str, room: i32, width_of: impl Fn(char) -> i32) -> Option<i32> {
     let mut width = 0;
-    for letter in text.chars() {
+    for (_, letter) in letters(text) {
         width += width_of(letter);
         if width > room + 1 {
             return None;
@@ -574,7 +610,7 @@ const fn column_after(letter: char, column: i32) -> i32 {
 /// leaves most of the line empty.
 pub(crate) fn cut_even(text: &str, most: i32) -> Cut {
     let (mut column, mut after_word) = (0, 0);
-    for (at, letter) in text.char_indices() {
+    for (at, letter) in letters(text) {
         if letter <= '\r'
             && let Some(length) = end_at(text, at)
         {
@@ -726,7 +762,7 @@ fn line_end(text: &str, room: i32, weight: Weight, way: Break) -> usize {
     let bytes = text.as_bytes();
     let is_joined = |at: usize| is_joined(text, at);
     let (mut width, mut after_word, mut within_word, mut past) = (-1, None, None, None);
-    for (at, letter) in text.char_indices() {
+    for (at, letter) in letters(text) {
         if letter != '\n' {
             width += weight.width_of(letter) + 1;
         }
@@ -791,7 +827,7 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 /// sooner than from laying them out.
 fn has_room(text: &str, room: i32, lines: i32, weight: Weight) -> bool {
     let mut left = lines.max(0) * (room + 1);
-    text.chars().all(|letter| {
+    letters(text).all(|(_, letter)| {
         // At the end of a line a space takes nothing, and a letter that is wider than the line is a line of its own.
         left -= if matches!(letter, ' ' | JOINED | '\t'..='\r') { 0 } else { weight.width_of(letter).min(room) + 1 };
         left >= 0
@@ -814,7 +850,7 @@ pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
 /// The same, and when it is asked also in the middle of a number with its unit, or of a date in words.
 fn splits(text: &str, room: i32, weight: Weight, has_units: bool) -> bool {
     let (mut width, mut spaces) = (-1, 0);
-    text.char_indices().any(|(at, letter)| {
+    letters(text).any(|(at, letter)| {
         let is_end = match letter {
             '\n' => true,
             JOINED => !has_units,

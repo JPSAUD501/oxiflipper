@@ -189,7 +189,10 @@ impl Sheet {
         }
     }
 
-    pub const NO_REGION: Self = Self::Region { region: None, waits: [0; Region::BANDS] };
+    /// A constant of it would be as large as the largest sheet.
+    pub fn no_region() -> Self {
+        Self::Region { region: None, waits: [0; Region::BANDS] }
+    }
 
     /// None until somebody looked.
     pub const fn region(&self) -> Option<Option<Region>> {

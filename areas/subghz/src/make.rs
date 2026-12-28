@@ -11,7 +11,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, Shown, Sight, Stays, Step, words::common};
 
 use crate::{
-    About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, STAY, Screen, Sheet, Subghz, Work,
+    About, Brand, ENDING, FOLDER, Model, Numbers, Options, Part, Place, Problem, Screen, Sheet, Subghz, Work,
     lessons::Course, name::Naming, words,
 };
 
@@ -147,7 +147,7 @@ impl Subghz {
             return self.refuse_number();
         }
         if self.screen() != Screen::Names(About::New) || self.has_numbers() {
-            return STAY;
+            return Change::Stay.into();
         }
         if failure.is_none() {
             return self.leave();
@@ -193,7 +193,7 @@ impl Subghz {
         let row = self.row();
         match self.screen() {
             Screen::Makers => {
-                let Some(brand) = Brand::ALL.get(row).copied() else { return STAY };
+                let Some(brand) = Brand::ALL.get(row).copied() else { return Change::Stay.into() };
                 options.new_maker = brand;
                 self.go_brand(brand)
             }
@@ -214,7 +214,7 @@ impl Subghz {
                 self.go_teach(Course::of(recipe.protocol, recipe.key.unwrap_or_default()))
             }
             Screen::Made(_) => self.go(Screen::Gate),
-            _ => STAY,
+            _ => Change::Stay.into(),
         }
     }
 
@@ -229,7 +229,9 @@ impl Subghz {
             }
             lengths
         };
-        let Sheet::Making(Making { numbers: Some(numbers), naming, .. }) = &mut self.sheet else { return STAY };
+        let Sheet::Making(Making { numbers: Some(numbers), naming, .. }) = &mut self.sheet else {
+            return Change::Stay.into();
+        };
         let text = digits(part.of(numbers), count);
         naming.keyboard =
             Keyboard::new(Alphabet::Hex, count).with_lengths(&LENGTHS[count.min(16)]).with_text(text.as_str());
@@ -239,12 +241,12 @@ impl Subghz {
     /// The number that was typed is there from now on, or the keyboard says that it cannot be.
     pub(crate) fn set_number(&mut self, part: Part) -> Step {
         let typed = self.typed_number(part);
-        let Sheet::Making(making) = &mut self.sheet else { return STAY };
+        let Sheet::Making(making) = &mut self.sheet else { return Change::Stay.into() };
         match typed {
             // What else is in a code follows from the number, and only its protocol knows how.
             Some(_) if part == Part::Code => {
                 making.is_typed = true;
-                STAY
+                Change::Stay.into()
             }
             Some(changed) => {
                 making.numbers = Some(changed);
@@ -262,7 +264,7 @@ impl Subghz {
     }
 
     fn refuse_number(&mut self) -> Step {
-        let Some(keyboard) = self.sheet.keyboard_mut() else { return STAY };
+        let Some(keyboard) = self.sheet.keyboard_mut() else { return Change::Stay.into() };
         let same = Text::<16>::of(keyboard.text());
         keyboard.offer(same.as_str());
         Change::Corrected.into()

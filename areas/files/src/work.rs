@@ -11,7 +11,10 @@ use oxiflipper_storage::{Info, Stamp};
 use oxiflipper_trash::{Kept, Measured};
 use oxiflipper_ui::{Kinds, Needs, Stays, settings::Order};
 
-use crate::rows::{From, Rows, Window};
+use crate::{
+    names::split_image,
+    rows::{From, Rows, Window},
+};
 
 /// How many bytes of a file come at a time.
 pub(crate) const PIECE: usize = 200;
@@ -162,6 +165,38 @@ pub enum About {
     Find { word: Text<WORD>, folder: Line },
     Tree { folder: Line, depth: u32 },
     Trash,
+}
+
+impl Work {
+    /// Whether it may open a disk image, by the names in its paths. An image takes 9 KB while it is open, so whoever does the
+    /// work finds them only for one that says this.
+    pub fn may_open_image(&self, held: &Held) -> bool {
+        let is_in = |path: &Line| split_image(path.as_str()).is_some();
+        match self {
+            Self::List { folder: path, .. }
+            | Self::Find { folder: path, .. }
+            | Self::Answer { about: About::Find { folder: path, .. } | About::Tree { folder: path, .. }, .. }
+            | Self::Read { path, .. }
+            | Self::Details { path, .. }
+            | Self::Weigh { path }
+            | Self::MakeFolder { path }
+            | Self::ToTrash { path, .. }
+            | Self::Delete { path, .. } => is_in(path),
+            Self::Move { from, to, .. }
+            | Self::Copy { from, to, .. }
+            | Self::Unpack { from, to }
+            | Self::Pack { from, to } => is_in(from) || is_in(to),
+            Self::FoundAgain => held.found.get(0).is_some_and(|row| split_image(row.name).is_some()),
+            // The computer has the image as a file, and a new one is written as one.
+            Self::Lend { .. }
+            | Self::MakeImage { .. }
+            | Self::Trash { .. }
+            | Self::Answer { about: About::Trash, .. }
+            | Self::Restore { .. }
+            | Self::Remove { .. }
+            | Self::Empty => false,
+        }
+    }
 }
 
 impl oxiflipper_ui::Work for Work {

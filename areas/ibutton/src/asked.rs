@@ -246,7 +246,9 @@ impl Ibutton {
                 })
             }
             Some(Operation::TagCopy) => self.gives_copied(),
-            Some(Operation::TagUse) => JobFound::TagUse(TagUseResult { asked: self.served }),
+            Some(Operation::TagUse) => {
+                JobFound::TagUse(TagUseResult { asked: self.served, is_crowded: self.is_crowded })
+            }
             Some(Operation::IbuttonKinds) => JobFound::IbuttonKinds(IbuttonKindsResult { kinds: &KINDS }),
             Some(Operation::IbuttonSearch) => {
                 let numbers = self.devices.roms[..self.devices.count].as_flattened();

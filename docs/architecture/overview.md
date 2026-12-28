@@ -154,7 +154,7 @@ The table of FAT12 gets by without the hidden file, although one of its numbers 
 
 These limits are known:
 
-- A power cut, or a mount after a dropped call with nothing in between, can leave clusters marked as in use that no file has, or parts of a name that every system skips. It costs space, and a computer can check the card to get it back.
+- A power cut, or a mount after a dropped call with nothing in between, can leave clusters marked as in use that no file has, or parts of a name that every system skips. It costs space, and a computer can check the card to get it back. A long copy becomes a file of what there is so far every 64 KB, in a folder that the next job empties, so it cannot lose more than that.
 - If the card goes to another device right after a cut, before we mount it again, a file that was being renamed, moved or put in the place of another can show under both names. Whoever deletes one of them there also takes the bytes of the other, and a mount cannot undo that.
 - On exFAT, the entry of a file can lie across two blocks. If a change to it is cut between them and the card goes to another device before we mount it, FatFs cannot list that folder, and `fsck.exfat -y` deletes the file, with what it had before too. A mount of ours that comes first repairs it. FatFs leaves the same when its own write is cut there (**Verified** on a computer).
 - If a block of a folder can still be read but takes no write again, and a rename was cut there, every mount tries to complete it, and every change after that gives `Damaged`. From then on the card can only be read. To give up instead would leave two names for the same bytes, and nobody would know that deleting one takes the other.

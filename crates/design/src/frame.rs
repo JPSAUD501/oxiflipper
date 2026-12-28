@@ -646,7 +646,7 @@ pub enum Ink {
 
 impl Ink {
     /// Says whether each of these bits is another one now.
-    #[inline]
+    #[inline(always)]
     const fn put(self, byte: &mut u8, bits: u8) -> bool {
         let before = *byte;
         match self {

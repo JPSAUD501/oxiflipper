@@ -23,6 +23,8 @@ pub struct Slave<'a> {
     picking: Picking,
     /// What goes on since the reader has picked this key.
     talk: Talk,
+    /// How many ones of its answers since the last reset somebody else made a zero of.
+    against: u8,
     news: Option<Served>,
 }
 
@@ -33,6 +35,8 @@ pub enum Served {
     Identified,
     /// It wrote to the memory.
     Changed,
+    /// Another key pulls the wire as well, so the reader got nothing that it can use.
+    Crowded,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -89,6 +93,9 @@ const ACCEPTED: u8 = 0x80;
 /// Its last byte did not come whole.
 const PARTIAL: u8 = 0x20;
 
+/// So many ones that came out as zeros are another key, and not a reader that pulled for too long once.
+const SURE: u8 = 3;
+
 impl<'a> Slave<'a> {
     /// The memory has to be as large as that of the key, and nothing for one that has none.
     pub fn new(dallas: Dallas, memory: &'a mut [u8]) -> Option<Self> {
@@ -105,6 +112,7 @@ impl<'a> Slave<'a> {
             status: 0,
             picking: Picking::new(dallas.rom, does),
             talk: Talk::Idle,
+            against: 0,
             news: None,
         })
     }
@@ -126,7 +134,7 @@ impl<'a> Slave<'a> {
         if let Talk::Take { what: Take::Scratch(_), count: 1.., .. } = self.talk {
             self.status |= PARTIAL;
         }
-        self.talk = Talk::Idle;
+        (self.talk, self.against) = (Talk::Idle, 0);
     }
 
     fn byte(&self, what: Say, at: usize) -> u8 {
@@ -253,15 +261,26 @@ impl Key for Slave<'_> {
     }
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
+        let is_saying = self.picking.says_number() || matches!(self.talk, Talk::Say { .. });
+        if is_saying && self.picking.is_surely_zero(low) && self.answer().is_none() {
+            self.against = self.against.saturating_add(1);
+            if self.against == SURE {
+                self.news = Some(Served::Crowded);
+            }
+        }
         match self.picking.rose(low) {
             Rose::Dead => self.talk = Talk::Idle,
+            Rose::Crowded => {
+                self.talk = Talk::Idle;
+                self.news = Some(Served::Crowded);
+            }
             Rose::Reset(hold) => {
                 self.reset();
                 return Some(hold);
             }
             Rose::Picking => {}
             Rose::Picked { is_identified } => {
-                if is_identified {
+                if is_identified && self.against < SURE {
                     self.news = self.news.or(Some(Served::Identified));
                 }
                 self.talk = if self.memory.is_empty() { Talk::Idle } else { Talk::take(Take::Command) };
@@ -269,6 +288,10 @@ impl Key for Slave<'_> {
             Rose::Bit(bit) => self.talk = self.next(bit),
         }
         None
+    }
+
+    fn missed(&mut self) {
+        self.picking.missed();
     }
 
     fn is_fast(&self) -> bool {

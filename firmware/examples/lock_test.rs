@@ -264,7 +264,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     identity: Identity,
     mailbox: Peri<'static, IPCC>,
 }
@@ -292,9 +292,13 @@ fn take_apart() -> Parts {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    Parts { shared, keeper, identity: board.identity, mailbox: board.mailbox }
+    Parts { shared, card: board.card, identity: board.identity, mailbox: board.mailbox }
+}
+
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -302,7 +306,8 @@ fn take_apart() -> Parts {
 async fn begin(parts: Parts, place: Place) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, identity, mailbox } = parts;
+    let Parts { shared, card, identity, mailbox } = parts;
+    let keeper = keeper(card, shared);
     let Place { arena, shell } = place;
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let machine: &Machine = defmt::unwrap!(

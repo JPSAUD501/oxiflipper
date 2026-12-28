@@ -15,6 +15,8 @@
 //! number from [`Storage::card`]. Whoever needs its blocks, as a computer does over USB, unmounts it within the turn.
 //! When that turn ends, the card is mounted again.
 //!
+//! The storage is one of a [`Disk`], so that the code of the same one opens the disk images of a job.
+//!
 //! Any call can be dropped. What it left halfway is put right by the next one, or by [`Keeper::run`] when there is none.
 //!
 //! A card that comes can have [drafts](oxiflipper_storage::is_draft) from before it was pulled out or the power went. Those
@@ -40,6 +42,7 @@ use embassy_sync::{
     signal::Signal,
     watch::Watch,
 };
+use oxiflipper_ports::Disk;
 use oxiflipper_storage::{
     Error, Format, Place, Stamp, Storage, System,
     sd::{Card, Identity, Slot},
@@ -126,7 +129,7 @@ pub struct Keeper<M: RawMutex, S, O> {
 }
 
 struct Part<S> {
-    storage: Storage<Card<S>>,
+    storage: Storage<Disk<'static, Card<S>>>,
     /// The file of a measurement that did not end is still on the card.
     has_test_file: bool,
     /// The next app whose drafts of before go.
@@ -145,7 +148,7 @@ pub struct Files<'k, M: RawMutex, S> {
 }
 
 impl<M: RawMutex, S> Deref for Files<'_, M, S> {
-    type Target = Storage<Card<S>>;
+    type Target = Storage<Disk<'static, Card<S>>>;
 
     fn deref(&self) -> &Self::Target {
         &self.part.storage
@@ -167,7 +170,11 @@ impl<M: RawMutex, S> Drop for Files<'_, M, S> {
 impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     pub fn new(slot: S, outside: O) -> Self {
         Self {
-            part: Turns::new(Part { storage: Storage::new(Card::new(slot)), has_test_file: false, apps: None }),
+            part: Turns::new(Part {
+                storage: Storage::new(Disk::Card(Card::new(slot))),
+                has_test_file: false,
+                apps: None,
+            }),
             outside,
             state: Watch::new(),
             work: Signal::new(),
@@ -426,8 +433,8 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         result
     }
 
-    fn outcome(&self, storage: &mut Storage<Card<S>>, result: Result<System, Error>) -> State {
-        let identity = storage.card().identity();
+    fn outcome(&self, storage: &mut Storage<Disk<'static, Card<S>>>, result: Result<System, Error>) -> State {
+        let identity = storage.card().card().and_then(Card::identity);
         match (result, identity) {
             (Ok(system), Some(identity)) => State::Ready { system, identity },
             (Ok(_), None) => State::Unread { step: Step::Start, error: Error::Gone },

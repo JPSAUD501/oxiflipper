@@ -238,7 +238,7 @@ impl Key for Chip {
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
         match self.picking.rose(low) {
-            Rose::Dead => self.stop(),
+            Rose::Dead | Rose::Crowded => self.stop(),
             Rose::Reset(hold) => {
                 self.stop();
                 return Some(hold);
@@ -248,6 +248,10 @@ impl Key for Chip {
             Rose::Bit(bit) => self.talk = self.next(bit),
         }
         None
+    }
+
+    fn missed(&mut self) {
+        self.picking.missed();
     }
 
     fn is_fast(&self) -> bool {

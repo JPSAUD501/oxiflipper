@@ -174,7 +174,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     display: display::Wires,
     panel: Panel,
     serial: Serial,
@@ -189,10 +189,14 @@ fn start() -> SCB {
     let seat = cage::start(&mut core, board.memory_protection);
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let identity = board.identity;
-    let parts = Parts { shared, keeper, display: board.display, panel: identity.panel, serial: identity.serial, seat };
+    let parts = Parts {
+        shared,
+        card: board.card,
+        display: board.display,
+        panel: board.identity.panel,
+        serial: board.identity.serial,
+        seat,
+    };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
     core
@@ -200,12 +204,19 @@ fn start() -> SCB {
 
 static DEEDS: AtomicU32 = AtomicU32::new(0);
 
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
+
 /// As `skeleton` will: the first task starts the others, and what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, display, panel, serial, seat } = parts;
+    let Parts { shared, card, display, panel, serial, seat } = parts;
+    let keeper = card_keeper(card, shared);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));

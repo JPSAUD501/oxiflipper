@@ -19,13 +19,15 @@ pub(crate) const READING: Both = Both("Reading", "Lendo");
 pub(crate) const SOMETHING: Both = Both("Something is there", "Tem algo aí");
 pub(crate) const TURN_IT: Both = Both("Turn it or move it a bit", "Vire ou mexa um pouco");
 pub(crate) const TYPE: Both = Both("Type", "Tipo");
+pub(crate) const READ_AS: Both = Both("Read as", "Ler como");
 pub(crate) const CONTACT_KEY: Both = Both("Contact key", "Chave");
-pub(crate) const ON_THE_PINS: Both = Both("On the pins", "Nos pinos");
+pub(crate) const SEVERAL: Both = Both("Several", "Várias");
+pub(crate) const SEVERAL_KEYS: Both = Both("Several keys", "Várias chaves");
 pub(crate) const CHOOSE: Both = Both("Choose", "Escolher");
 
+pub(crate) const MAY_BE_WRONG: Both = Both("It may be wrong", "Pode ter saído errado");
 pub(crate) const READ_AGAIN: Both = Both("Read it again", "Leia de novo");
-pub(crate) const READ: Both = Both("Read", "Ler");
-pub(crate) const KEEP_IT: Both = Both("Keep it", "Usar assim");
+pub(crate) const KEEP_IT: Both = Both("Keep it", "Aceitar");
 
 pub(crate) const KEY_READ: Both = Both("Key read", "Chave lida");
 pub(crate) const NEW_KEY: Both = Both("New key", "Chave nova");
@@ -33,10 +35,14 @@ pub(crate) const SAVE: Both = Both("Save", "Salvar");
 pub(crate) const MORE: Both = Both("More", "Mais");
 
 pub(crate) const COPY: Both = Both("Copy", "Copiar");
+pub(crate) const COPY_NUMBER: Both = Both("Copy number", "Copiar número");
 pub(crate) const COPY_MEMORY: Both = Both("Copy memory", "Copiar dados");
 pub(crate) const MEMORY: Both = Both("Memory", "Dados");
+pub(crate) const SEE_MEMORY: Both = Both("See memory", "Ver dados");
+pub(crate) const NEXT_KEY: Both = Both("Next key", "Próxima chave");
 pub(crate) const AGAIN: Both = Both("Read again", "Ler de novo");
 pub(crate) const NUMBER: Both = Both("Number", "Número");
+pub(crate) const CHANGE_NUMBER: Both = Both("Edit number", "Mudar número");
 pub(crate) const RENAME: Both = Both("Rename", "Renomear");
 pub(crate) const FAVORITE: Both = Both("Favorite", "Favorito");
 pub(crate) const MOVE_TO: Both = Both("Move to", "Mover para");
@@ -45,15 +51,18 @@ pub(crate) const DELETE: Both = Both("Delete", "Apagar");
 pub(crate) const SAVE_AS: Both = Both("Save as", "Salvar como");
 /// The names that are proposed for a new key, after the one that is made for it.
 const PLACES: [Both; NAMES - 1] =
-    [Both("Office", "Escritório"), Both("School", "Escola"), Both("Building", "Prédio"), Both("Gate", "Portão")];
+    [Both("Gate", "Portão"), Both("Building", "Prédio"), Both("Office", "Escritório"), Both("School", "Escola")];
 pub(crate) const TYPE_IT: Both = Both("Type it", "Digitar");
 pub(crate) const NAME: Both = Both("Name", "Nome");
 pub(crate) const SAVING: Both = Both("Saving", "Salvando");
-pub(crate) const SAVED: Both = Both("Saved", "Salvo");
+pub(crate) const SAVED: Both = Both("Saved", "Salva");
 pub(crate) const IN_CARDS: Both = Both("It is in Cards", "Está em Cartões");
 pub(crate) const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 pub(crate) const CHANGED: Both = Both("It changed. Open it again", "Mudou. Abra de novo");
 pub(crate) const IN_USE: Both = Both("Name in use", "Nome em uso");
+pub(crate) const LONG_NAME: Both = Both("The name is too long", "O nome é longo");
+pub(crate) const ANOTHER_NAME: Both = Both("New name", "Outro nome");
+pub(crate) const NOT_TAKEN: Both = Both("The SD card did not take it", "O cartão SD não aceitou");
 pub(crate) const SPACE: Both = Both("Space", "Espaço");
 pub(crate) const ALL: Both = Both("All", "Tudo");
 pub(crate) const NEXT: Both = Both("Next", "Próximo");
@@ -61,10 +70,15 @@ pub(crate) const NEXT: Both = Both("Next", "Próximo");
 pub(crate) const CONNECTED: Both = Both("Connected", "Conectado");
 pub(crate) const WAITING: Both = Both("Waiting for a key", "Esperando uma chave");
 pub(crate) const PRESS_OK: Both = Both("Press OK", "Aperte OK");
-pub(crate) const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste no leitor");
+pub(crate) const THEN_HOLD: Both = Both("Then its pins to the reader", "E encoste os pinos no leitor");
 pub(crate) const ON: Both = Both("On", "Ativo");
-pub(crate) const HOLD_TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
-pub(crate) const ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
+pub(crate) const HOLD_TO_READER: Both = Both("Its pins to the reader", "Pinos no leitor");
+pub(crate) const READER_READ: Both = Both("It was read", "O leitor leu");
+pub(crate) const TAKE_IT_OFF: Both = Both("Take it off once it opens", "Tire quando abrir");
+pub(crate) const CROWDED: Both = Both("Another key is there", "Há outra chave");
+pub(crate) const ONE_AT_A_TIME: Both = Both("Only one at a time", "Uma de cada vez");
+pub(crate) const CUT_OFF: Both = Both("It was cut off", "Foi cortada");
+pub(crate) const NOT_WHOLE: Both = Both("The number did not go out whole", "O número não saiu inteiro");
 
 pub(crate) const MAKER: Both = Both("Maker", "Fabricante");
 pub(crate) const FAMILY: Both = Both("Family", "Família");
@@ -73,25 +87,26 @@ pub(crate) const LOOKS_WRONG: Both = Both("Looks wrong", "Não confere");
 pub(crate) const FOLDER: Both = Both("Folder", "Pasta");
 pub(crate) const EDIT: Both = Both("Edit", "Editar");
 
-pub(crate) const PUT_OTHER: Both = Both("Put the other key", "Coloque a outra");
-pub(crate) const IT_LOSES_ALL: Both = Both("It loses what it has", "Ela perde o que tem");
+pub(crate) const PUT_NEW: Both = Both("Put the new key", "Coloque a chave nova");
+pub(crate) const BLANKS: Both = Both("RW1990 or TM2004. It loses what it has", "RW1990 ou TM2004. Ela perde o que tem");
 pub(crate) const IT_LOSES_NUMBER: Both = Both("It loses its number", "Vai perder o número");
 pub(crate) const IT_LOSES_MEMORY: Both = Both("It loses its memory", "Vai perder os dados");
-pub(crate) const MEMORY_GOES: Both = Both("Its memory is replaced, its number stays", "Troca os dados, o número fica");
 pub(crate) const PUT_SAME_TYPE: Both = Both("Put the same type", "Coloque uma igual");
 pub(crate) const SAME: Both = Both("It is the same", "Já é igual");
 pub(crate) const PUT_THE_OTHER: Both = Both("Put the other one", "Coloque a outra");
+pub(crate) const TAKE_OFF: Both = Both("Take this key off", "Tire esta chave");
+pub(crate) const PUT_FIRST_BACK: Both = Both("Put the first one back", "Volte a primeira");
 pub(crate) const ANOTHER_KEY: Both = Both("Another key", "É outra chave");
-pub(crate) const NOTHING_WRITTEN: Both = Both("Nothing was written", "Nada foi gravado");
+pub(crate) const NOTHING_COPIED: Both = Both("Nothing was copied", "Nada foi copiado");
 
 pub(crate) const COPYING: Both = Both("Copying", "Copiando");
 pub(crate) const NO_CHANGE: Both = Both("It does not change", "Ela não muda");
-pub(crate) const NO_BLANK: Both = Both("It may not be a blank", "Talvez não seja gravável");
+pub(crate) const USE_BLANK: Both = Both("Use an RW1990 or TM2004", "Use RW1990 ou TM2004");
 pub(crate) const NO_KEY: Both = Both("No key there", "Nenhuma chave");
 pub(crate) const PRESS_IT: Both = Both("Press it on the pins", "Aperte nos pinos");
 pub(crate) const COPIED: Both = Both("Copied", "Copiada");
 pub(crate) const NOTHING_CHANGED: Both = Both("Nothing was changed", "Nada mudou");
-pub(crate) const ANOTHER: Both = Both("Another", "Outra");
+pub(crate) const ANOTHER_COPY: Both = Both("Copy again", "Outra cópia");
 pub(crate) const PUT_BACK: Both = Both("Put it back", "Coloque de volta");
 pub(crate) const PUT_FIRST: Both = Both("Put the first one", "Coloque a primeira");
 pub(crate) const LOCKED: Both = Both("Its memory is locked", "Os dados são travados");
@@ -112,8 +127,8 @@ pub(crate) const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
 pub(crate) const DAMAGED: Both = Both("Damaged", "Com defeito");
 pub(crate) const UNKNOWN_TYPE: Both = Both("Unknown type", "Tipo desconhecido");
 const NEWER: Both = Both("Made by a newer version", "De uma versão mais nova");
-const NO_CARD_FILE: Both = Both("Not a card file", "Não é de cartão");
-pub(crate) const GONE: Both = Both("It is not there any more", "Não está mais lá");
+const NO_KEY_FILE: Both = Both("Not a key file", "Não é de chave");
+pub(crate) const GONE: Both = Both("It was deleted or moved", "Foi apagado ou movido");
 pub(crate) const NOTHING: Both = Both("", "");
 
 /// As it is written on a key, or what people call one that has no name of its own.
@@ -159,16 +174,19 @@ pub(crate) fn digits(bytes: &[u8]) -> Line {
     line
 }
 
-/// What tells this key from another one: "DS1990 01 2F..7A". It goes where the name of a thing does, and there "…" is what
-/// the screen left out.
+/// What tells this key from another one: "DS1990 2F..7A". What is left out is on the screen where it was read, and in its
+/// details. It goes where the name of a thing does, and there "…" is what the screen left out.
 pub(crate) fn name_of(key: &Key) -> Line {
     let name = kind_name(key.protocol());
     match key.bytes() {
-        [first, second, _, _, .., last] => {
-            Line::from_format(format_args!("{name} {first:02X} {second:02X}..{last:02X}"))
-        }
+        [_, second, _, _, .., last] => Line::from_format(format_args!("{name} {second:02X}..{last:02X}")),
         bytes => Line::from_format(format_args!("{name} {}", digits(bytes).as_str())),
     }
+}
+
+/// "DS1990 01 2F 3A 4B 5C 00 00 7A".
+pub(crate) fn whole(key: &Key) -> Line {
+    Line::from_format(format_args!("{} {}", kind_name(key.protocol()), hex(key.bytes()).as_str()))
 }
 
 /// One of the names that are proposed for a new key, with this number.
@@ -225,10 +243,11 @@ pub(crate) fn blank_is(blank: Blank, language: Language) -> Line {
     }
 }
 
-pub(crate) fn put_other(name: &str, language: Language) -> Line {
+/// Which key takes a memory like this.
+pub(crate) fn same_type(name: &str, language: Language) -> Line {
     match language {
-        Language::English => Line::from_format(format_args!("Put the other {name}")),
-        Language::Portuguese => Line::from_format(format_args!("Coloque a outra {name}")),
+        Language::English => Line::from_format(format_args!("Another {name}. Its number stays")),
+        Language::Portuguese => Line::from_format(format_args!("Outra {name}. O número dela fica")),
     }
 }
 
@@ -286,7 +305,7 @@ pub(crate) fn line_at(at: usize, language: Language) -> Line {
 /// Why a file does not open, in a few words.
 pub(crate) const fn why_broken(wrong: &Wrong) -> Both {
     match wrong.flaw {
-        Flaw::OtherKind => NO_CARD_FILE,
+        Flaw::OtherKind => NO_KEY_FILE,
         // There are two versions, and what the first one cannot have is a defect.
         Flaw::OtherVersion(3..) => NEWER,
         Flaw::Unknown => UNKNOWN_TYPE,

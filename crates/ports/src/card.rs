@@ -12,7 +12,7 @@ use oxiflipper_storage::{Error, File, Info, Place, Space, System};
 
 pub use desk::{Desk, DeskOf, ROOM, Sheet, refuse_late, serve};
 pub use files::{Files, Saving, Slot};
-pub use image::{Disk, Image, ImageSlot, Images, with_image};
+pub use image::{Disk, Image, ImageSlot, Images, close_image, open_image};
 pub use path::{Folder, Path};
 
 /// The way to the files of the card. A job uses it through [`Files`].
@@ -45,6 +45,7 @@ pub enum Ask<'a> {
     Save(Path<'a>),
     Append(&'a mut dyn FnMut(&mut [u8]) -> usize),
     Copy { file: &'a mut File, range: Range<u64> },
+    Keep,
     Finish,
     Mount,
     Unmount,

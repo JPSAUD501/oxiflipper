@@ -3,8 +3,8 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Bytes, Commands, Content, Detail, Details, Fact, Icon, Keyboard, Line, List, Message, Name, Page, Picture,
-    Reading, Row, Scroll, View, within,
+    Action, Bytes, Commands, Content, Detail, Details, Fact, Hold, Icon, Keyboard, Line, List, Message, Name, Page,
+    Picture, Reading, Row, Scroll, View, within,
 };
 use oxiflipper_ibutton::{Dallas, Key, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -17,13 +17,16 @@ use crate::{
 };
 
 impl Does {
-    const fn words(self) -> Both {
+    /// With a memory there are two things to copy, and each says which. Of several keys on the pins there is a next one.
+    const fn words(self, has_memory: bool, is_one_of_several: bool) -> Both {
         match self {
+            Self::Copy if has_memory => w::COPY_NUMBER,
             Self::Copy => w::COPY,
             Self::CopyMemory => w::COPY_MEMORY,
-            Self::Number => w::NUMBER,
-            Self::Memory => w::MEMORY,
+            Self::Number => w::CHANGE_NUMBER,
+            Self::Memory => w::SEE_MEMORY,
             Self::Details => common::DETAILS,
+            Self::Again if is_one_of_several => w::NEXT_KEY,
             Self::Again => w::AGAIN,
             Self::Rename => w::RENAME,
             Self::Favorite => w::FAVORITE,
@@ -34,7 +37,7 @@ impl Does {
 }
 
 /// What goes with the names that are proposed.
-const PLACES: [Icon; NAMES] = [Icon::Key, Icon::Badge, Icon::Door, Icon::House, Icon::Gate];
+const PLACES: [Icon; NAMES] = [Icon::Contact, Icon::Gate, Icon::House, Icon::Badge, Icon::Door];
 
 pub(crate) const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
@@ -48,7 +51,23 @@ pub(crate) const fn check<'a>(heading: &'a str, body: &'a str) -> Message<'a> {
     message(Picture::Icon(Icon::Check), heading, body)
 }
 
-/// Why something was not saved, or did not open.
+/// Whether the name is why it was not saved. Then the same one again would only fail again.
+pub(crate) const fn needs_another(code: ProblemCode) -> bool {
+    matches!(code, ProblemCode::Exists | ProblemCode::TooLong)
+}
+
+/// Why something was not saved.
+const fn why_not_saved(code: ProblemCode) -> Both {
+    match code {
+        ProblemCode::TooLong => w::LONG_NAME,
+        ProblemCode::NotFound | ProblemCode::Changed | ProblemCode::Exists | ProblemCode::TooManyOpen => why(code),
+        // Another screen came over it, and the card has nothing to do with that.
+        ProblemCode::Stopped => w::NOTHING,
+        _ => w::NOT_TAKEN,
+    }
+}
+
+/// Why something did not open, or was changed by somebody else.
 const fn why(code: ProblemCode) -> Both {
     match code {
         ProblemCode::NotFound => w::GONE,
@@ -76,26 +95,25 @@ impl Ibutton {
                     Seen::Something if self.is_unfed => (w::SOMETHING, w::UNFED),
                     Seen::Something => (w::SOMETHING, w::TURN_IT),
                 };
-                let message = message(Picture::Receiving(Icon::Key), sight.say(heading), sight.say(body));
+                let message = message(Picture::Holding(Hold::Key), sight.say(heading), sight.say(body));
                 let view = View::new(sight.say(w::READ_A_KEY), Content::Message(message));
-                to.view("read", &View { back: stop, more: Some(sight.say(w::TYPE)), ..view });
+                to.view("read", &View { back: stop, more: Some(sight.say(w::READ_AS)), ..view });
             }
             Screen::Kinds { selected } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let (name, detail) = match at {
                         0 => (w::CONTACT_KEY, Detail::Chosen(true)),
-                        _ => (w::ON_THE_PINS, Detail::More),
+                        _ => (w::SEVERAL, Detail::More),
                     };
                     let action = Action::press(sight.say(if at == 0 { w::CHOOSE } else { common::OPEN }));
                     give(Row::new(sight.say(name), action).detail(detail));
                 };
                 let list = List { count: 2, selected: *selected, row: &row, empty: None };
-                to.view("read.kind", &View::new(sight.say(w::TYPE), Content::Menu(list)));
+                to.view("read.kind", &View::new(sight.say(w::READ_AS), Content::Menu(list)));
             }
-            Screen::Unsure { rom } => {
-                let body = w::check_is(*rom, language);
-                let content = Content::Message(warning(sight.say(w::READ_AGAIN), body.as_str()));
-                let action = Some(Action::press(sight.say(w::READ)));
+            Screen::Unsure => {
+                let content = Content::Message(warning(sight.say(w::MAY_BE_WRONG), sight.say(w::READ_AGAIN)));
+                let action = Some(Action::press(sight.say(w::AGAIN)));
                 let more = Some(sight.say(w::KEEP_IT));
                 to.view("unsure", &View { action, more, ..View::new(title, content) });
             }
@@ -103,18 +121,13 @@ impl Ibutton {
             Screen::Types { selected, .. } => {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(kind) = Kind::ALL.get(at).copied() else { return };
-                    let family = kind.family().map(|family| w::hex(&[family])).unwrap_or_default();
-                    let row = Row::new(sight.say(kind.words()), Action::press(sight.say(w::CHOOSE))).icon(Icon::Key);
-                    give(match family.as_str() {
-                        "" => row,
-                        family => row.detail(Detail::Text(family.into())),
-                    });
+                    give(Row::new(sight.say(kind.words()), Action::press(sight.say(w::CHOOSE))));
                 };
                 let list = List { count: Kind::ALL.len(), selected: *selected, row: &row, empty: None };
-                to.view("add", &View::new(sight.say(w::TYPE), Content::List(list)));
+                to.view("add", &View::new(sight.say(w::NEW_KEY), Content::List(list)));
             }
             Screen::Found { selected } => {
-                let name = self.key().map(|key| w::name_of(&key)).unwrap_or_default();
+                let name = self.key().map(|key| w::whole(&key)).unwrap_or_default();
                 let actions = [
                     Action::press(sight.say(w::SAVE)),
                     Action::press(sight.say(common::USE)).sends(),
@@ -130,7 +143,7 @@ impl Ibutton {
                     _ => sight.say(w::KEY_READ),
                 };
                 let found = oxiflipper_design::Found {
-                    icon: Icon::Key,
+                    icon: Icon::Contact,
                     thing: Name(name.as_str()),
                     actions: &actions,
                     selected: *selected,
@@ -146,7 +159,8 @@ impl Ibutton {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let Some(does) = self.menu().nth(at) else { return };
                     let words = if does == Does::Favorite { common::CHANGE } else { common::OPEN };
-                    let row = Row::new(sight.say(does.words()), Action::press(sight.say(words)));
+                    let own = does.words(self.memory() > 0, self.place.1 > 1);
+                    let row = Row::new(sight.say(own), Action::press(sight.say(words)));
                     give(if does == Does::Favorite { row.detail(Detail::Switch(is_favorite())) } else { row });
                 };
                 let count = self.menu().count();
@@ -158,7 +172,7 @@ impl Ibutton {
                 let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
                     let name = offered.as_ref().and_then(|offered| offered.name(at, *names));
                     let (Some(name), Some(icon)) = (name, PLACES.get(at)) else {
-                        return give(Row::of(Action::press(sight.say(w::TYPE_IT))).icon(Icon::Keyboard));
+                        return give(Row::of(Action::press(sight.say(w::TYPE_IT))).icon(Icon::Pencil));
                     };
                     let save = Action::press(sight.say(w::SAVE)).commits();
                     give(Row::new(Name(name.as_str()), save).icon(*icon));
@@ -183,33 +197,48 @@ impl Ibutton {
                 to.view("saved", &View::new(title, Content::Message(check(sight.say(w::SAVED), body))));
             }
             Screen::NotSaved { why: code, keep } => {
-                let content = Content::Message(warning(sight.say(w::NOT_SAVED), sight.say(why(*code))));
-                let again = Action::press(sight.say(common::TRY_AGAIN));
+                let content = Content::Message(warning(sight.say(w::NOT_SAVED), sight.say(why_not_saved(*code))));
+                let again = match needs_another(*code) {
+                    true => Action::press(sight.say(w::ANOTHER_NAME)),
+                    false => Action::press(sight.say(common::TRY_AGAIN)),
+                };
                 // To write again to what somebody else changed would only fail again.
                 let is_hopeless = matches!((code, keep), (ProblemCode::Changed, Some(Keep::Edit { .. })));
-                let action = (!is_hopeless).then_some(if keep.is_some() { again.commits() } else { again });
+                let action = (!is_hopeless).then_some(if keep.is_some() && !needs_another(*code) {
+                    again.commits()
+                } else {
+                    again
+                });
                 to.view("not-saved", &View { action, ..View::new(title, content) });
             }
             Screen::Opening { .. } => {
                 to.view("opening", &View::new(title, Content::Loading(sight.say(common::OPENING))));
             }
             Screen::Linked => {
-                let message = message(Picture::Icon(Icon::Key), sight.say(w::CONNECTED), sight.say(w::WAITING));
+                let message = message(Picture::Icon(Icon::Contact), sight.say(w::CONNECTED), sight.say(w::WAITING));
                 to.view("linked", &View { back: stop, ..View::new(sight.say(w::KEYS), Content::Message(message)) });
             }
             Screen::Ready => {
-                let picture = Picture::Icon(Icon::Key);
+                let picture = Picture::Hold(Hold::KeyReader);
                 let content = Content::Invite(message(picture, sight.say(w::PRESS_OK), sight.say(w::THEN_HOLD)));
                 let action = Some(Action::press(sight.say(common::USE)).sends());
                 let more = Some(sight.say(common::DETAILS));
                 to.view("ready", &View { action, more, ..View::new(title, content) });
             }
             Screen::Using { .. } => {
-                let (heading, body) =
-                    if self.served > 0 { (w::ASKED, w::HOLD_STILL) } else { (w::ON, w::HOLD_TO_READER) };
-                let message = message(Picture::Emitting(Icon::Key), sight.say(heading), sight.say(body));
-                let more = Some(sight.say(common::DETAILS));
-                to.view("use", &View { back: stop, more, ..View::new(title, Content::Message(message)) });
+                let (picture, heading, body) = match self.served {
+                    _ if self.is_crowded => (Picture::Emitting(Icon::Contact), w::CROWDED, w::ONE_AT_A_TIME),
+                    0 => (Picture::Holding(Hold::KeyReader), w::ON, w::HOLD_TO_READER),
+                    // Nobody but the person knows whether it opened.
+                    _ => (Picture::Emitting(Icon::Check), w::READER_READ, w::TAKE_IT_OFF),
+                };
+                let message = message(picture, sight.say(heading), sight.say(body));
+                to.view("use", &View { back: stop, ..View::new(title, Content::Message(message)) });
+            }
+            Screen::CutOff { .. } => {
+                let content = Content::Message(warning(sight.say(w::CUT_OFF), sight.say(w::NOT_WHOLE)));
+                let action = Some(Action::press(sight.say(common::TRY_AGAIN)).sends());
+                to.view("use.cut-off", &View { action, ..View::new(title, content) });
             }
             Screen::Details { scroll, .. } => self.show_details(to, sight, scroll),
             Screen::Data { line, window, .. } => {
@@ -258,20 +287,21 @@ impl Ibutton {
             let Some((rom, is_here)) = self.devices.get(at) else {
                 return give(Row::of(Action::press(sight.say(w::FIND))).icon(Icon::Read));
             };
-            let number = w::hex(&rom.0);
-            let icon = if rom.is_right() { Icon::Key } else { Icon::Warning };
+            // The family is the same on most of them, and upright only the ends of the row are left.
+            let number = w::hex(rom.0.get(1..).unwrap_or_default());
+            let icon = if rom.is_right() { Icon::Contact } else { Icon::Warning };
             let row = Row::new(Name(number.as_str()), Action::press(sight.say(common::OPEN))).icon(icon);
             give(row.detail(Detail::Chosen(is_here)));
         };
         let count = self.rows();
         let hint = if self.is_unfed { w::UNFED } else { w::HOLD_ONE };
-        let picture = if is_going { Picture::Receiving(Icon::Key) } else { Picture::Icon(Icon::Key) };
+        let picture = if is_going { Picture::Holding(Hold::Key) } else { Picture::Hold(Hold::Key) };
         let empty = Some(message(picture, sight.say(w::NONE_YET), sight.say(hint)));
         let list = List { count, selected: within(selected, count), row: &row, empty };
         let view = View {
             back: is_going.then(|| sight.say(common::STOP)),
             action: (!is_going && count == 0).then(|| Action::press(sight.say(w::FIND))),
-            ..View::new(sight.say(w::ON_THE_PINS), Content::List(list))
+            ..View::new(sight.say(w::SEVERAL_KEYS), Content::List(list))
         };
         to.view("pins", &view);
     }
@@ -319,7 +349,7 @@ impl Ibutton {
             add(w::FOLDER, folder);
         }
         let content = Content::Details(Details { facts: facts.get(..count).unwrap_or_default(), scroll });
-        let action = Some(Action::press(sight.say(if subject.path().is_some() { w::EDIT } else { w::SAVE })));
+        let action = Some(Action::press(sight.say(if subject.path().is_some() { w::MORE } else { w::SAVE })));
         to.view("details", &View { action, ..View::new(Name(title.as_str()), content) });
     }
 

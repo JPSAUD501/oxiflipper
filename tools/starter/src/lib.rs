@@ -56,7 +56,14 @@ impl App for Starter {
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
         let words = WORDS.of(language);
         let number = Line::from_format(format_args!("{}", self.count));
-        let value = Value { number: number.as_str(), facts: &[], state: "", sends: false, pressed: self.pressed };
+        let value = Value {
+            number: number.as_str(),
+            facts: &[],
+            state: "",
+            is_off: false,
+            sends: false,
+            pressed: self.pressed,
+        };
         let action = (self.count != 0).then_some(Action::hold(words.zero));
         show(&View { action, ..View::new(words.title, Content::Value(value)) });
     }

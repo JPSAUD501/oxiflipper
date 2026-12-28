@@ -44,6 +44,7 @@ pub const fn step(step: Step) -> Both {
         Step::Compare => Both("Read it back", "Ler o que escreveu"),
         Step::Clean => Both("Tidy the SD card", "Arrumar o cartão SD"),
         Step::Files => Both("Put in the new files", "Pôr os arquivos novos"),
+        Step::Restore => Both("Find the settings", "Achar os ajustes"),
     }
 }
 

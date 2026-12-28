@@ -115,7 +115,7 @@ pub const KINDS: &[Kind] = &[
     }),
     ("value", |canvas, given| {
         let [title, number, state, _] = given.words;
-        let value = Value { number, facts: given.facts, state, sends: true, pressed: None };
+        let value = Value { number, facts: given.facts, state, is_off: false, sends: true, pressed: None };
         View { action: Some(HOLD), ..View::new(Name(title), Content::Value(value)) }.draw(canvas);
     }),
     ("dial", |canvas, given| {

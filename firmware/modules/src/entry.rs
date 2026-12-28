@@ -8,12 +8,11 @@ use core::alloc::Layout;
 use core::future::Future;
 use core::mem;
 use core::pin::Pin;
-use core::ptr::{self, NonNull};
+use core::ptr::NonNull;
 use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_ports::Stop;
-use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Area, Ending, Gate, Gated, Permit};
 
 use crate::{
@@ -46,12 +45,9 @@ pub struct Job<'j, A: Works> {
     pub tell: Tell<'j, A::Found>,
 }
 
-/// How a work ended that only says what went wrong. Whoever stopped it knows that it did.
-pub fn ended(done: Result<(), ProblemCode>) -> Ending {
-    match done {
-        Ok(()) => Ending::Done,
-        Err(code) => Ending::Failed(code),
-    }
+/// How a work ended, also one that only says what went wrong.
+pub fn ended(done: impl Into<Ending>) -> Ending {
+    done.into()
 }
 
 type Doing = dyn Future<Output = Ending>;
@@ -67,7 +63,7 @@ pub struct Head {
     align: usize,
     common: &'static Given,
     gate: &'static dyn Gate<Marked>,
-    /// It is a `Begin<A>`, or nothing when the works of this part are done by whoever has the driver.
+    /// It is a `Begin<A>`.
     begin: *const (),
 }
 
@@ -90,25 +86,14 @@ impl Head {
         }
     }
 
-    /// Of a part that has only screens.
-    pub const fn screens<A: Area, const NUMBER: u8>() -> Self {
-        Self {
-            size: 0,
-            align: 1,
-            common: &GIVEN,
-            gate: Gated::<A, oxiflipper_ui::Part<NUMBER>>::PART,
-            begin: ptr::null(),
-        }
-    }
-
     /// Before anything of the part runs.
     pub fn give(&self, common: &'static Common) {
         self.common.set(common);
     }
 
-    /// The memory that a work of this part needs, whichever it is. There is none for a part that does no work.
+    /// The memory that a work of this part needs, whichever it is.
     pub fn room(&self) -> Option<Layout> {
-        if self.begin.is_null() { None } else { Layout::from_size_align(self.size, self.align).ok() }
+        Layout::from_size_align(self.size, self.align).ok()
     }
 
     /// The code of the screens. It leads into that part, so nobody has it when the part goes.
