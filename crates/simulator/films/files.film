@@ -9,7 +9,7 @@ wait 400
 press ok
 screen files.item
 wait 400
-press down x3 ok
+press down x4 ok
 screen files.name
 wait 400
 press down x2 right x4 ok
