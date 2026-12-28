@@ -2236,6 +2236,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-modules",
  "oxiflipper-packages",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
