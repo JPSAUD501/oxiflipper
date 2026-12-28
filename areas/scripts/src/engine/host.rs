@@ -200,7 +200,7 @@ pub enum Module {
 
 /// The name of a module as this firmware says it. The tools for scripts write it with the package that it is in.
 pub fn plain(name: &str) -> &str {
-    let packages = ["@flipperdevices/fz-sdk/", "@next-flip/fz-sdk-mntm/"];
+    let packages = ["oxiflipper/", "@flipperdevices/fz-sdk/", "@next-flip/fz-sdk-mntm/"];
     packages.into_iter().find_map(|package| name.strip_prefix(package)).unwrap_or(name)
 }
 

@@ -255,15 +255,6 @@ impl Area for Scripts {
                 self.screen = Screen::FitDetails(fits.clone(), Scroll::default());
                 Change::Opened.into()
             }
-            // The script waits for an answer, and has to end.
-            Screen::DoesNotFit(_) if is_back => {
-                self.screen = Screen::Waits { other: self.run.path.clone(), is_ending: true };
-                Change::Returned.into()
-            }
-            Screen::FitDetails(fits, _) if is_back => {
-                self.screen = Screen::DoesNotFit(fits.clone());
-                Change::Returned.into()
-            }
             Screen::FitDetails(_, scroll) | Screen::Details(scroll) if !is_back && !is_ok => {
                 scroll.touch(touch);
                 Change::Moved.into()
@@ -370,8 +361,11 @@ impl Area for Scripts {
     }
 
     fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
-        match self.screen {
+        match &self.screen {
             Screen::Tried { .. } => _ = self.open_try_again(),
+            // The script waits for an answer, and has to end.
+            Screen::DoesNotFit(_) => self.screen = Screen::Waits { other: self.run.path.clone(), is_ending: true },
+            Screen::FitDetails(fits, _) => self.screen = Screen::DoesNotFit(fits.clone()),
             Screen::Copies => self.screen = Screen::Item { selected: 0 },
             Screen::Paused { is_ending: true, .. } => return self.end_with(Some(0), false),
             _ => self.screen = Screen::Paused { selected: 0, is_ending: false },

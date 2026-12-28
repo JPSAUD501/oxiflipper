@@ -30,7 +30,7 @@ use oxiflipper_shortcuts::{Action as Does, List, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Backdrop, Beside, Both, Card, CardProblem, CardTrouble, Change, Dolphin, End, Ending,
     Entry, Language, Mood, Nature, NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Stays, Step,
-    Target, Title, To, Told, Wish,
+    Target, Title, To, Told, Wish, say_level,
     settings::OpensOn,
     words::{card, common},
 };
@@ -380,7 +380,7 @@ impl Home {
                 return Step::Go(Route::to(REPAIR_PAGE));
             }
             Touch::Press(Key::Ok) => {
-                match menu::style(around.settings().look.menu) {
+                match around.settings().look.menu.style() {
                     Some(style) => self.open_menu(style),
                     None => (self.screen, self.tabs_from) = (Screen::Tabs, None),
                 }
@@ -509,13 +509,6 @@ const fn page_of(does: Does) -> Option<&'static str> {
 fn trouble_with(target: &Target, trouble: CardTrouble, language: Language) -> Step {
     let name = Line::of(label(target, language).text());
     Step::Card(trouble.titled(Title::Theirs(name)).saying(ON_THE_CARD))
-}
-
-fn say_level(language: Language, level: u8) -> Line {
-    match language {
-        Language::English => Line::from_format(format_args!("Level {level}")),
-        Language::Portuguese => Line::from_format(format_args!("Nível {level}")),
-    }
 }
 
 fn say_all(language: Language, points: u32) -> Line {
@@ -1011,7 +1004,7 @@ impl Area for Home {
 
 /// The menus of the other styles have the dolphin before them, as the tabs do for who chose that.
 fn begins_with_dolphin(settings: &Settings) -> bool {
-    settings.home.opens_on == OpensOn::Dolphin || menu::style(settings.look.menu).is_some()
+    settings.home.opens_on == OpensOn::Dolphin || settings.look.menu.style().is_some()
 }
 
 fn show_arrows(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {

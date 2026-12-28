@@ -575,7 +575,7 @@ impl Scripts {
             self.screen = Screen::Paused { selected: 0, is_ending: true };
             return Change::Moved.into();
         }
-        match view.touch(touch, is_ok, around.settings().turn, around.now) {
+        match view.touch(touch, is_ok, around.settings().turn, around.settings().look.menu, around.now) {
             Done::Nothing => Change::Stay.into(),
             Done::Moved => Change::Moved.into(),
             Done::Act(act) => self.say(act),

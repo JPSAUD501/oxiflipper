@@ -21,7 +21,7 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_script_library::code;
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{By, Ending, Language, Told, Work as _};
+use oxiflipper_ui::{By, Ending, Language, Told, Work as _, settings::Menu};
 
 const PATH: &str = "/ext/apps/Scripts/lamps.js";
 /// Which lamp, then what it says about that one. "Screen before" ends it.
@@ -222,6 +222,46 @@ fn a_script_is_read_run_paused_and_left_with_keys() {
 fn a_script_that_sends_says_so_and_goes_the_same_way() {
     let page = goes_all_the_way(&format!("{LAMPS}function other() {{ require(\"subghz\"); }}\n"));
     assert!(page.contains("This script transmits"), "{page}");
+}
+
+/// Its first line asks for a version that is not made yet, and Back is no to that.
+#[test]
+fn a_script_that_may_not_work_runs_only_when_the_person_wants_it() {
+    let room = room();
+    let mut stage = Stage::new(&room, "checkSdkCompatibility(9, 0);\nprint(\"It ran\");");
+    stage.device.shell.open("", Some(PATH)).expect("this opens such files");
+    stage.wait(1000);
+    stage.press(Key::Ok);
+    assert_eq!(stage.screen(), "scripts.fit");
+    stage.press(Key::Back);
+    assert_eq!(stage.screen(), "scripts.script");
+    assert!(stage.going.is_none(), "it goes on");
+    stage.press(Key::Ok);
+    assert_eq!(stage.screen(), "scripts.fit", "it begins again and does not go on where it was");
+    stage.press(Key::Ok);
+    assert!(stage.read().contains("It ran"), "{}", stage.read());
+}
+
+/// A person who wants menus like those of a DSi has them in scripts too, and its keys go from side to side.
+#[test]
+fn the_menu_of_a_script_has_the_style_that_the_person_chose() {
+    let room = room();
+    let lamps = LAMPS.replace(
+        "gui/submenu\").makeWith({ header: \"Lamps\" }, [\"Desk\", \"Bed\"])",
+        "gui/menu\").makeWith({}, [
+        { icon: require(\"gui/icon\").getBuiltin(\"js_script_10px\"), label: \"Desk\" },
+        { icon: require(\"gui/icon\").getBuiltin(\"js_script_10px\"), label: \"Bed\" }])",
+    );
+    let mut stage = Stage::new(&room, &lamps);
+    stage.device.shell.settings.look.menu = Menu::Dsi;
+    stage.device.shell.open("", Some(PATH)).expect("this opens such files");
+    stage.wait(1000);
+    stage.press(Key::Ok);
+    assert_eq!(stage.screen(), "scripts.view.menu");
+    assert!(stage.read().contains("Desk"), "{}", stage.read());
+    stage.press(Key::Right);
+    stage.press(Key::Ok);
+    assert!(stage.read().contains("Number 1 is off"), "{}", stage.read());
 }
 
 /// Gives what its page says before it runs.

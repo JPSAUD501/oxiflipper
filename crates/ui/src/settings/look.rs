@@ -3,7 +3,7 @@
 //! How the device looks, which the home screen, the lock and the light of the display go by. The pages that change it are
 //! those of the area `look`.
 
-use oxiflipper_design::Text;
+use oxiflipper_design::{Style, Text};
 
 use super::same;
 use crate::{
@@ -102,6 +102,24 @@ choices! {
         Ms3000 = "3s" same("3 s"),
         Ms4000 = "4s" same("4 s"),
         Ms5000 = "5s" same("5 s"),
+    }
+}
+
+impl Menu {
+    /// There is none for who has the tabs.
+    pub const fn style(self) -> Option<Style> {
+        Some(match self {
+            Self::Tabs => return None,
+            Self::Dsi => Style::Dsi,
+            Self::List => Style::List,
+            Self::Wii => Style::Wii,
+            Self::Ps4 => Style::Ps4,
+            Self::Vertical => Style::Vertical,
+            Self::C64 => Style::C64,
+            Self::Compact => Style::Compact,
+            Self::Mntm => Style::Mntm,
+            Self::CoverFlow => Style::CoverFlow,
+        })
     }
 }
 

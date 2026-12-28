@@ -6,16 +6,16 @@
 use core::fmt::Write as _;
 
 use oxiflipper_design::{
-    Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Drawing, Fixture, Icon, Ink, Key, Keyboard,
-    Line, List, Message, Name, Page, Panel, Picture, Reading, Row, Scroll, Text, Touch, Turn, Typing,
-    View as Picturing, Weight, leap, within, wrap,
+    About, Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Drawing, Fixture, Icon, Ink, Key,
+    Keyboard, Launch, Launcher, Line, List, Message, Name, Page, Panel, Picture, Reading, Row, Scroll, Style, Text,
+    Touch, Turn, Typing, View as Picturing, Weight, leap, within, wrap,
 };
-use oxiflipper_ui::{Both, Shown, Sight, Stays};
+use oxiflipper_ui::{Both, MenuFacts, Shown, Sight, Stays, settings::Menu, words::common};
 
 use crate::Options;
 use crate::bodies::{Rows, Window};
 use crate::words::{self, CHOOSE, IT_WORKS, NEW_BELOW, NO_CHOICES, NONE_HERE, RUNNING, SAVE, SAYS_NOTHING};
-use crate::work::{Act, BYTES, DOTS, Found, ListOf, Press, Screen, Shows, Side};
+use crate::work::{Act, BYTES, DOTS, Found, ListOf, Press, ROWS, Screen, Shows, Side};
 
 #[derive(Stays)]
 pub struct View {
@@ -196,6 +196,9 @@ impl View {
                 let content = Content::Message(message(self.lines(window.text())));
                 to.view("view.question", &Picturing { left, action, right, ..Picturing::new(title, content) });
             }
+            (Screen::List(_, count), Body::Rows(rows)) if let Some(style) = self.style(sight.settings.look.menu) => {
+                self.show_menu(style, *count, rows, to, sight);
+            }
             (Screen::List(of, count), Body::Rows(rows)) => self.show_list(*of, *count, rows, title, to, sight),
             (Screen::Text { .. } | Screen::Bytes { .. }, Body::Keyboard(keyboard)) => {
                 let name = if matches!(self.shows.what, Screen::Text { .. }) { "view.text" } else { "view.bytes" };
@@ -251,6 +254,36 @@ impl View {
         line.map_or("", |line| &text[line.as_ptr() as usize - text.as_ptr() as usize..])
     }
 
+    /// How the person wants menus to look, for a menu of the script and no other list of it. This is none for who has the
+    /// tabs, and for a page with more names than there are rows at hand.
+    fn style(&self, menu: Menu) -> Option<Style> {
+        let Screen::List(ListOf::Menu, count) = self.shows.what else { return None };
+        menu.style().filter(|style| *style != Style::Compact || count as usize <= ROWS)
+    }
+
+    fn show_menu(&self, style: Style, count: u32, rows: &Rows, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let launch = |at: usize, show: &mut dyn FnMut(Launch<'_>)| {
+            let Some(row) = rows.get(at as u32) else { return show(Launch::new(COMES, Icon::Program).unknown()) };
+            let launch = Launch::new(Name(row.name.as_str()), Icon::Program);
+            let icon = row.icon.as_ref();
+            match icon.and_then(|icon| Drawing::of(icon.width.into(), icon.height.into(), &icon.bits)) {
+                Some(icon) => show(launch.picture(&icon)),
+                None => show(launch),
+            }
+        };
+        let facts = MenuFacts::of(sight);
+        let launcher = Launcher {
+            style,
+            count: count as usize,
+            selected: self.selected,
+            launch: &launch,
+            open: sight.say(common::OPEN),
+            empty: sight.say(NONE_HERE),
+            about: facts.about(sight),
+        };
+        to.launcher("view.menu", self.shows.title.as_str(), &launcher, sight.settings.turn);
+    }
+
     fn show_list(
         &self,
         of: ListOf,
@@ -293,7 +326,8 @@ impl View {
         to.view(name, &Picturing::new(title, content));
     }
 
-    pub fn touch(&mut self, touch: Touch, is_ok: bool, turn: Turn, now: u32) -> Done {
+    pub fn touch(&mut self, touch: Touch, is_ok: bool, turn: Turn, menu: Menu, now: u32) -> Done {
+        let style = self.style(menu);
         let is_back = touch == Touch::Press(Key::Back);
         match (&self.shows.what, &mut self.body) {
             (_, Body::Keyboard(keyboard)) => match keyboard.touch(touch, is_ok, turn, now) {
@@ -330,7 +364,15 @@ impl View {
                     }
                     _ if is_ok => Done::Act(Act::Row(at, Press::Tap)),
                     (_, Touch::Press(_) | Touch::Repeat(_)) => {
-                        self.selected = leap(at as usize, count, touch);
+                        let selected = at as usize;
+                        self.selected = style.map_or_else(
+                            || leap(selected, count, touch),
+                            |style| {
+                                let (launch, about) = (&|_: usize, _: &mut dyn FnMut(Launch<'_>)| {}, About::default());
+                                Launcher { style, count, selected, launch, open: "", empty: "", about }
+                                    .step(touch, turn)
+                            },
+                        );
                         Done::Moved
                     }
                     _ => Done::Nothing,
