@@ -202,6 +202,9 @@ impl Flipper {
     fn end(&mut self, order: &Order<Work>, ending: Ending) {
         self.acts = None;
         self.shell.tell(order.number, Told::Over(ending));
+        if self.shell.is_unfinished(order.number) {
+            return;
+        }
         let end = match ending {
             Ending::Done => End::Done,
             Ending::Stopped => End::Stopped,
@@ -281,7 +284,7 @@ impl Flipper {
             Work::Ibutton(ibutton::Work::Use { seconds: 0, .. }) => {
                 return self.act(order, "Door".into(), None);
             }
-            Work::Nfc(nfc::Work::Begin) => {}
+            Work::Nfc(nfc::Work::Begin | nfc::Work::Know { .. }) => {}
             Work::Nfc(nfc::Work::Open { path, .. }) => {
                 let Some(card) = card(path) else { return missing };
                 tell(Found::Nfc(nfc::Found::Card(card)));

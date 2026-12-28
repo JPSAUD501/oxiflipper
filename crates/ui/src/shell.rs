@@ -936,7 +936,7 @@ impl<A: App> Shell<A> {
     ///
     /// `begin` gives the job its number. When it cannot begin yet, because another job still ends, it gives none, and
     /// what is to be done waits for as long as its screen says that it is done. The next work of a job that a program asked
-    /// for has the number of that job, and not this one: see [`Shell::is_unfinished`].
+    /// for has the number of that job, and `begin` is not asked: see [`Shell::is_unfinished`].
     ///
     /// A work that sends or changes anything only comes from a touch whose picture said so: an [`Action::sends`], a key
     /// whose arrow does the same, or an [`Action::commits`]. What is given for one touch of a remote is one command,
@@ -967,7 +967,8 @@ impl<A: App> Shell<A> {
                 Pending { work, by, is_command: false, is_asked_for: false }
             }
         };
-        match begin(&next.work) {
+        let of_program = self.rest_of(&next).and_then(|rest| rest.number());
+        match of_program.or_else(|| begin(&next.work)) {
             Some(number) => Some(self.give(number, next)),
             None => {
                 self.pending = Some(Pending { is_asked_for: true, ..next });
@@ -976,24 +977,27 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// What this goes on with, when it is not the first work of its job.
+    fn rest_of(&self, next: &Pending<A::Work>) -> Option<job::Rest> {
+        self.rest_with(&next.work).filter(|rest| !next.is_command && rest.by() == next.by)
+    }
+
     fn give(&mut self, number: u32, pending: Pending<A::Work>) -> Order<A::Work> {
+        let rest = self.rest_of(&pending);
         let Pending { work, by, is_command, .. } = pending;
         debug_assert!(by == By::Person || self.refused.is_none(), "the person stopped the program that this is for");
         // What it brings may be on the screen already, from the time before.
         self.app.begins(&work);
         self.is_stale = true;
         let place = self.app.place();
-        let rest = self.rest_with(&work).filter(|rest| !is_command && rest.by() == by);
         self.rest = None;
-        let of_program = rest.and_then(|rest| rest.number());
-        let number = of_program.unwrap_or(number);
         let given = Given {
             number,
             work: work.clone(),
             place,
             by,
             is_command,
-            is_by_name: of_program.is_some(),
+            is_by_name: rest.is_some_and(|rest| rest.number().is_some()),
             lets: rest.map_or(work.effect(), |rest| rest.lets),
             done: 0,
             is_wanted: true,
