@@ -193,7 +193,9 @@ impl Wire<'_> {
 
 /// Is a key for as long as this runs. It answers in the interrupts of the wire and of an alarm, because a reader looks 15
 /// us after it asks. At overdrive speed that is 2 us, and then it stays in the one of the wire until the reader is done.
-pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
+///
+/// The key can be code of a part from the card, so it is a `dyn`: this is there once, whatever the key is.
+pub async fn be_key(wire: Wire<'_>, key: &mut (dyn Key + Send)) -> ! {
     let Wire { contact, line, edge, timer, alarm, pull } = wire;
     let _pull = Pull::off(pull);
     let _timer = Clocked::new(timer);
@@ -207,10 +209,7 @@ pub async fn be_key<K: Key + Send>(wire: Wire<'_>, key: &mut K) -> ! {
     pac::TIM1.dier().write(|w| w.set_uie(true));
 
     let mut device = Device { responder: Responder::new(key), contact: open(contact) };
-    let device: NonNull<dyn Answers + '_> = NonNull::from(&mut device);
-    // SAFETY: this only says that it lives longer than it does. `_there` takes it away before it ends, also when this is
-    // dropped, and whoever forgets this instead leaves it in place for good.
-    let _there = There::put(unsafe { core::mem::transmute::<NonNull<dyn Answers + '_>, Place>(device) });
+    let _there = There::put(&mut device);
     let _watched = Watched::new(line);
     let _alarm = alarm.run(|| {
         if pac::TIM1.sr().read().uif() {
@@ -255,18 +254,13 @@ impl Drop for Watched<'_> {
     }
 }
 
-struct Device<'a, 'b, K> {
-    responder: Responder<&'a mut K>,
+struct Device<'a, 'b> {
+    responder: Responder<&'a mut (dyn Key + Send)>,
     contact: Flex<'b>,
 }
 
-/// The two interrupts of a device, whatever its key is.
-trait Answers {
-    fn moved(&mut self);
-    fn ring(&mut self);
-}
-
-impl<K: Key> Answers for Device<'_, '_, K> {
+/// One of the two interrupts is one call here.
+impl Device<'_, '_> {
     fn moved(&mut self) {
         let mut line = Line(&mut self.contact);
         let Some(is_high) = line.moved() else { return };
@@ -283,6 +277,23 @@ impl<K: Key> Answers for Device<'_, '_, K> {
     fn ring(&mut self) {
         let action = self.responder.ring();
         self.act(action);
+    }
+
+    fn act(&mut self, action: Action) {
+        let time = match action {
+            Action::None => return,
+            Action::LetGo => return self.contact.set_high(),
+            Action::Pull(time) => {
+                self.contact.set_low();
+                time
+            }
+            Action::Wait(time) => time,
+        };
+        let timer = pac::TIM1;
+        timer.cr1().modify(|w| w.set_cen(false));
+        timer.cnt().write(|w| w.set_cnt(0));
+        timer.arr().write(|w| w.set_arr((time as u16).max(2) - 1));
+        timer.cr1().modify(|w| w.set_cen(true));
     }
 }
 
@@ -312,31 +323,10 @@ impl Contact for Line<'_, '_> {
     }
 }
 
-impl<K> Device<'_, '_, K> {
-    fn act(&mut self, action: Action) {
-        let time = match action {
-            Action::None => return,
-            Action::LetGo => return self.contact.set_high(),
-            Action::Pull(time) => {
-                self.contact.set_low();
-                time
-            }
-            Action::Wait(time) => time,
-        };
-        let timer = pac::TIM1;
-        timer.cr1().modify(|w| w.set_cen(false));
-        timer.cnt().write(|w| w.set_cnt(0));
-        timer.arr().write(|w| w.set_arr((time as u16).max(2) - 1));
-        timer.cr1().modify(|w| w.set_cen(true));
-    }
-}
-
-type Place = NonNull<dyn Answers + 'static>;
-
 /// The device that the interrupts answer for.
 struct There;
 
-struct Shared(Cell<Option<Place>>);
+struct Shared(Cell<Option<NonNull<Device<'static, 'static>>>>);
 
 // SAFETY: what goes in there can be sent, because its key can.
 unsafe impl Send for Shared {}
@@ -344,12 +334,14 @@ unsafe impl Send for Shared {}
 static DEVICE: CriticalSectionMutex<Shared> = CriticalSectionMutex::new(Shared(Cell::new(None)));
 
 impl There {
-    fn put(device: Place) -> Self {
-        DEVICE.lock(|shared| shared.0.set(Some(device)));
+    /// It takes the device away again before that ends, also when whoever made both is dropped. Whoever forgets that one
+    /// instead leaves the device in place for good.
+    fn put(device: &mut Device<'_, '_>) -> Self {
+        DEVICE.lock(|shared| shared.0.set(Some(NonNull::from(device).cast())));
         Self
     }
 
-    fn answer(act: impl FnOnce(&mut dyn Answers)) {
+    fn answer(act: impl FnOnce(&mut Device<'_, '_>)) {
         if let Some(mut device) = DEVICE.lock(|shared| shared.0.get()) {
             // SAFETY: both interrupts are as urgent as each other, so only one is here at a time, and the task does not
             // look at it. It is there while they are on.

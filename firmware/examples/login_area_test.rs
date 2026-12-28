@@ -119,8 +119,8 @@ mod platform {
 mod ports {
     pub mod cipher;
     pub mod clock;
+    pub mod curve;
     pub mod key_cable;
-    pub mod key_chip;
     pub mod random;
 }
 #[path = "../src/random.rs"]
@@ -162,6 +162,8 @@ mod urgent;
 #[path = "../src/usb.rs"]
 #[allow(dead_code, reason = "only two roles are played here")]
 mod usb;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 #[allow(dead_code, reason = "nobody watches here")]
 mod watch;

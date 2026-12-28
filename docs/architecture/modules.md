@@ -108,6 +108,8 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 The call itself costs the same everywhere. A generic one carries its drivers with it, and the table is `unsafe` for no gain.
 
+**A wait with a driver in it is begun by the firmware.** The pins of a contact key are waited for with a timer and DMA, and the curve of the security key gives way to the other tasks again and again. A part that made such a wait would have the driver, or the curve and its table, in it. So it asks [`KeyPins`](../../firmware/modules/src/key_pins.rs) or [`Curve`](../../firmware/modules/src/login_chip.rs) for one, and gets a wait that has begun. The firmware makes it in [a block of the arena](../../firmware/src/wait_room.rs) with room for the largest one, which it takes before the part is there, so that nobody finds out in the middle that there is no memory. A part that stops waiting drops it, and with it the pin is free.
+
 **Code that more than one part needs can be a port too.** The fifty protocols of Sub-GHz are the largest piece of its area, and whatever listens, sends, opens a file or makes a remote needs them. So they stay in the firmware once, behind [`Codes`](../../crates/codes/src/codes.rs). What goes through it are values, and they and the files of the area are in the same crate, so an area cannot bring the protocols along by mistake. [`protocols/subghz`](../../protocols/subghz/src/engine.rs) is the port itself and not something behind it, so the recorded answers of Momentum go through the very code that the device has.
 
 | With `opt-level = "z"` (December 2026) | Before | After |

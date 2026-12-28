@@ -4,6 +4,7 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_area_login::{Found, Work, job};
+use oxiflipper_firmware_modules::LoginChip;
 use oxiflipper_ports::{Asking, Clock, Files, KeyDesk, Keys, Permit, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 
@@ -11,8 +12,8 @@ use crate::{
     arena::Arena,
     platform::cable::Users,
     ports::{
+        curve::Curve,
         key_cable::{KeyCable, LoginKey, packets},
-        key_chip::LoginChip,
     },
 };
 
@@ -39,7 +40,8 @@ impl Login {
         tell: &Tell<'_, Found>,
     ) -> Result<(), ProblemCode> {
         let mut hid = packets(self.arena).ok_or(ProblemCode::Failed)?;
-        let mut chip = LoginChip::new(Keys::new(self.keys), self.numbers);
+        let mut curve = Curve::new(self.arena).ok_or(ProblemCode::Failed)?;
+        let mut chip = LoginChip { keys: Keys::new(self.keys), random: self.numbers, clock, curve: &mut curve };
         match work {
             Work::Serve { insists } => {
                 let mut cable = KeyCable::new(self.users, self.key);

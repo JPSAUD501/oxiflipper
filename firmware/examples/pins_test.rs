@@ -18,7 +18,7 @@ use core::{
     mem::{self, MaybeUninit},
     ops::Deref,
     pin::pin,
-    ptr::{self, addr_of},
+    ptr,
     sync::atomic::{
         AtomicPtr, AtomicU32,
         Ordering::{Relaxed, SeqCst},
@@ -228,7 +228,7 @@ impl InTheArena {
     /// The first thing that is done. Apart from it, so that what this takes of the stack is free again.
     #[inline(never)]
     fn lie_in(&self, arena: &'static Arena) {
-        const NEW: Report = Report {
+        let new = Report {
             mark: *b"oxi pins test 1\0",
             asked: AtomicU32::new(0),
             done: AtomicU32::new(0),
@@ -240,7 +240,7 @@ impl InTheArena {
             gave: Page::new(),
             line: UnsafeCell::new([0; 1024]),
         };
-        self.0.store(place(arena).write(NEW), Relaxed);
+        self.0.store(place(arena).write(new), Relaxed);
     }
 }
 
@@ -303,12 +303,39 @@ fn LCD() {
     unsafe { EXECUTOR.on_interrupt() }
 }
 
+/// How long the stack is, in words.
+const STACK: usize = 8 * 1024;
+/// What nobody used of it yet.
+const PAINT: u32 = 0xcccc_cccc;
+
+/// The stack is in the part of the RAM that is for what comes and goes: made for size, the program takes more of it than the
+/// rest of the RAM has beside what the drivers and the jobs hold.
+static END_OF_STACK: AtomicPtr<u32> = AtomicPtr::new(ptr::null_mut());
+static ARENA: AtomicPtr<Arena> = AtomicPtr::new(ptr::null_mut());
+
 #[cortex_m_rt::entry]
 fn main() -> ! {
+    let arena: &'static mut Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    ARENA.store(arena, Relaxed);
+    let end = place::<[u64; STACK / 2]>(the_arena()).as_mut_ptr().cast::<u32>();
+    END_OF_STACK.store(end, Relaxed);
+    // SAFETY: the block is only for this, and nobody comes back to what is on the stack until now.
+    unsafe {
+        (0..STACK).for_each(|at| end.add(at).write_volatile(PAINT));
+        cpu::bootstrap(end.add(STACK), go as *const u32)
+    }
+}
+
+extern "C" fn go() -> ! {
     start();
     loop {
         cpu::wfi();
     }
+}
+
+fn the_arena() -> &'static Arena {
+    // SAFETY: `main` puts it there before anything else, for good, and nobody changes it by itself.
+    defmt::unwrap!(unsafe { ARENA.load(Relaxed).as_ref() })
 }
 
 /// What this takes of the stack is free again after it, as in the firmware.
@@ -369,7 +396,8 @@ async fn begin(shared: &'static Shared, card: board::Card, keys: keys::Wires) {
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let keeper = keeper(card, shared);
     let users: &Users = defmt::unwrap!(singleton!(: Users = Users::new()));
-    let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let arena = the_arena();
+    arena.share();
     REPORT.lie_in(arena);
     let adapter: &Adapter<Quiet> = defmt::unwrap!(singleton!(: Adapter<Quiet> = Adapter::new(users, DEVICE, Quiet)));
     let lanes = [Lane::new(), Lane::new()];
@@ -497,6 +525,7 @@ async fn beside(room: &'static Room) {
 /// In the arena, because the RAM that is always there has no room for it here. Not in the task, which would need the room
 /// for it on the stack each time that it runs.
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
@@ -797,15 +826,10 @@ impl Others {
 
 /// How much of the stack was never used, in bytes.
 fn stack_left() -> u32 {
-    unsafe extern "C" {
-        static _stack_start: u32;
-        static __euninit: u32;
-    }
-    /// What cortex-m-rt fills it with at the start.
-    const PAINT: u32 = 0xcccc_cccc;
-    let words = (addr_of!(__euninit) as u32..addr_of!(_stack_start) as u32).step_by(4);
+    let end = END_OF_STACK.load(Relaxed);
     // SAFETY: all of it is memory.
-    words.take_while(|at| unsafe { (*at as *const u32).read_volatile() } == PAINT).count() as u32 * 4
+    let is_free = |at: &usize| unsafe { end.add(*at).read_volatile() } == PAINT;
+    (0..STACK).take_while(is_free).count() as u32 * 4
 }
 
 /// What a reader of doors says on its two wires, one bit each millisecond, with the pulls of the chip itself: the driver

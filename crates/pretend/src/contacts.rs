@@ -133,9 +133,9 @@ fn pull(keys: &mut [&mut dyn Answering], Pull { low, look, .. }: Pull) -> bool {
 }
 
 /// A reader talks to the key that the device is, and to all that are held to the same pins.
-fn run<J: Job>(host: &mut Host<J>, key: &mut impl Answering, held: &mut [HeldKey]) {
+fn run<J: Job>(host: &mut Host<J>, key: &mut dyn Answering, held: &mut [HeldKey]) {
     while let Some(slot) = host.slot() {
-        let mut keys: Vec<&mut dyn Answering> = vec![&mut *key];
+        let mut keys: Vec<&mut dyn Answering> = vec![key];
         keys.extend(held.iter_mut().map(|key| key as _));
         let is_high = pull(&mut keys, Pull { low: slot.low, look: slot.look, rest: slot.rest });
         host.saw(if is_high { Level::High } else { Level::Low });
@@ -186,7 +186,7 @@ impl Contact for Contacts {
         pull(&mut keys, now)
     }
 
-    async fn be<K: Answering + Send>(&mut self, _: &impl Permit, key: &mut K) -> Infallible {
+    async fn be(&mut self, _: &dyn Permit, key: &mut (dyn Answering + Send)) -> Infallible {
         let _being = self.be_key();
         poll_fn(|_| {
             let mut pins = self.pins();
@@ -201,7 +201,7 @@ impl Contact for Contacts {
         .await
     }
 
-    async fn talk(&mut self, _: &impl Permit, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
+    async fn talk(&mut self, _: &dyn Permit, pulses: &mut dyn Iterator<Item = Pulse>) -> Result<(), Late> {
         let _being = self.be_key();
         let late_after = self.pins().late_after.take();
         self.pins().said.extend(pulses.take(late_after.unwrap_or(200)));

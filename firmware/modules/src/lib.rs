@@ -9,6 +9,8 @@
 #[macro_use]
 mod list;
 mod entry;
+mod key_pins;
+mod login_chip;
 #[cfg(feature = "code")]
 mod panic;
 mod ports;
@@ -22,7 +24,9 @@ use oxiflipper_area_pins::{self as pins, Pins};
 use oxiflipper_ports::Permit;
 
 pub use entry::{Begun, Head, Job, Panicked, Part, Works, ended};
+pub use key_pins::KeyPins;
 pub use list::Listed;
+pub use login_chip::{Curve, LoginChip};
 pub use ports::{Antenna, BadusbPorts, NfcPorts, PinsPorts};
 
 parts! {

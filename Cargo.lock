@@ -2964,11 +2964,14 @@ dependencies = [
  "cortex-m",
  "oxiflipper-app",
  "oxiflipper-area-badusb",
+ "oxiflipper-area-login",
  "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
  "oxiflipper-nfc",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-signal",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
 ]
 

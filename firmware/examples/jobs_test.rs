@@ -114,6 +114,8 @@ mod urgent;
 mod usb;
 #[path = "../src/voice.rs"]
 mod voice;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
