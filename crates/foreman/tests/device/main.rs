@@ -7,120 +7,210 @@ mod made_up;
 use std::{
     cell::{Cell, RefCell},
     future::pending,
+    mem::take,
     task::{Context, Poll, Waker},
 };
 
-use made_up::{Areas, System, Work, jobs};
+use made_up::{Areas, Found, Held, System, Work, jobs, radio};
+use oxiflipper_app::Tell;
 use oxiflipper_design::Key;
-use oxiflipper_foreman::{Foreman, Spot};
+use oxiflipper_foreman::{BESIDE, Counting, Foreman, Numbers, Side, Spot};
 use oxiflipper_pretend::{Clock, Device, Heap, Tasks};
-use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
-use oxiflipper_ui::{By, Ending, Order, Place, Settings, Shell, Told};
+use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, TagRead, TagReadTechnology, TagReadWay};
+use oxiflipper_ui::{Beside, Ending, Order, Settings, Shell, Told, settings::LockAfter};
 
 type App = System<Heap>;
-type Jobs = Foreman<Areas, 4, 1>;
+type Jobs = Foreman<Areas, 4, 4, Held<Heap>>;
 
 /// How long one code of a signal takes.
 const CODE: u64 = 40;
 
-/// What the radio did, in order.
+/// The first number of what a program asks for.
+const PROGRAM: u32 = 1000;
+
+const LOOK: Request<'_> = Request::TagRead(TagRead { technology: TagReadTechnology::Nfc, way: TagReadWay::AnyWay });
+
+const BUSY: Ending = Ending::Failed(ProblemCode::Busy);
+
+/// What the jobs did, in order.
 #[derive(Default)]
-struct Radio {
-    is_on: Cell<bool>,
+struct Log {
+    has_radio: Cell<bool>,
+    /// Those that begin from now on do not end when they are told to.
+    is_slow: Cell<bool>,
     did: RefCell<Vec<&'static str>>,
 }
 
 /// Turned on for one job, so it is off when the job is over, however that came.
-struct On<'r>(&'r Radio);
+struct On<'l>(&'l Log);
 
-impl Radio {
-    fn turn_on(&self, what: &'static str) -> On<'_> {
-        assert!(!self.is_on.replace(true), "somebody else still has it");
+impl Log {
+    fn says(&self, what: &'static str) {
         self.did.borrow_mut().push(what);
+    }
+
+    fn turn_on(&self, what: &'static str) -> On<'_> {
+        assert!(!self.has_radio.replace(true), "somebody else still has it");
+        self.says(what);
         On(self)
     }
 }
 
 impl Drop for On<'_> {
     fn drop(&mut self) {
-        self.0.is_on.set(false);
-        self.0.did.borrow_mut().push("rest");
+        self.0.has_radio.set(false);
+        self.0.says("rest");
+    }
+}
+
+/// Numbers what a program asks for, and all else as [`Counting`] does.
+struct Link<'d> {
+    counting: Counting<'d>,
+    /// What a program asked for and did not begin yet.
+    asked: Vec<u32>,
+    /// The number of each job that is over, and how it ended.
+    ended: Vec<(u32, Ending)>,
+}
+
+impl Numbers<App> for Link<'_> {
+    fn order(&mut self, shell: &mut Shell<App>) -> Option<Order<<App as oxiflipper_ui::App>::Work>> {
+        while let Some(number) = self.asked.pop() {
+            match shell.ask(number, &LOOK, None) {
+                Ok(order) => return Some(order),
+                Err(code) => self.ended.push((number, Ending::Failed(code))),
+            }
+        }
+        self.counting.order(shell)
+    }
+
+    fn number_beside(&mut self) -> u32 {
+        Numbers::<App>::number_beside(&mut self.counting)
+    }
+
+    fn tell(&mut self, number: u32, told: Told<Found>, shell: &mut Shell<App>) {
+        if let Told::Over(ending) = told {
+            self.ended.push((number, ending));
+        }
+        self.counting.tell(number, told, shell);
+    }
+
+    fn back(&mut self, shell: &mut Shell<App>) {
+        self.counting.back(shell);
     }
 }
 
 struct Desk<'d> {
     shell: Shell<App>,
     jobs: &'d Jobs,
-    radio: &'d Radio,
-    clock: Clock,
+    log: &'d Log,
+    clock: &'d Clock,
+    link: Link<'d>,
     tasks: Tasks<'d>,
-    /// The number of each job that is over, whether it gave way, and how it ended.
-    ended: Vec<(u32, bool, Ending)>,
 }
 
-async fn work(jobs: &Jobs, radio: &Radio, clock: Clock, spot: Spot) {
-    let clock: &dyn oxiflipper_ports::Clock = &clock;
-    jobs.work(spot, clock, async |running, order| {
-        let (stop, tell) = (running.stop(), running.tell::<jobs::Found>());
-        let work = match &order.work {
-            Work::Trial(work) => work,
-            Work::Other(never) => match *never {},
-        };
-        match *work {
-            jobs::Work::Listen => {
-                let _on = radio.turn_on("listen");
-                tell.fact(jobs::Found(1)).await;
-                match stop.race(pending::<()>).await {
-                    Ok(()) => Ending::Done,
-                    Err(_) => Ending::Stopped,
-                }
+/// What there is to work with, for as long as one test takes.
+struct Room {
+    jobs: Jobs,
+    log: Log,
+    clock: Clock,
+}
+
+async fn work(jobs: &Jobs, log: &Log, clock: &dyn oxiflipper_ports::Clock, spot: Spot) {
+    jobs.work_with(spot, clock, async |running, order, held| {
+        let stop = running.stop();
+        let until_stopped = async || {
+            if log.is_slow.get() {
+                pending::<()>().await;
             }
-            jobs::Work::Send => {
-                let _on = radio.turn_on("send");
+            stop.race(pending::<()>).await.map_or(Ending::Stopped, |()| Ending::Done)
+        };
+        match &order.work {
+            Work::Trial(jobs::Work::Listen) => {
+                let _on = log.turn_on("listen");
+                running.tell().fact(jobs::Found(1)).await;
+                until_stopped().await
+            }
+            Work::Trial(jobs::Work::Send) => {
+                let _on = log.turn_on("send");
                 loop {
                     if stop.race(|| clock.sleep(CODE)).await.is_err() {
                         return Ending::Stopped;
                     }
-                    radio.did.borrow_mut().push("code");
+                    log.says("code");
                     if !stop.is_wanted() {
                         return Ending::Done;
                     }
                 }
             }
-            jobs::Work::Fail => Ending::Failed(ProblemCode::NotFound),
-            _ => Ending::Done,
+            Work::Trial(_) => Ending::Failed(ProblemCode::NotFound),
+            Work::Radio(radio::Work::Power | radio::Work::Beacon) => until_stopped().await,
+            Work::Radio(work) => {
+                let _on = log.turn_on(match work {
+                    radio::Work::Sweep { .. } => "sweep",
+                    radio::Work::Look => "look",
+                    _ => "listen beside",
+                });
+                if let Some(Held::Radio(held)) = held {
+                    held.jobs += 1;
+                    let tell: Tell<'_, radio::Found> = running.tell();
+                    tell.fact(radio::Found(held.jobs)).await;
+                }
+                until_stopped().await
+            }
         }
     })
     .await;
 }
 
-impl<'d> Desk<'d> {
-    fn new(jobs: &'d Jobs, radio: &'d Radio) -> Self {
-        let clock = Device::new().clock;
+impl Room {
+    fn new() -> Self {
+        Self { jobs: Jobs::new(), log: Log::default(), clock: Device::new().clock }
+    }
+
+    fn desk(&self) -> Desk<'_> {
+        let Self { jobs, log, clock } = self;
         let mut tasks = Tasks::new();
-        for spot in [Spot::Front, Spot::Beside(0)] {
-            tasks.add(work(jobs, radio, clock.clone(), spot));
+        for spot in [Spot::Front].into_iter().chain(Side::ALL.map(Spot::Beside)) {
+            tasks.add(work(jobs, log, clock, spot));
         }
-        let shell = Shell::new(App::default(), Settings::default());
-        let mut desk = Self { shell, jobs, radio, clock, tasks, ended: Vec::new() };
+        let mut settings = Settings::default();
+        settings.lock.after = LockAfter::Never;
+        let shell = Shell::new(App::default(), settings);
+        let link = Link { counting: Counting::new(clock), asked: Vec::new(), ended: Vec::new() };
+        let mut desk = Desk { shell, jobs, log, clock, link, tasks };
         desk.wait(1000);
         desk
     }
 
+    /// The person is in the area with the radio, which listens beside its screen.
+    fn radio(&self) -> Desk<'_> {
+        let mut desk = self.desk();
+        desk.press(Key::Right);
+        assert_eq!((desk.title().as_str(), desk.did()), ("Jobs 1", vec!["listen beside"]));
+        desk
+    }
+}
+
+impl Desk<'_> {
     fn wait(&mut self, milliseconds: u64) {
         for _ in 0..milliseconds / 10 {
-            self.tasks.run_for(&self.clock, 10);
-            while let Poll::Ready(heard) = self.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
-                if let Told::Over(ending) = heard.told {
-                    self.ended.push((heard.number, heard.gave_way, ending));
-                }
-                self.shell.tell(heard.number, heard.told);
-                self.jobs.round(&mut self.shell);
-            }
+            self.tasks.run_for(self.clock, 10);
+            self.hear();
             self.shell.tick(self.now());
             self.shell.picture();
-            self.jobs.round(&mut self.shell);
+            self.round();
         }
+    }
+
+    /// All the news that there is, before anything new begins.
+    fn hear(&mut self) {
+        while let Poll::Ready(heard) = self.jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
+            self.jobs.hear(heard, &mut self.shell, &mut self.link);
+        }
+    }
+
+    fn round(&mut self) {
+        self.jobs.round_with(&mut self.shell, &mut self.link);
     }
 
     fn now(&self) -> u32 {
@@ -128,13 +218,16 @@ impl<'d> Desk<'d> {
     }
 
     fn down(&mut self, key: Key) {
-        self.shell.down(key, self.now());
-        self.jobs.round(&mut self.shell);
+        match key {
+            Key::Back => self.link.back(&mut self.shell),
+            _ => self.shell.down(key, self.now()),
+        }
+        self.round();
     }
 
     fn up(&mut self, key: Key) {
         self.shell.up(key, self.now());
-        self.jobs.round(&mut self.shell);
+        self.round();
     }
 
     fn press(&mut self, key: Key) {
@@ -144,53 +237,79 @@ impl<'d> Desk<'d> {
         self.wait(700);
     }
 
-    fn choose(&mut self, work: jobs::Work) {
-        let row = jobs::ROWS.iter().position(|(other, _)| *other == work).expect("it has a row");
+    /// Presses OK on this row, from the first one.
+    fn choose(&mut self, row: usize) {
         (0..row).for_each(|_| self.press(Key::Down));
+        self.press(Key::Ok);
+    }
+
+    /// A program does what OK does on this row.
+    fn chooses_as_program(&mut self, row: usize) {
+        let node = self.shell.look(0).lend(|screen| {
+            let ScreenContent::Rows(rows) = screen.content else { panic!("it is a list") };
+            rows.rows[row].node
+        });
+        self.shell.choose(0, node).expect("a program may do that");
+        self.wait(1000);
+    }
+
+    /// A program asks for what has no screen.
+    fn ask(&mut self, number: u32) {
+        self.link.asked.push(number);
+        self.round();
+        self.wait(10);
     }
 
     fn title(&mut self) -> String {
         self.shell.look(0).lend(|screen| screen.title.map(|title| title.text.to_owned())).unwrap_or_default()
     }
 
+    /// Since the last time that somebody asked.
     fn did(&self) -> Vec<&'static str> {
-        self.radio.did.borrow().clone()
+        take(&mut self.log.did.borrow_mut())
     }
 
-    /// Something that listens beside the screen for this one.
-    fn listens_beside(&mut self, by: By) -> u32 {
-        let number = self.jobs.number();
-        let work = Work::Trial(jobs::Work::Listen);
-        let order = Order { number, work, by, permit: None, place: Place::default(), beside: None };
-        self.jobs.start_beside(0, order).expect("it is free");
-        self.wait(10);
-        number
+    /// Since the last time that somebody asked.
+    fn ended(&mut self) -> Vec<(u32, Ending)> {
+        take(&mut self.link.ended)
+    }
+
+    /// Which places are taken.
+    fn beside(&self) -> Vec<Side> {
+        Side::ALL.into_iter().filter(|side| self.jobs.beside(*side).is_some()).collect()
     }
 }
 
+fn row(work: jobs::Work) -> usize {
+    jobs::ROWS.iter().position(|(other, _)| *other == work).expect("it has a row")
+}
+
+const POWER: usize = 0;
+const SWEEP: usize = 2;
+
 #[test]
 fn back_stops_a_job_and_the_same_key_begins_another() {
-    let (jobs, radio) = (Jobs::new(), Radio::default());
-    let mut desk = Desk::new(&jobs, &radio);
-    for _ in 0..2 {
+    let room = Room::new();
+    let mut desk = room.desk();
+    for number in [1, 2] {
         desk.press(Key::Ok);
-        assert_eq!((desk.title().as_str(), radio.is_on.get()), ("Heard 1", true));
+        assert_eq!((desk.title().as_str(), desk.did()), ("Heard 1", vec!["listen"]));
         desk.press(Key::Back);
-        assert_eq!((desk.title().as_str(), radio.is_on.get(), jobs.front()), ("Still", false, None));
+        assert_eq!((desk.title().as_str(), desk.did()), ("Still", vec!["rest"]));
+        assert_eq!((desk.jobs.front(), desk.ended()), (None, vec![(number, Ending::Stopped)]));
     }
-    assert_eq!(desk.did(), ["listen", "rest", "listen", "rest"]);
 }
 
 #[test]
 fn a_key_that_is_let_go_ends_the_code_and_back_does_not_wait_for_it() {
     for (key, did) in [(Key::Ok, &["send", "code", "rest"][..]), (Key::Back, &["send", "rest"])] {
-        let (jobs, radio) = (Jobs::new(), Radio::default());
-        let mut desk = Desk::new(&jobs, &radio);
-        desk.choose(jobs::Work::Fail);
+        let room = Room::new();
+        let mut desk = room.desk();
+        (0..row(jobs::Work::Fail)).for_each(|_| desk.press(Key::Down));
         desk.down(Key::Ok);
         let begins = (0..200).any(|_| {
             desk.wait(10);
-            !desk.did().is_empty()
+            desk.log.has_radio.get()
         });
         assert!(begins);
         if key == Key::Ok {
@@ -205,39 +324,133 @@ fn a_key_that_is_let_go_ends_the_code_and_back_does_not_wait_for_it() {
 
 #[test]
 fn a_job_that_fails_says_why_and_does_not_begin_again() {
-    let (jobs, radio) = (Jobs::new(), Radio::default());
-    let mut desk = Desk::new(&jobs, &radio);
-    desk.choose(jobs::Work::Fail);
-    desk.press(Key::Ok);
+    let room = Room::new();
+    let mut desk = room.desk();
+    desk.choose(row(jobs::Work::Fail));
     desk.wait(1000);
     assert_eq!(desk.title(), "Failed");
-    assert_eq!(desk.ended, [(1, false, Ending::Failed(ProblemCode::NotFound))]);
+    assert_eq!(desk.ended(), [(1, Ending::Failed(ProblemCode::NotFound))]);
 }
 
 #[test]
-fn what_a_person_opens_gets_its_room_from_what_listens_beside_it() {
-    let (jobs, radio) = (Jobs::new(), Radio::default());
-    let mut desk = Desk::new(&jobs, &radio);
-    let beside = desk.listens_beside(By::Person);
-    desk.press(Key::Ok);
-    assert_eq!(desk.did(), ["listen", "rest", "listen"], "never both at once");
-    assert_eq!(desk.ended, [(beside, true, Ending::Stopped)]);
-    assert_eq!((desk.title().as_str(), jobs.beside(0)), ("Heard 1", None));
+fn what_listens_gives_way_to_the_screen_and_goes_on_after_it() {
+    let room = Room::new();
+    let mut desk = room.radio();
+    desk.choose(SWEEP);
+    assert_eq!(desk.did(), ["rest", "sweep"], "never both at once");
+    assert_eq!(desk.title(), "Jobs 2", "it has what the other one had");
+    let front = desk.jobs.front();
+    desk.press(Key::Up);
+    assert_eq!((desk.jobs.front(), desk.did()), (front, vec![]), "another speed is the same job");
+    desk.press(Key::Back);
+    assert_eq!((desk.title().as_str(), desk.did()), ("Jobs 3", vec!["rest", "listen beside"]));
+    assert_eq!(desk.ended(), [(1, Ending::Stopped)], "nobody hears of the one that waited");
+}
+
+/// The old job has a second to end, and the person does not wait for that.
+#[test]
+fn back_takes_away_an_order_that_waits() {
+    let room = Room::new();
+    room.log.is_slow.set(true);
+    let mut desk = room.radio();
+    room.log.is_slow.set(false);
+    (0..SWEEP).for_each(|_| desk.press(Key::Down));
+    desk.down(Key::Ok);
+    desk.up(Key::Ok);
+    desk.wait(100);
+    assert!(desk.jobs.front() == Some(1) && desk.did().is_empty(), "it waits for the radio");
+    desk.down(Key::Back);
+    desk.up(Key::Back);
+    desk.wait(100);
+    assert_eq!((desk.jobs.front(), desk.ended()), (None, vec![(1, Ending::Stopped)]));
+    desk.wait(1500);
+    assert_eq!(desk.did(), ["rest", "listen beside"], "the sweep never began");
+    assert_eq!(desk.title(), "Jobs 2", "and what the area keeps came back from both");
 }
 
 #[test]
 fn a_program_pushes_aside_only_what_is_of_a_program() {
-    for (whose, title) in [(By::Person, "Failed"), (By::Agent, "Heard 1")] {
-        let (jobs, radio) = (Jobs::new(), Radio::default());
-        let mut desk = Desk::new(&jobs, &radio);
-        let beside = desk.listens_beside(whose);
-        let node = desk.shell.look(0).lend(|screen| {
-            let ScreenContent::Rows(rows) = screen.content else { panic!("it is a list") };
-            rows.rows[0].node
-        });
-        desk.shell.choose(0, node).expect("a program may do that");
-        desk.wait(1000);
-        assert_eq!(desk.title(), title);
-        assert_eq!(jobs.beside(0), (whose == By::Person).then_some(beside));
-    }
+    let room = Room::new();
+    let mut desk = room.radio();
+    desk.chooses_as_program(SWEEP);
+    assert_eq!((desk.title().as_str(), desk.did(), desk.ended()), ("Failed", vec![], vec![(1, BUSY)]));
+
+    let room = Room::new();
+    let mut desk = room.desk();
+    desk.shell.open("radio", None).expect("it is there");
+    desk.wait(3000);
+    desk.chooses_as_program(SWEEP);
+    assert_eq!((desk.title().as_str(), desk.did()), ("Jobs 2", vec!["listen beside", "rest", "sweep"]));
+}
+
+/// It does not wait, neither for its room nor to go on: the program hears of it each time.
+#[test]
+fn what_a_program_asked_for_is_refused_or_ends_as_busy() {
+    let room = Room::new();
+    let mut desk = room.desk();
+    desk.ask(PROGRAM);
+    desk.ask(PROGRAM + 1);
+    assert_eq!(desk.ended(), [(PROGRAM + 1, BUSY)], "one at a time");
+    desk.press(Key::Ok);
+    assert_eq!((desk.did(), desk.ended()), (vec!["look", "rest", "listen"], vec![(PROGRAM, BUSY)]));
+    desk.ask(PROGRAM + 2);
+    assert_eq!((desk.did(), desk.ended()), (vec![], vec![(PROGRAM + 2, BUSY)]));
+    desk.press(Key::Back);
+    // Back stops the program as well, which has to leave the person alone for a while.
+    desk.ask(PROGRAM + 3);
+    assert_eq!(desk.ended()[1..], [(PROGRAM + 3, Ending::Failed(ProblemCode::StoppedByPerson))]);
+    desk.wait(10_000);
+    desk.ask(PROGRAM + 4);
+    assert_eq!((desk.did(), desk.beside()), (vec!["rest", "look"], vec![Side::Asked]));
+}
+
+#[test]
+fn the_lock_ends_what_listens_and_keeps_what_the_person_turned_on() {
+    let room = Room::new();
+    let mut desk = room.radio();
+    desk.choose(POWER);
+    desk.shell.turn_for_program(Beside::Beacon, true).expect("a program may do that");
+    desk.choose(SWEEP);
+    assert_eq!(desk.beside(), [Side::FiveVolts, Side::Beacon]);
+    desk.did();
+
+    // The one in front and one beside it end in the same round.
+    desk.shell.lock();
+    desk.round();
+    desk.tasks.settle();
+    desk.hear();
+    desk.round();
+    assert_eq!((desk.jobs.front(), desk.beside()), (None, vec![Side::FiveVolts]));
+    let [(1, Ending::Stopped), (beacon, Ending::Stopped)] = desk.ended()[..] else { panic!("both ended") };
+    assert!(beacon >= BESIDE);
+    desk.wait(3000);
+    assert_eq!(desk.did(), ["rest"], "nothing listens behind the lock");
+}
+
+#[test]
+fn a_program_that_goes_away_leaves_what_the_person_does() {
+    let room = Room::new();
+    let mut desk = room.desk();
+    desk.press(Key::Right);
+    desk.choose(POWER);
+    desk.press(Key::Back);
+    desk.shell.turn_for_program(Beside::Beacon, true).expect("a program may do that");
+    desk.wait(100);
+    desk.log.is_slow.set(true);
+    desk.did();
+    desk.ended();
+    desk.ask(PROGRAM);
+    assert_eq!(desk.beside(), [Side::FiveVolts, Side::Beacon, Side::Asked]);
+
+    // One of the two does not end by itself, and the next program finds its place taken until it is dropped.
+    desk.shell.program_left();
+    desk.round();
+    desk.wait(100);
+    assert_eq!((desk.beside(), desk.ended().len()), (vec![Side::FiveVolts, Side::Asked], 1));
+    desk.ask(PROGRAM + 1);
+    assert_eq!(desk.ended(), [(PROGRAM + 1, BUSY)]);
+    desk.wait(1500);
+    assert_eq!((desk.did(), desk.ended()), (vec!["look", "rest"], vec![(PROGRAM, Ending::Stopped)]));
+    desk.ask(PROGRAM + 2);
+    assert_eq!(desk.beside(), [Side::FiveVolts, Side::Asked]);
 }
