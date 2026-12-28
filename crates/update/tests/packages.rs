@@ -11,7 +11,9 @@ use oxiflipper_bundle::{archive, dfu, gzip};
 use oxiflipper_pretend::run as finish;
 use oxiflipper_rescue::{Crc, PAGE, PackageReader, Page};
 use oxiflipper_storage::Storage;
-use oxiflipper_update::{Checked, Device, Part, Problem, Reason, Step, Unpacker, Workspace, check};
+use oxiflipper_update::{
+    Checked, Device, PICTURES, Part, Problem, Reason, Step, UNTOLD, Unpacker, Workspace, check, check_files,
+};
 use proptest::prelude::*;
 
 type Files = BTreeMap<String, Vec<u8>>;
@@ -25,7 +27,9 @@ fn checked(files: &Files, device: &Device) -> Result<Checked, Problem> {
     let mut work = Box::new(Workspace::new());
     finish(async {
         storage.mount().await.expect("a card");
-        check(&mut storage, "update/it/update.fuf", device, &mut work).await
+        let mut checked = check(&mut storage, "update/it/update.fuf", device, &mut work.desk()).await?;
+        check_files(&mut storage, &mut checked, &mut work).await?;
+        Ok(checked)
     })
 }
 
@@ -295,6 +299,34 @@ fn a_package_that_does_not_fit_on_the_card_is_refused() {
     assert_eq!((problem.step, flipper.chip.power.writes), (Step::Save, 0));
 }
 
+#[test]
+fn the_pictures_of_a_package_wait_for_the_next_start() {
+    let pictures = |old: &[u8], names: &[&str]| {
+        let mut flipper = Flipper::new(old);
+        flipper.card.put(PICTURES, b"of the version before");
+        let mut files = good();
+        let mut text = files["update.fuf"].clone();
+        text.extend(b"Splashscreen: splash.bin\n");
+        files.insert("update.fuf".to_owned(), text);
+        for name in names {
+            files.insert((*name).to_owned(), name.as_bytes().repeat(400));
+        }
+        flipper.put("it", &files);
+        flipper.ask("it");
+        flipper.update().expect("it is installed");
+        assert!(flipper.card.file(UNTOLD).is_some());
+        let there = flipper.card.file(PICTURES)?;
+        names.iter().copied().find(|name| there == name.as_bytes().repeat(400)).map(str::to_owned)
+    };
+    let (ours, theirs) = (ours(2, PAGE), theirs(4, 10 * PAGE));
+    let both = ["splash.bin", "firstboot.bin"];
+    assert_eq!(pictures(&ours, &both).as_deref(), Some("splash.bin"));
+    assert_eq!(pictures(&theirs, &both).as_deref(), Some("firstboot.bin"));
+    assert_eq!(pictures(&theirs, &both[..1]).as_deref(), Some("splash.bin"));
+    // One that it names and does not have.
+    assert_eq!(pictures(&ours, &[]), None);
+}
+
 fn momentum(name: &str) -> Vec<u8> {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/momentum").join(name);
     std::fs::read(&path).unwrap_or_else(|error| panic!("{}: {error}", path.display()))
@@ -370,7 +402,7 @@ fn the_files_of_a_package_of_momentum_go_where_it_puts_them() {
         let mut work = Box::new(Workspace::new());
         let kept = finish(async {
             storage.mount().await.expect("a card");
-            let kept = oxiflipper_update::put_files(&mut storage, name, &mut work, &mut |_, _| {}).await;
+            let kept = oxiflipper_update::put_files(&mut storage, name, 0, &mut work, &mut |_, _| {}).await;
             storage.unmount().await.expect("a card");
             kept
         });

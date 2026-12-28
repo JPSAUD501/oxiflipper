@@ -4,15 +4,14 @@ use oxiflipper_kit::Both;
 
 pub struct Words {
     pub paused: &'static str,
+    /// Over the field, for as long as the person looks at it.
     pub over: &'static str,
-    pub new_best: &'static str,
     pub go_on: &'static str,
     pub new_game: &'static str,
     pub score: &'static str,
     pub best: &'static str,
     pub how_to_play: &'static str,
     pub rules: &'static str,
-    pub not_saved: &'static str,
     /// What OK does.
     pub place: &'static str,
     pub swap: &'static str,
@@ -23,7 +22,6 @@ pub const WORDS: Both<Words> = Both {
     english: Words {
         paused: "Paused",
         over: "Game over",
-        new_best: "New best",
         go_on: "Go on",
         new_game: "New game",
         score: "Score",
@@ -34,7 +32,6 @@ pub const WORDS: Both<Words> = Both {
                 Where it does not fit, OK swaps it for another one. When no swap is left, it ends the game. The \
                 number at the top left says how many there are.\n\nThe small rings are water. Grow over them for 100 \
                 points and one more swap.",
-        not_saved: "Not saved",
         place: "Plant",
         swap: "Swap",
         end: "End",
@@ -42,7 +39,6 @@ pub const WORDS: Both<Words> = Both {
     portuguese: Words {
         paused: "Em pausa",
         over: "Fim de jogo",
-        new_best: "Novo recorde",
         go_on: "Continuar",
         new_game: "Novo jogo",
         score: "Pontos",
@@ -53,7 +49,6 @@ pub const WORDS: Both<Words> = Both {
                 planta.\n\nOnde ela não encaixa, OK troca por outra. Sem trocas, ele encerra o jogo. O número no alto à \
                 esquerda diz quantas restam.\n\nOs anéis pequenos são água. Cresça por cima deles para \
                 ganhar 100 pontos e mais uma troca.",
-        not_saved: "Não salvo",
         place: "Plantar",
         swap: "Trocar",
         end: "Encerrar",

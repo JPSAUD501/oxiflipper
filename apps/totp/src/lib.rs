@@ -11,6 +11,7 @@
 mod draw;
 mod editor;
 mod faces;
+mod hash;
 mod icon;
 mod options;
 mod scenes;
@@ -256,6 +257,8 @@ enum Deed {
 /// What is under the codes.
 #[derive(Clone, Copy)]
 enum More {
+    /// What else can be done with one that has no secret to use, where OK adds it.
+    Account,
     New,
     Settings,
     Lock,
@@ -306,8 +309,9 @@ impl Authenticator {
         ]
     }
 
-    fn more(&self) -> [(More, bool); 3] {
-        [(More::New, true), (More::Settings, true), (More::Lock, self.settings.has_pin)]
+    fn more(&self) -> [(More, bool); 4] {
+        let lacks_secret = self.count() > 0 && self.shown.code.is_none();
+        [(More::Account, lacks_secret), (More::New, true), (More::Settings, true), (More::Lock, self.settings.has_pin)]
     }
 
     fn go(&mut self, screen: Screen) -> Change {
@@ -566,6 +570,10 @@ impl Authenticator {
         }
         // On a drawing it is the drawing that says what OK does.
         match touch {
+            Touch::Press(Key::Ok) if self.shown.code.is_none() => {
+                self.draft = Draft::of(self.index, &self.shown.account);
+                Ok(self.go(Screen::Editor(Draft::SECRET)))
+            }
             Touch::Press(Key::Ok) => {
                 self.place = self.index;
                 Ok(self.go(Screen::Menu(0)))
@@ -617,7 +625,10 @@ impl Authenticator {
         }
     }
 
+    // What makes a job is not a part of what calls it: a job is a kilobyte, and it would be on the stack for every key.
+
     /// The next code of an account that counts its uses.
+    #[inline(never)]
     fn count_on(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let mut account = self.shown.account.clone();
@@ -626,27 +637,30 @@ impl Authenticator {
         Ok(self.run(job, After::Show(self.index), Way::Home))
     }
 
+    #[inline(never)]
     fn shift(&mut self, after: After, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let job = Job::shift(with.files, book, self.index, self.place)?;
         Ok(self.run(job, after, Way::Home))
     }
 
+    #[inline(never)]
     fn delete(&mut self, index: usize, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(book) = &self.book else { return Ok(Change::Stay) };
         let job = Job::delete(with.files, book, index)?;
         Ok(self.run(job, After::Deleted, Way::Home))
     }
 
-    fn keys(&self) -> impl Iterator<Item = Stroke> {
-        let Settings { layout, delay, .. } = self.settings;
-        let ends = self.shown.account.ends;
-        self.shown.code.into_iter().flat_map(move |code| strokes(code, layout, ends, delay))
+    fn give_strokes(&self, give: &mut dyn FnMut(Stroke)) {
+        if let Some(code) = self.shown.code {
+            strokes(code, self.settings.layout, self.shown.account.ends, self.settings.delay, give);
+        }
     }
 
     fn type_code(&mut self, through: Through, with: &With<'_>) -> Change {
         self.is_typing = true;
-        let count = self.keys().count() as u32;
+        let mut count = 0;
+        self.give_strokes(&mut |_| count += 1);
         Change::Ask(Ask::Type { title: WORDS.of(with.language).type_it, through, count })
     }
 
@@ -660,6 +674,7 @@ impl Authenticator {
         }
     }
 
+    #[inline(never)]
     fn show_qr(&mut self, with: &mut With<'_>) -> Result<Change, Wrong> {
         let Some(lock) = &self.lock else { return Ok(Change::Stay) };
         let account = &self.shown.account;
@@ -676,6 +691,10 @@ impl Authenticator {
     fn touch_more(&mut self, selected: usize, touch: Touch, is_ok: bool) -> Change {
         let rows = self.more();
         match row_at(&rows, selected) {
+            Some(More::Account) if is_ok => {
+                self.place = self.index;
+                self.go(Screen::Menu(0))
+            }
             Some(More::New) if is_ok => self.new_account(),
             Some(More::Settings) if is_ok => self.go(Screen::Settings(0)),
             Some(More::Lock) if is_ok => {
@@ -836,7 +855,7 @@ impl Authenticator {
                 Counts::Time => Under::Time { left: self.shown.left, of: account.seconds, unit: words.left },
                 Counts::Uses => Under::Count { word: words.uses, counter: self.shown.counter },
             },
-            use_it: words.use_it,
+            action: if self.shown.code.is_some() { words.use_it } else { words.add_secret },
             more: words.more,
         };
         show(&View::new(Name(name), Content::Drawing(&|canvas: &mut Canvas<'_>| home.draw(canvas))));
@@ -867,10 +886,12 @@ impl Authenticator {
         let rows = self.more();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(more) = row_at(&rows, at) else { return };
+            // With an icon the longest of them would be cut on a device that is held upright.
             show(match more {
-                More::New => Row::new(words.new_account, Action::press(words.add)).icon(Icon::Plus),
-                More::Settings => Row::new(words.settings, Action::press(words.open)).icon(Icon::Settings),
-                More::Lock => Row::of(Action::press(words.lock_now)).icon(Icon::Lock),
+                More::Account => Row::new(words.this_account, Action::press(words.open)),
+                More::New => Row::new(words.new_account, Action::press(words.add)),
+                More::Settings => Row::new(words.settings, Action::press(words.open)),
+                More::Lock => Row::of(Action::press(words.lock_now)),
             });
         };
         let list = List { count: count_rows(&rows), selected, row: &row, empty: None };
@@ -953,10 +974,12 @@ impl App for Authenticator {
     /// The lock of the secrets has the number of the chip in it.
     const RIGHTS: Rights = Rights::NONE.with(Right::Keyboard).with(Right::Identity);
 
+    const HAS_LINKS: bool = false;
+
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut app = Self {
+        Self {
             id: [0; 8],
             book: None,
             lock: None,
@@ -977,10 +1000,12 @@ impl App for Authenticator {
             session: None,
             last_key: with.now,
             wakes: None,
-        };
-        app.begin(with);
-        app.plan(with);
-        app
+        }
+    }
+
+    fn opened(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.begin(with);
+        self.plan(with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -1017,7 +1042,7 @@ impl App for Authenticator {
             Screen::Qr => {
                 let picture = |canvas: &mut Canvas<'_>| {
                     if let Some(code) = &self.qr {
-                        draw::draw_qr(canvas, code);
+                        code.draw(self.name(words), "", canvas);
                     }
                 };
                 show(&View::new(Name(self.name(words)), Content::Drawing(&picture)));
@@ -1165,7 +1190,16 @@ impl App for Authenticator {
                 with.sound.play(&[74, 64, 53].map(|key| Note::new(Pitch::key(key), 50)));
             }
         }
-        into.iter_mut().zip(self.keys().skip(from as usize)).map(|(place, stroke)| *place = stroke).count()
+        let (mut at, mut count) = (0, 0);
+        self.give_strokes(&mut |stroke| {
+            if at >= from
+                && let Some(place) = into.get_mut(count)
+            {
+                (*place, count) = (stroke, count + 1);
+            }
+            at += 1;
+        });
+        count
     }
 
     fn wakes(&self) -> Option<u32> {

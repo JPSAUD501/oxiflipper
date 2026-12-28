@@ -4,7 +4,7 @@
 until the person deletes everything.
 
     cargo apps --example app_secrets_test
-    run.py target/thumbv7em-none-eabihf/release/examples/app_secrets_test target/apps/locker.oxi EMULATOR
+    run.py target/thumbv7em-none-eabihf/release/examples/app_secrets_test target/apps/trial/locker.oxi EMULATOR
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one. It makes a card with the package, and with another one that
 says the same of itself, down to its folder. The chip has a key in slot 12, as after Momentum's TOTP. The first start locks

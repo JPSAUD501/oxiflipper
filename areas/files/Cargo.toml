@@ -10,12 +10,14 @@ publish.workspace = true
 [dependencies]
 oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-trash.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [lints]
 workspace = true

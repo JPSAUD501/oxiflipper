@@ -1,8 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::iter::FlatMap;
 use core::num::{IntErrorKind, ParseIntError};
-use core::str::{self, FromStr, SplitAsciiWhitespace, SplitTerminator};
+use core::str::{self, FromStr};
 
 use crate::{Decimal, Error, Fault};
 
@@ -25,14 +24,13 @@ pub struct Value<'a> {
 /// so a number that is missing there is an error and does not move the others.
 #[derive(Clone, Debug)]
 pub struct List<'a, T> {
-    words: Words<'a>,
+    /// The words that did not come yet.
+    text: &'a str,
     trouble: Option<Fault>,
     line: u32,
     is_whole: bool,
     read: fn(&'a str) -> Result<T, Fault>,
 }
-
-type Words<'a> = FlatMap<SplitAsciiWhitespace<'a>, SplitTerminator<'a, char>, fn(&'a str) -> SplitTerminator<'a, char>>;
 
 /// Whether a word of a list ends with this byte, so that a long line can be cut after it.
 pub(crate) fn ends_word(byte: u8) -> bool {
@@ -68,8 +66,7 @@ impl<'a> Value<'a> {
             Err(_) => ("", Some(Fault::NotText)),
             Ok(text) => (text, None),
         };
-        let words: Words<'a> = text.split_ascii_whitespace().flat_map(|word| word.split_terminator(','));
-        List { words, trouble, line: self.line, is_whole: self.opens && self.closes, read }
+        List { text, trouble, line: self.line, is_whole: self.opens && self.closes, read }
     }
 
     pub fn words(self) -> List<'a, &'a str> {
@@ -119,13 +116,26 @@ impl<'a> Value<'a> {
     }
 }
 
+/// The next word of a list, which goes from the text with what ends it.
+fn next_word<'a>(text: &mut &'a str) -> Option<&'a str> {
+    let left = text.trim_ascii_start();
+    if left.is_empty() {
+        return None;
+    }
+    let end = left.bytes().position(ends_word).unwrap_or(left.len());
+    // An app would carry 3 KB of tables for the panic of `split_at`.
+    let (word, rest) = left.split_at_checked(end)?;
+    *text = rest.get(1..).unwrap_or_default();
+    Some(word)
+}
+
 impl<T> Iterator for List<'_, T> {
     type Item = Result<T, Error>;
 
     fn next(&mut self) -> Option<Self::Item> {
         let read = match self.trouble.take() {
             Some(fault) => Err(fault),
-            None => (self.read)(self.words.next()?),
+            None => (self.read)(next_word(&mut self.text)?),
         };
         Some(read.map_err(|fault| Error { line: self.line, fault }))
     }

@@ -3,6 +3,7 @@
 use core::fmt::{self, Write};
 
 use oxiflipper_design::Fact;
+use oxiflipper_kit::Language;
 
 /// More than the longest section has.
 const MOST: usize = 32;
@@ -30,6 +31,11 @@ impl Sheet {
         } else {
             self.length = before;
         }
+    }
+
+    /// One that has numbers with parts, written with a dot, as the language has them.
+    pub fn number(&mut self, language: Language, name: &'static str, value: fmt::Arguments<'_>) {
+        self.add(name, format_args!("{}", language.number(value).as_str()));
     }
 
     pub fn show(&self, show: impl FnOnce(&[Fact<'_>])) {

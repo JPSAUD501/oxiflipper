@@ -32,6 +32,8 @@ options! {
         pub rainbow: Rainbow = Rainbow::Off => Both("Rainbow", "Arco-íris"),
         /// How far the rainbow goes at once, of a round of 256.
         pub step: Number<1, 25> = Number::near(5) => Both("Step", "Passo"),
+        /// It goes through its colors, and along the three lights, the other way.
+        pub reversed: bool = false => Both("Reverse", "Inverter"),
         pub every: Every = Every::Ms250 => Both("Every", "A cada"),
         /// Of the rainbow.
         pub strength: Number<1, 255> = Number::near(255) => Both("Strength", "Força"),

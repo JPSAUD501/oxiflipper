@@ -4,9 +4,11 @@
 //!
 //!     cargo bundle                    what is in the flash, and what is in `assets/card`
 //!     cargo bundle --files FOLDER     also these, for the root of the card
+//!                  --pictures FILE    a slideshow of Momentum's slideshow.py, for after the update
 //!
-//! The package ends up in `target/bundle/oxiflipper-VERSION`. Its folder goes to `update` on the card, and its
-//! `firmware.dfu` is also what a computer writes to a device that has no way on by itself.
+//! What is new in the version comes from `assets/news`. The package ends up in `target/bundle/oxiflipper-VERSION`. Its
+//! folder goes to `update` on the card, and its `firmware.dfu` is also what a computer writes to a device that has no way
+//! on by itself.
 
 use std::{
     collections::BTreeMap,
@@ -25,16 +27,21 @@ use oxiflipper_rescue::{PAGE, Page};
 const TARGET: &str = "thumbv7em-none-eabihf";
 /// Where the updater is loaded.
 const MEMORY: u32 = 0x2000_0000;
+/// The device has room for so many bytes of what is new.
+const LONGEST_NEWS: usize = 1024;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
 fn main() -> Result<()> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/bundle")?;
     let mut resources = read_folder(&root.join("assets/card"))?;
-    match &env::args().skip(1).collect::<Vec<_>>()[..] {
-        [] => {}
-        [flag, folder] if flag == "--files" => resources.extend(read_folder(Path::new(folder))?),
-        _ => return Err("cargo bundle [--files FOLDER]".into()),
+    let mut pictures = None;
+    for option in env::args().skip(1).collect::<Vec<_>>().chunks(2) {
+        match option {
+            [flag, folder] if flag == "--files" => resources.extend(read_folder(Path::new(folder))?),
+            [flag, file] if flag == "--pictures" => pictures = Some(fs::read(file)?),
+            _ => return Err("cargo bundle [--files FOLDER] [--pictures FILE]".into()),
+        }
     }
 
     // Not where `cargo firmware` puts its own, which starts at the start of the flash.
@@ -68,6 +75,8 @@ fn main() -> Result<()> {
         image: Some(image(&resident.bytes, &firmware.bytes)),
         updater: updater(&loader.bytes),
         resources: Some(resources),
+        news: [Some(read_news(root, "en")?), Some(read_news(root, "pt")?)],
+        pictures,
         time: SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs(),
     };
     let folder = root.join(format!("target/bundle/oxiflipper-{version}"));
@@ -81,6 +90,15 @@ fn main() -> Result<()> {
     }
     println!("{}", folder.display());
     Ok(())
+}
+
+fn read_news(root: &Path, language: &str) -> Result<String> {
+    let path = root.join(format!("assets/news/{language}.txt"));
+    let text = fs::read_to_string(&path).map_err(|error| format!("{}: {error}", path.display()))?;
+    if text.trim().is_empty() || text.len() > LONGEST_NEWS {
+        return Err(format!("{}: from 1 to {LONGEST_NEWS} bytes", path.display()).into());
+    }
+    Ok(text)
 }
 
 /// A program as it lies in the flash or in the memory that it is loaded to.

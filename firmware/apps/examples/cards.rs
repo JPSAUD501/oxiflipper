@@ -4,7 +4,6 @@
 //! and says what came of it. It is for `firmware/examples/app_cards_test.rs`.
 
 #![no_std]
-#![no_main]
 
 use oxiflipper_design::{Action, Content, Icon, Key, Line, Message, Name, Picture, Touch, View};
 use oxiflipper_firmware_apps::app;
@@ -15,7 +14,7 @@ use oxiflipper_kit::{
     rfid::{Card, Demodulation},
 };
 
-app!(Cards, stack: 4096);
+app!(cards, Cards);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Deed {

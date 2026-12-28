@@ -32,6 +32,7 @@ oxiflipper-parts.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-update.workspace = true
+oxiflipper-updating.workspace = true
 # The registers alone, as Embassy has them. Its drivers would not fit in the resident part.
 stm32-metapac = { git = "https://github.com/embassy-rs/stm32-data-generated", tag = "stm32-data-214ac0fcc157e43fee386ece065208b4a55393e5", features = ["rt", "stm32wb55rg"] }
 

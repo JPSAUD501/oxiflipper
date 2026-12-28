@@ -37,9 +37,7 @@ pub use rfid::Rfid;
 pub use session::Session;
 pub use subghz::{Band, Buttons, Frequency, Radio, Region, Sent, SubGhz, Tuning};
 pub use terminal::Terminal;
-pub use usb::{
-    CARD_ANSWER, Endpoint, EndpointKind, Request, SmartCard, Usb, UsbClass, UsbInterface, UsbRole, Way,
-};
+pub use usb::{CARD_ANSWER, Endpoint, EndpointKind, Request, SmartCard, Usb, UsbClass, UsbInterface, UsbRole, Way};
 pub use wire_talk::{Which, WireChip, WireTalk};
 
 use crate::{Right, Rights};

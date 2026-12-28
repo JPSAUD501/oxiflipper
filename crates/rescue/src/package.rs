@@ -42,6 +42,14 @@ pub struct Options {
     pub corrected: [u8; 128],
 }
 
+impl Options {
+    /// Whether those of a chip are as they are expected, in the bits that the package cares about.
+    pub fn fit(&self, there: &[u8; 128]) -> bool {
+        let mut bytes = self.reference.iter().zip(&self.compared).zip(there);
+        bytes.all(|((reference, mask), there)| reference & mask == there & mask)
+    }
+}
+
 /// Why a description cannot be used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Unread {
@@ -174,7 +182,7 @@ fn name(value: Value<'_>) -> Result<FileName, Unread> {
 
 /// A package that has no radio stack can leave the value away.
 fn word(value: Value<'_>) -> Result<u32, Unread> {
-    if value.beginning().trim().is_empty() {
+    if value.beginning().trim_ascii().is_empty() {
         return Ok(0);
     }
     Ok(u32::from_le_bytes(value.bytes().all().map_err(|_| Unread::NotWhole)?))

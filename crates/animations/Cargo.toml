@@ -1,0 +1,24 @@
+[package]
+name = "oxiflipper-animations"
+description = "Plays the animations of the dolphin from the card, one picture after the other"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-app.workspace = true
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-packs = { path = "../packs" }
+oxiflipper-ports.workspace = true
+oxiflipper-stays.workspace = true
+oxiflipper-storage.workspace = true
+
+[dev-dependencies]
+oxiflipper-protocol.workspace = true
+oxiflipper-pretend = { path = "../pretend" }
+
+[lints]
+workspace = true

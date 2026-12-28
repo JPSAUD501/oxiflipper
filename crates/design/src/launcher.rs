@@ -4,6 +4,8 @@
 //! is apart from [`List`](crate::List) and from every [`Content`](crate::Content): draw it on a
 //! [`Content::Drawing`](crate::Content::Drawing).
 
+use oxiflipper_stays::Stays;
+
 use crate::{
     Drawing, Icon,
     action::Action,
@@ -18,7 +20,7 @@ use crate::{
 };
 
 /// How the menu looks. They have the names that the person knows them by.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Style {
     /// Three large rows.
     List,
@@ -71,6 +73,7 @@ pub struct Launch<'a> {
     short: Label<'a>,
     icon: Icon,
     picture: Option<&'a Drawing<'a>>,
+    opens: bool,
 }
 
 impl<'a> Launch<'a> {
@@ -81,7 +84,7 @@ impl<'a> Launch<'a> {
         if let Some(text) = after_tag.filter(|text| name.rule == Rule::Name && !text.is_empty()) {
             name.text = text;
         }
-        Self { name, short: name, icon, picture: None }
+        Self { name, short: name, icon, picture: None, opens: true }
     }
 
     /// For where there is little room: "RFID".
@@ -92,6 +95,19 @@ impl<'a> Launch<'a> {
     /// A picture that is not ours, in the place of the icon.
     pub const fn picture(self, picture: &'a Drawing<'a>) -> Self {
         Self { picture: Some(picture), ..self }
+    }
+
+    /// Nobody knows yet what is there, so OK does nothing with it.
+    pub const fn unknown(self) -> Self {
+        Self { opens: false, ..self }
+    }
+
+    pub const fn opens(&self) -> bool {
+        self.opens
+    }
+
+    pub const fn name(&self) -> Label<'a> {
+        self.name
     }
 
     fn drawing<'c>(&self, canvas: &Canvas<'c>) -> Drawing<'c>
@@ -170,8 +186,12 @@ impl Launcher<'_> {
             Style::Mntm => self.beside_panel(canvas, selected),
             Style::CoverFlow => self.covers(canvas, selected),
         }
-        (self.launch)(selected, &mut |launch| canvas.aim(launch.name.text));
-        canvas.offer(&Action::press(self.open));
+        (self.launch)(selected, &mut |launch| {
+            canvas.aim(launch.name.text);
+            if launch.opens {
+                canvas.offer(&Action::press(self.open));
+            }
+        });
     }
 
     /// What is selected after this. A press goes round at the ends, and a held arrow stops there. `turn` is how the
@@ -204,6 +224,28 @@ impl Launcher<'_> {
             }
             _ => leap(selected, self.count, again(key)),
         }
+    }
+
+    /// The key that takes the selection closer to this place, and how many presses there are to it at most.
+    pub fn way(&self, to: usize, turn: Turn) -> Option<(Key, usize)> {
+        let from = within(self.selected, self.count);
+        let portrait = turn == Turn::Portrait;
+        if let Some(group) = self.style.group(portrait) {
+            let (line, beside) = ((from / group, to / group), (from % group, to % group));
+            let left = line.0.abs_diff(line.1) + beside.0.abs_diff(beside.1);
+            let is_by_line = line.0 != line.1;
+            let is_on = if is_by_line { line.0 < line.1 } else { beside.0 < beside.1 };
+            let key = match (is_by_line != portrait, is_on) {
+                (true, true) => Key::Right,
+                (true, false) => Key::Left,
+                (false, true) => Key::Down,
+                (false, false) => Key::Up,
+            };
+            return (left > 0).then_some((key, left));
+        }
+        let key = if from < to { Key::Down } else { Key::Up };
+        let key = if self.style == Style::Vertical { turn.key(Turn::Portrait.pressed(key)) } else { key };
+        (from != to).then_some((key, from.abs_diff(to)))
     }
 
     /// Rows under each other. The one that is selected takes what its name needs, over the ones beside it.

@@ -7,6 +7,9 @@ use core::fmt;
 /// How much of that memory there is to read.
 pub const LENGTH: usize = 32;
 
+/// What the memory starts with, before the number that says how the rest is written.
+const MARK: [u8; 2] = 0xbabe_u16.to_le_bytes();
+
 /// There are two displays, and each one needs its own contrast.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum Panel {
@@ -74,7 +77,6 @@ pub struct Identity {
 impl Identity {
     /// The factory changed what it writes twice, and the first bytes say which one this is.
     pub fn read(bytes: &[u8; LENGTH], serial: Serial) -> Self {
-        const MARK: [u8; 2] = 0xbabe_u16.to_le_bytes();
         /// The last board that was made before there was a mark.
         const LAST_WITHOUT_MARK: u8 = 10;
         let [_, _, layout, _, a, b, c, d, board, target, body, connect, ..] = *bytes;
@@ -91,8 +93,7 @@ impl Identity {
                 Self { case: case(bytes[12]), region: region(bytes[13]), ..known }.with_name(&bytes[16..])
             }
             [a, b, 2, ..] if [a, b] == MARK => {
-                let panel = if bytes[12] == 2 { Panel::Mgg } else { Panel::Erc };
-                let half = Self { panel, ..known };
+                let half = Self { panel: Panel::read(bytes), ..known };
                 // The second half is written later than the first, so it can be missing.
                 if bytes[16] == u8::MAX {
                     half
@@ -122,6 +123,14 @@ impl Identity {
 }
 
 impl Panel {
+    /// From the memory of the factory, for a program that asks nothing else.
+    pub const fn read(bytes: &[u8; LENGTH]) -> Self {
+        match *bytes {
+            [a, b, 2, _, _, _, _, _, _, _, _, _, 2, ..] if a == MARK[0] && b == MARK[1] => Self::Mgg,
+            _ => Self::Erc,
+        }
+    }
+
     /// How it looks right, with what the person adds to the contrast.
     pub fn voltages(self, more: i8) -> Voltages {
         let (ratio, contrast) = match self {

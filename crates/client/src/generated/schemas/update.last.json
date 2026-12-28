@@ -72,7 +72,7 @@
         "type": "integer",
         "minimum": 0,
         "maximum": 4294967295,
-        "description": "So many files that the person had changed are in \"/ext/.trash\"."
+        "description": "So many files that the person had changed are in the trash."
       }
     },
     "required": [

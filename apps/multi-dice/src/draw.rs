@@ -3,7 +3,8 @@
 use oxiflipper_design::{
     Align, Area, Canvas, Drawing, Ink, LINE, Line, NUMERAL_HEIGHT, ROW, Weight, drawing, numerals_width, wrap,
 };
-use oxiflipper_table::{Mark, draw_die, draw_foot, draw_mark};
+use oxiflipper_kit::{Mark, draw_foot, draw_mark};
+use oxiflipper_table::draw_die;
 
 use crate::{
     MultiDice,

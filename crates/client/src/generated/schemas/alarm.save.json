@@ -2,7 +2,6 @@
   "name": "alarm.save",
   "description": "Makes an alarm, or changes one.",
   "effect": "CHANGES",
-  "isPlanned": true,
   "tool": "settings_change",
   "inputSchema": {
     "type": "object",

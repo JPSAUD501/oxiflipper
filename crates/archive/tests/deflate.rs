@@ -54,6 +54,37 @@ proptest! {
     }
 }
 
+/// As for who keeps the bytes of a stream elsewhere, and has little memory.
+fn unpack_far(file: &[u8], piece: usize, window: &mut [u8]) -> Result<Vec<u8>, ZlibFault> {
+    let (mut stream, mut plain) = (Zlib::new(), Vec::new());
+    for mut bytes in file.chunks(piece) {
+        loop {
+            match stream.next(&mut bytes, window) {
+                Ok([]) => break,
+                Ok(new) => plain.extend(new),
+                Err(fault) => {
+                    let (back, count) = stream.wants(window).filter(|(back, _)| *back <= plain.len()).ok_or(fault)?;
+                    let from = plain.len() - back;
+                    let old = plain[from..plain.len().min(from + count)].to_vec();
+                    stream.give(&old, window);
+                    plain.extend(old);
+                }
+            }
+        }
+    }
+    if stream.is_over() { Ok(plain) } else { Err(ZlibFault::Damaged) }
+}
+
+proptest! {
+    #[test]
+    fn what_is_further_back_than_the_window_can_be_given(
+        plain in text(), level in 1u8..=10, piece in 1usize..3000, window in 1usize..2000,
+    ) {
+        let mut window = vec![0xAA; window];
+        prop_assert!(unpack_far(&compress_to_vec_zlib(&plain, level), piece, &mut window) == Ok(plain));
+    }
+}
+
 #[test]
 fn a_smaller_window_is_enough_for_what_does_not_look_back_further() {
     let plain: Vec<u8> = (0..40_000_u32).map(|at| (at % 251 % 100) as u8).collect();

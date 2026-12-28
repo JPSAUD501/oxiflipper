@@ -348,7 +348,7 @@ impl Stage {
     ) -> (Result<(), Trouble>, u32, T) {
         let app = async {
             let key = Key::Mod(id_of(id));
-            let end = mods.open(&key).await;
+            let end = mods.open(&key, None).await;
             (end, Instant::now())
         };
         let person = async {
@@ -419,7 +419,7 @@ async fn try_all(
     found.check("  in ms", took, took);
     for id in ["counter", "hostile"] {
         let key = Key::Mod(id_of(id));
-        found.is("nobody allowed it yet", mods.open(&key).await == Err(Trouble::Unsigned));
+        found.is("nobody allowed it yet", mods.open(&key, None).await == Err(Trouble::Unsigned));
         found.is("  and then somebody did", mods.trust(&key).await == Ok(()));
     }
 

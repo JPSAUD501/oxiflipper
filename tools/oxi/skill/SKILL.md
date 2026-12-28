@@ -30,8 +30,16 @@ description: Uses a Flipper Zero that runs Oxiflipper through the `oxi` program 
    is long, or that is not text, with `oxi files put <here> <there>` and `oxi files get <there> <here>`.
 4. Check, and say what you did. Never say that it worked when you did not see it.
 
+`oxi screen draw <file.png>` shows a picture of 128 by 64 dots and prints the keys that the person presses. It takes the
+whole display and goes on until you end it, so use it only when they want to see something there, and end it afterwards.
+
 Files are in `/ext`, the SD card: `/ext/infrared` (`.ir`), `/ext/subghz` (`.sub`), `/ext/nfc` (`.nfc`), `/ext/lfrfid`
 (`.rfid`), `/ext/ibutton` (`.ibtn`), `/ext/badusb` (`.txt`).
+
+A theme is a folder in `/ext/asset_packs`. `oxi theme pack <folder>` makes one from PNG pictures, with no Flipper, and
+`oxi theme check <folder>` says what the Flipper would leave out of it. With `--preview <file.png>`, `check` also draws it: look
+at that picture before you say that a theme is good. `pack` does not replace a folder that `oxi` did not make, or that was changed
+since: ask the person before you add `--over`.
 
 ## When it does not work
 

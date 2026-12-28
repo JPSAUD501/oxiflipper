@@ -879,6 +879,8 @@ pub async fn send(
     let ready = stop.race(|| prepare(how, files, radio, cipher, codes, held, &mut bits)).await;
     let Ok(ready) = ready else { return Ok(()) };
     let Ready { radio: tuned, signal, least } = ready?;
+    // Nothing is in the way any more, for whoever waits to know that it is being sent.
+    tell.progress(0, 0);
 
     let carrier = Carrier { frequency: tuned.frequency, duty: 1_000_000 };
     let mut sender = Sender::new(radio.emitter(), permit, stop);

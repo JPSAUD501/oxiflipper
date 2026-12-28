@@ -13,8 +13,8 @@ use oxiflipper_calls::{Call, DESK, Families, NfcRequest, Reader, Request, Rest, 
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Picture, Touch, View};
 use oxiflipper_firmware_apps::app;
 use oxiflipper_kit::{
-    About, App, Ban, Both, CardId, Change, Family, Group, Language, Layer, NfcCard, Origin, Part, Refusal, Right, Rights,
-    Role, Scene, Technology, With,
+    About, App, Ban, Both, CardId, Change, Family, Group, Language, Layer, NfcCard, Origin, Part, Refusal, Right,
+    Rights, Role, Scene, Technology, With,
     nfc::{self, Cycles, Frame, Front, Receive},
 };
 

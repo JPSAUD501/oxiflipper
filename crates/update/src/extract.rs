@@ -107,7 +107,7 @@ impl Extraction {
             Next::Write(left) => {
                 let mut count = left;
                 if let Some((file, at)) = &mut self.half {
-                    let bytes = &work.window[self.plain.start..][..left];
+                    let bytes = &work.window()[self.plain.start..][..left];
                     count = files.write(file, *at, bytes).await.map_err(Reason::writing)?;
                     if count == 0 {
                         return Err(Reason::NoRoom(0));
@@ -150,7 +150,7 @@ impl Extraction {
             self.unpacker.finish().and_then(|()| self.tar.finish()).map_err(|_| Reason::Damaged)?;
             return Ok(Found::End);
         }
-        let mut left = &work.window[self.plain.clone()];
+        let mut left = &work.window()[self.plain.clone()];
         let before = left.len();
         let event = self.tar.next(&mut left).map_err(|_| Reason::Damaged)?;
         let taken = before - left.len();
@@ -182,14 +182,15 @@ impl Extraction {
 
     /// Unpacks what comes next, or reads more of the archive. False when there is no more.
     async fn read<F: Files>(&mut self, files: &mut F, work: &mut Workspace) -> Result<bool, Reason> {
-        let mut packed = &work.input[self.packed.clone()];
-        let plain = self.unpacker.step(&mut packed, &mut work.window).map_err(|_| Reason::Damaged)?;
+        let (input, window) = work.parts();
+        let mut packed = &input[self.packed.clone()];
+        let plain = self.unpacker.step(&mut packed, window).map_err(|_| Reason::Damaged)?;
         self.packed.start = self.packed.end - packed.len();
         if !plain.is_empty() {
             self.plain = plain;
             return Ok(true);
         }
-        let count = files.read(&mut self.archive, self.at, &mut work.input).await.map_err(Reason::reading)?;
+        let count = files.read(&mut self.archive, self.at, input).await.map_err(Reason::reading)?;
         self.at += count as u64;
         self.packed = 0..count;
         Ok(count > 0)

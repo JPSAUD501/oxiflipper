@@ -5,19 +5,30 @@
 
 use oxiflipper_kit::Random;
 
-pub const COLUMNS: usize = 12;
-pub const ROWS: usize = 6;
+/// How many cells a field has, and how fast the boxes come down in it.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Shape {
+    pub columns: usize,
+    pub rows: usize,
+    /// The steps that a box takes for a cell.
+    pub falls: u8,
+}
+
+/// Momentum's.
+pub const WIDE: Shape = Shape { columns: 12, rows: 6, falls: 10 };
+/// As many cells, with boxes as large, in a shaft twice as deep. They fall faster there, or the first one would take a
+/// quarter of a minute, but still slower than the person walks out from under them.
+pub const TALL: Shape = Shape { columns: 6, rows: 12, falls: 6 };
+/// No shape has more, one way or the other.
+const MOST: usize = 12;
 /// Milliseconds from one step to the next.
 pub const PACE: u32 = 125;
-/// The steps that a box takes for a cell.
-pub const FALL: u8 = 10;
 /// The steps that the person takes for a cell.
 pub const STRIDE: u8 = 5;
 /// The steps from one box to the next.
 const EACH: u8 = 16;
 /// The steps until what is left of a broken box is gone.
 const DUST: u8 = 6;
-const FLOOR: usize = ROWS - 1;
 /// The row where a box comes. Over it there is only place for the head of the person.
 const TOP: usize = 1;
 
@@ -39,7 +50,7 @@ pub enum Look {
 /// How many pictures of a whole box there are.
 pub const LOOKS: usize = 5;
 
-pub type Field = [[Option<Block>; COLUMNS]; ROWS];
+pub type Field = [[Option<Block>; MOST]; MOST];
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Leap {
@@ -75,6 +86,7 @@ pub enum Happened {
 }
 
 pub struct Game {
+    pub shape: Shape,
     pub field: Field,
     pub person: Person,
     /// How many full rows there were.
@@ -91,10 +103,10 @@ pub struct Game {
 }
 
 impl Way {
-    const fn from(self, column: usize) -> Option<usize> {
+    const fn from(self, column: usize, columns: usize) -> Option<usize> {
         match self {
             Self::Left => column.checked_sub(1),
-            Self::Right if column + 1 < COLUMNS => Some(column + 1),
+            Self::Right if column + 1 < columns => Some(column + 1),
             Self::Right => None,
         }
     }
@@ -107,10 +119,17 @@ impl Block {
 }
 
 impl Game {
-    pub const fn new() -> Self {
+    pub const fn new(shape: Shape) -> Self {
         Self {
-            field: [[None; COLUMNS]; ROWS],
-            person: Person { column: COLUMNS / 2, row: FLOOR, leap: Leap::None, walk: None, faces: Way::Left },
+            shape,
+            field: [[None; MOST]; MOST],
+            person: Person {
+                column: shape.columns / 2,
+                row: shape.rows - 1,
+                leap: Leap::None,
+                walk: None,
+                faces: Way::Left,
+            },
             rows: 0,
             is_full: false,
             next: 0,
@@ -119,6 +138,18 @@ impl Game {
             under: None,
             is_up_held: false,
         }
+    }
+
+    /// The device was turned. The game goes on in an empty field, with the rows that were full.
+    pub const fn fit(&mut self, shape: Shape) {
+        if shape.columns != self.shape.columns {
+            *self = Self { rows: self.rows, ..Self::new(shape) };
+        }
+    }
+
+    /// The row on the floor.
+    const fn floor(&self) -> usize {
+        self.shape.rows - 1
     }
 
     /// The person leaps, and breaks a box that is over them.
@@ -165,12 +196,12 @@ impl Game {
 
     fn is_on_ground(&self) -> bool {
         let Person { column, row, .. } = self.person;
-        row == FLOOR || self.field[row + 1][column].is_some()
+        row == self.floor() || self.field[row + 1][column].is_some()
     }
 
     fn sweep_row(&mut self) {
         if core::mem::take(&mut self.is_full) {
-            self.field[FLOOR] = [None; COLUMNS];
+            self.field[self.floor()] = [None; MOST];
         }
     }
 
@@ -187,10 +218,11 @@ impl Game {
             self.dust = 0;
             self.sweep_broken();
         }
+        let columns = self.shape.columns;
         self.advance(|field| {
             let free = |column: &usize| field[TOP][*column].is_none();
-            let count = (0..COLUMNS).filter(free).count();
-            let column = (0..COLUMNS).filter(free).nth(random.below(count as u32) as usize)?;
+            let count = (0..columns).filter(free).count();
+            let column = (0..columns).filter(free).nth(random.below(count as u32) as usize)?;
             Some((column, random.below(LOOKS as u32) as u8))
         })
     }
@@ -208,13 +240,15 @@ impl Game {
         if self.next == 0 {
             self.next = EACH;
             if let Some((column, look)) = chance(&self.field) {
-                self.field[TOP][column] = Some(Block { falls: FALL, look: Look::Whole(look) });
+                self.field[TOP][column] = Some(Block { falls: self.shape.falls, look: Look::Whole(look) });
             }
         }
         self.next -= 1;
-        self.is_full = self.field[FLOOR].iter().all(|block| block.is_some_and(|block| block.falls == 0));
+        let floor = self.floor();
+        let lowest = &mut self.field[floor][..self.shape.columns];
+        self.is_full = lowest.iter().all(|block| block.is_some_and(|block| block.falls == 0));
         if self.is_full {
-            self.field[FLOOR] = [Some(Block { falls: 0, look: Look::Broken }); COLUMNS];
+            lowest.fill(Some(Block { falls: 0, look: Look::Broken }));
             self.rows = self.rows.saturating_add(1);
         }
         self.jump();
@@ -234,15 +268,16 @@ impl Game {
 
     /// From the floor up, so that a stack goes down together.
     fn fall(&mut self) {
+        let falls = self.shape.falls;
         for block in self.field.as_flattened_mut().iter_mut().flatten() {
             block.falls = block.falls.saturating_sub(1);
         }
-        for row in (1..ROWS).rev() {
-            for column in 0..COLUMNS {
+        for row in (1..self.shape.rows).rev() {
+            for column in 0..self.shape.columns {
                 if self.field[row][column].is_none() && self.field[row - 1][column].is_some_and(|over| over.falls == 0)
                 {
                     let over = self.field[row - 1][column].take();
-                    self.field[row][column] = over.map(|block| Block { falls: FALL, ..block });
+                    self.field[row][column] = over.map(|block| Block { falls, ..block });
                 }
             }
         }
@@ -291,15 +326,15 @@ impl Game {
     /// Where a step this way leads to, if there is place for it. A box moves on when nothing is on it nor behind it,
     /// and one at a wall does not move at all.
     fn push(&mut self, way: Way) -> Option<usize> {
-        let row = self.person.row;
-        let to = way.from(self.person.column)?;
+        let (row, columns) = (self.person.row, self.shape.columns);
+        let to = way.from(self.person.column, columns)?;
         if self.field[row][to].is_none() {
             // Not onto a box that still falls.
             let under = self.field.get(row + 1).and_then(|row| row[to]);
             return under.is_none_or(|under| under.falls == 0).then_some(to);
         }
-        let behind = way.from(to)?;
-        let is_at_wall = to == 0 || to == COLUMNS - 1;
+        let behind = way.from(to, columns)?;
+        let is_at_wall = to == 0 || to == columns - 1;
         if is_at_wall || self.field[row - 1][to].is_some() || self.field[row][behind].is_some() {
             return None;
         }

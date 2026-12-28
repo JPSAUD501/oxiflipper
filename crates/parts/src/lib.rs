@@ -12,3 +12,4 @@ pub mod glass;
 pub mod identity;
 pub mod keys;
 pub mod light;
+pub mod panel;

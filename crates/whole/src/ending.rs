@@ -25,6 +25,8 @@ pub enum Next {
     Again,
     /// ST's bootloader, for a computer.
     Bootloader,
+    /// Our recovery, as when Left is held.
+    Recovery,
     /// Installs the package that the card names.
     Updater,
 }

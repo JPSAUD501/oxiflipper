@@ -3,7 +3,6 @@
 //! Reads each card that comes, keeps it in a file, and then is that card. It is for `firmware/examples/app_nfc_test.rs`.
 
 #![no_std]
-#![no_main]
 
 use core::fmt::Write as _;
 
@@ -13,7 +12,7 @@ use oxiflipper_kit::{
     About, App, Both, Change, Group, Language, News, NfcCard, Origin, Part, Refusal, Right, Rights, Role, Scene, With,
 };
 
-app!(Reads, stack: 4096);
+app!(nfc_reads, Reads);
 
 const FILE: &str = "Card.nfc";
 

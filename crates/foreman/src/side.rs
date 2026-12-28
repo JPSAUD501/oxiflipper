@@ -8,7 +8,7 @@ use oxiflipper_ui::Beside;
 pub enum Side {
     /// The 5 V on the header.
     FiveVolts,
-    /// A radio that listens on under the options of its area.
+    /// A radio that listens on under the options of its area, and behind the lock what moves there.
     Listening,
     /// The signal by which others find this Flipper.
     Beacon,
@@ -36,6 +36,8 @@ impl Side {
             Beside::FiveVolts => (Self::FiveVolts, Taken::Waits),
             // A radio that says where it heard something has the GPS in its own job. So nobody has both of these at once.
             Beside::Listening | Beside::Gps => (Self::Listening, Taken::Waits),
+            // Nothing listens under a screen that is locked.
+            Beside::Lock => (Self::Listening, Taken::Waits),
             Beside::Beacon => (Self::Beacon, Taken::Waits),
             Beside::Asked => (Self::Asked, Taken::IsRefused),
         }

@@ -8,12 +8,11 @@ use k256::{
     AffinePoint, ProjectivePoint, Scalar,
     elliptic_curve::{
         PrimeField,
-        sec1::ToSec1Point,
+        point::{AffineCoordinates, DecompressPoint},
         subtle::{Choice, ConditionallySelectable},
     },
 };
-use oxiflipper_hash::sha256;
-use ripemd::{Digest, Ripemd160};
+use oxiflipper_hash::{ripemd160, sha256};
 use sha2::Sha512;
 use zeroize::{Zeroize, Zeroizing};
 
@@ -102,8 +101,10 @@ impl Multiply {
             self.bit += 1;
         }
         (self.bit == 256).then(|| {
+            let point = self.point.to_affine();
             let mut public = [0; 33];
-            public.copy_from_slice(self.point.to_affine().to_sec1_point(true).as_bytes());
+            public[0] = 2 + point.y_is_odd().unwrap_u8();
+            public[1..].copy_from_slice(&point.x());
             public
         })
     }
@@ -122,15 +123,17 @@ impl Drop for Multiply {
 
 /// The two coordinates of a public key, which Ethereum hashes.
 pub fn whole(public: &[u8; 33]) -> Option<[u8; 64]> {
-    let point = k256::PublicKey::from_sec1_bytes(public).ok()?;
+    let [is_odd, x @ ..] = *public;
+    let point = Option::<AffinePoint>::from(AffinePoint::decompress(&x.into(), Choice::from(is_odd & 1)))?;
     let mut whole = [0; 64];
-    whole.copy_from_slice(&point.to_sec1_point(false).as_bytes()[1..]);
+    whole[..32].copy_from_slice(&x);
+    whole[32..].copy_from_slice(&point.y());
     Some(whole)
 }
 
 /// How Bitcoin and its like hash a public key.
 pub fn hash160(public: &[u8; 33]) -> [u8; 20] {
-    Ripemd160::digest(sha256(&[public])).into()
+    ripemd160(&sha256(&[public]))
 }
 
 /// One private key of the tree.
@@ -203,13 +206,13 @@ impl Node {
     }
 
     /// The private key as other wallets take it. `version` are its first bytes.
-    pub fn text(&self, version: u32) -> Secret<112> {
+    pub fn text(&self, version: u32) -> Secret<{ base58::LETTERS_AT_MOST }> {
         let mut key = Zeroizing::new([0; 33]);
         key[1..].copy_from_slice(&*self.secret);
         self.text_of(version, &key)
     }
 
-    fn text_of(&self, version: u32, key: &[u8; 33]) -> Secret<112> {
+    fn text_of(&self, version: u32, key: &[u8; 33]) -> Secret<{ base58::LETTERS_AT_MOST }> {
         let (version, number) = (version.to_be_bytes(), self.number.to_be_bytes());
         base58::text(&[&version, &[self.depth], &self.parent, &number, &*self.chain, key])
     }
@@ -225,7 +228,7 @@ impl Known {
     }
 
     /// The public key as other wallets take it.
-    pub fn text(&self, version: u32) -> Secret<112> {
+    pub fn text(&self, version: u32) -> Secret<{ base58::LETTERS_AT_MOST }> {
         self.node.text_of(version, &self.public)
     }
 }

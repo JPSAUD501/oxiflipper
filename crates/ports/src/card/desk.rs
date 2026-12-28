@@ -32,7 +32,10 @@ impl Default for Sheet {
 
 /// Where a job leaves a question for the card and finds the answer. Each one who asks needs a desk of its own, and
 /// [`serve`] answers all of them.
-pub struct Desk {
+pub type Desk = DeskWith<'static>;
+
+/// A [`Desk`] whose sheet is not there for good.
+pub struct DeskWith<'s> {
     step: Cell<Step>,
     /// Since when the question waits, once [`refuse_late`] saw it.
     waits_since: Cell<Option<u64>>,
@@ -42,7 +45,7 @@ pub struct Desk {
     is_given_up: Cell<bool>,
     is_saving: Cell<bool>,
     /// While a question is [`Step::Taken`], only the one who answers looks at this.
-    paper: RefCell<Paper>,
+    paper: RefCell<Paper<'s>>,
     asker: WakerSlot,
     server: WakerSlot,
 }
@@ -60,9 +63,9 @@ enum Step {
     Answered,
 }
 
-struct Paper {
+struct Paper<'s> {
     /// Only while this desk is the one that is answered.
-    sheet: Option<&'static Sheet>,
+    sheet: Option<&'s Sheet>,
     wish: Wish,
     answer: Result<Answer, Error>,
     /// How much of the bytes is the path, and the second path after it.
@@ -95,13 +98,13 @@ enum Wish {
     Space,
 }
 
-impl Default for Desk {
+impl Default for DeskWith<'_> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Desk {
+impl<'s> DeskWith<'s> {
     pub const fn new() -> Self {
         Self {
             step: Cell::new(Step::Free),
@@ -123,7 +126,7 @@ impl Desk {
 
     /// Lends the sheet to whoever asks here, and waits until the question is on it. False when nobody asks any more, or
     /// when they do not come for it until `moment`.
-    async fn call(&self, sheet: &'static Sheet, until: Option<(&dyn Clock, u64)>) -> bool {
+    async fn call(&self, sheet: &'s Sheet, until: Option<(&dyn Clock, u64)>) -> bool {
         self.paper.borrow_mut().sheet = Some(sheet);
         self.step.set(Step::Called);
         self.asker.wake();
@@ -193,7 +196,7 @@ impl Desk {
     }
 
     #[expect(clippy::await_holding_refcell_ref, reason = "nobody else looks at the paper of a question that is taken")]
-    async fn serve<B: Blocks>(&self, storage: &mut Storage<B>, sheet: &'static Sheet) {
+    async fn serve<B: Blocks>(&self, storage: &mut Storage<B>, sheet: &'s Sheet) {
         self.step.set(Step::Taken);
         let mut paper = self.paper.borrow_mut();
         let mut bytes = sheet.0.borrow_mut();
@@ -216,12 +219,7 @@ impl Desk {
     /// Stays with whoever saves, until the file is finished or given up. The others wait, as nobody else can use the
     /// card meanwhile.
     #[expect(clippy::await_holding_refcell_ref, reason = "nobody else looks at the paper of a question that is taken")]
-    async fn save<B: Blocks>(
-        &self,
-        storage: &mut Storage<B>,
-        sheet: &'static Sheet,
-        path: Result<&str, str::Utf8Error>,
-    ) {
+    async fn save<B: Blocks>(&self, storage: &mut Storage<B>, sheet: &'s Sheet, path: Result<&str, str::Utf8Error>) {
         let Ok(path) = path else { return self.answer(Some(Err(Error::BadName))) };
         let mut save = match self.unless_given_up(|| storage.save(path)).await {
             Some(Ok(save)) => save,
@@ -269,7 +267,7 @@ impl Desk {
     }
 }
 
-impl Card for Desk {
+impl Card for DeskWith<'_> {
     fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
         match self.step.get() {
             Step::Free => {
@@ -312,7 +310,7 @@ impl Card for Desk {
     }
 }
 
-impl Paper {
+impl Paper<'_> {
     /// Writes a question down.
     fn put(&mut self, ask: &mut Ask<'_>) {
         let Some(sheet) = self.sheet else { return };
@@ -550,7 +548,12 @@ fn unpack<'a>(entries: &mut &'a [u8]) -> Option<Listed<'a>> {
 /// is done, and after a while the card gets what makes its next start faster.
 ///
 /// The sheet goes to the desk that is next, and whoever asked there writes the question on it. Nobody but this has it.
-pub async fn serve<B, L>(lend: impl AsyncFn() -> L, desks: &[&Desk], sheet: &'static Sheet, clock: &dyn Clock) -> !
+pub async fn serve<'s, B, L>(
+    lend: impl AsyncFn() -> L,
+    desks: &[&DeskWith<'s>],
+    sheet: &'s Sheet,
+    clock: &dyn Clock,
+) -> !
 where
     B: Blocks,
     L: DerefMut<Target = Storage<B>>,
@@ -617,7 +620,7 @@ where
 /// [`serve`], in the same task. Who saves has the card until the file is whole, and nothing limits how long that is.
 ///
 /// Nobody is told while the card is being prepared. That has an end, and what comes then is the true answer.
-pub async fn refuse_late(desks: &[&Desk], clock: &dyn Clock, is_preparing: impl Fn() -> bool) -> ! {
+pub async fn refuse_late(desks: &[&DeskWith<'_>], clock: &dyn Clock, is_preparing: impl Fn() -> bool) -> ! {
     /// In milliseconds. A starting point: longer than any answer of a card that works, but for the first count of what is
     /// free on a large one.
     const PATIENCE: u64 = 3000;

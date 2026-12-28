@@ -1804,6 +1804,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-animations"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
+]
+
+[[package]]
 name = "oxiflipper-app"
 version = "0.1.0"
 dependencies = [
@@ -2093,12 +2108,14 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-hash",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -2119,13 +2136,18 @@ dependencies = [
 name = "oxiflipper-area-home"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-animations",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-packages",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-shortcuts",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -2180,6 +2202,7 @@ dependencies = [
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
+ "oxiflipper-services",
  "oxiflipper-storage",
  "oxiflipper-theme",
  "oxiflipper-trash",
@@ -2227,7 +2250,16 @@ dependencies = [
 name = "oxiflipper-area-parts"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
+ "oxiflipper-design",
+ "oxiflipper-packages",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
+ "oxiflipper-storage",
  "oxiflipper-ui",
+ "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -2274,7 +2306,9 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
+ "oxiflipper-trash",
  "oxiflipper-ui",
+ "oxiflipper-whole",
 ]
 
 [[package]]
@@ -2299,12 +2333,14 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
+ "oxiflipper-modules",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-protocol",
- "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
  "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -2426,12 +2462,9 @@ dependencies = [
 name = "oxiflipper-budget"
 version = "0.1.0"
 dependencies = [
- "gimli",
- "object",
  "oxiflipper-pack",
  "oxiflipper-rescue",
  "oxiflipper-services",
- "rustc-demangle",
  "serde",
  "serde_json",
 ]
@@ -2526,6 +2559,7 @@ version = "0.1.0"
 dependencies = [
  "aes",
  "ecdsa",
+ "oxiflipper-animations",
  "oxiflipper-app",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
@@ -2563,7 +2597,10 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-known-cards",
  "oxiflipper-libraries",
+ "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -2573,11 +2610,13 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-trash",
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
  "oxiflipper-update",
  "oxiflipper-weather",
+ "oxiflipper-whole",
  "p256",
 ]
 
@@ -2727,6 +2766,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-kit",
  "oxiflipper-stage",
+ "oxiflipper-timepiece",
 ]
 
 [[package]]
@@ -2991,14 +3031,11 @@ dependencies = [
 name = "oxiflipper-firmware-apps"
 version = "0.1.0"
 dependencies = [
- "oxiflipper-barcode",
+ "oxiflipper-apps",
  "oxiflipper-calls",
- "oxiflipper-counter",
  "oxiflipper-design",
  "oxiflipper-hash",
  "oxiflipper-kit",
- "oxiflipper-qrcode",
- "oxiflipper-tetris",
 ]
 
 [[package]]
@@ -3025,6 +3062,7 @@ dependencies = [
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-update",
+ "oxiflipper-updating",
  "stm32-metapac",
 ]
 
@@ -3051,16 +3089,16 @@ name = "oxiflipper-flip-crypt"
 version = "0.1.0"
 dependencies = [
  "aes",
- "md-5",
  "md2",
  "oxiflipper-design",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-kit",
  "oxiflipper-ndef",
  "oxiflipper-qr",
  "oxiflipper-stage",
+ "proptest",
  "rc4",
- "sha1",
  "zeroize",
 ]
 
@@ -3077,9 +3115,7 @@ dependencies = [
  "oxiflipper-kit",
  "oxiflipper-qr",
  "oxiflipper-stage",
- "ripemd",
  "sha2",
- "sha3",
  "zeroize",
 ]
 
@@ -3229,7 +3265,10 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-golden",
  "proptest",
+ "ripemd",
+ "sha1",
  "sha2",
+ "sha3",
 ]
 
 [[package]]
@@ -3399,6 +3438,7 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-kit",
+ "proptest",
 ]
 
 [[package]]
@@ -3439,6 +3479,29 @@ dependencies = [
  "oxiflipper-st25tb",
  "oxiflipper-stays",
  "oxiflipper-ultralight",
+]
+
+[[package]]
+name = "oxiflipper-led"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-subghz",
+ "oxiflipper-catalog",
+ "oxiflipper-client",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ibutton",
+ "oxiflipper-link",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-ui",
+ "prost",
 ]
 
 [[package]]
@@ -3668,6 +3731,8 @@ dependencies = [
  "getrandom",
  "md-5",
  "oxiflipper-area-connection",
+ "oxiflipper-area-home",
+ "oxiflipper-area-settings",
  "oxiflipper-catalog",
  "oxiflipper-client",
  "oxiflipper-design",
@@ -3676,7 +3741,10 @@ dependencies = [
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-shortcuts",
  "oxiflipper-storage",
+ "oxiflipper-themes",
+ "oxiflipper-trash",
  "oxiflipper-ui",
  "p224",
  "png",
@@ -3689,11 +3757,29 @@ dependencies = [
 name = "oxiflipper-pack"
 version = "0.1.0"
 dependencies = [
+ "gimli",
  "object",
  "oxiflipper-calls",
  "oxiflipper-hash",
  "oxiflipper-modules",
  "oxiflipper-sandbox",
+ "rustc-demangle",
+ "serde",
+]
+
+[[package]]
+name = "oxiflipper-packages"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-rescue",
+ "oxiflipper-storage",
+ "oxiflipper-ui",
+ "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]
@@ -3705,6 +3791,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-oracle",
+ "oxiflipper-stays",
  "proptest",
  "serde",
  "serde_json",
@@ -3862,6 +3949,7 @@ dependencies = [
 name = "oxiflipper-qr"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
  "oxiflipper-golden",
 ]
 
@@ -4102,8 +4190,10 @@ dependencies = [
  "oxiflipper-gallery",
  "oxiflipper-kit",
  "oxiflipper-pretend",
+ "oxiflipper-protocol",
  "oxiflipper-stage",
  "oxiflipper-ui",
+ "oxiflipper-updating",
  "png",
 ]
 
@@ -4231,6 +4321,7 @@ version = "0.1.0"
 name = "oxiflipper-storage"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-hash",
  "oxiflipper-stays",
 ]
 
@@ -4387,6 +4478,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-themes"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-animations",
+ "oxiflipper-app",
+ "oxiflipper-area-home",
+ "oxiflipper-area-look",
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-golden",
+ "oxiflipper-hash",
+ "oxiflipper-kept",
+ "oxiflipper-packs",
+ "oxiflipper-ports",
+ "oxiflipper-pretend",
+ "oxiflipper-protocol",
+ "oxiflipper-storage",
+ "oxiflipper-theme",
+ "oxiflipper-ui",
+ "png",
+]
+
+[[package]]
 name = "oxiflipper-tictactoe"
 version = "0.1.0"
 dependencies = [
@@ -4432,11 +4546,13 @@ dependencies = [
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-golden",
+ "oxiflipper-hash",
  "oxiflipper-hid",
  "oxiflipper-kit",
  "oxiflipper-qr",
  "oxiflipper-stage",
  "pbkdf2",
+ "proptest",
  "sha1",
  "sha2",
  "zeroize",
@@ -4452,6 +4568,7 @@ dependencies = [
  "oxiflipper-pretend",
  "oxiflipper-stays",
  "oxiflipper-storage",
+ "oxiflipper-update",
 ]
 
 [[package]]
@@ -4572,11 +4689,21 @@ dependencies = [
  "oxiflipper-bundle",
  "oxiflipper-files",
  "oxiflipper-hash",
+ "oxiflipper-modules",
  "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-stays",
  "oxiflipper-storage",
  "proptest",
+]
+
+[[package]]
+name = "oxiflipper-updating"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

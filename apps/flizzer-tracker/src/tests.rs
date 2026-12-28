@@ -22,7 +22,7 @@ fn bytes(of: &On) -> Vec<u8> {
     file::bytes_of(&of.app().song)
 }
 
-const EXAMPLE: &[Key] = &[Key::Up, Key::Up, Key::Up, Key::Ok];
+const EXAMPLE: &[Key] = &[Key::Up, Key::Up, Key::Ok];
 const OPEN: &[Key] = &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok, Key::Ok];
 const SAVE: &[Key] = &[Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok];
 
@@ -153,7 +153,7 @@ fn every_effect_and_every_message_fits() {
             };
             for (at, effect) in effects::all(true).iter().enumerate() {
                 let row = |_: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    stage.app().show_row(list::Item::Effect(at), language, show);
+                    stage.app().show_row(list::Item::Effect(at as u8), language, show);
                 };
                 let list = List { count: 1, selected: 0, row: &row, empty: None };
                 assert!(fits(&View::new(words.effect, Content::List(list))), "{}", effect.name.of(language));

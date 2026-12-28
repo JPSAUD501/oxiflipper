@@ -21,6 +21,7 @@ repository = "https://github.com/JPSAUD501/oxiflipper"
 publish = false
 
 [workspace.dependencies]
+oxiflipper-animations = { path = "crates/animations" }
 oxiflipper-app = { path = "crates/app" }
 oxiflipper-app-air = { path = "crates/app-air" }
 oxiflipper-app-bluetooth = { path = "crates/app-bluetooth" }
@@ -59,6 +60,7 @@ oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-packs = { path = "crates/packs" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-player = { path = "crates/player" }
@@ -82,6 +84,7 @@ oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
 oxiflipper-terminal = { path = "crates/terminal" }
+oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-theme = { path = "crates/theme" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
@@ -91,6 +94,7 @@ oxiflipper-turns = { path = "crates/turns" }
 oxiflipper-typist = { path = "crates/typist" }
 oxiflipper-ui = { path = "crates/ui" }
 oxiflipper-update = { path = "crates/update" }
+oxiflipper-updating = { path = "crates/updating" }
 oxiflipper-usb = { path = "crates/usb" }
 oxiflipper-viewer = { path = "crates/viewer" }
 oxiflipper-voice = { path = "crates/voice" }
@@ -176,6 +180,13 @@ opt-level = "z"
 opt-level = "z"
 
 [profile.release.package.k256]
+opt-level = "z"
+
+# For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
+# code takes a sixth less. What is only for a debugger would make the library ten times as large.
+[profile.apps]
+inherits = "release"
+debug = false
 opt-level = "z"
 
 # They wait for the card or for a person, whatever they do.

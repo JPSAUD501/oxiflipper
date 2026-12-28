@@ -12,6 +12,8 @@ pub enum Mode {
     Update,
     /// Upstream brings back the settings and puts in its files after an update of its flash. We have no use for it.
     AfterUpdate,
+    /// Our recovery, as when Left is held. The number is ours: upstream only goes to 4.
+    Recovery,
 }
 
 impl Mode {
@@ -27,6 +29,7 @@ impl Mode {
             1 => Self::Rom,
             3 => Self::Update,
             4 => Self::AfterUpdate,
+            8 => Self::Recovery,
             _ => Self::Normal,
         }
     }
@@ -38,6 +41,7 @@ impl Mode {
             Self::Rom => 1,
             Self::Update => 3,
             Self::AfterUpdate => 4,
+            Self::Recovery => 8,
         };
         let system = if mark == Self::MARK { system & !(0xf << Self::PLACE) } else { 0 };
         [Self::MARK, system | number << Self::PLACE]
@@ -78,8 +82,8 @@ pub struct Seen<'a> {
     pub state: &'a State,
     /// The place of the firmware begins as a firmware does.
     pub has_firmware: bool,
-    /// The person holds Left.
-    pub is_left_held: bool,
+    /// The person holds Left, or the firmware asked for the recovery before it restarted.
+    pub wants_recovery: bool,
     /// The firmware asked for an update before it restarted.
     pub is_asked: bool,
     pub notes: Notes,
@@ -104,7 +108,7 @@ pub fn start(seen: &Seen<'_>) -> Start {
     let is_failing = matches!(seen.state, State::Trying(_)) && !seen.notes.works && seen.notes.starts >= TRIES;
     let is_unfinished = matches!(seen.state, State::Writing(_) | State::Files(_));
     match () {
-        () if seen.is_left_held => Start::Recovery,
+        () if seen.wants_recovery => Start::Recovery,
         () if (is_unfinished || seen.is_asked) && !seen.has_no_updater => Start::Updater,
         () if is_whole && !is_failing => Start::Firmware,
         () => Start::Recovery,

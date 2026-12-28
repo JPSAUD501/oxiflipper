@@ -42,7 +42,13 @@ fn lost(_: NearFault) -> Outcome {
 
 impl<'a> Worker<'a> {
     /// The card is a desk that nobody else has.
-    pub fn new(desk: &'a Desk, held: &'a mut Held, card: &'a dyn Card, clock: &'a dyn Clock, random: &'a dyn Random) -> Self {
+    pub fn new(
+        desk: &'a Desk,
+        held: &'a mut Held,
+        card: &'a dyn Card,
+        clock: &'a dyn Clock,
+        random: &'a dyn Random,
+    ) -> Self {
         // Nobody hears of the card that another app read.
         *held = Held::new();
         Self { desk, held, files: Files::new(card), clock, random }

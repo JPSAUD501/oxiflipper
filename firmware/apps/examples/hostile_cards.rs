@@ -4,7 +4,6 @@
 //! `firmware/examples/app_cards_test.rs`.
 
 #![no_std]
-#![no_main]
 
 use core::{fmt::Write, hint::black_box};
 
@@ -17,7 +16,7 @@ use oxiflipper_kit::{
     signal::Pulse,
 };
 
-app!(Hostile, stack: 4096);
+app!(hostile_cards, Hostile);
 
 const HERTZ: u32 = 125_000;
 

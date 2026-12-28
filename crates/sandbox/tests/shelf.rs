@@ -198,7 +198,7 @@ impl<'a> Rig<'a> {
     fn open(&mut self, id: &'static str, end: &'a Cell<Option<Result<(), Trouble>>>) -> usize {
         let counters = self.counters;
         let task = self.tasks.add(async move {
-            end.set(Some(Mods::new(&counters.front).open(&key(id)).await));
+            end.set(Some(Mods::new(&counters.front).open(&key(id), None).await));
         });
         self.settle();
         task
@@ -382,7 +382,7 @@ fn an_open_mod_stays_for_who_comes_back_and_goes_for_who_asks_for_something_else
         let counters = rig.counters;
         let said = Rc::new(Cell::new(None));
         let into = said.clone();
-        rig.tasks.add(async move { into.set(Some(Mods::new(&counters.asked).open(&key("other")).await)) });
+        rig.tasks.add(async move { into.set(Some(Mods::new(&counters.asked).open(&key("other"), None).await)) });
         rig.settle();
         assert_eq!(said.take(), Some(Err(Trouble::Busy)));
 
