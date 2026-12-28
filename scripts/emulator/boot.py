@@ -20,6 +20,8 @@ FIRMWARE is an .elf, a .dfu, or an update package (.tgz). Once it shows somethin
                      It takes an .elf, and defmt-print in the PATH (cargo install --locked defmt-print). Ours only logs
                      when it was built for a probe: cargo firmware --locked --features probe
 
+After a crash of ours it prints the call of `cargo crash` that says in which function and line that was.
+
 It ends with 0 when the firmware held and every screen was as expected, 1 when the firmware crashed, 2 when the call was
 wrong, 3 when a screen was not as expected or never came, 4 when the emulator did not run, stopped or hung, and 5 when
 this script is what broke. Only a crash of the firmware ends with 1.
@@ -79,6 +81,13 @@ def record(ram: bytes) -> int | None:
         if found == total:
             return at
     return None
+
+
+def crashed_at(ram: bytes, at: int) -> tuple[str, list[str]]:
+    """Where that crash was, as the device shows it, and who called whom. Both are for `cargo crash`."""
+    words = struct.unpack_from("<96I", ram, at)
+    place = ram[at + 4 * 51 : at + 4 * 51 + words[45]].decode(errors="replace")
+    return place, [f"{word:08x}" for word in words[28:44] if word]
 
 
 class Failure(Exception):
@@ -205,7 +214,7 @@ def in_words(kept: bytes, elf: Path) -> str | None:
 
 class Flipper:
     def __init__(self, firmware: Path, card: Path | None, options: list[str], patience: float):
-        self.patience = patience
+        self.firmware, self.patience = firmware, patience
         self.name = f"boot-{os.getpid()}"
         self.folder = EMULATOR / "devices" / self.name
         self.scratch = tempfile.TemporaryDirectory(prefix="oxiflipper-")
@@ -328,7 +337,7 @@ class Flipper:
         if kept and elf.exists() and (said := in_words(kept, elf)) is not None:
             print(said, end="", flush=True)
         elif kept:
-            print("It logged, and a panic says why there. Showing it takes an ELF, and defmt-print in the PATH:")
+            print("It logged. Showing it takes an ELF, and defmt-print in the PATH:")
             print("cargo install --locked defmt-print", flush=True)
 
     def walk(self, steps: list[Callable[["Flipper"], None]]) -> None:
@@ -340,6 +349,10 @@ class Flipper:
     def tell_fault(self) -> None:
         """In words, with the function and the line. We can ask nothing more after this."""
         assert self.monitor
+        ram = self.ram()
+        if (at := record(ram)) is not None:
+            place, callers = crashed_at(ram, at)
+            print("cargo crash", self.firmware, place, *callers, file=sys.stderr)
         self.monitor.close()  # It takes one at a time.
         status = subprocess.run(self.launcher("status"), capture_output=True, text=True)
         lines = [line for line in status.stdout.splitlines() if line.startswith(("firmware", "fault"))]

@@ -9,7 +9,6 @@ use core::{
     future::Future,
     marker::PhantomData,
     ops::Deref,
-    panic::Location,
     pin::Pin,
     ptr::NonNull,
     task::{Context, Poll},
@@ -20,7 +19,7 @@ use oxiflipper_firmware_modules::{Begun, Head, Job, Listed as Part, Works};
 use oxiflipper_modules::{ALIGN, Bytes, Ground, Listed, Manifest, Refusal, read};
 use oxiflipper_ui::{Area, Door, Ending};
 
-use crate::arena::{Arena, Block};
+use crate::arena::{Arena, Block, Noted};
 
 /// A part that is in memory, checked and ready to run. It knows nothing of when the same part was there before.
 ///
@@ -33,6 +32,8 @@ pub struct Loaded {
 
 /// It is behind the part, in the same block.
 struct Kept {
+    // It goes before the memory does.
+    _noted: Noted,
     block: Block<'static>,
     part: &'static Listed,
     /// How many have it.
@@ -83,10 +84,11 @@ impl Ground for &'static Arena {
         asm::isb();
         let (whole, behind) = defmt::unwrap!(layout(part));
         defmt::assert!(block.fits(whole));
+        let noted = Noted::new(part, block.start().addr().get() as u32);
         // SAFETY: the layout has room for it there, and it owns the block from now on.
         let kept = unsafe {
             let kept = block.start().add(behind).cast();
-            kept.write(Kept { block, part, count: Cell::new(1) });
+            kept.write(Kept { _noted: noted, block, part, count: Cell::new(1) });
             kept
         };
         let loaded = Loaded { kept, _kept: PhantomData };
@@ -187,9 +189,8 @@ pub async fn read_code<B: Bytes>(
     Ok(())
 }
 
-pub fn panicked(at: Option<&Location<'_>>) -> ! {
-    match at {
-        Some(at) => panic!("a module panicked at {}:{}", at.file(), at.line()),
-        None => panic!("a module panicked"),
-    }
+/// A panic of a part is one of the firmware. It is cold, as all that only says so: see `crash.rs`.
+#[cold]
+pub fn panicked() -> ! {
+    panic!()
 }

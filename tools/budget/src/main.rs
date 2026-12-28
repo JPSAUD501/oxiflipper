@@ -53,6 +53,9 @@ const QUOTES: &str = "The firmware can write a text between quotes, which takes 
 const USAGE: &str = "usage: cargo budget [PART | --stack [PROGRAM]] [--since FILE] [--keep FILE]
        cargo budget --oversized [--features NAMES]
        cargo budget --whole [--hosts] [--since FILE] [--keep FILE]";
+/// How many places in its source a program may have in it. There is none now. A few would be of code that looks at them
+/// itself, and as soon as a panic does there are hundreds.
+const PLACES: u64 = 16;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Gate {
@@ -162,11 +165,23 @@ fn too_large(now: &Measure) -> Vec<(Gate, String)> {
         let gate = if parts::is_to_be_cut(name) { Gate::Warns } else { Gate::Fails };
         (gate, format!("The part `{name}`"), part.memory, parts::kind_of(name).most(image.arena))
     });
+    let too_many = [("The firmware".to_owned(), &image.places)]
+        .into_iter()
+        .chain(now.parts.iter().map(|(name, part)| (format!("The part `{name}`"), &part.places)))
+        .filter(|(_, places)| places.len() as u64 > PLACES)
+        .map(|(what, places)| {
+            let first = places.iter().take(3).map(|place| format!("`{place}`")).collect::<Vec<_>>().join(", ");
+            let why = "As soon as something reads where a panic was, such as `PanicInfo` or the caller of a function with \
+                       `#[track_caller]`, every panic brings its place along, which takes tens of kilobytes. \
+                       `cargo crash` finds it without them.";
+            (Gate::Fails, format!("{what} has {} places of its source in it, such as {first}. {why}", places.len()))
+        });
     let too_large = firmware.into_iter().chain(parts).filter(|(_, _, takes, most)| takes > most);
     too_large
         .map(|(gate, what, takes, most)| {
             let [takes, most, over] = [takes, most, takes - most].map(number);
             (gate, format!("{what} takes {takes} bytes. That is {over} more than the {most} that it may take."))
         })
+        .chain(too_many)
         .collect()
 }

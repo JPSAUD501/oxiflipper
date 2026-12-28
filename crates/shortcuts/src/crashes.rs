@@ -38,10 +38,10 @@ async fn write(file: &mut Saving<'_>, record: &Record) -> Result<(), Error> {
     }
     match record.place.as_str() {
         "" if registers.at == 0 => {}
-        "" => line(file, "Where", format_args!("{:#010x}", registers.at)).await?,
+        "" => line(file, "Where", format_args!("{:08x}", registers.at)).await?,
         place => line(file, "Where", format_args!("{place}")).await?,
     }
-    line(file, "Version of the firmware", format_args!("{}", record.version)).await?;
+    line(file, "Version of the firmware", format_args!("{}", record.firmware())).await?;
     if record.is_silent() {
         return Ok(());
     }

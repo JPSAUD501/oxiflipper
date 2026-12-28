@@ -216,6 +216,8 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 
 With `--example NAME` it has one of the examples in the place of the firmware, for a trial.
 
+Beside it is a folder with the same name and `-programs`: the firmware, the resident part, the updater, the library of the parts and the script engine, with what the compiler wrote for a debugger. It is about 60 MB, and never goes to a device. Whoever hands out a package keeps it, because the report of a crash has only addresses, and [`cargo crash`](hardware.md#what-outlives-a-restart) needs exactly these programs to say what is there.
+
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.
 
 ## A release

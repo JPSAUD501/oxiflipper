@@ -532,6 +532,8 @@ fn draw(view: &View<'_>, frame: &mut Frame) {
 /// Every deed of firmware/apps/examples/hostile.rs, and how it has to end.
 async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Findings) {
     const RAM: End = End::Broke(Fault::Memory(Some(0x2000_0000)));
+    // Where that is depends on what the compiler makes of it.
+    const FAILED: End = End::Failed(0);
     let deeds: [(&str, Option<End>); 19] = [
         ("/loop", Some(End::Hung)),
         ("/write outside", Some(RAM)),
@@ -546,9 +548,9 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
         ("/bad stack", Some(End::Broke(Fault::Stack))),
         ("/fill the stack", None),
         ("/ask forever", Some(End::Hung)),
-        ("/panic", Some(End::Failed)),
-        ("/panic in a save", Some(End::Failed)),
-        ("/panic later in a save", Some(End::Failed)),
+        ("/panic", Some(FAILED)),
+        ("/panic in a save", Some(FAILED)),
+        ("/panic later in a save", Some(FAILED)),
         ("/long save", Some(End::Hung)),
         // It goes on where it was, whatever is there by then, and says something that is no call.
         ("/frame under a list", Some(End::Nonsense)),
@@ -567,6 +569,7 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
         let took = start.elapsed().as_millis() as u32;
         let is_right = match (end, wanted) {
             (Err(End::Broke(Fault::Memory(Some(_)) | Fault::Stack)), None) => true,
+            (Err(End::Failed(at)), Some(FAILED)) => at != 0,
             (end, wanted) => end.err() == wanted,
         };
         found.is(deed, opened.is_ok() && is_right && asked.get() == 0);
@@ -574,11 +577,6 @@ async fn attack(arena: &Arena, seat: &mut Seat, screen: &Screen, found: &mut Fin
             // It gets two seconds, and everything else goes on for all of them.
             found.is("  others had their turn, and its screen was there", ticks >= took / 10 / 2 && is_shown);
             found.is("  it was stopped in time", took <= 2_600);
-        }
-        if end == Err(End::Failed) {
-            let mut is_named = false;
-            screen.place(&mut |place| is_named = place.contains("hostile.rs:"));
-            found.is("  it says where", is_named);
         }
         // Nothing gets it to go on.
         let after = guest.tell(Event::Wake, at(40), |_| ()).await;

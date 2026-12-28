@@ -32,6 +32,9 @@ pub struct Program {
     pub sections: Vec<Section>,
     /// The most bytes that an `async` function or block keeps while it waits.
     pub largest_future: u64,
+    /// Every place in a source file that it has in its flash, as `file:line`. A panic hands one over, and so does whatever has
+    /// `#[track_caller]`.
+    pub places: Vec<String>,
     /// Where the vector table points, with a zero where it points nowhere. The first is where the program starts.
     pub handlers: Vec<u64>,
 }
@@ -90,7 +93,8 @@ impl Program {
         // These from `firmware/memory.x`.
         let arena = place("_arena_start").zip(place("_arena_end")).map(|(start, end)| start..end);
         let flash = sections.iter().filter(|section| section.is_in_flash).map(|section| section.size).sum();
-        Ok(Self { flash, free, arena, functions, values, sections, largest_future, handlers })
+        let places = places(&file)?;
+        Ok(Self { flash, free, arena, functions, values, sections, largest_future, places, handlers })
     }
 
     /// How often this is among the constants of a program, which is given as [`Program::read`] takes it.
@@ -110,18 +114,18 @@ impl Program {
     }
 }
 
+/// What defmt keeps for the computer, and what is for a debugger, is not.
+fn is_in_memory(section: &object::Section<'_, '_>) -> bool {
+    matches!(section.flags(), SectionFlags::Elf { sh_flags, .. } if sh_flags.contains(SHF_ALLOC))
+}
+
 fn sections(file: &object::File<'_>) -> Result<Vec<Section>, Box<dyn Error>> {
-    let sections = file.sections().filter(|section| match section.flags() {
-        // What defmt keeps for the computer has no address.
-        SectionFlags::Elf { sh_flags, .. } => sh_flags.contains(SHF_ALLOC),
-        _ => false,
-    });
     let read = |section: object::Section<'_, '_>| {
         let name = section.name()?.to_owned();
         let is_in_flash = section.file_range().is_some();
         Ok(Section { name, address: section.address(), size: section.size(), is_in_flash })
     };
-    sections.map(read).collect()
+    file.sections().filter(is_in_memory).map(read).collect()
 }
 
 fn values(file: &object::File<'_>, sources: &HashMap<u64, String>) -> Result<Vec<Value>, Box<dyn Error>> {
@@ -134,6 +138,34 @@ fn values(file: &object::File<'_>, sources: &HashMap<u64, String>) -> Result<Vec
     values.sort_by_key(|value| value.address);
     values.dedup_by_key(|value| value.address);
     Ok(values)
+}
+
+/// Finds each `core::panic::Location` by what is in it: where the name of a file is, how long that is, a line and a column.
+fn places(file: &object::File<'_>) -> Result<Vec<String>, Box<dyn Error>> {
+    const LONGEST: u32 = 512;
+    let mut there = Vec::new();
+    for section in file.sections().filter(is_in_memory) {
+        there.push((section.address(), section.data()?));
+    }
+    let name = |at: u32, length: u32| {
+        let (start, bytes) = there
+            .iter()
+            .rev()
+            .find(|(start, bytes)| u64::from(at).checked_sub(*start).is_some_and(|from| from < bytes.len() as u64))?;
+        let from = (u64::from(at) - start) as usize;
+        let name = str::from_utf8(bytes.get(from..from + length as usize)?).ok()?;
+        name.ends_with(".rs").then_some(name)
+    };
+    let mut places = Vec::new();
+    for (_, bytes) in &there {
+        let words: Vec<_> = bytes.as_chunks::<4>().0.iter().map(|word| u32::from_le_bytes(*word)).collect();
+        for place in words.windows(4) {
+            let [at, length @ 4..=LONGEST, line, 1..=LONGEST] = *place else { continue };
+            places.extend(name(at, length).map(|name| format!("{name}:{line}")));
+        }
+    }
+    places.sort();
+    Ok(places)
 }
 
 /// The address of a function, without the bit that says it is Thumb.

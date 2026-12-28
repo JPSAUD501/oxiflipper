@@ -12,6 +12,7 @@ use crate::words::*;
 pub enum Fact {
     Doing,
     Reason,
+    /// Where in the firmware it was. It means nothing to the person, who gives it to whoever helps them.
     Place,
     Version,
     OnFor,
@@ -60,7 +61,7 @@ impl Fact {
         match self {
             Self::Doing => DOING,
             Self::Reason => REASON,
-            Self::Place => WHERE,
+            Self::Place => CODE,
             Self::Version => VERSION,
             Self::OnFor => ON_FOR,
             Self::StackLeft => STACK_LEFT,
@@ -101,9 +102,9 @@ impl Record {
         let mut record = Self::default();
         for (fact, value) in Fact::ALL.into_iter().zip([
             "infrared.send",
-            "stack",
-            "infrared 0x0801A2C4",
-            "0.1.0",
+            "the stack ran over",
+            "0801a2c4 infrared",
+            "0.1.0, build 1a2b3c4d",
             "3 h 12 min",
             "0",
             "41,216",

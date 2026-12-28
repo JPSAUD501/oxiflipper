@@ -31,6 +31,16 @@ SECTIONS
 }
 INSERT BEFORE .vector_table;
 
+/* The functions that are marked as cold, which are those that only say that something went wrong. A panic is where one of
+   them was called from. After them is what tells this build from all others, which the linker makes of all that is in it.
+   Both are for crash.rs. */
+SECTIONS
+{
+  .cold : ALIGN(4) { _cold_start = .; *(.text.unlikely .text.unlikely.*) . = ALIGN(4); _cold_end = .; } > FLASH
+  .build_id : ALIGN(4) { _build_id = .; KEEP(*(.note.gnu.build-id)) } > FLASH
+}
+INSERT AFTER .text;
+
 _theme_start = ORIGIN(THEME);
 _theme_end = ORIGIN(THEME) + LENGTH(THEME);
 _store_start = ORIGIN(STORE);

@@ -7,6 +7,7 @@
 //! The [script engine](crate::engine) comes with them, in pieces of its own.
 
 use std::{
+    collections::BTreeSet,
     env,
     error::Error,
     fmt::Write as _,
@@ -16,8 +17,9 @@ use std::{
     thread,
 };
 
+use object::{Object, ObjectSymbol, read::elf::ElfFile32};
 use oxiflipper_hash::sha256;
-use oxiflipper_modules::{Build, Version, header};
+use oxiflipper_modules::{Build, HEADER, Version, header};
 
 use crate::{
     Program, TARGET, Workspace, hex,
@@ -50,6 +52,8 @@ pub struct Part {
     /// Of the file.
     pub hash: [u8; 32],
     pub image: usize,
+    /// How much of it, from its start, is only there for when something is wrong.
+    pub cold: u32,
     pub zeros: u32,
     pub moves: usize,
     /// How many bytes a work takes while it goes on.
@@ -70,6 +74,7 @@ impl Part {
         let part = Self {
             name: format!("{name}{END}"),
             image: placed.image.len(),
+            cold: cold(&path).map_err(|why| why.to_string())?,
             zeros: program.pieces[0].zeros,
             moves: placed.moves.len(),
             sizes: program.pieces[0].sizes,
@@ -137,8 +142,8 @@ impl Workspace {
         for (mut part, body) in made {
             part.file = [&header(build, numbers)[..], &body].concat();
             part.hash = sha256(&[&part.file]);
-            let Part { name, file, hash, image, zeros, moves, work, .. } = &part;
-            writeln!(manifest, "module {name} {} {image} {zeros} {moves} {work}", hex(hash))?;
+            let Part { name, file, hash, image, cold, zeros, moves, work, .. } = &part;
+            writeln!(manifest, "module {name} {} {image} {cold} {zeros} {moves} {work}", hex(hash))?;
             write(&folder.join(name), file)?;
             parts.all.push(part);
         }
@@ -152,10 +157,29 @@ impl Workspace {
         if let Some(program) = part.program.as_ref().filter(|path| path.starts_with(self.engine_folder())) {
             return Ok(program.clone());
         }
-        let name = part.stem();
+        self.link_described(part.stem(), &self.library()?)
+    }
+
+    fn link_described(&self, name: &str, library: &Path) -> Result<PathBuf, Box<dyn Error>> {
         let into = self.parts_folder().join("described").join(name);
-        Linker::find(self, SCRIPT)?.link(name, &self.library()?, &[(START, 0)], &into, &[])?;
+        // What is written about a function that the linker left out is at 0 otherwise, as the start of the part is. In
+        // `.debug_ranges` the highest number means something else, and 1 to 1 is nowhere.
+        let elsewhere = [".debug_*=0xffffffff", ".debug_ranges=1"]
+            .map(|at| ["-z".to_owned(), format!("dead-reloc-in-nonalloc={at}")]);
+        let elsewhere = elsewhere.as_flattened().iter().map(String::as_str).collect::<Vec<_>>();
+        Linker::find(self, SCRIPT)?.link(name, library, &[(START, 0)], &into, &elsewhere)?;
         Ok(into)
+    }
+
+    /// What the parts of the last build came from.
+    pub fn last_parts(&self) -> Origin {
+        let engine = self.engine_folder().join("at-0").join(TARGET).join("release");
+        Origin { files: self.parts_folder(), library: self.library_file(), engine }
+    }
+
+    fn library_file(&self) -> PathBuf {
+        let target = self.parts_folder().join("build").join(TARGET).join("parts");
+        target.join(format!("lib{}.a", PACKAGE.replace('-', "_")))
     }
 
     fn library(&self) -> Result<PathBuf, Box<dyn Error>> {
@@ -164,7 +188,74 @@ impl Workspace {
         cargo.current_dir(&self.root).args(["rustc", "--locked", "--profile", "parts", "--target", TARGET]);
         cargo.args(["--package", PACKAGE, "--features", "code", "--crate-type", "staticlib", "--target-dir"]);
         run(cargo.arg(&target))?;
-        Ok(target.join(TARGET).join("parts").join(format!("lib{}.a", PACKAGE.replace('-', "_"))))
+        Ok(self.library_file())
+    }
+}
+
+/// What it takes to say where in its source an address of a part is. Each part with what the compiler wrote for a debugger
+/// is nearly as large as the library, so only the library is kept. The script engine is a program for each of its pieces.
+pub struct Origin {
+    /// Has the file of each part, as it is on the card.
+    pub files: PathBuf,
+    /// All but the script engine are linked from this.
+    pub library: PathBuf,
+    /// Has the programs of that.
+    pub engine: PathBuf,
+}
+
+impl Origin {
+    /// Where they are in a folder of [`Origin::keep`].
+    pub fn kept(folder: &Path) -> Self {
+        Self { files: folder.join("parts"), library: folder.join("parts.a"), engine: folder.join("engine") }
+    }
+
+    /// Copies them there.
+    pub fn keep(&self, parts: &Parts, folder: &Path) -> Result<(), Box<dyn Error>> {
+        let to = Self::kept(folder);
+        fs::create_dir_all(&to.files)?;
+        fs::copy(&self.library, &to.library)?;
+        fs::create_dir_all(&to.engine)?;
+        for part in &parts.all {
+            fs::write(to.files.join(&part.name), &part.file)?;
+            let program = self.engine.join(part.stem());
+            if program.is_file() {
+                fs::copy(program, to.engine.join(part.stem()))?;
+            }
+        }
+        Ok(())
+    }
+
+    /// The program of a part, as [`Workspace::described`] makes it. An error when it is not the one that this firmware
+    /// loads.
+    pub fn described(&self, workspace: &Workspace, name: &str, firmware: &[u8]) -> Result<PathBuf, Box<dyn Error>> {
+        let path = self.files.join(name).with_extension(&END[1..]);
+        let file = fs::read(&path).map_err(|why| format!("{}: {why}", path.display()))?;
+        // The firmware has the hash of each part that it loads.
+        let hash = sha256(&[&file]);
+        if !firmware.windows(hash.len()).any(|bytes| bytes == hash) {
+            return Err(format!("{} is not of the same build as this firmware", path.display()).into());
+        }
+        let of_engine = Some(self.engine.join(name)).filter(|program| program.is_file());
+        let into = of_engine.map_or_else(|| workspace.link_described(name, &self.library), Ok)?;
+        let mut program = Program::read(&fs::read(&into)?, &[0])?;
+        program.number(&self.lent()?)?;
+        let image = program.place(&[0], 0)?.image;
+        if !file[HEADER..].starts_with(&image) {
+            return Err(format!("{} did not come from {}", path.display(), into.display()).into());
+        }
+        Ok(into)
+    }
+
+    /// The names of what the firmware lends to the script engine, which has their numbers.
+    fn lent(&self) -> Result<BTreeSet<String>, Box<dyn Error>> {
+        let mut lent = BTreeSet::new();
+        for file in fs::read_dir(&self.files)? {
+            let program = self.engine.join(file?.path().file_stem().ok_or("a part has no name")?);
+            if program.is_file() {
+                lent.extend(Program::read(&fs::read(program)?, &[0])?.lent().map(str::to_owned));
+            }
+        }
+        Ok(lent)
     }
 }
 
@@ -185,4 +276,12 @@ impl Linker {
         part.work = u32::from_le_bytes(*body.first_chunk().ok_or("there is nothing in it")?);
         Ok((part, body))
     }
+}
+
+/// Where the script says that the functions end which are only called when something is wrong. The program starts at 0.
+fn cold(program: &Path) -> Result<u32, Box<dyn Error>> {
+    let bytes = fs::read(program)?;
+    let file = ElfFile32::<object::Endianness>::parse(&*bytes)?;
+    let end = file.symbols().find(|symbol| symbol.name() == Ok("_cold_end"));
+    Ok(end.ok_or("the script does not say where the cold functions end")?.address().try_into()?)
 }

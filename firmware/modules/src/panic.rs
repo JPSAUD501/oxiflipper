@@ -4,8 +4,8 @@ use core::panic::PanicInfo;
 
 use crate::entry::PANICS;
 
-/// The firmware gets no message, so that no part has the code that would put one together.
+/// Whoever reads the `PanicInfo` brings the path of every file with a panic into the part.
 #[panic_handler]
-fn panic(info: &PanicInfo<'_>) -> ! {
-    PANICS.tell(info.location())
+fn panic(_: &PanicInfo<'_>) -> ! {
+    PANICS.tell()
 }

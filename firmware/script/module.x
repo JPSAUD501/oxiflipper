@@ -4,7 +4,8 @@
 SECTIONS
 {
   .head _base : { KEEP(*(.head)) }
-  .text : { *(.text .text.*) }
+  /* First what is only called when something is wrong. A panic is where one of these was called from. */
+  .text : { *(.text.unlikely .text.unlikely.*) _cold_end = .; *(.text .text.*) }
   .rodata : { *(.rodata .rodata.*) }
   .data : { *(.data .data.*) . = ALIGN(8); }
   .bss (NOLOAD) : { *(.bss .bss.* COMMON) . = ALIGN(8); }

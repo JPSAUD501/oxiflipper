@@ -1,117 +1,103 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Says where in our code the addresses of a crash are.
+//! Says where in the source a crash was. The device only keeps addresses, because the names of its files and functions
+//! would not fit in its flash.
 //!
 //! ```sh
-//! cargo crash < LOG            # with the firmware that `cargo firmware` made
-//! cargo crash ELF < LOG        # with this one, such as the `firmware-elf` that CI keeps of each run
+//! cargo crash PROGRAMS REPORT.txt                  # the report that the device left on the card
+//! cargo crash PROGRAMS 0001a2c4 infrared-saving    # the code that it shows, or the callers from its log
 //! ```
 //!
-//! It writes the log as it came, and below each line what its addresses are. The ELF has to be the one that crashed: with
-//! another build the answers are wrong and look right. An address in memory is of an app or of a part that came from the
-//! card, and this does not know them.
+//! PROGRAMS is the folder that `cargo bundle` left beside the package that is on the device. A program from `target` will do
+//! too, such as that of `cargo firmware`, of an example or of an app. Then the parts are those of the last build there.
+
+mod program;
+mod report;
 
 use std::{
     env,
     error::Error,
     fs,
-    io::{self, IsTerminal},
     path::{Path, PathBuf},
+    process::ExitCode,
 };
 
-use addr2line::{
-    Context,
-    gimli::{Dwarf, EndianSlice, LittleEndian},
-};
-use object::{Object, ObjectSection, SectionKind, SymbolMap, SymbolMapName};
+use oxiflipper_pack::{Origin, Workspace};
+use program::Program;
+use report::Report;
 
-/// Where `cargo firmware` leaves the firmware.
-const FIRMWARE: &str = "target/thumbv7em-none-eabihf/release/oxiflipper";
+/// Where the flash starts. What is below it is counted from the start of a part or of an app.
+const FLASH: u32 = 0x0800_0000;
 
-fn main() -> Result<(), Box<dyn Error>> {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/crash")?;
-    let mut arguments = env::args_os().skip(1);
-    let path = arguments.next().map_or_else(|| root.join(FIRMWARE), PathBuf::from);
-    if arguments.next().is_some() {
-        return Err("usage: cargo crash [ELF] < LOG".into());
-    }
-    let bytes = fs::read(&path).map_err(|why| format!("{}: {why}. `cargo firmware` makes it", path.display()))?;
-    let firmware = Firmware::read(&bytes, root)?;
-    if io::stdin().is_terminal() {
-        eprintln!("Paste the lines of the crash, and then press Ctrl+D.");
-    }
-    for line in io::stdin().lines() {
-        let line = line?;
-        println!("{line}");
-        for address in addresses(&line) {
-            for place in firmware.places(address)? {
-                println!("    {place}");
-            }
+fn main() -> ExitCode {
+    match run() {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(why) => {
+            eprintln!("{why}");
+            ExitCode::FAILURE
         }
+    }
+}
+
+fn run() -> Result<(), Box<dyn Error>> {
+    let arguments: Vec<_> = env::args().skip(1).collect();
+    let [programs, asked @ ..] = &arguments[..] else {
+        return Err("usage: cargo crash PROGRAMS (REPORT | CODE...)".into());
+    };
+    let report = match asked {
+        [] => return Err("It takes a report, or the code that the device shows.".into()),
+        [file] if Path::new(file).is_file() => Report::read(&fs::read_to_string(file)?),
+        words => Report::of_words(words)?,
+    };
+
+    let workspace = Workspace::find()?;
+    let programs = PathBuf::from(programs);
+    let (path, origin) = match programs.is_dir() {
+        true => (programs.join("firmware"), Origin::kept(&programs)),
+        false => (programs, workspace.last_parts()),
+    };
+    let firmware = Program::read(&path)?;
+    check(&report, &firmware, &path)?;
+    if !report.said.is_empty() {
+        println!("{}\n", report.said);
+    }
+    if report.places().next().is_none() {
+        return Err("There is no address in this report.".into());
+    }
+
+    let is_of_part = report.places().any(|place| place < FLASH);
+    let part = match &report.part {
+        Some(name) if is_of_part => Some(Program::read(&origin.described(&workspace, name, firmware.bytes())?)?),
+        _ => None,
+    };
+    let has = |place: &u32| part.is_some() && *place < FLASH;
+    let (in_part, in_firmware): (Vec<_>, Vec<_>) = report.places().partition(has);
+    let mut found = firmware.lines(&in_firmware, &workspace.root)?;
+    if let Some(part) = &part {
+        found.extend(part.lines(&in_part, &workspace.root)?);
+    }
+    for place in report.places() {
+        let name = report.part.as_deref().filter(|_| has(&place)).unwrap_or_default();
+        println!("{place:08x} {name}");
+        found[&place].iter().for_each(|line| println!("    {line}"));
     }
     Ok(())
 }
 
-/// The numbers with eight digits in base 16, which is how the firmware writes an address.
-fn addresses(line: &str) -> impl Iterator<Item = u64> {
-    line.split(|letter: char| !letter.is_ascii_alphanumeric()).filter_map(|word| {
-        let digits = word.strip_prefix("0x").unwrap_or(word);
-        (digits.len() == 8).then(|| u64::from_str_radix(digits, 16).ok())?
-    })
-}
-
-struct Firmware<'a> {
-    file: object::File<'a>,
-    lines: Context<EndianSlice<'a, LittleEndian>>,
-    functions: SymbolMap<SymbolMapName<'a>>,
-    root: &'a Path,
-}
-
-impl<'a> Firmware<'a> {
-    fn read(bytes: &'a [u8], root: &'a Path) -> Result<Self, Box<dyn Error>> {
-        let file = object::File::parse(bytes)?;
-        let dwarf = Dwarf::load(|id| -> Result<_, object::Error> {
-            let data = file.section_by_name(id.name()).map_or(Ok(&[][..]), |section| section.data())?;
-            Ok(EndianSlice::new(data, LittleEndian))
-        })?;
-        Ok(Self { lines: Context::from_dwarf(dwarf)?, functions: file.symbol_map(), file, root })
-    }
-
-    /// The function at this address, and below it each one that it was put into. Nothing when there is no code of ours.
-    fn places(&self, address: u64) -> Result<Vec<String>, Box<dyn Error>> {
-        let is_code = |section: &object::Section<'_, '_>| {
-            section.kind() == SectionKind::Text
-                && (section.address()..section.address() + section.size()).contains(&address)
-        };
-        if !self.file.sections().any(|section| is_code(&section)) {
-            return Ok(Vec::new());
+/// An address of another build leads to some other line, and nothing about that looks wrong.
+fn check(report: &Report, program: &Program, path: &Path) -> Result<(), Box<dyn Error>> {
+    let path = path.display();
+    match (&report.build, program.build()?) {
+        (Some(crashed), Some(here)) if *crashed != here => {
+            let why = format!("The crash was in build {crashed}, and {path} is build {here}.");
+            Err(format!("{why} It takes the program that was on the device.").into())
         }
-        // An odd one is where a call goes back to, and the call stands before it. Or it is the function itself.
-        let starts =
-            self.functions.before(address & !1).is_some_and(|function| function.address() & !1 == address & !1);
-        let at = if address & 1 == 1 && !starts { (address & !1) - 2 } else { address & !1 };
-
-        let mut places = Vec::new();
-        let mut frames = self.lines.find_frames(at).skip_all_loads()?;
-        while let Some(frame) = frames.next()? {
-            let function = match &frame.function {
-                Some(function) => function.demangle()?.into_owned(),
-                None => continue,
-            };
-            let place = frame.location.and_then(|location| {
-                let file = Path::new(location.file?);
-                Some(format!(", {}:{}", file.strip_prefix(self.root).unwrap_or(file).display(), location.line?))
-            });
-            places.push(function + &place.unwrap_or_default());
+        (None, Some(here)) => {
+            println!(
+                "{path} is build {here}. The device shows its own beside its version, and it has to be the same.\n"
+            );
+            Ok(())
         }
-        if places.is_empty()
-            && let Some(function) = self.functions.before(at)
-        {
-            places.push(format!("{:#}", rustc_demangle::demangle(function.name())));
-        }
-        for (index, place) in places.iter_mut().enumerate() {
-            *place = if index == 0 { format!("{address:08x} {place}") } else { format!("         in {place}") };
-        }
-        Ok(places)
+        _ => Ok(()),
     }
 }

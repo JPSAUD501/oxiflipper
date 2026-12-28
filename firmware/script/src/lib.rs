@@ -9,7 +9,7 @@
 mod halves;
 mod lent;
 
-use core::{cell::Cell, panic::Location};
+use core::cell::Cell;
 
 use oxiflipper_script::{Curves, Natives};
 
@@ -18,8 +18,7 @@ pub use halves::{Held, Opened, Reader, Runner};
 /// The start of a module, which is the start of its image too.
 #[repr(C)]
 pub struct Head {
-    /// Whom it tells where it panicked. The firmware writes it before anything else. It gets no message, so that no module
-    /// has the code that would put one together.
+    /// Whom it tells that it panicked. The firmware writes it before anything else, and finds on the stack where it was.
     panicked: Cell<Panicked>,
     pub brings: Brings,
 }
@@ -35,7 +34,7 @@ pub enum Brings {
     Curves(Curves),
 }
 
-pub type Panicked = fn(Option<&Location<'_>>) -> !;
+pub type Panicked = fn() -> !;
 
 // SAFETY: all our tasks run in one interrupt, and a module is only used from there.
 #[allow(unsafe_code, reason = "a `Cell` in a `static`")]
@@ -44,7 +43,7 @@ unsafe impl Sync for Head {}
 impl Head {
     #[doc(hidden)]
     pub const fn new(brings: Brings) -> Self {
-        fn nobody(_: Option<&Location<'_>>) -> ! {
+        fn nobody() -> ! {
             loop {
                 core::hint::spin_loop();
             }
@@ -57,8 +56,8 @@ impl Head {
     }
 
     #[doc(hidden)]
-    pub fn panic(&self, at: Option<&Location<'_>>) -> ! {
-        self.panicked.get()(at)
+    pub fn panic(&self) -> ! {
+        self.panicked.get()()
     }
 }
 
@@ -73,9 +72,10 @@ macro_rules! module {
 
         $crate::borrow_from_the_firmware!();
 
+        /// Whoever reads the `PanicInfo` brings the path of every file with a panic into the module.
         #[panic_handler]
-        fn panic(info: &core::panic::PanicInfo<'_>) -> ! {
-            HEAD.panic(info.location())
+        fn panic(_: &core::panic::PanicInfo<'_>) -> ! {
+            HEAD.panic()
         }
     };
 }

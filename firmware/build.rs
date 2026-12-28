@@ -24,6 +24,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let folder = env::var("OUT_DIR")?;
     fs::write(Path::new(&folder).join("memory.x"), memory()?)?;
     println!("cargo::rustc-link-search={folder}");
+    println!("cargo::rustc-link-arg=--build-id=fast");
     // Functions of the same bytes are there once, and so are constants. Then two of them can have one address, which nobody
     // here counts on: wakers and rows of a table are compared, and two that are the same do the same.
     println!("cargo::rustc-link-arg=--icf=all");
@@ -174,11 +175,11 @@ fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {
         match line.split(' ').collect::<Vec<_>>()[..] {
             ["build", id] => build = bytes(id)?,
             ["lent", name] => lent.push(name.to_owned()),
-            ["module", name, hash, image, zeros, moves, _] => {
+            ["module", name, hash, image, cold, zeros, moves, _] => {
                 let hash = bytes(hash)?;
                 write!(
                     listed,
-                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, zeros: {zeros}, moves: {moves} }},"
+                    "oxiflipper_modules::Listed {{ name: {name:?}, hash: {hash:?}, image: {image}, cold: {cold}, zeros: {zeros}, moves: {moves} }},"
                 )?;
                 write!(files, "({name:?}, include_bytes!({:?})),", folder.join(name))?;
             }

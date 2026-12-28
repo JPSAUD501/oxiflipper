@@ -81,6 +81,12 @@ jobs:
           name: firmware-elf
           path: target/thumbv7em-none-eabihf/release/oxiflipper
           if-no-files-found: error
+      # Nobody can make these programs again, and without them the report of a crash of this package leads nowhere.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: package-and-programs
+          path: target/bundle/oxiflipper-*
+          if-no-files-found: error
 
   pictures:
     runs-on: ubuntu-24.04

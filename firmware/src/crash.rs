@@ -10,10 +10,7 @@ use core::{
     ops::Range,
     panic::PanicInfo,
     ptr::{addr_of, addr_of_mut},
-    sync::atomic::{
-        AtomicBool,
-        Ordering::{Relaxed, SeqCst},
-    },
+    sync::atomic::{AtomicBool, Ordering::SeqCst},
 };
 
 use cortex_m::{
@@ -23,14 +20,18 @@ use cortex_m::{
 use embassy_stm32::pac::{PWR, RCC};
 use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use embassy_time::Instant;
+use oxiflipper_modules::callers;
 use oxiflipper_services::{
     Text,
     calendar::Stamp,
     log::Level,
-    record::{self, Cause, Fault, Found, GUARD, Last, RadioCore, Record, Registers, WORDS, trail},
+    record::{self, Cause, DEPTH, Fault, Found, GUARD, Last, RadioCore, Record, Registers, WORDS},
 };
 
-use crate::{arena, calendar, log, restart};
+use crate::{
+    arena::{self, code_with},
+    calendar, log, restart,
+};
 
 /// Nothing sets it to zero at the start.
 #[unsafe(link_section = ".uninit.crash")]
@@ -39,11 +40,13 @@ static mut RECORD: MaybeUninit<[u32; WORDS]> = MaybeUninit::uninit();
 unsafe extern "C" {
     // From memory.x.
     static _arena_end: u32;
+    static _cold_start: u32;
+    static _cold_end: u32;
+    static _build_id: [u32; 5];
     // From the linker script of cortex-m-rt.
     static __sheap: u32;
     static _stack_start: u32;
     static __stext: u32;
-    static __etext: u32;
 }
 
 fn guard() -> Range<u32> {
@@ -102,6 +105,12 @@ pub fn look_back() {
 
 fn version() -> Text<16> {
     Text::from_format(format_args!("{}", env!("CARGO_PKG_VERSION")))
+}
+
+/// The first bytes of what the linker made of all that is in this program.
+fn build() -> u32 {
+    // SAFETY: it is a note of ELF: three numbers and the name, which is `GNU` and a zero, and then that.
+    u32::from_be(unsafe { (*addr_of!(_build_id))[4] })
 }
 
 /// Writes it to the log, and gives the record its date, so it comes after the calendar has it. It takes more of the stack
@@ -188,11 +197,25 @@ fn stack_from(at: u32) -> impl Iterator<Item = u32> {
     (at.max(guard().end) & !3..end).step_by(4).map(|at| unsafe { (at as *const u32).read_volatile() })
 }
 
-/// The four bytes of code before this address.
+/// The code that is in the flash. The cold functions are at its end.
+fn own_code() -> Range<u32> {
+    addr_of!(__stext) as u32..addr_of!(_cold_end) as u32
+}
+
+/// The four bytes before this address, when that is in code.
 fn code_before(address: u32) -> Option<[u16; 2]> {
-    let code = addr_of!(__stext) as u32 + 4..=addr_of!(__etext) as u32;
-    // SAFETY: both are inside of the code, which is always there to read.
-    code.contains(&address).then(|| [4, 2].map(|back| unsafe { ((address - back) as *const u16).read_volatile() }))
+    let start = address.checked_sub(4)?;
+    let is_code = own_code().contains(&start) || code_with(start).is_some();
+    // SAFETY: the flash is always there to read, and a part for as long as `code_with` finds it.
+    is_code.then(|| [start, start + 2].map(|half| unsafe { (half as *const u16).read_volatile() }))
+}
+
+/// Whether this is in a function that is only called when something is wrong.
+fn is_cold(address: u32) -> bool {
+    match code_with(address) {
+        Some(code) => address - code.start < code.part.cold,
+        None => (addr_of!(_cold_start) as u32..addr_of!(_cold_end) as u32).contains(&address),
+    }
 }
 
 static IS_SECRET: AtomicBool = AtomicBool::new(false);
@@ -206,16 +229,41 @@ pub fn without_registers<T>(work: impl FnOnce() -> T) -> T {
     done
 }
 
-fn keep(cause: Cause, registers: Registers, place: Text<48>, message: Text<96>) -> ! {
+/// Where it was, and in `trail` who called whom.
+#[inline(never)] // Or what it needs is on the stack below the record, for as long as that is written.
+fn find(cause: Cause, registers: &Registers, trail: &mut [u32; DEPTH]) -> Text<48> {
+    trail.iter_mut().zip(callers(stack_from(registers.stack), code_before)).for_each(|(to, from)| *to = from);
+    let at = match cause {
+        // The call is right before where it would have gone on.
+        Cause::Panic => {
+            trail.iter().map(|caller| (caller & !1).saturating_sub(2)).find(|at| !is_cold(*at)).unwrap_or(0)
+        }
+        _ => registers.at,
+    };
+    // The part that it is in, or else the last one that called something of the firmware. The memory of a part is another
+    // one each time, so its addresses count from its start.
+    let part = [at, registers.caller].into_iter().chain(trail.iter().copied()).find_map(code_with);
+    let in_part = |at| code_with(at).filter(|code| part.is_some_and(|part| part.start == code.start));
+    let told = |at| in_part(at).map_or(at, |code| at - code.start);
+    trail.iter_mut().for_each(|caller| *caller = told(*caller));
+    let name = part.map_or("", |code| code.part.name.trim_end_matches(".mod"));
+    let space = if name.is_empty() { "" } else { " " };
+    Text::from_format(format_args!("{:08x}{space}{name}", told(at)))
+}
+
+fn keep(cause: Cause, registers: Registers) -> ! {
+    let mut trail = [0; DEPTH];
+    let place = find(cause, &registers, &mut trail);
     let record = Record {
         cause,
         uptime: Instant::now().as_secs() as u32,
         stack_left: stack_left(),
         registers,
-        trail: trail(stack_from(registers.stack), code_before),
+        trail,
         version: version(),
+        build: build(),
         place,
-        message,
+        message: Text::EMPTY,
         doing: Text::from_format(format_args!("{}", DOING.lock(|doing| *doing))),
         memory_left: arena::free_at_last(),
         radio_core: radio_core(),
@@ -229,21 +277,18 @@ fn keep(cause: Cause, registers: Registers, place: Text<48>, message: Text<96>) 
     restart::after_a_crash()
 }
 
+/// Whoever reads the `PanicInfo` brings the path of every file with a panic into the flash, and the code that puts together
+/// what each says. The callers on the stack say where it was: see docs/architecture/hardware.md, "What went wrong".
 #[panic_handler]
-fn panic(info: &PanicInfo) -> ! {
+fn panic(_: &PanicInfo) -> ! {
     interrupt::disable();
-    static IS_SECOND: AtomicBool = AtomicBool::new(false);
-    // The log itself can panic, and then it must not be asked again.
-    if !IS_SECOND.swap(true, Relaxed) {
-        defmt::error!("{}", defmt::Display2Format(info));
-    }
-    let place = info.location().map_or(Text::EMPTY, |place| {
-        // The number has to be there, whatever of the path is.
-        let file = Text::<42>::end_of(place.file());
-        Text::from_format(format_args!("{file}:{}", place.line()))
-    });
-    let registers = Registers { stack: cortex_m::register::msp::read(), ..Registers::default() };
-    keep(Cause::Panic, registers, place, Text::from_format(format_args!("{}", info.message())))
+    panicked(cortex_m::register::msp::read())
+}
+
+/// Not in the frame of the handler, whose place on the stack can still have callers from calls that had ended.
+#[inline(never)]
+fn panicked(stack: u32) -> ! {
+    keep(Cause::Panic, Registers { stack, ..Registers::default() })
 }
 
 /// Where every fault of the firmware, every interrupt that nobody handles and a hang end up. The faults come from
@@ -329,5 +374,5 @@ extern "C" fn stopped(frame: u32, saved: &[u32; 8]) -> ! {
     let [r4, r5, r6, r7, r8, r9, r10, r11] = *saved;
     let general =
         if IS_SECRET.load(SeqCst) { [0; 13] } else { [r0, r1, r2, r3, r4, r5, r6, r7, r8, r9, r10, r11, r12] };
-    keep(cause, Registers { general, stack: frame, caller, at, status }, Text::EMPTY, Text::EMPTY)
+    keep(cause, Registers { general, stack: frame, caller, at, status })
 }

@@ -78,8 +78,11 @@ pub enum Call {
     Next,
     /// It needs something that only the firmware has, and says what with a [`Request`]. It gets the answer.
     Ask,
-    /// It cannot go on, and says where in its source. It gets nothing any more.
+    /// It noticed a mistake of its own and cannot go on. In the place of a length it says where in its code that was, or 0
+    /// when it does not know. It gets nothing any more.
     Fail,
+    /// What it wanted to say is more than the desk has room for. It gets nothing any more.
+    TooMuch,
 }
 
 impl Call {
@@ -88,6 +91,7 @@ impl Call {
             Self::Next => 0,
             Self::Ask => 1,
             Self::Fail => 2,
+            Self::TooMuch => 3,
         }
     }
 
@@ -96,6 +100,7 @@ impl Call {
             0 => Some(Self::Next),
             1 => Some(Self::Ask),
             2 => Some(Self::Fail),
+            3 => Some(Self::TooMuch),
             _ => None,
         }
     }
