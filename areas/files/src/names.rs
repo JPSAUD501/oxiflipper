@@ -160,7 +160,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         return Some(kind(Both("Typed script", "Script de teclado"), Icon::Keyboard));
     }
     if is_in("infrared/remote/") && ends_with(path, ".txt") {
-        return Some(of_mod(Both("Map of a remote", "Mapa de controle"), Icon::Remote, "XRemote"));
+        return Some(of_mod(Both("Map of a remote", "Mapa de controle"), Icon::Remote, "IR Remote"));
     }
     if is_in("subghz/remote/") && ends_with(path, ".txt") {
         return Some(of_mod(Both("Map of a remote", "Mapa de controle"), Icon::Remote, "Sub-GHz Remote"));
