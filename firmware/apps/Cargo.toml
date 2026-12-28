@@ -8,74 +8,66 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
-autobins = false
-
-# Each program is an app. `cargo apps` links them with app.x, which is not how the firmware is linked.
-[[bin]]
-name = "barcode_app"
-test = false
-bench = false
-
-[[bin]]
-name = "counter"
-test = false
-bench = false
-
-[[bin]]
-name = "qrcode"
-test = false
-bench = false
-
-[[bin]]
-name = "tetris"
-test = false
-bench = false
 
 # It does what no app should, for the trial of the firmware.
 [[example]]
 name = "hostile"
+crate-type = ["staticlib"]
 test = false
 
 # It locks a file, for the trial of the keys.
 [[example]]
 name = "locker"
+crate-type = ["staticlib"]
 test = false
 
 [[example]]
 name = "hostile_cards"
+crate-type = ["staticlib"]
 test = false
 
 # It does each thing with a card, a contact key and a chip, for another one.
 [[example]]
 name = "cards"
+crate-type = ["staticlib"]
 test = false
 
 # The same for the pins: one that uses all of them, and one that asks for what no app may.
 [[example]]
 name = "wires"
+crate-type = ["staticlib"]
 test = false
 
 [[example]]
 name = "greedy"
+crate-type = ["staticlib"]
 test = false
 
 # These use the cards of 13.56 MHz, for the trial of that.
 [[example]]
 name = "nfc_hostile"
+crate-type = ["staticlib"]
 test = false
 
 [[example]]
 name = "nfc_own_reader"
+crate-type = ["staticlib"]
 test = false
 
 [[example]]
 name = "nfc_reads"
+crate-type = ["staticlib"]
 test = false
 
 # It uses the light and the radio, well and badly, for the trial of their drivers.
 [[example]]
 name = "radios"
+crate-type = ["staticlib"]
 test = false
+
+[features]
+# All of our apps, for `cargo apps`.
+every = ["dep:oxiflipper-apps"]
 
 [lib]
 test = false
@@ -83,12 +75,9 @@ bench = false
 doctest = false
 
 [dependencies]
-oxiflipper-barcode = { path = "../../apps/barcode" }
+oxiflipper-apps = { workspace = true, optional = true }
 oxiflipper-calls.workspace = true
-oxiflipper-counter = { path = "../../apps/counter" }
 oxiflipper-kit.workspace = true
-oxiflipper-qrcode = { path = "../../apps/qrcode" }
-oxiflipper-tetris = { path = "../../apps/tetris" }
 
 [dev-dependencies]
 oxiflipper-design.workspace = true

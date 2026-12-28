@@ -4,7 +4,6 @@
 //! `firmware/examples/app_nfc_test.rs`.
 
 #![no_std]
-#![no_main]
 
 use core::fmt::Write as _;
 
@@ -16,7 +15,7 @@ use oxiflipper_kit::{
     nfc::file::save,
 };
 
-app!(OwnReader, stack: 6144);
+app!(nfc_own_reader, OwnReader);
 
 #[expect(clippy::large_enum_variant, reason = "there is one of it, and no heap")]
 enum Stage {

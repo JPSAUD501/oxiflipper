@@ -46,6 +46,7 @@ fn snake() -> About {
     rights.set(Right::Keyboard, true);
     rights.set(Right::Write, true);
     rights.set(Right::Radio, false);
+    rights.set(Right::Identity, false);
     About {
         key: Key::Mod(Text::of("snake")),
         name: Text::of("Snake"),
@@ -130,6 +131,8 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     give("", games());
     give("end", Mods { row: 5, ..games() });
     give("pick", Mods { is_picking: true, ..games() });
+    let codes = ["Barcode", "QR Code"].into_iter().zip([9, 1]).map(|(name, at)| listed(name, at));
+    give("", with(Mods::list(Among::For(Line::of("/ext/notas/Wi-Fi.txt"))), codes));
     let odd = |refused, name| Listed { refused, ..listed(name, 9) };
     give(
         "other-firmware",

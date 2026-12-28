@@ -2,7 +2,7 @@
 
 //! What gets to a computer, and what ends it.
 
-mod common;
+use crate::common;
 
 use oxiflipper_design::{Action, Fit, HOLD, Key, Name, Touch, Turn, View};
 use oxiflipper_kit::{

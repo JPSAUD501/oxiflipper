@@ -4,7 +4,7 @@
 
 use core::{iter, ops::Range};
 
-use oxiflipper_design::LONGEST;
+use oxiflipper_design::{LONGEST, cut};
 
 /// The parts of a text, one after the other. Each is a text that the keyboard gives back as it got it: it has no more
 /// letters than can be typed, and no spaces but one between two words. Whatever else is between two parts, such as the
@@ -12,8 +12,8 @@ use oxiflipper_design::LONGEST;
 pub fn parts(text: &str) -> impl Iterator<Item = Range<usize>> + '_ {
     let mut from = 0;
     iter::from_fn(move || {
-        let start = from + text[from..].find(|letter: char| !letter.is_whitespace())?;
-        from = start + first(&text[start..]);
+        let start = from + cut(text, from..).find(|letter: char| !letter.is_whitespace())?;
+        from = start + first(cut(text, start..));
         Some(start..from)
     })
 }
@@ -24,7 +24,7 @@ fn first(text: &str) -> usize {
     for ((at, letter), count) in text.char_indices().zip(0..) {
         if letter.is_whitespace() {
             whole_words = at;
-            let has_word_after = text[at + letter.len_utf8()..].starts_with(|next: char| !next.is_whitespace());
+            let has_word_after = cut(text, at + letter.len_utf8()..).starts_with(|next: char| !next.is_whitespace());
             if letter != ' ' || !has_word_after {
                 return at;
             }

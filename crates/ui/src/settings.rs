@@ -205,10 +205,8 @@ options! {
     /// How a list of files is shown, wherever there is one.
     pub struct Files on "files.options" {
         pub order: Order = Order::FoldersFirst => Both("Order", "Ordem"),
-        /// What begins with a dot.
+        /// What begins with a dot, and so what the system keeps in "/ext/.int" as well.
         pub hidden: bool = false => Both("Hidden", "Ocultos"),
-        /// The storage in the chip, as a row beside the card.
-        pub internal: bool = false => Both("Internal", "Interna"),
         /// What the title of a folder says.
         pub path: PathShown = PathShown::Folder => Both("Path", "Caminho"),
         /// How long what was opened from the favorites stays, in seconds. 0 is for good.

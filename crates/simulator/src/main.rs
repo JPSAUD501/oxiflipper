@@ -4,12 +4,14 @@
 
 use std::{env, error::Error, fs, path::Path};
 
-use oxiflipper_design::{Fit, HOLD, Key, Line, Text, Turn};
+use oxiflipper_design::{Fit, Frame, HOLD, Key, Line, Text, Turn};
 use oxiflipper_pretend::Heap;
+use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_ui::{
-    Beside, Code, Condition, Date, Erase, Erased, Has, Language, LockRecord, Problem, Reason, SdCard, Settings, Shell,
-    Unreadable,
+    Beside, Code, Condition, Date, Erase, Erased, Has, LENT_PICTURE, Language, LockRecord, Problem, Programs, Reason,
+    SdCard, Settings, Shell, Unreadable,
 };
+use oxiflipper_updating::Reader;
 
 mod app_icons;
 mod apps;
@@ -73,10 +75,20 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
             });
             result?;
             for guest in System::guests() {
-                let mut shell = shell(System::default());
-                shell.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
-                save(Hand { shell, now: 0, keeps: true }, None, "")?;
+                let mut first = shell(System::default());
+                first.come(guest.scene()).map_err(|problem| format!("a guest has no room: {problem:?}"))?;
+                save(Hand { shell: first, now: 0, keeps: true }, None, "")?;
+                let Some(details) = guest.details() else { continue };
+                let mut hand = Hand { shell: shell(System::default()), now: 0, keeps: true };
+                _ = hand.shell.come(guest.scene());
+                // Until the person saw it, a tick at a time.
+                (0..100).for_each(|_| hand.wait(10));
+                (0..details).for_each(|_| hand.press(Key::Down, TAP));
+                hand.press(Key::Ok, TAP);
+                save(hand, None, "")?;
             }
+
+            updater(folder, language, suffix, turn, held)?;
 
             // What the device shows by itself is the same over every area.
             for (words, area, pose) in POSES {
@@ -89,11 +101,29 @@ fn screens(folder: &Path) -> Result<(), Box<dyn Error>> {
     Ok(())
 }
 
+/// What the updater shows, which has no shell around it, beside the screens before and after it.
+fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &str) -> Result<(), Box<dyn Error>> {
+    /// The dolphin is over the sea.
+    const AGE: u32 = 400;
+    let mut result = Ok(());
+    oxiflipper_updating::scenes(&mut |words, shows| {
+        let name = format!("update/updater.{words}.{held}.{suffix}");
+        let mut frame = Frame::new();
+        shows.draw(&mut frame, Reader { language, turn }, AGE);
+        if result.is_ok() {
+            result = gallery::check(&name, &frame, Fit::Shortened).and_then(|()| {
+                Sheet { scale: 4, columns: 1, turn }.save(&[frame], &folder.join(format!("{name}.png")))
+            });
+        }
+    });
+    result
+}
+
 /// What the device shows by itself, over whatever is there: what is special about it, whether it is of no area, and how to
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 24] = [
+const POSES: [Pose; 31] = [
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -105,6 +135,18 @@ const POSES: [Pose; 24] = [
         hand.press(Key::Back, HOLD);
     }),
     ("", true, |hand| hand.shell.lock()),
+    ("over-the-dolphin", true, |hand| {
+        // One that plays already, because nothing reads the card here.
+        System::scenes(&mut |words, system| {
+            if words == "an-animation" {
+                let settings = Settings::new(hand.shell.settings.language, hand.shell.settings.turn);
+                hand.shell = Shell::of_scene(system, settings);
+            }
+        });
+        hand.shell.condition = Some(condition());
+        hand.shell.settings.lock_shows.dolphin = true;
+        hand.shell.lock();
+    }),
     ("", true, |hand| {
         hand.lock_with_code();
         hand.press(Key::Back, TAP);
@@ -192,7 +234,35 @@ const POSES: [Pose; 24] = [
         hand.wait(2000);
     }),
     ("while-an-agent-acts", true, |hand| _ = hand.shell.open("home.more", None)),
+    ("", true, |hand| _ = hand.shell.lends("claude-pc", ActorWay::Usb)),
+    ("of-a-module", true, |hand| _ = hand.shell.lends("", ActorWay::Header)),
+    ("of-a-phone", true, |hand| _ = hand.shell.lends("", ActorWay::Bluetooth)),
+    ("", true, |hand| {
+        _ = hand.shell.lends("", ActorWay::Header);
+        hand.shell.draws(&ball_game());
+        hand.wait(2000);
+    }),
+    ("while-programs-are-connected", false, |hand| hand.is_used_by_programs()),
+    ("while-watched", false, |hand| {
+        hand.is_used_by_programs();
+        // A screen without a line of its own.
+        for key in [Key::Left, Key::Down, Key::Down, Key::Ok] {
+            hand.press(key, TAP);
+            hand.wait(1000);
+        }
+    }),
 ];
+
+/// What a program may draw: dark, so that it is clear where its picture ends.
+fn ball_game() -> [u8; LENT_PICTURE] {
+    let is_light = |x: usize, y: usize| {
+        let is_paddle = matches!((x, y), (6..8, 20..36) | (120..122, 30..46));
+        is_paddle || matches!((x, y), (80..84, 26..30)) || (63..65).contains(&x) && y % 8 < 4
+    };
+    let byte =
+        |at: usize| (0..8).filter(|bit| !is_light(at % 16 * 8 + bit, at / 16)).fold(0, |byte, bit| byte | 1 << bit);
+    std::array::from_fn(byte)
+}
 
 const CODE: [Key; 4] = [Key::Up, Key::Right, Key::Ok, Key::Left];
 const MOD: &str = "Snake";
@@ -261,6 +331,14 @@ impl Hand {
     fn is_found(&mut self) {
         self.shell.was_on(Beside::Beacon);
         self.shell.sd_card(SdCard::Missing);
+    }
+
+    /// By each way that there is, and one of them looks along.
+    fn is_used_by_programs(&mut self) {
+        if let Some(condition) = &mut self.shell.condition {
+            condition.is_connected = true;
+            condition.programs = Programs { by_cable: true, by_module: true, is_watching: true };
+        }
     }
 
     fn lock_with_code(&mut self) {

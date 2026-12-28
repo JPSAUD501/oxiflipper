@@ -26,7 +26,7 @@ mod unpack;
 mod zlib;
 
 pub use heatshrink::{Heatshrink, Token, Tokens};
-pub use squeeze::{expand, squeeze};
+pub use squeeze::{Squeeze, expand, squeeze};
 pub use tar::{END, Event, Tar, filling, header};
 pub use unpack::{Archive, Unpacker, WINDOW};
 pub use zlib::{Zlib, ZlibFault};

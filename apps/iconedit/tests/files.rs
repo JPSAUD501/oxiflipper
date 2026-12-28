@@ -228,7 +228,7 @@ fn an_animation_gets_to_the_computer_whole() {
         const uint8_t _I_Two_1[] = { 0x00, 0x00, 0x36, 0x3e, 0x1c, 0x08, 0x00};\n\
         const Icon I_Two = {.width=7,.height=6,.frame_count=2,.frame_rate=5};\n";
     let mut stage = stage(&[("Two.c", icon)]);
-    let mut album = Album::default();
+    let mut album = Album::NEW;
     open(&mut stage.slot().clone(), "Two.c", &mut album, is_dark).expect("it opens");
     let target = Target { album: &album, place: "", name: "Two", format: Format::Png, frames: Frames::All };
     let mut all = String::new();

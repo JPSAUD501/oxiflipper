@@ -2,7 +2,6 @@
   "name": "favorites.list",
   "description": "Lists the favorites, a few at a time.",
   "effect": "READS",
-  "isPlanned": true,
   "tool": "home_read",
   "inputSchema": {
     "type": "object",

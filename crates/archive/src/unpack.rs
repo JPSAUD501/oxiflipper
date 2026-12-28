@@ -51,7 +51,7 @@ impl Unpacker {
         Ok(&window[new])
     }
 
-    /// The same as [`next`](Self::next), and says where the new bytes are in the window.
+    /// As [`Unpacker::next`], and says where the new bytes are in the window, for whoever takes a part of them later.
     pub fn step(&mut self, input: &mut &[u8], window: &mut [u8]) -> Result<Range<usize>, Damaged> {
         if let Packing::HeatshrinkHead(head, count) = &mut self.packing {
             let (now, later) = input.split_at(input.len().min(HEAD - *count));

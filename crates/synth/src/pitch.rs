@@ -23,5 +23,6 @@ pub fn step(note: u16) -> u32 {
         // There is a next one: the highest note has no part.
         frequency += (semitone(number + 1) - frequency) * part / 256;
     }
-    (u64::from(TURN / 1024) * u64::from(frequency) / u64::from(RATE)) as u32
+    // A quarter of both sides, so that the highest note fits.
+    frequency * (TURN / 1024 / 4) / (RATE / 4)
 }

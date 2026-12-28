@@ -27,6 +27,8 @@ A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bi
 | `Unread` | The card gave an error, which comes with it. |
 | `Unknown` | This firmware has no module of that name. |
 
+What a person sees then, and how the files come back, is in [Update and recovery](update.md#the-parts-on-the-card).
+
 Until every byte is right, nothing of the file runs, and after a refusal its memory is free. The hash is also there to find a mistake of a card. It does not keep out someone who can write to flash.
 
 **While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 50,000 instructions, so other work waits for about a millisecond at most, however large the module is. Back can stop it there, and then its memory is free too.

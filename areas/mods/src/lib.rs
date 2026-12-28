@@ -23,7 +23,7 @@ use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, R
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
-    Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Words,
+    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Words,
     words::{card, common},
 };
 
@@ -193,10 +193,16 @@ impl Mods {
         Screen::Opening { under: Under::Nothing, what, how: How::Asking }
     }
 
+    /// The file that the person wants to open, while it is not one of a mod.
+    fn file(&self) -> Option<&Line> {
+        if let Among::For(path) = &self.among { Some(path) } else { None }
+    }
+
     /// How many rows the list or "Manage" has. Neither has one while there is no mod.
     fn rows(&self) -> usize {
         let count = usize::from(self.window.count().unwrap_or_default());
-        let has_manage = matches!(self.screen, Screen::List) && !self.is_picking && count > 0;
+        let is_choice = self.is_picking || self.file().is_some();
+        let has_manage = matches!(self.screen, Screen::List) && !is_choice && count > 0;
         count + usize::from(has_manage)
     }
 
@@ -429,7 +435,7 @@ impl Mods {
             }
             Doing::Move => {
                 let row = around.favorites().row(&target(key)).unwrap_or_default();
-                return Step::Go(Route::Spot(Spot::new("settings.home.favorites").on_row(row)));
+                return Step::Go(Route::Spot(Spot::new("home.edit.favorites").on_row(row)));
             }
             Doing::Details => self.screen = Screen::Details { is_alone: false, scroll: Scroll::default() },
             Doing::Delete => self.screen = Screen::Delete { selected: 0, fits_trash: true },
@@ -491,6 +497,16 @@ impl Mods {
             Found::Count(count) => {
                 let is_first = self.window.count().is_none();
                 self.window.ends(count);
+                match (self.file(), count, self.window.get(0)) {
+                    (Some(_), 0, _) => return Step::NotOpened(ProblemCode::NotFound),
+                    // With only one there is nothing to choose.
+                    (Some(_), 1, Some(listed @ Listed { key: Key::Mod(_), .. })) => {
+                        let listed = listed.clone();
+                        self.take(&listed);
+                        return self.start(Under::Nothing, How::Asking);
+                    }
+                    _ => {}
+                }
                 if count == 0 && !matches!(self.among, Among::With(_)) {
                     // The last one of the group is gone.
                     self.screen = Screen::Groups;
@@ -556,7 +572,8 @@ impl Mods {
                 let under = *under;
                 around.did(Deed::OpenedMod);
                 self.known = None;
-                self.back_to(under)
+                // The person came for the file, and not for the list of who opens it.
+                self.back_to(if self.file().is_some() { Under::Nothing } else { under })
             }
             Screen::Rights { change, .. } => {
                 if let (Some((right, is_allowed)), Some(known)) = (change.take(), &mut self.known) {
@@ -614,8 +631,8 @@ impl Area for Mods {
         icon: Icon::Mod,
         is_in_menu: true,
         entries: &[Entry { name: "list", words: ALL_MODS }, Entry { name: "find", words: FIND_A_MOD }],
-        // The second kind is for another firmware. It is known here to say so.
-        files: &[".oxi", ".fap"],
+        // The second kind is for another firmware. It is known here to say so. A mod opens files of any kind.
+        files: &[".oxi", ".fap", Kinds::ANY],
         operations: &[Operation::AppGet, Operation::AppInstall, Operation::AppDelete],
         guests: questions::GUESTS,
     };
@@ -645,7 +662,11 @@ impl Area for Mods {
                 self.key = Some(Key::Mod(Text::whole(about)?));
                 Screen::Item { selected: row.unwrap_or_default() }
             }
-            To::File(path) => Self::opening(What::Path(Line::whole(path)?)),
+            To::File(path) if Self::CARD.opens(path) => Self::opening(What::Path(Line::whole(path)?)),
+            To::File(path) => {
+                self.among = Among::For(Line::whole(path)?);
+                Screen::List
+            }
             To::Errand(Errand::PickMod) => {
                 (self.is_picking, self.has_groups) = (true, true);
                 Screen::Groups
@@ -779,7 +800,9 @@ impl Area for Mods {
                 let from = self.window.wants(self.row)?;
                 Some(Work::List { among: self.among.clone(), from })
             }
-            Screen::Opening { what, how, .. } => Some(Work::Open { what: what.clone(), how: *how }),
+            Screen::Opening { what, how, .. } => {
+                Some(Work::Open { what: what.clone(), file: self.file().cloned(), how: *how })
+            }
             Screen::Rights { change: Some((right, is_allowed)), .. } => {
                 Some(Work::Allow { key: self.key.clone()?, right: *right, is_allowed: *is_allowed })
             }
@@ -858,7 +881,7 @@ impl Area for Mods {
             (Screen::Groups, _) => Some(Spot::new("mods").on_row(self.group)),
             (Screen::List, _) => {
                 let mut about = Line::default();
-                // The longest is a word to look for, and it fits.
+                // The longest is a path, and it fits.
                 self.among.write(&mut |part| part.chars().for_each(|letter| _ = about.push(letter)));
                 Some(Spot::new("mods.list").about(about).on_row(self.row))
             }

@@ -4,7 +4,6 @@
 //! file, and does it with OK. It is for `firmware/examples/wires_test.rs`, and uses only what any app can.
 
 #![no_std]
-#![no_main]
 
 use core::{fmt::Write, iter::repeat, str::SplitAsciiWhitespace};
 
@@ -17,7 +16,7 @@ use oxiflipper_kit::{
     signal::{Level, Pulse},
 };
 
-app!(Wires, stack: 16384);
+app!(wires, Wires);
 
 struct Wires {
     line: Line,

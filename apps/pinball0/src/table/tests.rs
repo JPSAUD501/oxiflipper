@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use super::*;
-use crate::ours::OURS;
+use crate::{
+    json::tests::of,
+    ours::{OURS, TABLES},
+};
 
 fn read(text: &str) -> Result<Box<Table>, Wrong> {
     let mut table = Box::new(Table::new());
-    table.read(Source::Ours(text)).map(|()| table)
+    table.read(&mut of(text.as_bytes())).map(|()| table)
 }
 
 /// What is not as in Momentum's app, and where the ball is then: where it crashes, where it takes a text for 0, and
@@ -92,8 +95,9 @@ fn whatever_fits_in_a_file_fits_in_a_table() {
 
 #[test]
 fn our_tables_can_be_played_but_the_one_that_shows_a_mistake() {
-    for ours in &OURS {
-        match read(ours.text) {
+    for (ours, file) in OURS.iter().zip(&TABLES) {
+        assert_eq!(file.name.strip_suffix(".json"), Some(ours.id));
+        match read(str::from_utf8(file.bytes).expect("a text")) {
             Ok(table) => assert_eq!(table.left_out, None, "{}", ours.id),
             Err(wrong) => assert_eq!((ours.id, wrong), ("test-mistake", Wrong::NoBall)),
         }

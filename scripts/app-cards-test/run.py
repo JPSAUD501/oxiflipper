@@ -3,9 +3,8 @@
 """Runs firmware/examples/app_cards_test.rs in the emulator with two apps on its card, presses the keys, and plays the
 other side: cards, keys, their readers, and a master of 1-Wire.
 
-    cargo firmware --example app_cards_test
-    cargo apps
-    run.py target/thumbv7em-none-eabihf/release/examples/app_cards_test target/apps EMULATOR [PART...]
+    cargo apps --example app_cards_test
+    run.py target/thumbv7em-none-eabihf/release/examples/app_cards_test target/apps/trial EMULATOR [PART...]
 
 EMULATOR is a folder where scripts/emulator/setup.sh built one, with our patches. It ends with 0 when all was right, 1
 when it was not, and 4 when the emulator did not run.

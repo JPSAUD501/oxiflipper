@@ -58,7 +58,7 @@ pub(crate) struct Session {
     /// The secret that it was opened with.
     key: Option<Key>,
     /// None on another firmware.
-    hello: Option<HelloResult>,
+    pub hello: Option<HelloResult>,
     /// One old message at a time, together with the look that comes before it.
     old: Mutex<()>,
 }
@@ -413,7 +413,7 @@ impl Session {
         }
     }
 
-    fn follow(&self, after: u32) -> Result<Receiver<oxi::Event>, Error> {
+    pub fn follow(&self, after: u32) -> Result<Receiver<oxi::Event>, Error> {
         let events = self.connection.events();
         self.connection.ask(Ask::EventsFollow(EventsFollow { after }), ANSWERS_WITHIN)?;
         Ok(events)
@@ -430,7 +430,7 @@ impl Session {
     }
 
     /// The device says why not. On another firmware everyone may.
-    fn may_read(&self) -> Result<(), Error> {
+    pub fn may_read(&self) -> Result<(), Error> {
         if self.hello.is_none() {
             return Ok(());
         }

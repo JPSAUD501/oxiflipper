@@ -37,9 +37,7 @@ const WRITING: Demodulation = Demodulation::Ask;
 pub async fn suggest(random: &dyn Random, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
     let mut bytes = [0; 4];
     let password = loop {
-        if random.fill(&mut bytes).is_err() {
-            return Ok(());
-        }
+        random.fill(&mut bytes)?;
         let password = u32::from_be_bytes(bytes);
         if password != 0 && !t5577::PASSWORDS.contains(&password) {
             break password;

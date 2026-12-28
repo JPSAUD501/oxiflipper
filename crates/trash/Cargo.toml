@@ -13,6 +13,7 @@ oxiflipper-files.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-stays.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-update.workspace = true
 
 [dev-dependencies]
 oxiflipper-pretend = { path = "../pretend" }

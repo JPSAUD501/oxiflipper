@@ -22,9 +22,8 @@ pub struct Entry {
     pub signal: Result<Signal, Fault>,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum By {
-    #[default]
     Name,
     Id,
 }
@@ -42,17 +41,21 @@ pub struct Kept {
 }
 
 impl Kept {
-    /// They are read one by one, with [`Kept::go_on`].
-    pub fn new(files: &mut dyn Files) -> Self {
-        let mut by = By::default();
+    pub const NONE: Self =
+        Self { entries: [const { None }; ROOM], count: 0, next: None, trouble: None, left_out: 0, by: By::Name };
+
+    /// Begins with those of this card. They are read one by one, with [`Kept::go_on`].
+    pub fn open(&mut self, files: &mut dyn Files) {
+        self.entries.iter_mut().for_each(|entry| *entry = None);
+        (self.count, self.next, self.trouble, self.left_out, self.by) = (0, Some(0), None, 0, By::Name);
+        let by = &mut self.by;
         // What cannot be read is as if it had never been chosen.
         let _ = read_lines::<64>(files, SETTINGS, |part| {
             if part.field.is_some_and(|field| field.key == "Order" && field.value.text() == Ok("ID")) {
-                by = By::Id;
+                *by = By::Id;
             }
             Ok(())
         });
-        Self { entries: [const { None }; ROOM], count: 0, next: Some(0), trouble: None, left_out: 0, by }
     }
 
     pub const fn is_ready(&self) -> bool {

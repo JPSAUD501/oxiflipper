@@ -1,0 +1,22 @@
+[package]
+name = "oxiflipper-packages"
+description = "The packages of a firmware that are on the card, and how one gets to the updater"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-modules.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-rescue.workspace = true
+oxiflipper-storage.workspace = true
+oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
+oxiflipper-updating.workspace = true
+
+[lints]
+workspace = true

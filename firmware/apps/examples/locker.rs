@@ -5,7 +5,6 @@
 //! `firmware/examples/app_secrets_test.rs`.
 
 #![no_std]
-#![no_main]
 
 use oxiflipper_design::{Content, Icon, Message, Picture, Touch, View};
 use oxiflipper_firmware_apps::app;
@@ -13,7 +12,7 @@ use oxiflipper_kit::{
     About, App, Block, Both, Change, Crypt, Group, KeyMark, Language, NoKey, Origin, Over, SLOTS, Scene, With,
 };
 
-app!(Locker, stack: 8192);
+app!(locker, Locker);
 
 const FILE: &str = "locked";
 const TEXT: &[u8; 32] = b"only this app can read this text";

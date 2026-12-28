@@ -24,8 +24,9 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_signal::{Decoder as _, Encoder as _};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Language, Order, Place, Ticket, Told};
+use oxiflipper_update::Workspace;
 
-mod device;
+use crate::device;
 
 use device::{Device, Held as Kept, System};
 
@@ -72,10 +73,11 @@ impl Room {
                 let Some(Kept::Files(mut held)) = kept else { panic!("it has a screen") };
                 let held = &mut held;
                 let (clock, ending) = (&self.device.clock, Cell::new(None));
+                let mut space = Box::new(Workspace::new());
                 let does = async {
                     let (running, ()) = runner.next().await;
                     let worker = Worker { card: &self.desks[0], clock, stop: &stop, tell: &running.tell() };
-                    ending.set(running.run(clock, || worker.run(&work, held, permit.as_ref())).await);
+                    ending.set(running.run(clock, || worker.run(&work, held, permit.as_ref(), &mut space)).await);
                 };
                 let hears = async {
                     loop {

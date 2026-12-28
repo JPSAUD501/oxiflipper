@@ -31,7 +31,7 @@ use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Permit, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

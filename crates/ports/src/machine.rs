@@ -71,6 +71,8 @@ pub enum Start {
     Again,
     /// ST's bootloader, where a computer can put another firmware on it.
     Recovery,
+    /// Our recovery, which can install what is on the card too.
+    OwnRecovery,
 }
 
 /// What the chip under the firmware says about itself, only to compare a package with it.
@@ -205,6 +207,8 @@ pub struct CardFacts {
     pub serial: u32,
     pub month: u8,
     pub year: u16,
+    /// Its register says that nothing may be written on it.
+    pub is_locked: bool,
 }
 
 /// What [`Deed::Measure`] counts, for each size of a block.

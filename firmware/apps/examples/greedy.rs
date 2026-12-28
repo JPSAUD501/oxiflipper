@@ -5,21 +5,20 @@
 //! `firmware/examples/wires_test.rs`.
 
 #![no_std]
-#![no_main]
 #![allow(unsafe_code)]
 
 use core::{arch::asm, fmt::Write};
 
 use oxiflipper_calls::{DESK, I2cAsk, Reader, Request, Rest, Row, Steps, Ways, Wired, Writer, read_answer};
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Picture, Text, Touch, View};
-use oxiflipper_firmware_apps::app;
+use oxiflipper_firmware_apps::{self as apps, app};
 use oxiflipper_kit::{
     About, Answer, App, BitShape, Both, Change, Drive, Group, I2cAddress, Language, Lasts, News, Origin, Part, Pin,
     Refusal, Right, Rights, Scene, SerialPort, SerialSettings, Shift, SpiMode, SpiSettings, With,
     signal::{Level, Pulse},
 };
 
-app!(Greedy, stack: 8192);
+app!(greedy, Greedy);
 
 struct Greedy {
     line: Line,
@@ -74,9 +73,8 @@ impl App for Greedy {
 
 /// The desk is right after the stack.
 fn desk() -> &'static mut [u8; DESK] {
-    let at = (&raw const STACK).addr() + size_of_val(&STACK);
     // SAFETY: it is this app's own, there is one thread, and nobody keeps it over a call.
-    unsafe { &mut *(at as *mut [u8; DESK]) }
+    unsafe { &mut *(apps::desk() as *mut [u8; DESK]) }
 }
 
 /// Asks with what is on the desk, and says how long the answer is.

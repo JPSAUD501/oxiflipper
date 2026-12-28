@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_kit::{Both, Trouble};
+use oxiflipper_kit::Both;
 
 pub struct Words {
     pub title: &'static str,
@@ -9,13 +9,11 @@ pub struct Words {
     pub new_game: &'static str,
     /// The field again, after the game.
     pub look: &'static str,
+    pub see: &'static str,
     pub settings: &'static str,
     pub help: &'static str,
     pub all_help: &'static str,
     pub paused: &'static str,
-    pub won: &'static str,
-    pub lost: &'static str,
-    pub new_best: &'static str,
     pub time: &'static str,
     pub best: &'static str,
     /// The settings are for the game after this one.
@@ -33,12 +31,6 @@ pub struct Words {
     pub has_lost: &'static str,
     pub makes: &'static str,
     pub ok: &'static str,
-    not_saved: &'static str,
-    no_card: &'static str,
-    full: &'static str,
-    protected: &'static str,
-    in_use: &'static str,
-    card_error: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -47,7 +39,8 @@ pub const WORDS: Both<Words> = Both {
         play: "Play",
         go_on: "Go on",
         new_game: "New game",
-        look: "See the field",
+        look: "The field",
+        see: "See",
         settings: "Settings",
         help: "How to play",
         all_help: "Open every tile that has no mine. The first one that you open never has one.\n\n\
@@ -58,9 +51,6 @@ pub const WORDS: Both<Words> = Both {
             With No guess on, every field can be solved by thinking.\n\n\
             After a game, an X is a flag that had no mine under it.",
         paused: "Paused",
-        won: "You won",
-        lost: "You lost",
-        new_best: "New best time",
         time: "Time",
         best: "Best",
         next_game: "Next game",
@@ -75,20 +65,15 @@ pub const WORDS: Both<Words> = Both {
         has_won: "You won",
         has_lost: "You lost",
         makes: "One moment",
-        ok: "OK: menu",
-        not_saved: "Not saved",
-        no_card: "No SD card",
-        full: "Card is full",
-        protected: "Read only",
-        in_use: "Card in use",
-        card_error: "Card error",
+        ok: "Menu",
     },
     portuguese: Words {
         title: "Campo Minado",
         play: "Jogar",
         go_on: "Continuar",
         new_game: "Novo jogo",
-        look: "Ver o campo",
+        look: "O campo",
+        see: "Ver",
         settings: "Ajustes",
         help: "Como jogar",
         all_help: "Abra todas as casas sem mina. A primeira nunca tem uma.\n\n\
@@ -99,9 +84,6 @@ pub const WORDS: Both<Words> = Both {
             Com Sem chute ligado, todo campo se resolve só pensando.\n\n\
             Depois do jogo, um X é uma bandeira que não tinha mina embaixo.",
         paused: "Em pausa",
-        won: "Você venceu",
-        lost: "Você perdeu",
-        new_best: "Novo recorde",
         time: "Tempo",
         best: "Recorde",
         next_game: "Próximo jogo",
@@ -116,28 +98,6 @@ pub const WORDS: Both<Words> = Both {
         has_won: "Venceu",
         has_lost: "Perdeu",
         makes: "Um momento",
-        ok: "OK: menu",
-        not_saved: "Não salvo",
-        no_card: "Sem cartão",
-        full: "Cartão cheio",
-        protected: "Só leitura",
-        in_use: "SD em uso",
-        card_error: "Erro no SD",
+        ok: "Menu",
     },
 };
-
-impl Words {
-    /// In rows of their own, because side by side they do not fit in portrait.
-    pub const fn not_saved(&self, trouble: Trouble) -> [&'static str; 2] {
-        let why = match trouble {
-            Trouble::NoCard => self.no_card,
-            Trouble::Full => self.full,
-            Trouble::Protected => self.protected,
-            Trouble::InUse => self.in_use,
-            Trouble::Taken | Trouble::Gone | Trouble::BadName | Trouble::NotAllowed | Trouble::Damaged => {
-                self.card_error
-            }
-        };
-        [self.not_saved, why]
-    }
-}

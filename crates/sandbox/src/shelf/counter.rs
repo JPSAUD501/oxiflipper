@@ -60,9 +60,16 @@ pub(super) enum Question {
     About(Target),
     Trust { key: Key, kin: Kin },
     Allow { key: Key, right: Right, is_allowed: bool },
-    Open(Key),
+    Open(Wanted),
     Install { from: Line, folder: Text<32>, is_unsigned: bool },
     Delete { key: Key, how: Delete },
+}
+
+/// A mod, and the file that the person opens it with.
+#[derive(Clone, PartialEq, Eq)]
+pub(super) struct Wanted {
+    pub key: Key,
+    pub file: Option<Line>,
 }
 
 #[derive(Clone)]
@@ -100,7 +107,13 @@ impl Question {
             Ask::Allow { key, right, is_allowed } => {
                 Self::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed }
             }
-            Ask::Open(key) => Self::Open((*key).clone()),
+            Ask::Open { key, file } => {
+                let file = match file {
+                    Some(file) => Some(Line::whole(file)?),
+                    None => None,
+                };
+                Self::Open(Wanted { key: (*key).clone(), file })
+            }
             Ask::Install { from, folder, is_unsigned, .. } => {
                 Self::Install { from: Line::whole(from)?, folder: Text::whole(folder)?, is_unsigned: *is_unsigned }
             }
@@ -138,6 +151,9 @@ fn is_among(of: &Among<'_>, record: &Record) -> bool {
         Among::All => true,
         Among::Folders(folders) => folders.iter().any(|folder| folder.eq_ignore_ascii_case(record.group())),
         Among::With(word) => has_word(record.name.as_str(), word) || has_word(record.purpose.as_str(), word),
+        Among::Keys(keys) => record.key().is_some_and(|key| keys.contains(&key)),
+        // No package says yet which files it opens.
+        Among::Opening(_) => false,
     }
 }
 

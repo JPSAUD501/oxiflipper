@@ -16,10 +16,12 @@ mod words;
 mod tests;
 
 use oxiflipper_arcade::{Arrows, Tilt, caught_up, number};
-use oxiflipper_design::{Action, Content, Detail, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step};
+use oxiflipper_design::{
+    Action, Content, Detail, Key, Line, List, Message, Picture, Row, Touch, Turn, View, step, within,
+};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Deed, Fault, Group, Language, License, Note, Origin, Pitch, Rgb, Scene, Step,
-    Trouble, With,
+    About, App, AtEnd, Both, Card, Change, Deed, GameOver, Group, Language, License, NotSaved, Note, Origin, Pitch,
+    Rgb, Scene, Step, Trouble, With,
 };
 
 use game::{Difficulty, Game, Went};
@@ -28,7 +30,7 @@ use words::{WORDS, Words};
 
 /// Milliseconds for each step, which is thirty of them in a second.
 const PACE: u32 = 33;
-/// For how long the end is seen before the list comes.
+/// For how long the hit is seen before the end comes.
 const LOOK: u32 = 800;
 /// With this many points a game is won for the dolphin, as in Momentum.
 const WIN: u32 = 15;
@@ -57,15 +59,12 @@ enum State {
     /// The last picture of a game.
     Hit {
         since: u32,
-        is_best: bool,
+        ending: GameOver,
     },
     Paused {
         selected: usize,
     },
-    Over {
-        selected: usize,
-        is_best: bool,
-    },
+    Over(GameOver),
 }
 
 #[derive(Clone, Copy)]
@@ -95,11 +94,12 @@ const END: &[Note] = &[LOW, REST, LOW, REST, LOW, REST, LOW, REST, LOW, REST, LO
 impl Quadrastic {
     /// The rows of the list, when nobody plays.
     fn entries(&self) -> impl Iterator<Item = Entry> + use<> {
-        let go_on = matches!(self.state, State::Paused { .. }).then_some(Entry::GoOn);
-        go_on
-            .into_iter()
-            .chain([Entry::NewGame, Entry::Score, Entry::Best, Entry::Settings])
-            .chain(self.trouble.map(Entry::NotSaved))
+        // Once it is over, what there is beside another game.
+        let rows: &[Entry] = match self.state {
+            State::Over(_) => &[Entry::Settings],
+            _ => &[Entry::GoOn, Entry::NewGame, Entry::Score, Entry::Best, Entry::Settings],
+        };
+        rows.iter().copied().chain(self.trouble.map(Entry::NotSaved))
     }
 
     fn rows_of_settings(&self) -> impl Iterator<Item = Setting> + use<> {
@@ -134,14 +134,15 @@ impl Quadrastic {
         }
     }
 
-    /// A game counts however it ended. Whether it is the best one.
-    fn count_game(&mut self, with: &mut With<'_>) -> bool {
-        let is_best = self.game.score > self.save.best;
-        if is_best {
-            (self.save.best, self.owes) = (self.game.score, true);
+    /// A game counts however it ended.
+    fn count_game(&mut self, with: &mut With<'_>) -> GameOver {
+        let (score, before) = (self.game.score, self.save.best);
+        if score > before {
+            (self.save.best, self.owes) = (score, true);
         }
         self.keep(with);
-        is_best && self.save.best == self.game.score
+        // The card may have come only now, with a better one.
+        GameOver::scored(score, if self.save.best > score { self.save.best } else { before })
     }
 
     /// What the person hears, sees and feels, for as many milliseconds as in Momentum.
@@ -171,11 +172,11 @@ impl Quadrastic {
             Went::On => Change::Progress,
             Went::Point => self.tell(POINT, Rgb::GREEN, 50, with),
             Went::Over => {
-                let is_best = self.count_game(with);
+                let ending = self.count_game(with);
                 if self.game.score >= WIN {
                     with.device.did(Deed::Won);
                 }
-                self.state = State::Hit { since: with.now, is_best };
+                self.state = State::Hit { since: with.now, ending };
                 self.tell(END, Rgb::RED, 120, with)
             }
         }
@@ -193,6 +194,10 @@ impl Quadrastic {
             Some(Setting::Sound) if changes => self.save.sound = !self.save.sound,
             Some(Setting::Vibration) if changes => self.save.vibration = !self.save.vibration,
             Some(Setting::Light) if changes => self.save.light = !self.save.light,
+            Some(Setting::NotSaved(_)) if is_ok => {
+                self.keep(with);
+                return NotSaved::tried_again(self.trouble.is_none());
+            }
             _ if is_ok => return Change::Stay,
             _ => {
                 self.settings = Some(step(selected, self.rows_of_settings().count(), touch));
@@ -224,12 +229,12 @@ impl Quadrastic {
         let best = self.save.best.max(self.game.score);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.entries().nth(at) {
             Some(Entry::GoOn) => show(Row::of(Action::press(words.go_on))),
-            // Who still plays when the game ends does not begin another one.
+            // It takes the place of the one that is there.
             Some(Entry::NewGame) => show(Row::of(Action::press(words.new_game).commits())),
             Some(Entry::Score) => show(Row::fact(words.score, number(self.game.score).as_str())),
             Some(Entry::Best) => show(Row::fact(words.best, number(best).as_str())),
             Some(Entry::Settings) => show(Row::of(Action::press(words.settings)).detail(Detail::More)),
-            Some(Entry::NotSaved(trouble)) => show(not_saved(trouble, language)),
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -249,16 +254,12 @@ impl Quadrastic {
                 show(Row::new(words.vibration, change).detail(Detail::Switch(self.save.vibration)));
             }
             Some(Setting::Light) => show(Row::new(words.light, change).detail(Detail::Switch(self.save.light))),
-            Some(Setting::NotSaved(trouble)) => show(not_saved(trouble, language)),
+            Some(Setting::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.rows_of_settings().count(), selected, row: &row, empty: None };
         show(&View::new(words.settings, Content::List(list)));
     }
-}
-
-fn not_saved(trouble: Trouble, language: Language) -> Row<'static> {
-    Row::fact(WORDS.of(language).not_saved, Fault::Card(trouble).message(language).heading)
 }
 
 impl App for Quadrastic {
@@ -328,8 +329,12 @@ impl App for Quadrastic {
                 show(&View::new(title.as_str(), Content::Drawing(&|canvas| draw::draw(&self.game, canvas))));
             }
             State::Paused { selected } => self.show_list(words.paused, selected, language, show),
-            State::Over { selected, is_best } => {
-                self.show_list(if is_best { words.new_best } else { words.over }, selected, language, show);
+            State::Over(ending) => {
+                let rows = self.entries().count();
+                match ending.more(rows) {
+                    Some(selected) => self.show_list(GameOver::more_title(language), selected, language, show),
+                    None => ending.show("Quadrastic", rows, self.trouble.map(NotSaved::Card), language, show),
+                }
             }
         }
     }
@@ -354,11 +359,17 @@ impl App for Quadrastic {
                 }
                 return Change::Stay;
             }
-            State::Paused { selected } | State::Over { selected, .. } if !is_ok => {
+            State::Paused { selected } if !is_ok => {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Over { selected, .. } => *selected,
+            State::Paused { selected } => within(*selected, count),
+            State::Over(ending) => match ending.touch(touch, is_ok, count) {
+                AtEnd::NewGame => return self.start(with),
+                AtEnd::Row(at) => at,
+                AtEnd::Aside(_) => return Change::Stay,
+                AtEnd::Screen(change) => return change,
+            },
         };
         match self.entries().nth(at) {
             Some(Entry::GoOn) => self.go_on(with),
@@ -369,6 +380,10 @@ impl App for Quadrastic {
             Some(Entry::Settings) => {
                 self.settings = Some(0);
                 Change::Opened
+            }
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                NotSaved::tried_again(self.trouble.is_none())
             }
             _ => Change::Stay,
         }
@@ -382,6 +397,9 @@ impl App for Quadrastic {
     fn back(&mut self, with: &mut With<'_>) -> Option<Change> {
         if self.settings.take().is_some() {
             return Some(Change::Returned);
+        }
+        if let State::Over(ending) = &mut self.state {
+            return ending.back();
         }
         self.is_playing().then(|| {
             self.pause(with);
@@ -409,7 +427,7 @@ impl App for Quadrastic {
     fn pause(&mut self, _with: &mut With<'_>) {
         match self.state {
             State::Playing => self.state = State::Paused { selected: 0 },
-            State::Hit { is_best, .. } => self.state = State::Over { selected: 0, is_best },
+            State::Hit { ending, .. } => self.state = State::Over(ending),
             _ => {}
         }
     }

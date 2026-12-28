@@ -1,0 +1,32 @@
+[package]
+name = "oxiflipper-led"
+description = "The apps that Flipper's phone app and qFlipper lead with the old messages, on the areas of the device"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-link.workspace = true
+oxiflipper-protocol.workspace = true
+oxiflipper-ui.workspace = true
+
+[dev-dependencies]
+oxiflipper-area-home = { path = "../../areas/home" }
+oxiflipper-area-ibutton = { path = "../../areas/ibutton" }
+oxiflipper-area-infrared = { path = "../../areas/infrared" }
+oxiflipper-area-subghz = { path = "../../areas/subghz" }
+oxiflipper-catalog = { path = "../catalog", features = ["begun"] }
+oxiflipper-client = { path = "../client" }
+oxiflipper-files.workspace = true
+oxiflipper-ibutton = { path = "../../protocols/ibutton" }
+oxiflipper-ports.workspace = true
+oxiflipper-pretend = { path = "../pretend" }
+oxiflipper-storage.workspace = true
+oxiflipper-subghz = { path = "../../protocols/subghz" }
+prost = "0.14"
+
+[lints]
+workspace = true

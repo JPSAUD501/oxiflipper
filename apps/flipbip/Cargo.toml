@@ -15,9 +15,7 @@ oxiflipper-files.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-qr.workspace = true
-ripemd = { version = "0.2", default-features = false }
 sha2 = { version = "0.11", default-features = false, features = ["zeroize"] }
-sha3 = { version = "0.11", default-features = false }
 zeroize = { version = "1.9", default-features = false }
 
 [dev-dependencies]

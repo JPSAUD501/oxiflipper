@@ -16,7 +16,7 @@ use oxiflipper_protocol::oxi::{FindSave, FindStateOwner, ProblemCode, Reply, Req
 use oxiflipper_storage::{Fault, Stamp, Storage};
 use oxiflipper_ui::{Beside, Ending, Language, Order, SdCard, Ticket, Told};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

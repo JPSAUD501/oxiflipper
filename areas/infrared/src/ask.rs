@@ -12,8 +12,8 @@ use oxiflipper_signal::Carrier;
 use crate::{
     Gave, Held, Infrared, Options, REMOTE,
     button::Kind,
-    keys::{Keys, Learned, Mark, Names},
-    screen::{Asked, Goal, Screen, Wanted},
+    keys::{Keys, Learned, Names},
+    screen::{Asked, Screen, Wanted},
     work::{Edit, Given, HearAs, How, Lengths, ROWS, Which},
 };
 
@@ -112,62 +112,73 @@ fn sending(asked: &InfraredSend<'_>) -> Result<Screen> {
 }
 
 impl Infrared {
-    pub fn asked(request: &Request<'_>, options: &Options) -> Result<Self> {
-        let of = |path| Ok(Self::of(whole(path, ProblemCode::Invalid)?, Goal::Leave).with(options));
-        let operation = request.operation();
-        let gave = Gave { operation, ..Gave::default() };
-        let area = match request {
+    /// Fills a new area with what is asked for, where it is: it is too large to be made on the stack.
+    pub fn asked(&mut self, request: &Request<'_>, options: &Options) -> Result<()> {
+        self.goes_by(options);
+        match request {
             Request::SignalSend(asked) => {
                 let what = Wanted::Named(whole(asked.button, ProblemCode::NotFound)?);
-                Self { screen: Screen::Sending { what, how: How::Times(asked.times.max(1)) }, ..of(asked.path)? }
+                let how = if asked.is_held { How::Held } else { How::Times(asked.times.max(1)) };
+                self.screen = Screen::Sending { what, how };
+                self.points_to(asked.path)?;
             }
             Request::InfraredFacts(asked) => {
                 let name = whole(asked.button, ProblemCode::NotFound)?;
-                Self { screen: Screen::Asked(Asked::List { name, from: asked.from }), ..of(asked.path)? }
+                self.screen = Screen::Asked(Asked::List { name, from: asked.from });
+                self.points_to(asked.path)?;
             }
             Request::InfraredLibraries(asked) => {
-                Self { screen: Screen::Asked(Asked::Libraries { from: asked.from.max(1) }), ..of("")? }
+                self.screen = Screen::Asked(Asked::Libraries { from: asked.from.max(1) });
+                self.keys = Keys::Saved(Names::default());
             }
-            Request::InfraredSend(asked) => Self { screen: sending(asked)?, ..of("")? },
+            Request::InfraredSend(asked) => {
+                self.screen = sending(asked)?;
+                self.keys = Keys::Saved(Names::default());
+            }
             Request::InfraredTry(asked) => {
-                let mut names = Names::default();
-                // Nobody counted them.
-                names.push(name(asked.button)?, Mark::Group(0));
                 let from = asked.from.max(1);
                 let to = Some(asked.to).filter(|to| *to > 0);
                 if to.is_some_and(|to| to < from) {
                     return Err(ProblemCode::Invalid);
                 }
-                let screen = Screen::Trying { at: 0, from, sent: from - 1, to, model: Line::default() };
-                Self { screen, keys: Keys::Library(names), ..of(asked.path)? }
+                self.screen = Screen::Trying { at: 0, from, sent: from - 1, to, model: Line::default() };
+                self.points_to(asked.path)?;
+                self.keys = Keys::Library(Names::of_group(name(asked.button)?));
             }
             Request::InfraredListen(asked) => {
-                let area = of("")?;
-                let hear_as = match asked.hear_as {
-                    InfraredListenHearAs::Chosen => area.hear_as,
-                    InfraredListenHearAs::Automatic => HearAs::Automatic,
-                    InfraredListenHearAs::Known => HearAs::Known,
-                    InfraredListenHearAs::Raw => HearAs::Raw,
-                };
-                let most = u8::try_from(asked.count.max(1)).ok().filter(|most| usize::from(*most) <= Learned::EXTRA);
-                let most = Some(most.ok_or(ProblemCode::Invalid)?);
-                let keys = Keys::Learned(Learned::new(Kind::Any));
-                Self { screen: Self::listen(0), keys, hear_as, most, ..area }
-            }
-            Request::InfraredSave(asked) => {
-                if !asked.path.ends_with(REMOTE) {
-                    return Err(ProblemCode::Invalid);
+                match asked.hear_as {
+                    InfraredListenHearAs::Chosen => {}
+                    InfraredListenHearAs::Automatic => self.hear_as = HearAs::Automatic,
+                    InfraredListenHearAs::Known => self.hear_as = HearAs::Known,
+                    InfraredListenHearAs::Raw => self.hear_as = HearAs::Raw,
                 }
-                let (screen, keys) = (Screen::Asked(Asked::Edit(0)), Keys::Asked(insert(asked)?));
-                Self { screen, keys, ..of(asked.path)? }
+                let most = u8::try_from(asked.count.max(1)).ok().filter(|most| usize::from(*most) <= Learned::EXTRA);
+                self.most = Some(most.ok_or(ProblemCode::Invalid)?);
+                self.screen = Self::listen(0);
+                self.keys = Keys::Learned(Learned::new(Kind::Any));
+            }
+            Request::InfraredSave(asked) if !asked.path.ends_with(REMOTE) => return Err(ProblemCode::Invalid),
+            Request::InfraredSave(asked) => {
+                self.screen = Screen::Asked(Asked::Edit(0));
+                self.path = whole(asked.path, ProblemCode::Invalid)?;
+                self.keys = Keys::Asked(insert(asked)?);
             }
             Request::InfraredEdit(asked) => {
-                let (screen, keys) = (Screen::Asked(Asked::Edit(asked.revision)), Keys::Asked(edit(asked)?));
-                Self { screen, keys, ..of(asked.path)? }
+                self.screen = Screen::Asked(Asked::Edit(asked.revision));
+                self.path = whole(asked.path, ProblemCode::Invalid)?;
+                self.keys = Keys::Asked(edit(asked)?);
             }
             _ => return Err(ProblemCode::Unsupported),
-        };
-        Ok(Self { gave, ..area })
+        }
+        self.gave.operation = request.operation();
+        Ok(())
+    }
+
+    /// The remote or the library at this path. Its buttons are not known yet.
+    fn points_to(&mut self, path: &str) -> Result<()> {
+        self.path = whole(path, ProblemCode::Invalid)?;
+        self.keys = Keys::Saved(Names::default());
+        Ok(())
     }
 }
 

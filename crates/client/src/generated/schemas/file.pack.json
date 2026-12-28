@@ -1,0 +1,40 @@
+{
+  "name": "file.pack",
+  "description": "Puts a file, or a folder with all that is in it, into a new .tar archive, which \"file.unpack\" opens. It is not packed any smaller. When it stops halfway, nothing of the archive is left.",
+  "effect": "CHANGES",
+  "longestMs": 1800000,
+  "isPlanned": true,
+  "tool": "files_write",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "path": {
+        "type": "string",
+        "maxLength": 255
+      },
+      "to": {
+        "type": "string",
+        "maxLength": 255,
+        "description": "The whole path of the archive, with its name."
+      }
+    },
+    "required": [
+      "path",
+      "to"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "files": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295
+      }
+    },
+    "required": [
+      "files"
+    ]
+  }
+}

@@ -21,6 +21,8 @@ pub struct Words {
     full: &'static str,
     /// In the order of [`Function::ALL`].
     about: [&'static str; Function::ALL.len()],
+    pi: &'static str,
+    e: &'static str,
     last_answer: &'static str,
 }
 
@@ -58,6 +60,8 @@ pub const WORDS: Both<Words> = Both {
             "Ways to pick r of n",
             "Ways to order r of n",
         ],
+        pi: "3.14159…",
+        e: "2.71828…",
         last_answer: "Last answer",
     },
     portuguese: Words {
@@ -79,7 +83,7 @@ pub const WORDS: Both<Words> = Both {
             "Arco seno",
             "Arco cosseno",
             "Arco tangente",
-            "Ângulo de (y, x)",
+            "Ângulo de (y; x)",
             "Seno hiperbólico",
             "Cosseno hiperbólico",
             "Tangente hiperbólica",
@@ -93,6 +97,8 @@ pub const WORDS: Both<Words> = Both {
             "Escolhas de r em n",
             "Ordens de r em n",
         ],
+        pi: "3,14159…",
+        e: "2,71828…",
         last_answer: "Última resposta",
     },
 };
@@ -118,8 +124,8 @@ impl Words {
     pub fn about(&self, token: Token) -> &'static str {
         match token {
             Token::Function(function) => self.about[function as usize],
-            Token::Pi => "3.14159…",
-            Token::E => "2.71828…",
+            Token::Pi => self.pi,
+            Token::E => self.e,
             _ => self.last_answer,
         }
     }
