@@ -32,6 +32,7 @@ oxiflipper-area-mods = { path = "../../areas/mods" }
 oxiflipper-area-pins = { path = "../../areas/pins" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
+oxiflipper-operations = { path = "../../crates/operations" }
 oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true

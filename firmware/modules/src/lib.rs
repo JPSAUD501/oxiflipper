@@ -8,6 +8,7 @@
 
 #[macro_use]
 mod list;
+pub mod commands;
 mod entry;
 #[cfg(feature = "code")]
 mod panic;
