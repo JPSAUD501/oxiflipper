@@ -2,9 +2,8 @@
 
 //! Apps that are a reader or a card down to the single frame, and what an app says of a card without being open.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::common;
+use crate::plain;
 
 use oxiflipper_design::{Fact, Key};
 use oxiflipper_kit::{

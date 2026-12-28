@@ -698,7 +698,8 @@ fn sign_at(text: &str, end: usize) -> &'static str {
         return "";
     }
     let has_space = line.len() + after.len() < text.len();
-    let joins = matches!(line.as_bytes().last(), Some(b'_' | b'-' | b'/' | b'.')) || after.as_bytes().first() == Some(&b'.');
+    let joins =
+        matches!(line.as_bytes().last(), Some(b'_' | b'-' | b'/' | b'.')) || after.as_bytes().first() == Some(&b'.');
     match (has_space, joins) {
         (true, true) => SEEN_SPACE,
         (false, false) => SPLIT,

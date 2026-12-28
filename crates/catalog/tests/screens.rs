@@ -13,7 +13,7 @@ use oxiflipper_ui::{
     options::{Kind, Number, Rgb, Setting, Unset},
 };
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
@@ -169,29 +169,26 @@ fn a_program_reads_what_the_person_sees() {
 
 #[test]
 fn a_program_can_choose_whatever_it_reads() {
-    let mut nodes = Vec::new();
-    System::scenes(&mut |_, system| {
-        let mut device = Device::new(system, Turn::Landscape, Language::English);
-        nodes.push(device.shell.look(0).lend(|screen| match screen.content {
-            ScreenContent::Rows(rows) => rows.rows.iter().map(|row| row.node).filter(|node| *node != 0).collect(),
-            _ => Vec::new(),
-        }));
-    });
-    for (at, nodes) in nodes.into_iter().enumerate() {
-        for node in nodes {
-            let mut scene = 0;
-            System::scenes(&mut |words, system| {
-                if scene == at {
-                    let mut device = Device::new(system, Turn::Landscape, Language::English);
-                    let look = device.shell.look(0);
-                    let done = device.shell.choose(look.revision(), node);
-                    // What is for the person alone is refused, in whatever way a program asks for it.
-                    let is_for_person = done == Err(ProblemCode::Refused)
-                        && device.shell.press_key(0, Key::Ok, false) == Err(ProblemCode::Refused);
-                    assert!(done.is_ok() || is_for_person, "{} {words}, {node}: {done:?}", look.name());
-                }
-                scene += 1;
+    // To choose uses up a scene, so each time that all of them are made takes one more row of each.
+    for at in 0.. {
+        let mut is_over = true;
+        System::scenes(&mut |words, system| {
+            let mut device = Device::new(system, Turn::Landscape, Language::English);
+            let look = device.shell.look(0);
+            let node = look.lend(|screen| match screen.content {
+                ScreenContent::Rows(rows) => rows.rows.iter().map(|row| row.node).filter(|node| *node != 0).nth(at),
+                _ => None,
             });
+            let Some(node) = node else { return };
+            is_over = false;
+            let done = device.shell.choose(look.revision(), node);
+            // What is for the person alone is refused, in whatever way a program asks for it.
+            let is_for_person = done == Err(ProblemCode::Refused)
+                && device.shell.press_key(0, Key::Ok, false) == Err(ProblemCode::Refused);
+            assert!(done.is_ok() || is_for_person, "{} {words}, {node}: {done:?}", look.name());
+        });
+        if is_over {
+            break;
         }
     }
 }

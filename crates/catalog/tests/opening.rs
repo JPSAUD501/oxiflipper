@@ -22,8 +22,8 @@ use oxiflipper_subghz::{Code, Protocol};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 use oxiflipper_update::Workspace;
 
-mod device;
-mod shelf;
+use crate::device;
+use crate::shelf;
 
 use device::Device;
 use shelf::Pretend;

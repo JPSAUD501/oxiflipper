@@ -18,9 +18,8 @@ use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_u2f::{ChipFault, Hid, Packet};
 use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, SdCard, Told, Work as _, settings::LockAfter};
 
-#[path = "../../../protocols/u2f/tests/support/mod.rs"]
-mod chip;
-mod device;
+use crate::chip;
+use crate::device;
 
 use chip::Software;
 use device::{Device, System};
