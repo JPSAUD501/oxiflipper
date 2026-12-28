@@ -67,6 +67,7 @@ type Rows = Window<Listed, 14>;
 enum Under {
     Groups,
     List,
+    Manage,
     Item,
     /// Another area.
     Nothing,
@@ -265,6 +266,7 @@ impl Mods {
         self.screen = match under {
             Under::Groups => Screen::Groups,
             Under::List => Screen::List,
+            Under::Manage => Screen::Manage,
             Under::Item => Screen::Item { selected: 0 },
             Under::Nothing => return Step::Leave,
         };
@@ -289,7 +291,12 @@ impl Mods {
             Screen::Item { .. }
             | Screen::Rights { .. }
             | Screen::Delete { .. }
-            | Screen::Details { is_alone: false, .. } => Under::Item,
+            | Screen::Details { is_alone: false, .. } => match (&self.known, self.window.count()) {
+                (Some(_), _) => Under::Item,
+                // The page of a mod that nobody could read would only look for it again.
+                (None, Some(_)) => Under::Manage,
+                (None, None) => Under::Nothing,
+            },
             Screen::Deleting { under, .. } | Screen::Deleted { under, .. } => under,
             _ => Under::Nothing,
         }
@@ -500,7 +507,7 @@ impl Mods {
                 match (self.file(), count, self.window.get(0)) {
                     (Some(_), 0, _) => return Step::NotOpened(ProblemCode::NotFound),
                     // With only one there is nothing to choose.
-                    (Some(_), 1, Some(listed @ Listed { key: Key::Mod(_), .. })) => {
+                    (Some(_), 1, Some(listed @ Listed { key: Key::Mod(_), .. })) if is_first => {
                         let listed = listed.clone();
                         self.take(&listed);
                         return self.start(Under::Nothing, How::Asking);
@@ -773,9 +780,9 @@ impl Area for Mods {
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.screen {
-            // It stays as it was.
+            // It can be written down already, and reading it again says so.
             Screen::Rights { change: change @ Some(_), .. } => {
-                *change = None;
+                (*change, self.known) = (None, None);
                 Change::Moved.into()
             }
             Screen::Opening { under, .. } => {
@@ -854,7 +861,7 @@ impl Area for Mods {
                 match &mut self.screen {
                     Screen::Item { .. } => self.known = None,
                     // What they said yes to is over, and only a key says it again.
-                    Screen::Rights { change, .. } => *change = None,
+                    Screen::Rights { change, .. } if change.is_some() => (*change, self.known) = (None, None),
                     Screen::Opening { how, .. } => *how = How::Asking,
                     _ => {}
                 }

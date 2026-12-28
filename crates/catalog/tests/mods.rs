@@ -191,6 +191,17 @@ fn one_that_does_not_run_says_why() {
 }
 
 #[test]
+fn back_leaves_the_page_of_a_mod_that_is_gone() {
+    let mut port = Port::in_games();
+    port.press(&[Button::Up, Button::Ok]);
+    port.shelf.items.borrow_mut().remove(0);
+    port.press(&[Button::Ok]);
+    assert_eq!(port.screen(), "mods.problem");
+    port.press(&[Button::Back]);
+    assert_eq!(port.screen(), "mods.manage");
+}
+
+#[test]
 fn a_card_that_goes_in_again_brings_the_list_back() {
     let mut port = Port::new();
     port.shelf.has_card.set(false);
