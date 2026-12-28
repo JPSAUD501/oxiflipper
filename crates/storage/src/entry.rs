@@ -6,7 +6,8 @@ use crate::{
     Error, Stamp,
     blocks::BLOCK,
     names::{SMALL_ENDING, SMALL_NAME, Short, from_code_page},
-    shape::{Chain, Shape, long, wide, word},
+    numbers::{long, put_word, wide, word},
+    shape::{Chain, Shape},
 };
 
 pub(crate) const ENTRY: usize = 32;
@@ -230,7 +231,7 @@ impl<'a> NewSet<'a> {
             head[1] = 1 + length.div_ceil(PER_LETTERS) as u8;
             stream[0] = STREAM;
             stream[3] = length as u8;
-            stream[4..6].copy_from_slice(&sum.to_le_bytes());
+            put_word(&mut stream, 4, sum.into());
         } else {
             head[..11].copy_from_slice(&short.letters);
             head[12] = short.small;
@@ -238,7 +239,7 @@ impl<'a> NewSet<'a> {
         let mut set = Self { name, head, stream, is_exfat, count: Self::needs(shape, name, &short) };
         if is_exfat {
             let sum = (0..set.count).fold(0, |sum, number| set_sum(sum, &set.entry(number), number == 0));
-            set.head[2..4].copy_from_slice(&sum.to_le_bytes());
+            put_word(&mut set.head, 2, sum.into());
         }
         set
     }
@@ -280,7 +281,7 @@ impl<'a> NewSet<'a> {
         let mut letters = self.name.encode_utf16().skip((part - 1) * PER_LONG).map(Some).chain([Some(0)]);
         for at in PLACES.map(usize::from) {
             let letter = letters.next().flatten().unwrap_or(0xffff);
-            entry[at..at + 2].copy_from_slice(&letter.to_le_bytes());
+            put_word(&mut entry, at, letter.into());
         }
         entry
     }

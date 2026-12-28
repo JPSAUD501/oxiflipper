@@ -5,7 +5,8 @@
 use crate::{
     Error, Storage,
     blocks::{BLOCK, Block, Blocks},
-    shape::{Chain, Shape, System, long, word},
+    numbers::{long, word},
+    shape::{Chain, Shape, System},
 };
 
 /// The numbers from here on end a chain of FAT12.

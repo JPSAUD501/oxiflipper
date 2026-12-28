@@ -3,6 +3,7 @@
 //! What the first blocks of a card say about it: which system, and where everything is.
 
 use crate::blocks::{BLOCK, Block};
+use crate::numbers::{long, word};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum System {
@@ -54,18 +55,6 @@ pub(crate) struct Shape {
     pub bitmap: u32,
     pub letters: Chain,
     pub letters_length: u32,
-}
-
-pub(crate) fn word(block: &[u8], at: usize) -> u32 {
-    u32::from(u16::from_le_bytes([block[at], block[at + 1]]))
-}
-
-pub(crate) fn long(block: &[u8], at: usize) -> u32 {
-    word(block, at) | word(block, at + 2) << 16
-}
-
-pub(crate) fn wide(block: &[u8], at: usize) -> u64 {
-    u64::from(long(block, at)) | u64::from(long(block, at + 4)) << 32
 }
 
 /// Where the partitions of a card start, when its first block is a table of them.

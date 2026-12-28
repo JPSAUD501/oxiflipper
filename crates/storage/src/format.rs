@@ -10,6 +10,7 @@ use crate::{
     blocks::{BLOCK, Block, Blocks},
     entry::{BITMAP, CASES, ENTRY},
     names::Table,
+    numbers::{put, put_long, put_wide, put_word},
     shape::System,
     storage::{COUNT_MARKS, label_entry},
     table::PIECE,
@@ -103,8 +104,8 @@ impl Layout {
         };
         // Cylinders are not used, and this is how that is said.
         put(&mut block, 446, &[0, 0xfe, 0xff, 0xff, kind, 0xfe, 0xff, 0xff]);
-        put(&mut block, 454, &self.at.to_le_bytes());
-        put(&mut block, 458, &self.total.to_le_bytes());
+        put_long(&mut block, 454, self.at);
+        put_long(&mut block, 458, self.total);
         put(&mut block, 510, &SIGNED);
         block
     }
@@ -115,30 +116,30 @@ impl Layout {
         put(&mut block, 0, &[0xeb, if is_32 { 0x58 } else { 0x3c }, 0x90]);
         // Some readers only trust a card that says this.
         put(&mut block, 3, b"MSDOS5.0");
-        put(&mut block, 11, &(BLOCK as u16).to_le_bytes());
+        put_word(&mut block, 11, BLOCK as u32);
         put(&mut block, 13, &[1 << self.shift]);
-        put(&mut block, 14, &(self.table as u16).to_le_bytes());
+        put_word(&mut block, 14, self.table);
         put(&mut block, 16, &[TABLES as u8]);
         put(&mut block, 21, &[0xf8]);
         put(&mut block, 24, &[63, 0, 255, 0]);
-        put(&mut block, 28, &self.at.to_le_bytes());
+        put_long(&mut block, 28, self.at);
         match u16::try_from(self.total) {
-            Ok(total) if !is_32 => put(&mut block, 19, &total.to_le_bytes()),
-            _ => put(&mut block, 32, &self.total.to_le_bytes()),
+            Ok(total) if !is_32 => put_word(&mut block, 19, total.into()),
+            _ => put_long(&mut block, 32, self.total),
         }
         let more = if is_32 {
-            put(&mut block, 36, &self.table_length.to_le_bytes());
-            put(&mut block, 44, &2u32.to_le_bytes());
+            put_long(&mut block, 36, self.table_length);
+            put_long(&mut block, 44, 2);
             // The count of what is free, and the copy of this block.
             put(&mut block, 48, &[1, 0, 6, 0]);
             64
         } else {
-            put(&mut block, 17, &(ROOT_ENTRIES as u16).to_le_bytes());
-            put(&mut block, 22, &(self.table_length as u16).to_le_bytes());
+            put_word(&mut block, 17, ROOT_ENTRIES);
+            put_word(&mut block, 22, self.table_length);
             36
         };
         put(&mut block, more, &[0x80, 0, 0x29]);
-        put(&mut block, more + 3, &serial.to_le_bytes());
+        put_long(&mut block, more + 3, serial);
         put(&mut block, more + 7, label);
         put(
             &mut block,
@@ -158,11 +159,11 @@ impl Layout {
         let mut block = [0; BLOCK];
         put(&mut block, 0, &[0xeb, 0x76, 0x90]);
         put(&mut block, 3, b"EXFAT   ");
-        put(&mut block, 64, &u64::from(self.at).to_le_bytes());
-        put(&mut block, 72, &u64::from(self.total).to_le_bytes());
+        put_wide(&mut block, 64, self.at.into());
+        put_wide(&mut block, 72, self.total.into());
         let root = 2 + self.bitmap_clusters() + 1;
         for (n, value) in [self.table, self.table_length, self.heap, self.clusters, root, serial].iter().enumerate() {
-            put(&mut block, 80 + 4 * n, &value.to_le_bytes());
+            put_long(&mut block, 80 + 4 * n, *value);
         }
         // Version 1.0, blocks of 512 bytes, one table, and nobody knows how full it is.
         put(&mut block, 104, &[0, 1, 0, 0, 9, self.shift as u8, 1, 0x80, 0xff]);
@@ -183,10 +184,10 @@ impl Layout {
             // The copy of the first three.
             6..=8 if is_32 => return self.fat_block(block - 6, serial, label),
             1 if is_32 => {
-                put(&mut bytes, 0, &COUNT_MARKS.0.to_le_bytes());
-                put(&mut bytes, 484, &COUNT_MARKS.1.to_le_bytes());
-                put(&mut bytes, 488, &(self.clusters - 1).to_le_bytes());
-                put(&mut bytes, 492, &3u32.to_le_bytes());
+                put_long(&mut bytes, 0, COUNT_MARKS.0);
+                put_long(&mut bytes, 484, COUNT_MARKS.1);
+                put_long(&mut bytes, 488, self.clusters - 1);
+                put_long(&mut bytes, 492, 3);
                 put(&mut bytes, 510, &SIGNED);
             }
             2 if is_32 => put(&mut bytes, 510, &SIGNED),
@@ -237,10 +238,6 @@ impl Layout {
             if n + 1 < bitmap { n + 3 } else { u32::MAX }
         }))
     }
-}
-
-fn put(block: &mut [u8], at: usize, bytes: &[u8]) {
-    block[at..at + bytes.len()].copy_from_slice(bytes);
 }
 
 /// The blocks that are not zeros, in their order: which one comes, and those that are written now.
@@ -441,14 +438,14 @@ impl<B: Blocks> Storage<B> {
             }
             if let Some(entry) = entries.next() {
                 entry[0] = BITMAP;
-                put(entry, 20, &2u32.to_le_bytes());
-                put(entry, 24, &u64::from(layout.clusters.div_ceil(8)).to_le_bytes());
+                put_long(entry, 20, 2);
+                put_wide(entry, 24, layout.clusters.div_ceil(8).into());
             }
             if let Some(entry) = entries.next() {
                 entry[0] = CASES;
-                put(entry, 4, &Table::SUM.to_le_bytes());
-                put(entry, 20, &(2 + bitmap).to_le_bytes());
-                put(entry, 24, &u64::from(Table::LENGTH).to_le_bytes());
+                put_long(entry, 4, Table::SUM);
+                put_long(entry, 20, 2 + bitmap);
+                put_wide(entry, 24, Table::LENGTH.into());
             }
         })
         .await?;
