@@ -123,6 +123,8 @@ pub struct Favorites {
 }
 
 impl Default for Favorites {
+    // The shell is made around it, on the deepest way through the stack. A call of its own takes 1 KB more there.
+    #[inline(always)]
     fn default() -> Self {
         Self { ids: [0; Self::MOST], count: 0, edits: [const { None }; WAITING], is_there: false, is_cut: false }
     }
