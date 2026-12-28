@@ -2,9 +2,7 @@
 
 //! What the device is to a computer or a phone, and the terminal.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::{HOLD, Key};
 use oxiflipper_kit::{

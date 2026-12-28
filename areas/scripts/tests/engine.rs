@@ -583,9 +583,10 @@ loop.run();"#;
 fn a_script_can_count_on_what_require_gives_and_on_nothing_else() {
     let source =
         br#"print(doesSdkSupport(["baseline", "gui-widget", "gui-textinput-illegalsymbols", "notification-custom"]));
+print(doesSdkSupport(["blebeacon", "i2c", "usbdisk", "usbdisk-createimage", "gpio-pwm", "serial-framing", "gui-widget-extras"]));
 print(doesSdkSupport(["subghz"]), doesSdkSupport(["storage-virtual"]), doesSdkSupport(["ffi"]));
 print(require("@next-flip/fz-sdk-mntm/math") === require("math"), require("oxiflipper/math") === require("math"));"#;
-    assert_eq!(outcome(&[(ON_CARD, source)]), ("true\nfalse true false\ntrue true".into(), None));
+    assert_eq!(outcome(&[(ON_CARD, source)]), ("true\ntrue\nfalse true false\ntrue true".into(), None));
 }
 
 #[test]

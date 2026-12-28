@@ -11,7 +11,7 @@ use oxiflipper_protocol::{
 };
 use oxiflipper_ui::{Arrival, LENT_PICTURE, Language};
 
-mod device;
+use crate::device;
 
 use device::Device;
 

@@ -26,7 +26,7 @@ use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Told};
 use oxiflipper_update::Workspace;
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 

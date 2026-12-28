@@ -26,7 +26,7 @@ use oxiflipper_ui::{
     App as _, By, Ending, Language, OPEN, Order, Place, SdCard, Target, Ticket, Told, Work as _, settings::Units,
 };
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 

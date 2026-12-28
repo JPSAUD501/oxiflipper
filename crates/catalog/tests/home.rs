@@ -31,7 +31,7 @@ use oxiflipper_ui::{
     settings::{Menu, NextOne, OpensOn},
 };
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

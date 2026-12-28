@@ -133,6 +133,15 @@ fn who_has_the_pins_is_named() {
 }
 
 #[test]
+fn a_pin_that_a_script_cannot_have_is_an_error() {
+    let wrong = |pin: &str| outcome(&room(), &format!("require(\"gpio\").get({pin});")).1.map(|wrong| wrong.0);
+    // One that is not there, one of 5 V, the two of a debugger, and what is no pin at all.
+    for pin in ["\"PZ9\"", "1", "10", "\"PA13\"", "\"PA14\"", "{}"] {
+        assert_eq!(wrong(pin), Some(Fault::BadArgument(0)), "{pin}");
+    }
+}
+
+#[test]
 fn a_script_whose_page_does_not_name_the_pins_does_not_get_them() {
     let room = room();
     let mut stage = Stage::new(&room, &[(ON_CARD, br#"require("gpio").get(7).init({ direction: "out" });"#)]);
@@ -190,7 +199,7 @@ fn what_a_serial_port_hears_is_read_in_every_way() {
         let loop = require("event_loop");
         serial.setup("usart", 9600, { dataBits: "7", parity: "odd", stopBits: "1.5" });
         print(serial.read(3, 100));
-        serial.write("ok ", 33, [1, 2], new Uint8Array([3, 4]));
+        serial.write("", "ok ", 33, [1, 2], new Uint8Array([3, 4]));
         print(serial.read(3), serial.readln(), serial.readln(), serial.readAny());
         print(serial.expect([[120, 121], [122]], 50), serial.readAny(10));
         loop.subscribe(serial.data, () => { print("heard", serial.readAny(0)); serial.end(); loop.stop(); });
@@ -258,6 +267,28 @@ fn a_chip_that_is_not_there_is_no_error() {
     assert_eq!(text, "false false false undefined");
     assert_eq!(wrong, Some((Fault::BadArgument(1), String::new())));
     assert!(room.device.header.is_free());
+}
+
+#[test]
+fn i2c_says_which_argument_it_cannot_use() {
+    let wrong = |call: &str| outcome(&room(), &format!("require(\"i2c\").{call};")).1.map(|wrong| wrong.0);
+    for (call, at) in [
+        ("write(0xa0, [])", 1),
+        ("write(0xa0, [1, 256])", 1),
+        ("write(0xa0, [1, \"2\"])", 1),
+        ("read(0xa0, 0)", 1),
+        ("writeRead(0xa0, [1], 0)", 2),
+    ] {
+        assert_eq!(wrong(call), Some(Fault::BadArgument(at)), "{call}");
+    }
+    for (call, at) in [
+        ("isDeviceReady(\"a0\")", 0),
+        ("write(0xa0, \"text\")", 1),
+        ("read(0xa0, \"2\")", 1),
+        ("read(0xa0, 2, \"long\")", 2),
+    ] {
+        assert!(matches!(wrong(call), Some(Fault::WrongArgument { index, .. }) if index == at), "{call}");
+    }
 }
 
 /// What a computer with this layout reads, with the names of the keys that are no letters. Each has to be let go before the
@@ -352,6 +383,63 @@ fn keys_have_the_places_of_the_layout_and_stay_down_until_they_are_let_go() {
     assert_eq!(held[5..], [(5, vec![0x4c]), (0, vec![]), (0, vec![4, 5, 6, 7, 8, 9])]);
 }
 
+/// The names of Momentum's scripts, with the modifiers and the number of the key that a computer hears.
+#[test]
+fn every_name_of_a_key_is_the_key_that_it_says() {
+    let mut names: Vec<(String, u8, u8)> = [
+        ("CTRL", 1, 0),
+        ("SHIFT", 2, 0),
+        ("ALT", 4, 0),
+        ("GUI", 8, 0),
+        ("ENTER", 0, 0x28),
+        ("ESC", 0, 0x29),
+        ("BACKSPACE", 0, 0x2a),
+        ("TAB", 0, 0x2b),
+        ("SPACE", 0, 0x2c),
+        ("CAPSLOCK", 0, 0x39),
+        ("PRINTSCREEN", 0, 0x46),
+        ("SCROLLLOCK", 0, 0x47),
+        ("PAUSE", 0, 0x48),
+        ("INSERT", 0, 0x49),
+        ("HOME", 0, 0x4a),
+        ("PAGEUP", 0, 0x4b),
+        ("DELETE", 0, 0x4c),
+        ("END", 0, 0x4d),
+        ("PAGEDOWN", 0, 0x4e),
+        ("RIGHT", 0, 0x4f),
+        ("LEFT", 0, 0x50),
+        ("DOWN", 0, 0x51),
+        ("UP", 0, 0x52),
+        ("NUMLOCK", 0, 0x53),
+        ("NUM0", 0, 0x62),
+        ("MENU", 0, 0x65),
+        ("a", 0, 0x04),
+        ("A", 2, 0x04),
+    ]
+    .map(|(name, modifiers, key)| (name.to_owned(), modifiers, key))
+    .into();
+    names.extend((1..=12).map(|number| (format!("F{number}"), 0, 0x39 + number)));
+    names.extend((13..=24).map(|number| (format!("F{number}"), 0, 0x5b + number)));
+    names.extend((1..=9).map(|number| (format!("NUM{number}"), 0, 0x58 + number)));
+
+    let room = room();
+    room.device.keyboard.connect();
+    let all = names.iter().map(|name| name.0.as_str()).collect::<Vec<_>>().join(" ");
+    let script = format!(
+        "let badusb = require(\"badusb\"); badusb.setup(); for (const name of \"{all}\".split(\" \")) badusb.press(name);"
+    );
+    assert_eq!(outcome(&room, &script).1, None);
+    let reports = room.device.keyboard.take();
+    let pressed = reports.iter().filter_map(|report| match report {
+        Report::Keyboard(all) if *all != Default::default() => {
+            Some((all.modifiers.bits(), all.keys.places()[0].map_or(0, |key| key.usage())))
+        }
+        _ => None,
+    });
+    let wanted = names.iter().map(|name| (name.1, name.2));
+    assert_eq!(pressed.collect::<Vec<_>>(), wanted.collect::<Vec<_>>());
+}
+
 #[test]
 fn a_mouse_goes_as_far_as_it_is_told() {
     let room = room();
@@ -396,7 +484,13 @@ fn a_text_goes_on_after_a_pause_with_the_letter_where_it_was() {
 #[test]
 fn a_keyboard_that_is_not_set_up_types_nothing() {
     let wrong = |script: &str| outcome(&room(), script).1;
-    assert_eq!(wrong(r#"require("badusb").print("a");"#), Some((Refusal::NotSetUp.fault(), String::new())));
+    let not_yet = Some((Refusal::NotSetUp.fault(), String::new()));
+    assert_eq!(wrong(r#"require("badusb").print("a");"#), not_yet);
+    assert_eq!(wrong(r#"require("badusb").quit();"#), not_yet);
+    let twice = r#"let badusb = require("badusb"); badusb.setup(); badusb.setup();"#;
+    assert_eq!(wrong(twice), Some((Refusal::SetUp.fault(), String::new())));
+    let two = r#"let badusb = require("badusb"); badusb.setup(); badusb.press("CTRL", "a", "b");"#;
+    assert_eq!(wrong(two), Some((Fault::BadArgument(2), String::new())));
     let missing = r#"require("badusb").setup({ layoutPath: "/ext/none.kl" });"#;
     assert_eq!(wrong(missing), Some((Refusal::Unopened.fault(), "/ext/none.kl".into())));
     let large = r#"require("badusb").setup({ vid: 65536, pid: 1 });"#;
@@ -554,7 +648,12 @@ fn a_drive_says_what_is_in_its_way() {
     assert_eq!(wrong(&room, "disk.createImage(\"/ext/a.img\", 65536);"), about(Refusal::Exists, "/ext/a.img"));
     assert_eq!(room.device.card.file("a.img").expect("it stays").len(), 4096);
     assert_eq!(wrong(&room, "disk.createImage(\"/ext/b.img\", 511);").0, Fault::BadArgument(1));
+    assert!(matches!(
+        wrong(&room, "disk.createImage(\"/ext/b.img\", \"512\");").0,
+        Fault::WrongArgument { index: 1, .. }
+    ));
     assert_eq!(room.device.card.file("b.img"), None);
+    assert!(matches!(wrong(&room, "disk.start(5);").0, Fault::WrongArgument { index: 0, .. }));
     assert_eq!(wrong(&room, "disk.start(\"/ext/b.img\");"), about(Refusal::Unopened, "/ext/b.img"));
     let twice = "disk.start(\"/ext/a.img\"); disk.start(\"/ext/a.img\");";
     assert_eq!(wrong(&room, twice), about(Refusal::IsOn, ""));

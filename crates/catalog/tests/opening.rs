@@ -22,7 +22,7 @@ use oxiflipper_subghz::{Code, Protocol};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
 use oxiflipper_update::Workspace;
 
-mod device;
+use crate::device;
 
 use device::Device;
 

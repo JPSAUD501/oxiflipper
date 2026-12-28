@@ -174,6 +174,9 @@ fn gives(values: &dyn Values, into: &mut [u8; GIVES]) -> Result<usize, Fault> {
     let given: Value = values.argument(1)?;
     if let Some(list) = values.read_as::<List>(given) {
         let count = values.length(list);
+        if count == 0 {
+            return Err(wrong);
+        }
         for (at, place) in into.get_mut(..count).ok_or(wrong)?.iter_mut().enumerate() {
             let byte = values.read_as::<u32>(values.element(list, at)).and_then(|byte| u8::try_from(byte).ok());
             *place = byte.ok_or(wrong)?;

@@ -2,9 +2,7 @@
 
 //! What an app reads about the device, and that it hears of a card that comes and goes.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::{HOLD, Key};
 use oxiflipper_kit::{Card, Change, Fact, Pin, Right, Rights, SerialPort, With};

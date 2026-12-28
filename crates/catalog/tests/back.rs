@@ -3,7 +3,7 @@
 //! Back stops a program and leads out, whatever goes on. No case is written down here: a person, a program and whoever
 //! does the work each do anything at any moment, on every screen of every area.
 
-use std::{cell::Cell, rc::Rc, thread};
+use std::{cell::Cell, env, rc::Rc, thread};
 
 use oxiflipper_area_files as files;
 use oxiflipper_area_infrared as infrared;
@@ -671,12 +671,13 @@ fn scenes() -> Vec<Box<System>> {
 
 #[test]
 fn back_stops_a_program_and_leads_out_whatever_goes_on() {
-    const RUNS: u32 = 60;
+    // It is slow, and everybody waits for it, so only CI plays all of them.
+    let runs = if env::var_os("CI").is_some() { 60 } else { 12 };
     // There are many scenes, so each core takes its share of the runs.
     let shares = thread::available_parallelism().map_or(1, |cores| cores.get() as u32);
     thread::scope(|all| {
         for share in 0..shares {
-            all.spawn(move || (share..RUNS).step_by(shares as usize).for_each(play_every_scene));
+            all.spawn(move || (share..runs).step_by(shares as usize).for_each(play_every_scene));
         }
     });
 }

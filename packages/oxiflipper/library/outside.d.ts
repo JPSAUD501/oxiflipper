@@ -2,6 +2,10 @@
  * What scripts expect everywhere, and what is not in the standard of the language.
  */
 
+/**
+ * `warn` and `error` write on the page of the script, after `!`. `log`, `info` and `debug` show nowhere yet, because the log
+ * of the device has no way in for a script: `print` is for what the person reads.
+ */
 interface Console {
   log(...values: unknown[]): void;
   info(...values: unknown[]): void;

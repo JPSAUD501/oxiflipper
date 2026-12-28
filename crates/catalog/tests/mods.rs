@@ -15,7 +15,7 @@ use oxiflipper_pretend::{self as pretend, Card};
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

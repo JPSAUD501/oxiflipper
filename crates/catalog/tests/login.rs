@@ -18,7 +18,7 @@ use oxiflipper_storage::Storage;
 use oxiflipper_u2f::{Hid, Packet};
 use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, SdCard, Told, Work as _, settings::LockAfter};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

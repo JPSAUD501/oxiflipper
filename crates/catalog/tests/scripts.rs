@@ -3,12 +3,10 @@
 //! A script from the first key to its last line, with keys and with a program. The card and the clock are pretend ones,
 //! and all else is what runs on the device: the shell, the area, the queue of the jobs and the engine.
 
-mod device;
-
 use std::cell::{Cell, RefCell};
 use std::task::{Context, Poll, Waker};
 
-use device::{Device, System};
+use crate::device::{Device, System};
 use oxiflipper_app::{Job, News, Runner, Why};
 use oxiflipper_area_scripts::engine::{AtHand, Console, Drivers, Engine, Ports};
 use oxiflipper_area_scripts::{Found as InScript, Work as OfScript};
