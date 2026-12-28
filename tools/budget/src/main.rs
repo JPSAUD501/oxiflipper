@@ -10,12 +10,15 @@
 //! cargo budget --stack FILE    # the same for a program that is built: an example, or a firmware with other features
 //! cargo budget --keep FILE     # also writes the numbers down
 //! cargo budget --since FILE    # also says what changed since they were written, maybe in another checkout
+//! cargo budget --oversized     # the firmware alone, also when it does not fit: by how much, and what is large in it
+//! cargo budget --oversized --features begun    # the same with other features of the firmware
 //! ```
 //!
-//! It only reads the programs that are really linked. So a crate counts from when something uses it, and no list has to
+//! It only reads programs that are really linked. So a crate counts from when something uses it, and no list has to
 //! name it.
 
 mod measure;
+mod oversized;
 mod parts;
 mod table;
 
@@ -26,6 +29,7 @@ use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 
 use measure::{Measure, Programs, Ways};
+use oversized::Oversized;
 use oxiflipper_pack::number;
 use oxiflipper_rescue::{PAGE, Page};
 
@@ -38,6 +42,9 @@ const FLASH: u64 = (Page::THEME.start - Page::FIRMWARE) as u64 * PAGE as u64;
 /// pointer. The emulator saw it 11.4 KB deep so far.
 const STACK: u64 = 14 * 1024;
 
+const USAGE: &str = "usage: cargo budget [PART | --stack [PROGRAM]] [--since FILE] [--keep FILE]
+       cargo budget --oversized [--features NAMES]";
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Gate {
     Warns,
@@ -46,6 +53,7 @@ enum Gate {
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let (mut part, mut since, mut keep, mut shows_stack) = (None, None, None, false);
+    let (mut is_oversized, mut features) = (false, None);
     let mut arguments = env::args().skip(1);
     while let Some(argument) = arguments.next() {
         let file = match &*argument {
@@ -55,15 +63,31 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
                 shows_stack = true;
                 continue;
             }
+            "--oversized" => {
+                is_oversized = true;
+                continue;
+            }
+            "--features" => {
+                features = Some(arguments.next().ok_or("--features needs their names")?);
+                continue;
+            }
             name if !name.starts_with('-') && part.is_none() => {
                 part = Some(argument);
                 continue;
             }
-            _ => return Err("usage: cargo budget [PART | --stack [PROGRAM]] [--since FILE] [--keep FILE]".into()),
+            _ => return Err(USAGE.into()),
         };
         *file = Some(PathBuf::from(arguments.next().ok_or_else(|| format!("{argument} needs a file"))?));
     }
 
+    if is_oversized {
+        let firmware = Oversized::build(features.as_deref())?;
+        println!("{}", table::oversized(&firmware));
+        return Ok(if firmware.is_over() { ExitCode::FAILURE } else { ExitCode::SUCCESS });
+    }
+    if features.is_some() {
+        return Err(USAGE.into());
+    }
     if shows_stack {
         println!("{}", table::ways(&Ways::of(part.as_ref().map(Path::new))?));
         return Ok(ExitCode::SUCCESS);

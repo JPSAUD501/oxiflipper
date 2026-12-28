@@ -82,6 +82,9 @@ fn git(words: &[&str]) -> Option<String> {
 
 /// On its own, a firmware starts where the chip does. That is what the emulator and a probe need.
 fn memory() -> Result<String, Box<dyn Error>> {
+    /// Asks for a program that only says how large it is, which `cargo budget --oversized` does.
+    const OVERSIZED: &str = "OXIFLIPPER_OVERSIZED";
+    println!("cargo::rerun-if-env-changed={OVERSIZED}");
     const FIRST: &str = "FLASH : ORIGIN = 0x08000000,";
     const BEHIND_RESIDENT: &str = "FLASH : ORIGIN = 0x08008000,";
     let memory = fs::read_to_string("memory.x")?;
@@ -89,6 +92,12 @@ fn memory() -> Result<String, Box<dyn Error>> {
         return Err("memory.x does not start the flash where the chip does".into());
     }
     let is_behind = env::var_os("OXIFLIPPER_BEHIND_RESIDENT").is_some();
+    if env::var_os(OVERSIZED).is_some() {
+        if is_behind {
+            return Err(format!("{OVERSIZED} is for a program that nobody runs, and never for a bundle").into());
+        }
+        return oversized(&memory);
+    }
     let memory = if is_behind { memory.replace(FIRST, BEHIND_RESIDENT) } else { memory };
     // An example that has the whole platform in it needs more that is always there, and less of the arena. The code of the
     // areas is not on the card yet, and is larger than the flash, and their work with files takes more of the stack than the
@@ -105,6 +114,23 @@ fn memory() -> Result<String, Box<dyn Error>> {
         .replace(THEME, &format!("MORE : ORIGIN = 0x08100000, LENGTH = 2M\n  {THEME}"))
         .replace(SECTIONS, &format!("{SECTIONS}  .more : ALIGN(4) {{ *(.text*oxiflipper_*) }} > MORE\n"))
         + "_stack_end = 0x20040000;\n_stack_start = 0x20050000;\n")
+}
+
+/// Room for anything, where the chip has nothing: a probe refuses to write it, and it could not run. The stack still ends
+/// where the arena starts.
+fn oversized(memory: &str) -> Result<String, Box<dyn Error>> {
+    const PLACES: [(&str, &str); 4] = [
+        ("FLASH : ORIGIN = 0x08000000, LENGTH = 784K", "FLASH : ORIGIN = 0x00200000, LENGTH = 64M"),
+        ("RAM   : ORIGIN = 0x20000000, LENGTH = 56K", "RAM   : ORIGIN = 0x1F00E000, LENGTH = 16M"),
+        ("SHARED : ORIGIN = 0x20030000, LENGTH = 18K", "SHARED : ORIGIN = 0x21000000, LENGTH = 16M"),
+        ("BEYOND : ORIGIN = 0x20038000, LENGTH = 11K", "BEYOND : ORIGIN = 0x22000000, LENGTH = 16M"),
+    ];
+    PLACES.iter().try_fold(memory.to_owned(), |memory, (from, to)| {
+        if !memory.contains(from) {
+            return Err(format!("memory.x has no {from}").into());
+        }
+        Ok(memory.replace(from, to))
+    })
 }
 
 fn modules(folder: &Path) -> Result<String, Box<dyn Error>> {

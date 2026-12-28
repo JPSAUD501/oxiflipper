@@ -8,6 +8,7 @@ use oxiflipper_pack::{number, stack::Depth};
 
 use crate::FLASH;
 use crate::measure::{Crates, Measure, Part, Ways};
+use crate::oversized::{Oversized, Thing};
 use crate::parts::{PLANNED, kind_of};
 
 /// With what changed since `before`, when there is one.
@@ -59,6 +60,36 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
             .to_owned(),
     ]);
     lines.join("\n")
+}
+
+/// By how much each region is too small, and what is large in them.
+pub fn oversized(firmware: &Oversized) -> String {
+    let mut lines = vec![
+        "## The firmware, with room for anything".to_owned(),
+        String::new(),
+        row(["Region", "Takes", "Has", "Left"]),
+        "| --- | ---: | ---: | ---: |".to_owned(),
+    ];
+    let regions = firmware.regions.iter();
+    lines.extend(regions.map(|one| row([one.name, &number(one.takes), &number(one.most), &left(one.takes, one.most)])));
+    lines.extend([String::new(), crates(&firmware.crates, None)]);
+    lines.push(row(["constants without a name", &number(firmware.nameless)]));
+    for (title, things) in [("flash", &firmware.largest), ("memory", &firmware.largest_in_memory)] {
+        lines.extend([String::new(), format!("### The largest in the {title}"), String::new()]);
+        lines.extend([row(["Bytes", "Crate", "What"]), "| ---: | --- | --- |".to_owned()]);
+        lines.extend(things.iter().map(thing));
+    }
+    lines.join("\n")
+}
+
+fn thing(one: &Thing) -> String {
+    /// A name with its generics can fill a page.
+    const LONGEST: usize = 160;
+    let mut name: String = one.name.chars().take(LONGEST).collect();
+    if name.len() < one.name.len() {
+        name.push('…');
+    }
+    row([&number(one.bytes), &one.owner, &format!("`{name}`")])
 }
 
 /// Each way with its functions, from the one that starts it to the deepest.

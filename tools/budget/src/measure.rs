@@ -135,7 +135,12 @@ impl Programs {
     }
 
     fn firmware(&self) -> Result<Program, Box<dyn Error>> {
-        self.read(&self.workspace.root.join("target").join(TARGET).join("release/oxiflipper"))
+        Self::firmware_in(&self.workspace.root.join("target"), &self.workspace.root)
+    }
+
+    /// The firmware that Cargo put in this folder.
+    pub fn firmware_in(target: &Path, root: &Path) -> Result<Program, Box<dyn Error>> {
+        Program::read(&fs::read(target.join(TARGET).join("release/oxiflipper"))?, root)
     }
 
     fn read(&self, path: &Path) -> Result<Program, Box<dyn Error>> {
@@ -222,7 +227,7 @@ fn crates(program: &Program) -> Crates {
 }
 
 /// The folder of the crate that has this file, or where else it is from.
-fn owner(file: Option<&str>) -> String {
+pub fn owner(file: Option<&str>) -> String {
     let own = file.filter(|file| !file.starts_with('/') && !file.starts_with("target/"));
     match (own.and_then(|file| file.split_once("/src/")), file) {
         (Some((folder, _)), _) => folder.to_owned(),

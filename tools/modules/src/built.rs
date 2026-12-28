@@ -16,6 +16,7 @@ type Slice<'a> = EndianSlice<'a, LittleEndian>;
 /// Where memory starts.
 pub const MEMORY: u64 = 0x2000_0000;
 
+#[derive(Default)]
 pub struct Program {
     /// All that is in flash, with what static memory starts with.
     pub flash: u64,
@@ -25,6 +26,10 @@ pub struct Program {
     pub arena: Option<Range<u64>>,
     /// By address.
     pub functions: Vec<Function>,
+    /// What has a name and is no code: constants and what is always in memory.
+    pub values: Vec<Value>,
+    /// Each part of the program that the chip has, by its name in the linker script.
+    pub sections: Vec<Section>,
     /// The most bytes that an `async` function or block keeps while it waits.
     pub largest_future: u64,
     /// Where the vector table points, with a zero where it points nowhere. The first is where the program starts.
@@ -42,7 +47,23 @@ pub struct Function {
     pub code: Vec<(u64, Vec<u8>)>,
 }
 
-/// A function as the compiler described it.
+pub struct Value {
+    pub name: String,
+    pub address: u64,
+    pub size: u64,
+    /// As of a function.
+    pub file: Option<String>,
+}
+
+pub struct Section {
+    pub name: String,
+    pub address: u64,
+    pub size: u64,
+    /// It starts with what the flash has for it, and not as zeros or as whatever is there.
+    pub is_in_flash: bool,
+}
+
+/// A function or a value as the compiler described it.
 struct Entry {
     file: Option<String>,
     /// Another entry, which has what this one does not say.
@@ -60,13 +81,16 @@ impl Program {
             Some(table) => table.data()?.as_chunks::<4>().0.iter().skip(1).map(address_of).collect(),
             None => Vec::new(),
         };
-        let functions = functions(&file, &sources(&entries))?;
+        let sources = sources(&entries);
+        let functions = functions(&file, &sources)?;
+        let (values, sections) = (values(&file, &sources)?, sections(&file)?);
         let place = |name| file.symbols().find(|symbol| symbol.name() == Ok(name)).map(|symbol| symbol.address());
         // Both are from the linker script of cortex-m-rt.
         let free = place("__sheap").zip(place("_stack_start")).map(|(start, end)| start..end);
         // These from `firmware/memory.x`.
         let arena = place("_arena_start").zip(place("_arena_end")).map(|(start, end)| start..end);
-        Ok(Self { flash: flash(&file), free, arena, functions, largest_future, handlers })
+        let flash = sections.iter().filter(|section| section.is_in_flash).map(|section| section.size).sum();
+        Ok(Self { flash, free, arena, functions, values, sections, largest_future, handlers })
     }
 
     pub fn name_of(&self, address: u64) -> String {
@@ -75,14 +99,30 @@ impl Program {
     }
 }
 
-fn flash(file: &object::File<'_>) -> u64 {
+fn sections(file: &object::File<'_>) -> Result<Vec<Section>, Box<dyn Error>> {
     let sections = file.sections().filter(|section| match section.flags() {
         // What defmt keeps for the computer has no address.
         SectionFlags::Elf { sh_flags, .. } => sh_flags.contains(SHF_ALLOC),
         _ => false,
     });
-    // What is in memory is also in flash when it does not start as zeros.
-    sections.map(|section| section.file_range().map_or(0, |(_, length)| length)).sum()
+    let read = |section: object::Section<'_, '_>| {
+        let name = section.name()?.to_owned();
+        let is_in_flash = section.file_range().is_some();
+        Ok(Section { name, address: section.address(), size: section.size(), is_in_flash })
+    };
+    sections.map(read).collect()
+}
+
+fn values(file: &object::File<'_>, sources: &HashMap<u64, String>) -> Result<Vec<Value>, Box<dyn Error>> {
+    let mut values = Vec::new();
+    for symbol in file.symbols().filter(|symbol| symbol.kind() == SymbolKind::Data && symbol.size() > 0) {
+        let name = format!("{:#}", rustc_demangle::demangle(symbol.name()?));
+        let address = symbol.address();
+        values.push(Value { name, address, size: symbol.size(), file: sources.get(&address).cloned() });
+    }
+    values.sort_by_key(|value| value.address);
+    values.dedup_by_key(|value| value.address);
+    Ok(values)
 }
 
 /// The address of a function, without the bit that says it is Thumb.
@@ -128,7 +168,7 @@ fn functions(file: &object::File<'_>, sources: &HashMap<u64, String>) -> Result<
     Ok(functions)
 }
 
-/// The file in which the function at each address was written. What the linker left out is described as if it were at 0.
+/// The file in which what is at each address was written. What the linker left out is described as if it were at 0.
 fn sources(entries: &HashMap<usize, Entry>) -> HashMap<u64, String> {
     let mut sources = HashMap::new();
     for entry in entries.values() {
@@ -140,7 +180,7 @@ fn sources(entries: &HashMap<usize, Entry>) -> HashMap<u64, String> {
             from = origin;
         }
         if let Some(file) = &from.file {
-            sources.insert(address & !1, file.clone());
+            sources.insert(address, file.clone());
         }
     }
     sources
@@ -170,7 +210,7 @@ fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entr
                 let bytes = get(gimli::DW_AT_byte_size).and_then(|bytes| bytes.udata_value());
                 largest = largest.max(bytes.unwrap_or(0));
             }
-            if entry.tag() == gimli::DW_TAG_subprogram {
+            if [gimli::DW_TAG_subprogram, gimli::DW_TAG_variable].contains(&entry.tag()) {
                 let file = match get(gimli::DW_AT_decl_file) {
                     Some(AttributeValue::FileIndex(index)) => files.get(&index).cloned(),
                     _ => None,
@@ -180,9 +220,14 @@ fn describe(file: &object::File<'_>, root: &Path) -> Result<(HashMap<usize, Entr
                     Some(AttributeValue::DebugInfoRef(offset)) => Some(offset.0),
                     _ => None,
                 };
-                let address = match get(gimli::DW_AT_low_pc) {
-                    Some(value) => dwarf.attr_address(&unit, value)?,
-                    None => None,
+                let address = match (get(gimli::DW_AT_low_pc), get(gimli::DW_AT_location)) {
+                    // Without the bit that says it is Thumb.
+                    (Some(value), _) => dwarf.attr_address(&unit, value)?.map(|address| address & !1),
+                    (None, Some(AttributeValue::Exprloc(place))) => match place.operations(unit.encoding()).next()? {
+                        Some(gimli::Operation::Address { address }) => Some(address),
+                        _ => None,
+                    },
+                    _ => None,
                 };
                 found.insert(start + entry.offset().0, Entry { file, origin, address });
             }
