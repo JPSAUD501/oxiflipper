@@ -100,6 +100,8 @@ mod ports {
     pub mod radio_desk;
     pub mod random;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -408,7 +410,6 @@ impl Works<'_> {
                             ears: &mut ears,
                             random: self.pool,
                             permit: permit.as_ref(),
-                            language: Language::English,
                             change: &|| changes.take().map(|todo| todo.work),
                         };
                         subghz::work(part, &work, tools, held, stop, &tell).await
