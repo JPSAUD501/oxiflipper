@@ -12,6 +12,7 @@ use oxiflipper_ports::codes::{
 };
 use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
+use oxiflipper_transmit::has_mode;
 use oxiflipper_ui::{Language, options::Value as _};
 
 use super::air::{HOPS, go_through};
@@ -19,7 +20,7 @@ use super::{SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new,
 use crate::{
     Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
     Numbers, Opened,
-    edit::{fits_counter, has_mode},
+    edit::fits_counter,
     held::is_same_remote,
     name::{PROPOSED, moment as named},
     name_of,
@@ -325,7 +326,7 @@ pub async fn change<'f>(
         _ => None,
     };
     let edit = Edit { code: code.as_ref(), mode: to.mode, frequency: to.frequency };
-    update(files, path, edit.update()).await
+    Ok(update(files, path, edit.update()).await?)
 }
 
 /// The remote as somebody wants it.

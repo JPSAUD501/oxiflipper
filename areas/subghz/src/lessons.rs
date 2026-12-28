@@ -51,7 +51,7 @@ pub(crate) enum Does {
     Person(Icon),
     /// Nobody. It is over after its seconds.
     Waits,
-    /// The device sends, for as long as OK is down. The button is as [`Which::named`](crate::Which::named) takes it.
+    /// The device sends, for as long as OK is down. The button is as [`button`](crate::work::button) takes it.
     Sends(Whose, &'static str),
     /// The device waits for the old remote.
     Hears(Ear),

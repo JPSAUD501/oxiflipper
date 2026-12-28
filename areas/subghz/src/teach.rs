@@ -15,7 +15,7 @@ use oxiflipper_ui::{Both, CardTrouble, Change, Choice as _, End, Language, Shown
 
 use crate::{
     About, Brand, Chosen, FOLDER, Folder, Heard, How, Kind, Learning, Modulation, Of, Opened, Options, Problem, STAY,
-    Screen, Sending, Sent, Setting, Sheet, Subghz, Wants, What, Which, Work,
+    Screen, Sending, Sent, Setting, Sheet, Subghz, Wants, What, Work,
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, TRY, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE},
@@ -354,7 +354,7 @@ impl Subghz {
     /// What the step sends now, with its button and no other one.
     pub(crate) fn taught_by(&self, stage: Stage) -> Option<Work> {
         let Does::Sends(whose, button) = stage.does() else { return None };
-        let which = Which::named(button)?;
+        let which = crate::work::button(button)?;
         let what = What::File(self.sent_from(whose)?.clone());
         let seed = stage.seed.filter(|_| whose == Whose::New);
         Some(Work::Send(Sending { seed, ..self.sending(what, which, How::Held) }))

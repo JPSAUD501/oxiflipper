@@ -14,6 +14,7 @@ use oxiflipper_ports::{Antenna, Barred, Copies, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
+pub use oxiflipper_transmit::{How, Which};
 use oxiflipper_ui::{Needs, Stays};
 
 use crate::{
@@ -324,35 +325,23 @@ pub struct Sending {
     pub copies: Copies,
 }
 
-/// Which button of the remote.
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum Which {
-    /// The one that this key of the device stands for.
-    Key(Key),
-    /// The one with this code.
-    Button(u8),
-}
-
-impl Which {
-    /// How a program says it. Nothing is the button that was saved.
-    pub(crate) fn named(name: &str) -> Option<Self> {
-        Some(Self::Key(match name {
-            "" => Key::Ok,
-            "up" => Key::Up,
-            "down" => Key::Down,
-            "left" => Key::Left,
-            "right" => Key::Right,
-            code => return u8::from_str_radix(code, 16).ok().map(Self::Button),
-        }))
+impl Sending {
+    pub(crate) const fn without_what(&self) -> oxiflipper_transmit::Sending {
+        let Self { which, how, seed, moves, limits, antenna, copies, .. } = *self;
+        oxiflipper_transmit::Sending { which, how, seed, moves, limits, antenna, copies }
     }
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub enum How {
-    /// For as long as the key is down, and at least one whole signal. A recording begins again until then, and it ends
-    /// where it is unless its work becomes one with [`How::Times`]: it can be long, and nobody would see it go on.
-    Held,
-    Times(u32),
+/// How a program says a button. Nothing is the one that was saved.
+pub(crate) fn button(name: &str) -> Option<Which> {
+    Some(Which::Key(match name {
+        "" => Key::Ok,
+        "up" => Key::Up,
+        "down" => Key::Down,
+        "left" => Key::Left,
+        "right" => Key::Right,
+        code => return u8::from_str_radix(code, 16).ok().map(Which::Button),
+    }))
 }
 
 /// What a person changes about a counter.

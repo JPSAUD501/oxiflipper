@@ -2225,6 +2225,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-transmit",
  "oxiflipper-ui",
 ]
 
@@ -4436,6 +4437,17 @@ dependencies = [
  "sha1",
  "sha2",
  "zeroize",
+]
+
+[[package]]
+name = "oxiflipper-transmit"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
 ]
 
 [[package]]

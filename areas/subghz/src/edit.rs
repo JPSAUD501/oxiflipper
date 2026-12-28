@@ -10,6 +10,7 @@ use oxiflipper_design::{
 use oxiflipper_ports::codes::{Fact, Protocol};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Stamp;
+use oxiflipper_transmit::ways_to_count;
 use oxiflipper_ui::{Around, Both, Change, Errand, Kinds, Route, Shown, Sight, Step, Target, Thing, words::common};
 
 use crate::{
@@ -143,15 +144,15 @@ impl Moves {
     }
 }
 
-/// Whether the counter of this kind can move in the way that has this number.
-pub(crate) fn has_mode(protocol: Protocol, mode: u32) -> bool {
-    (mode as usize) < Moves::of(protocol).len()
-}
-
-/// Whether a file that says this may be sent. A kind that has only the usual way never reads what its file says of it.
-pub(crate) fn can_count(protocol: Protocol, mode: u32) -> bool {
-    Moves::of(protocol).len() == 1 || has_mode(protocol, mode)
-}
+/// Each way that a file can have has its words.
+const _: () = {
+    let all = [Protocol::NiceFlorS, Protocol::CameAtomo, Protocol::AlutechAt4n, Protocol::KeeLoq, Protocol::Princeton];
+    let mut at = 0;
+    while at < all.len() {
+        assert!(Moves::of(all[at]).len() == ways_to_count(all[at]));
+        at += 1;
+    }
+};
 
 /// Whether the counter of this kind can be this number.
 pub(crate) const fn fits_counter(protocol: Protocol, counter: u32) -> bool {

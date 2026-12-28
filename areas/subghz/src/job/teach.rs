@@ -20,13 +20,6 @@ use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, 
 /// What a remote of KeeLoq has as its button while it says its seed.
 const TEACHING: u8 = 0xF;
 
-/// The same remote for a receiver whose remotes have this seed.
-pub fn with_seed(codes: &dyn Codes, code: &Code, seed: NonZeroU32, secret: &Secret) -> Result<Code, Refused> {
-    // Its counter goes on from where it is, and only its own seed says where that is.
-    let remote = codes.remote(code, secret).filter(|remote| remote.counter.is_some()).ok_or(Refused::NoSeed)?;
-    codes.with_remote(&code.with(Extra::Seed(Some(seed.get()))), &remote, secret)
-}
-
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn learn(
     how: &Learning,

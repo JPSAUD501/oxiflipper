@@ -6,8 +6,9 @@ use oxiflipper_app::Tell;
 use oxiflipper_ports::codes::{Cipher, Code, Codes, Saying, Secret, Selection};
 use oxiflipper_ports::{Clock, Files, Permit, Radio, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse};
+use oxiflipper_transmit::{late, whole};
 
-use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, keep, keep_bits, late, whole};
+use super::air::{Catcher, Caught, LONGEST_UNKNOWN, There, Tuner, keep, keep_bits};
 use super::{Trouble, secret};
 use crate::{Found, Held, Moment, Of, Repeating, Repeats, WhenFull, held::is_same_press, report::Senses};
 
@@ -123,8 +124,8 @@ pub async fn repeat(
             match end {
                 Ok(()) => echo = Echo { code, until: clock.now() + ECHO },
                 Err(Unsent::Stopped) => return Ok(()),
-                Err(Unsent::Late) => return Err(late(&tuner.tuning(carrier.frequency), how.limits, radio)),
-                Err(Unsent::Source(trouble)) => return Err(trouble),
+                Err(Unsent::Late) => return Err(late(&tuner.tuning(carrier.frequency), how.limits, radio).into()),
+                Err(Unsent::Source(trouble)) => return Err(trouble.into()),
             }
         }
         catcher.reset(codes);

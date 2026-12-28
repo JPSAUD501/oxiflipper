@@ -8,8 +8,9 @@ use oxiflipper_ports::codes::{BinRaw, Cipher, Code, Codes, Player, Radio as Tune
 use oxiflipper_ports::{Clock, Files, Radio};
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::Stamp;
+use oxiflipper_transmit::OnCard;
 
-use super::air::{News, OnCard, There, listening};
+use super::air::{News, There, listening};
 use super::{Trouble, card, place, read, secret};
 use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting};
 
@@ -72,7 +73,8 @@ pub async fn file(
     tell.fact(Found::Opened(Opened::new(&tuned, Kind::Recording { milliseconds: 0, pulses: 0 }, when))).await;
 
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut player = Player::new(OnCard { files, file: &mut file, at: from.offset.into(), tell }, from);
+    let progress = |done, total| tell.progress(done, total);
+    let mut player = Player::new(OnCard { files, file: &mut file, at: from.offset.into(), progress: &progress }, from);
     let mut pulses = [Pulse::low(0); 32];
     // In microseconds.
     let mut at = 0;

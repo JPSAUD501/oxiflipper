@@ -2,7 +2,8 @@
 
 //! Does the [`Work`] of the area over the ports of the device.
 //!
-//! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear.
+//! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear. What sends is
+//!   in a crate of its own, because a script does that too.
 //! - `follow` gives what comes to a command, and keeps nothing.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
@@ -11,21 +12,17 @@
 //! - `parts` is which of them each part of the area does.
 //! - `card` is what only uses files, `secrets` is the keys of the makers, and `log` is the file of what was heard.
 
-use core::ops::ControlFlow;
-
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_files::{self as files, Place, Update};
-use oxiflipper_ports::codes::{
-    BinRaw, Cipher, Code, Codes, Needs, Owner, Radio as Tuned, Refused, Saved, Search, Secret, SecretReader, Secrets,
-    SubReader,
-};
+use oxiflipper_files as files;
+use oxiflipper_ports::codes::{Cipher, Code, Codes, Needs, Radio as Tuned, Refused, Secret};
 use oxiflipper_ports::ears::Ears;
-use oxiflipper_ports::{
-    Barred, Clock, Files, Folder, Gps, NoneLeft, Path, Permit, Radio, Random, Saving, Stop, Stopped, Untuned,
-};
+use oxiflipper_ports::{Barred, Clock, Files, Gps, NoneLeft, Permit, Radio, Random, Stop, Stopped, Untuned};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_storage::{Error, File};
+use oxiflipper_storage::Error;
+use oxiflipper_transmit::{
+    ASSETS, AUTOSAVE, Chip, KEYS, SIGNALS, maker, owner, place, read, read_secrets, secret, table, update,
+};
 use oxiflipper_ui::{CardTrouble, Language, card_code};
 
 use crate::{
@@ -413,6 +410,22 @@ impl From<Barred> for Trouble {
     }
 }
 
+impl From<oxiflipper_transmit::Trouble> for Trouble {
+    fn from(trouble: oxiflipper_transmit::Trouble) -> Self {
+        use oxiflipper_transmit::Trouble as Its;
+        match trouble {
+            Its::Card(error) => Self::Card(error),
+            Its::File(error) => Self::File(error),
+            Its::Radio(untuned) => Self::Radio(untuned),
+            Its::Barred(barred) => Self::Barred(barred),
+            Its::Refused(refused) => Self::Refused(refused),
+            Its::Unasked => Self::Unasked,
+            Its::Late => Self::Late,
+            Its::Invalid => Self::Invalid,
+        }
+    }
+}
+
 impl From<Refused> for Trouble {
     fn from(refused: Refused) -> Self {
         Self::Refused(refused)
@@ -462,81 +475,6 @@ fn fault(error: files::Error) -> Fault {
     Fault { line: error.line, field: Text::of(field), wrong }
 }
 
-const SIGNALS: Folder = Folder::new("subghz");
-/// What nobody gave a name.
-const AUTOSAVE: Folder = Folder::new("subghz/Autosave");
-/// The keys of the makers, those that come with the firmware and those of the person.
-const KEYS: [&str; 2] = ["/ext/subghz/assets/keeloq_mfcodes", "/ext/subghz/assets/keeloq_mfcodes_user"];
-const ASSETS: Folder = Folder::new("subghz/assets");
-
-/// A path as the screens and programs have it, in the innermost of our folders, so that this one is made when it is
-/// missing.
-fn place(path: &str) -> Result<Path<'_>, Error> {
-    let rest = path.strip_prefix("/ext/").ok_or(Error::BadName)?;
-    for (folder, start) in [(AUTOSAVE, "subghz/Autosave/"), (ASSETS, "subghz/assets/"), (SIGNALS, "subghz/")] {
-        if let Some(rest) = rest.strip_prefix(start) {
-            return folder.path(rest);
-        }
-    }
-    Folder::CARD.path(rest)
-}
-
-/// All that a file says, and the file to read a recording on from. `bits` gets those of an unknown signal.
-async fn read(files: &mut Files<'_>, path: Path<'_>, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
-    let mut file = files.open(path).await?;
-    let mut reader = SubReader::new(bits);
-    let flow = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
-        Ok(false) => ControlFlow::Continue(()),
-        Ok(true) => ControlFlow::Break(Ok(())),
-        Err(error) => ControlFlow::Break(Err(error)),
-    });
-    if let ControlFlow::Break(Err(error)) = flow.await? {
-        return Err(error.into());
-    }
-    Ok((reader.finish()?, file))
-}
-
-/// Puts what changed into a file. It is there once the answer is finished.
-async fn update<'f, const COUNT: usize>(
-    files: &'f mut Files<'_>,
-    path: &str,
-    mut update: Update<'_, COUNT>,
-) -> Result<Saving<'f>, Trouble> {
-    let path = place(path)?;
-    let mut file = files.open(path).await?;
-    let _: ControlFlow<()> = files
-        .read_text(&mut file, Place::START, |part| {
-            update.scan(&part);
-            ControlFlow::Continue(())
-        })
-        .await?;
-    let mut saving = files.save(path).await?;
-    saving.write_pieces(&mut file, &mut update.pieces()).await?;
-    Ok(saving)
-}
-
-/// What a protocol needs to read or make its codes, and the code with the name of who made the remote. Without the file
-/// it is as if the card did not know that maker.
-async fn secret(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes, code: Code) -> (Code, Secret) {
-    match code.protocol().needs() {
-        Needs::Maker => maker(files, cipher, codes, code).await,
-        needs => (code, table(files, cipher, needs).await),
-    }
-}
-
-/// The same for a protocol whose makers each have a key.
-async fn maker(files: &mut Files<'_>, cipher: &mut dyn Cipher, codes: &dyn Codes, code: Code) -> (Code, Secret) {
-    let mut search = Search::new(codes, &code);
-    for path in KEYS {
-        if search.is_over() {
-            break;
-        }
-        let mut offer = |secrets| matches!(secrets, Secrets::Key(key) if search.offer(codes, &key));
-        read_secrets(files, cipher, path, &mut offer).await;
-    }
-    search.finish(codes)
-}
-
 /// What a remote of this kind needs, before there is one.
 async fn secret_of_new(files: &mut Files<'_>, cipher: &mut dyn Cipher, recipe: &Recipe) -> Result<Secret, Trouble> {
     let Some(name) = recipe.key else {
@@ -557,78 +495,6 @@ async fn without(files: &mut Files<'_>, refused: Refused) -> Trouble {
     match files.stat(ASSETS.itself()).await {
         Err(error) if CardTrouble::of(card_code(error)).is_some() => error.into(),
         _ => refused.into(),
-    }
-}
-
-/// A maker, by the name that its key has on the card.
-async fn owner(files: &mut Files<'_>, cipher: &mut dyn Cipher, name: &str) -> Option<Owner> {
-    // Two of them encrypt nothing, and need no key.
-    let mut owner = [Owner::AN_MOTORS, Owner::HCS101].into_iter().find(|owner| owner.name().as_str() == name);
-    for path in KEYS {
-        if owner.is_some() {
-            break;
-        }
-        let mut offer = |secrets| {
-            if let Secrets::Key(key) = secrets
-                && key.name.as_str() == name
-            {
-                owner = Owner::of(&key);
-            }
-            owner.is_some()
-        };
-        read_secrets(files, cipher, path, &mut offer).await;
-    }
-    owner
-}
-
-/// The table that a protocol needs, if it needs one and the card has it.
-async fn table(files: &mut Files<'_>, cipher: &mut dyn Cipher, needs: Needs) -> Secret {
-    let table = match needs {
-        Needs::Nothing | Needs::Maker => return Secret::None,
-        Needs::NiceFlorSTable => "/ext/subghz/assets/nice_flor_s",
-        Needs::AlutechAt4nTable => "/ext/subghz/assets/alutech_at_4n",
-    };
-    let mut secret = Secret::None;
-    read_secrets(files, cipher, table, &mut |secrets| {
-        if let Secrets::Table(table) = secrets {
-            secret = Secret::Table(table);
-        }
-        true
-    })
-    .await;
-    secret
-}
-
-/// Gives each secret of a file, until one was the last that somebody needs.
-async fn read_secrets(
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    path: &str,
-    is_last: &mut dyn FnMut(Secrets) -> bool,
-) {
-    let Ok(path) = place(path) else { return };
-    let Ok(mut file) = files.open(path).await else { return };
-    let mut reader = SecretReader::default();
-    let mut cipher = Chip(cipher);
-    // A line that is wrong is only about its own key.
-    let _ = files
-        .read_text(&mut file, Place::START, |part| match reader.read(&part, &mut cipher) {
-            Ok(Some(secrets)) if is_last(secrets) => ControlFlow::Break(()),
-            _ => ControlFlow::Continue(()),
-        })
-        .await;
-}
-
-/// The chip, for whoever wants to know what it is.
-struct Chip<'c>(&'c mut dyn Cipher);
-
-impl Cipher for Chip<'_> {
-    fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
-        self.0.decrypt(block)
-    }
-
-    fn encrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
-        self.0.encrypt(block)
     }
 }
 

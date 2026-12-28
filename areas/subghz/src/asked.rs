@@ -127,7 +127,7 @@ impl Subghz {
         self.radio = Radio::of(options);
         let (asked, path) = match request {
             Request::SignalSend(request) if const { has::<C>(Group::ToSend) } => {
-                self.which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
+                self.which = crate::work::button(request.button).ok_or(ProblemCode::NotFound)?;
                 let times = (!request.is_held).then(|| NonZeroU32::new(request.times).unwrap_or(NonZeroU32::MIN));
                 (Asked::Send { times }, request.path)
             }
