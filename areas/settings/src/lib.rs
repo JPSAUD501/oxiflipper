@@ -30,7 +30,7 @@ mod unkept;
 mod words;
 mod work;
 
-pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, asks, not_saved, wiped};
+pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, not_saved, wiped};
 
 use agent::Wanted;
 pub use agent::answer;

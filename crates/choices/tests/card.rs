@@ -92,6 +92,11 @@ impl App for Areas {
     }
 }
 
+thread_local! {
+    /// What the question that is on is about.
+    static ASKED: RefCell<Vec<String>> = RefCell::default();
+}
+
 struct Comes(Rank);
 
 impl Guest for Comes {
@@ -107,7 +112,8 @@ impl Guest for Comes {
         if self.0 == Rank::Question { 2 } else { 1 }
     }
 
-    fn show(&self, _: &Arrival, selected: usize, to: &mut Shown<'_>, _: Language) {
+    fn show(&self, arrival: &Arrival, selected: usize, to: &mut Shown<'_>, _: Language) {
+        ASKED.set(arrival.settings().map(|(name, value)| format!("{name} {value}")).collect());
         let answers = &[Action::press("No"), Action::press("Allow").commits()][2 - self.count()..];
         let thing = Name("Settings");
         let question = Question { icon: Icon::Warning, thing, words: "", by: "", answers, selected };
@@ -194,10 +200,11 @@ impl Room {
         now.expect(name)
     }
 
+    /// What the question that the person sees is about.
     fn asks(&self) -> Vec<String> {
-        let mut asks = Vec::new();
-        self.choices.each_ask(&mut |name, value| asks.push(format!("{name} {value}")));
-        asks
+        self.wait(1000);
+        let is_on = self.shell.borrow_mut().look(0).name() == "test.comes";
+        if is_on { ASKED.take() } else { Vec::new() }
     }
 
     fn hear(&self, said: Said<'_>) {
@@ -298,14 +305,14 @@ fn a_card_from_momentum_is_taken_over_once() {
     }
     assert_eq!(room.said.borrow().as_slice(), [""; 0]);
 
-    // It is kept, with what it still asks for, and the person can take something back for good.
+    // It is kept, and the person can take something back for good, also while the card still asks for the rest.
     let asks = room.asks();
     let room = room.restart();
-    assert_eq!((room.is("files.order"), room.asks()), ("by_name".to_owned(), asks));
-    room.press(Key::Ok, 50);
+    assert_eq!((room.is("files.order"), room.asks()), ("by_name".to_owned(), Vec::new()));
     room.choose("files.order", "folders_first");
     room.read(Why::Card);
-    assert_eq!(room.is("files.order"), "folders_first");
+    assert_eq!((room.is("files.order"), room.asks()), ("folders_first".to_owned(), asks));
+    room.press(Key::Ok, 50);
     let room = room.restart();
     room.read(Why::Card);
     assert_eq!((room.is("files.order"), room.is("display.dark")), ("folders_first".to_owned(), "on".to_owned()));
@@ -472,14 +479,14 @@ fn what_only_the_person_may_change_waits_for_a_yes() {
         let room = Room::new();
         card_of_momentum(&room);
         room.read(Why::Card);
-        assert_eq!(room.asks().len(), 7, "{:?}", room.asks());
+        assert_eq!(room.asks().len(), 7);
         assert_eq!((room.is("lock.usb"), room.is("subghz.beyond")), ("off".to_owned(), "off".to_owned()));
-        room.wait(1000);
         keys.iter().for_each(|key| room.press(*key, 50));
         room.wait(3000);
         assert_eq!((room.is("lock.usb"), room.is("subghz.beyond")), (value.to_owned(), value.to_owned()));
         assert_eq!(room.asks(), [""; 0]);
         let room = room.restart();
+        room.read(Why::Card);
         assert_eq!((room.is("subghz.beyond"), room.asks().len()), (value.to_owned(), 0));
     }
 }
@@ -510,6 +517,8 @@ fn a_restore_counts_where_it_brings_something_else() {
     let room = Room::new();
     card_of_momentum(&room);
     room.read(Why::Card);
+    room.wait(1000);
+    room.press(Key::Back, 50);
     room.choose("speaker.volume", "35");
     // The update puts back the same files each time.
     room.read(Why::Restored);
@@ -561,8 +570,6 @@ fn a_text_from_before_is_still_read() {
     let room = room.restart();
     room.read(Why::Card);
     assert_eq!(room.is("files.order"), "folders_first");
-    room.device.store.put(NAME, format!("{old}\nasks: lock.usb on"));
-    assert_eq!(room.restart().asks(), ["lock.usb on"]);
 }
 
 #[test]

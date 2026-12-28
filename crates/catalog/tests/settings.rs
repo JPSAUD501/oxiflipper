@@ -22,7 +22,8 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
-    Code, Ending, Language, Order, Reply as Said, Settings, Ticket, Told, Yes,
+    Code, Ending, Guest as _, Language, Order, Reply as Said, Settings, Ticket, Told, Yes,
+    options::Kind,
     settings::{Alarm, Alarms, DateOrder, Days, Hours, LockAfter, OwnName},
 };
 use oxiflipper_whole::Wiped;
@@ -618,6 +619,43 @@ fn a_program_reads_and_changes_a_setting() {
     assert_eq!(port.answer(&gone), Err(ProblemCode::NotFound));
 }
 
+/// Also those that a card of Momentum does not have, and those of each area.
+#[test]
+fn a_program_changes_all_but_what_only_the_person_may() {
+    let port = &mut Port::new();
+    let mut all = Vec::new();
+    port.device.shell.each_setting(&mut |group, setting| {
+        let other = match setting.kind {
+            Kind::Switch => if setting.now == "on" { "off" } else { "on" }.to_owned(),
+            Kind::Choice(give) => {
+                let mut keys = (0..).map_while(give).map(|(key, _)| key);
+                keys.find(|key| *key != setting.now).expect("there are two").to_owned()
+            }
+            Kind::Number { least, most, .. } => {
+                [least, most].map(|end| end.to_string()).into_iter().find(|end| end != setting.now).expect("two ends")
+            }
+            Kind::Text { most } => "1".repeat(most),
+            Kind::Color => "#010203".to_owned(),
+        };
+        // Those have requests of their own.
+        if group != "alarms" {
+            all.push((format!("{group}.{}", setting.key), setting.is_only_for_person, setting.now.to_owned(), other));
+        }
+    });
+    for (name, is_only_for_person, before, other) in all {
+        let set = SettingsSet { key: &name, value: &other, was: &before, is_first: false };
+        let done = port.answer(&Request::SettingsSet(set)).map(|_| ());
+        assert_eq!(done, if is_only_for_person { Err(ProblemCode::Refused) } else { Ok(()) }, "{name}");
+        let mut now = None;
+        port.device.shell.each_setting(&mut |group, setting| {
+            if name.split_once('.') == Some((group, setting.key)) {
+                now = Some(setting.now.to_owned());
+            }
+        });
+        assert_eq!(now, Some(if is_only_for_person { before } else { other }), "{name}");
+    }
+}
+
 #[test]
 fn a_program_gets_every_setting_once() {
     let port = &mut Port::new();
@@ -701,13 +739,8 @@ fn a_restart_is_told_which_one() {
 /// The scenes have the settings that the device comes with. These are the ones that make its rows longest.
 #[test]
 fn what_a_card_wants_can_be_read_before_the_yes() {
-    let all =
-        ["lock.usb", "lock.bluetooth", "lock.at_start", "mods.send", "subghz.wider", "subghz.beyond", "look.theme"];
     let mut port = Port::new();
-    // More than one question has room for. The rest is for the next one.
-    let arrival = settings::asks(all.iter().map(|name| (*name, "a value that is long")));
-    assert_eq!((arrival.number, arrival.thing.as_str().lines().count()), (3, 3));
-    let number = port.device.shell.come(arrival).expect("there is room");
+    let number = port.device.shell.come(settings::ASKS.scene()).expect("there is room");
     port.wait(1_000);
     port.press(&[Key::Down, Key::Ok]);
     assert_eq!(port.device.screen(), "settings.card.asks.details");

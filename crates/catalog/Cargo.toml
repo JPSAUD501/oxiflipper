@@ -58,6 +58,7 @@ oxiflipper-known-cards = { path = "../../protocols/cards" }
 oxiflipper-libraries = { path = "../../tools/libraries" }
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-old-settings.workspace = true
 oxiflipper-packages.workspace = true
 oxiflipper-packs = { path = "../packs" }
 oxiflipper-ports.workspace = true

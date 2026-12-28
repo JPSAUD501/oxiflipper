@@ -6,7 +6,8 @@
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Name, Question as Asking, Scroll, Signal, View};
 use oxiflipper_ports::machine::Trouble;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
-use oxiflipper_ui::{Arrival, Both, Everything, Guest, Language, Rank, Shown, Spot, options::Kind};
+use oxiflipper_storage::Error;
+use oxiflipper_ui::{Arrival, Both, Everything, Guest, Language, Rank, Shown, Spot, card_code, options::Kind};
 use oxiflipper_whole::Wiped;
 
 use crate::{
@@ -156,32 +157,10 @@ impl Guest for Erased {
     }
 }
 
-/// Whether the settings of a card count that only the person may change. The arrival has a line for each, with its name and
-/// the value that the card has for it, "lock.usb on", and their number: see [`asks`].
+/// Whether the settings of a card count that only the person may change: see [`Arrival::add_setting`].
 pub static ASKS: Asks = Asks;
 
 pub struct Asks;
-
-/// The question about as many of these, each a name and a value, as there is room for. Its number says how many they are,
-/// from the first one on, and a yes is for those.
-pub fn asks<'a>(all: impl Iterator<Item = (&'a str, &'a str)>) -> Arrival {
-    let mut arrival = Arrival::new(&ASKS);
-    for (name, value) in all {
-        if arrival.thing.room() < name.len() + value.len() + 2 {
-            break;
-        }
-        for part in [name, " ", value, "\n"] {
-            for letter in part.chars() {
-                arrival.thing.push(letter);
-            }
-        }
-        arrival.number += 1;
-    }
-    arrival
-}
-
-/// The most that can wait for a yes at once.
-const MOST: usize = 8;
 
 impl Guest for Asks {
     fn area(&self) -> &'static str {
@@ -229,10 +208,9 @@ impl Guest for Asks {
         to: &mut Shown<'_>,
         language: Language,
     ) {
-        let mut facts = [Fact::new("", ""); MOST];
+        let mut facts = [Fact::new("", ""); Arrival::MOST_SETTINGS];
         let mut count = 0;
-        for (fact, line) in facts.iter_mut().zip(arrival.thing.as_str().lines()) {
-            let (name, value) = line.split_once(' ').unwrap_or((line, ""));
+        for (fact, (name, value)) in facts.iter_mut().zip(arrival.settings()) {
             *fact = Fact::new("?", value);
             everything(&mut |group, setting| {
                 if name.split_once('.') == Some((group, setting.key)) {
@@ -246,8 +224,11 @@ impl Guest for Asks {
     }
 
     fn scene(&'static self) -> Arrival {
-        let all = [("lock.usb", "on"), ("lock.at_start", "off"), ("look.theme", "Cyberpunk")];
-        asks(all.into_iter())
+        let mut arrival = Arrival::new(self);
+        for (name, value) in [("lock.usb", "on"), ("lock.at_start", "off"), ("look.theme", "Cyberpunk")] {
+            arrival.add_setting(name, value);
+        }
+        arrival
     }
 }
 
@@ -275,9 +256,10 @@ pub enum Told {
     NotSaved,
 }
 
-/// What to tell when the card refuses a change of these lists, which is after the person saw it changed.
-pub fn not_saved(why: ProblemCode) -> Arrival {
-    Arrival::new(&NOT_SAVED).with(why as u32)
+/// What to tell when the card refuses a change of these lists, which is after the person saw it changed. It is with the
+/// error of whoever keeps them.
+pub fn not_saved(why: Error) -> Arrival {
+    Arrival::new(&NOT_SAVED).with(card_code(why) as u32)
 }
 
 impl Guest for Told {
@@ -311,6 +293,7 @@ impl Guest for Told {
                     // The lists have room, so it is the card that has none.
                     (ProblemCode::Full, CARD_FULL),
                     (ProblemCode::CardLocked, CARD_LOCKED),
+                    (ProblemCode::Protected, CARD_LOCKED),
                 ];
                 let why = reasons.into_iter().find(|(code, _)| *code as u32 == arrival.number);
                 let body = why.map_or(FAILED, |(_, words)| words);
@@ -326,7 +309,7 @@ impl Guest for Told {
                 let path = "/ext/badusb/.badkb.settings.old1";
                 Arrival::new(self).about(path).unwrap_or_else(|| Arrival::new(self))
             }
-            Self::NotSaved => not_saved(ProblemCode::CardLocked),
+            Self::NotSaved => not_saved(Error::Protected),
         }
     }
 }

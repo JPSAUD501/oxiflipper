@@ -2504,6 +2504,7 @@ dependencies = [
  "oxiflipper-libraries",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-old-settings",
  "oxiflipper-packages",
  "oxiflipper-packs",
  "oxiflipper-ports",
