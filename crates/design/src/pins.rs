@@ -16,6 +16,8 @@ const HOLES: i32 = 7;
 /// Between the two groups, as on the device.
 const BETWEEN: i32 = 5;
 const AIR: i32 = 3;
+/// How far apart they are beside a title.
+const SMALL: i32 = 4;
 
 type Pins<'a> = [(u8, &'a str)];
 
@@ -39,11 +41,30 @@ const fn rows(width: i32) -> i32 {
 pub(crate) fn height(pins: &Pins<'_>, width: i32) -> i32 {
     let (columns, _) = columns(pins, width);
     let lines = (pins.len() as i32 + columns - 1) / columns;
-    rows(width) * (HOLES + 2) - 2 + AIR + lines * LINE
+    holes_height(width) + lines * LINE
 }
 
-/// Each hole that is used is full, and its number and word are under them, from the first to the last.
-pub(crate) fn draw(canvas: &mut Canvas<'_>, pins: &Pins<'_>) {
+/// Of the holes, with the air under them.
+pub(crate) const fn holes_height(width: i32) -> i32 {
+    rows(width) * (HOLES + 2) - 2 + AIR
+}
+
+/// How wide the small ones are.
+pub(crate) const fn small_width() -> i32 {
+    18 * SMALL + SMALL - 1
+}
+
+/// All of them in one row that is as high as a letter.
+pub(crate) fn draw_small(canvas: &mut Canvas<'_>, used: &[u8]) {
+    for pin in 1..=18 {
+        let apart = if i32::from(pin) > 8 { SMALL } else { 0 };
+        let hole = Area::new((i32::from(pin) - 1) * SMALL + apart, 3, SMALL - 1, SMALL - 1);
+        canvas.fill(if used.contains(&pin) { hole } else { hole.center(1, 1) }, Ink::Dark);
+    }
+}
+
+/// Where a wire goes: the holes that are used are full.
+pub(crate) fn draw_holes(canvas: &mut Canvas<'_>, is_used: &dyn Fn(u8) -> bool) {
     let width = canvas.width();
     let has_rows = rows(width) == 2;
     let whole = if has_rows { 10 * HOLE } else { 18 * HOLE + BETWEEN };
@@ -57,15 +78,17 @@ pub(crate) fn draw(canvas: &mut Canvas<'_>, pins: &Pins<'_>) {
                 (false, _) => (left + (8 + place) * HOLE + BETWEEN, 0),
             };
             let hole = Area::new(x, y + 1, HOLE - 1, HOLE - 1);
-            if pins.iter().any(|(used, _)| *used == pin) {
-                canvas.fill(hole, Ink::Dark);
-            } else {
-                canvas.fill(hole.center(2, 2), Ink::Dark);
-            }
+            canvas.fill(if is_used(pin) { hole } else { hole.center(2, 2) }, Ink::Dark);
         }
     }
+}
+
+/// The number and the word of each hole that is used are under them, from the first to the last.
+pub(crate) fn draw(canvas: &mut Canvas<'_>, pins: &Pins<'_>) {
+    draw_holes(canvas, &|pin| pins.iter().any(|(used, _)| *used == pin));
+    let width = canvas.width();
     let (columns, widest) = columns(pins, width);
-    let top = rows(width) * (HOLES + 2) - 2 + AIR;
+    let top = holes_height(width);
     let apart = if columns > 1 { ((width - 4 - columns * widest) / (columns - 1)).min(12) } else { 0 };
     let left = (width - columns * widest - (columns - 1) * apart) / 2;
     for ((pin, word), at) in pins.iter().zip(0..) {

@@ -385,7 +385,7 @@ impl Page for Pin {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        let heading = sight.say(Both("50 bursts of 600 us", "50 pulsos de 600 us"));
+        let heading = sight.say(Both("50 bursts of 0.6 ms", "50 pulsos de 0,6 ms"));
         let body =
             sight.say(Both("All of it takes 59.4 ms, give or take 0.03", "Tudo dura 59,4 ms, com erro de até 0,03"));
         let picture = if self.is_sending { Picture::Emitting(Icon::Pins) } else { Picture::Icon(Icon::Pins) };

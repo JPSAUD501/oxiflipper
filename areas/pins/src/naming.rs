@@ -23,9 +23,10 @@ const SAVE_AS: Both = Both("Save as", "Salvar como");
 const TYPE_IT: Both = Both("Type it", "Digitar");
 const IN_USE: Both = Both("Name in use", "Nome em uso");
 const SAVING: Both = Both("Saving", "Salvando");
-const SAVED: Both = Both("Saved", "Salvo");
-const IN_FILES: Both = Both("It is in Files, pins", "Está em Arquivos, pins");
+const SAVED: Both = Both("Saved in Files", "Salvo em Arquivos");
+const IN_FOLDER: Both = Both("In the folder pins", "Na pasta pins");
 const NOT_SAVED: Both = Both("Not saved", "Não salvou");
+const NOT_TAKEN: Both = Both("The card did not take it. Try again", "O cartão não aceitou. Tente de novo");
 
 #[derive(Stays)]
 pub(crate) struct Naming {
@@ -115,11 +116,11 @@ impl Naming {
             }
             State::Saving(_) => to.view("name.saving", &View::new(name, Content::Loading(sight.say(SAVING)))),
             State::Saved => {
-                let content = message(Picture::Icon(Icon::Check), sight.say(SAVED), sight.say(IN_FILES));
+                let content = message(Picture::Icon(Icon::Check), sight.say(SAVED), sight.say(IN_FOLDER));
                 to.view("name.saved", &View::new(name, content));
             }
             State::Failed { was_saving } => {
-                let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_SAVED), "");
+                let content = message(Picture::Icon(Icon::Warning), sight.say(NOT_SAVED), sight.say(NOT_TAKEN));
                 let again = Action::press(sight.say(common::TRY_AGAIN));
                 let action = Some(if *was_saving { again.commits() } else { again });
                 to.view("name.failed", &View { action, ..View::new(name, content) });

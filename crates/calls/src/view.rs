@@ -657,7 +657,7 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
     let (right, left, held) = (from.take()?, from.take()?, from.take()?);
     let mut show = |from: &Reader<'_>, content: Content<'_>| {
         from.clone().finish()?;
-        show(&View { title, tabs, status: None, content, action, back, more, right, left, held });
+        show(&View { tabs, action, back, more, right, left, held, ..View::new(title, content) });
         Ok(())
     };
     match from.take::<u8>()? {

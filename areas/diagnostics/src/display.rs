@@ -16,7 +16,10 @@ use crate::{
 };
 
 pub(crate) const DISPLAY: Both = Both("Display", "Tela");
+/// Wherever it stands alone, as in the favorites.
 pub(crate) const SPEED: Both = Both("Draw speed", "Vel. da tela");
+/// Right under the display, in the list of the parts of the device.
+pub(crate) const SPEED_OF_IT: Both = Both("Its speed", "Velocidade");
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Pattern {

@@ -13,14 +13,12 @@ use oxiflipper_ui::{Both, Change, Nature, Says, Shown, Sight, Stays, Told, words
 
 use crate::{
     options::Options,
-    tool::{Near, Tool, Went, is_back, is_move, message, turn},
+    tool::{Near, Tool, Went, Wires, is_back, is_move, message, turn},
     words,
     work::{Does, Found, Keep, Supply, Unread},
 };
 
 const SHOW_CARD: Both = Both("Show it a card", "Mostre um cartão");
-const WIRES: Both =
-    Both("5 V: 1, ground: 8, D0: 4, D1: 2, one-wire: 17", "5 V no 1, terra no 8, D0 no 4, D1 no 2, um fio no 17");
 const PART_MISSING: Both = Both("Part of the card is missing", "Faltou parte do cartão");
 const SHOW_AGAIN: Both = Both("Show it again", "Mostre de novo");
 const CHECK_WIRES: Both = Both("Check D0 and D1", "Confira D0 e D1");
@@ -28,6 +26,10 @@ const KEY_UNREAD: Both = Both("The key was not read right", "A chave não foi li
 const HOLD_STILL: Both = Both("Hold it still", "Segure firme");
 const TWO_AT_ONCE: Both = Both("Two at once", "Dois ao mesmo tempo");
 const SHOW_ONE: Both = Both("Show one", "Mostre um");
+const CODES_COME: Both = Both("Its codes come here", "Os códigos aparecem aqui");
+/// As they are printed on a reader. The last is for one that pretends to be an iButton key.
+const WIRES: Wires<'static> = &[(1, "5V"), (2, "D1"), (4, "D0"), (8, "GND"), (17, "1-Wire")];
+const WIRING: Content<'static> = message(Picture::Pins(WIRES), "", "");
 const GIVE_5V: Both = Both("Give 5 V", "Ligar 5 V");
 const LISTEN_MORE: Both = Both("Listen more", "Ouvir mais");
 const LISTEN: Both = Both("Listen", "Ouvir");
@@ -266,26 +268,27 @@ impl Tool for Door {
         let title = Name(sight.say(words::DOOR));
         let back = self.is_on.then(|| sight.say(common::STOP));
         if self.count == 0 || self.unread.is_some() {
-            let picture = if self.is_on { Picture::Receiving(Icon::Badge) } else { Picture::Icon(Icon::Badge) };
-            let give = || Action::press(sight.say(GIVE_5V)).sends();
+            // It listens before it gives power too, for a reader that has its own.
             let action = match self.is_on {
                 _ if self.count > 0 => None,
-                true => (!self.has_power()).then(give),
+                true => (!self.has_power()).then(|| Action::press(sight.say(GIVE_5V)).sends()),
                 false => Some(Action::press(sight.say(LISTEN))),
             };
             let bits;
-            let (heading, body) = match self.unread {
-                None if self.supply == Supply::Comes => (sight.say(words::POWER_COMES), WIRES),
-                None => (sight.say(SHOW_CARD), WIRES),
-                Some(Unread::Bits) => (sight.say(PART_MISSING), SHOW_AGAIN),
+            let said = match self.unread {
+                None if !self.is_on || !self.has_power() => None,
+                None if self.supply == Supply::Comes => Some((sight.say(words::POWER_COMES), CODES_COME)),
+                None => Some((sight.say(SHOW_CARD), CODES_COME)),
+                Some(Unread::Bits) => Some((sight.say(PART_MISSING), SHOW_AGAIN)),
                 Some(Unread::Length(count)) => {
                     bits = Text::<16>::from_format(format_args!("{count} bits"));
-                    (bits.as_str(), CHECK_WIRES)
+                    Some((bits.as_str(), CHECK_WIRES))
                 }
-                Some(Unread::Check) => (sight.say(KEY_UNREAD), HOLD_STILL),
-                Some(Unread::Several) => (sight.say(TWO_AT_ONCE), SHOW_ONE),
+                Some(Unread::Check) => Some((sight.say(KEY_UNREAD), HOLD_STILL)),
+                Some(Unread::Several) => Some((sight.say(TWO_AT_ONCE), SHOW_ONE)),
             };
-            let content = message(picture, heading, sight.say(body));
+            let picture = if self.is_on { Picture::Receiving(Icon::Badge) } else { Picture::Icon(Icon::Badge) };
+            let content = said.map_or(WIRING, |(heading, body)| message(picture, heading, sight.say(body)));
             return to.view("door", &View { action, back, ..View::new(title, content) });
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {

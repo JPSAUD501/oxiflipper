@@ -3,7 +3,8 @@
 //! What a person can see, hear and feel of the device: its keys, its light, its motor, its speaker and its battery.
 
 use oxiflipper_design::{
-    Action, Axis, Content, Detail, Icon, Key, Line, List, Name, Pad, Row, Side, Signal, Text, Touch, View, step,
+    Action, Axis, Content, Detail, Icon, Key, Line, List, Message, Name, Pad, Picture, Progress, Row, Side, Signal,
+    Text, Touch, View, step,
 };
 use oxiflipper_ports::bench::{Charging, Power, Rgb};
 use oxiflipper_protocol::oxi::{
@@ -16,7 +17,7 @@ use oxiflipper_ui::{
 
 use crate::{
     Give, Options, Place, Screen, What,
-    page::{MOVED, Page, STAY, Then, at_work, decimal, fill, icon, turned},
+    page::{MOVED, Page, STAY, Then, at_work, fill, icon, turned},
     start::LinkList,
     tune::Mistake,
     work::{Found, Lamp, Melody, Strokes},
@@ -35,7 +36,7 @@ pub(crate) const LINKS: LinkList = LinkList {
     rows: &[
         (KEYS, Place::Keys),
         (crate::display::DISPLAY, Place::Display),
-        (crate::display::SPEED, Place::Speed),
+        (crate::display::SPEED_OF_IT, Place::Speed),
         (LIGHT, Place::Light),
         (VIBRATION, Place::Vibration),
         (SOUND, Place::Sound),
@@ -375,6 +376,16 @@ impl Sound {
     fn start(&mut self, tune: Melody, settings: &Settings) {
         (self.playing, self.volume, self.done) = (Some(tune), Self::how_loud(settings), 0);
     }
+
+    /// The row of what plays, if it is on one. OK there stops it.
+    fn row_that_plays(&self) -> Option<usize> {
+        match self.playing.as_ref()? {
+            Melody::Test => Some(0),
+            Melody::Tone(tone, _) => (*tone == TONES[self.tone]).then_some(1),
+            Melody::File(_) => Some(2),
+            Melody::Text(_) => None,
+        }
+    }
 }
 
 impl Page for Sound {
@@ -397,15 +408,21 @@ impl Page for Sound {
         }
         let is_silent = Self::is_silent(sight.settings);
         let words = if is_silent { Both("Play now", "Tocar já") } else { Both("Play", "Tocar") };
-        let play = Action::press(sight.say(words));
         let tone = Text::<12>::from_format(format_args!("{} Hz", TONES[self.tone]));
+        let plays = self.row_that_plays();
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
+            let is_playing = plays == Some(at);
+            let act = Action::press(sight.say(match at {
+                _ if is_playing => common::STOP,
+                2 => common::OPEN,
+                _ => words,
+            }));
             show(match at {
-                0 => Row::new(sight.say(Both("Test tune", "Música teste")), play),
-                1 => Row::new(sight.say(Both("Tone", "Tom")), play).detail(Detail::Choice(tone.as_str().into())),
+                0 => Row::new(sight.say(Both("Test tune", "Música")), act).detail(Detail::Chosen(is_playing)),
+                1 => Row::new(sight.say(Both("Tone", "Tom")), act).detail(Detail::Choice(tone.as_str().into())),
                 2 => {
-                    let open = Action::press(sight.say(common::OPEN));
-                    Row::new(sight.say(Both("From a file", "De arquivo")), open).detail(Detail::More)
+                    let detail = if is_playing { Detail::Chosen(true) } else { Detail::More };
+                    Row::new(sight.say(Both("From a file", "De arquivo")), act).detail(detail)
                 }
                 _ => Row::fact(sight.say(Both("The Flipper is silent", "O Flipper está mudo")), ""),
             });
@@ -422,6 +439,9 @@ impl Page for Sound {
                 return Then::Here(Change::Returned);
             }
             return STAY;
+        }
+        if is_ok && self.row_that_plays() == Some(self.selected) {
+            return Then::Here(self.stop());
         }
         match (self.selected, turned(touch, is_ok)) {
             (0, _) if is_ok => self.start(Melody::Test, around.settings()),
@@ -499,7 +519,7 @@ impl Page for Sound {
     }
 }
 
-/// How the battery is, as a phrase.
+/// How full the battery is, and what goes on with it. The volts are one key further.
 #[derive(Stays)]
 pub(crate) struct Battery {
     power: Option<Power>,
@@ -525,41 +545,39 @@ impl Page for Battery {
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let Some(power) = &self.power else {
-            let looking = sight.say(Both("Looking", "Olhando"));
-            return to.view("battery", &View::new(sight.say(BATTERY), Content::Loading(looking)));
+            let reading = sight.say(Both("Reading the battery", "Lendo a bateria"));
+            return to.view("battery", &View::new(sight.say(BATTERY), Content::Loading(reading)));
         };
-        let volts = |millivolts: u32| decimal(millivolts / 10, 2, sight.language());
-        let uses = Both("It uses {}\u{a0}mA", "Gastando {}\u{a0}mA");
-        let say = |words: Both, things: &[&dyn core::fmt::Display]| fill::<64>(sight.say(words), things);
-        let (heading, body) = match power.state {
-            Charging::Charges => (
-                Both("Yummy!", "Que delícia!"),
-                say(
-                    Both("{}\u{a0}V in, {}\u{a0}mA", "{}\u{a0}V entrando, {}\u{a0}mA"),
-                    &[&volts(power.input_millivolts), &power.milliamps],
-                ),
+        const MILLIAMPS: Both = Both("{}\u{a0}mA", "{}\u{a0}mA");
+        // Lying down there is one line under the number and the bar, so the title says how it is.
+        let (title, body) = match power {
+            Power { state: Charging::Charges, .. } => (Both("Charging", "Carregando"), MILLIAMPS),
+            Power { state: Charging::Full, is_limited: true, .. } => (
+                Both("Full at its limit", "Cheia até o limite"),
+                Both("So that it lasts longer", "Para ela durar mais"),
             ),
-            Charging::Full => {
-                let words = if power.is_limited {
-                    Both("Limited to {}\u{a0}V to last longer", "Limitada a {}\u{a0}V para durar mais")
-                } else {
-                    Both("Full at {}\u{a0}V", "Cheia em {}\u{a0}V")
-                };
-                (Both("Charged!", "Carregada!"), say(words, &[&volts(power.limit_millivolts)]))
+            Power { state: Charging::Full, .. } => {
+                (Both("Full", "Cheia"), Both("You can unplug it", "Pode tirar o cabo"))
             }
-            Charging::Drains => {
-                let heading = match power {
-                    Power { percent: 0..Self::EMPTY, .. } => Both("Almost empty", "Quase vazia"),
-                    Power { milliamps: 0..=Self::LITTLE, .. } => Both("Nom-nom!", "Nham-nham!"),
-                    _ => Both("Oh no!", "Ai, ai!"),
-                };
-                (heading, say(uses, &[&power.milliamps]))
+            Power { percent: 0..Self::EMPTY, .. } => {
+                (Both("Almost empty", "Quase vazia"), Both("Plug in the cable", "Ligue o cabo"))
             }
+            Power { milliamps: 0..=Self::LITTLE, .. } => (BATTERY, Both("Using {}\u{a0}mA", "Gastando {}\u{a0}mA")),
+            _ => (Both("Using a lot", "Gastando muito"), MILLIAMPS),
         };
-        let title = Text::<24>::from_format(format_args!("{} {}%", sight.say(BATTERY), power.percent));
-        let content = Content::Message(icon(Icon::Power, sight.say(heading), body.as_str()));
+        let body: Text<64> = fill(sight.say(body), &[&power.milliamps]);
+        let percent = Text::<4>::from_format(format_args!("{}%", power.percent));
+        // Something only goes through the bar while something goes into the battery.
+        let is_charging = power.state == Charging::Charges;
+        let bar = if is_charging { Progress::Known(power.percent) } else { Progress::Paused(power.percent) };
+        let content = Content::Message(Message {
+            picture: Picture::Number(percent.as_str()),
+            heading: "",
+            body: body.as_str(),
+            progress: Some(bar),
+        });
         let more = Some(sight.say(Both("All values", "Valores")));
-        to.view("battery", &View { more, ..View::new(title.as_str(), content) });
+        to.view("battery", &View { more, ..View::new(sight.say(title), content) });
     }
 
     fn touch(&mut self, touch: Touch, _: bool, _: &mut Around<'_, '_, Options>) -> Then {

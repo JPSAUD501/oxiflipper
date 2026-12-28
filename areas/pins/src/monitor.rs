@@ -3,8 +3,8 @@
 //! What comes in on a serial pin, as text. It sends nothing, unless the person turns on the echo.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Line, List, Name, Page, Picture, Reading, Row, Scroll, Signal, Text, Touch, View,
-    leap,
+    Action, Content, Detail, Icon, Line, List, Message, Name, Page, Picture, Progress, Reading, Row, Scroll, Signal,
+    Text, Touch, View, leap,
 };
 use oxiflipper_ports::Uart;
 use oxiflipper_ui::{Both, Change, Choice as _, Language, Nature, Says, Shown, Sight, Stays, Told, words::common};
@@ -13,18 +13,19 @@ use crate::{
     baud::{self, Typing},
     log::{LENT, Log},
     options::{Options, turned},
-    tool::{Near, Tool, Went, change, guarded, is_back, is_move, message, size, turn, waiting},
+    tool::{Near, Tool, Went, Wires, change, guarded, is_back, is_move, is_upright, message, size, turn},
     words,
     work::{Broken, Does, Found, Many, Raised, SerialLine, Talk},
 };
 
-const NOTHING_YET: Both = Both("Nothing yet", "Nada ainda");
-const WIRE_14: Both = Both("Wire pin 14 to the output of the other side", "Ligue o pino 14 à saída do outro lado");
+const YOUR_BOARD: Both = Both("Your board", "Sua placa");
+/// As they are printed on the board, so its input is where the Flipper sends.
+const ON_FIRST: Wires<'static> = &[(11, "GND"), (13, "RX"), (14, "TX")];
+const ON_SECOND: Wires<'static> = &[(15, "RX"), (16, "TX"), (18, "GND")];
 const WIRE_13: Both = Both("Wire pin 13 to the input of the other side", "Ligue o pino 13 à entrada do outro lado");
 const WIRE_15: Both = Both("Wire pin 15 to the input of the other side", "Ligue o pino 15 à entrada do outro lado");
 const SENDING: Both = Both("Sending", "Enviando");
 const SENT: Both = Both("Sent", "Enviou");
-const WIRE_16: Both = Both("Wire pin 16 to the output of the other side", "Ligue o pino 16 à saída do outro lado");
 const OPTIONS: Both = Both("Options", "Opções");
 const LISTEN: Both = Both("Listen", "Ouvir");
 const BITS: Both = Both("Data bits", "Bits");
@@ -174,22 +175,22 @@ impl Monitor {
         let back = self.is_on.then(|| sight.say(common::STOP));
         if self.log.is_empty() {
             let says = self.talk.as_ref().map_or(0, |talk| talk.says);
-            let wire = match (self.line.uart, says) {
-                (Uart::First, 0) => WIRE_14,
-                (Uart::Second, 0) => WIRE_16,
-                (Uart::First, _) => WIRE_13,
-                (Uart::Second, _) => WIRE_15,
-            };
+            if says == 0 {
+                let wires = if self.line.uart == Uart::First { ON_FIRST } else { ON_SECOND };
+                let body = Line::from_format(format_args!("{}, {} baud", sight.say(YOUR_BOARD), self.line.speed));
+                let (picture, body) = (Picture::Pins(wires), body.as_str());
+                // There is only room for it when the display is upright.
+                let progress = (self.is_on && is_upright(sight)).then_some(Progress::Unknown);
+                let content = Content::Message(Message { picture, heading: "", body, progress });
+                return to.view("monitor", &View { action, back, ..View::new(Name(title), content) });
+            }
+            let wire = if self.line.uart == Uart::First { WIRE_13 } else { WIRE_15 };
             let body = Line::from_format(format_args!("{}. {} baud", sight.say(wire), self.line.speed));
             let does = sight.say(if self.is_on { SENDING } else { SENT });
-            let sent = Text::<24>::from_format(format_args!("{does} {}", size(says as u32).as_str()));
-            let heading = if says == 0 { sight.say(NOTHING_YET) } else { sent.as_str() };
-            let view = if self.is_on {
-                waiting(title, Icon::Pins, heading, body.as_str())
-            } else {
-                View::new(Name(title), message(Picture::Icon(Icon::Pins), heading, body.as_str()))
-            };
-            return to.view("monitor", &View { action, back, ..view });
+            let sent = Text::<24>::from_format(format_args!("{does} {}", size(says as u32, sight.language()).as_str()));
+            let picture = if self.is_on { Picture::Receiving(Icon::Pins) } else { Picture::Icon(Icon::Pins) };
+            let content = message(picture, sent.as_str(), body.as_str());
+            return to.view("monitor", &View { action, back, ..View::new(Name(title), content) });
         }
         let page = Page { before: self.log.dropped, ..Page::of(Reading::Words(self.log.text()), &self.scroll) };
         to.view("monitor", &View { action, back, ..View::new(Name(title), Content::Page(page)) });
@@ -419,6 +420,8 @@ impl Monitor {
         };
         give("", new());
         give("stopped", Self { is_on: false, ..new() });
+        let line = SerialLine { uart: Uart::Second, ..new().line };
+        give("second", Self { line, ..new() });
         let mut monitor =
             with("\x1b[0;32mI (31) boot: ESP-IDF v5.1\x1b[0m\r\n\x1b[0;32mI (31) boot: chip revision: v1.0\x1b[0m\r\n");
         monitor.log.note(BAD_BYTE.0);

@@ -60,11 +60,11 @@ pub(crate) struct Serial {
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Shows {
     On,
-    Speed,
-    Other,
     To,
     From,
     Lost,
+    Speed,
+    Other,
     Format,
     Pins,
     Lines,
@@ -77,11 +77,11 @@ enum Shows {
 
 const ROWS: [Shows; 14] = [
     Shows::On,
-    Shows::Speed,
-    Shows::Other,
     Shows::To,
     Shows::From,
     Shows::Lost,
+    Shows::Speed,
+    Shows::Other,
     Shows::Format,
     Shows::Pins,
     Shows::Lines,
@@ -139,11 +139,18 @@ impl Serial {
 
     /// The key that opened it said that it begins.
     pub fn started(options: &Options) -> Self {
+        // Not on the switch, so that a second press of the key that opened it does not stop it.
         Self { selected: 1, is_on: true, ..Self::new(options) }
     }
 
+    /// What goes through is under the switch, and how it goes comes after it. Nothing is lost until it is.
+    fn rows(&self) -> impl Iterator<Item = Shows> + Clone + use<> {
+        let has_lost = self.passed.lost > 0;
+        ROWS.into_iter().filter(move |row| has_lost || *row != Shows::Lost)
+    }
+
     fn row(&self) -> Shows {
-        ROWS.get(self.selected).copied().unwrap_or(Shows::On)
+        self.rows().nth(self.selected).unwrap_or(Shows::On)
     }
 
     /// The speed that is in force, with what is missing until there is one.
@@ -160,7 +167,9 @@ impl Serial {
     }
 
     fn show_row(&self, at: usize, show: &mut dyn FnMut(Row<'_>), sight: &Sight<'_, Options>) {
-        let (Some(shows), options) = (ROWS.get(at), self.asked.as_ref().unwrap_or(sight.options)) else { return };
+        let (Some(shows), options) = (self.rows().nth(at), self.asked.as_ref().unwrap_or(sight.options)) else {
+            return;
+        };
         let is_second = options.serial_pins == Port::Second;
         let is_selected = at == self.selected;
         let change = change(sight, self.is_on);
@@ -168,7 +177,7 @@ impl Serial {
             |name: Both, words: &'static str| Row::new(sight.say(name), change).detail(Detail::Choice(words.into()));
         let switch = |name: Both, is_on| Row::new(sight.say(name), change).detail(Detail::Switch(is_on));
         let count = |name: Both, bytes, show: &mut dyn FnMut(Row<'_>)| {
-            show(Row::fact(sight.say(name), "").detail(Detail::News(size(bytes).as_str().into())));
+            show(Row::fact(sight.say(name), "").detail(Detail::News(size(bytes, sight.language()).as_str().into())));
         };
         match shows {
             Shows::On => {
@@ -265,7 +274,7 @@ impl Serial {
             _ => {}
         }
         if is_move(touch) {
-            self.selected = leap(self.selected, ROWS.len(), touch);
+            self.selected = leap(self.selected, self.rows().count(), touch);
         }
         if self.is_on || !is_move(touch) { Change::Stay } else { Change::Moved }.into()
     }
@@ -304,7 +313,7 @@ impl Tool for Serial {
             return typing.show("serial.speed", self.is_on, to, sight);
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| self.show_row(at, show, sight);
-        let list = List { count: ROWS.len(), selected: self.selected, row: &row, empty: None };
+        let list = List { count: self.rows().count(), selected: self.selected, row: &row, empty: None };
         let back = self.is_on.then(|| sight.say(common::STOP));
         to.view("serial", &View { back, ..View::new(Name(sight.say(words::SERIAL)), Content::Menu(list)) });
     }
@@ -332,9 +341,12 @@ impl Tool for Serial {
     fn heard(&mut self, _: &Does, told: Told<Found>, _: &mut Near<'_, '_>) -> Went {
         match told {
             Told::Found(Found::Passed(more)) => {
+                // A row comes over the one that is selected, which stays so.
+                let row = self.row();
                 self.passed.to_pin = self.passed.to_pin.saturating_add(more.to_pin);
                 self.passed.from_pin = self.passed.from_pin.saturating_add(more.from_pin);
                 self.passed.lost = self.passed.lost.saturating_add(more.lost);
+                self.selected = self.rows().position(|other| other == row).unwrap_or(0);
                 let signal = match more {
                     Passed { lost: 1.., .. } => Signal::ByteBroken,
                     Passed { from_pin: 1.., .. } => Signal::ByteIn,
@@ -370,9 +382,9 @@ impl Serial {
 
         give("stopped", Self::new(&options));
         give("", Self { passed, ..on(1, Computer::Open(115_200)) });
-        give("counts", Self { passed: Passed { lost: 48, ..passed }, ..on(5, Computer::Open(921_600)) });
-        give("lines", on(8, Computer::Open(9600)));
-        give("usb", on(12, Computer::Open(9600)));
+        give("counts", Self { passed: Passed { lost: 48, ..passed }, ..on(4, Computer::Open(921_600)) });
+        give("lines", on(7, Computer::Open(9600)));
+        give("usb", on(11, Computer::Open(9600)));
         let typing = |text: &str| Some(Typing::new(Speed::near(Text::<8>::of(text).as_str().parse().unwrap_or(0))));
         give("", Self { typing: typing("250000"), ..Self::new(&options) });
     }

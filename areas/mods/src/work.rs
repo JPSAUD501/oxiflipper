@@ -42,13 +42,13 @@ pub enum Work {
         right: Right,
         is_allowed: bool,
     },
-    /// [`Found::Installed`].
+    /// [`Found::About`] and [`Found::Installed`].
     Install {
         path: Line,
         folder: Folder,
         is_unsigned: bool,
     },
-    /// [`Found::Deleted`].
+    /// [`Found::About`] and [`Found::Deleted`].
     Delete {
         key: Key,
         how: Delete,
@@ -204,10 +204,18 @@ impl Work {
             Self::Install { path, folder, is_unsigned } => {
                 let progress = &mut |done, total| tell(Told::Progress { done, total });
                 let installed = mods.install(path.as_str(), folder.as_str(), *is_unsigned, progress).await?;
+                // It is there, also when its name cannot be read.
+                if let Ok(about) = mods.about(Which::Key(&Key::Mod(installed.id.clone()))).await {
+                    tell(Told::Found(Found::About(about)));
+                }
                 tell(Told::Found(Found::Installed(installed)));
             }
             Self::Delete { key, how } => {
                 let permit = permit.ok_or(Trouble::Failed)?;
+                // A program only gives the id, and the person reads the name.
+                if let Ok(about) = mods.about(Which::Key(key)).await {
+                    tell(Told::Found(Found::About(about)));
+                }
                 let progress = &mut |done, total| tell(Told::Progress { done, total });
                 let number = mods.delete(key, *how, permit, progress).await?;
                 tell(Told::Found(Found::Deleted(number)));

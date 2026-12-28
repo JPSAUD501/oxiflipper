@@ -107,10 +107,13 @@ const EDGE: i32 = 3;
 
 impl Pad<'_> {
     #[inline(never)]
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, now: Option<&str>) {
         let (width, height) = (canvas.width(), canvas.height());
         let (x, y) = (width / 2, height / 2);
-        let button = canvas.area().center((Weight::Regular.width(self.center.label) + 9).max(15), 15);
+        let button = match now {
+            Some(now) => canvas.area().center(Weight::Bold.width(now) + 9, LINE + 1),
+            None => canvas.area().center((Weight::Regular.width(self.center.label) + 9).max(15), 15),
+        };
 
         for name in [self.vertical, self.horizontal].into_iter().flat_map(Axis::names).flatten() {
             canvas.need_words(name);
@@ -215,7 +218,15 @@ impl Pad<'_> {
                 }
             }
         }
-        self.draw_center(canvas, button);
+        match now {
+            Some(now) => {
+                canvas.write(now, x, button.y + 2, Align::Center, Weight::Bold);
+                if self.pressed == Some(Key::Ok) {
+                    canvas.select(button);
+                }
+            }
+            None => self.draw_center(canvas, button),
+        }
     }
 
     /// Last, because everything else decides whether OK may send. Until it may, how much of the name went by is there.

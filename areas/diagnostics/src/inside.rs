@@ -3,8 +3,8 @@
 //! What the device knows of itself: its log, its memory and its tasks.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Icon, Key, List, Name, Page as Reader, Reading, Row, Scroll, Text, Touch,
-    View, leap, step, within,
+    Action, Content, Detail, Details, Fact, Key, List, Name, Page as Reader, Picture, Reading, Row, Scroll, Text,
+    Touch, View, leap, step, within,
 };
 use oxiflipper_ports::bench::{self, Holder, Level, LogLine};
 use oxiflipper_protocol::oxi::{
@@ -20,7 +20,7 @@ use oxiflipper_ui::{
 use crate::{
     Give, Options, Place, Screen, What,
     lines::Lines,
-    page::{MOVED, Page, STAY, Then, fill, icon, percent, size, turn, turned},
+    page::{MOVED, Page, STAY, Then, fill, message, percent, size, turn, turned},
     work::Found,
 };
 
@@ -198,7 +198,7 @@ impl Page for Live {
                 level => level,
             };
             body = fill(sight.say(Both("The level is {}", "O nível é {}")), &[&sight.say(level.words())]);
-            Content::Message(icon(Icon::Tools, sight.say(Both("Nothing yet", "Nada ainda")), body.as_str()))
+            Content::Message(message(Picture::Dolphin, sight.say(Both("Nothing yet", "Nada ainda")), body.as_str()))
         } else {
             let page = Reader::of(Reading::Columns(self.lines.as_str().trim_end_matches('\n')), &self.scroll);
             Content::Page(Reader { before: self.lines.gone(), ..page })
@@ -428,7 +428,7 @@ impl Page for Tasks {
         ));
         let title = if self.count == 0 { sight.say(TASKS) } else { title.as_str() };
         let content = if self.count == 0 {
-            Content::Loading(sight.say(Both("Looking", "Olhando")))
+            Content::Loading(sight.say(Both("Counting the tasks", "Contando as tarefas")))
         } else {
             Content::List(List { count: self.rows(), selected: self.selected, row: &row, empty: None })
         };
@@ -528,7 +528,7 @@ impl Page for Registers {
         }
         let title = sight.say(REGISTERS);
         let content = if self.count == 0 {
-            Content::Loading(sight.say(Both("Looking", "Olhando")))
+            Content::Loading(sight.say(Both("Reading them", "Lendo os registros")))
         } else {
             Content::Details(Details { facts: &facts[..self.count], scroll: &self.scroll })
         };
