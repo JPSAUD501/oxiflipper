@@ -21,6 +21,10 @@ const HALF: &str = "/ext/.copy";
 /// Between two looks at the stop, and two steps of the bar.
 pub(crate) const PIECE: u64 = 16 * 1024;
 
+/// After so many bytes, what there is of a file is [kept](oxiflipper_ports::Saving::keep), so that no more than this is lost
+/// on a card that is pulled out. With larger clusters it is one of those.
+const KEPT: u64 = 64 * 1024;
+
 /// How a long job ended when nothing went wrong.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum End {
@@ -168,6 +172,10 @@ impl Job<'_> {
                     saving.copy(&mut file, at..next).await?;
                     self.add(next - at);
                     at = next;
+                    // The last part is not, so a file that has its size is whole.
+                    if at < size && at.is_multiple_of(KEPT) {
+                        saving.keep().await?;
+                    }
                 }
                 saving.finish().await?;
             }
@@ -460,8 +468,13 @@ async fn unpack_beside(
             if watch.stop.is_stopped() {
                 return Ok(End::Stopped);
             }
-            from = archive.copy(&mut saving, from..end).await?;
+            let kept = member.at + (from - member.at).next_multiple_of(KEPT);
+            let next = if kept > from { kept } else { from + KEPT };
+            from = archive.copy(&mut saving, from..end.min(next)).await?;
             (watch.each)(archive.done(from));
+            if from < end && from == next {
+                saving.keep().await?;
+            }
         }
         saving.finish().await?;
     }

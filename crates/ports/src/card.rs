@@ -45,6 +45,7 @@ pub enum Ask<'a> {
     Save(Path<'a>),
     Append(&'a mut dyn FnMut(&mut [u8]) -> usize),
     Copy { file: &'a mut File, range: Range<u64> },
+    Keep,
     Finish,
     Mount,
     Unmount,

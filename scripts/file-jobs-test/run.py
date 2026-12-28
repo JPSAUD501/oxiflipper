@@ -23,6 +23,7 @@ import gzip
 import hashlib
 import io
 import random
+import re
 import struct
 import subprocess
 import sys
@@ -44,6 +45,8 @@ DONE, STOPPED = 1, 2
 KEYBOARD = ("left", "down", "down", "down", "down", "ok")
 """From the first letter of the keyboard to the last of the commands beside it."""
 MB = 1 << 20
+KEPT = 64 << 10
+"""How much of a copy is written before it stays, in crates/trash: what a card that comes out can lose."""
 OPTIONS = ["-icount", "shift=4,sleep=on"]
 """It counts instructions, so that what the firmware measures is not how busy this computer is."""
 
@@ -136,8 +139,14 @@ class Card:
                 for path in sorted(root.rglob("*"))
             }
 
-    def check(self, what: str) -> dict[str, bytes]:
-        """Whether a computer finds nothing to mend, on it and in the images on it."""
+    def check(self, what: str, lost: int = 0) -> dict[str, bytes]:
+        """Whether a computer finds nothing to mend, but for as many bytes of no file as may be `lost`."""
+        if lost:
+            before = self.files()
+            done = subprocess.run(["fsck.vfat", "-a", self.path], capture_output=True, text=True)
+            found = re.search(r"^ *Reclaimed .* \((\d+) bytes\)", done.stdout, re.MULTILINE)
+            right(f"{what} lost little", (int(found[1]) if found else 0) <= lost, done.stdout.strip())
+            same(f"and no file of {what} changed with that", self.files() == before, True)
         done = subprocess.run(["fsck.vfat", "-n", "-v", self.path], capture_output=True, text=True)
         if done.returncode:
             raise Bad(f"{what} has a file system that has to be mended:\n{done.stdout}{done.stderr}")
@@ -149,13 +158,13 @@ def image(files: dict[str, bytes], megabytes: int = 1) -> bytes:
         return Card(Path(scratch) / "disk", megabytes, "DISK").put(files).path.read_bytes()
 
 
-def files_in(data: bytes, what: str) -> dict[str, bytes]:
+def files_in(data: bytes, what: str, lost: int = 0) -> dict[str, bytes]:
     with tempfile.TemporaryDirectory() as scratch:
         path = Path(scratch) / "disk"
         path.write_bytes(data)
         card = Card.__new__(Card)
         card.path = path
-        return card.check(what)
+        return card.check(what, lost)
 
 
 def archive(files: dict[str, bytes], is_packed: bool = True) -> bytes:
@@ -660,8 +669,9 @@ def trouble(firmware: Path, folder: Path) -> Device:
         right("an image does not open while somebody else has the card", "In use" in now.says, (now.name, now.says))
         device.somebody_else(False)
         device.quiet()
-    now = card.check("the card")
-    inside = files_in(now["good.img"], "the image")
+    # The card came out once in the middle of each of these copies.
+    now = card.check("the card", KEPT)
+    inside = files_in(now["good.img"], "the image", KEPT)
     same("the file is whole on the card and in the image", (now["nfc/big.bin"], inside["big.bin"]), (big, big))
     same("and what was there is as it was", inside["a.txt"], b"a")
     same("nothing of what was stopped is in the folder", [path for path in now if path.startswith("new/")], ["new/n.txt"])
