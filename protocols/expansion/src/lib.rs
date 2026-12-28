@@ -45,6 +45,7 @@ pub use frame::{Control, Data, Fault, Frame, MOST, Packet, Reader, Status};
 pub use host::{End, Host, Order, PortUse, Power};
 pub use module::{Busy, Lost, Module, ModuleOrder};
 pub use port::Port;
+pub use talk::{NoSession, Talk};
 
 /// The speed at which every conversation starts, in baud.
 pub const FIRST_SPEED: u32 = 9_600;
