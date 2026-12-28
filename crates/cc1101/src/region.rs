@@ -34,7 +34,8 @@ impl Region {
     );
     pub const JAPAN: Self = Self::new(*b"JP", [band(312_000_000, 315_250_000), band(920_500_000, 923_500_000)]);
 
-    const fn new<const COUNT: usize>(country: [u8; 2], given: [Band; COUNT]) -> Self {
+    /// No more bands than fit is known when it is compiled.
+    pub const fn new<const COUNT: usize>(country: [u8; 2], given: [Band; COUNT]) -> Self {
         const { assert!(COUNT <= MOST) };
         let mut bands = [NO_BAND; MOST];
         let mut index = 0;

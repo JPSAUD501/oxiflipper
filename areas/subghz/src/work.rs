@@ -4,13 +4,14 @@
 
 use core::num::NonZeroU32;
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::Decimal;
 use oxiflipper_gps::{self as gps, Time};
 use oxiflipper_ports::codes::{
     self as subghz, Code, Codes, Fact, Key, Name, Protocol, Radio, Remote, Secret, Selection, Step, Strength,
 };
-use oxiflipper_ports::{Antenna, Barred, Limits, Region, SerialPins};
+use oxiflipper_ports::{Antenna, Barred, Copies, Limits, Region, SerialPins};
 use oxiflipper_protocol::oxi::{Effect, SubghzFrequency};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::Stamp;
@@ -145,7 +146,7 @@ pub struct Setting {
     pub frequency: u32,
     pub modulation: Chosen,
     pub antenna: Antenna,
-    pub has_sound: bool,
+    pub copies: Copies,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -316,6 +317,7 @@ pub struct Sending {
     pub moves: Step,
     pub limits: Limits,
     pub antenna: Antenna,
+    pub copies: Copies,
 }
 
 /// Which button of the remote.
@@ -413,6 +415,34 @@ pub enum ListEdit {
     First(u32),
 }
 
+impl Work {
+    /// Where the signals of the radio go as well. Whoever begins it gives the radio what that takes.
+    #[must_use]
+    pub const fn copies(&self) -> Copies {
+        match self {
+            Self::Listen(Listening { setting, .. })
+            | Self::Keep { from: Origin::Air(Listening { setting, .. }), .. }
+            | Self::Record(Recording { setting, .. })
+            | Self::RecordTo { how: Recording { setting, .. }, .. }
+            | Self::Repeat(Repeating { setting, .. })
+            | Self::Learn(Learning { setting, .. }) => setting.copies,
+            Self::Send(Sending { copies, .. }) => *copies,
+            _ => Copies { on_speaker: false, on_pin: false },
+        }
+    }
+
+    /// Where a GPS speaks meanwhile.
+    #[must_use]
+    pub const fn gps(&self) -> Option<Serial> {
+        match self {
+            Self::Listen(Listening { gps, .. })
+            | Self::Keep { from: Origin::Air(Listening { gps, .. }), .. }
+            | Self::Watch(Watching { gps, .. }) => *gps,
+            _ => None,
+        }
+    }
+}
+
 impl oxiflipper_ui::Work for Work {
     /// The key of a recording may go up and down while it is sent.
     fn becomes(&self, next: &Self) -> bool {
@@ -465,8 +495,8 @@ impl oxiflipper_ui::Work for Work {
                 heard(setting)
             }
             Self::Follow { from: Stream::Air(setting), .. } => heard(setting),
-            Self::Send(Sending { antenna, .. }) => radio(*antenna),
-            Self::Learn(Learning { setting, .. }) | Self::Repeat(Repeating { setting, .. }) => radio(setting.antenna),
+            Self::Send(Sending { antenna, copies, .. }) => both(radio(*antenna), copied(*copies)),
+            Self::Learn(Learning { setting, .. }) | Self::Repeat(Repeating { setting, .. }) => heard(setting),
             Self::Find(Finding { antenna, .. }) => radio(*antenna),
             Self::Keep { from, .. } => match from {
                 Origin::Air(how) => hearing(how),
@@ -538,13 +568,28 @@ const fn radio(antenna: Antenna) -> Needs {
     }
 }
 
-/// None of these share anything: see `Needs`.
+/// None of these share anything, or this would not compile.
+const _: Needs = Needs::SUBGHZ_OUTSIDE
+    .and(Needs::SPEAKER)
+    .expect("they share nothing")
+    .and(Needs::SUBGHZ_COPY_ON_17)
+    .expect("they share nothing")
+    .and(Needs::SERIAL)
+    .expect("they share nothing")
+    .and(Needs::SERIAL_C)
+    .expect("they share nothing");
+
 fn both(one: Needs, other: Needs) -> Needs {
     one.and(other).unwrap_or(one)
 }
 
 fn heard(setting: &Setting) -> Needs {
-    both(radio(setting.antenna), if setting.has_sound { Needs::SPEAKER } else { Needs::NOTHING })
+    both(radio(setting.antenna), copied(setting.copies))
+}
+
+fn copied(Copies { on_speaker, on_pin }: Copies) -> Needs {
+    let speaker = if on_speaker { Needs::SPEAKER } else { Needs::NOTHING };
+    both(speaker, if on_pin { Needs::SUBGHZ_COPY_ON_17 } else { Needs::NOTHING })
 }
 
 fn hearing(how: &Listening) -> Needs {
@@ -633,6 +678,8 @@ pub enum Found {
     NoModule,
     /// The radio did not get to its frequency.
     NoRadio,
+    /// The chip cannot be set as the modulation says.
+    BadModulation,
     /// The person does not have a modulation of that name any more.
     NoModulation,
     Fault(Fault),
@@ -877,8 +924,13 @@ impl Setting {
             frequency: options.frequency.get(),
             modulation: options.modulation,
             antenna: options.module.antenna(),
-            has_sound: options.sound,
+            copies: options.copies(),
         }
+    }
+
+    /// The same without the speaker.
+    pub(crate) const fn silent(self) -> Self {
+        Self { copies: Copies { on_speaker: false, ..self.copies }, ..self }
     }
 }
 

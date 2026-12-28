@@ -4,10 +4,9 @@ use core::task::{Context, Poll};
 
 use embassy_time::{Duration, Instant};
 use oxiflipper_cc1101::{self as cc1101, Board, Direct, Law, Payload, Radio, Station, Strength, Trouble, Tuner};
-use oxiflipper_ports::{Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, Unheard, packets::Gone};
+use oxiflipper_ports::{Copies, Ear, Emitter, LONGEST_PACKET, Late, Limits, Meter, Packet, RadioGone, Unheard};
 use oxiflipper_signal::{Carrier, Pulse};
 
-use super::{asked, barred};
 use crate::{radios::subghz::tell, signals::wake_after};
 
 const _: () = assert!(LONGEST_PACKET == cc1101::LONGEST_PACKET);
@@ -24,7 +23,7 @@ pub trait Side {
     fn answers(&mut self) -> bool;
 
     /// Goes there and is silent. [`Trouble::Absent`] is a chip that is not there.
-    fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble>;
+    fn tune(&mut self, to: &Station<Direct>, copies: Copies) -> Result<(), Trouble>;
 
     /// Has the chip listen where it was tuned to.
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter);
@@ -34,13 +33,14 @@ pub trait Side {
 
     fn listen_for_packets(&mut self, to: &Station<cc1101::Packets>) -> Result<(), Trouble>;
 
-    fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>>;
+    fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET])
+    -> Poll<Result<Packet, RadioGone>>;
 
     fn is_hearing(&mut self) -> bool;
 
     fn send_packet(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard>;
 
-    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Gone>>;
+    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), RadioGone>>;
 
     fn off(&mut self);
 }
@@ -50,8 +50,8 @@ pub trait Side {
 /// To send goes `ready`, the order to the chip, `drive`, pulses, `leave`, the end of the order, and `Ear::rest`. So the pin
 /// always has one who holds it low when the chip is on the air, and never two who drive it.
 pub trait Wire: Ear {
-    /// Whether what the ear hears goes to the speaker too.
-    fn hear_aloud(&mut self, is_loud: bool);
+    /// Where the signal goes as well from the next time on that it listens or sends.
+    fn copy_to(&mut self, copies: Copies);
 
     /// Stops to listen, and holds the pin low, but so weakly that the chip can still drive it. False when somebody else has
     /// what it takes to send.
@@ -111,7 +111,7 @@ impl<'b, B: Board, W: Wire> Half<'b, B, W> {
             return None;
         }
         let (law, radio) = (self.law, &mut self.signals.0);
-        if let Err(trouble) = law.with(asked(self.limits), |rules| radio.send(to, rules, law.airtime())) {
+        if let Err(trouble) = law.with(self.limits, |rules| radio.send(to, rules, law.airtime())) {
             defmt::warn!("nothing goes out: {}", defmt::Debug2Format(&trouble));
             self.wire.rest();
             return None;
@@ -153,15 +153,15 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         self.off();
         self.packets.lend(&mut self.signals.0);
         // A chip that can be tuned remembers what it is told, and holds a frequency.
-        let anywhere = Station { preset: cc1101::Preset::AM650, frequency: ANYWHERE };
+        let anywhere = Station::new(cc1101::Preset::AM650, ANYWHERE);
         let answers = self.signals.0.tune(&anywhere).is_ok();
         self.signals.0.rest();
         answers
     }
 
-    fn tune(&mut self, to: &Station<Direct>, has_sound: bool) -> Result<(), Trouble> {
+    fn tune(&mut self, to: &Station<Direct>, copies: Copies) -> Result<(), Trouble> {
         self.silence();
-        self.wire.hear_aloud(has_sound);
+        self.wire.copy_to(copies);
         self.packets.lend(&mut self.signals.0);
         // Not at each hop, which is only another frequency.
         if self.signal.is_none_or(|before| before.preset != to.preset) {
@@ -196,7 +196,11 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         self.packets.listen(to)
     }
 
-    fn poll_packet(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>> {
+    fn poll_packet(
+        &mut self,
+        cx: &mut Context<'_>,
+        into: &mut [u8; LONGEST_PACKET],
+    ) -> Poll<Result<Packet, RadioGone>> {
         match self.packets.look(into) {
             Ok(Some(packet)) => Poll::Ready(Ok(Packet { length: packet.length, strength: tenths(packet.strength) })),
             Ok(None) => {
@@ -216,10 +220,10 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         let payload = Payload::new(bytes).ok_or(Unheard::Length)?;
         let to = self.packet.as_ref().ok_or(Unheard::Gone)?;
         let (law, radio) = (self.law, &mut self.packets);
-        let sent = law.with(asked(limits), |rules| radio.send(to, rules, law.airtime(), payload));
+        let sent = law.with(limits, |rules| radio.send(to, rules, law.airtime(), payload));
         self.since = Instant::now();
         sent.map_err(|trouble| match trouble {
-            Trouble::Refused(refusal) => Unheard::Barred(barred(refusal)),
+            Trouble::Refused(refusal) => Unheard::Barred(refusal.into()),
             other => {
                 gone(other);
                 Unheard::Gone
@@ -227,7 +231,7 @@ impl<B: Board, W: Wire> Side for Half<'_, B, W> {
         })
     }
 
-    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Gone>> {
+    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), RadioGone>> {
         /// More than any packet takes.
         const LONGEST: Duration = Duration::from_millis(Payload::SLOWEST_MS as u64);
         let time = self.since.elapsed();
@@ -257,9 +261,9 @@ const ANYWHERE: cc1101::Frequency = match cc1101::Frequency::new(433_920_000) {
     None => panic!("the chip has it"),
 };
 
-fn gone(trouble: Trouble) -> Gone {
+fn gone(trouble: Trouble) -> RadioGone {
     defmt::warn!("no packets any more: {}", defmt::Debug2Format(&trouble));
-    Gone
+    RadioGone
 }
 
 impl<B: Board, W: Wire> Emitter for Half<'_, B, W> {

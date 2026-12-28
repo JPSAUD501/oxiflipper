@@ -52,7 +52,7 @@ pub async fn learn(
         let used = tuner.go(radio, frequency).await?;
         let mut there = There::new(radio, clock, used);
         loop {
-            let code = match catcher.next(codes, &mut there).await {
+            let code = match catcher.next(codes, &mut there).await? {
                 Caught::Code(code) => code,
                 Caught::Elsewhere => break,
                 Caught::Nothing | Caught::Bits | Caught::Report(_) => continue,

@@ -19,7 +19,7 @@ use oxiflipper_device::subghz::{
     SimpleKey, SubGhz, SubGhzCommands,
 };
 use oxiflipper_ports::codes::{Code, Extra, Fact, Key, Pace, Protocol};
-use oxiflipper_ports::{Antenna, Barred, Clock};
+use oxiflipper_ports::{Antenna, Barred, Clock, Copies};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
 use oxiflipper_ui::{Area as _, Ending, Language, Permit};
@@ -219,7 +219,7 @@ impl SubGhz for SubGhzDoor<'_> {
             frequency,
             modulation: Chosen::Ours(Modulation::Am650),
             antenna: antenna(radio),
-            has_sound: false,
+            copies: Copies::default(),
         };
         let gives = match for_what {
             Listening::Decoded => Gives::Codes,

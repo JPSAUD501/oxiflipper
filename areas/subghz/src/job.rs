@@ -424,6 +424,7 @@ impl Trouble {
             Self::Radio(Untuned::NoModule) => (Some(Found::NoModule), ProblemCode::Unsupported),
             Self::Radio(Untuned::NoRadio) => (Some(Found::NoRadio), ProblemCode::Failed),
             Self::Radio(Untuned::OutOfReach) => (Some(Found::Barred(Barred::OutOfReach)), ProblemCode::Region),
+            Self::Radio(Untuned::BadRegisters) => (Some(Found::BadModulation), ProblemCode::Damaged),
             Self::NoModulation => (Some(Found::NoModulation), ProblemCode::NotFound),
             Self::Barred(barred) => (Some(Found::Barred(barred)), ProblemCode::Region),
             Self::Refused(Refused::NoSuchButton) | Self::Gone => (None, ProblemCode::NotFound),

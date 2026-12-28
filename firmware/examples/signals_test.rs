@@ -621,7 +621,7 @@ async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
     let pin = bench.subghz_data.reborrow();
     let mut air =
-        subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), subghz::Pin::Inside(pin), BETWEEN_CODES);
+        subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), subghz::Pin::Inside(pin), BETWEEN_CODES, None);
     let mut codes = Engine::default();
     codes.listen(Selection::ALL);
     let mut pulses = [Pulse::low(0); 1];
@@ -902,7 +902,7 @@ macro_rules! sender {
     ($bench:expr, $rings:expr) => {{
         order_the_chip($bench, &[&[0x36], &[0x02, 0x2e]]);
         let quiet = subghz::Quiet::new(subghz::Pin::Inside($bench.subghz_data.reborrow()));
-        subghz::Sender::new(quiet, $bench.timer_2.reborrow(), dma!($bench, $rings))
+        subghz::Sender::new(quiet, $bench.timer_2.reborrow(), dma!($bench, $rings), None, None)
     }};
 }
 

@@ -144,8 +144,8 @@ There are fewer timers than radios, so the bench has what more than one of them 
 | iButton | TIM1, TIM2 | DMA2 1, 2 | Line 14. The pin and the comparator of RFID, for the keys that talk by themselves |
 | NFC | | | SPI1, line 2 |
 | NFC as a card | TIM2 | DMA2 1, 2 | The same, and for ISO 15693 the data pin of SPI1 as a plain output |
-| Sub-GHz | TIM2 | DMA2 1, 2 | SPI1. The speaker, while the person hears the signal |
-| Sub-GHz with a CC1101 on the header | TIM2 | DMA2 1, 2 | SPI1, pins 2 to 7 of the header, and the comparator of RFID to listen |
+| Sub-GHz | TIM2 | DMA2 1, 2, and 3, 4 while pin 17 has the signal too | SPI1. The speaker, while the person hears the signal |
+| Sub-GHz with a CC1101 on the header | TIM2 | The same | SPI1, pins 2 to 7 of the header, and the comparator of RFID to listen |
 | Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
 | SPI on the header | | | SPI1, with A7, A6, B3 and a select |
 | Edges on the header | | | Line 2 for B2, 14 for pin 17 and SWC, 7 for A7 and RX, 4 for A4, 0 and 1 for C1 and C0 |

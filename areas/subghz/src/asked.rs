@@ -395,9 +395,9 @@ impl Subghz {
                 return self.did_not_open(&What::File(self.path.clone()), code);
             }
             Asked::Send { .. } | Asked::Tell { .. } => Problem::sending(why, code),
-            Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why),
+            Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why, code),
             Asked::Record { .. } | Asked::Keep { .. } if why.is_some_and(|why| !matches!(why, Why::Fault(_))) => {
-                Problem::radio(why)
+                Problem::radio(why, code)
             }
             Asked::Record { .. } | Asked::Keep { .. } | Asked::Save | Asked::Encrypt { .. } => {
                 Problem::file(words::NOT_SAVED, code)

@@ -6,30 +6,38 @@ use embassy_stm32::{
     Peri,
     peripherals::{PA1, PB2, TIM2},
 };
-use oxiflipper_ports::{Ear, Heard, Late};
+use oxiflipper_ports::{Copies, Ear, Heard, Late};
 use oxiflipper_signal::Pulse;
 
 use super::half::Wire;
 use crate::signals::{
-    Comparator, Dma, Lane, Taken,
+    Comparator, Dma, Lane, Pin17, Taken,
     subghz::{Air, Pin, Quiet, Sender},
 };
+
+/// Where a signal can go beside the radio, when the job asks for it.
+#[derive(Default)]
+pub struct Outlets<'b> {
+    /// None while the speaker is somebody else's. Whoever runs the job takes the bench first and the speaker then, and
+    /// has [`Hears::tend`](crate::speaker::Hears::tend) go on beside the job.
+    pub speaker: Option<&'b dyn Fn(Pulse)>,
+    pub pin_17: Option<Pin17<'b>>,
+}
 
 /// The data pin of a chip, with TIM2 and the channels of the bench.
 pub struct DataWire<'b> {
     timer: Peri<'b, TIM2>,
     pin: Pin<'b>,
     lane: &'b Lane<'b>,
-    /// None while the speaker is somebody else's. Whoever runs the job takes the bench first and the speaker then, and
-    /// has [`Hears::tend`](crate::speaker::Hears::tend) go on beside the job.
-    speaker: Option<&'b dyn Fn(Pulse)>,
-    is_loud: bool,
+    outlets: &'b Outlets<'b>,
+    copies: Copies,
     /// How many microseconds of nothing are a silence, while somebody listens.
     silence: Option<u32>,
     doing: Doing<'b>,
 }
 
 /// In each, what gives the lane back goes last.
+#[allow(clippy::large_enum_variant, reason = "there is no heap, and one job has it")]
 enum Doing<'b> {
     Nothing,
     Listening(Air<'b>, Taken<'b>),
@@ -44,9 +52,9 @@ impl<'b> DataWire<'b> {
         timer: Peri<'b, TIM2>,
         pin: Peri<'b, PA1>,
         lane: &'b Lane<'b>,
-        speaker: Option<&'b dyn Fn(Pulse)>,
+        outlets: &'b Outlets<'b>,
     ) -> Self {
-        Self::of(timer, Pin::Inside(pin), lane, speaker)
+        Self::of(timer, Pin::Inside(pin), lane, outlets)
     }
 
     /// Of the chip inside, and of a module on the header. Only one of the two listens or sends at a time.
@@ -55,16 +63,29 @@ impl<'b> DataWire<'b> {
         inside: Peri<'b, PA1>,
         (outside, comparator): (Peri<'b, PB2>, &'b Comparator<'b>),
         lane: &'b Lane<'b>,
-        speaker: Option<&'b dyn Fn(Pulse)>,
+        outlets: &'b Outlets<'b>,
     ) -> (Self, Self) {
         // SAFETY: each uses the timer only while it has the lane, which one of them has at a time.
         let same = unsafe { timer.clone_unchecked() };
         let outside = Pin::Header(outside, comparator);
-        (Self::new(same, inside, lane, speaker), Self::of(timer, outside, lane, speaker))
+        (Self::new(same, inside, lane, outlets), Self::of(timer, outside, lane, outlets))
     }
 
-    fn of(timer: Peri<'b, TIM2>, pin: Pin<'b>, lane: &'b Lane<'b>, speaker: Option<&'b dyn Fn(Pulse)>) -> Self {
-        Self { timer, pin, lane, speaker, is_loud: false, silence: None, doing: Doing::Nothing }
+    fn of(timer: Peri<'b, TIM2>, pin: Pin<'b>, lane: &'b Lane<'b>, outlets: &'b Outlets<'b>) -> Self {
+        Self { timer, pin, lane, outlets, copies: Copies::default(), silence: None, doing: Doing::Nothing }
+    }
+
+    fn speaker(&self) -> Option<&'b dyn Fn(Pulse)> {
+        self.outlets.speaker.filter(|_| self.copies.on_speaker)
+    }
+
+    /// # Safety
+    ///
+    /// Only what is in `doing` may have them, and with it the lane.
+    unsafe fn pin_17(&self) -> Option<Pin17<'b>> {
+        let Pin17 { pin, high, low } = self.outlets.pin_17.as_ref().filter(|_| self.copies.on_pin)?;
+        // SAFETY: the caller sees to it.
+        unsafe { Some(Pin17 { pin: pin.clone_unchecked(), high: high.clone_unchecked(), low: low.clone_unchecked() }) }
     }
 
     fn begin(&mut self) {
@@ -73,7 +94,8 @@ impl<'b> DataWire<'b> {
         // gives the lane back.
         unsafe {
             if let Some((dma, taken)) = self.lane.take() {
-                let air = Air::new(self.timer.clone_unchecked(), dma, self.pin.clone_unchecked(), silence);
+                let (timer, pin) = (self.timer.clone_unchecked(), self.pin.clone_unchecked());
+                let air = Air::new(timer, dma, pin, silence, self.pin_17());
                 self.doing = Doing::Listening(air, taken);
             }
         }
@@ -98,7 +120,7 @@ impl Ear for DataWire<'_> {
             return Poll::Pending;
         };
         let heard = air.poll_hear(cx, into);
-        if let (Poll::Ready(Heard::Pulses(count)), Some(speaker), true) = (&heard, self.speaker, self.is_loud) {
+        if let (Poll::Ready(Heard::Pulses(count)), Some(speaker)) = (&heard, self.speaker()) {
             into[..*count].iter().copied().for_each(speaker);
         }
         heard
@@ -110,8 +132,8 @@ impl Ear for DataWire<'_> {
 }
 
 impl Wire for DataWire<'_> {
-    fn hear_aloud(&mut self, is_loud: bool) {
-        self.is_loud = is_loud;
+    fn copy_to(&mut self, copies: Copies) {
+        self.copies = copies;
     }
 
     fn ready(&mut self) -> bool {
@@ -129,7 +151,8 @@ impl Wire for DataWire<'_> {
         self.doing = match self.take() {
             // SAFETY: as in `begin`, and one that is ready has no timer.
             Doing::Ready(quiet, dma, taken) => unsafe {
-                Doing::Sending(Sender::new(quiet, self.timer.clone_unchecked(), dma), taken)
+                let sender = Sender::new(quiet, self.timer.clone_unchecked(), dma, self.speaker(), self.pin_17());
+                Doing::Sending(sender, taken)
             },
             other => other,
         };

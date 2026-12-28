@@ -13,9 +13,12 @@ use oxiflipper_area_subghz::{
     Report, Reports, Sending, Serial, Setting, Subghz, Tables, Tools, Wants, Watching, What, WhenFull, Where, Which,
     Work, does, work,
 };
+use oxiflipper_cc1101::{Band, Region};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ears::Listener;
-use oxiflipper_ports::{self as ports, Antenna, Band, Barred, Desk, Files, Limits, Region, SerialPins, Slot, serve};
+use oxiflipper_ports::{
+    self as ports, Antenna, Barred, Copies, Desk, Files, Limits, Radio as _, SerialPins, Slot, serve,
+};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Pulse;
@@ -31,8 +34,9 @@ const SETTING: Setting = Setting {
     frequency: 433_420_000,
     modulation: Chosen::Ours(Modulation::Am650),
     antenna: Antenna::Inside,
-    has_sound: false,
+    copies: NO_COPIES,
 };
+const NO_COPIES: Copies = Copies { on_speaker: false, on_pin: false };
 const LISTENING: Listening = Listening {
     setting: SETTING,
     hop: None,
@@ -275,6 +279,7 @@ fn send(path: &str, how: How) -> Work {
         moves: Step::By(1),
         limits: Limits::Region,
         antenna: Antenna::Inside,
+        copies: NO_COPIES,
     })
 }
 
@@ -324,7 +329,7 @@ fn a_remote_is_heard_saved_and_sent_one_count_further() {
     room.device.card.fail_after(0, Fault::Damaged);
     assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Err(ProblemCode::CardUnreadable), vec![]));
     room.device.card.heal();
-    room.device.radio.bar(Some(Barred::Region));
+    room.device.radio.set_region(Some(Region::JAPAN));
     let barred = vec![Found::Barred(Barred::Region)];
     assert_eq!(stage.does(send("/ext/subghz/Gate.sub", How::Times(1))), (Err(ProblemCode::Region), barred));
     assert_eq!(room.device.radio.emitter.plays().len(), 2);
@@ -372,11 +377,14 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     assert!(!cut.is_empty() && cut.len() < sent.len(), "{} of {}", cut.len(), sent.len());
 
     // It begins again while the key is down, and the last one goes to its end.
-    let length = pulses.iter().map(|pulse| u64::from(pulse.length())).sum::<u64>() / 1_000;
+    let length = sent.iter().map(|pulse| u64::from(pulse.length())).sum::<u64>() / 1_000;
     stage.start(send(&kept, How::Held));
     stage.run_for(length * 5 / 2);
     assert!(room.jobs.change(1, send(&kept, How::Times(1))));
     assert_eq!(stage.end(), (Ok(()), vec![Found::Sent(3)]));
+    // No receiver hears a seam between them.
+    let plays = room.device.radio.emitter.plays();
+    assert_eq!((plays.len(), plays[2].pulses.len()), (3, 3 * sent.len()));
     // Where no screen shows how it goes on, it ends with the key.
     stage.start(send(&kept, How::Held));
     stage.run_for(50);
@@ -482,19 +490,23 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
     let own = |name: &str, data: &str| {
         format!("Custom_preset_name: {name}\nCustom_preset_module: CC1101\nCustom_preset_data: {data}\n")
     };
-    let text =
-        format!("{HEAD}{}{}{}{}", own("AM650", &wide), own("Torn", "02 0D 03"), own("Wide", &wide), own("Slow", LONG));
+    let packets = LONG.replace("08 32", "08 05");
+    let text = [("AM650", &wide[..]), ("Torn", "02 0D 03"), ("Wide", &wide), ("Slow", LONG), ("Packets", &packets)]
+        .into_iter()
+        .fold(HEAD.to_string(), |text, (name, data)| text + &own(name, data));
     let room = Room::new();
     room.device.card.put("subghz/assets/setting_user", text.as_bytes());
     let mut stage = Stage::new(&room);
     let named = |name| Name::new(name).expect("it is short");
-    let own = vec![Found::Own(named("Wide")), Found::Own(named("Slow"))];
+    let own = ["Wide", "Slow", "Packets"].map(|name| Found::Own(named(name))).to_vec();
     assert_eq!(stage.does(Work::ReadOwn), (Ok(()), own));
 
     let set = |name| Setting { modulation: Chosen::Own(named(name)), ..SETTING };
     let listen = |name| Work::Listen(Listening { setting: set(name), ..LISTENING });
     let (result, found) = stage.does(listen("Gone"));
     assert_eq!((result, &found[..]), (Err(ProblemCode::NotFound), &[Found::NoModulation][..]));
+    let (result, found) = stage.does(listen("Packets"));
+    assert_eq!((result, &found[..]), (Err(ProblemCode::Damaged), &[Found::BadModulation][..]));
     let has_it =
         |file: Vec<u8>| String::from_utf8(file).expect("it is text").contains(&format!("Custom_preset_data: {wide}\n"));
     stage.start(listen("Wide"));
@@ -746,6 +758,7 @@ fn the_frequency_of_a_remote_is_found_where_it_is_and_not_where_it_is_known() {
     let Some(Found::Frequency(found)) = found.last() else { panic!("{found:?}") };
     assert_eq!((result, found.hertz % 1_000), (Ok(()), 0));
     assert!(found.hertz.abs_diff(is_at) <= 10_000, "{}", found.hertz);
+    assert!(room.device.radio.is_isolated(), "the remote of a neighbor is quiet");
 
     // More than one press is counted by letting go, and not by how long a key is down.
     stage.start(Work::Find(Finding { presses: 2, ..finding }));
@@ -814,7 +827,7 @@ fn a_repeater_says_what_it_hears_and_never_what_it_said() {
     assert_eq!(radio.emitter.plays().len(), 2);
     assert!(found.contains(&Found::Sent(9)) && !found.contains(&Found::Sent(18)), "{found:?}");
 
-    radio.bar(Some(Barred::Region));
+    radio.set_region(Some(Region::JAPAN));
     let barred = vec![Found::Barred(Barred::Region)];
     assert_eq!(stage.does(Work::Repeat(repeating)), (Err(ProblemCode::Region), barred));
     assert_eq!(radio.emitter.plays().len(), 2);
@@ -825,6 +838,7 @@ fn a_radio_outside_that_is_pulled_out_leaves_the_one_inside_and_what_is_recorded
     let room = Room::new();
     let mut stage = Stage::new(&room);
     let radio = &room.device.radio;
+    radio.set_region(None);
     radio.set_module(true);
     let outside = |antenna| Setting { antenna, ..SETTING };
     let watching = Watching { gps: None, looks_outside: true, seconds: Some(2) };
@@ -1171,10 +1185,21 @@ fn keys_that_were_encrypted_here_are_read_like_the_plain_ones() {
 fn a_program_reads_how_long_a_band_of_the_region_is_closed() {
     let room = Room::new();
     let mut stage = Stage::new(&room);
-    let mut bands = [None; Region::BANDS];
-    bands[0] = Some(Band { from: 868_000_000, to: 868_600_000, power: 14, duty: 1 });
-    let region = Some(Region { country: *b"PT", bands });
-    room.device.radio.set_region(region);
-    room.device.radio.bar(Some(Barred::TimeUp { minutes: 12 }));
+    let band = Band { from: 868_000_000, to: 868_600_000, power: 14, duty: 1 };
+    room.device.radio.set_region(Some(Region::new(*b"PT", [band])));
+    // One percent of an hour are 36 seconds, and this has more.
+    let silence = "-1000000 ".repeat(45);
+    let file = format!(
+        "Filetype: Flipper SubGhz RAW File\nVersion: 1\nFrequency: 868350000\nPreset: FuriHalSubGhzPresetOok650Async\n\
+         Protocol: RAW\nRAW_Data: 500 {silence}500 -500\n"
+    );
+    room.device.card.put("subghz/Long.sub", file.as_bytes());
+    drop(stage);
+    stage = Stage::new(&room);
+    let (result, found) = stage.does(send("/ext/subghz/Long.sub", How::Times(1)));
+    let up = Found::Barred(Barred::TimeUp { minutes: 65 });
+    assert_eq!((result, found), (Err(ProblemCode::Region), vec![Found::Sent(0), up]), "it ends in the middle");
+    room.device.clock.set_time(53 * 60_000);
+    let region = room.device.radio.region();
     assert_eq!(stage.does(Work::ReadRegion).1, [Found::Region(region), Found::Waits([12, 0, 0, 0, 0, 0])]);
 }

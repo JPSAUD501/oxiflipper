@@ -28,6 +28,8 @@ enum Part {
     Dma1Channel7,
     Dma2Channel1,
     Dma2Channel2,
+    Dma2Channel3,
+    Dma2Channel4,
     Dma2Channel6,
     Dma2Channel7,
     Spi1,
@@ -76,6 +78,8 @@ impl Needs {
     pub const SUBGHZ: Self = Self::of(&[Radio, Tim2, Spi1, Dma2Channel1, Dma2Channel2, Dma2Channel6, Dma2Channel7]);
     /// While the person hears what the chip does.
     pub const SUBGHZ_ON_SPEAKER: Self = Self(Self::SUBGHZ.0 | Self::SPEAKER.0);
+    /// What it takes beside that while pin 17 does what the data pin of the chip does.
+    pub const SUBGHZ_COPY_ON_17: Self = Self::of(&[Dma2Channel3, Dma2Channel4, IbuttonPin]);
     /// With a CC1101 on the header. Its select is A4 or C3, and the other one can turn on an amplifier.
     pub const SUBGHZ_OUTSIDE: Self = Self(Self::SUBGHZ.0 | Self::of(&[A7, A6, A4, B3, B2, C3]).0);
 

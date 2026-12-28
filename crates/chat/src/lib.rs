@@ -24,7 +24,7 @@ use core::{
 use oxiflipper_design::Signal;
 use oxiflipper_ports::{
     Antenna, Barred, Clock, Exchange, LONGEST_PACKET, Limits, Packet, Packets, Permit, Person, Stop, Tuning, Unheard,
-    Untuned, WakerSlot, packets::Gone,
+    Untuned, WakerSlot, RadioGone,
 };
 
 use ring::Ring;
@@ -143,13 +143,13 @@ impl Chat {
         }
         let exchange = Exchange::new(radio, Tuning { hertz, registers: &REGISTERS, from, has_sound: false })?;
         self.become_(State::On);
-        if let Ok(Err(Gone)) = around.stop.race(|| self.talk(exchange, &around)).await {
+        if let Ok(Err(RadioGone)) = around.stop.race(|| self.talk(exchange, &around)).await {
             self.trouble.set(Some(Trouble::Gone));
         }
         Ok(())
     }
 
-    async fn talk(&self, mut exchange: Exchange<'_>, around: &Around<'_, impl Permit>) -> Result<(), Gone> {
+    async fn talk(&self, mut exchange: Exchange<'_>, around: &Around<'_, impl Permit>) -> Result<(), RadioGone> {
         let Around { clock, person, permit, limits, stop } = *around;
         let mut packet = [0; LONGEST_PACKET];
         let mut last_heard = None;
@@ -187,7 +187,7 @@ impl Chat {
                         }
                         // The race around this ends it.
                         Err(Unheard::Stopped) => return Ok(()),
-                        Err(Unheard::Gone | Unheard::Length) => return Err(Gone),
+                        Err(Unheard::Gone | Unheard::Length) => return Err(RadioGone),
                     }
                     says_from = clock.now() + LISTENS;
                 }
@@ -201,7 +201,7 @@ impl Chat {
         into: &mut [u8; LONGEST_PACKET],
         clock: &dyn Clock,
         says_from: u64,
-    ) -> Result<Next, Gone> {
+    ) -> Result<Next, RadioGone> {
         let mut heard = pin!(exchange.hear(into));
         poll_fn(|cx| {
             if let Poll::Ready(packet) = heard.as_mut().poll(cx) {

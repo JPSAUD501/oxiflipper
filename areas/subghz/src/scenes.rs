@@ -624,8 +624,10 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("no-keys", problem(Problem::sending(None, ProblemCode::Unsupported)));
     give("not-sent", problem(Problem::sending(None, ProblemCode::Invalid)));
     give("gone", problem(Problem::sending(None, ProblemCode::NotFound)));
-    give("radio", problem(Problem::radio(Some(&Why::NoRadio))));
-    give("modulation", problem(Problem::radio(Some(&Why::NoModulation))));
+    give("radio", problem(Problem::radio(Some(&Why::NoRadio), ProblemCode::Damaged)));
+    give("busy", problem(Problem::radio(None, ProblemCode::Busy)));
+    give("modulation", problem(Problem::radio(Some(&Why::NoModulation), ProblemCode::Damaged)));
+    give("modulation-wrong", problem(Problem::radio(Some(&Why::BadModulation), ProblemCode::Damaged)));
     let mut wrong_numbers = asked(Asked::Edit);
     wrong_numbers.was_refused(Asked::Edit, ProblemCode::Invalid);
     give("wrong-numbers", wrong_numbers);

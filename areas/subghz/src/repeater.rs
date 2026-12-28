@@ -55,15 +55,13 @@ impl Subghz {
         if self.screen() != (Screen::Repeater { is_on: true }) {
             return STAY;
         }
-        if failure.is_none() {
-            return self.end_repeater();
-        }
+        let Some(code) = failure else { return self.end_repeater() };
         let has_heard = self.rows.count(Of::Repeated) > 0;
         self.way.replace(if has_heard { Screen::Repeated } else { Screen::Repeater { is_on: false } });
         if let Some(Why::Barred(_)) = self.why {
             return self.go(Screen::Refused);
         }
-        self.fail(Problem::radio(self.why.as_ref()))
+        self.fail(Problem::radio(self.why.as_ref(), code))
     }
 
     /// "433.920 MHz, AM650".

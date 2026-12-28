@@ -11,7 +11,7 @@ use oxiflipper_ports::codes::{
     Recording as Tape, SILENCE, Saying, Selection, Settings, SettingsReader, Signal, Strength,
 };
 use oxiflipper_ports::{
-    Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
+    Clock, Files, Gps, Heard, Limits, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
     Untuned, Used, ears,
 };
 use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
@@ -103,11 +103,6 @@ impl<'r> There<'r> {
     }
 }
 
-pub fn tune(radio: &mut dyn Radio, setting: &Setting, preset: &Preset, hertz: u32) -> Result<Used, Untuned> {
-    let registers = preset.registers().bytes();
-    radio.tune(&Tuning { hertz, registers, from: setting.antenna, has_sound: setting.has_sound })
-}
-
 /// The radio of one work, and which one the person was told that it is.
 pub struct Tuner<'a> {
     setting: &'a Setting,
@@ -130,8 +125,14 @@ impl<'a> Tuner<'a> {
         Ok(Self { setting, preset, modulation, tell, is_outside: false })
     }
 
+    pub fn tuning(&self, hertz: u32) -> Tuning<'_> {
+        let registers = self.preset.registers().bytes();
+        let Setting { antenna: from, copies, .. } = *self.setting;
+        Tuning { hertz, registers, from, is_isolated: false, copies }
+    }
+
     pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<Used, Untuned> {
-        let used = tune(radio, self.setting, &self.preset, hertz)?;
+        let used = radio.tune(&self.tuning(hertz))?;
         let is_outside = used == Used::Outside;
         if is_outside != self.is_outside {
             self.is_outside = is_outside;
@@ -160,6 +161,8 @@ pub struct Catcher<'p> {
     finds_unknown: bool,
     hops: [u32; HOPS],
     hopper: Option<Hopper>,
+    /// Whether the radio did not answer the last time.
+    is_gone: bool,
 }
 
 /// What came.
@@ -169,7 +172,7 @@ pub enum Caught {
     Report(Report),
     /// They are in [`Catcher::bits`].
     Bits,
-    /// The radio has to be tuned once more, because it is another frequency now or the one outside is gone.
+    /// The radio has to be tuned once more, because it is another frequency now or it did not answer.
     Elsewhere,
     /// Said ten times each second.
     Nothing,
@@ -193,6 +196,7 @@ impl<'p> Catcher<'p> {
             finds_unknown,
             hops: [0; HOPS],
             hopper: None,
+            is_gone: false,
         }
     }
 
@@ -214,14 +218,14 @@ impl<'p> Catcher<'p> {
         self.finder.reset();
     }
 
-    pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Caught {
+    pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Result<Caught, Untuned> {
         loop {
             for at in there.left.by_ref() {
                 let (pulse, now) = (there.pulses[at], there.clock.now());
                 self.finder.feed(pulse);
                 let (code, report) = (self.hearing.hear(codes, pulse, now), self.senses.hear(pulse, now));
                 if let Some(caught) = self.know(code, report) {
-                    return caught;
+                    return Ok(caught);
                 }
             }
             match there.news().await {
@@ -230,23 +234,29 @@ impl<'p> Catcher<'p> {
                     let now = there.clock.now();
                     let (code, report) = (self.hearing.silence(codes, now), self.senses.silence(now));
                     if let Some(caught) = self.know(code, report) {
-                        return caught;
+                        return Ok(caught);
                     }
                 }
                 News::Lost => self.reset(codes),
                 News::Gone => {
+                    // Tuning it says when no radio is there. This one can be tuned, and does not listen.
+                    if self.is_gone {
+                        return Err(Untuned::NoRadio);
+                    }
+                    self.is_gone = true;
                     there.clock.sleep(TENTH).await;
-                    return Caught::Elsewhere;
+                    return Ok(Caught::Elsewhere);
                 }
                 News::Loud(strength) => {
+                    self.is_gone = false;
                     if self.finds_unknown && self.finder.hear(strength, &mut self.bits) {
-                        return Caught::Bits;
+                        return Ok(Caught::Bits);
                     }
                     let Some(at) = self.hopper.as_mut().and_then(|hopper| hopper.next(strength)) else {
-                        return Caught::Nothing;
+                        return Ok(Caught::Nothing);
                     };
                     self.frequency = self.hops[at];
-                    return Caught::Elsewhere;
+                    return Ok(Caught::Elsewhere);
                 }
             }
         }
@@ -316,7 +326,7 @@ pub(super) async fn listen<T: Then>(
         let used = tuner.go(radio, catcher.frequency).await?;
         let mut there = There::new(radio, clock, used);
         loop {
-            let caught = catcher.next(codes, &mut there).await;
+            let caught = catcher.next(codes, &mut there).await?;
             let now = clock.now();
             if let Some(watcher) = &mut watcher
                 && let Some(sky) = watcher.look(now)
@@ -486,7 +496,8 @@ impl<'p> Draft<'p> {
 
     async fn feed(&mut self, pulse: Pulse, files: &mut Files<'_>) -> Result<(), Error> {
         if self.length > 0 || pulse.level() == Level::High {
-            self.length += u64::from(pulse.length());
+            // As long as it is in the file.
+            self.length += u64::from(pulse.length().min(Recorder::LONGEST));
         }
         let text = self.recorder.feed(pulse);
         self.write(&text, files).await
@@ -659,14 +670,34 @@ impl Source for Wave {
     }
 }
 
-/// What nobody wants any more ends where it is.
-struct WhileWanted<'s, S>(S, &'s Stop);
+/// A recording that goes out, and begins again right behind its end for as long as somebody wants more of it. When nobody
+/// wants it any more, it ends where it is.
+struct Rounds<'f, 'p, G> {
+    player: Player<OnCard<'f, 'p>>,
+    from: Place,
+    stop: &'f Stop,
+    /// Asked at the end of each one.
+    goes_on: G,
+    /// A file can have no pulse at all, and then once is enough.
+    has_any: bool,
+}
 
-impl<S: Source> Source for WhileWanted<'_, S> {
-    type Error = S::Error;
+impl<G: FnMut() -> bool> Source for Rounds<'_, '_, G> {
+    type Error = Trouble;
 
-    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, S::Error> {
-        if self.1.is_wanted() { self.0.fill(out).await } else { Ok(0) }
+    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, Trouble> {
+        while self.stop.is_wanted() {
+            let count = self.player.fill(out).await?;
+            if count > 0 {
+                self.has_any = true;
+                return Ok(count);
+            }
+            if !(self.goes_on)() || !self.has_any {
+                break;
+            }
+            self.player.go_to(self.from).at = self.from.offset.into();
+        }
+        Ok(0)
     }
 }
 
@@ -872,14 +903,15 @@ impl<'a> Turns<'a> {
     async fn end(
         self,
         end: Result<(), Unsent<Trouble>>,
-        antenna: Antenna,
+        there: &Tuning<'_>,
+        limits: Limits,
         radio: &mut dyn Radio,
         tell: &Tell<'_, Found>,
     ) -> Result<(), Trouble> {
         tell.fact(Found::Sent(self.sent.get())).await;
         match end {
             Ok(()) | Err(Unsent::Stopped) => Ok(()),
-            Err(Unsent::Late) => Err(late(antenna, radio)),
+            Err(Unsent::Late) => Err(late(there, limits, radio)),
             Err(Unsent::Source(trouble)) => Err(trouble),
         }
     }
@@ -887,6 +919,11 @@ impl<'a> Turns<'a> {
 
 const fn carrier(tuned: &Tuned) -> Carrier {
     Carrier { frequency: tuned.frequency, duty: 1_000_000 }
+}
+
+fn tuning<'t>(how: &Sending, tuned: &'t Tuned) -> Tuning<'t> {
+    let Sending { antenna: from, copies, .. } = *how;
+    Tuning { hertz: tuned.frequency, registers: tuned.preset.registers().bytes(), from, is_isolated: false, copies }
 }
 
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
@@ -923,10 +960,11 @@ pub async fn send_heard(
             // None of them is ever sent.
             Kept::Report { .. } => return Err(Trouble::Gone),
         };
-        Ok::<_, Trouble>((carrier(&tuned), out))
+        Ok::<_, Trouble>((tuned, out))
     };
     let Ok(prepared) = stop.race(prepare).await else { return Ok(()) };
-    let (carrier, out) = prepared?;
+    let (tuned, out) = prepared?;
+    let carrier = carrier(&tuned);
 
     let turns = Turns::new(how, 1, change, stop);
     let mut sender = Sender::new(radio.emitter(), permit, stop);
@@ -934,7 +972,7 @@ pub async fn send_heard(
         Out::Code => whole(&mut sender, carrier, Saying(codes), 1, || turns.goes_on()).await,
         _ => whole(&mut sender, carrier, bits.play(), 1, || turns.goes_on()).await,
     };
-    turns.end(end, how.antenna, radio, tell).await
+    turns.end(end, &tuning(how, &tuned), how.limits, radio, tell).await
 }
 
 /// What a file has, or a program told.
@@ -954,7 +992,8 @@ pub async fn send_file(
     let mut bits = BinRaw::EMPTY;
     let ready = stop.race(|| prepare(how, files, radio, cipher, codes, &mut bits)).await;
     let Ok(ready) = ready else { return Ok(()) };
-    let (carrier, out, least) = ready?;
+    let (tuned, out, least) = ready?;
+    let carrier = carrier(&tuned);
 
     let is_recording = matches!(out, Out::Recording(..));
     let least = if how.how == How::Held && !is_recording { least } else { 1 };
@@ -966,22 +1005,21 @@ pub async fn send_file(
         Out::Code => whole(&mut sender, carrier, Saying(codes), least, || turns.goes_on()).await,
         Out::Bits => whole(&mut sender, carrier, bits.play(), least, || turns.goes_on()).await,
         Out::Wave => sender.play(carrier, &mut Wave).await,
-        Out::Recording(mut file, from) => loop {
-            let tape = OnCard { files, file: &mut file, at: from.offset.into(), tell };
-            if let Err(error) = sender.play(carrier, &mut WhileWanted(Player::new(tape, from), stop)).await {
-                break Err(error);
-            }
-            if !turns.goes_on() {
-                break Ok(());
-            }
-        },
+        Out::Recording(mut file, from) => {
+            let player = Player::new(OnCard { files, file: &mut file, at: from.offset.into(), tell }, from);
+            sender.play(carrier, &mut Rounds { player, from, stop, goes_on: || turns.goes_on(), has_any: false }).await
+        }
     };
-    turns.end(end, how.antenna, radio, tell).await
+    turns.end(end, &tuning(how, &tuned), how.limits, radio, tell).await
 }
 
-/// A radio outside that was pulled out ends a signal as a slow card does.
-pub fn late(antenna: Antenna, radio: &mut dyn Radio) -> Trouble {
-    if antenna == Antenna::Outside && !radio.has_module() { Untuned::NoModule.into() } else { Trouble::Late }
+/// Why a signal ended too early. The time of a region that is up ends it as a slow card does, and so does a radio that
+/// does not answer any more, which only says so when it is tuned again.
+pub fn late(there: &Tuning<'_>, limits: Limits, radio: &mut dyn Radio) -> Trouble {
+    if let Err(barred) = radio.may_send(there.hertz, limits) {
+        return barred.into();
+    }
+    radio.tune(there).map_or_else(Trouble::from, |_| Trouble::Late)
 }
 
 pub async fn whole<E: Encoder>(
@@ -1008,17 +1046,17 @@ async fn prepare(
     cipher: &mut dyn Cipher,
     codes: &mut dyn Codes,
     bits: &mut BinRaw,
-) -> Result<(Carrier, Out, u32), Trouble> {
+) -> Result<(Tuned, Out, u32), Trouble> {
     if let What::Told { frequency, modulation, code } = &how.what {
         let tuned = Tuned { frequency: *frequency, preset: modulation.preset(), position: None };
         ready(how, &tuned, radio)?;
         press(how, *code, 0, files, cipher, codes).await?;
-        return Ok((carrier(&tuned), Out::Code, 1));
+        return Ok((tuned, Out::Code, 1));
     }
     if let What::Wave(frequency) = how.what {
         let tuned = Tuned { frequency, preset: Modulation::Am650.preset(), position: None };
         ready(how, &tuned, radio)?;
-        return Ok((carrier(&tuned), Out::Wave, 1));
+        return Ok((tuned, Out::Wave, 1));
     }
     // The counter of a new one has to be on the card before it is sent.
     let path = path_of(&how.what).ok_or(Trouble::Gone)?;
@@ -1034,13 +1072,12 @@ async fn prepare(
             Out::Code
         }
     };
-    Ok((carrier(&saved.radio), out, saved.repeats.unwrap_or(1).clamp(1, LONGEST_PRESS)))
+    Ok((saved.radio, out, saved.repeats.unwrap_or(1).clamp(1, LONGEST_PRESS)))
 }
 
 fn ready(how: &Sending, tuned: &Tuned, radio: &mut dyn Radio) -> Result<(), Trouble> {
     radio.may_send(tuned.frequency, how.limits)?;
-    let registers = tuned.preset.registers().bytes();
-    radio.tune(&Tuning { hertz: tuned.frequency, registers, from: how.antenna, has_sound: false })?;
+    radio.tune(&tuning(how, tuned))?;
     Ok(())
 }
 

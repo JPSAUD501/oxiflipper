@@ -909,6 +909,10 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.why = Some(Why::NoRadio);
                 Change::Stay.into()
             }
+            Found::BadModulation => {
+                area.why = Some(Why::BadModulation);
+                Change::Stay.into()
+            }
             Found::NoModulation => {
                 area.why = Some(Why::NoModulation);
                 Change::Stay.into()

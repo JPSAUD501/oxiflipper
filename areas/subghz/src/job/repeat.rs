@@ -66,6 +66,7 @@ pub async fn repeat(
         let mut there = There::new(radio, clock, used);
         let caught = loop {
             let Ok(caught) = stop.race(|| catcher.next(codes, &mut there)).await else { return Ok(()) };
+            let caught = caught?;
             if ends.is_some_and(|ends| clock.now() >= ends) {
                 return Ok(());
             }
@@ -122,7 +123,7 @@ pub async fn repeat(
             match end {
                 Ok(()) => echo = Echo { code, until: clock.now() + ECHO },
                 Err(Unsent::Stopped) => return Ok(()),
-                Err(Unsent::Late) => return Err(late(how.setting.antenna, radio)),
+                Err(Unsent::Late) => return Err(late(&tuner.tuning(carrier.frequency), how.limits, radio)),
                 Err(Unsent::Source(trouble)) => return Err(trouble),
             }
         }

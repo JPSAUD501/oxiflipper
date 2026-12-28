@@ -9,7 +9,7 @@ use std::task::{Context, Poll};
 
 use oxiflipper_chat::REGISTERS;
 use oxiflipper_ports::{
-    Barred, Clock as _, LONGEST_PACKET, Limits, Packet, Packets, Tuning, Unheard, Untuned, Used, packets::Gone,
+    Barred, Clock as _, LONGEST_PACKET, Limits, Packet, Packets, Tuning, Unheard, Untuned, Used, RadioGone,
 };
 use oxiflipper_pretend::Clock;
 
@@ -101,12 +101,12 @@ impl Packets for Side {
         Ok(Used::Inside)
     }
 
-    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>> {
+    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>> {
         self.look_again(cx);
         let now = self.air.clock().time();
         let radio = &mut self.air.0.borrow_mut().sides[self.number];
         if radio.is_gone {
-            return Poll::Ready(Err(Gone));
+            return Poll::Ready(Err(RadioGone));
         }
         let Some((_, packet, is_whole)) = radio.coming.take_if(|(until, ..)| *until <= now) else {
             return Poll::Pending;
@@ -142,7 +142,7 @@ impl Packets for Side {
         Ok(())
     }
 
-    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Gone>> {
+    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), RadioGone>> {
         self.look_again(cx);
         let now = self.air.clock().time();
         let is_gone = self.air.0.borrow().sides[self.number].sends_until.is_none_or(|until| until <= now);

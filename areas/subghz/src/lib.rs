@@ -224,7 +224,7 @@ impl Radio {
 
     const fn repeating(&self) -> Repeating {
         // What it hears would be heard twice.
-        let setting = Setting { has_sound: false, ..self.listening.setting };
+        let setting = self.listening.setting.silent();
         let (hop, each) = (self.listening.hop, self.each);
         Repeating { setting, hop, each, limits: self.limits, seconds: self.repeats_for }
     }
@@ -531,8 +531,9 @@ impl Subghz {
 
     /// As the options of the radio want it.
     fn sending(&self, what: What, which: Which, how: How) -> Sending {
-        let Radio { moves, limits, module, .. } = self.radio;
-        Sending { what, which, how, seed: None, moves, limits, antenna: module.antenna() }
+        let Radio { listening: Listening { setting: Setting { antenna, copies, .. }, .. }, moves, limits, .. } =
+            self.radio;
+        Sending { what, which, how, seed: None, moves, limits, antenna, copies }
     }
 
     /// Whether this screen has a recording, and it goes out.
@@ -572,7 +573,7 @@ impl Subghz {
                         self.way.pop_to(|screen| matches!(screen, Screen::Listen { .. }));
                         self.way.pop();
                     }
-                    self.fail(Problem::radio(self.why.as_ref()))
+                    self.fail(Problem::radio(self.why.as_ref(), code))
                 }
                 _ => Change::Stay.into(),
             },
@@ -619,7 +620,7 @@ impl Subghz {
             }
             Work::Find(_) if const { has::<C>(Group::Finder) } => match failure {
                 _ if self.screen() != (Screen::Analyzer { is_on: true }) => STAY,
-                Some(_) => self.fail_instead(Problem::radio(self.why.as_ref())),
+                Some(code) => self.fail_instead(Problem::radio(self.why.as_ref(), code)),
                 None => self.end_search(),
             },
             Work::Repeat(_) if const { has::<C>(Group::Repeater) } => self.repeated(failure),

@@ -23,6 +23,9 @@ const MISSING: Both = Both("missing", "faltando");
 const WRONG: Both = Both("not right", "errado");
 const LINE: Both = Both("Line", "Linha");
 const NO_MODULATION: Both = Both("Its modulation is gone", "A modulação não existe");
+const BAD_MODULATION: Both = Both("Its modulation is not right", "A modulação está errada");
+const IS_BUSY: Both = Both("The radio is busy", "O rádio está ocupado");
+const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
 const NOT_YET: Both = Both("Not in this version yet", "Ainda não nesta versão");
 
 /// Why a work failed, when the code alone does not say it.
@@ -31,6 +34,7 @@ pub(crate) enum Why {
     Barred(Barred),
     NoModule,
     NoRadio,
+    BadModulation,
     NoModulation,
     Fault(Fault),
 }
@@ -57,12 +61,14 @@ impl Problem {
         Self { again: Some(screen), ..self }
     }
 
-    /// The radio did not begin.
-    pub fn radio(why: Option<&Why>) -> Self {
+    /// The radio did not begin, or somebody else has it now.
+    pub fn radio(why: Option<&Why>, code: ProblemCode) -> Self {
         match why {
             Some(Why::NoModule) => Self::new(words::DID_NOT_START, words::NO_MODULE),
             Some(Why::NoModulation) => Self::new(words::DID_NOT_START, NO_MODULATION),
+            Some(Why::BadModulation) => Self::new(words::DID_NOT_START, BAD_MODULATION),
             Some(Why::Barred(Barred::OutOfReach)) => Self::new(words::OUT_OF_REACH, CANNOT_REACH),
+            None if code == ProblemCode::Busy => Self::new(IS_BUSY, IN_USE),
             _ => Self::new(words::DID_NOT_START, words::OFF_AND_ON),
         }
     }
@@ -74,7 +80,9 @@ impl Problem {
             Some(Why::NoRadio) => Self::new(words::NOT_SENT, words::DID_NOT_START),
             // Such as a weather sensor.
             Some(Why::Fault(Fault { wrong: Wrong::OtherFile, .. })) => Self::new(words::NOT_SENT, NOT_A_REMOTE),
+            Some(Why::BadModulation) => Self::new(words::NOT_SENT, BAD_MODULATION),
             _ if code == ProblemCode::Unsupported => Self::new(words::NOT_SENT, words::NO_KEYS),
+            None if code == ProblemCode::Busy => Self::new(words::NOT_SENT, IN_USE),
             None if code == ProblemCode::Invalid => Self::new(words::NOT_SENT, words::NUMBERS_WRONG),
             _ => Self::file(words::NOT_SENT, code),
         }
@@ -213,7 +221,9 @@ impl Subghz {
         let title = if let Screen::Broken | Screen::Fault = screen {
             Some(if self.path.as_str().is_empty() { Line::of(sight.say(words::RECORDING)) } else { self.title() })
         } else {
-            self.title_under(sight).or_else(|| (!self.path.as_str().is_empty()).then(|| self.title()))
+            // A program asked for a file, and no screen is under this.
+            let has_none = self.way.back().nth(1).is_none() && !self.path.as_str().is_empty();
+            self.title_under(sight).or_else(|| has_none.then(|| self.title()))
         };
         if let (Screen::Fault, Some(Why::Fault(fault))) = (screen, &self.why) {
             let wrong = sight.say(if fault.wrong == Wrong::Missing { MISSING } else { WRONG });

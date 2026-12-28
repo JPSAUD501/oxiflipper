@@ -236,8 +236,7 @@ impl Subghz {
                 let setting = Setting {
                     frequency: opened.frequency,
                     modulation: Chosen::Ours(opened.modulation.unwrap_or(Modulation::Am650)),
-                    antenna: self.radio.module.antenna(),
-                    has_sound: false,
+                    ..self.radio.listening.setting.silent()
                 };
                 let wants = match (ear, stage.seed) {
                     (Ear::Remote, Some(seed)) => Wants::Remote { maker: lesson.course(), seed },
@@ -292,7 +291,7 @@ impl Subghz {
             (_, None) => return STAY,
             (Work::Others { .. }, Some(code)) => Problem::file(words::DOES_NOT_OPEN, code),
             (_, Some(ProblemCode::Unsupported)) if self.why.is_none() => Problem::new(NO_KEYS, NOT_ON_CARD),
-            (_, Some(_)) => Problem::radio(self.why.as_ref()),
+            (_, Some(code)) => Problem::radio(self.why.as_ref(), code),
         };
         self.stop_stage(stage);
         self.fail(problem)

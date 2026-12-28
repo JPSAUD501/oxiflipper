@@ -439,14 +439,17 @@ impl Subghz {
         to.view("removed", &View { action, ..View::new(Name(title.as_str()), Content::Message(message)) });
     }
 
+    /// What the person calls the one that was heard here.
+    pub(crate) fn name_of(&self, at: u8, sight: &Sight<'_, Options>) -> Line {
+        let row = self.rows.with(at);
+        row.map_or_else(|| Line::of(sight.say(words::UNKNOWN)), |row| self.rows.name(row, sight.settings))
+    }
+
     /// What the person calls it.
     pub(crate) fn title_of(&self, about: About, sight: &Sight<'_, Options>) -> Line {
         match about {
             About::File => self.title(),
-            About::Heard => {
-                let row = self.rows.with(self.heard);
-                row.map_or_else(|| Line::of(sight.say(words::UNKNOWN)), |row| self.rows.name(row, sight.settings))
-            }
+            About::Heard => self.name_of(self.heard, sight),
             About::New => self.title_of_new(),
             About::Draft => {
                 let length = seconds(self.tenths(), sight.language());
