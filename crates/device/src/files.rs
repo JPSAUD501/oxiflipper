@@ -490,7 +490,7 @@ impl<C: Card> FileCommands<C> {
         };
         page.text("Label: ");
         if !is_card {
-            page.text(self.card.device_name().unwrap_or("Unknown"));
+            page.text(self.card.device_name().as_ref().map_or("Unknown", oxiflipper_design::Text::as_str));
         }
         let space = space?;
         let mut guard = self.card.storage().await?;

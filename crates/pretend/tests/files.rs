@@ -365,11 +365,28 @@ fn the_image_of_a_disk_has_nothing_of_what_was_deleted() {
         assert_eq!(files.create_image(name("small.img"), size - 1, 7).await, Err(Error::Unknown));
     });
     let mut expected = vec![0; size as usize];
-    for (number, block) in Blank::new(Blank::LEAST, "", 7).expect("a size").blocks() {
+    for (number, block) in Blank::new(Blank::LEAST, "disk", 7).expect("a size").blocks() {
         expected[number as usize * BLOCK..][..BLOCK].copy_from_slice(&block);
     }
     assert!(room.card().file("nfc/disk.img").expect("it is there") == expected);
     assert_eq!(room.card().names("nfc"), ["disk.img"]);
+}
+
+#[test]
+fn the_image_of_a_disk_is_called_as_its_file() {
+    let room = Room::new();
+    let size = u64::from(Blank::LEAST) * BLOCK as u64;
+    let names = [("Photos 2026.img", "PHOTOS 2026"), ("férias de verão.img", "FÉRIAS DE V"), ("本.img", "")];
+    for (name, label) in names {
+        room.run(async {
+            room.files().create_image(NFC.path(name).expect("a name"), size, 7).await.expect("room");
+        });
+        let image = room.card().file(&format!("nfc/{name}")).expect("it is there");
+        let blank = Blank::new(Blank::LEAST, label, 7).expect("a label");
+        for (number, block) in blank.blocks() {
+            assert!(image[number as usize * BLOCK..][..BLOCK] == block, "{name}: {number}");
+        }
+    }
 }
 
 #[test]

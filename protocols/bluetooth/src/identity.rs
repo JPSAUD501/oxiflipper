@@ -70,6 +70,14 @@ impl Address {
         Self([0x80, 0xE1, 0x26, high, middle, low])
     }
 
+    /// The one of a device whose name was chosen. It is the one that upstream makes from the same name, so a phone that knew
+    /// the device there knows it here.
+    pub fn of_name(name: &str) -> Self {
+        let mut number = [0; 4];
+        number.iter_mut().zip(name.bytes()).for_each(|(to, from)| *to = from);
+        Self::of_chip(u32::from_le_bytes(number))
+    }
+
     /// As the radio and the files of upstream have it, last byte first. The same step goes there and back.
     pub const fn reversed(self) -> [u8; 6] {
         let [a, b, c, d, e, f] = self.0;

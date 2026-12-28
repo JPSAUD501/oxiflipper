@@ -115,6 +115,12 @@ impl Identity {
         str::from_utf8(&self.name[..end]).ok().filter(|name| !name.is_empty())
     }
 
+    /// With the name and the color of the case that the person chose, where there is one.
+    pub fn known_as(self, name: Option<&str>, case: Option<Case>) -> Self {
+        let known = Self { case: case.or(self.case), ..self };
+        name.map_or(known, |name| known.with_name(name.as_bytes()))
+    }
+
     fn with_name(self, bytes: &[u8]) -> Self {
         let mut name = [0; 8];
         name.iter_mut().zip(bytes).for_each(|(to, from)| *to = *from);
@@ -217,6 +223,14 @@ mod tests {
         assert_eq!((first.board, first.panel, first.name()), (Some(10), Panel::Erc, Some("Proto")));
         assert_eq!((first.layout, first.made), (Some(0), Some(0x6030_2010)));
         assert_eq!(first.make, Some(Make { target: 7, body: 8, connect: 5 }));
+    }
+
+    #[test]
+    fn a_shorter_name_leaves_nothing_of_the_one_before() {
+        let own = read(&memory(&[&[10, 7, 8, 5], DATE, b"Garagem8"]));
+        let known = own.known_as(Some("Oxi"), Some(Case::White));
+        assert_eq!((known.name(), known.case, known.board), (Some("Oxi"), Some(Case::White), own.board));
+        assert_eq!(own.known_as(None, None), own);
     }
 
     #[test]

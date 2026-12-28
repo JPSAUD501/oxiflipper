@@ -510,7 +510,10 @@ impl Role for Console {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let plug = stage.users.look().plug;
         let session = async move |port: &mut Serial<'_>, guest: &Guest<'_>| self.serve(port, guest, plug).await;
-        Placed::new(arena, || usb::command_line(stage, self.own.name(), session))
+        Placed::new(arena, || async move {
+            let known = self.own.on_the_cable();
+            usb::command_line(stage, known.name(), session).await;
+        })
     }
 }
 

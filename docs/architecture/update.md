@@ -24,9 +24,9 @@ How a firmware takes the place of another one, and what the device does when tha
 | The driver and a reader of its own, for FAT12, FAT16, FAT32 and exFAT | 15 KB |
 | The same, with what finds and checks the updater | 18 KB |
 
-So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 21.6 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
+So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), and all of it takes 21.8 KB with the journal, the keys, the light and the radios. The updater runs from RAM and has the real crate, because it writes.
 
-**It has no pictures.** It says what it does with the light, which costs 1 KB and works when the display does not. The letters alone would take 8 KB, and it has little more than 2 left.
+**It has no pictures.** It says what it does with the [light](../design/interface.md#while-the-device-starts), which costs 1.2 KB and works when the display does not. A start gets 0.1 s longer by the three colors at its beginning, as upstream's does. The letters alone would take 8 KB, and it has little more than 2 left.
 
 **First it holds the wires that do something by themselves.** A restart lets go of all pins. So weak pulls of the power controller keep the motor, the speaker, the infrared light and the RFID coil low, and the display out of its reset, until somebody drives them. They outlive a restart (**Read** in upstream), so they also hold in ST's bootloader and under any firmware that this one starts, and nobody else has to set them. It takes 88 bytes.
 
@@ -171,10 +171,12 @@ It comes when there is no firmware to start, when one never says that it works, 
 
 | Light | What it does |
 | --- | --- |
-| Blue | Waits. OK installs the package that is on the card, Left starts ST's bootloader for a computer, and Back turns the device off |
+| White and blue, by turns | Waits. OK installs the package that is on the card, Left starts ST's bootloader for a computer, and Back turns the device off |
 | Purple | Reads or checks |
 | White | Writes the flash |
 | Red | It did not work. Then it waits again, or the firmware starts when there is one |
+
+ST's bootloader has the same light. No program of ours runs then, so the part of the lights does it alone: it runs the small program that it was given before (`RECOVERY` in [`light.rs`](../../crates/parts/src/light.rs), **Read** in upstream's driver of the part).
 
 It turns itself off after ten minutes, and so does the updater when it has to wait. If an update was cut, a card that is put in is enough, and nobody has to press a key.
 

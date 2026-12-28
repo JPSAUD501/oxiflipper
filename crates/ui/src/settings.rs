@@ -239,6 +239,9 @@ options! {
         pub debug: bool = false => Both("Debug", "Depuração"),
         /// Without it the device only rests, for one that freezes in its deep sleep.
         pub deep_sleep: bool = true => Both("Deep sleep", "Sono profundo"),
+        /// What the antenna of 125 kHz hears and what a played NFC card answers, also on pins 2 and 5, for an oscilloscope.
+        /// Only in debug mode.
+        pub signal_pins: bool = false => Both("Signal pins", "Pinos de sinal"),
         /// Whose memory is counted. Everything gets slower while it is.
         pub track_memory: TrackMemory = TrackMemory::None => Both("Track use", "Medir uso"),
     }

@@ -35,6 +35,7 @@ pub mod modules;
 pub mod one_wire;
 pub mod owner;
 pub mod pulses;
+pub mod scope;
 pub mod serial;
 pub mod wires;
 

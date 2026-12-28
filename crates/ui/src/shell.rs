@@ -317,10 +317,14 @@ impl<A: App> Shell<A> {
         Self::put_in(place, app, home, settings)
     }
 
-    /// What this takes on the stack is free again before the shell does anything.
+    /// What this takes on the stack is free again before the shell does anything. The settings come after the rest, or they
+    /// are in there twice on their way: 2.5 KB, as `cargo budget` counts it.
     #[inline(never)]
     fn put_in(place: &mut MaybeUninit<Self>, app: A, home: A::Home, settings: Settings) -> &mut Self {
-        place.write(Self::closed(app, home, settings, 0))
+        let turn = settings.turn;
+        let shell = place.write(Self::closed(app, home, Settings { turn, ..Settings::default() }, 0));
+        shell.settings = settings;
+        shell
     }
 
     /// For the pictures of the documentation and the checks that go over all of them: with a scene in it, which may be of
