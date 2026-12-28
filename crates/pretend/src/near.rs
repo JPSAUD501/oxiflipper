@@ -162,6 +162,8 @@ struct Front<'a> {
     card: &'a mut (dyn Card + Send),
     random: &'a Random,
     answer: Frame,
+    /// Whether the last question was for the card, and not for the chip.
+    is_for_card: bool,
 }
 
 impl<'a> Front<'a> {
@@ -173,7 +175,7 @@ impl<'a> Front<'a> {
             }
             _ => None,
         };
-        let mut front = Self { guise, chip, was_chosen, card, random, answer: Frame::new() };
+        let mut front = Self { guise, chip, was_chosen, card, random, answer: Frame::new(), is_for_card: false };
         front.stir();
         front
     }
@@ -200,6 +202,7 @@ fn is_search(frame: &Frame, system: [u8; 2]) -> Option<u8> {
 
 impl Card for Front<'_> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        self.is_for_card = false;
         if let Guise::F { system, number, abilities } = self.guise
             && let Some(wants) = is_search(frame, system)
         {
@@ -214,7 +217,10 @@ impl Card for Front<'_> {
             self.answer.push_checksum(Checksum::F);
             return Reply::Send { frame: &self.answer, after: Cycles::micros(2500), is_last: false };
         }
-        let Some(chip) = &mut self.chip else { return self.card.heard(frame) };
+        let Some(chip) = &mut self.chip else {
+            self.is_for_card = true;
+            return self.card.heard(frame);
+        };
         if !chip.is_chosen() {
             self.was_chosen.set(false);
             // The borrow of the answer goes on, so this cannot be a function of the whole.
@@ -228,6 +234,7 @@ impl Card for Front<'_> {
             }
             return reply;
         }
+        self.is_for_card = true;
         let is_wake = frame.bits() == 7 && matches!(frame.bytes(), [0x26 | 0x52]);
         match self.card.heard(frame) {
             Reply::Send { .. } | Reply::Silence if is_wake => chip.heard(frame),
@@ -239,6 +246,12 @@ impl Card for Front<'_> {
                 reply
             }
             reply => reply,
+        }
+    }
+
+    fn answered(&mut self, question: &Frame) {
+        if self.is_for_card {
+            self.card.answered(question);
         }
     }
 

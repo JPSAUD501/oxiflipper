@@ -8,7 +8,7 @@ use embassy_sync::blocking_mutex::CriticalSectionMutex;
 use oxiflipper_desfire::NumberOnly;
 use oxiflipper_design::Line;
 use oxiflipper_nfc::blocks::Answering;
-use oxiflipper_nfc::{Card, Frame, Reply, a};
+use oxiflipper_nfc::{Card, Cycles, Frame, Reply, a};
 use oxiflipper_ports::{Files, Guise, Near, NearFault, Ticks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_slix::{Model, Nxp};
@@ -18,7 +18,7 @@ use oxiflipper_ultralight::Emulated;
 
 use super::{Air, Either, Trouble, either, file};
 use crate::{
-    held::{Dump, Held, Log, Side, Tenths},
+    held::{Dump, Held, Kept, Log, Side, Tenths},
     part::{Cards, Family, only, takes},
     work::Found,
 };
@@ -40,25 +40,40 @@ struct Talk<'l> {
     last: Cell<Option<u64>>,
 }
 
-/// A card with somebody who listens to it.
+/// A card with somebody who listens to it. The reader waits for the answer, so all is written down after that.
 struct Overheard<'a, 'l> {
     card: &'a mut (dyn Card + Send),
     talk: &'a Shared<Talk<'l>>,
     ticks: &'a dyn Ticks,
+    /// When the question came.
+    asked: u64,
+    /// How long after it the answer goes out, when there is one.
+    after: Option<Cycles>,
+    answer: Kept,
 }
 
 impl Card for Overheard<'_, '_> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
-        let now = self.ticks.now();
-        self.talk.lock(|talk| {
-            let since = now - talk.last.replace(Some(now)).unwrap_or(now);
-            talk.log.borrow_mut().push(Side::Reader, Tenths::of_milliseconds(since), frame);
-        });
+        self.asked = self.ticks.now();
+        self.after = None;
         let reply = self.card.heard(frame);
         if let Reply::Send { frame, after, .. } = reply {
-            self.talk.lock(|talk| talk.log.borrow_mut().push(Side::Card, Tenths::of(after), frame));
+            self.after = Some(after);
+            self.answer.keep(frame);
         }
         reply
+    }
+
+    fn answered(&mut self, question: &Frame) {
+        self.talk.lock(|talk| {
+            let since = self.asked - talk.last.replace(Some(self.asked)).unwrap_or(self.asked);
+            let mut log = talk.log.borrow_mut();
+            log.push(Side::Reader, Tenths::of_milliseconds(since), question);
+            if let Some(after) = self.after {
+                log.push_kept(Side::Card, Tenths::of(after), &self.answer);
+            }
+        });
+        self.card.answered(question);
     }
 
     fn chosen(&mut self) {
@@ -95,7 +110,7 @@ impl<N: Near> Air<'_, N> {
         let before = log.total;
         let talk = Shared::new(Talk { log: RefCell::new(log), last: Cell::new(None) });
         let (clock, tell) = (self.clock, self.tell);
-        let mut card = Overheard { card, talk: &talk, ticks: self.ticks };
+        let mut card = Overheard { card, talk: &talk, ticks: self.ticks, asked: 0, after: None, answer: Kept::NONE };
         let watch = || async {
             let mut told = before;
             loop {
@@ -262,12 +277,16 @@ struct Heard {
 
 impl Card for Listening<'_> {
     fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        self.chip.heard(frame)
+    }
+
+    fn answered(&mut self, question: &Frame) {
         self.heard.lock(|heard| {
             let Heard { password, first } = heard.get();
             let first = first.or_else(|| Some(self.ticks.now()));
-            heard.set(Heard { password: password_in(frame).or(password), first });
+            heard.set(Heard { password: password_in(question).or(password), first });
         });
-        self.chip.heard(frame)
+        self.chip.answered(question);
     }
 
     fn chosen(&mut self) {

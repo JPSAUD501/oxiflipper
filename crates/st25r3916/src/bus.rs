@@ -20,25 +20,34 @@ const IDENTITY: u8 = 0b00101;
 
 pub(crate) struct Bus<S>(S);
 
-/// What waits in the FIFO to be read.
+/// What waits in the FIFO to be read, as the two registers have it: it goes from hand to hand while a reader waits.
 #[derive(Clone, Copy)]
 pub(crate) struct Waiting {
-    pub bytes: usize,
-    /// The last byte can have fewer than eight.
-    pub bits: usize,
-    /// Something did not fit, or was not there in time.
-    pub is_broken: bool,
+    low: u8,
+    high: u8,
 }
 
 impl Waiting {
-    fn new([low, high]: [u8; 2]) -> Self {
-        let bytes = usize::from(high >> 6) << 8 | usize::from(low);
-        let missing = match high >> 1 & 7 {
+    const fn new([low, high]: [u8; 2]) -> Self {
+        Self { low, high }
+    }
+
+    pub const fn bytes(self) -> usize {
+        ((self.high >> 6) as usize) << 8 | self.low as usize
+    }
+
+    /// The last byte can have fewer than eight.
+    pub const fn bits(self) -> usize {
+        let missing = match self.high >> 1 & 7 {
             0 => 0,
-            last => 8 - usize::from(last),
+            last => 8 - last as usize,
         };
-        let is_broken = high & (fifo::OVERFLOW | fifo::UNDERFLOW) != 0;
-        Self { bytes, bits: (bytes * 8).saturating_sub(missing), is_broken }
+        (self.bytes() * 8).saturating_sub(missing)
+    }
+
+    /// Something did not fit, or was not there in time.
+    pub const fn is_broken(self) -> bool {
+        self.high & (fifo::OVERFLOW | fifo::UNDERFLOW) != 0
     }
 }
 
