@@ -15,7 +15,7 @@ use embassy_futures::{
     select::{Either3, select3},
 };
 use embassy_time::{Duration, Timer};
-use oxiflipper_bridge::{Came, Hears, Lost, START, Speaks, Tally, Wire};
+use oxiflipper_bridge::{Came, Hears, Lost, Own, START, Speaks, Tally, Wire};
 use oxiflipper_header::Line;
 use oxiflipper_ports::{Bridge, Computer, Uart};
 use oxiflipper_usb::{LineCoding, ParityType, Raised, Room, Serial, StopBits};
@@ -86,12 +86,16 @@ impl Speaks for Side<'_> {
 
 /// The adapter works for as long as the computer does.
 fn with(pins: &Pins, tally: &Tally, raise: impl FnMut(Raised), work: impl AsyncFnOnce(&Cable)) {
+    with_own(pins, tally, &Own::new(), raise, work);
+}
+
+fn with_own(pins: &Pins, tally: &Tally, own: &Own, raise: impl FnMut(Raised), work: impl AsyncFnOnce(&Cable)) {
     run(async {
         let cable = Cable::default();
         let mut room = Room::default();
         let (mut device, [mut port]) = Serial::start(Driver(cable.clone()), &mut room, None);
         let mut wire = Port(Side(pins), Side(pins));
-        let adapter = oxiflipper_bridge::run(&mut port, &mut wire, raise, &HOW, tally);
+        let adapter = oxiflipper_bridge::run(&mut port, &mut wire, raise, &HOW, tally, own);
         let computer = async {
             cable.set_up().await;
             work(&cable).await;
@@ -180,6 +184,32 @@ fn a_message_leaves_in_one_piece() {
     );
     let heard: Vec<_> = pins.heard.borrow().iter().map(|(_, said)| said.clone()).collect();
     assert_eq!(heard, messages);
+}
+
+/// It begins while a message of the computer is on its way, and another one of the computer waits behind it.
+#[test]
+fn what_the_device_says_goes_out_between_two_messages() {
+    let (pins, tally, own) = (pins(), Tally::default(), Own::new());
+    let say = async |bytes: &[u8]| poll_fn(|cx| own.poll_say(cx, bytes)).await;
+    assert!(poll_once(say(&[9])).is_pending(), "nobody would send it");
+    with_own(
+        &pins,
+        &tally,
+        &own,
+        |_| {},
+        async |cable| {
+            ask_for(cable, 9_600).await;
+            cable.write(1, &[1; 20]).await;
+            Timer::after_millis(5).await;
+            assert_eq!(say(&[2; 30]).await, 30);
+            Timer::after_millis(1).await;
+            cable.write(1, &[3; 10]).await;
+            Timer::after_secs(1).await;
+        },
+    );
+    let heard: Vec<_> = pins.heard.borrow().iter().map(|(_, said)| said.clone()).collect();
+    assert_eq!(heard, [vec![1; 20], vec![2; 30], vec![3; 10]]);
+    assert_eq!(tally.passed(Waker::noop()).unwrap().to_pin, 60);
 }
 
 #[test]

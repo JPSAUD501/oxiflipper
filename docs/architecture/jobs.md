@@ -2,17 +2,19 @@
 
 A job is what the device does for a person or a program for a while: learn a signal, save a remote, send it for as long as a key is held. [`crates/app`](../../crates/app) runs them, [`crates/ports`](../../crates/ports) is what they may ask of the device, and [`crates/pretend`](../../crates/pretend) is a device in memory to test them on.
 
-Nothing here ran on a device yet. The ports that have a driver behind them are in [`firmware/src/ports`](../../firmware/src/ports), the card with them. No job runs in the firmware so far, so only examples ask them for something.
+Nothing here ran on a device yet. Which driver is behind which port is said in one place, [`ports/given.rs`](../../firmware/src/ports/given.rs), and [`areas.rs`](../../firmware/src/areas.rs) is where an area gets its own. The areas that are open there have no job so far, so the firmware runs a made-up one, in [the trial](#tests).
 
 ## How a job lives
 
 **One is in front, and it ends in one way.** However a job ends, everything it had was given back before anybody hears that it is over. So the next one never finds a radio still in use, and no screen shows "stopped" while something is still sent. Each port rests when what holds it is dropped, but for [a link that lasts](#the-shape-of-a-port), so this needs no care from who writes a job, and it holds for one that is dropped halfway.
 
-**What is wanted is decided in one place, and that is the shell.** It gives each work once, and says after every key and every piece of news whether that is still wanted, by the screen that is on and the key that is held. So a way out of a screen that somebody adds later cannot forget to stop a job. The runner starts and stops what it is told and compares nothing. If it did, a held key would send a signal that has an end over and over, and a job that fails at once would start again without end. The two are not joined yet.
+**What is wanted is decided in one place, and that is the shell.** It gives each work once, and says after every key and every piece of news whether that is still wanted, by the screen that is on and the key that is held. So a way out of a screen that somebody adds later cannot forget to stop a job. The runner starts and stops what it is told and compares nothing. If it did, a held key would send a signal that has an end over and over, and a job that fails at once would start again without end. [`crates/foreman`](../../crates/foreman/src/lib.rs) joins the two.
+
+**What the person opens gets its room, and nobody has to close anything first.** What is in its way is told to stop, whether it goes on beside the screen or was begun by a program, and the job begins as soon as that has given everything back. An agent never pushes away what a person does: it hears `BUSY`.
 
 **A key that is let go is not Back.** What sends ends the code that is on its way when the key goes up, because half a code is one that no receiver understands. That holds before the job had its first turn too, or it would be up to the order of the tasks whether a short tap opens the gate. Back, the lock and a lost link stop it at once, in the middle of a pulse if need be. Something that writes to a tag ends between two blocks. Whatever was told to stop has one second, a starting point, and is dropped then. Only a job that would leave the device or a tag broken is not stopped, and it is marked as `Critical` from the start. The link knows that too, so a program that wants to stop it hears that it goes on.
 
-**One number for each job, whoever started it.** The link counts them, for a person with `Link::begin`. So a program that asks what goes on sees the person's job too, and is told `BUSY` with its number. It may also stop it, as it may do whatever a person can. When the link stops a job it says why, and that reason goes with the job to its end. So the screen and the program hear the same one. The lock and the end of a connection do not stop a person's job through the link, since only the shell knows whether they should.
+**One number for each job, whoever started it.** The link counts them, for a person with `Link::begin`. So a program that asks what goes on sees the person's job too, and is told `BUSY` with its number when that is in the way. It may also stop it, as it may do whatever a person can. When the link stops a job it says why, and that reason goes with the job to its end. So the screen and the program hear the same one. The lock and the end of a connection do not stop a person's job through the link, since only the shell knows whether they should.
 
 **What fits together is counted, not listed.** A job names the parts of the chip that it needs, by the table of [who takes turns](hardware.md#who-takes-turns), and two fit when they share none. So Sub-GHz runs beside a GPS on the header, and not beside another radio. [`Runners`](../../crates/app/src/runners.rs) has the one in front and a place for each that goes on beside it. When the one in front needs a part that another has, what only listens gives way, with `Why::GaveWay`, and what does more, such as 5 V on a pin, keeps it: then the one in front is told who has it. In the firmware the drivers borrow the parts themselves, and two that want the same do not compile together. This is the same rule for who has to say "in use" before it comes to that.
 
@@ -80,7 +82,7 @@ What a card does keeps the drivers waiting too, for as long as [measured](hardwa
 
 **A file that somebody holds is nobody else's.** A disk of the computer is a file of the card, and two who write to it at once would break what is in it. So [`Storage::hold`](../../crates/storage/src/file.rs) takes a file for one user, and every other call that would read, change, move or delete it, from whatever desk, gets `InUse`. There is one hold for the whole card, and it is where all calls go through, so no job has to ask first. It is over when the one who holds it drops it, and with the card.
 
-**A desk is of one user, not of one job.** There are seven: for the screen that is on, for what listens beside it, for an operation without a screen, for the beacon, for the settings that a card brings, for the app or script that is open, and for what the device keeps for itself. The firmware lends the way to the files from a desk to one job at a time, by a `&mut`, because a desk with two questions would mix them up.
+**A desk is of one user, not of one job.** There are eight: for the screen that is on, for what listens beside it, for an operation without a screen, for the beacon, for the settings that a card brings, for the app or script that is open, for the pairings of Bluetooth, and for what the device keeps for itself. The firmware lends the way to the files from a desk to one job at a time, by a `&mut`, because a desk with two questions would mix them up.
 
 **A change of the card is heard once.** The shell, the link and whatever shows how the card is each have a `Listener` of the [`Keeper`](../../crates/card/src/lib.rs). It first says how the card is, and then each change, in words that all of them share. Who did not listen for a while hears only what is true by then.
 
@@ -88,7 +90,7 @@ What a card does keeps the drivers waiting too, for as long as [measured](hardwa
 
 **A path cannot leave its folder.** A `Path` is made of the folder of the area, which is a constant, and of a rest that is checked: no `..`, nothing empty, and nothing that is too long.
 
-**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is [in the flash](update.md#the-store). No task gives it the settings of the shell yet. What a card can change about them is [little, and said there](update.md#what-a-card-brings).
+**Settings are not on the card.** `Settings` keeps them in a store of the device, so that taking the card out changes nothing about how it behaves. That store is [in the flash](update.md#the-store). What a card can change about them is [little, and said there](update.md#what-a-card-brings).
 
 ## What it costs in RAM
 
@@ -99,7 +101,7 @@ Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs
 | Learn, save, send: the job while it goes on | 760, 2,384, 872 |
 | The task that runs any of them, with the runner's part. Only the largest counts | 2,536 |
 | The runner, with room for four facts | 160 |
-| A desk of the card, of which the firmware has seven | 752 |
+| A desk of the card, of which the firmware has eight, and the sheet that all of them share | 256 and 512 |
 | The storage, and beside it the task that answers the desks | 3,388 and 4,064 |
 | The task that keeps what the person has at home, and the table between it and the screens | 3,448 and 2,176 |
 
@@ -110,5 +112,7 @@ The lengths of a raw signal, 4,112 bytes for the 1,024 that a file can have, are
 ## Tests
 
 `crates/pretend` has a card with a real file system that can be pulled out, a clock that a test moves, pulses that are given and collected, and faults to plant. A job is stopped there after each step that it takes, in each way that it can be stopped. After every one, nothing may be sending or listening, and the remote on the card has to be the old one or the new one, whole.
+
+[`jobs-test`](../../scripts/jobs-test/run.py) runs the whole firmware in the emulator, with a made-up area that listens with the CC1101 and with the chip for NFC. It presses the keys, and looks at both chips from outside: they rest before anybody asks, after Back, and after a panic with one of them on.
 
 [`files-test`](../../scripts/files-test/run.py) runs the desks of the firmware in the emulator: five jobs that ask without a pause, a save that takes five seconds, and a card that is pulled out in the middle. [`disk.py`](../../scripts/usb-test/disk.py) gives a file of the card to a computer there, while another desk wants it in every way that there is, and ends that with an eject, with Back, with the cable and with the card. [`whole-test`](../../scripts/whole-test/run.py) ends the device there while a job saves, while everything hangs, and while a card is formatted, and erases all of it.

@@ -1,0 +1,200 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! The parts that the code of the area is in, one of which is loaded at a time. Where the person is and what the page there
+//! knows is in [`Diagnostics`], which stays.
+
+use core::marker::PhantomData;
+
+use oxiflipper_design::{Icon, Key, Signal, Touch, View};
+use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
+use oxiflipper_ui::{
+    Around, At, Both, CardTrouble, Change, Door, Ending, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
+    words::common,
+};
+
+use crate::{
+    Diagnostics, GOT_IT, Options, Place, Screen, TITLE, Work,
+    page::{Page, STAY, at_work, icon},
+    work::Found,
+};
+
+/// The device itself: its log, its memory, its keys, its display and all else that is in the case.
+pub(crate) struct Own;
+
+/// What reaches out of it: the radios, the fields, infrared and the cable.
+pub(crate) struct Reach;
+
+impl Own {
+    pub const PART: u8 = 0;
+}
+
+impl Reach {
+    pub const PART: u8 = 1;
+}
+
+/// What only one part has the code of. All else is in both.
+pub(crate) trait Scenes {
+    /// Nothing for a screen of the other part.
+    fn page(screen: &Screen) -> Option<&dyn Page>;
+    fn page_mut(screen: &mut Screen) -> Option<&mut dyn Page>;
+    fn ask(
+        request: &Request<'_>,
+        around: &Around<'_, '_, Options>,
+        screen: &mut Screen,
+    ) -> Result<(Place, Option<u32>), ProblemCode>;
+}
+
+/// The door of a part.
+struct Part<S>(PhantomData<S>);
+
+pub(crate) const COUNT: u8 = 2;
+
+pub(crate) const fn door(part: u8) -> &'static dyn Door<Diagnostics> {
+    if part == Reach::PART { &Part::<Reach>(PhantomData) } else { &Part::<Own>(PhantomData) }
+}
+
+const FAILED: Both = Both("It did not work", "Não funcionou");
+const NOT_HERE: Both = Both("Not on this Flipper yet", "Este Flipper ainda não tem isso");
+const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
+const CANNOT: Both = Both("This device cannot do it", "Este aparelho não faz isso");
+const NO_ANSWER: Both = Both("It does not answer", "Não responde");
+
+fn why(code: ProblemCode) -> Both {
+    match code {
+        ProblemCode::NotFound => NOT_HERE,
+        ProblemCode::Busy => IN_USE,
+        ProblemCode::TooManyOpen => common::TOO_MANY,
+        ProblemCode::Unsupported => CANNOT,
+        _ => NO_ANSWER,
+    }
+}
+
+impl<S: Scenes> Door<Diagnostics> for Part<S> {
+    fn open(&self, area: &mut Diagnostics, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        let To::Screen(At { entry, about, row }) = to else { return None };
+        area.place = Place::named(entry)?;
+        area.root = area.place;
+        area.place.opens(&mut area.screen, row.unwrap_or(0), about, around);
+        Some(())
+    }
+
+    fn nature(&self, area: &Diagnostics) -> Nature {
+        if area.problem.is_some() {
+            return at_work(Signal::Failed);
+        }
+        let nature = S::page(&area.screen).map_or(Nature::STILL, |page| page.nature());
+        // A page may say nothing while a person uses it. What a program began always says so, or Back would not stop it.
+        let is_for_program = area.limit.is_some_and(|limit| limit > 0) && area.what::<S>().is_some();
+        let is_quiet = nature.says == Says::Nothing;
+        if is_for_program && is_quiet { Nature { says: Says::Signal(Signal::Waiting), ..nature } } else { nature }
+    }
+
+    fn show(&self, area: &Diagnostics, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let Some(code) = area.problem else {
+            if let Some(page) = S::page(&area.screen) {
+                page.show(to, sight);
+            }
+            return;
+        };
+        let said = icon(Icon::Warning, sight.say(FAILED), sight.say(why(code)));
+        let action = Some(oxiflipper_design::Action::press(sight.say(GOT_IT)));
+        let content = oxiflipper_design::Content::Message(said);
+        to.view("problem", &View { action, ..View::new(sight.say(TITLE), content) });
+    }
+
+    fn touch(&self, area: &mut Diagnostics, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+        let is_back = touch == Touch::Press(Key::Back);
+        if area.problem.is_some() {
+            if !is_ok && !is_back {
+                return Change::Stay.into();
+            }
+            area.problem = None;
+            // There is nothing to see on a screen that only shows what could not be read.
+            return if area.is_over { area.back(around) } else { Change::Returned.into() };
+        }
+        if is_back && !S::page(&area.screen).is_some_and(|page| page.takes_back()) {
+            return area.back(around);
+        }
+        let then = area.act::<S, _>(STAY, |page| page.touch(touch, is_ok, around));
+        area.follow(then, around)
+    }
+
+    fn end(&self, area: &mut Diagnostics, around: &mut Around<'_, '_, Options>) -> Step {
+        let then = area.act::<S, _>(STAY, |page| page.end(around));
+        area.follow(then, around)
+    }
+
+    fn stop(&self, area: &mut Diagnostics, _: &mut Around<'_, '_, Options>) -> Step {
+        area.rest::<S>().into()
+    }
+
+    fn work(&self, area: &Diagnostics) -> Option<Work> {
+        let longest = area.limit.or(S::page(&area.screen).and_then(|page| page.longest()));
+        area.what::<S>().map(|what| Work { what, longest })
+    }
+
+    fn heard(&self, area: &mut Diagnostics, _: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        if let Told::Over(Ending::Failed(code)) = told
+            && let Some(trouble) = CardTrouble::of(code)
+        {
+            area.rest::<S>();
+            // What only looks does it again once the card is back.
+            area.is_over = false;
+            return Step::Card(trouble);
+        }
+        let change = match told {
+            Told::Progress { done, total } => area.act::<S, _>(Change::Stay, |page| page.progress(done, total)),
+            Told::Found(found) => area.act::<S, _>(Change::Stay, |page| page.found(found, around)),
+            Told::Over(ending) => {
+                let change = area.act::<S, _>(Change::Stay, |page| page.over(ending));
+                area.rest::<S>();
+                match ending {
+                    Ending::Failed(code) if change == Change::Stay => {
+                        area.problem = Some(code);
+                        Change::Opened
+                    }
+                    _ => change,
+                }
+            }
+        };
+        change.into()
+    }
+
+    fn returned(&self, area: &mut Diagnostics, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
+        if let Returned::NotOpened(code) = with {
+            area.problem = Some(code);
+            // The screen under it is as it was.
+            return Change::Opened.into();
+        }
+        area.act::<S, _>(Change::Stay, |page| page.returned(with)).into()
+    }
+
+    fn fold(&self, area: &Diagnostics) -> Option<Spot> {
+        let is_plain = area.place == area.root && area.what::<S>().is_none() && area.problem.is_none();
+        let spot = Spot::new(area.place.whole_name());
+        let spot = match S::page(&area.screen).and_then(|page| page.row()) {
+            Some(row) => spot.on_row(row),
+            None => spot,
+        };
+        is_plain.then_some(spot)
+    }
+
+    fn is_unsaved(&self, _: &Diagnostics) -> bool {
+        false
+    }
+
+    fn ask(
+        &self,
+        area: &mut Diagnostics,
+        request: &Request<'_>,
+        around: &mut Around<'_, '_, Options>,
+    ) -> Result<(), ProblemCode> {
+        (area.place, area.limit) = S::ask(request, around, &mut area.screen)?;
+        area.root = area.place;
+        Ok(())
+    }
+
+    fn found<'a>(&self, area: &'a Diagnostics) -> JobFound<'a> {
+        S::page(&area.screen).map_or(JobFound::Unknown, |page| page.told())
+    }
+}

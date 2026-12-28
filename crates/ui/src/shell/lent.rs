@@ -10,6 +10,7 @@ use oxiflipper_protocol::{
     gui::{InputKey, InputType},
     oxi::{ActorWay, ProblemCode},
 };
+use oxiflipper_stays::Stays;
 
 use super::Shell;
 use crate::{
@@ -32,13 +33,26 @@ const REPEAT: u32 = 150;
 /// 128 by 64 dots, row by row, with the first dot in the lowest bit.
 pub const LENT_PICTURE: usize = 1024;
 
-pub(super) struct Lent {
+/// The last picture of the program that has the display.
+#[derive(Stays)]
+pub struct LentPicture([u8; LENT_PICTURE]);
+
+impl Default for LentPicture {
+    fn default() -> Self {
+        Self([0; LENT_PICTURE])
+    }
+}
+
+pub(super) struct Lent<P> {
     who: Text<32>,
     way: ActorWay,
     /// Since when the person sees it.
     since: u32,
     is_read: bool,
-    picture: Option<[u8; LENT_PICTURE]>,
+    /// Its place is there from the start, so that a program that has the display can always draw.
+    picture: P,
+    /// The program drew one.
+    has_picture: bool,
     keys: Handed,
 }
 
@@ -116,29 +130,34 @@ impl Handed {
 
 impl<A: App> Shell<A> {
     /// A program asked for the display and may have it, by the rules of the link. `who` is empty for one that never said
-    /// its name. When this is a problem, the program hears it, and nothing changed.
+    /// its name. When this is a problem, the program hears it, and nothing changed. One is that there is no room for its
+    /// pictures beside what is open.
     ///
     /// On a locked device it gets it behind the lock, because the link only lets one do so that may work there.
     pub fn lends(&mut self, who: &str, way: ActorWay) -> Result<(), ProblemCode> {
-        if self.is_locked() {
+        let picture = if self.is_locked() {
             if self.refused.is_some() {
                 return Err(ProblemCode::StoppedByPerson);
             }
-            if self.lent.is_some() || self.scene.is_some() {
+            if self.lent.is_some() || self.scene.is_some() || self.works_locked() {
                 return Err(ProblemCode::Busy);
             }
+            self.app.place_for_picture().ok_or(ProblemCode::Full)?
         } else {
             self.admit(0)?;
             if self.is_covered() || self.app.nature().goes_on() || self.nature().is_sending() {
                 return Err(ProblemCode::Busy);
             }
+            let picture = self.app.place_for_picture().ok_or(ProblemCode::Full)?;
             // It comes again when the program is done.
             self.guests.step_aside();
             self.quiet();
             self.acts();
-        }
+            picture
+        };
         let who = Text::of(who);
-        self.lent = Some(Lent { who, way, since: self.now, is_read: false, picture: None, keys: Handed::NONE });
+        self.lent =
+            Some(Lent { who, way, since: self.now, is_read: false, picture, has_picture: false, keys: Handed::NONE });
         (self.changed, self.is_stale) = (self.now, true);
         self.settle();
         self.fingers.forget();
@@ -148,7 +167,8 @@ impl<A: App> Shell<A> {
     /// A picture of the program that has the display. It is nothing when none has it any more.
     pub fn draws(&mut self, picture: &[u8; LENT_PICTURE]) {
         if let Some(lent) = &mut self.lent {
-            lent.picture = Some(*picture);
+            lent.picture.0.copy_from_slice(picture);
+            lent.has_picture = true;
             self.is_stale |= lent.is_read;
         }
     }
@@ -252,11 +272,11 @@ impl<A: App> Shell<A> {
         }
     }
 
-    pub(super) fn show_lent(&self, eye: &mut dyn Eye, lent: &Lent) {
+    pub(super) fn show_lent(&self, eye: &mut dyn Eye, lent: &Lent<A::Picture>) {
         let say = |words: Both| words.of(self.settings.language);
         let title: Label<'_> =
             if lent.who.as_str().is_empty() { say(nameless(lent.way)).into() } else { Name(lent.who.as_str()).into() };
-        let picture = lent.picture.as_ref().filter(|_| lent.is_read).and_then(|dots| Drawing::of(128, 64, dots));
+        let picture = (lent.is_read && lent.has_picture).then(|| Drawing::of(128, 64, &lent.picture.0)).flatten();
         if let Some(picture) = picture {
             let draw = |canvas: &mut oxiflipper_design::Canvas<'_>| system::draw_lent(canvas, &picture);
             return eye.see("", "lent.picture", Seen::View(&View::new(title, Content::Drawing(&draw))));

@@ -252,9 +252,9 @@ fn a_locked_device_says_that_it_is_locked() {
     bench.flipper.act(Act::Lock);
     assert_eq!(run(&device, "status", json!({})).expect("it says so")["is_locked"], true);
     assert_eq!(list(), Err("LOCKED"));
-    // It takes nobody who comes now.
+    // One that comes now hears the same.
     device.close();
-    assert_eq!(list(), Err("SHUT_OUT"));
+    assert_eq!(list(), Err("LOCKED"));
 }
 
 #[test]

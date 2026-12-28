@@ -3,7 +3,9 @@
 use core::cell::Cell;
 
 use oxiflipper_app::Needs;
-use oxiflipper_area_infrared::{Found as Its, Given, HearAs, Heard, Held, How, Lengths, Piece, Ports, What, Work, run};
+use oxiflipper_area_infrared::{
+    Found as Its, Given, HearAs, Heard, Held, How, Lengths, Piece, Ports, What, Work, run_commands,
+};
 use oxiflipper_console::Effect;
 use oxiflipper_design::{Line, is_same_name};
 use oxiflipper_device::infrared::{
@@ -204,7 +206,7 @@ impl Infrared for InfraredDoor<'_> {
 
     async fn signal(&mut self, remote: &str, number: usize, into: &mut [u8]) -> Result<Option<usize>, NoRemote> {
         let path = path(remote).ok_or(NoRemote)?;
-        self.list(number, || Work::Open { path }).await;
+        self.list(number, || Work::Library { path }).await;
         while let Some((name, _)) = self.group().await? {
             self.next += 1;
             if self.next > number {
@@ -217,7 +219,7 @@ impl Infrared for InfraredDoor<'_> {
     async fn count(&mut self, remote: &str, signal: &str) -> Result<u32, NoRemote> {
         self.station.finish().await;
         self.count = 0;
-        self.station.start(Work::Open { path: path(remote).ok_or(NoRemote)? });
+        self.station.start(Work::Library { path: path(remote).ok_or(NoRemote)? });
         while let Some((name, count)) = self.group().await? {
             if is_same_name(name.as_str(), signal) {
                 self.count = count;
@@ -292,7 +294,7 @@ impl<I: Infrared> Takes for InfraredCommands<I> {
 impl Doing<'_, Work> {
     /// `held` is a room of the area, and what it had is gone after this.
     pub async fn run(&self, ports: Ports<'_>, held: &mut Held, clock: &dyn Clock) {
-        self.go(clock, || async { run(&self.work, ports, held, self.stop(), &self.tell()).await }).await;
+        self.go(clock, || async { run_commands(&self.work, ports, held, self.stop(), &self.tell()).await }).await;
     }
 
     /// The strongest thing that it does.

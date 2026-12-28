@@ -23,7 +23,7 @@ fn the_files_are_there_with_each_part_of_this_build() {
         })
     };
     let put = |name: &str, build: Build, image: usize| {
-        let bytes = [&header(build)[..], &vec![0; image + 4]].concat();
+        let bytes = [&header(build, [1, 2, 3])[..], &vec![0; image + 4]].concat();
         card.put(&format!("oxiflipper/parts/{name}.mod"), &bytes);
     };
     assert_eq!(has_them(), Ok(false));

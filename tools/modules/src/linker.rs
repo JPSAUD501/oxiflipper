@@ -22,7 +22,11 @@ pub fn names(library: &[u8], end: &str) -> Result<Vec<String>, Box<dyn Error>> {
     for member in ArchiveFile::parse(library)?.members() {
         // Not every member is a program.
         let Ok(file) = object::File::parse(member?.data(library)?) else { continue };
-        let starts = file.symbols().filter(|symbol| symbol.is_definition() && symbol.kind() == SymbolKind::Text);
+        // A part starts with its head, and an app with its code.
+        let is_start = |symbol: &object::Symbol<'_, '_>| {
+            symbol.is_definition() && [SymbolKind::Text, SymbolKind::Data].contains(&symbol.kind())
+        };
+        let starts = file.symbols().filter(is_start);
         names.extend(starts.filter_map(|start| start.name().ok()?.strip_suffix(end).map(str::to_owned)));
     }
     names.sort();
@@ -52,15 +56,22 @@ impl Linker {
         Ok(Self { program, script })
     }
 
-    /// `starts` are the places that the script leaves open.
-    pub fn link(&self, name: &str, library: &Path, starts: &[(&str, u32)], into: &Path) -> Result<(), Box<dyn Error>> {
+    /// `starts` are the places that the script leaves open, and `more` is for the linker.
+    pub fn link(
+        &self,
+        name: &str,
+        library: &Path,
+        starts: &[(&str, u32)],
+        into: &Path,
+        more: &[&str],
+    ) -> Result<(), Box<dyn Error>> {
         fs::create_dir_all(into.parent().ok_or("it has no folder")?)?;
         let script = into.with_extension("x");
         fs::write(&script, self.script.replace("NAME", name))?;
         let mut with_script = OsString::from("-T");
         with_script.push(&script);
         let mut linker = Command::new(&self.program);
-        linker.args(["-flavor", "gnu", "--gc-sections", "--icf=all", "--emit-relocs"]);
+        linker.args(["-flavor", "gnu", "--gc-sections", "--icf=all", "--emit-relocs"]).args(more);
         linker.args(starts.iter().map(|(name, start)| format!("--defsym={name}={start}")));
         run(linker.arg(with_script).arg("-o").arg(into).arg(library))
     }

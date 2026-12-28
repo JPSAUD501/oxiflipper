@@ -142,7 +142,7 @@ impl Port {
         let slot = mounts.clone();
         port.world.storage.push(Box::pin(async move {
             let storage = RefCell::new(Storage::new(card));
-            serve(async || storage.borrow_mut(), &[&desk, &mounts], &clock).await;
+            serve(async || storage.borrow_mut(), &[&desk, &mounts], Box::leak(Box::default()), &clock).await;
         }));
         port.wait(10);
         let mut mount = Box::pin(async move { Slot::new(&*slot).mount().await.map(drop) });

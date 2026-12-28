@@ -141,6 +141,7 @@ impl Page for Keys {
             Touch::Repeat(key) => (key, true),
             // It goes down, and is not held yet.
             Touch::Hold(key) => (key, false),
+            Touch::Letter(_) => return STAY,
         };
         self.last = Some(key);
         self.keep(key, is_held, around.now);

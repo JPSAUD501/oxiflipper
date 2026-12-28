@@ -21,6 +21,8 @@ use oxiflipper_design::{Align, Canvas, Frame, Icon, Moment, Text, Turn, Weight, 
 use oxiflipper_rescue::Crc;
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -78,6 +80,8 @@ mod ports {
     #[allow(dead_code, reason = "this needs only some of it")]
     pub mod store;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
 mod power;

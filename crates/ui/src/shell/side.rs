@@ -3,6 +3,7 @@
 //! What goes on beside the screen, and how the card is. There is one place for each [`Beside`], so nothing can go on there
 //! that the person does not see and that Back or a row of the quick panel does not end.
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::Signal;
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 
@@ -135,9 +136,10 @@ impl<A: App> Shell<A> {
         let is_other = |runs: &Runs<_>| runs.work != work || by.is_some_and(|by| by != runs.by);
         let runs = self.sides[beside as usize].runs.as_mut().filter(|runs| is_other(runs))?;
         (runs.work, runs.by) = (work.clone(), by.unwrap_or(runs.by));
+        let by = runs.by;
         self.app.begins_beside(beside, place, false);
-        let permit = needs_permit(&work).then(|| Permit::new(runs.by, work.effect(), &self.program));
-        Some(Order { number, work, by: runs.by, permit, place, beside: Some(beside) })
+        let permit = needs_permit(&work).then(|| Permit::new(by, work.effect(), &self.program));
+        Some(Order { number, work, by, permit, place, beside: Some(beside) })
     }
 
     pub(super) fn tell_beside(&mut self, number: u32, told: Told<A::Found>) -> Option<bool> {
@@ -315,14 +317,12 @@ impl<A: App> Shell<A> {
     }
 
     fn begin_beside(&mut self, number: u32, work: A::Work, most: Effect) -> Result<Order<A::Work>, ProblemCode> {
-        if self.refused.is_some() {
-            return Err(ProblemCode::StoppedByPerson);
-        }
-        if self.is_locked() {
-            return Err(ProblemCode::Locked);
-        }
         let is_critical = self.nature().says == Says::Critical;
         if self.scene.is_some() || is_critical || self.sides[Beside::Asked as usize].runs.is_some() {
+            return Err(ProblemCode::Busy);
+        }
+        let in_front = self.given.as_ref().map_or(Needs::NOTHING, |given| given.work.needs());
+        if work.needs().and(in_front.or(self.used_beside(|_, _| true))).is_none() {
             return Err(ProblemCode::Busy);
         }
         let is_quiet = !matches!(work.effect(), Effect::Sends | Effect::Critical);
@@ -333,6 +333,19 @@ impl<A: App> Shell<A> {
         self.gave = None;
         self.acts();
         Ok(self.give_beside(Beside::Asked, number, work, Place::default(), By::Agent))
+    }
+
+    /// What goes on beside the screen uses and does not give to a program. Only what listens for a screen of a program
+    /// makes room, as that screen is left.
+    pub(super) fn kept_from_program(&self) -> Needs {
+        self.used_beside(|beside, runs| beside == Beside::Asked || runs.by == By::Person || needs_permit(&runs.work))
+    }
+
+    fn used_beside(&self, counts: impl Fn(Beside, &Runs<A::Work>) -> bool) -> Needs {
+        let sides = Beside::ALL.into_iter().zip(&self.sides);
+        let runs = sides.filter_map(|(beside, side)| Some((beside, side.runs.as_ref()?)));
+        let counted = runs.filter(|(beside, runs)| runs.number.is_some() && counts(*beside, runs));
+        counted.fold(Needs::NOTHING, |all, (_, runs)| all.or(runs.work.needs()))
     }
 
     /// What this job without a screen found. It is there until the next one begins.

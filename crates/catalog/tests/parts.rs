@@ -73,7 +73,13 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.pretend.clock,
+            )
+            .await
         });
         tasks.add(worker(room));
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
@@ -193,7 +199,8 @@ fn screen_after_start(pretend: &Pretend) -> &'static str {
     let (desk, storage) = (Desk::new(), RefCell::new(Storage::new(pretend.card.clone())));
     let screen = Cell::new(None);
     let mut tasks = Tasks::new();
-    tasks.add(async { serve(async || storage.borrow_mut(), &[&desk], &pretend.clock).await });
+    tasks
+        .add(async { serve(async || storage.borrow_mut(), &[&desk], Box::leak(Box::default()), &pretend.clock).await });
     tasks.add(async {
         Slot::new(&desk).mount().await.expect("a card");
         screen.set(screen_after(&mut oxiflipper_packages::OnCard::new(&desk, None)).await.ok());

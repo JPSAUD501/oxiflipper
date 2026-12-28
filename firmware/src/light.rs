@@ -147,6 +147,7 @@ pub fn set_colors(colors: Option<Look>) {
 }
 
 /// They show these for now, and what the settings say again with none. Without the LEDs it does nothing.
+#[expect(dead_code, reason = "no area that is open shows colors to choose from")]
 pub fn try_colors(lights: Option<[Rgb; LIGHTS]>) {
     change(|state| state.trial = lights);
 }

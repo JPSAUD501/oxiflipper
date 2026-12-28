@@ -306,7 +306,8 @@ fn explained_code(code: &str) -> Option<&'static str> {
              Only they can. Then call this tool again."
         }
         "REFUSED" => "Do not ask again. If they change their mind, they plug the cable in again and run `oxi pair`.",
-        "LOCKED" | "SHUT_OUT" => "Ask the person to unlock the Flipper. Then call this tool again.",
+        "LOCKED" => "Ask the person to unlock the Flipper. Then call this tool again.",
+        "SHUT_OUT" => "Other programs have every place that the Flipper has. Ask the person which of them can go.",
         "NO_DEVICE" | "SEVERAL_DEVICES" => "Tell the person. Trying again changes nothing until they did it.",
         "PORT_TAKEN" => {
             "This waited for it already. Try once more in a while, as another agent may be using the Flipper. If it is still \

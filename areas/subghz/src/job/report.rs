@@ -15,24 +15,15 @@ use oxiflipper_ports::{Files, Saving};
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_ui::{Choice, options::Value as _};
 
-use super::{Trouble, log, place};
+use super::{Trouble, place};
 use crate::{
     Found, Held, Kind, Modulation, Moment, Of, Opened, Page, Repeats, Report, WhenFull,
     report::{seconds_of, stamp_of},
 };
 
 /// The oldest things go when there is no room for the text of a page.
-pub async fn make_room(
-    report: &Report,
-    repeats: Repeats,
-    of: Of,
-    files: &mut Files<'_>,
-    held: &mut Held,
-    tell: &Tell<'_, Found>,
-) {
+pub async fn make_room(report: &Report, repeats: Repeats, of: Of, held: &mut Held, tell: &Tell<'_, Found>) {
     while let Some(gone) = held.make_room_for(report, repeats, of) {
-        // Without a card there is nothing to forget.
-        let _ = log::forget(files, held, gone).await;
         tell.fact(Found::Forgotten(gone)).await;
     }
 }

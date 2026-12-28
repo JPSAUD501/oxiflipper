@@ -340,7 +340,7 @@ impl MineSweeper {
             },
             Touch::Press(key) => self.move_to(key, true, with),
             Touch::Repeat(key) => self.move_to(key, false, with),
-            Touch::Hold(_) | Touch::Release(_) => Change::Stay,
+            Touch::Hold(_) | Touch::Release(_) | Touch::Letter(_) => Change::Stay,
         }
     }
 

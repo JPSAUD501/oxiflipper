@@ -2,7 +2,6 @@
 
 use core::fmt;
 use core::str;
-
 use oxiflipper_stays::Stays;
 
 /// A text of up to `ROOM` bytes.

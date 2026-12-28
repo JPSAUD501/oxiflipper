@@ -205,7 +205,7 @@ fn an_app_reads_what_comes_with_it() {
     let mut tasks = Tasks::new();
     tasks.add(async {
         let storage = RefCell::new(Storage::new(device.card.clone()));
-        serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], &device.clock).await
+        serve(async || storage.borrow_mut(), &[&desks[0], &desks[1]], Box::leak(Box::default()), &device.clock).await
     });
     let is_done = RefCell::new(false);
     tasks.add(async {

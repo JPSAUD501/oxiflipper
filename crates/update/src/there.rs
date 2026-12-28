@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_modules::{FOLDER, HEADER, Manifest, header};
+use oxiflipper_modules::{FOLDER, HEADER, Manifest, origin};
 use oxiflipper_rescue::Path;
 use oxiflipper_storage::Error;
 
@@ -14,7 +14,6 @@ pub async fn has_files<F: Files>(files: &mut F, manifest: &Manifest) -> Result<b
     if !is_there(files.stat(LIST).await)? {
         return Ok(false);
     }
-    let header = header(manifest.build);
     for part in manifest.modules {
         let path = Path::of(&[FOLDER, "/", part.name, ".mod"]).ok_or(Reason::CardRead)?;
         let mut file = match files.open(&path).await {
@@ -24,7 +23,8 @@ pub async fn has_files<F: Files>(files: &mut F, manifest: &Manifest) -> Result<b
         let mut start = [0; HEADER];
         let count = files.read(&mut file, 0, &mut start).await.map_err(Reason::reading)?;
         let size = HEADER as u64 + u64::from(part.image) + u64::from(part.moves);
-        if start[..count] != header || file.size() != size {
+        let is_ours = count == HEADER && origin(&start).is_some_and(|(build, _)| build == manifest.build);
+        if !is_ours || file.size() != size {
             return Ok(false);
         }
     }

@@ -7,29 +7,22 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
-# Each program is a module. `cargo modules` links them with module.x, which is not how the firmware is linked.
-[[bin]]
-name = "infrared"
-test = false
-bench = false
-
-[[bin]]
-name = "badusb"
-test = false
-bench = false
-
+# `cargo modules` also makes a static library of it, with `code`, and links each part from that.
 [lib]
 test = false
 bench = false
 doctest = false
 
+[features]
+# The parts themselves. Without it this is only what the firmware knows of them.
+code = []
+
 [dependencies]
-embassy-futures.workspace = true
-oxiflipper-badusb = { path = "../../protocols/badusb" }
-oxiflipper-design.workspace = true
-oxiflipper-files.workspace = true
-oxiflipper-infrared = { path = "../../protocols/infrared" }
-oxiflipper-signal.workspace = true
+oxiflipper-app.workspace = true
+oxiflipper-area-badusb = { path = "../../areas/badusb" }
+oxiflipper-area-pins = { path = "../../areas/pins" }
+oxiflipper-ports.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-ui.workspace = true
 
 [lints]

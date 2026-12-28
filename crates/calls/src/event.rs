@@ -163,7 +163,7 @@ crosses_as!(Turn { 0 => Landscape, 1 => LeftHanded, 2 => Portrait });
 
 crosses_as!(Key { 0 => Up, 1 => Down, 2 => Left, 3 => Right, 4 => Ok, 5 => Back });
 
-crosses_as!(Touch { 0 => Press(key), 1 => Repeat(key), 2 => Hold(key), 3 => Release(key) });
+crosses_as!(Touch { 0 => Press(key), 1 => Repeat(key), 2 => Hold(key), 3 => Release(key), 4 => Letter(letter) });
 
 /// Nobody presses more keys than this between two pictures. Each page is a way through the whole text, so without a limit an
 /// app could keep the firmware at it for hours.
