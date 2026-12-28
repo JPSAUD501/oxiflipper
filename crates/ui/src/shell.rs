@@ -10,7 +10,7 @@ use core::mem::MaybeUninit;
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Detail, Fit, Frame, Icon, Key, Light, Line, List, Meaning, Message, Moment,
     NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Text, Touch, Turn, View, leap,
-    system::{self, CLOSING, COMMAND, START},
+    system::{self, ASKING, CLOSING, COMMAND, START},
     theme::Theme,
 };
 use oxiflipper_protocol::{
@@ -413,6 +413,7 @@ impl<A: App> Shell<A> {
         // To forget it opens the device, and half of it is erased.
         if self.settings.code.is_some() && !self.keeper.is_erasing() {
             (self.now, self.scene, self.is_stale) = (now, Some((Scene::Forgot, now)), true);
+            (self.saying, self.started) = (Some((ASKING, now)), Some(ASKING));
             self.fingers.guards.wait(Key::Ok, ASKED, now);
         }
     }
@@ -425,7 +426,7 @@ impl<A: App> Shell<A> {
         } else if !matches!(touch, Touch::Press(Key::Back) | Touch::Hold(Key::Back)) {
             return;
         }
-        self.scene = Some((Scene::Start, self.now));
+        (self.scene, self.saying) = (Some((Scene::Start, self.now)), None);
     }
 
     /// The first start goes on where the person left it, and after that this is where they hear of an update. Whoever

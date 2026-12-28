@@ -5,7 +5,7 @@
 use std::task::{Context, Poll, Waker};
 
 use oxiflipper_catalog::System;
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Color, Key, Turn};
 use oxiflipper_ports::{
     Store as _,
     machine::{Deed, Erase as Deletes, Machine as _, Trouble},
@@ -301,6 +301,22 @@ fn the_settings_count_in_the_same_place() {
     assert!(!flipper.is_erasing);
     flipper.give_wrong(1);
     assert!(flipper.is_erasing && flipper.device.shell.is_locked());
+}
+
+#[test]
+fn the_light_is_on_while_it_asks_to_take_the_passcode_away() {
+    for (answer, is_locked) in [(Key::Back, true), (Key::Ok, false)] {
+        let mut flipper = Flipper::new(false);
+        flipper.restart();
+        flipper.device.shell.ask_to_forget(0);
+        flipper.wait(1_000);
+        assert_eq!(
+            (flipper.device.screen().as_str(), flipper.device.shell.light()),
+            ("start.forgot", Some(Color::White))
+        );
+        flipper.press(&[answer]);
+        assert_eq!((flipper.device.shell.is_locked(), flipper.device.shell.light()), (is_locked, None));
+    }
 }
 
 #[test]
