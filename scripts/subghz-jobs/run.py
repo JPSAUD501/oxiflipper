@@ -6,6 +6,9 @@ reads the screen, presses the keys, puts what Momentum's captures have on the ai
     cargo firmware --example subghz_jobs
     run.py target/thumbv7em-none-eabihf/release/examples/subghz_jobs EMULATOR [PART...]
 
+The area, all in one program, is larger than the flash of the chip, so this links only when FLASH in memory.x is moved to
+where there is room for it, in an emulator that was given as much. For the firmware the area is cut into parts.
+
 EMULATOR is a folder where scripts/emulator/setup.sh built one. It needs mtools and dosfstools for the cards. Without a
 PART it does all of them. It ends with 0 when all was right, 1 when it was not, and 4 when the emulator did not run.
 """
@@ -73,14 +76,18 @@ def read(memory: bytes) -> Screen | None:
     if sequence % 2 or not sequence:
         return None
     text = memory[56 : 56 + numbers.pop()].decode(errors="replace")
-    name, says, title, ok, *rest = text.split("\n")
-    rows, lines = {}, []
-    for line in rest:
+    # A title, a row and a line may each go on in a second line.
+    head, *content = re.split(r"\n(?=[=> ])", text.removesuffix("\n"))
+    name, says, *titles, ok = head.split("\n")
+    title, rows, lines = " ".join(titles), {}, []
+    for line in content:
+        line = line.replace("\n", " ")
         if line.startswith("="):
             lines.append(line[1:])
-        elif line:
+        else:
             node, what, value = (line.split("\t") + ["", ""])[:3]
-            rows[int(node[1:])] = (node[0] == ">", what, value)
+            # What cannot be chosen has no number of its own.
+            rows[int(node[1:]), "" if int(node[1:]) else what] = (node[0] == ">", what, value)
     return Screen(*numbers, name, says, title, ok, tuple(rows[at] for at in sorted(rows)), tuple(lines))
 
 
@@ -330,7 +337,7 @@ HEARD = {
 
 def listen(device: Area) -> None:
     """What is on the air is on the screen, as Momentum says it, and nobody sends."""
-    device.tap("ok")
+    begin_listening(device)
     device.check("the antenna while it listens", device.of("antenna"), "433")
     for name, says in HEARD.items():
         device.on_the_air(capture(name))
@@ -403,12 +410,12 @@ def send(device: Area) -> None:
 
 def sound(device: Area) -> None:
     """The speaker and pin 17 do what is on the air, both ways."""
-    device.tap("ok")
+    begin_listening(device)
     device.check("samples while it is off", device.samples, 1)
     device.tap("down")
     device.change("Sound", "on")
-    device.choose("Sub-GHz")
-    device.change("Pin 17", "Data")
+    device.choose("Settings")
+    device.change("Pin 17", "on")
     device.tap("back")
     device.tap("back")
     pulses = capture("princeton_raw 1")
@@ -438,8 +445,7 @@ def sound(device: Area) -> None:
         device.over()
 
     rose, fell = device.on_pin_17(press)
-    # The emulator knows no compare event in the period that a timer starts with.
-    sent = sum(pulse > 0 for pulse in device.sent()[1]) - 1
+    sent = sum(pulse > 0 for pulse in device.sent()[1])
     device.check("sending: the speaker plays", heard, [True])
     device.check("sending: how often pin 17 rose and fell", (rose, fell), (sent, sent))
     device.is_at_rest("sent")
@@ -465,7 +471,7 @@ def repeater(device: Area) -> None:
 
 def find(device: Area) -> None:
     """The remote is close, and only its strength counts, so the antenna is off."""
-    device.choose("Find")
+    device.choose("Frequency")
     seen = set()
     for _ in range(5):
         device.on_the_air([500, -500] * 400)
@@ -584,7 +590,7 @@ def card(device: Area) -> None:
 
 def modulation(device: Area) -> None:
     """The person has one of their own, and one that the chip cannot use for signals."""
-    device.tap("ok")
+    begin_listening(device)
     device.tap("down")
     device.change("Modulation", "Wide")
     device.tap("back")
@@ -597,7 +603,7 @@ def modulation(device: Area) -> None:
     device.tap("back")
     device.choose("Listen more")
     device.pause(300)
-    device.says("Packets", DID_NOT_START, "Its modulation is not right")
+    device.says("Packets", "Its modulation is not right", "Choose another in Options")
     device.is_at_rest("Packets")
 
 
