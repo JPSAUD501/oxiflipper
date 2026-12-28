@@ -127,8 +127,11 @@ pub(super) async fn record(
     if has_end(name, SCRIPT) {
         return Ok(record);
     }
-    let mut file = Reader::open(card, whole).await.map_err(trouble)?;
-    match Package::look(&mut file, room).await {
+    let looked = match Reader::open(card, whole).await {
+        Ok(mut file) => Package::look(&mut file, room).await,
+        Err(error) => Err(package::Refusal::Unread(error)),
+    };
+    match looked {
         Ok(package) => {
             let Card { id, name, purpose, folder, icon, .. } = package.card;
             // One with an id that is no name says nothing that can be believed.
@@ -143,6 +146,8 @@ pub(super) async fn record(
         }
         Err(refusal) => match refused(refusal) {
             Trouble::Refused(refusal) => (record.id, record.refused) = (Text::of(stem), Some(refusal)),
+            // The card is there and this file is not right, which is so whatever of it cannot be read.
+            Trouble::Failed => (record.id, record.refused) = (Text::of(stem), Some(Refusal::Damaged)),
             trouble => return Err(trouble),
         },
     }

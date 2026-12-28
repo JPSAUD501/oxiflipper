@@ -128,6 +128,20 @@ impl Card {
         .expect("the file is on the card");
     }
 
+    /// Makes the entry of a file say that it is where the card has nothing. `short` is its name as the entry has it:
+    /// `RADIO   OXI`. The device has to mount the card again after it.
+    ///
+    /// # Panics
+    ///
+    /// When there is no such entry.
+    pub fn lose(&self, short: &[u8; 11]) {
+        let mut inside = self.0.borrow_mut();
+        let mut entries = inside.blocks.values_mut().flat_map(|block| block.as_chunks_mut::<32>().0);
+        let entry = entries.find(|entry| entry.starts_with(short)).expect("the file is on the card");
+        entry[20..22].fill(0xff);
+        entry[26..28].fill(0xff);
+    }
+
     /// How much is free, for a test to see that nothing was lost.
     ///
     /// # Panics

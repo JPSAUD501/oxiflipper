@@ -256,7 +256,7 @@ impl<M: Machine> Keeper<'_, M> {
             None => None,
         };
         let number = match &old {
-            Some(old) => Some(self.throw(counter, old.as_str()).await.map_err(trouble)?),
+            Some(old) => self.throw(counter, old.as_str()).await.map_err(trouble)?,
             None => None,
         };
         let mut files = Files::new(self.card);
@@ -279,14 +279,18 @@ impl<M: Machine> Keeper<'_, M> {
         }
     }
 
-    /// Puts a file or a folder in the trash, and gives its number there.
-    async fn throw(&self, counter: &Counter, whole: &str) -> Result<u32, Error> {
+    /// Puts a file or a folder in the trash, and gives its number there. A file of which the card does not know where it is
+    /// has nothing in it that could come back, and is only deleted.
+    async fn throw(&self, counter: &Counter, whole: &str) -> Result<Option<u32>, Error> {
         let mut files = Files::new(self.card);
         let bytes = measure(&mut files, whole, &mut |_| {}).await?.bytes;
         let space = Slot::new(self.card).space().await?;
         let who = if self.counters.is_front(counter) { Who::Person } else { Who::Program(Text::default()) };
         let thing = Put { path: whole, parts: &[], who: &who, when: self.clock.date(), bytes, favorite: None };
-        put(&mut files, thing, room(space.total)).await
+        match put(&mut files, thing, room(space.total)).await {
+            Err(Error::Corrupt) => files.delete(path(whole)?).await.map(|()| None),
+            thrown => thrown.map(Some),
+        }
     }
 
     pub(super) async fn delete(&mut self, counter: &Counter, key: &Key, how: Delete) -> Result<Option<u32>, Trouble> {
@@ -307,14 +311,14 @@ impl<M: Machine> Keeper<'_, M> {
                 clear(&mut files, home.as_str(), &mut |_| {}).await.map_err(trouble)?;
                 None
             }
-            Some(home) => Some(self.throw(counter, home.as_str()).await.map_err(trouble)?),
+            Some(home) => self.throw(counter, home.as_str()).await.map_err(trouble)?,
             None => None,
         };
         counter.show(Item::Progress(1, 2));
         let number = if how.is_for_good {
             files.delete(path(whole.as_str()).map_err(trouble)?).await.map(|()| None)
         } else {
-            self.throw(counter, whole.as_str()).await.map(Some)
+            self.throw(counter, whole.as_str()).await
         };
         let number = match number {
             Ok(number) => number,
