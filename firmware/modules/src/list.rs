@@ -31,8 +31,9 @@ macro_rules! parts {
 
             $(
                 impl Part<$number> for $area {
-                    async fn perform($job: Job<'_, Self>) -> oxiflipper_ui::Ending {
-                        ended($does.await)
+                    #[allow(unused_mut, reason = "not every one of them changes what it is lent")]
+                    async fn perform(mut $job: Job<'_, Self>) -> oxiflipper_ui::Ending {
+                        ended(oxiflipper_ports::apart(|| $does).await)
                     }
                 }
 

@@ -80,8 +80,9 @@ struct Packed<'w> {
 }
 
 impl<'w> Archive<'w> {
-    pub async fn open(files: &mut Files<'_>, path: &str, window: &'w mut [u8; WINDOW]) -> Result<Self, Error> {
-        let file = files.open(Path::named(path)?).await?;
+    /// In a call of its own, which makes it in its place: it is large, and each way there would be on the stack once more.
+    #[inline(never)]
+    pub fn of(file: File, path: &str, window: &'w mut [u8; WINDOW]) -> Self {
         let packed = PACKED.into_iter().find(|end| has_end(path, end)).map(|end| Packed {
             window,
             unpacker: Unpacker::new(end),
@@ -92,7 +93,7 @@ impl<'w> Archive<'w> {
             at: 0,
             next: 0,
         });
-        Ok(Self { file, packed })
+        Self { file, packed }
     }
 
     /// How much of the file is done when the archive is done up to here.

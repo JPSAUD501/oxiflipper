@@ -17,6 +17,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod apart;
 mod asking;
 mod backlight;
 mod beacon;
@@ -54,6 +55,7 @@ mod stop;
 mod waker;
 mod wires;
 
+pub use apart::apart;
 pub use asking::Asking;
 pub use backlight::Backlight;
 pub use beacon::{Beacons, LastingYes, Silent};

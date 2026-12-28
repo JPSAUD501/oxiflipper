@@ -3,7 +3,7 @@
 use oxiflipper_app::Tell;
 use oxiflipper_archive::WINDOW;
 use oxiflipper_area_files::{Files, Found, Worker};
-use oxiflipper_ports::{Card, Clock, Images, Stop};
+use oxiflipper_ports::{Card, Clock, Images, Stop, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Ending;
 
@@ -24,10 +24,10 @@ impl<'p> FilesPorts<'p> {
     }
 }
 
-pub(crate) async fn unpack(job: Job<'_, Files>) -> Ending {
+pub(crate) async fn unpack(job: &mut Job<'_, Files>) -> Ending {
     let worker = job.ports.worker(job.stop, &job.tell);
-    match job.ports.space {
-        Some(space) => worker.run_unpacking(job.work, job.permit, space).await,
+    match &mut job.ports.space {
+        Some(space) => apart(|| worker.run_unpacking(job.work, job.permit, space)).await,
         None => Ending::Failed(ProblemCode::Failed),
     }
 }

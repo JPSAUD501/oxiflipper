@@ -7,7 +7,7 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_packages::{Asker, OnCard, Place, Ports, is_file};
-use oxiflipper_ports::{Folder, Stop};
+use oxiflipper_ports::{Folder, Stop, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::{Ending, card_code};
@@ -24,16 +24,16 @@ pub async fn keep(work: &Work, ports: Ports<'_>, asker: Asker<'_>, stop: &Stop, 
     let does = async || {
         let card = &mut OnCard::new(ports.card, None);
         match work {
-            Work::Backups => backups(card, tell).await,
+            Work::Backups => apart(|| backups(card, tell)).await,
             Work::Save { to } => {
-                let (place, bytes) = save(card, to.as_ref(), ports).await?;
+                let (place, bytes) = apart(|| save(card, to.as_ref(), ports)).await?;
                 tell.fact(Found::Saved { place, bytes }).await;
                 Ok(())
             }
             _ => Err(ProblemCode::Unsupported),
         }
     };
-    until(work, asker, stop, does).await.map_or_else(|ending| ending, |()| Ending::Done)
+    apart(|| until(work, asker, stop, does)).await.map_or_else(|ending| ending, |()| Ending::Done)
 }
 
 /// Puts back the settings of a copy, once those of now are in another one.
@@ -46,7 +46,9 @@ pub async fn restore(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     let Work::Restore { from } = work else { return Ending::Failed(ProblemCode::Unsupported) };
-    until(work, asker, stop, || begin(from, ports, space, tell)).await.map_or_else(|ending| ending, |()| Ending::Done)
+    apart(|| until(work, asker, stop, || begin(from, ports, space, tell)))
+        .await
+        .map_or_else(|ending| ending, |()| Ending::Done)
 }
 
 async fn begin(
@@ -57,12 +59,12 @@ async fn begin(
 ) -> Result<(), ProblemCode> {
     let card = &mut OnCard::new(ports.card, None);
     card.stat(from.as_str()).await.map_err(card_code)?;
-    check_settings(card, from.as_str(), space).await.map_err(code_of)?;
-    let (place, bytes) = save(card, None, ports).await?;
+    apart(|| check_settings(card, from.as_str(), space)).await.map_err(code_of)?;
+    let (place, bytes) = apart(|| save(card, None, ports)).await?;
     // Nothing takes the place of the settings of now before the copy of them can be read.
-    check_settings(card, place.as_str(), space).await.map_err(|_| ProblemCode::Failed)?;
+    apart(|| check_settings(card, place.as_str(), space)).await.map_err(|_| ProblemCode::Failed)?;
     tell.fact(Found::Saved { place, bytes }).await;
-    let files = restore_settings(card, from.as_str(), space).await.map_err(code_of)?;
+    let files = apart(|| restore_settings(card, from.as_str(), space)).await.map_err(code_of)?;
     tell.fact(Found::Restored { files }).await;
     Ok(())
 }

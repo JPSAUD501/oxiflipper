@@ -35,6 +35,7 @@ pub const fn needs_window(part: u8) -> bool {
 }
 
 /// Whoever has the card, the time and the ears of the screens.
+#[derive(Clone, Copy)]
 pub struct Worker<'a> {
     pub card: &'a dyn Card,
     /// For what is in a disk image. When there is none, the image is in use: another job has one open, or there is no

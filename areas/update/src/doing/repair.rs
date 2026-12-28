@@ -6,7 +6,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_modules::HEADER;
 use oxiflipper_packages::{Asker, OnCard, Place, Ports, VERSION, Walk, beside, described, version};
-use oxiflipper_ports::Stop;
+use oxiflipper_ports::{Stop, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
 use oxiflipper_update::{Files as _, Reason, Trash, Workspace, repair_files};
@@ -23,7 +23,7 @@ pub async fn repair(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     let Work::Repair { replaces } = work else { return Ending::Failed(ProblemCode::Unsupported) };
-    until(work, asker, stop, || begin(*replaces, ports, asker, space, tell))
+    apart(|| until(work, asker, stop, || begin(*replaces, ports, asker, space, tell)))
         .await
         .map_or_else(|ending| ending, |()| Ending::Done)
 }
@@ -42,7 +42,8 @@ async fn begin(
     let archive = loop {
         let place = walk.next(card).await.map_err(card_code)?.ok_or(ProblemCode::NotFound)?;
         let Some(place) = place else { continue };
-        let (package, description) = described(card, &place, ports.machine.chip()).await.map_err(card_code)?;
+        let (package, description) =
+            apart(|| described(card, &place, ports.machine.chip())).await.map_err(card_code)?;
         if package.wrong.is_none()
             && package.version().is_some()
             && package.version() == version(VERSION)
@@ -69,8 +70,8 @@ async fn begin(
         }
         count += 1;
     };
-    let repaired =
-        repair_files(card, archive.as_str(), ports.parts, replaces.then_some(&mut trash), space, &mut changed).await;
+    let trash = replaces.then_some(&mut trash);
+    let repaired = apart(|| repair_files(card, archive.as_str(), ports.parts, trash, space, &mut changed)).await;
     let repaired = repaired.map_err(|problem| match problem.reason {
         Reason::Damaged | Reason::NotWhole => ProblemCode::Invalid,
         reason => code_of(reason),

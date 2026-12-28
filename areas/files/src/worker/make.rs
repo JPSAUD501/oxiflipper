@@ -12,7 +12,7 @@ use crate::work::{Found, Work};
 
 impl Worker<'_> {
     /// Nothing of it is done without a permit.
-    pub async fn run_making(&self, work: &Work, permit: Option<&Permit>) -> Ending {
+    pub async fn run_making(self, work: &Work, permit: Option<&Permit>) -> Ending {
         let Some(_) = permit else { return ending(Err(NOT_OURS)) };
         ending(match work {
             Work::MakeImage { path, megabytes } => pin!(self.make_image(path.as_str(), *megabytes)).await,

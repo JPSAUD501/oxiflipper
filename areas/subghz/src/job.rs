@@ -16,7 +16,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files as files;
 use oxiflipper_ports::codes::{Cipher, Code, Codes, Needs, Radio as Tuned, Refused, Secret};
-use oxiflipper_ports::{Barred, Clock, Files, Gps, NoneLeft, Permit, Radio, Random, Stop, Stopped, Untuned};
+use oxiflipper_ports::{Barred, Clock, Files, Gps, NoneLeft, Permit, Radio, Random, Stop, Stopped, Untuned, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_transmit::{
@@ -103,7 +103,10 @@ impl<P: Permit> Doing<'_, '_, P> {
     async fn catch(&mut self, how: &Listening) -> Done {
         let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         let caught = async || {
-            let at = air::listen::<false>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell).await?;
+            // `catch_to` does it like this too, so the part has it once.
+            let heard =
+                apart(|| air::listen::<false>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell));
+            let at = heard.await?;
             match at {
                 Some(at) => card::open_heard(at, files, *cipher, *codes, ears.again(), held, tell).await,
                 None => Ok(()),
@@ -113,12 +116,15 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn catch_to(&mut self, path: &str, how: &Listening) -> Done {
-        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
-        card::finish(
-            stop.race(|| air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell))
-                .await,
-        )
-        .await
+        let stop = self.stop;
+        // It takes one thing with it and not eleven: with so many, what it waits for is on the stack twice.
+        let caught = stop.race(|| {
+            let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, tell, .. } =
+                &mut *self;
+            air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell)
+        });
+        let caught = caught.await;
+        card::finish(caught).await
     }
 
     async fn keep_from(&mut self, to: &str, from: &str, which: u8) -> Done {
@@ -128,9 +134,14 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn settle(&mut self, saves_all: bool) -> Done {
-        let Self { tools: Tools { files, clock, names, cipher, codes, ears, .. }, held, stop, tell } = self;
-        let called = Called { names: *names, clock: *clock };
-        stop.race(|| settle::settle(saves_all, called, files, *cipher, *codes, ears.again(), held, tell)).await
+        let stop = self.stop;
+        // One thing, as in `catch_to`.
+        let settled = stop.race(|| {
+            let Self { tools: Tools { files, clock, names, cipher, codes, ears, .. }, held, tell, .. } = &mut *self;
+            let called = Called { names: *names, clock: *clock };
+            settle::settle(saves_all, called, files, *cipher, *codes, ears.again(), held, tell)
+        });
+        settled.await
     }
 
     async fn recall(&mut self) -> Done {

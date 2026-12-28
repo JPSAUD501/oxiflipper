@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::pin::pin;
+
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::Chip;
 use oxiflipper_rescue::DESCRIPTION;
@@ -81,7 +83,7 @@ pub async fn last(card: &mut OnCard<'_, '_>, chip: Chip) -> Result<Option<Last>,
     let Some(mut last) = ended(card).await? else { return Ok(None) };
     if let Some(place) = last.package()
         && (news_of(card, &place).await?.is_some()
-            || pictures(card, &place, last.asked.is_none(), chip).await?.is_some())
+            || pin!(pictures(card, &place, last.asked.is_none(), chip)).await?.is_some())
     {
         last.story = Some(place);
     }
@@ -131,7 +133,7 @@ pub async fn pictures(
     is_first: bool,
     chip: Chip,
 ) -> Result<Option<Text<200>>, Error> {
-    let name = match described(card, place, chip).await {
+    let name = match pin!(described(card, place, chip)).await {
         Ok((_, Some(description))) if !description.pictures.is_empty() => description.pictures,
         Ok(_) | Err(Error::NotFound) => return Ok(None),
         Err(error) => return Err(error),

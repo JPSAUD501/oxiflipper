@@ -15,7 +15,7 @@ use crate::work::{Ends, Held, Work};
 
 impl Worker<'_> {
     /// The works of the second part. What changes something on the card is only done with a permit.
-    pub async fn run_errand(&self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Ending {
+    pub async fn run_errand(self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Ending {
         ending(pin!(self.begin_errand(work, held, permit)).await)
     }
 

@@ -1,10 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{cell::Cell, ops::ControlFlow};
+use core::{cell::Cell, ops::ControlFlow, pin::pin};
 
 use oxiflipper_archive::WINDOW;
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Files, Path, ROOM, Stop};
+use oxiflipper_ports::{Files, Path, ROOM, Stop, apart};
 use oxiflipper_storage::{Error, File, Info};
 
 use crate::{
@@ -77,13 +77,13 @@ pub async fn copy(
     parts: &[&str],
     watch: Watch<'_>,
 ) -> Result<End, Error> {
-    let goes_on = begin(files.to(), watch.has_begun).await?;
+    let goes_on = pin!(begin(files.to(), watch.has_begun)).await?;
     let half = join(HALF, split(from).1).ok_or(Error::BadName)?;
-    let mut end = copy_beside(&mut files, from, parts, Job { watch, goes_on, done: 0 }).await;
+    let mut end = pin!(copy_beside(&mut files, from, parts, Job { watch, goes_on, done: 0 })).await;
     if end == Ok(End::Whole) {
-        end = carry(files.to(), half.as_str(), to, parts).await.map(|()| End::Whole);
+        end = pin!(carry(files.to(), half.as_str(), to, parts)).await.map(|()| End::Whole);
     }
-    tidy(files.to(), end).await
+    pin!(tidy(files.to(), end)).await
 }
 
 async fn copy_beside(files: &mut Between<'_, '_>, from: &str, parts: &[&str], mut job: Job<'_>) -> Result<End, Error> {
@@ -96,7 +96,7 @@ async fn copy_beside(files: &mut Between<'_, '_>, from: &str, parts: &[&str], mu
             info => info?,
         };
         if !info.is_folder {
-            if job.copy_file(files, part.as_str(), &half_of(part.as_str(), folder)?).await? == End::Stopped {
+            if pin!(job.copy_file(files, part.as_str(), &half_of(part.as_str(), folder)?)).await? == End::Stopped {
                 return Ok(End::Stopped);
             }
             continue;
@@ -114,7 +114,7 @@ async fn copy_beside(files: &mut Between<'_, '_>, from: &str, parts: &[&str], mu
             }
             if let Seen::Folder(_) = seen {
                 make_way(files.to(), half.as_str()).await?;
-            } else if job.copy_file(files, walk.path(), &half).await? == End::Stopped {
+            } else if pin!(job.copy_file(files, walk.path(), &half)).await? == End::Stopped {
                 return Ok(End::Stopped);
             }
         }
@@ -235,13 +235,13 @@ impl Job<'_> {
 
 /// Puts a file, or a folder with all that is in it, into a new .tar archive, which is there whole or not at all.
 pub async fn pack(mut files: Between<'_, '_>, from: &str, to: &str, watch: Watch<'_>) -> Result<End, Error> {
-    let goes_on = begin(files.to(), watch.has_begun).await?;
+    let goes_on = pin!(begin(files.to(), watch.has_begun)).await?;
     let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
-    let mut end = pack_beside(&mut files, from, half.as_str(), Job { watch, goes_on, done: 0 }).await;
+    let mut end = pin!(pack_beside(&mut files, from, half.as_str(), Job { watch, goes_on, done: 0 })).await;
     if end == Ok(End::Whole) {
-        end = carry(files.to(), half.as_str(), to, &[]).await.map(|()| End::Whole);
+        end = pin!(carry(files.to(), half.as_str(), to, &[])).await.map(|()| End::Whole);
     }
-    tidy(files.to(), end).await
+    pin!(tidy(files.to(), end)).await
 }
 
 async fn pack_beside(files: &mut Between<'_, '_>, from: &str, half: &str, mut job: Job<'_>) -> Result<End, Error> {
@@ -255,7 +255,7 @@ async fn pack_beside(files: &mut Between<'_, '_>, from: &str, half: &str, mut jo
     let path = Path::named(from)?;
     let info = if path.rest().is_empty() { None } else { Some(files.from().stat(path).await?) };
     if let Some(info) = info.filter(|info| !info.is_folder) {
-        if job.pack_file(files, from, folder, info, &mut new).await? == End::Stopped {
+        if pin!(job.pack_file(files, from, folder, info, &mut new)).await? == End::Stopped {
             return Ok(End::Stopped);
         }
         return new.finish(files.to()).await;
@@ -272,7 +272,7 @@ async fn pack_beside(files: &mut Between<'_, '_>, from: &str, half: &str, mut jo
             Seen::Folder(_) if [HALF, FOLDER].contains(&walk.path()) => walk.skip(),
             Seen::Folder(_) => new.head(files.to(), &walk.path()[folder + 1..], None).await?,
             Seen::File(info) => {
-                if job.pack_file(files, walk.path(), folder, info, &mut new).await? == End::Stopped {
+                if pin!(job.pack_file(files, walk.path(), folder, info, &mut new)).await? == End::Stopped {
                     return Ok(End::Stopped);
                 }
             }
@@ -332,7 +332,7 @@ async fn carry(files: &mut Files<'_>, from: &str, to: &str, parts: &[&str]) -> R
 /// Puts a thing in another place, or gives it another name, with all its files. Nothing may have that name yet.
 pub async fn move_to(files: &mut Files<'_>, from: &str, to: &str, parts: &[&str]) -> Result<(), Error> {
     files.stat(Path::named(from)?).await?;
-    carry(files, from, to, parts).await
+    pin!(carry(files, from, to, parts)).await
 }
 
 /// Puts all that is in a folder into another one that is there. What has a name that is taken there gets a number, and this
@@ -395,14 +395,15 @@ pub async fn unpack(
     window: &mut [u8; WINDOW],
     watch: Watch<'_>,
 ) -> Result<(End, u32), Error> {
-    let goes_on = begin(files.to(), watch.has_begun).await?;
+    let goes_on = pin!(begin(files.to(), watch.has_begun)).await?;
     let half = join(HALF, split(to).1).ok_or(Error::BadName)?;
     let mut count = 0;
-    let mut end = unpack_beside(&mut files, archive, half.as_str(), window, (watch, goes_on), &mut count).await;
+    let mut end =
+        apart(|| unpack_beside(&mut files, archive, half.as_str(), window, (watch, goes_on), &mut count)).await;
     if end == Ok(End::Whole) {
-        end = carry(files.to(), half.as_str(), to, &[]).await.map(|()| End::Whole);
+        end = pin!(carry(files.to(), half.as_str(), to, &[])).await.map(|()| End::Whole);
     }
-    Ok((tidy(files.to(), end).await?, count))
+    Ok((pin!(tidy(files.to(), end)).await?, count))
 }
 
 async fn unpack_beside(
@@ -413,7 +414,8 @@ async fn unpack_beside(
     (watch, goes_on): (Watch<'_>, bool),
     count: &mut u32,
 ) -> Result<End, Error> {
-    let mut archive = Archive::open(files.from(), archive, window).await?;
+    let file = files.from().open(Path::named(archive)?).await?;
+    let mut archive = Archive::of(file, archive, window);
     make_way(files.to(), half).await?;
     let mut at = 0;
     while let Some((member, next)) = tar::next(files.from(), &mut archive, at).await? {

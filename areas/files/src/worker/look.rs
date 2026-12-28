@@ -27,7 +27,7 @@ const OURS: [&str; 2] = ["/ext/oxiflipper", "/ext/asset_packs"];
 
 impl Worker<'_> {
     /// The works of the first part. None of them changes anything.
-    pub async fn look(&self, work: &Work, held: &mut Held) -> Ending {
+    pub async fn look(self, work: &Work, held: &mut Held) -> Ending {
         ending(pin!(self.begin_to_look(work, held)).await)
     }
 

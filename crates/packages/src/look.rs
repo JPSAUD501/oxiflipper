@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::ops::ControlFlow;
+use core::{ops::ControlFlow, pin::pin};
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::machine::Chip;
@@ -69,7 +69,7 @@ pub async fn described(
     chip: Chip,
 ) -> Result<(Package, Option<Description>), Error> {
     let Chip { target, options, radio, .. } = chip;
-    let described = match describe(card, place, &options).await {
+    let described = match pin!(describe(card, place, &options)).await {
         Err(Error::NotFound) => return Err(Error::NotFound),
         described => described?,
     };
@@ -78,7 +78,7 @@ pub async fn described(
     let description = match described {
         Ok((description, has_other_options)) => {
             package.has_other_options = has_other_options;
-            package.load = load(card, place, &description).await;
+            package.load = pin!(load(card, place, &description)).await;
             package.name = called(&description.info);
             package.wrong =
                 (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));

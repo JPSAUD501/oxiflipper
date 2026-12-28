@@ -12,7 +12,7 @@
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_ports::codes::{Cipher, Code, Codes, Name, Needs};
-use oxiflipper_ports::{Clock, Files};
+use oxiflipper_ports::{Clock, Files, apart};
 use oxiflipper_ui::NewNames;
 
 use super::{AUTOSAVE, Trouble, card, log, maker};
@@ -141,20 +141,20 @@ pub async fn settle(
             forget(at, files, held, tell).await;
             continue;
         }
-        name_later(at, files, cipher, codes, held, tell).await;
+        apart(|| name_later(at, files, cipher, codes, held, tell)).await;
         let name = if saves_all && due.is_new() && !held.is_saved(at) {
-            Some(autosave(at, called, files, again, held).await?)
+            Some(apart(|| autosave(at, called, files, again, held)).await?)
         } else {
             None
         };
-        let mut done = log::keep(files, held, again, at).await;
+        let mut done = apart(|| log::keep(files, held, again, at)).await;
         if let (Ok(()), Some(name)) = (&done, &name) {
             done = log::keep_name(files, held, at, name.as_str()).await;
         }
         is_there(done, held, tell).await;
         held.settled(at);
         if due.is_new() {
-            recognize(at, files, codes, held, tell).await;
+            apart(|| recognize(at, files, codes, held, tell)).await;
         }
     }
     Ok(())

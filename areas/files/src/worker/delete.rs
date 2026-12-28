@@ -21,7 +21,7 @@ const SMALL: u64 = 1 << 20;
 
 impl Worker<'_> {
     /// The works of the part that deletes. What changes something on the card is only done with a permit.
-    pub async fn run_deleting(&self, work: &Work, permit: Option<&Permit>) -> Ending {
+    pub async fn run_deleting(self, work: &Work, permit: Option<&Permit>) -> Ending {
         ending(pin!(self.begin_deleting(work, permit)).await)
     }
 

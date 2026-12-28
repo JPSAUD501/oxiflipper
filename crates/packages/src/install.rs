@@ -4,7 +4,7 @@
 //! to the updater.
 
 use oxiflipper_ports::{
-    Permit, Slot,
+    Permit, Slot, apart,
     machine::{Chip, Trouble, Whole},
 };
 use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, POINTER, Program, SPARE};
@@ -86,13 +86,13 @@ pub async fn weigh(
     begins: impl AsyncFnOnce(&Package, Speed),
 ) -> Result<Weighed, Error> {
     let chip = ports.machine.chip();
-    let (package, _) = described(card, place, chip).await?;
+    let (package, _) = apart(|| described(card, place, chip)).await?;
     let known = known_speed(card).await?.unwrap_or_default();
     begins(&package, known).await;
     let load = package.load;
     card.count_to(u64::from(load.all()) * 1024);
     let start = ports.clock.now();
-    let (checked, mut problem) = match read(card, place, chip, work).await {
+    let (checked, mut problem) = match apart(|| read(card, place, chip, work)).await {
         Ok(checked) => (Some(checked), None),
         Err(problem) => (None, Some(problem)),
     };
@@ -100,7 +100,7 @@ pub async fn weigh(
     let speed = Speed::of(load.all(), took).unwrap_or(known);
     let rest = load.at(load.all(), known, speed);
     let mut needs = 0;
-    if let Some(checked) = checked {
+    if let Some(checked) = &checked {
         if checked.is_ours {
             needs = checked.room;
             let missing = needs.saturating_sub(Slot::new(ports.card).space().await?.free);
@@ -113,9 +113,10 @@ pub async fn weigh(
             problem = Some(Step::Bluetooth.problem(Reason::Outside).with(Part::Radio));
         }
     }
-    let has_no_updater = match checked {
+    let has_no_updater = match &checked {
         Some(checked) if problem.is_none() => {
-            !has_updater(card, beside(place, &checked.package.loader).as_str(), &chip.options).await?
+            let loader = beside(place, &checked.package.loader);
+            !apart(|| has_updater(card, loader.as_str(), &chip.options)).await?
         }
         _ => false,
     };
@@ -123,7 +124,7 @@ pub async fn weigh(
         battery: too_low(ports),
         problem,
         has_no_updater,
-        has_other_options: checked.is_some_and(|checked| checked.has_other_options),
+        has_other_options: checked.as_ref().is_some_and(|checked| checked.has_other_options),
         is_unsigned: true,
     };
     Ok(Weighed { package, kilobytes: kilobytes(needs), parts: Parts::InTheFlash, against, rest, speed })
@@ -133,8 +134,11 @@ pub async fn weigh(
 async fn read(card: &mut OnCard<'_, '_>, place: &Place, chip: Chip, work: &mut Workspace) -> Result<Checked, Problem> {
     let Chip { target, end, options, radio } = chip;
     let device = Device { target, end, options, radio };
-    let mut checked = check(card, place.as_str(), &device, &mut work.desk()).await?;
-    check_files(card, &mut checked, work).await?;
+    let mut checked = {
+        let mut desk = work.desk();
+        apart(|| check(card, place.as_str(), &device, &mut desk)).await?
+    };
+    apart(|| check_files(card, &mut checked, work)).await?;
     Ok(checked)
 }
 
@@ -236,7 +240,7 @@ pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Sta
         rest: weighed.rest,
         speed: Some(weighed.speed),
     };
-    let stayed = match leave_word(card, &weighed.package.place, word).await {
+    let stayed = match apart(|| leave_word(card, &weighed.package.place, word)).await {
         Err(error) => Stayed::Card(error),
         Ok(()) => match Whole::new(ports.machine).install(yes.permit).await {
             Err(trouble) => Stayed::Machine(trouble),

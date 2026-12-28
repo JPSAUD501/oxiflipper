@@ -18,7 +18,7 @@ use crate::{
 };
 
 impl Worker<'_> {
-    pub async fn answer(&self, work: &Work) -> Ending {
+    pub async fn answer(self, work: &Work) -> Ending {
         ending(pin!(self.begin_to_answer(work)).await)
     }
 
