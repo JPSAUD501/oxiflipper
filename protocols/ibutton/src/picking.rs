@@ -28,6 +28,8 @@ pub struct Does {
 pub enum Rose {
     /// Nobody pulled it to talk. What was going on is over.
     Dead,
+    /// Another chip says that it is there for longer than any may. What was going on is over.
+    Crowded,
     /// The reader starts again, and the chip says that it is there.
     Reset(Hold),
     /// The reader is still busy with picking.
@@ -46,7 +48,10 @@ enum Stage {
     /// Quiet until the next reset.
     Idle,
     /// The chip says that it is there.
-    Presence,
+    Presence {
+        /// Somebody pulled the wire before the chip did: another one that is faster, or a reader whose contact is loose.
+        was_missed: bool,
+    },
     /// The bits that came so far, from the top.
     Command {
         value: u8,
@@ -83,6 +88,11 @@ const FAST_RESET: u32 = 48;
 const LONGEST_FAST_RESET: u32 = 80;
 /// Beyond this the wire was not pulled by a reader. It is one without power, or held by something.
 const LONGEST_RESET: u32 = 1200;
+/// A chip says that it is there 15 to 60 us after a reset, for 60 to 240 us. So all of them are done after this.
+const PRESENCE: u32 = 300;
+/// When this chip pulls the wire and it is low for longer than this, another one holds it. It is upstream's limit.
+const LONGEST_PRESENCE: u32 = 480;
+const LONGEST_FAST_PRESENCE: u32 = 24;
 
 impl Picking {
     pub const fn new(rom: Rom, does: Does) -> Self {
@@ -104,15 +114,48 @@ impl Picking {
         (!bit).then_some(if self.is_fast { 3 } else { 30 })
     }
 
+    /// See [`Key::missed`](oxiflipper_edges::Key::missed).
+    pub const fn missed(&mut self) {
+        if let Stage::Presence { was_missed } = &mut self.stage {
+            *was_missed = true;
+        }
+    }
+
+    /// Whether the chip says its number now.
+    pub const fn says_number(&self) -> bool {
+        matches!(self.stage, Stage::SayRom { .. })
+    }
+
+    /// Whether that is a zero. At overdrive speed the time of a short pull is not known well enough to be sure.
+    pub const fn is_surely_zero(&self, low: u32) -> bool {
+        !self.is_fast && LONGEST_ONE < low && low < RESET
+    }
+
     pub fn rose(&mut self, low: u32) -> Rose {
         if low > LONGEST_RESET {
             self.is_fast = false;
             self.stage = Stage::Idle;
             return Rose::Dead;
         }
+        match self.stage {
+            // It pulled the wire itself, so this is no reset, however long another one made it.
+            Stage::Presence { was_missed: false } => {
+                if low > if self.is_fast { LONGEST_FAST_PRESENCE } else { LONGEST_PRESENCE } {
+                    self.stage = Stage::Idle;
+                    return Rose::Crowded;
+                }
+                self.stage = Stage::Command { value: 0, count: 0 };
+                return Rose::Picking;
+            }
+            Stage::Presence { was_missed: true } if low < if self.is_fast { FAST_RESET } else { PRESENCE } => {
+                self.stage = Stage::Command { value: 0, count: 0 };
+                return Rose::Picking;
+            }
+            _ => {}
+        }
         if low >= if self.is_fast { FAST_RESET } else { RESET } {
             self.is_fast &= low <= LONGEST_FAST_RESET;
-            self.stage = Stage::Presence;
+            self.stage = Stage::Presence { was_missed: false };
             // Upstream does not wait at overdrive speed, but takes about as long to get there as the datasheet asks for.
             return Rose::Reset(if self.is_fast { Hold { after: 2, low: 10 } } else { Hold { after: 20, low: 100 } });
         }
@@ -124,8 +167,8 @@ impl Picking {
         const LAST: u8 = Rom::BITS - 1;
 
         self.stage = match self.stage {
-            Stage::Idle => Stage::Idle,
-            Stage::Presence => Stage::Command { value: 0, count: 0 },
+            // A reset, or the end of one, was looked at before.
+            Stage::Idle | Stage::Presence { .. } => Stage::Idle,
             Stage::Command { value, count } => {
                 let value = value >> 1 | u8::from(bit) << 7;
                 if count == 7 {

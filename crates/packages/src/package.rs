@@ -21,18 +21,25 @@ pub struct Package {
     pub news: Option<Language>,
     /// How much there is to read and to write for it.
     pub load: Load,
-    /// Both radio stacks, when it brings another one than the one that is there.
-    pub radios: Option<Radios>,
+    pub radio: RadioStack,
     /// It expects other option bytes than those of the chip. They stay as they are.
     pub has_other_options: bool,
     /// What is wrong with its description, or that it is for another model.
     pub wrong: Option<Reason>,
 }
 
+/// What becomes of the radio stack. Nothing here writes one, so the one that is there stays, whichever it is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
-pub struct Radios {
-    pub there: [u8; 6],
-    pub brings: [u8; 6],
+pub enum RadioStack {
+    /// The package has none, or the one that is there.
+    AsItIs,
+    /// The package has another one, and the rest of it goes without. A firmware that knows neither starts all the same,
+    /// and only has no Bluetooth (**Read** in upstream's `furi_hal_bt.c`, which writes that to its log and goes on).
+    Stays {
+        /// None when the second core did not say it.
+        there: Option<[u8; 6]>,
+        brings: [u8; 6],
+    },
 }
 
 /// The number of a version of ours.
@@ -46,7 +53,7 @@ impl Package {
             name: Text::default(),
             news: None,
             load: Load::default(),
-            radios: None,
+            radio: RadioStack::AsItIs,
             has_other_options: false,
             wrong: None,
         }

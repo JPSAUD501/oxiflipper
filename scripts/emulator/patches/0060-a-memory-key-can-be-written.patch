@@ -1,0 +1,319 @@
+iButton: a memory key can be written, and one can need the 5 V.
+
+The model knew only how a memory is read. It takes WRITE, READ and COPY SCRATCHPAD now, by the data sheets of the DS1992,
+DS1996 and DS1971, and "mem" reads back what the key keeps. A key whose description has "volts 5" says nothing while there
+are none on pin 1, so whoever asks it has to turn them on first. Both are in a saved state.
+
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -449,6 +449,7 @@
+     DeviceState parent_obj;
+     struct WB55CompState *comp;  /* COMP1: what the contact senses */
+     FlipperRfidState *rfid;      /* its field off: COMP1 is the iButton reader's */
++    Bq25896State *charger;       /* the 5 V on pin 1 */
+     qemu_irq pull;               /* PB14: 0 pulls the line low, 1 lets go */
+     QEMUTimer *timer;            /* lets go if the master never samples */
+     QEMUTimer *wave_timer;
+@@ -467,7 +468,11 @@
+     int state, bit, phase, count;
+     uint8_t rx;
+     uint32_t addr;
+-    uint8_t txbuf[8];            /* what OW_TX sends, then tx_next */
++    bool needs_5v;               /* it says nothing without the 5 V on pin 1 */
++    uint8_t scratch[32];         /* where a memory key takes what it is to keep */
++    uint32_t target;             /* where that goes, and its E/S register */
++    uint8_t es;
++    uint8_t txbuf[3 + 32];       /* what OW_TX sends, then tx_next */
+     int tx_bytes, tx_next;
+     /* a blank: its ROM can be written */
+     int blank;                   /* RW1990.1, RW1990.2, TM01x, TM2004 */
+diff --git a/qemu/hw/arm/flipper/flipper_ibutton.c b/qemu/hw/arm/flipper/flipper_ibutton.c
+--- a/qemu/hw/arm/flipper/flipper_ibutton.c
++++ b/qemu/hw/arm/flipper/flipper_ibutton.c
+@@ -36,7 +36,10 @@
+  *
+  *   ROM commands: READ ROM, SEARCH ROM, SKIP ROM, MATCH ROM, and overdrive
+  *   SKIP/MATCH ROM (a standard-length reset returns to standard speed).
+- *   Function commands: READ MEMORY (a 2-byte address; 1 byte on a DS1971).
++ *   Function commands: READ MEMORY (a 2-byte address; 1 byte on a DS1971), and
++ *   WRITE, READ and COPY SCRATCHPAD as the data sheets of the DS1992, DS1996 and
++ *   DS1971 have them.  "mem" reads back what the key keeps.  A key with a
++ *   "volts 5" line says nothing while there are none on pin 1.
+  *
+  * A blank ("blank" line) is a 1-Wire key whose ROM can be written, as the
+  * firmware writes the four kinds it knows (lib/ibutton/protocols/blanks):
+@@ -119,6 +122,10 @@
+     OW_TM_ADDR,                 /* TM2004: the address to write */
+     OW_TM_DATA,                 /* TM2004: a byte to write */
+     OW_TM_PULSE,                /* TM2004: its programming pulse */
++    OW_WS_ADDR,                 /* WRITE SCRATCHPAD: receive the address */
++    OW_WS,                      /* ... and the bytes, until a reset */
++    OW_RS_ADDR,                 /* READ SCRATCHPAD of a DS1971: the address */
++    OW_COPY,                    /* COPY SCRATCHPAD: what says that it is meant */
+ };
+ 
+ enum { BLANK_NONE, BLANK_RW1990_1, BLANK_RW1990_2, BLANK_TM01X, BLANK_TM2004 };
+@@ -240,6 +247,38 @@
+     return false;
+ }
+ 
++/* COPY SCRATCHPAD: a DS1971 keeps all of it, the others what the target says */
++static void ow_copy(FlipperIbuttonState *s, uint8_t b)
++{
++    uint8_t wanted[] = { s->target, s->target >> 8, s->es };
++
++    if (s->addr_bytes == 1) {
++        if (b == 0xA5) {
++            memcpy(s->mem, s->scratch, MIN(s->mem_len, sizeof(s->scratch)));
++        }
++        ow_goto(s, OW_IDLE);
++        return;
++    }
++    if (b != wanted[s->count]) {
++        ow_goto(s, OW_IDLE);
++        return;
++    }
++    if (++s->count < 3) {
++        return;
++    }
++    if (!(s->es & 0x20)) {              /* PF: the last byte was not whole */
++        for (uint32_t at = s->target % 32; at <= s->es % 32; at++) {
++            uint32_t to = (s->target & ~31u) + at;
++
++            if (to < s->mem_len) {
++                s->mem[to] = s->scratch[at];
++            }
++        }
++        s->es |= 0x80;                  /* AA: it was accepted */
++    }
++    ow_goto(s, OW_IDLE);
++}
++
+ /* a whole byte came in */
+ static void ow_byte(FlipperIbuttonState *s, uint8_t b)
+ {
+@@ -283,6 +322,19 @@
+         if (b == 0xF0 && s->addr_bytes) {   /* READ MEMORY */
+             ow_goto(s, OW_ADDR);
+             s->addr = 0;
++        } else if (b == 0x0F && s->addr_bytes) {    /* WRITE SCRATCHPAD */
++            ow_goto(s, OW_WS_ADDR);
++            s->addr = 0;
++        } else if (b == 0xAA && s->addr_bytes == 1) {   /* READ SCRATCHPAD */
++            ow_goto(s, OW_RS_ADDR);
++        } else if (b == 0xAA && s->addr_bytes) {
++            uint8_t said[3 + 32] = { s->target, s->target >> 8, s->es };
++            int from = s->target % 32;
++
++            memcpy(said + 3, s->scratch + from, 32 - from);
++            ow_send(s, said, 3 + 32 - from, OW_IDLE);
++        } else if (b == 0x55 && s->addr_bytes) {    /* COPY SCRATCHPAD */
++            ow_goto(s, OW_COPY);
+         } else {
+             ow_goto(s, OW_IDLE);        /* not modelled: stay quiet */
+         }
+@@ -296,6 +348,33 @@
+             s->addr = addr;
+         }
+         return;
++    case OW_WS_ADDR:
++        s->addr |= (uint32_t)b << (8 * s->count);
++        if (++s->count == s->addr_bytes) {
++            s->target = s->addr;
++            s->es = s->addr % 32;
++            ow_goto(s, OW_WS);
++        }
++        return;
++    case OW_WS: {
++        int at = s->target % 32 + s->count;
++
++        if (s->addr_bytes == 1) {               /* a DS1971 goes round */
++            s->scratch[at % 32] = b;
++            s->count = (s->count + 1) % 32;
++        } else if (at < 32) {
++            s->scratch[at] = b;
++            s->es = at;
++            s->count++;
++        }
++        return;
++    }
++    case OW_RS_ADDR:
++        ow_send(s, s->scratch + b % 32, 32 - b % 32, OW_IDLE);
++        return;
++    case OW_COPY:
++        ow_copy(s, b);
++        return;
+     case OW_TM_ADDR:
+         s->addr |= (uint32_t)b << (8 * s->count);
+         if (++s->count == 2) {
+@@ -335,7 +414,14 @@
+     case OW_ADDR:
+     case OW_TM_ADDR:
+     case OW_TM_DATA:
++    case OW_WS_ADDR:
++    case OW_WS:
++    case OW_RS_ADDR:
++    case OW_COPY:
+         s->rx |= wbit << s->bit;
++        if (s->state == OW_WS && s->count + s->target % 32 < 32) {
++            s->es |= 0x20;              /* PF, until the byte is whole */
++        }
+         if (++s->bit == 8) {
+             uint8_t b = s->rx;
+ 
+@@ -456,6 +542,12 @@
+     }
+ }
+ 
++/* what the charger makes out of the battery, or a cable brings */
++static bool ow_fed(FlipperIbuttonState *s)
++{
++    return s->charger && (s->charger->vbus || (s->charger->regs[0x03] & 0x20));
++}
++
+ static void ow_rise(FlipperIbuttonState *s, int64_t now)
+ {
+     int64_t low = now - s->fall_ns;
+@@ -480,6 +572,10 @@
+         if (slot >= OW_RESET_NS) {
+             s->od = false;              /* a standard reset: standard speed */
+         }
++        if (s->needs_5v && !ow_fed(s)) {
++            ow_goto(s, OW_IDLE);
++            return;
++        }
+         ow_goto(s, OW_ROM_CMD);
+         ow_pull(s, now, true);
+         return;
+@@ -1124,6 +1220,9 @@
+     s->mem_len = s->wave_len = s->addr_bytes = 0;
+     s->kind = IBTN_NONE;
+     s->blank = BLANK_NONE;
++    s->needs_5v = false;
++    s->target = s->es = 0;
++    memset(s->scratch, 0, sizeof(s->scratch));
+     s->od = false;
+     ow_goto(s, OW_IDLE);
+ }
+@@ -1155,6 +1254,7 @@
+     g_autoptr(GArray) wave = g_array_new(false, false, sizeof(int32_t));
+     g_auto(GStrv) lines = NULL;
+     int kind = IBTN_NONE, addr_bytes = 0, blank = BLANK_NONE;
++    bool needs_5v = false;
+ 
+     if (!strcmp(value, "none") || !*value) {
+         ibtn_clear(s);
+@@ -1198,6 +1298,8 @@
+                 }
+             }
+             ok = blank > 0;
++        } else if (g_str_has_prefix(line, "volts ")) {
++            ok = needs_5v = !strcmp(arg, "5");
+         } else if (g_str_has_prefix(line, "addr ")) {
+             addr_bytes = atoi(arg);
+             ok = addr_bytes >= 0 && addr_bytes <= 2;
+@@ -1244,6 +1346,7 @@
+         s->mem = g_byte_array_free(g_steal_pointer(&mem), false);
+         s->addr_bytes = addr_bytes;
+         s->blank = blank;
++        s->needs_5v = needs_5v;
+         s->wr_enabled = false;
+     } else {
+         s->wave_len = wave->len;
+@@ -1310,6 +1413,17 @@
+                            r[0], r[1], r[2], r[3], r[4], r[5], r[6], r[7]);
+ }
+ 
++static char *ibtn_get_mem(Object *obj, Error **errp)
++{
++    FlipperIbuttonState *s = FLIPPER_IBUTTON(obj);
++    GString *said = g_string_new(NULL);
++
++    for (uint32_t i = 0; s->kind == IBTN_ONEWIRE && i < s->mem_len; i++) {
++        g_string_append_printf(said, "%02X", s->mem[i]);
++    }
++    return g_string_free(said, false);
++}
++
+ static void ibtn_init(Object *obj)
+ {
+     FlipperIbuttonState *s = FLIPPER_IBUTTON(obj);
+@@ -1337,6 +1451,9 @@
+     object_property_add_str(obj, "rom", ibtn_get_rom, NULL);
+     object_property_set_description(obj, "rom",
+         "A 1-Wire key's ROM now (a blank's, once written)");
++    object_property_add_str(obj, "mem", ibtn_get_mem, NULL);
++    object_property_set_description(obj, "mem",
++        "A memory key's memory now, as hex digits");
+ }
+ 
+ /*
+@@ -1410,11 +1527,16 @@
+     case OW_WROM:
+         return s->bit < 64;
+     case OW_ADDR:
++    case OW_WS_ADDR:
+         return s->bit < 8 && s->count < s->addr_bytes;
++    case OW_WS:
++        return s->bit < 8 && s->count <= 32;
++    case OW_COPY:
++        return s->bit < 8 && s->count < 3;
+     case OW_TM_ADDR:
+         return s->bit < 8 && s->count < 2;
+     default:
+-        return s->bit < 8;
++        return s->bit < 8 && s->count < 8;
+     }
+ }
+ 
+@@ -1429,10 +1551,10 @@
+     if (s->kind < IBTN_NONE || s->kind > IBTN_WAVE ||
+         s->blank < BLANK_NONE || s->blank > BLANK_TM2004 ||
+         s->addr_bytes < 0 || s->addr_bytes > 2 ||
+-        s->state < OW_IDLE || s->state > OW_TM_PULSE ||
+-        s->tx_next < OW_IDLE || s->tx_next > OW_TM_PULSE ||
+-        s->tx_bytes < 0 || s->tx_bytes > 8 ||
+-        s->phase < 0 || s->phase > 2 || s->count < 0 || s->count > 7 ||
++        s->state < OW_IDLE || s->state > OW_COPY ||
++        s->tx_next < OW_IDLE || s->tx_next > OW_COPY ||
++        s->tx_bytes < 0 || s->tx_bytes > sizeof(s->txbuf) ||
++        s->phase < 0 || s->phase > 2 || s->count < 0 ||
+         s->bit < 0 || !ibtn_place_ok(s) ||
+         (wave ? s->wave_len < 2 : s->wave_len != 0) ||
+         s->wave_pos < 0 || s->wave_pos >= MAX(s->wave_len, 1)) {
+@@ -1454,8 +1576,8 @@
+ 
+ static const VMStateDescription vmstate_flipper_ibutton = {
+     .name = "flipper-ibutton",
+-    .version_id = 1,
+-    .minimum_version_id = 1,
++    .version_id = 2,
++    .minimum_version_id = 2,
+     .pre_save = ibtn_pre_save,
+     .pre_load = ibtn_pre_load,
+     .post_load = ibtn_post_load,
+@@ -1489,7 +1611,11 @@
+         VMSTATE_INT32(count, FlipperIbuttonState),
+         VMSTATE_UINT8(rx, FlipperIbuttonState),
+         VMSTATE_UINT32(addr, FlipperIbuttonState),
+-        VMSTATE_UINT8_ARRAY(txbuf, FlipperIbuttonState, 8),
++        VMSTATE_BOOL(needs_5v, FlipperIbuttonState),
++        VMSTATE_UINT8_ARRAY(scratch, FlipperIbuttonState, 32),
++        VMSTATE_UINT32(target, FlipperIbuttonState),
++        VMSTATE_UINT8(es, FlipperIbuttonState),
++        VMSTATE_UINT8_ARRAY(txbuf, FlipperIbuttonState, 3 + 32),
+         VMSTATE_INT32(tx_bytes, FlipperIbuttonState),
+         VMSTATE_INT32(tx_next, FlipperIbuttonState),
+         VMSTATE_TIMER_PTR(timer, FlipperIbuttonState),
+diff --git a/qemu/hw/arm/flipper/flipper_zero.c b/qemu/hw/arm/flipper/flipper_zero.c
+--- a/qemu/hw/arm/flipper/flipper_zero.c
++++ b/qemu/hw/arm/flipper/flipper_zero.c
+@@ -2858,6 +2858,7 @@
+     s->ibutton->comp = &s->soc.comp;
+     s->ibutton->rfid = s->rfid;
+     s->ibutton->dwt = &s->soc.dwt;
++    s->ibutton->charger = s->charger;
+     object_property_add_child(OBJECT(machine), "ibutton", OBJECT(dev));
+     qdev_realize_and_unref(dev, NULL, &error_fatal);
+     qdev_connect_gpio_out_named(dev, "pull", 0,

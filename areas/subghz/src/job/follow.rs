@@ -26,7 +26,7 @@ pub async fn air(
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let frequency = setting.frequency;
-    let preset = card::preset_of(&setting.modulation, files).await?;
+    let preset = card::preset_of(&setting.modulation, files, codes).await?;
     let used = radio.tune(&listening(setting, &preset, frequency))?;
     let tuned = Tuned { frequency, preset, position: None };
     let mut hearing = Hearing::new(codes, Selection::ALL);
@@ -69,7 +69,7 @@ pub async fn file(
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let when = files.stat(place(path)?).await?.modified;
-    let (tuned, from, mut file) = open(files, path).await?;
+    let (tuned, from, mut file) = open(files, codes, path).await?;
     tell.fact(Found::Opened(Opened::new(&tuned, Kind::Recording { milliseconds: 0, pulses: 0 }, when))).await;
 
     let mut hearing = Hearing::new(codes, Selection::ALL);
@@ -108,9 +108,13 @@ pub async fn file(
 }
 
 /// Apart, so that the memory for the bits of an unknown signal is free again after it.
-async fn open(files: &mut Files<'_>, path: &str) -> Result<(Tuned, Place, oxiflipper_storage::File), Trouble> {
+async fn open(
+    files: &mut Files<'_>,
+    codes: &dyn Codes,
+    path: &str,
+) -> Result<(Tuned, Place, oxiflipper_storage::File), Trouble> {
     let mut bits = BinRaw::EMPTY;
-    let (saved, file) = read(files, place(path)?, &mut bits).await?;
+    let (saved, file) = read(files, codes, place(path)?, &mut bits).await?;
     match saved.signal {
         Signal::Raw(from) => Ok((saved.radio, from, file)),
         Signal::Code(_) | Signal::BinRaw => Err(Trouble::Invalid),

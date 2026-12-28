@@ -6,7 +6,6 @@ use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Picture, Question, Row, Scroll, Text,
     Touch, View, free_name, is_same_name, leap, step, within,
 };
-use oxiflipper_infrared::Message as Code;
 use oxiflipper_protocol::oxi::{ProblemCode, Request};
 use oxiflipper_ui::{Around, At, Both, Change, Errand, Language, Route, Shown, Step, words::common};
 
@@ -43,8 +42,8 @@ impl Scenes for Editing {
             Screen::TooLong { at } => {
                 let name = area.keys.name(*at);
                 let content =
-                    message(Icon::Pencil, sight.say(words::NAME_TOO_LONG), sight.say(words::ONLY_TYPED_AGAIN));
-                let action = Some(Action::press(sight.say(words::NEW_NAME)));
+                    message(Icon::Pencil, sight.say(words::NAME_TOO_LONG), sight.say(words::TYPE_A_SHORTER_ONE));
+                let action = Some(Action::press(sight.say(words::TYPE_IT)));
                 to.view("key.name.long", &View { action, ..View::new(Name(name.as_str()), content) });
             }
             Screen::Details { scroll } => {
@@ -58,7 +57,7 @@ impl Scenes for Editing {
                     Fact::new(sight.say(words::BUTTONS), all[0].as_str()),
                     Fact::new(sight.say(words::FOLDER), folder),
                     Fact::new(sight.say(words::NO_PROTOCOL), all[1].as_str()),
-                    Fact::new(sight.say(words::DAMAGED), all[2].as_str()),
+                    Fact::new(sight.say(words::CANNOT_BE_SENT), all[2].as_str()),
                 ];
                 // The last two are only there when they say something.
                 let mut shown = facts;
@@ -88,8 +87,10 @@ impl Scenes for Editing {
                     body: "",
                     progress: None,
                 };
-                let list = List { empty: Some(empty), ..list(area.keys.count(), *selected, &row) };
-                to.view("edit.keys", &View::new(sight.say(words::EDIT_BUTTON), Content::List(list)));
+                let count = area.keys.count();
+                let action = (count == 0).then(|| Action::press(sight.say(words::LEARN)));
+                let content = Content::List(List { empty: Some(empty), ..list(count, *selected, &row) });
+                to.view("edit.keys", &View { action, ..View::new(sight.say(words::EDIT_BUTTON), content) });
             }
             Screen::Order { selected, carried } => {
                 let row = |at: usize, show: Give<'_>| {
@@ -127,20 +128,12 @@ impl Scenes for Editing {
                 };
                 to.view("key.details", &View::new(Name(title.as_str()), content));
             }
-            Screen::DeleteKey { at, looks, selected } => {
+            Screen::DeleteKey { at, selected } => {
                 let name = area.keys.say(*at, reader(sight));
-                let code = match looks {
-                    Some(Looks::Known(code)) => Line::from_format(format_args!(", {}", short(*code).as_str())),
-                    Some(Looks::Raw { lengths, .. }) => {
-                        Line::from_format(format_args!(", {lengths} {}", sight.say(words::SOME_TIMINGS)))
-                    }
-                    Some(Looks::Broken(_)) | None => Line::default(),
-                };
-                let thing = Line::from_format(format_args!("{}{}", name.as_str(), code.as_str()));
                 let answers = [common::KEEP, words::DELETE].map(|words| Action::press(sight.say(words)));
                 let question = Question {
                     icon: Icon::Trash,
-                    thing: Name(thing.as_str()),
+                    thing: Name(name.as_str()),
                     words: "",
                     by: "",
                     answers: &answers,
@@ -186,6 +179,7 @@ impl Scenes for Editing {
                 let row = EditRow::ALL[within(*selected, EditRow::ALL.len())];
                 area.edit(row, around)
             }
+            Screen::EditKeys { .. } if area.keys.count() == 0 => area.teach(Learned::more_for),
             Screen::EditKeys { selected } => {
                 let at = *selected;
                 area.go(Goal::Key(at));
@@ -241,9 +235,9 @@ impl Scenes for Editing {
         match &area.screen {
             Screen::Opening { .. } => Some(Work::Open { path: path() }),
             Screen::Key { at, is_sending: true, .. } => Some(area.sends(area.keys.what(*at, &area.path)?, How::Held)),
-            Screen::Key { at, looks: None, .. }
-            | Screen::KeyDetails { at, looks: None, .. }
-            | Screen::DeleteKey { at, looks: None, .. } => Some(Work::Look { path: path(), place: place(*at)? }),
+            Screen::Key { at, looks: None, .. } | Screen::KeyDetails { at, looks: None, .. } => {
+                Some(Work::Look { path: path(), place: place(*at)? })
+            }
             Screen::Writing(write, name) => Some(area.saves(match *write {
                 Write::Rename { at } => Edit::Rename { which: Which::At(at), name: name.clone() },
                 Write::Delete { at } => Edit::Delete { which: Which::At(at) },
@@ -257,10 +251,7 @@ impl Scenes for Editing {
 
     fn finds(area: &mut Infrared, found: Found, _: Language) -> Step {
         match (found, &mut area.screen) {
-            (
-                Found::Looks(new),
-                Screen::Key { looks, .. } | Screen::KeyDetails { looks, .. } | Screen::DeleteKey { looks, .. },
-            ) => {
+            (Found::Looks(new), Screen::Key { looks, .. } | Screen::KeyDetails { looks, .. }) => {
                 *looks = Some(new);
                 Change::Moved.into()
             }
@@ -302,7 +293,7 @@ impl Infrared {
             },
             KeyRow::Rename => self.naming(Naming::Key(at)),
             KeyRow::Details => Screen::KeyDetails { at, looks, scroll: Scroll::default() },
-            KeyRow::Delete => Screen::DeleteKey { at, looks, selected: 0 },
+            KeyRow::Delete => Screen::DeleteKey { at, selected: 0 },
         };
         self.opened(screen)
     }
@@ -321,7 +312,7 @@ impl Infrared {
                 };
                 return self.opened(screen);
             }
-            Some(Offer::Own) | None => return Change::Stay.into(),
+            Some(Offer::Own | Offer::NoName) | None => return Change::Stay.into(),
         };
         self.opened(Screen::Writing(Write::Rename { at }, name))
     }
@@ -340,7 +331,7 @@ impl Infrared {
         let row = |at: usize, show: Give<'_>| {
             let open = Action::press(sight.say(common::OPEN));
             show(match EditRow::ALL.get(at) {
-                Some(EditRow::Add) => Row::new(sight.say(words::ADD_BUTTONS), open),
+                Some(EditRow::Add) => Row::new(sight.say(words::LEARN_MORE), open),
                 Some(EditRow::Button) => Row::new(sight.say(words::EDIT_BUTTON), open),
                 Some(EditRow::Order) => Row::new(sight.say(words::ORDER), open),
                 Some(EditRow::Rename) => Row::new(sight.say(words::RENAME), open),
@@ -389,14 +380,6 @@ fn carrier_of(frequency: u32) -> Line {
 fn hex(number: u32, bits: u32) -> Text<8> {
     let width = 2 * bits.div_ceil(8) as usize;
     Text::from_format(format_args!("{number:0width$X}"))
-}
-
-/// "NEC 04 08".
-fn short(code: Code) -> Line {
-    let protocol = code.protocol();
-    let (address, command) =
-        (hex(code.address(), protocol.address_bits()), hex(code.command(), protocol.command_bits()));
-    Line::from_format(format_args!("{} {} {}", protocol.name(), address.as_str(), command.as_str()))
 }
 
 /// The texts of what is known of a signal.

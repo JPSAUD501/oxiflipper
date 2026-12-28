@@ -18,7 +18,7 @@ use oxiflipper_ports::{Antenna, Barred, Ear, Emitter, Limits, Region};
 
 use super::{
     ear::InfraredEar,
-    emitter::{InfraredLight, Lamp},
+    emitter::{InfraredLight, Lamp, ModulePin},
     radio::{
         SubGhz,
         half::{Half, Side},
@@ -119,9 +119,8 @@ impl<'a> ForApps<'a> {
         lamp: Option<&Loan>,
         work: impl AsyncFnOnce(&mut dyn Ear, &mut dyn Emitter),
     ) -> Result<(), Refusal> {
-        let mut pin = lamp.map(|loan| loan.lend().map_err(|_| OTHER)).transpose()?;
-        let has_module = match &mut pin {
-            Some(pin) => infrared::has_module(pin.pin()).await,
+        let has_module = match lamp {
+            Some(loan) => infrared::has_module(loan.lend().map_err(|_| OTHER)?.pin()).await,
             None => false,
         };
         let lane = Lane::new(Dma {
@@ -130,8 +129,8 @@ impl<'a> ForApps<'a> {
             rings: self.rings.reborrow(),
         });
         let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
+        let module = lamp.map_or(ModulePin::Nowhere, ModulePin::Loan);
         let lamp = || if has_module { Lamp::Module } else { Lamp::Inside };
-        let module = pin.as_mut().map(|pin| pin.pin());
         let timer = bench.timer_1.reborrow();
         let mut light = InfraredLight::new(timer, &mut bench.infrared_out, module, &lane, &lamp);
         work(&mut ear, &mut light).await;

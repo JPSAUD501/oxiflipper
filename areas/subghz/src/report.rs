@@ -52,6 +52,21 @@ impl Reports {
     }
 }
 
+/// Makes a reading out of its message and what is beside that, as [`Reading::again`].
+pub type Again = fn(Sensor, u8, u64, u64) -> Reading;
+
+/// Ears that can also say what a reading was that they gave before. The list keeps only the message of each, and what
+/// tells the numbers of thirty sensors out of one is with the receivers already, in the firmware and in no part.
+pub trait Remembers: Ears {
+    fn again(&self) -> Again;
+}
+
+impl<T: Ears> Remembers for T {
+    fn again(&self) -> Again {
+        Reading::again
+    }
+}
+
 impl Page {
     pub(crate) fn of(page: &pages::Heard) -> Self {
         let page = page.page();

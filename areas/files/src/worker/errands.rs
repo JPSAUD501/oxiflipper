@@ -2,6 +2,8 @@
 
 //! What is done for the other areas: another name, another place, the trash, and what goes for good.
 
+use core::pin::pin;
+
 use oxiflipper_design::Line;
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_protocol::oxi::OnTaken;
@@ -18,7 +20,7 @@ const SMALL: u64 = 1 << 20;
 impl Worker<'_> {
     /// The works of the second part. What changes something on the card is only done with a permit.
     pub async fn run_errand(&self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Ending {
-        ending(self.begin_errand(work, held, permit).await)
+        ending(pin!(self.begin_errand(work, held, permit)).await)
     }
 
     async fn begin_errand(&self, work: &Work, held: &mut Held, permit: Option<&Permit>) -> Done {
@@ -31,7 +33,7 @@ impl Worker<'_> {
             | Work::Delete { path, .. } => self.image_of(path.as_str(), false).await?,
             _ => None,
         };
-        self.with(image, async |on| on.run_errand(work, held, permit).await).await
+        pin!(self.with(image, async |on| pin!(on.run_errand(work, held, permit)).await)).await
     }
 }
 

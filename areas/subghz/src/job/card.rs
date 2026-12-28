@@ -17,7 +17,7 @@ use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
 use super::air::{HOPS, go_through};
 use super::{SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
 use crate::{
-    Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
+    Again, Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
     Numbers, Opened, edit::fits_counter, folder::AUTOSAVE, held::is_same_remote, name::PROPOSED, name_of,
 };
 
@@ -149,7 +149,7 @@ pub async fn roll(
     let numbers = match typed {
         Some(typed) => recipe.checked(codes, typed).ok_or(Trouble::Invalid)?,
         None => {
-            secret_of_new(files, cipher, recipe).await?;
+            secret_of_new(files, cipher, codes, recipe).await?;
             recipe.roll(codes, random)?
         }
     };
@@ -174,13 +174,19 @@ pub async fn create<'f>(
     let numbers = recipe.given(recipe.roll(codes, random)?, given);
     let numbers = numbers.and_then(|numbers| recipe.checked(codes, numbers)).ok_or(Trouble::Invalid)?;
     number(path, is_numbered, files, tell).await?;
-    let secret = secret_of_new(files, cipher, recipe).await?;
+    let secret = secret_of_new(files, cipher, codes, recipe).await?;
     let code = recipe.code(codes, &numbers, &secret)?;
     Ok(write(files, place(path.as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
 
-pub async fn save_heard<'f>(at: u8, name: &str, files: &'f mut Files<'_>, held: &Held) -> Result<Saving<'f>, Trouble> {
-    let (kept, radio, _) = held.get(at).ok_or(Trouble::Gone)?;
+pub async fn save_heard<'f>(
+    at: u8,
+    name: &str,
+    files: &'f mut Files<'_>,
+    again: Again,
+    held: &Held,
+) -> Result<Saving<'f>, Trouble> {
+    let (kept, radio, _) = held.get(at, again).ok_or(Trouble::Gone)?;
     Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &kept, &radio).await?)
 }
 
@@ -194,7 +200,7 @@ pub async fn save_new<'f>(
     codes: &dyn Codes,
 ) -> Result<Saving<'f>, Trouble> {
     let recipe = model.recipe();
-    let secret = secret_of_new(files, cipher, recipe).await?;
+    let secret = secret_of_new(files, cipher, codes, recipe).await?;
     let code = recipe.code(codes, numbers, &secret)?;
     Ok(write(files, SIGNALS.path(file_of(name).as_str())?, &Kept::Code(code), &recipe.radio()).await?)
 }
@@ -205,10 +211,11 @@ pub async fn open_heard(
     files: &mut Files<'_>,
     cipher: &mut dyn Cipher,
     codes: &dyn Codes,
+    again: Again,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
+    let (kept, radio, when) = held.get(at, again).ok_or(Trouble::Gone)?;
     let kind = match kept {
         Kept::Bits(bits) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
         Kept::Report { report, .. } => Kind::Report(report),
@@ -251,7 +258,7 @@ pub async fn open_file(
 ) -> Result<(), Trouble> {
     let mut bits = BinRaw::EMPTY;
     let when = files.stat(place(path)?).await?.modified;
-    let (saved, mut file) = read(files, place(path)?, &mut bits).await?;
+    let (saved, mut file) = read(files, codes, place(path)?, &mut bits).await?;
     let kind = match saved.signal {
         Signal::Code(code) => code_kind(code, saved.mode, files, cipher, codes).await.1,
         Signal::BinRaw => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
@@ -311,7 +318,7 @@ pub async fn change<'f>(
     codes: &dyn Codes,
 ) -> Result<Saving<'f>, Trouble> {
     let mut bits = BinRaw::EMPTY;
-    let (saved, _) = read(files, place(path)?, &mut bits).await?;
+    let (saved, _) = read(files, codes, place(path)?, &mut bits).await?;
     let code = match saved.signal {
         Signal::Code(code) if to.mode.is_some_and(|mode| !has_mode(code.protocol(), mode)) => {
             return Err(Trouble::Invalid);
@@ -339,7 +346,7 @@ async fn changed(
     let old = codes.remote(&code, &secret).ok_or(Refused::CannotBeSent)?;
     if let Some(name) = &to.maker {
         let Extra::Maker(Maker { seed, .. }) = *code.extra() else { return Err(Trouble::Invalid) };
-        let owner = owner(files, cipher, name.as_str()).await.ok_or(Refused::NoMaker)?;
+        let owner = owner(files, cipher, codes, name.as_str()).await.ok_or(Refused::NoMaker)?;
         code = code.with(Extra::Maker(Maker { name: Some(*owner.name()), seed }));
         secret = Secret::Maker(owner);
     }
@@ -400,7 +407,7 @@ pub async fn known(code: &Code, files: &mut Files<'_>, codes: &dyn Codes) -> Opt
                 left -= 1;
             }
             if let Ok(path) = SIGNALS.path(name)
-                && let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, path, &mut bits).await
+                && let Ok((Saved { signal: Signal::Code(other), .. }, _)) = read(files, codes, path, &mut bits).await
                 && is_same_remote(codes, &other, code)
             {
                 found = Some(Line::of(name_of(name)));
@@ -548,6 +555,7 @@ async fn open_lists(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 /// left out, because nobody could tell the two apart.
 async fn own_presets(
     files: &mut Files<'_>,
+    codes: &dyn Codes,
     mut is_last: impl AsyncFnMut(Name, Registers) -> bool,
 ) -> Result<(), Trouble> {
     let Some(mut file) = open_lists(files).await? else { return Ok(()) };
@@ -558,7 +566,7 @@ async fn own_presets(
         // One after the other, because there is no room for all of them.
         let next = files.read_text(&mut file, from, |part| {
             // What is wrong is only about one line.
-            let _ = reader.read(&part, &mut settings);
+            let _ = codes.read_settings(&mut reader, &part, &mut settings);
             let next = Place { offset: part.end(), line: part.place.line + 1 };
             settings.take_preset().map_or(ControlFlow::Continue(()), |own| ControlFlow::Break((own, next)))
         });
@@ -570,21 +578,21 @@ async fn own_presets(
     }
 }
 
-pub async fn read_own(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    own_presets(files, async |name, _| {
+pub async fn read_own(files: &mut Files<'_>, codes: &dyn Codes, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    own_presets(files, codes, async |name, _| {
         tell.fact(Found::Own(name)).await;
         false
     })
     .await
 }
 
-pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>) -> Result<Preset, Trouble> {
+pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>, codes: &dyn Codes) -> Result<Preset, Trouble> {
     let name = match modulation {
         Chosen::Ours(modulation) => return Ok(modulation.preset()),
         Chosen::Own(name) => name,
     };
     let mut found = None;
-    own_presets(files, async |other, registers| {
+    own_presets(files, codes, async |other, registers| {
         if other == *name {
             found = Some(Preset::Custom(registers));
         }

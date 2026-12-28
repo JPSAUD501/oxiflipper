@@ -3,26 +3,34 @@
 //! A card as a person knows it: by the numbers that are printed on it.
 
 use core::fmt::Write as _;
-use oxiflipper_ui::{Both, Choice, Language, Stays};
 
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_rfid::{Card, Facts, Format, HidProx, Jablotron, Keri, KeriNumbers, Protocol, RadioKey};
-use oxiflipper_rfid_words::{self as rfid_words, Style, Value, Words};
+use oxiflipper_rfid_words::{self as words, Style, Value, Words};
 use oxiflipper_tags::{Extra, Facts as Lines, Menu, Sort, Tag};
+use oxiflipper_ui::{Both, Choice, Language, Stays};
 
 /// The words of a card are the same for the screens and the apps, and come from one place.
 const fn both(words: Words) -> Both {
     Both(words.english, words.portuguese)
 }
 
-pub(crate) const FACILITY: Both = both(rfid_words::FACILITY);
-pub(crate) const NUMBER: Both = both(rfid_words::NUMBER);
-pub(crate) const REGION: Both = both(rfid_words::REGION);
-pub(crate) const COUNTRY: Both = both(rfid_words::COUNTRY);
-pub(crate) const VERSION: Both = both(rfid_words::VERSION);
-pub(crate) const ISSUE: Both = both(rfid_words::ISSUE);
+pub(crate) const FACILITY: Both = both(words::FACILITY);
+pub(crate) const NUMBER: Both = both(words::NUMBER);
+pub(crate) const REGION: Both = both(words::REGION);
+pub(crate) const COUNTRY: Both = both(words::COUNTRY);
+pub(crate) const VERSION: Both = both(words::VERSION);
+pub(crate) const ISSUE: Both = both(words::ISSUE);
 pub(crate) const BYTES: Both = Both("Bytes", "Bytes");
 pub(crate) const LOOKS_WRONG: Both = Both("Looks wrong", "Não confere");
+
+fn style(language: Language) -> Style {
+    let words = match language {
+        Language::English => |words: Words| words.english,
+        Language::Portuguese => |words: Words| words.portuguese,
+    };
+    Style { words, is_metric: true }
+}
 
 /// What the device has in hand: a card that was read, typed or opened.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -42,13 +50,16 @@ pub enum Does {
     Copy,
     CopyLocked,
     Numbers,
+    LetGo,
 }
 
 const COPY: Extra<Does> = Extra { words: Both("Copy", "Copiar"), note: "", sends: false, does: Does::Copy };
-/// Only this blank can have a password.
 const COPY_LOCKED: Extra<Does> =
-    Extra { words: Both("Copy locked", "Cópia travada"), note: "T5577", sends: false, does: Does::CopyLocked };
-const NUMBERS: Extra<Does> = Extra { words: Both("Numbers", "Números"), note: "", sends: false, does: Does::Numbers };
+    Extra { words: Both("Lock a copy", "Travar cópia"), note: "", sends: false, does: Does::CopyLocked };
+const NUMBERS: Extra<Does> =
+    Extra { words: Both("Edit number", "Mudar número"), note: "", sends: false, does: Does::Numbers };
+/// Of one that waits to be saved.
+const FORGET: Extra<Does> = Extra { words: Both("Forget it", "Esquecer"), note: "", sends: false, does: Does::LetGo };
 
 impl InHand {
     pub fn new(card: Card) -> Self {
@@ -186,28 +197,30 @@ pub struct Number {
     pub words: Both,
     pub value: u64,
     pub most: u64,
-    /// These cards have it on them in base 16.
-    pub is_hex: bool,
+    /// The digits that it always has where people write it in base 16.
+    pub hex: Option<u8>,
 }
 
 impl Number {
-    pub fn text(self) -> Text<24> {
-        match self.is_hex {
-            true => Text::from_format(format_args!("{:08X}", self.value)),
-            false => Text::from_format(format_args!("{}", self.value)),
+    pub fn shown(&self) -> Text<24> {
+        match self.hex {
+            Some(digits) => Text::from_format(format_args!("{:0digits$X}", self.value, digits = usize::from(digits))),
+            None => Text::from_format(format_args!("{}", self.value)),
         }
     }
 }
 
 /// A card has at most four of them.
 pub(crate) fn numbers(card: &Card) -> impl Iterator<Item = Number> {
+    let hex = words::facts(card).find(|fact| fact.words == words::NUMBER).and_then(|fact| match fact.value {
+        Value::Hex(_, digits) => Some(digits),
+        _ => None,
+    });
     let mut all = [None; 4];
     let mut count = 0;
-    let is_hex =
-        matches!(card.facts(), Facts::Viking(_) | Facts::PacStanley(_) | Facts::Idteck(_) | Facts::InstaFob(_));
     change(&mut card.facts(), &mut |words, value, most| {
         if let Some(place) = all.get_mut(count) {
-            *place = Some(Number { words, value, most, is_hex });
+            *place = Some(Number { words, value, most, hex: hex.filter(|_| words == NUMBER) });
             count += 1;
         }
         value
@@ -230,17 +243,13 @@ pub(crate) fn with_number(card: &Card, at: usize, number: u64) -> Option<Card> {
 }
 
 /// "01 2F 7A".
-pub(crate) fn hex(bytes: &[u8]) -> Text<48> {
-    let mut text = Text::default();
-    for (at, byte) in bytes.iter().enumerate() {
-        let _ = write!(text, "{}{byte:02X}", if at == 0 { "" } else { " " });
-    }
-    text
+pub(crate) fn bytes(card: &Card) -> Text<48> {
+    Text::from_format(format_args!("{}", words::uid(card)))
 }
 
 /// What tells this card from another one, in a few letters.
 fn sign(card: &Card) -> Text<24> {
-    let main = |words| rfid_words::facts(card).find(|fact| fact.is_main && fact.words == words).map(|fact| fact.value);
+    let main = |wanted| words::facts(card).find(|fact| fact.is_main && fact.words == wanted).map(|fact| fact.value);
     let brief = |value, to: &mut Text<24>| {
         let _ = match value {
             Value::Number(number, _) => write!(to, "{number}"),
@@ -251,7 +260,7 @@ fn sign(card: &Card) -> Text<24> {
     if let Facts::FdxB(chip) = card.facts() {
         return Text::from_format(format_args!("{:03} {:012}", chip.country, chip.national));
     }
-    match (main(rfid_words::FACILITY), main(rfid_words::NUMBER)) {
+    match (main(words::FACILITY), main(words::NUMBER)) {
         (facility, Some(number)) => {
             if let Some(facility) = facility {
                 brief(facility, &mut text);
@@ -260,22 +269,15 @@ fn sign(card: &Card) -> Text<24> {
             brief(number, &mut text);
         }
         _ => {
-            let start = card.data().get(..3).unwrap_or_default();
-            let _ = write!(text, "{}…", hex(start).as_str());
+            let bytes = bytes(card);
+            // In a name "…" is what the screen left out.
+            let _ = write!(text, "{}..", bytes.as_str().get(..8).unwrap_or(bytes.as_str()));
         }
     }
     text
 }
 
 /// The metric system is what both languages are read in.
-fn style(language: Language) -> Style {
-    let words = match language {
-        Language::English => |words: Words| words.english,
-        Language::Portuguese => |words: Words| words.portuguese,
-    };
-    Style { words, is_metric: true }
-}
-
 impl Tag for InHand {
     type Does = Does;
 
@@ -299,18 +301,34 @@ impl Tag for InHand {
     fn facts(&self, language: Language) -> Lines {
         let mut lines = Lines::default();
         let card = &self.card;
-        lines.push(Both("Type", "Tipo"), format_args!("{}", card.protocol().name()));
+        if let Some(wrong) = wrong(card) {
+            lines.push(LOOKS_WRONG, format_args!("{}", wrong.of(language)));
+        }
+        // Whoever opens this has the card in the other hand, and compares what is printed on it.
+        let place = |words| match words {
+            words::PRINTED => 0,
+            words::PRINTED_SHORT => 1,
+            words::NUMBER => 2,
+            _ => 3,
+        };
+        for fact in (0..=3).flat_map(|at| words::facts(card).filter(move |fact| place(fact.words) == at)) {
+            let (name, value) = (both(fact.words), fact.value.show(style(language)));
+            match fact.value {
+                // Whether it adds up is only worth a line when it does not, which is the first.
+                Value::Words(_) if matches!(fact.words, words::PARITY | words::CHECKSUM) => {}
+                _ if fact.words == words::COUNTRY => {
+                    let country = self.country.as_str();
+                    let between = if country.is_empty() { "" } else { " " };
+                    lines.push(name, format_args!("{value}{between}{country}"));
+                }
+                _ => lines.push(name, format_args!("{value}")),
+            }
+        }
+        lines.push(both(words::KIND), format_args!("{}", card.protocol().name()));
         if let Some(maker) = card.protocol().manufacturer() {
             lines.push(Both("Maker", "Fabricante"), format_args!("{maker}"));
         }
-        for fact in rfid_words::facts(card) {
-            let (words, value) = (both(fact.words), fact.value.show(style(language)));
-            match self.country.as_str() {
-                name if words == COUNTRY && !name.is_empty() => lines.push(words, format_args!("{value} {name}")),
-                _ => lines.push(words, format_args!("{value}")),
-            }
-        }
-        lines.push(BYTES, format_args!("{}", hex(card.data()).as_str()));
+        lines.push(BYTES, format_args!("{}", bytes(card).as_str()));
         if let Some(password) = self.password {
             lines.push(Both("Password", "Senha"), format_args!("{password:08X}"));
         }
@@ -325,15 +343,19 @@ impl Tag for InHand {
             (_, false) => &[COPY, NUMBERS],
         }
     }
+
+    fn last_row(&self, menu: Menu) -> Option<Extra<Does>> {
+        (menu == Menu::Found).then_some(FORGET)
+    }
 }
 
 /// What does not add up, if anything.
 pub(crate) fn wrong(card: &Card) -> Option<Both> {
     let checks = card.checks();
     if checks.checksum.is_some_and(|sum| sum.found != sum.right) {
-        return Some(both(rfid_words::CHECKSUM));
+        return Some(both(words::CHECKSUM));
     }
-    (checks.parity == Some(false)).then_some(both(rfid_words::PARITY))
+    (checks.parity == Some(false)).then_some(both(words::PARITY))
 }
 
 /// The type of a card that is typed in.

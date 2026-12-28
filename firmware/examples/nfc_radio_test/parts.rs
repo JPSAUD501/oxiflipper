@@ -195,12 +195,13 @@ impl Desk<'_> {
         join(done, select(told, stopped)).await.0
     }
 
-    /// The tag that was read. It says when that was pulled away before it was over.
-    async fn read(&mut self, mut away: impl FnMut()) -> Option<InHand> {
+    /// The number of the tag that was read, and how many of its pages. All of a tag is too large to go from hand to hand
+    /// on the stack. It says when that was pulled away before it was over.
+    async fn read(&mut self, mut away: impl FnMut()) -> Option<(Uid, u32)> {
         let mut card = None;
         let part = self.bring(READS).await;
         self.does(&part, &Work::read(As::Best), pending(), |found| match found {
-            Found::Card(found) => card = Some(found),
+            Found::Card(InHand { uid, read, .. }) => card = Some((uid, read.into())),
             Found::Place(Where::Away) => away(),
             _ => {}
         })
@@ -216,12 +217,10 @@ pub async fn works(lent: Lent, antenna: Antenna<'_>, random: &'static Pool, find
     let Lent { arena, permits, held } = lent;
     let mut desk = Desk { arena, antenna, held, random, permits, jobs: Runner::new() };
     let free = arena.free();
-    let is_whole = |card: &Option<InHand>, number: [u8; 7]| {
-        card.as_ref().is_some_and(|card| card.uid == Uid::new(&number) && u32::from(card.read) == PAGES)
-    };
+    let is_whole = |card: Option<(Uid, u32)>, number: [u8; 7]| card == Some((Uid::new(&number), PAGES));
 
     let card = desk.read(|| {}).await;
-    findings.is("a part reads a tag", is_whole(&card, TAG));
+    findings.is("a part reads a tag", is_whole(card, TAG));
     ok(keys).await;
     let part = desk.bring(READS).await;
     let mut goes_on = true;
@@ -233,7 +232,7 @@ pub async fn works(lent: Lent, antenna: Antenna<'_>, random: &'static Pool, find
     findings.is("many readings are stopped halfway", goes_on);
     ok(keys).await;
     let card = desk.read(|| findings.is("it is pulled away while a part reads it", true)).await;
-    findings.is("and is read when it is back", is_whole(&card, TAG));
+    findings.is("and is read when it is back", is_whole(card, TAG));
 
     ok(keys).await;
     let part = desk.bring(COPIES).await;
@@ -248,7 +247,7 @@ pub async fn works(lent: Lent, antenna: Antenna<'_>, random: &'static Pool, find
     drop(part);
     findings.is("and is written when it is back", copied.get() == Some(Copied::Done));
     let card = desk.read(|| {}).await;
-    findings.is("a part reads what was written", is_whole(&card, OTHER));
+    findings.is("a part reads what was written", is_whole(card, OTHER));
 
     ok(keys).await;
     let part = desk.bring(ACTS).await;

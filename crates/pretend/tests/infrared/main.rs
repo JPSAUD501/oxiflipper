@@ -89,7 +89,9 @@ fn a_signal_is_learned_as_upstream_hears_it() {
     let golden = oxiflipper_golden::open("infrared/decode");
     // Of RC5X upstream misses a bit, which the tests of the protocol know.
     let is_same = |case: &&Case| !case.all("message").any(|message| message.starts_with("RC5X"));
-    for case in golden.cases().iter().filter(is_same) {
+    // It knows none in some only because it was told of the dark at their end, and a receiver tells that with the next light.
+    let is_heard = |case: &&Case| case.all("message").next().is_some() || case.pulses("pulses").last() > Some(&0);
+    for case in golden.cases().iter().filter(is_same).filter(is_heard) {
         // It ends with the first signal, so each one of them gets a job.
         let mut heard = Vec::new();
         for signal in pulses(case.pulses("pulses")).split(|pulse| pulse.length() > SILENCE) {

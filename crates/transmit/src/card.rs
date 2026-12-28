@@ -4,7 +4,7 @@ use core::ops::ControlFlow;
 
 use oxiflipper_design::Text;
 use oxiflipper_files::{Place, Update};
-use oxiflipper_ports::codes::{BinRaw, Saved, SubReader};
+use oxiflipper_ports::codes::{BinRaw, Codes, Saved, SubReader};
 use oxiflipper_ports::{Files, Folder, Path, Saving};
 use oxiflipper_storage::{Error, File};
 
@@ -28,10 +28,15 @@ pub fn place(path: &str) -> Result<Path<'_>, Error> {
 }
 
 /// All that a file says, and the file to read a recording on from. `bits` gets those of an unknown signal.
-pub async fn read(files: &mut Files<'_>, path: Path<'_>, bits: &mut BinRaw) -> Result<(Saved, File), Trouble> {
+pub async fn read(
+    files: &mut Files<'_>,
+    codes: &dyn Codes,
+    path: Path<'_>,
+    bits: &mut BinRaw,
+) -> Result<(Saved, File), Trouble> {
     let mut file = files.open(path).await?;
     let mut reader = SubReader::new(bits);
-    let flow = files.read_text(&mut file, Place::START, |part| match reader.read(&part) {
+    let flow = files.read_text(&mut file, Place::START, |part| match codes.read(&mut reader, &part) {
         Ok(false) => ControlFlow::Continue(()),
         Ok(true) => ControlFlow::Break(Ok(())),
         Err(error) => {
@@ -42,7 +47,7 @@ pub async fn read(files: &mut Files<'_>, path: Path<'_>, bits: &mut BinRaw) -> R
     if let ControlFlow::Break(Err(trouble)) = flow.await? {
         return Err(trouble);
     }
-    Ok((reader.finish()?, file))
+    Ok((codes.finish(reader)?, file))
 }
 
 /// Puts what changed into a file. It is there once the answer is finished.

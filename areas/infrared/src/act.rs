@@ -12,8 +12,8 @@ use crate::{
     button::{Button, Climate, Kind, Mode},
     keys::{Heard, Keys, Learned, Mark, Names, Purpose, Slot, State},
     screen::{
-        Asked, Does, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Naming, ROOT, SECOND,
-        Screen, Sent, Source, Used, VERTICAL, Write,
+        Again, Asked, Does, EditRow, Goal, HORIZONTAL, Heading, KeyRow, KeysRow, LIBRARIES, Layer, Library, Models,
+        Naming, Pressed, ROOT, SECOND, Screen, Sent, Source, TriedRow, Used, VERTICAL, Write,
     },
     words,
     work::{Edit, How, What, Work},
@@ -22,11 +22,13 @@ use crate::{
 /// A name that a new button may get.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Offer {
-    /// The one that it has now.
+    /// The one that it has now, which is what a library calls it.
     Own,
     Button(Button),
     Climate(Climate),
     Type,
+    /// It only gets a number.
+    NoName,
 }
 
 impl Infrared {
@@ -163,17 +165,36 @@ impl Infrared {
         }
     }
 
+    /// What a held OK sends: how to turn it off, which is what most people take a remote for. A lamp has that on an
+    /// arrow, and so do the other pages of a pad.
+    pub fn turns_off(&self) -> Option<(Button, usize)> {
+        let all = match &self.screen {
+            Screen::Climate { .. } => [Button::Off, Button::TurnOff, Button::Power],
+            Screen::Pad { layer: Layer::First, .. }
+                if self.keys.first(HORIZONTAL).is_none_or(|[one, _]| one != Button::TurnOff) =>
+            {
+                [Button::Power, Button::Off, Button::TurnOff]
+            }
+            _ => return None,
+        };
+        all.into_iter().find_map(|button| Some((button, self.keys.find(button)?)))
+    }
+
     /// Goes to a screen from before.
     pub fn go(&mut self, goal: Goal) -> Step {
         let nothing = Sent::Nothing;
         self.screen = match goal {
             Goal::Leave => return Step::Leave,
             // What waits is still there for whoever comes back from it.
-            Goal::Root(selected) => Screen::Root { selected, waits: (selected == ROOT).then_some(true) },
+            Goal::Root(selected) => {
+                let count = if selected == ROOT { self.keys.count() } else { 0 };
+                Screen::Root { selected, waits: (count > 0).then_some(count) }
+            }
             Goal::Kinds => Self::kinds(if let Keys::Learned(learned) = &self.keys { learned.kind() } else { Kind::Tv }),
             Goal::Learn => Self::listen(if let Keys::Learned(learned) = &self.keys { learned.next() } else { 0 }),
             Goal::Learned => Screen::Learned { selected: 0 },
             Goal::Remote => self.remote(),
+            Goal::Rest => return self.teach(Learned::more_for),
             Goal::Keys(selected) => Screen::Keys { selected, sent: nothing },
             Goal::Details => Screen::Details { scroll: Scroll::default() },
             Goal::Edit(selected) => Screen::Edit { selected },
@@ -183,7 +204,7 @@ impl Infrared {
             Goal::Universal(selected) => Screen::Universal { selected },
             Goal::Library(selected) => Screen::Library { selected },
             Goal::Options(selected) => Screen::Options { selected, is_looking: false },
-            Goal::Tried { at, number } => Screen::Tried { at, number, is_sending: false },
+            Goal::Tried { at, number } => Self::tried(at, number, Models::default()),
         };
         Change::Returned.into()
     }
@@ -200,6 +221,10 @@ impl Infrared {
         Change::Opened.into()
     }
 
+    pub const fn tried(at: usize, number: u32, models: Models) -> Screen {
+        Screen::Tried { at, number, selected: 0, is_sending: false, models }
+    }
+
     pub fn opened(&mut self, screen: Screen) -> Step {
         self.screen = screen;
         Change::Opened.into()
@@ -210,8 +235,19 @@ impl Infrared {
         if self.is_rooted { Goal::Root(row) } else { Goal::Leave }
     }
 
-    pub const fn root_rows(waits: Option<bool>) -> usize {
-        ROOT + matches!(waits, Some(true)) as usize
+    /// What waits has a row, and whoever comes back from it is still there while it is counted.
+    pub const fn root_rows(selected: usize, waits: Option<usize>) -> usize {
+        ROOT + match waits {
+            Some(count) => (count > 0) as usize,
+            None => (selected == ROOT) as usize,
+        }
+    }
+
+    /// Nobody found anything that waits.
+    pub fn nothing_waits(&mut self) {
+        if let Screen::Root { selected, waits: waits @ None } = &mut self.screen {
+            (*selected, *waits) = ((*selected).min(ROOT - 1), Some(0));
+        }
     }
 
     /// What was learned and not saved.
@@ -259,6 +295,7 @@ impl Infrared {
                 let then = *then;
                 return self.reopen(then);
             }
+            Screen::SavedSome => return self.reopen(Goal::Remote),
             Screen::Pad { layer, .. } if Some(*layer) != self.first_layer() => {
                 let layer = self.first_layer().unwrap_or(*layer);
                 self.screen = Screen::Pad { layer, pressed: None };
@@ -269,13 +306,13 @@ impl Infrared {
             Screen::Pad { .. } | Screen::Keys { .. } | Screen::Climate { .. } => self.from,
             Screen::Details { .. } => Goal::Remote,
             Screen::Edit { .. } => Goal::Details,
-            Screen::EditKeys { .. } => Goal::Edit(1),
+            Screen::EditKeys { .. } => EditRow::Button.goal(),
             // What is carried goes back to its place.
             Screen::Order { carried: Some(from), .. } => {
                 self.screen = Screen::Order { selected: *from, carried: None };
                 return Change::Moved.into();
             }
-            Screen::Order { .. } => Goal::Edit(2),
+            Screen::Order { .. } => EditRow::Order.goal(),
             Screen::Key { at, .. } => Goal::EditKeys(*at),
             Screen::Carrier { at, .. } | Screen::KeyDetails { at, .. } | Screen::DeleteKey { at, .. } => Goal::Key(*at),
             Screen::Trying { at, .. } | Screen::NoneWorked { at } | Screen::Tried { at, .. } => {
@@ -287,17 +324,12 @@ impl Infrared {
         self.go(goal)
     }
 
-    /// Out of what went on, to where nothing begins by itself.
+    /// Out of what went on, to where nothing but reading begins by itself.
     pub fn cut_short(&mut self) -> Step {
-        if let (Screen::Learn { .. }, Keys::Learned(learned)) = (&self.screen, &self.keys)
-            && learned.purpose() != Purpose::New
+        if let Screen::Trying { at, sent, models, .. } = &self.screen
+            && self.signals(*at) == 0
         {
-            return self.go(self.from);
-        }
-        if let Screen::Trying { at, sent, .. } = self.screen
-            && self.signals(at) == 0
-        {
-            self.screen = Screen::Tried { at, number: sent.max(1), is_sending: false };
+            self.screen = Self::tried(*at, (*sent).max(1), models.until(*sent));
             return Change::Returned.into();
         }
         let step = self.back();
@@ -342,13 +374,16 @@ impl Infrared {
 
     /// The names that a button may get, by their row.
     pub fn offer(&self, what: Naming, row: usize) -> Option<Offer> {
-        let own = usize::from(matches!(what, Naming::New(_)));
         let named = |learned: &Learned| {
             let climates = learned.free_climates().filter(|_| learned.kind() == Kind::Air).map(Offer::Climate);
-            learned.free_buttons().map(Offer::Button).chain(climates).chain([Offer::Type]).nth(row - own)
+            let (own, no_name) = match what {
+                Naming::New(at) => ((!learned.has_no_name(at)).then_some(Offer::Own), Some(Offer::NoName)),
+                Naming::Key(_) | Naming::Remote(_) => (None, None),
+            };
+            let common = learned.free_buttons().map(Offer::Button).chain(climates);
+            own.into_iter().chain(common).chain([Offer::Type]).chain(no_name).nth(row)
         };
         match (&self.keys, what) {
-            (_, Naming::New(_)) if row == 0 => Some(Offer::Own),
             (Keys::Learned(learned), _) => named(learned),
             (Keys::Saved(names), _) => named(&Learned::more_for(names)),
             (Keys::Library(_) | Keys::Asked(_), _) => None,
@@ -376,17 +411,26 @@ impl Infrared {
 
     /// The names that a new remote may get at first: what it is for, and where it is.
     pub fn offers(&self, source: Source, language: Language) -> [Line; 1 + words::PLACES.len()] {
-        let kind = match (source, &self.keys) {
-            (Source::Learned, Keys::Learned(learned)) => Line::of(learned.kind().file().of(language)),
-            _ => match self.library() {
-                Some(Library { kind: Kind::Any, words, .. }) => Line::of(words.of(language)),
-                Some(library) => Line::of(library.kind.file().of(language)),
-                None => Line::of(self.stem()),
-            },
+        let ours = match (source, &self.keys) {
+            (Source::Learned, Keys::Learned(learned)) => Some(learned.kind().file()),
+            _ => self.library().map(|library| match library.kind {
+                Kind::Any => library.words,
+                kind => kind.file(),
+            }),
+        };
+        let kind = ours.map_or(self.stem(), |words| words.of(language));
+        // In English it comes after the place, and only a name keeps its capital: "Bedroom air", and "Bedroom TV".
+        let is_name = ours.is_none() || kind.bytes().skip(1).any(|letter| !letter.is_ascii_lowercase());
+        let mut rest = kind.chars();
+        let inside = match rest.next() {
+            Some(first) if language == Language::English && !is_name => {
+                Line::from_format(format_args!("{}{}", first.to_ascii_lowercase(), rest.as_str()))
+            }
+            _ => Line::of(kind),
         };
         core::array::from_fn(|at| match at.checked_sub(1).and_then(|at| words::PLACES.get(at)) {
-            Some(place) => Line::from_format(format_args!("{} {}", kind.as_str(), place.of(language))),
-            None => kind.clone(),
+            Some(place) => words::with(*place, inside.as_str(), language),
+            None => Line::of(kind),
         })
     }
 
@@ -533,18 +577,44 @@ impl Infrared {
 
     /// An arrow on a screen that every part has.
     pub fn arrow_any(&mut self, touch: Touch) -> Step {
-        if let Screen::Why { scroll, .. } = &mut self.screen {
-            scroll.touch(touch);
+        match &mut self.screen {
+            Screen::Why { scroll, .. } => scroll.touch(touch),
+            Screen::Problem { heading: Heading::Damaged(_), .. } if touch == Touch::Press(Key::Down) => {
+                return self.tells_why();
+            }
+            _ => {}
         }
         Change::Stay.into()
+    }
+
+    fn tells_why(&mut self) -> Step {
+        let Screen::Problem { trouble, before, .. } = self.screen else { return Change::Stay.into() };
+        self.opened(Screen::Why { trouble, before, scroll: Scroll::default() })
     }
 
     /// OK on a screen that every part has.
     pub fn ok_any(&mut self) -> Step {
         match &self.screen {
-            Screen::Problem { again: Some((write, name)), .. } => {
+            Screen::Problem { again: Some(Again::Save(write, name)), .. } => {
                 let screen = Screen::Writing(*write, name.clone());
                 self.opened(screen)
+            }
+            Screen::Problem { again: Some(Again::Send { key, at }), before, .. } => {
+                let (key, at, before) = (*key, *at, *before);
+                self.go(before);
+                self.sends_again(key, at)
+            }
+            Screen::Problem { again: Some(Again::Name(what, name)), .. } => {
+                let keyboard = match what {
+                    Naming::Remote(_) => Self::keyboard(name.as_str()),
+                    Naming::New(_) | Naming::Key(_) => Self::keyboard_for(name).unwrap_or_else(Self::no_name),
+                };
+                let what = *what;
+                self.opened(Screen::Typing { what, keyboard })
+            }
+            Screen::Problem { heading: Heading::Damaged(at), .. } => {
+                let at = *at;
+                self.teach(|names| Learned::again(names, at))
             }
             // Nothing is sent by that alone: the next key does it.
             Screen::Problem { trouble: Trouble { reason: Reason::PinInUse, .. }, before, .. } => {
@@ -552,15 +622,21 @@ impl Infrared {
                 self.takes_over = true;
                 self.go(before)
             }
-            Screen::Problem { trouble, before, .. } => {
-                let (trouble, before) = (*trouble, *before);
-                if self.is_library_missing() {
-                    return self.back();
-                }
-                self.opened(Screen::Why { trouble, before, scroll: Scroll::default() })
-            }
+            Screen::Problem { .. } if self.is_library_missing() => self.back(),
+            Screen::Problem { trouble: Trouble { line: Some(_), .. }, .. } => self.tells_why(),
             _ => Change::Stay.into(),
         }
+    }
+
+    /// One whole command, as the arrow gave before it. What OK sends for as long as it is down goes out once.
+    fn sends_again(&mut self, key: Key, at: usize) -> Step {
+        match &mut self.screen {
+            Screen::Pad { pressed, .. } => *pressed = Some(Pressed { key, at, is_held: false }),
+            Screen::Climate { pressed, .. } => *pressed = Some(Pressed { key, at, is_held: false }),
+            _ => return Change::Returned.into(),
+        }
+        self.used.button = Some(at);
+        Change::Sent.into()
     }
 
     /// OK on what was learned.
@@ -589,8 +665,10 @@ impl Infrared {
         match &mut self.screen {
             Screen::Pad { pressed, .. } => *pressed = None,
             Screen::Learn { sent, .. } | Screen::Keys { sent, .. } if *sent == Sent::Now => *sent = Sent::Done,
-            Screen::Key { is_sending: is_sending @ true, .. } | Screen::Tried { is_sending: is_sending @ true, .. } => {
-                *is_sending = false;
+            Screen::Key { is_sending: is_sending @ true, .. } => *is_sending = false,
+            // It worked or it did not, and mostly the first one.
+            Screen::Tried { is_sending: is_sending @ true, selected, .. } => {
+                (*is_sending, *selected) = (false, TriedRow::Save as usize);
             }
             _ => return Change::Stay.into(),
         }
@@ -609,7 +687,7 @@ impl Infrared {
             Err(code) => {
                 let before = match &self.screen {
                     Screen::Library { selected } => Goal::Library(*selected),
-                    _ => Goal::Edit(4),
+                    _ => EditRow::Favorite.goal(),
                 };
                 // Here it is the list that is full.
                 if code != ProblemCode::Full
@@ -644,8 +722,8 @@ impl Infrared {
     /// A work came to its end.
     pub fn over(&mut self) -> Step {
         match &mut self.screen {
-            Screen::Root { waits: waits @ None, .. } => {
-                *waits = Some(false);
+            Screen::Root { waits: None, .. } => {
+                self.nothing_waits();
                 Change::Moved.into()
             }
             Screen::Opening { then } => {
@@ -666,9 +744,9 @@ impl Infrared {
                 Change::Moved.into()
             }
             // There may be more of them than a program wanted.
-            Screen::Trying { at, sent, to: Some(_), .. } => {
-                let (at, number) = (*at, (*sent).max(1));
-                self.opened(Screen::Tried { at, number, is_sending: false })
+            Screen::Trying { at, sent, to: Some(_), models, .. } => {
+                let tried = Self::tried(*at, (*sent).max(1), models.until(*sent));
+                self.opened(tried)
             }
             Screen::Trying { at, .. } => {
                 let at = *at;
@@ -708,9 +786,10 @@ impl Infrared {
         let (heading, body, then) = match write {
             Write::New(source) => {
                 self.path = Self::new_path(name);
-                if source == Source::Learned {
-                    self.from = self.out(0);
+                if source != Source::Learned {
+                    return self.opened(Screen::SavedSome);
                 }
+                self.from = self.out(0);
                 (words::SAVED, words::IN_REMOTES, Goal::Remote)
             }
             Write::Learned => {
@@ -742,9 +821,9 @@ impl Infrared {
 
     /// A work did not come to its end. The person goes back to where nothing is lost.
     pub fn fail(&mut self, work: &Work, code: ProblemCode) -> Step {
-        let trouble = self.trouble.take().unwrap_or(Reason::of(code).into());
-        if let Screen::Root { waits: waits @ None, .. } = &mut self.screen {
-            *waits = Some(false);
+        let mut trouble = self.trouble.take().unwrap_or(Reason::of(code).into());
+        if let Screen::Root { waits: None, .. } = self.screen {
+            self.nothing_waits();
             return Change::Moved.into();
         }
         if let Screen::Naming { is_looked_up, .. } = &mut self.screen {
@@ -764,7 +843,15 @@ impl Infrared {
             }
             Screen::Opening { .. } => (words::DOES_NOT_OPEN, self.from),
             Screen::Learn { sent: Sent::Now, .. } => (words::NOT_SENT, Goal::Learn),
-            Screen::Learn { .. } => (words::NOT_READ, if self.keys.count() > 0 { Goal::Learned } else { self.from }),
+            Screen::Learn { .. } => {
+                let before = if self.keys.count() > 0 { Goal::Learned } else { self.from };
+                if (trouble.reason, code) == (Reason::Unsaid, ProblemCode::Failed) {
+                    trouble = Reason::NoEar.into();
+                    (words::NOT_LISTENING, before)
+                } else {
+                    (words::NOT_READ, before)
+                }
+            }
             Screen::Names { source, .. } => (words::NOT_SAVED, Self::made_of(*source)),
             Screen::Writing(write, name) => {
                 let heading = match write {
@@ -772,9 +859,18 @@ impl Infrared {
                     Write::Delete { .. } => words::NOT_DELETED,
                     Write::Rename { .. } | Write::Move { .. } | Write::Carrier { .. } => words::NOTHING_CHANGED,
                 };
-                // Of what is known now it would go wrong again.
-                let is_unsaid = trouble.reason == Reason::Unsaid;
-                let (before, again) = (self.before(*write), is_unsaid.then(|| (*write, name.clone())));
+                let naming = match *write {
+                    Write::New(source) => Some(Naming::Remote(source)),
+                    Write::Rename { at } => Some(Naming::Key(at)),
+                    _ => None,
+                };
+                let (heading, again) = match (trouble.reason, naming) {
+                    (Reason::Unsaid, _) => (heading, Some(Again::Save(*write, name.clone()))),
+                    (Reason::Taken, Some(what)) => (words::IN_USE, Some(Again::Name(what, name.clone()))),
+                    // Of what is known now it would go wrong again.
+                    _ => (heading, None),
+                };
+                let before = self.before(*write);
                 return self.opened(Screen::Problem {
                     heading: Heading::Words(heading.into()),
                     trouble,
@@ -788,13 +884,14 @@ impl Infrared {
                 (words::NOT_SENT, before)
             }
             Screen::Key { at, .. } => (words::NOT_SENT, Goal::Key(*at)),
-            Screen::KeyDetails { at, .. } | Screen::DeleteKey { at, .. } => (words::NOT_READ, Goal::Key(*at)),
+            Screen::KeyDetails { at, .. } => (words::NOT_READ, Goal::Key(*at)),
             Screen::Trying { at, .. } => (words::NOT_SENT, Goal::Library(*at)),
             Screen::Tried { at, number, .. } => (words::NOT_SENT, Goal::Tried { at: *at, number: *number }),
             Screen::Sending { .. } => (words::NOT_SENT, Goal::Leave),
             Screen::Asked(Asked::List { .. } | Asked::Libraries { .. }) => (words::NOT_READ, Goal::Leave),
             Screen::Asked(Asked::Edit(_)) => match self.keys {
                 Keys::Asked(Edit::Insert { .. }) => (words::NOT_SAVED, Goal::Leave),
+                _ if trouble.reason == Reason::Changed => (words::NOT_SAVED, Goal::Leave),
                 _ => (words::NOTHING_CHANGED, Goal::Leave),
             },
             _ => return Change::Stay.into(),
@@ -805,9 +902,22 @@ impl Infrared {
             _ => None,
         };
         let is_broken = matches!(trouble.reason, Reason::Damaged | Reason::NotSendable | Reason::TooLong);
-        let words = if let Reason::NoPower(_) = trouble.reason { words::NO_POWER } else { words };
+        let words = match trouble.reason {
+            Reason::NoPower(_) => words::NO_POWER,
+            Reason::Gone if self.library().is_none() => words::NOT_FOUND,
+            _ => words,
+        };
         let heading = at.filter(|_| is_broken).map_or(Heading::Words(words.into()), Heading::Damaged);
-        self.opened(Screen::Problem { heading, trouble, before, again: None })
+        // What goes out for as long as OK is down is not begun from here: nobody would hold it.
+        let again = match (&self.screen, trouble.reason) {
+            (
+                Screen::Pad { pressed: Some(Pressed { key, at, .. }), .. }
+                | Screen::Climate { pressed: Some(Pressed { key, at, .. }), .. },
+                Reason::Late,
+            ) => Some(Again::Send { key: *key, at: *at }),
+            _ => None,
+        };
+        self.opened(Screen::Problem { heading, trouble, before, again })
     }
 }
 

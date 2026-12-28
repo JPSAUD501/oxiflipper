@@ -125,6 +125,8 @@ mod urgent;
 mod usb;
 #[path = "../src/voice.rs"]
 mod voice;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
@@ -247,31 +249,35 @@ fn start() {
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    let tasks = EXECUTOR.start(interrupt::LCD);
-    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
-    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
-    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    // Not Bluetooth and the modules on the header: the files here take their room, and what they leave is for the stack.
-    tasks.spawn(defmt::unwrap!(begin(shared, keeper, board.identity, board.display, board.keys)));
-
-    tasks.spawn(defmt::unwrap!(count(keeper)));
-    tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
+    let first = begin(board.card, shared, board.identity, board.display, board.keys);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(first));
 }
 
-/// The interface shares things that are only made for one executor.
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
+
+/// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(
+    card: board::Card,
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
     identity: Identity,
     display: display::Wires,
     keys: keys::Wires,
 ) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
+    let keeper = keeper(card, shared);
+    tasks.spawn(defmt::unwrap!(card::run(keeper)));
+    // Not Bluetooth and the modules on the header: the files here take their room, and what they leave is for the stack.
+    tasks.spawn(defmt::unwrap!(count(keeper)));
+    tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
     let around = around(shared, keeper, &identity);
     tasks.spawn(defmt::unwrap!(platform::rooms::run(around.shelves, keeper)));
     let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };

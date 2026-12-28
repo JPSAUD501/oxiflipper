@@ -362,6 +362,10 @@ impl Answering for Answers<'_> {
         hold
     }
 
+    fn missed(&mut self) {
+        oxiflipper_edges::Key::missed(&mut self.slave);
+    }
+
     fn is_fast(&self) -> bool {
         oxiflipper_edges::Key::is_fast(&self.slave)
     }

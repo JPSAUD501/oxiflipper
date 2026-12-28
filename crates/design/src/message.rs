@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    Animation, Drawing, Icon, Portrait,
+    Animation, Drawing, Hold, Icon, Portrait,
     act::{self, Act},
     action::{Action, ROW},
     canvas::{Area, Canvas},
@@ -41,6 +41,10 @@ pub enum Picture<'a> {
     Goes(Scene),
     /// How this ended, for what is over in a moment, such as a file that went into the trash.
     Ended(Ending, Scene),
+    /// Where on the device to hold what this is about, before anything begins. It comes once, and stays.
+    Hold(Hold),
+    /// The same while the device listens, or answers a reader. Waves go in or out.
+    Holding(Hold),
     /// An empty list: our dolphin comes up out of empty water and looks around.
     Dolphin,
     /// For the few other moments in which it comes in, such as the end of a long job.
@@ -144,12 +148,23 @@ impl Picture<'_> {
             }
             // The water ends before the words, and before the line at the foot.
             Self::Dolphin | Self::Act(_) => (room.min(60) - 4, tall.clamp(28, 44) - 1),
+            Self::Hold(_) | Self::Holding(_) => (Hold::WIDTH, Hold::HEIGHT),
             Self::Large(drawing) => (drawing.width(), drawing.height()),
             Self::Moving(animation) => (animation.width(), animation.height()),
             Self::Portrait(_) => Portrait::SIZE,
             Self::Number(number) | Self::Rings(number) => (numerals_width(number), NUMERAL_HEIGHT),
             Self::Pins(_) => (0, 0),
         }
+    }
+
+    /// This one, and then what says it in less room, when there is not enough for it.
+    fn or_smaller(&self) -> impl Iterator<Item = Self> {
+        let smaller = match self {
+            Self::Hold(hold) => Some(hold.small(false)),
+            Self::Holding(hold) => Some(hold.small(true)),
+            _ => None,
+        };
+        [Some(*self), smaller].into_iter().flatten()
     }
 
     /// What goes on, or how it ended, where the picture says so.
@@ -183,6 +198,9 @@ impl Picture<'_> {
             (Some(Happens::Goes(what)), _) => scene::play(canvas, place, middle, what, progress),
             (Some(Happens::Ended(ending, of)), _) => scene::end(canvas, scale, place, middle, ending, of),
             (None, Self::Icon(icon)) => scale.draw(canvas, &canvas.icon(*icon), x, y),
+            (None, Self::Hold(hold) | Self::Holding(hold)) => {
+                hold.draw(&mut canvas.part(area), matches!(self, Self::Holding(_)));
+            }
             (None, Self::Dolphin) => act::look_around(&mut canvas.part(area)),
             (None, Self::Act(act)) => act.draw(&mut canvas.part(area)),
             (None, Self::Large(drawing)) => canvas.draw(drawing, x, y),
@@ -282,14 +300,15 @@ impl Message<'_> {
             area.take_top(heading * LINE);
             canvas.write_target(body, area, align, Weight::Regular);
         };
-        let draw = |canvas: &mut Canvas<'_>, scale, place: Area, middle: i32, size: (i32, i32)| {
-            // Nothing that moves touches the words, or the edge of the display.
-            let place = place.inset(3, 0);
-            self.picture.draw(canvas, scale, place, middle, size, self.progress);
-            if is_found {
-                scene::shine(canvas, scale, place, middle);
-            }
-        };
+        let draw =
+            |canvas: &mut Canvas<'_>, picture: Picture<'_>, scale, place: Area, middle: i32, size: (i32, i32)| {
+                // Nothing that moves touches the words, or the edge of the display.
+                let place = place.inset(3, 0);
+                picture.draw(canvas, scale, place, middle, size, self.progress);
+                if is_found {
+                    scene::shine(canvas, scale, place, middle);
+                }
+            };
         let mut area = canvas.area();
         self.draw_progress(canvas, &mut area);
         // The words matter more than the picture, so a long text gets its place.
@@ -297,41 +316,50 @@ impl Message<'_> {
         if canvas.is_portrait() {
             let room = area.height - lines(alone.width) * LINE;
             let wide = area.width;
-            let size = |scale| self.picture.size(scale, (wide, room - AIR));
-            let Some((scale, left)) = Scale::over(room, |scale| size(scale).1) else {
+            let size = |picture: &Picture<'_>, scale| picture.size(scale, (wide, room - AIR));
+            let fitting = self.picture.or_smaller().find_map(|picture| {
+                let (scale, left) = Scale::over(room, |scale| size(&picture, scale).1)?;
+                Some((picture, scale, left))
+            });
+            let Some((picture, scale, left)) = fitting else {
                 return words(canvas, alone, Align::Center, false);
             };
-            let height = size(scale).1;
+            let size = size(&picture, scale);
+            let height = size.1;
             let place = area.take_top(above(left) + height + AIR);
             let middle = place.y + above(left) + height / 2;
-            draw(canvas, scale, Area { height: place.height - 1, ..place }, middle, size(scale));
+            draw(canvas, picture, scale, Area { height: place.height - 1, ..place }, middle, size);
             return words(canvas, Area { x: alone.x, width: alone.width, ..area }, Align::Center, true);
         }
         // The words begin at the same place on every screen of a kind. A picture gives way before they are close to the
         // lines over and under them, and before it breaks what the heading says.
-        let moves = self.picture.happens(self.progress).is_some();
-        let wide = |scale| match (self.picture, scale) {
-            // It ends in its water, and that is as wide as its place.
-            (Picture::Dolphin | Picture::Act(_), Scale::Huge) => 44,
-            (Picture::Dolphin | Picture::Act(_), Scale::Large) => 36,
-            // What moves needs some room on each side.
-            (_, Scale::Huge) if moves => 44,
-            (_, Scale::Large) if moves => 32,
-            _ => (if scale == Scale::Huge { 40 } else { 28 }).max(self.picture.size(scale, (0, 0)).0 + 6),
-        };
-        let title = |scale| count_lines(self.heading, area.width - wide(scale) - 2, Weight::Bold);
-        for scale in Scale::ALL {
-            let mut beside = area;
-            let place = beside.take_left(wide(scale));
-            let size = self.picture.size(scale, (place.width, area.height));
-            beside.width -= 2;
-            let tall = lines(beside.width) * LINE;
-            let least = if scale == Scale::Huge { (tall + LINE).max(36) } else { tall };
-            if area.height < size.1.max(least) || title(scale) > title(Scale::Large) {
-                continue;
+        for picture in self.picture.or_smaller() {
+            let moves = picture.happens(self.progress).is_some();
+            let wide = |scale| match (picture, scale) {
+                // It ends in its water, and that is as wide as its place.
+                (Picture::Dolphin | Picture::Act(_), Scale::Huge) => 44,
+                (Picture::Dolphin | Picture::Act(_), Scale::Large) => 36,
+                // It has its air in it, and the words stay clear of it.
+                (Picture::Hold(_) | Picture::Holding(_), _) => Hold::WIDTH + 3,
+                // What moves needs some room on each side.
+                (_, Scale::Huge) if moves => 44,
+                (_, Scale::Large) if moves => 32,
+                _ => (if scale == Scale::Huge { 40 } else { 28 }).max(picture.size(scale, (0, 0)).0 + 6),
+            };
+            let title = |scale| count_lines(self.heading, area.width - wide(scale) - 2, Weight::Bold);
+            for scale in Scale::ALL {
+                let mut beside = area;
+                let place = beside.take_left(wide(scale));
+                let size = picture.size(scale, (place.width, area.height));
+                beside.width -= 2;
+                let tall = lines(beside.width) * LINE;
+                let least = if scale == Scale::Huge { (tall + LINE).max(36) } else { tall };
+                if area.height < size.1.max(least) || title(scale) > title(Scale::Large) {
+                    continue;
+                }
+                draw(canvas, picture, scale, place, place.y + place.height / 2, size);
+                return words(canvas, beside, Align::Left, false);
             }
-            draw(canvas, scale, place, place.y + place.height / 2, size);
-            return words(canvas, beside, Align::Left, false);
         }
         words(canvas, alone, Align::Left, false);
     }

@@ -21,7 +21,7 @@ pub struct Room {
     pub device: Device,
     pub jobs: Runner<Work, Found, 2>,
     pub desks: [Desk; 2],
-    pub images: ImageSlot,
+    pub images: ImageSlot<'static>,
     /// How the last job ended.
     pub ending: Cell<Option<Ending>>,
     pub language: Cell<Language>,

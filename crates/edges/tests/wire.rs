@@ -22,6 +22,8 @@ impl Key for Bits {
         self.is_fast
     }
 
+    fn missed(&mut self) {}
+
     fn rose(&mut self, low: u32) -> Option<Hold> {
         self.lows.push(low);
         if self.is_fast {

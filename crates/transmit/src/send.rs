@@ -332,7 +332,7 @@ async fn prepare(
             return Ok((*tuned, Prepared::Wave, 1));
         }
     };
-    let (saved, file) = read(files, place(path)?, bits).await?;
+    let (saved, file) = read(files, codes, place(path)?, bits).await?;
     ready(how, &saved.radio, radio)?;
     let out = match saved.signal {
         Signal::BinRaw => Prepared::Bits,

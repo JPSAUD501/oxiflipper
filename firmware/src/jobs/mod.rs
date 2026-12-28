@@ -4,4 +4,11 @@
 //! these inside of [`Running::run`](oxiflipper_app::Running::run).
 
 pub mod diagnostics;
+pub mod dolphin;
+pub mod files;
+pub mod infrared;
+pub mod login;
+pub mod look;
 pub mod nfc;
+pub mod rfid;
+pub mod update;

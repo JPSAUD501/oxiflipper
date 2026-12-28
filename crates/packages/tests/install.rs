@@ -11,8 +11,8 @@ use std::task::{Context, Poll};
 
 use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
 use oxiflipper_packages::{
-    Agreed, Last, OnCard, Outcome, Own, Place, Ports, RadioStack, Stayed, Walk, Weighed, Yes, hand_over, told, untold,
-    weigh,
+    Agreed, Last, OnCard, Outcome, Own, Place, Ports, RadioStack, Settings, Stayed, Walk, Weighed, Yes, hand_over,
+    told, untold, weigh,
 };
 use oxiflipper_ports::{
     Charge, Desk, Permit, Sheet, Slot,
@@ -120,10 +120,15 @@ impl Room {
 
     /// What the person is told at a start, who then knows it.
     fn start(&mut self) -> Option<Last> {
+        self.start_with(Settings::Kept)
+    }
+
+    fn start_with(&mut self, settings: Settings) -> Option<Last> {
         let journal = Journal::read(&mut self.flipper.chip);
         self.run(async |ports| {
             let card = &mut OnCard::new(ports.card, None);
-            let last = untold(card, ports.machine.chip(), journal.state()).await.expect("a card that is read");
+            let last =
+                untold(card, ports.machine.chip(), journal.state(), settings).await.expect("a card that is read");
             told(card).await.expect("a card that is written");
             last
         })
@@ -181,7 +186,7 @@ fn all_that_speaks_against_a_package_is_known_before_anything_is_written() {
 
     // The rest of a package with another radio stack is as good as any.
     let weighed = room.weigh(&room.put("with radio", &with_radio));
-    assert_eq!(weighed.radio, RadioStack::Stays { there: Some(THERE), brings: [1, 13, 3, 0, 0, 3] });
+    assert_eq!(weighed.package.radio, RadioStack::Stays { there: Some(THERE), brings: [1, 13, 3, 0, 0, 3] });
     assert!(!weighed.against.stops(UNSIGNED));
 
     // Three things at once: other option bytes, a low battery and no room.
@@ -228,6 +233,19 @@ fn an_install_needs_the_battery_and_a_yes_to_all_and_is_told_once_after_it() {
     assert_eq!((last.result, last.folder.as_str()), (Some(Outcome::Done), "update/new"));
     assert!(last.asked.is_some_and(|asked| !asked.by_program));
     assert_eq!(room.start(), None, "it is told twice");
+}
+
+#[test]
+fn settings_that_did_not_come_back_are_told_with_the_end_of_the_update() {
+    let mut room = Room::new(&ours(2, 2 * PAGE));
+    let place = room.put("new", &package(Some(&ours(3, 2 * PAGE)), &[]).files());
+    let weighed = room.weigh(&place);
+    assert_eq!(room.hand_over(&weighed, UNSIGNED), None);
+    room.flipper.is_asked = true;
+    room.flipper.update().expect("an update");
+    let last = room.start_with(Settings::Lost).expect("it is told");
+    assert_eq!((last.result, last.problem), (Some(Outcome::Done), Some(Step::Restore.problem(Reason::Damaged))));
+    assert_eq!(room.start_with(Settings::Lost), None, "it is told twice");
 }
 
 #[test]

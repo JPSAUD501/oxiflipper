@@ -4,25 +4,25 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_packages::{
-    Asker, OnCard, Place, Ports, Word, described, is_too_low, kilobytes, known_speed, leave_word, restart,
+    Agreed, Asker, OnCard, Place, Ports, Stayed, Weighed, Yes, described, hand_over, known_speed, restart, weigh,
 };
 use oxiflipper_ports::{
-    Slot, Stop,
-    machine::{Ask, Chip, Start as Restart, Whole},
+    Stop,
+    machine::{Ask, Start as Restart, Whole},
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Checked, Device, Part, Problem, Reason, Step, Workspace, check, check_files};
-use oxiflipper_updating::{Rest, Speed};
+use oxiflipper_update::{Reason, Step, Workspace};
+use oxiflipper_updating::{Reader, Rest};
 
 use super::until;
 use crate::work::{Found, Recovery, Work};
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+/// What is left to do once nothing speaks against it, and then nothing stops it any more.
+#[allow(clippy::large_enum_variant, reason = "there is one of it, and no heap to put the package in")]
 enum Next {
     Nothing,
-    /// The updater goes on from there.
-    Restart(Rest),
+    HandOver(Weighed, Agreed, Reader),
 }
 
 pub async fn install(
@@ -33,122 +33,98 @@ pub async fn install(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Ending {
-    let next = match until(work, asker, stop, || begin(work, ports, asker, space, tell)).await {
+    let next = match until(work, asker, stop, || begin(work, ports, space, tell)).await {
         Ok(next) => next,
         Err(ending) => return ending,
     };
-    let (Some(permit), Next::Restart(rest)) = (asker.permit, next) else { return Ending::Done };
-    tell.fact(Found::Installing(rest)).await;
-    let whole = Whole::new(ports.machine);
-    match work {
-        Work::Recovery(which) => {
-            let start = match which {
-                Recovery::Chip => Restart::Recovery,
-                Recovery::Ours => Restart::OwnRecovery,
+    let Some(permit) = asker.permit else { return Ending::Done };
+    match next {
+        Next::Nothing => Ending::Done,
+        Next::HandOver(weighed, agreed, reader) => {
+            tell.fact(Found::Installing(weighed.rest)).await;
+            let yes = Yes { permit, agreed, by_program: asker.program.is_some(), reader };
+            let found = match hand_over(ports, &weighed, yes).await {
+                Stayed::Against(against) => Found::Against(against),
+                Stayed::Card(_) => Found::NotBegun(Step::Package.problem(Reason::CardWrite)),
+                Stayed::Machine(_) | Stayed::DidNotStart => return Ending::Failed(ProblemCode::Failed),
             };
-            restart(ports.card, ports.clock, whole.ask(Ask::Restart(start), &mut |_, _| {})).await;
+            tell.fact(found).await;
+            Ending::Done
         }
-        _ => restart(ports.card, ports.clock, whole.install(permit)).await,
     }
+}
+
+/// Until the device gets power, or it is told to stop.
+pub async fn wait_for_cable(ports: Ports<'_>, stop: &Stop) -> Ending {
+    let comes = async || {
+        while !ports.battery.charge().is_charging {
+            ports.clock.sleep(500).await;
+        }
+    };
+    stop.race(comes).await.map_or(Ending::Stopped, |()| Ending::Done)
+}
+
+/// Restarts the device without its firmware. It only comes back when that did not begin.
+pub async fn recover(which: Recovery, ports: Ports<'_>, asker: Asker<'_>, tell: &Tell<'_, Found>) -> Ending {
+    if asker.permit.is_none() {
+        return Ending::Failed(ProblemCode::Refused);
+    }
+    let start = match which {
+        Recovery::Chip => Restart::Recovery,
+        Recovery::Ours => Restart::OwnRecovery,
+    };
+    tell.fact(Found::Installing(Rest::default())).await;
+    let whole = Whole::new(ports.machine);
+    restart(ports.card, ports.clock, whole.ask(Ask::Restart(start), &mut |_, _| {})).await;
     Ending::Failed(ProblemCode::Failed)
 }
 
 async fn begin(
     work: &Work,
     ports: Ports<'_>,
-    asker: Asker<'_>,
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
 ) -> Result<Next, ProblemCode> {
-    let count = |done, total| tell.progress(done, total);
-    let card = &mut OnCard::new(ports.card, Some(&count));
     match work {
-        Work::WaitForCable => {
-            while !ports.battery.charge().is_charging {
-                ports.clock.sleep(500).await;
-            }
+        Work::Check { place } => {
+            _ = look_at(place, Agreed { unsigned: true, other_options: true }, ports, space, tell).await?
         }
-        Work::Check { place } => _ = look_at(card, place, ports, space, tell).await?,
-        Work::Install { place, may_be_unsigned, reader } => {
+        Work::Install { place, agreed, reader } => {
             // Nobody signs a package yet, so all of them need a yes.
-            if !may_be_unsigned {
+            if !agreed.unsigned {
                 return Err(ProblemCode::Refused);
             }
-            if is_too_low(ports.battery.charge()) {
-                tell.fact(Found::BatteryIsLow).await;
-            } else if let Some(Pace { rest, speed }) = look_at(card, place, ports, space, tell).await? {
-                let word = Word {
-                    date: ports.clock.date(),
-                    by_program: asker.program.is_some(),
-                    wants: None,
-                    reader: *reader,
-                    rest,
-                    speed: Some(speed),
-                };
-                if leave_word(card, place, word, ports.own).await.is_err() {
-                    tell.fact(Found::Refused(Step::Package.problem(Reason::CardWrite))).await;
-                    return Ok(Next::Nothing);
-                }
-                return Ok(Next::Restart(rest));
+            if let Some(weighed) = look_at(place, *agreed, ports, space, tell).await? {
+                return Ok(Next::HandOver(weighed, *agreed, *reader));
             }
         }
-        Work::Recovery(_) => return Ok(Next::Restart(Rest::default())),
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(Next::Nothing)
 }
 
-/// First what goes into the flash, and then what the archive has for the card.
-async fn read_all(
-    card: &mut OnCard<'_, '_>,
-    place: &Place,
-    device: &Device,
-    space: &mut Workspace,
-) -> Result<Checked, Problem> {
-    let mut checked = check(card, place.as_str(), device, &mut space.desk()).await?;
-    check_files(card, &mut checked, space).await?;
-    Ok(checked)
-}
-
-/// What the check of a package told about this card.
-struct Pace {
-    rest: Rest,
-    speed: Speed,
-}
-
-/// Reads all of a package, and tells whether it can be installed. It gives nothing when it cannot.
+/// Reads all of a package and writes nothing. It gives it when nothing speaks against it, and tells all that does.
 async fn look_at(
-    card: &mut OnCard<'_, '_>,
     place: &Place,
+    agreed: Agreed,
     ports: Ports<'_>,
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
-) -> Result<Option<Pace>, ProblemCode> {
-    let begun = known_speed(card).await.map_err(card_code)?.unwrap_or_default();
-    tell.fact(Found::Speed(begun)).await;
+) -> Result<Option<Weighed>, ProblemCode> {
+    let told = |done, total| tell.progress(done, total);
+    let card = &mut OnCard::new(ports.card, Some(&told));
+    let speed = known_speed(card).await.map_err(card_code)?.unwrap_or_default();
+    tell.fact(Found::Speed(speed)).await;
+    // The bar needs to know how much there is before the first of it was read.
     let (package, _) = described(card, place, ports.machine.chip()).await.map_err(card_code)?;
-    let load = package.load;
     tell.fact(Found::Package(package)).await;
-    card.count_to(u64::from(load.all()) * 1024);
-    let start = ports.clock.now();
-    let Chip { target, end, options, radio } = ports.machine.chip();
-    let device = Device { target, end, options, radio };
-    let problem = match read_all(card, place, &device, space).await {
-        Err(problem) => problem,
-        Ok(checked) => {
-            // Another firmware puts in its files by itself, and looks for the room then.
-            let free = Slot::new(ports.card).space().await.map_err(card_code)?.free;
-            match checked.room.checked_sub(free).filter(|missing| checked.is_ours && *missing > 0) {
-                Some(missing) => Step::Files.problem(Reason::NoRoom(kilobytes(missing))).with(Part::Resources),
-                None => {
-                    tell.fact(Found::Fits { kilobytes: kilobytes(checked.room) }).await;
-                    let took = u32::try_from(ports.clock.now() - start).unwrap_or(u32::MAX);
-                    let speed = Speed::of(load.all(), took).unwrap_or(begun);
-                    return Ok(Some(Pace { rest: load.at(load.all(), begun, speed), speed }));
-                }
-            }
-        }
-    };
-    tell.fact(Found::Refused(problem)).await;
-    Ok(None)
+    let weighed = weigh(card, ports, place, space).await.map_err(card_code)?;
+    if weighed.against.problem.is_none() && !weighed.against.has_no_updater {
+        tell.fact(Found::Fits { kilobytes: weighed.kilobytes }).await;
+    }
+    if weighed.against.stops(agreed) {
+        tell.fact(Found::Against(weighed.against)).await;
+        return Ok(None);
+    }
+    Ok(Some(weighed))
 }

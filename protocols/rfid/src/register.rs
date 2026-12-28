@@ -16,6 +16,13 @@ impl<const COUNT: usize> Register<[u32; COUNT]> {
     pub const EMPTY: Self = Self { fresh: 0, words: [0; COUNT] };
 }
 
+impl Register<[u32; 2]> {
+    /// As if these bits had come twice.
+    pub const fn twice(bits: u32) -> Self {
+        Self { fresh: 64, words: [bits; 2] }
+    }
+}
+
 impl Register<[u32]> {
     /// Forgets all bits, so that no code is made of two that have something missing between them. This happens at almost
     /// every pulse of a card that is not for this register, so it has to cost nothing.
