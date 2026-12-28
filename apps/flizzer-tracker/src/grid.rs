@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The patterns, row by row, as they are played. With the device flat all four channels are there, and with it upright
-//! two at a time, with more rows and more words.
+//! The patterns, row by row, as they are played. With the device flat all four channels are there. With it upright there
+//! are two at a time, with more rows, air between them, and the step under the cursor in letters of the usual size.
+
+use core::cmp::Ordering;
 
 use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Line, Name, Weight, wrap};
-use oxiflipper_kit::Language;
+use oxiflipper_kit::{Language, Mark, draw_key};
 use oxiflipper_synth::VOICES;
 
 use crate::{
@@ -44,10 +46,11 @@ impl Field {
 }
 
 /// The cursor goes through all fields of all channels.
-#[derive(Clone, Copy, Default)]
+#[derive(Clone, Copy)]
 pub struct Cursor(usize);
 
 impl Cursor {
+    pub const START: Self = Self(0);
     pub const COUNT: usize = Field::ALL.len() * VOICES;
 
     pub const fn channel(self) -> usize {
@@ -153,6 +156,32 @@ const CHANNEL: i32 = 8 * WIDE;
 const LEFT: i32 = 1;
 const HEADER: i32 = LINE;
 
+/// How the rows lie, in each way to hold the device.
+struct Places {
+    /// From one row to the next.
+    high: i32,
+    /// From one channel to the next, and where the first one is.
+    channel: i32,
+    left: i32,
+    /// How many dots of the dark row are over its letters and under them.
+    edge: i32,
+}
+
+impl Places {
+    const FLAT: Self = Self { high: HIGH, channel: CHANNEL, left: LEFT, edge: 1 };
+    /// Two channels leave a dot more between them, so that the last effect of one is no part of the note beside it.
+    const UPRIGHT: Self = Self { high: HIGH + 1, channel: CHANNEL + 1, left: 0, edge: 2 };
+
+    const fn x(&self, channel: usize) -> i32 {
+        self.left + channel as i32 * self.channel
+    }
+}
+
+/// The step under the cursor, one sign beside the other: each has this much, and what belongs together is this far from
+/// the rest.
+const SIGN: i32 = 7;
+const APART: i32 = 2;
+
 fn write(canvas: &mut Canvas<'_>, signs: &[u8], x: i32, y: i32) {
     for (sign, x) in signs.iter().zip((x..).step_by(WIDE as usize)) {
         let dots = letter(*sign);
@@ -174,23 +203,24 @@ impl Grid<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let area = canvas.area();
         if canvas.is_portrait() {
-            const FOOT: i32 = 2 * LINE + 2;
+            const FOOT: i32 = 3 * LINE + 4;
             const LABELS: i32 = HIGH;
             let first = self.cursor.channel() / 2 * 2;
             self.draw_channels(canvas.width() - 24, 2, canvas);
             for side in 0..2 {
-                let place = Area::new(side * CHANNEL, HEADER + 1, CHANNEL - 1, LABELS);
-                write(canvas, &[b'C', b'H', digit(first as u8 + side as u8 + 1)], place.x + 10, place.y);
+                let label = [b'C', b'H', digit((first + side) as u8 + 1)];
+                write(canvas, &label, Places::UPRIGHT.x(side) + 10, HEADER + 1);
             }
             let top = HEADER + LABELS + 2;
             let rows = Area::new(0, top, area.width, area.height - top - FOOT);
-            self.draw_rows(first, 2, &mut canvas.part(rows));
+            self.draw_rows(first, 2, &Places::UPRIGHT, &mut canvas.part(rows));
             canvas.rule(area.height - FOOT);
-            let foot = Area::new(0, area.height - FOOT + 2, area.width, 2 * LINE);
+            let mut foot = Area::new(0, area.height - FOOT + 2, area.width, 3 * LINE + 2);
+            self.draw_step(foot.take_top(LINE + 2), canvas);
             self.draw_words(foot, Align::Center, canvas);
         } else {
             let rows = Area::new(0, HEADER, area.width, area.height - HEADER);
-            self.draw_rows(0, VOICES, &mut canvas.part(rows));
+            self.draw_rows(0, VOICES, &Places::FLAT, &mut canvas.part(rows));
             let mut words = Area::new(46, 0, area.width - 47, LINE);
             if self.player.plays == Plays::Song {
                 self.draw_channels(46, 2, canvas);
@@ -198,15 +228,12 @@ impl Grid<'_> {
             }
             self.draw_words(words, Align::Right, canvas);
         }
-        let place = Line::from_format(format_args!(
-            "{}/{} · {}",
-            self.player.position + 1,
-            self.song.positions(),
-            self.player.row
-        ));
+        let [position, positions, row] =
+            [self.player.position + 1, self.song.positions(), self.player.row].map(u32::from);
+        let place = Line::from_format(format_args!("{position}/{positions} · {row}"));
         // The largest song leaves no room for all three.
         let place = if Weight::Regular.width(place.as_str()) > 38 {
-            Line::from_format(format_args!("{}·{}", self.player.position + 1, self.player.row))
+            Line::from_format(format_args!("{position}·{row}"))
         } else {
             place
         };
@@ -228,8 +255,9 @@ impl Grid<'_> {
     }
 
     /// The row where the song is stays in the middle, and what comes next is under it.
-    fn draw_rows(&self, first: usize, channels: usize, canvas: &mut Canvas<'_>) {
-        let (width, count) = (canvas.width(), canvas.height() / HIGH);
+    fn draw_rows(&self, first: usize, channels: usize, places: &Places, canvas: &mut Canvas<'_>) {
+        let (width, count) = (canvas.width(), canvas.height() / places.high);
+        let edge = places.edge;
         let patterns = self.song.at(self.player.position);
         for line in 0..count {
             let row = i32::from(self.player.row) + line - count / 2;
@@ -237,10 +265,15 @@ impl Grid<'_> {
             if row >= self.song.rows() {
                 break;
             }
-            // Under the dark row there is a dot of air.
-            let y = line * HIGH + i32::from(row > self.player.row);
+            // The dark row needs room for its edge, and a dot of air under it.
+            let y = line * places.high
+                + match row.cmp(&self.player.row) {
+                    Ordering::Less => 0,
+                    Ordering::Equal => edge - 1,
+                    Ordering::Greater => edge,
+                };
             for (at, pattern) in patterns[first..first + channels].iter().enumerate() {
-                let x = LEFT + at as i32 * CHANNEL;
+                let x = places.x(at);
                 let step = self.song.step(*pattern, row);
                 write(canvas, &signs(step), x, y);
                 // Beside a note the line would be a part of its letter.
@@ -251,15 +284,33 @@ impl Grid<'_> {
                 }
             }
             if row == self.player.row {
-                canvas.fill(Area::new(0, y - 1, width, HIGH + 1), Ink::Flip);
-                let channel = LEFT + (self.cursor.channel() - first) as i32 * CHANNEL;
+                canvas.fill(Area::new(0, y - edge, width, 5 + 2 * edge), Ink::Flip);
+                let channel = places.x(self.cursor.channel() - first);
                 // Only the channel counts while it plays.
                 let (start, length) = match self.player.plays {
                     Plays::Song => (0, 8),
                     Plays::Nothing | Plays::Key => self.cursor.field().signs(),
                 };
-                canvas.fill(Area::new(channel + start * WIDE - 1, y, length * WIDE + 1, HIGH - 1), Ink::Flip);
+                let cell = Area::new(channel + start * WIDE - 1, y + 1 - edge, length * WIDE + 1, 3 + 2 * edge);
+                canvas.fill(cell, Ink::Flip);
             }
+        }
+    }
+
+    /// The step under the cursor, large enough to read at a glance.
+    fn draw_step(&self, area: Area, canvas: &mut Canvas<'_>) {
+        let pattern = self.song.at(self.player.position)[self.cursor.channel()];
+        let signs = signs(self.song.step(pattern, self.player.row));
+        // The note, the instrument, the volume and the effect.
+        let x =
+            |at: i32| area.x + 1 + at * SIGN + [3, 4, 5].iter().filter(|start| at >= **start).count() as i32 * APART;
+        for (sign, at) in signs.iter().zip(0..) {
+            let sign = Line::from_format(format_args!("{}", char::from(*sign)));
+            canvas.write(sign.as_str(), x(at) + 3, area.y + 1, Align::Center, Weight::Regular);
+        }
+        if self.player.plays != Plays::Song {
+            let (start, length) = self.cursor.field().signs();
+            canvas.select(Area::new(x(start) - 1, area.y, length * SIGN, LINE));
         }
     }
 
@@ -267,9 +318,13 @@ impl Grid<'_> {
     fn draw_words(&self, area: Area, align: Align, canvas: &mut Canvas<'_>) {
         let words = WORDS.of(self.language);
         if self.player.plays == Plays::Song {
-            let (place, is_two) = (area, area.height > LINE);
-            let hint = if is_two { words.mute_hint } else { words.short_mute_hint };
-            canvas.write_lines(hint, place, align, Weight::Regular);
+            if area.height > LINE {
+                let middle = area.x + area.width / 2;
+                draw_key(canvas, (Mark::Up, words.mute), middle, area.y, Align::Center);
+                draw_key(canvas, (Mark::Down, words.solo), middle, area.y + LINE, Align::Center);
+            } else {
+                draw_key(canvas, (Mark::Ok, words.stop), area.right(), area.y, Align::Right);
+            }
             return;
         }
         let pattern = self.song.at(self.player.position)[self.cursor.channel()];
@@ -300,7 +355,7 @@ impl Grid<'_> {
         } else if step.command() == 0 {
             words.effect
         } else {
-            effects::name(step.command()).map_or(words.effect, |name| name.of(self.language))
+            effects::name(step.command(), self.language).unwrap_or(words.effect)
         };
         canvas.write_lines(text, area, align, Weight::Regular);
     }

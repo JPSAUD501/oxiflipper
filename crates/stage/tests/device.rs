@@ -3,7 +3,7 @@
 //! What an app does with the light, the motor and the light of the display, and what goes back when something else is on
 //! the screen or the app closes.
 
-mod common;
+use crate::common;
 
 use oxiflipper_design::{Content, Fit, HOLD, Key, Touch, Turn, View};
 use oxiflipper_kit::{About, App, Ask, BEATS, Battery, Card, Change, Deed, Glow, Language, NoRandom, Rgb, Scene, With};

@@ -16,7 +16,6 @@ pub struct Words {
     pub nothing: &'static str,
     pub lost: &'static str,
     /// Between the whole part of an amount and its cents.
-    pub point: char,
     pub money: &'static str,
     pub clear: &'static str,
     pub prizes: &'static str,
@@ -35,7 +34,6 @@ pub const WORDS: Both<Words> = Both {
         best_win: "New best",
         nothing: "Nothing alike",
         lost: "Out of money",
-        point: '.',
         money: "Money",
         clear: "Clear",
         prizes: "Prizes",
@@ -60,7 +58,6 @@ pub const WORDS: Both<Words> = Both {
         best_win: "Recorde",
         nothing: "Nenhum par",
         lost: "O dinheiro acabou",
-        point: ',',
         money: "Dinheiro",
         clear: "Zerar",
         prizes: "Prêmios",

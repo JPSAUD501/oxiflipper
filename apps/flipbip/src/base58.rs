@@ -11,9 +11,11 @@ use crate::secret::Secret;
 const LETTERS: &[u8; 58] = b"123456789ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz";
 /// As many bytes as a key of BIP32 has, with the four that check it.
 const MOST: usize = 82;
+/// As many letters as those bytes can take.
+pub const LETTERS_AT_MOST: usize = 112;
 
-/// The parts one after the other, which are at most 78 bytes. A `BYTES` that is too small for them gives no text.
-pub fn text<const BYTES: usize>(parts: &[&[u8]]) -> Secret<BYTES> {
+/// The parts one after the other, which are at most 78 bytes.
+pub fn text(parts: &[&[u8]]) -> Secret<LETTERS_AT_MOST> {
     let mut bytes = Zeroizing::new([0; MOST]);
     let mut count = 0;
     let check = Zeroizing::new(sha256(&[&sha256(parts)]));
@@ -22,8 +24,8 @@ pub fn text<const BYTES: usize>(parts: &[&[u8]]) -> Secret<BYTES> {
         count += 1;
     }
     // The digits come from the last one on.
-    let mut digits = Zeroizing::new([0_u8; BYTES]);
-    let mut from = BYTES;
+    let mut digits = Zeroizing::new([0_u8; LETTERS_AT_MOST]);
+    let mut from = LETTERS_AT_MOST;
     let zeros = bytes[..count].iter().take_while(|byte| **byte == 0).count();
     for byte in &bytes[zeros..count] {
         let mut carry = u32::from(*byte);

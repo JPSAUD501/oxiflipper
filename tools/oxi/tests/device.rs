@@ -27,7 +27,7 @@ fn job(bench: &Bench, device: &Device, operation: &str, arguments: Value, during
         bench.sees(|notice| matches!(notice, Notice::Started { .. }));
         during();
         runs.join().expect("it does not panic").map(|done| match done {
-            Done::Job(job) => job,
+            Done::Job(job) => *job,
             done => panic!("{operation} is a job, and it gave {done:?}"),
         })
     })

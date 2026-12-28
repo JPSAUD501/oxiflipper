@@ -17,6 +17,12 @@ impl Stamp {
     /// What a file gets when nobody knows the time.
     pub const EARLIEST: Self = Self { year: 1980, month: 1, day: 1, hour: 0, minute: 0, second: 0 };
 
+    /// Whether somebody set the clock that this came from. One that nobody did counts from the start of 2000, and
+    /// [`Stamp::EARLIEST`] is before that.
+    pub const fn is_known(self) -> bool {
+        self.year > 2000
+    }
+
     pub(crate) fn packed(self) -> u32 {
         let year = u32::from(self.year.clamp(1980, 2107) - 1980);
         let date = year << 9 | u32::from(self.month) << 5 | u32::from(self.day);

@@ -149,7 +149,8 @@ fn next_word<'a>(text: &mut &'a str) -> Option<&'a str> {
         return None;
     }
     let end = left.bytes().position(ends_word).unwrap_or(left.len());
-    let (word, rest) = left.split_at(end);
+    // An app would carry 3 KB of tables for the panic of `split_at`.
+    let (word, rest) = left.split_at_checked(end)?;
     *text = rest.get(1..).unwrap_or_default();
     Some(word)
 }

@@ -3,7 +3,7 @@
 //! Back stops a program and leads out, whatever goes on. No case is written down here: a person, a program and whoever
 //! does the work each do anything at any moment, on every screen of every area.
 
-use std::{cell::Cell, rc::Rc, thread};
+use std::{cell::Cell, env, rc::Rc, thread};
 
 use oxiflipper_area_files as files;
 use oxiflipper_area_infrared as infrared;
@@ -254,6 +254,8 @@ struct Play {
     shell: Shell<Stage>,
     random: Random,
     now: u32,
+    /// How much time passes from one turn to the next.
+    pace: u32,
     going: Option<Going>,
     beside: Vec<Going>,
     jobs: u32,
@@ -282,6 +284,7 @@ impl Play {
             shell: Shell::new(Stage { system: scene, scene: 0, next, turns: turns.clone() }, settings),
             random: Random(seed),
             now: 0,
+            pace: 10,
             going: None,
             beside: Vec::new(),
             jobs: 0,
@@ -301,7 +304,7 @@ impl Play {
             let is_wanted = self.shell.wants(number);
             assert!(!is_wanted || self.shell.app().place() == going.order.place, "it is for another screen");
             let ending = if !is_wanted {
-                going.takes = going.takes.saturating_sub(10);
+                going.takes = going.takes.saturating_sub(self.pace);
                 (going.takes == 0).then_some(Ending::Stopped)
             } else if self.is_ending {
                 self.go_on(&going.order.work, number)
@@ -325,7 +328,7 @@ impl Play {
         for mut going in core::mem::take(&mut self.beside) {
             let number = going.order.number;
             if !self.shell.wants(number) {
-                going.takes = going.takes.saturating_sub(10);
+                going.takes = going.takes.saturating_sub(self.pace);
                 if going.takes == 0 {
                     self.shell.tell(number, Told::Over(Ending::Stopped));
                     continue;
@@ -436,12 +439,22 @@ impl Play {
     }
 
     fn wait(&mut self, milliseconds: u32) {
-        for _ in 0..milliseconds / 10 {
-            self.now += 10;
+        for _ in 0..milliseconds / self.pace {
+            self.now += self.pace;
             self.shell.tick(self.now);
             self.run();
             self.look_for_what_goes_on();
         }
+    }
+
+    /// Until all that was said is gone. What a key did is over soon, and then the shell is asked as seldom as it allows,
+    /// because most of the time of this test is spent here.
+    fn settle(&mut self) {
+        const SOON: u32 = 500;
+        self.wait(SOON);
+        self.pace = 100;
+        self.wait(Self::SEEN - SOON);
+        self.pace = 10;
     }
 
     /// The screen never says that something goes on when nothing does.
@@ -600,7 +613,7 @@ impl Play {
         self.down(Key::Back);
         self.wait(time);
         self.up(Key::Back);
-        self.wait(Self::SEEN);
+        self.settle();
     }
 
     /// What Back cannot stop comes to its end.
@@ -609,13 +622,13 @@ impl Play {
             && let Some(going) = self.going.take()
         {
             self.shell.tell(going.order.number, Told::Over(Ending::Done));
-            self.wait(Self::SEEN);
+            self.settle();
         }
     }
 
     /// A step that ends by itself may take longer than [`Self::SEEN`], and no key counts right after the one that follows
     /// came.
-    fn settle(&mut self) {
+    fn rest(&mut self) {
         const SETTLED: u32 = 400;
         for _ in 0..10 {
             let before = self.read();
@@ -631,10 +644,10 @@ impl Play {
         /// The deepest way is that into a file of an NFC card, which has nine screens under it.
         const MOST: usize = 16;
         self.is_ending = false;
-        self.wait(Self::SEEN);
+        self.settle();
         for at in 0..MOST {
             self.finish();
-            self.settle();
+            self.rest();
             let before = self.read();
             // The device starts again.
             if self.shell.app().nature().says == Says::Critical {
@@ -667,12 +680,13 @@ fn scenes() -> Vec<Box<System>> {
 
 #[test]
 fn back_stops_a_program_and_leads_out_whatever_goes_on() {
-    const RUNS: u32 = 60;
+    // It is slow, and everybody waits for it, so only CI plays all of them.
+    let runs = if env::var_os("CI").is_some() { 60 } else { 12 };
     // There are many scenes, so each core takes its share of the runs.
     let shares = thread::available_parallelism().map_or(1, |cores| cores.get() as u32);
     thread::scope(|all| {
         for share in 0..shares {
-            all.spawn(move || (share..RUNS).step_by(shares as usize).for_each(play_every_scene));
+            all.spawn(move || (share..runs).step_by(shares as usize).for_each(play_every_scene));
         }
     });
 }

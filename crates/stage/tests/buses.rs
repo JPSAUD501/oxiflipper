@@ -2,9 +2,7 @@
 
 //! Chips that want more than a write and a read, and serial lines that do not talk as nearly everything does.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{

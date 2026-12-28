@@ -12,8 +12,8 @@ mod kind;
 mod score;
 mod words;
 
-use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step};
-use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, Origin, Scene, Step, With};
+use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
+use oxiflipper_kit::{About, App, Both, Card, Change, Clock, Group, Language, NotSaved, Origin, Scene, Step, With};
 use oxiflipper_table::{GAME, Keeper, Kept};
 
 use draw::{draw, name};
@@ -190,11 +190,15 @@ impl App for MultiDice {
                 self.list = Some(step(selected, self.rows(), touch));
                 return Change::Moved;
             }
-            match selected {
+            match within(selected, self.rows()) {
                 0 => {}
                 1 => {
                     (self.score, self.last) = (Score::NEW, None);
                     self.keep(with);
+                }
+                4 => {
+                    self.keep(with);
+                    return NotSaved::tried_again(self.keeper.not_saved().is_none());
                 }
                 _ => return Change::Stay,
             }

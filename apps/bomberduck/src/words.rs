@@ -15,7 +15,6 @@ pub struct Words {
     pub furthest: &'static str,
     pub how_to_play: &'static str,
     pub rules: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -35,7 +34,6 @@ pub const WORDS: Both<Words> = Both {
                 move the duck. OK leaves a bomb, and there can be two of them. A bomb reaches one step to each side. \
                 Nothing breaks a dark wall.\n\nKeep away from your bombs and from the cats. When two cats meet, one is \
                 left: it goes through boxes, and takes more than one bomb.",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         paused: "Em pausa",
@@ -53,6 +51,5 @@ pub const WORDS: Both<Words> = Both {
                 pato. OK deixa uma bomba, e pode haver duas. Ela alcança um passo para cada lado. Nada quebra uma \
                 parede escura.\n\nFique longe das suas bombas e dos gatos. Quando dois gatos se encontram, sobra um: \
                 ele atravessa caixas e aguenta mais de uma bomba.",
-        not_saved: "Não salvo",
     },
 };

@@ -22,7 +22,6 @@ pub struct Words {
     pub easy: &'static str,
     pub hard: &'static str,
     pub change: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -45,7 +44,6 @@ pub const WORDS: Both<Words> = Both {
         easy: "Easy",
         hard: "Hard",
         change: "Change",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         you: "Você",
@@ -66,6 +64,5 @@ pub const WORDS: Both<Words> = Both {
         easy: "Fácil",
         hard: "Difícil",
         change: "Mudar",
-        not_saved: "Não salvo",
     },
 };

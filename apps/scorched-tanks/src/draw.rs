@@ -16,10 +16,12 @@ const TANK: Drawing = drawing! {
     "#########"
     ".#######."
 };
-const SMALL_TANK: Drawing = drawing! {
-    ".##.."
-    "#####"
-    "#####"
+const NARROW_TANK: Drawing = drawing! {
+    "..##..."
+    "..###.."
+    "#######"
+    "#######"
+    ".#####."
 };
 const BANG: Drawing = drawing! {
     "#...#...#"
@@ -56,28 +58,28 @@ const TO_LEFT: Drawing = drawing! {
 /// Where the field is on the display.
 #[derive(Clone, Copy)]
 struct Field {
-    /// How many dots of the field one dot of the display is.
-    scale: i32,
+    /// How many columns of the field are in one of the display.
+    across: i32,
     top: i32,
+    /// Where the words end. What is left of a shot does not go over them.
+    words: i32,
     tank: &'static Drawing<'static>,
 }
 
-const WIDE: Field = Field { scale: 1, top: 0, tank: &TANK };
-/// All of it, half as large. A shot at full power stays in sight over it.
-const TALL: Field = Field { scale: 2, top: 100, tank: &SMALL_TANK };
+const WIDE: Field = Field { across: 1, top: 0, words: 0, tank: &TANK };
+/// Half as wide, with every height as it is, so the hills are steep, and the sky is high enough for nearly any shot.
+const TALL: Field = Field { across: 2, top: 64, words: 62, tank: &NARROW_TANK };
 
 pub fn draw(game: &Game, burst: Option<&Burst>, words: &Words, canvas: &mut Canvas<'_>) {
-    if canvas.is_portrait() {
-        write_tall(game, words, canvas);
-        return TALL.draw(game, burst, canvas);
-    }
+    let (field, write): (_, fn(&Game, &Words, &mut Canvas<'_>)) =
+        if canvas.is_portrait() { (TALL, write_tall) } else { (WIDE, write_wide) };
     // Nothing can be aimed while a shot flies, so all of the sky is for it.
     if !game.is_flying() {
-        write_wide(game, words, canvas);
+        write(game, words, canvas);
     }
-    WIDE.draw(game, burst, canvas);
-    if let Some((x, _)) = game.shot().filter(|(_, y)| *y < 0) {
-        canvas.draw(&ABOVE, x - ABOVE.width() / 2, 1);
+    field.draw(game, burst, canvas);
+    if let Some((x, _)) = game.shot().filter(|(_, y)| field.row(*y) < 0) {
+        canvas.draw(&ABOVE, x / field.across - ABOVE.width() / 2, 1);
     }
 }
 
@@ -149,30 +151,31 @@ impl Field {
                 self.draw_tank(game, side, canvas);
             }
         }
-        for (x, y) in game.trail() {
-            canvas.dot(x / self.scale, self.row(y), Ink::Dark);
+        let sky = if game.is_flying() { 0 } else { self.words };
+        for (x, y) in game.trail().map(|(x, y)| (x / self.across, self.row(y))).filter(|(_, y)| *y >= sky) {
+            canvas.dot(x, y, Ink::Dark);
         }
         if let Some((x, y)) = game.shot() {
-            canvas.fill(Area::new(x / self.scale - 1, self.row(y) - 1, 3, 3), Ink::Dark);
+            canvas.fill(Area::new(x / self.across - 1, self.row(y) - 1, 3, 3), Ink::Dark);
         }
         if let Some(Burst { at: (x, y), .. }) = burst {
-            canvas.draw(&BANG, x / self.scale - BANG.width() / 2, self.row(*y) - BANG.height() / 2);
+            canvas.draw(&BANG, x / self.across - BANG.width() / 2, self.row(*y) - BANG.height() / 2);
         }
     }
 
-    fn row(&self, y: i32) -> i32 {
-        self.top + y.div_euclid(self.scale)
+    const fn row(&self, y: i32) -> i32 {
+        self.top + y
     }
 
     /// The highest of the columns that are one here.
     fn ground(&self, game: &Game, x: i32) -> i32 {
-        let columns = x * self.scale..(x + 1) * self.scale;
+        let columns = x * self.across..(x + 1) * self.across;
         let highest = columns.filter_map(|column| usize::try_from(column).ok()).map(|column| game.ground(column)).min();
         self.row(highest.unwrap_or_default())
     }
 
     fn draw_ground(&self, game: &Game, canvas: &mut Canvas<'_>) {
-        for x in 0..COLUMNS as i32 / self.scale {
+        for x in 0..COLUMNS as i32 / self.across {
             let top = self.ground(game, x);
             // It is a line, so a step is drawn whole, on its lower side.
             let next = |x: i32| if (0..canvas.width()).contains(&x) { self.ground(game, x) } else { top };
@@ -185,7 +188,7 @@ impl Field {
     }
 
     fn draw_tank(&self, game: &Game, side: Side, canvas: &mut Canvas<'_>) {
-        let x = i32::from(game.tank(side).x) / self.scale;
+        let x = i32::from(game.tank(side).x) / self.across;
         let size = Area::new(0, 0, self.tank.width(), self.tank.height());
         let place = Area { x: x - size.width / 2, y: self.ground(game, x) - size.height, ..size };
         // It stands in the ground where that is higher beside it.
@@ -201,7 +204,7 @@ impl Field {
             for step in 0..=steps {
                 let at =
                     |from: i32, to: i32| from + ((to - from) * step * 2 + steps * (to - from).signum()) / (2 * steps);
-                canvas.dot(at(x, to_x) / self.scale, self.row(at(y, to_y)), Ink::Dark);
+                canvas.dot(at(x, to_x) / self.across, self.row(at(y, to_y)), Ink::Dark);
             }
         }
     }
