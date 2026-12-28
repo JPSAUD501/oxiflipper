@@ -281,6 +281,7 @@ impl Flipper {
             Work::Ibutton(ibutton::Work::Use { seconds: 0, .. }) => {
                 return self.act(order, "Door".into(), None);
             }
+            Work::Nfc(nfc::Work::Begin) => {}
             Work::Nfc(nfc::Work::Open { path, .. }) => {
                 let Some(card) = card(path) else { return missing };
                 tell(Found::Nfc(nfc::Found::Card(card)));
