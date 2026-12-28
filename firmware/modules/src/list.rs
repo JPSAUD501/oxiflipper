@@ -17,37 +17,41 @@ impl Listed {
     }
 }
 
-/// Makes everything about the parts from their one list.
+/// Makes everything about the parts from their one list. The library of an area has nothing of the others.
 macro_rules! parts {
     ($(
-        $area:ty, for<$p:lifetime> $ports:ty {
+        $feature:literal, $module:ident::$area:ident, for<$p:lifetime> $ports:ty {
             $($number:literal, $file:literal, |$job:ident| $does:expr;)+
         }
     )+) => {
         $(
-            impl Works for $area {
-                type Ports<$p> = $ports;
-            }
+            #[cfg(any(not(feature = "code"), feature = $feature))]
+            pub use ports::$module::*;
 
-            $(
-                impl Part<$number> for $area {
-                    #[allow(unused_mut, reason = "not every one of them changes what it is lent")]
-                    async fn perform(mut $job: Job<'_, Self>) -> oxiflipper_ui::Ending {
-                        ended(oxiflipper_ports::apart(|| $does).await)
-                    }
+            #[cfg(any(not(feature = "code"), feature = $feature))]
+            const _: () = {
+                impl Works for $area {
+                    type Ports<$p> = $ports;
                 }
 
-                #[cfg(feature = "code")]
-                #[allow(unsafe_code, reason = "a name can be there twice, and the linker says so")]
-                const _: () = {
-                    // `cargo modules` finds the parts by these names.
-                    #[unsafe(export_name = $file)]
-                    static HEAD: Head = Head::new::<$area, $number>();
-                };
-            )+
+                $(
+                    impl Part<$number> for $area {
+                        #[allow(unused_mut, reason = "not every one of them changes what it is lent")]
+                        async fn perform(mut $job: Job<'_, Self>) -> oxiflipper_ui::Ending {
+                            ended(oxiflipper_ports::apart(|| $does).await)
+                        }
+                    }
 
-            // The numbers are those of all parts of the area, from 0 on.
-            const _: () = {
+                    #[cfg(feature = "code")]
+                    #[allow(unsafe_code, reason = "a name can be there twice, and the linker says so")]
+                    const _: () = {
+                        // `cargo modules` finds the parts by these names.
+                        #[unsafe(export_name = $file)]
+                        static HEAD: Head = Head::new::<$area, $number>();
+                    };
+                )+
+
+                // The numbers are those of all parts of the area, from 0 on.
                 let numbers = [$($number),+];
                 assert!(numbers.len() == <$area as oxiflipper_ui::Area>::PARTS as usize);
                 let mut at = 0;
@@ -59,8 +63,9 @@ macro_rules! parts {
         )+
 
         /// All parts that are on the card.
-        pub static LIST: &[Listed] = &[
-            $($(Listed { area: <$area as oxiflipper_ui::Area>::CARD.name, number: $number, file: $file },)+)+
-        ];
+        pub static LIST: &[Listed] = &[$($(
+            #[cfg(any(not(feature = "code"), feature = $feature))]
+            Listed { area: <$area as oxiflipper_ui::Area>::CARD.name, number: $number, file: $file },
+        )+)+];
     };
 }

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "login"))]
+
 use oxiflipper_area_login::job::KeyChip;
 use oxiflipper_ports::{Clock, KeySlot, Keys, NoCipher, Permit, Random};
 use oxiflipper_u2f::{Chip, ChipFault, Slot};

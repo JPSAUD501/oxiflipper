@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "diagnostics"))]
+
 use oxiflipper_area_diagnostics::job::{Ports, ReachPorts};
+pub use oxiflipper_area_diagnostics::{Diagnostics, job as diagnostics};
 use oxiflipper_ports::{
     Card, Clock, Ear, Emitter,
     bench::{Air, Body, Cable, Coil, Inside, Reader},

@@ -4,7 +4,7 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
-    "firmware/program", "firmware/rescue", "firmware/script",
+    "firmware/parts/*", "firmware/program", "firmware/rescue", "firmware/script",
     "tools/budget", "tools/bundle", "tools/crash", "tools/dolphin", "tools/libraries", "tools/modules",
     "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/release",
     "tools/starter",

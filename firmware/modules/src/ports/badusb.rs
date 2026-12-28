@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "badusb"))]
+
 use oxiflipper_area_badusb::Ports;
+pub use oxiflipper_area_badusb::{self as badusb, Badusb};
 use oxiflipper_ports::{Clock, Files, Keyboard, Random};
 
 pub struct BadusbPorts<'p> {

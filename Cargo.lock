@@ -3046,10 +3046,146 @@ dependencies = [
 ]
 
 [[package]]
-name = "oxiflipper-firmware-modules"
+name = "oxiflipper-firmware-badusb"
 version = "0.1.0"
 dependencies = [
  "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-badusb",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-computer"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-computer",
+ "oxiflipper-badusb",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-diagnostics"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-diagnostics",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-files"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-archive",
+ "oxiflipper-area-files",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-find"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-find",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-ibutton"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-signal",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-infrared"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-infrared",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-login"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-login",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-u2f",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-look"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-look",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-theme",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-mods"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-mods",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-modules"
+version = "0.1.0"
+dependencies = [
  "oxiflipper-app",
  "oxiflipper-archive",
  "oxiflipper-area-badusb",
@@ -3068,8 +3204,6 @@ dependencies = [
  "oxiflipper-area-subghz",
  "oxiflipper-area-update",
  "oxiflipper-badusb",
- "oxiflipper-design",
- "oxiflipper-modules",
  "oxiflipper-nfc",
  "oxiflipper-packages",
  "oxiflipper-ports",
@@ -3079,6 +3213,33 @@ dependencies = [
  "oxiflipper-u2f",
  "oxiflipper-ui",
  "oxiflipper-update",
+]
+
+[[package]]
+name = "oxiflipper-firmware-nfc"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-nfc",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-nfc",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-pins"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-pins",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
 ]
 
 [[package]]
@@ -3097,11 +3258,53 @@ dependencies = [
 ]
 
 [[package]]
+name = "oxiflipper-firmware-rfid"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-rfid",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
 name = "oxiflipper-firmware-script"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-modules",
  "oxiflipper-script",
+]
+
+[[package]]
+name = "oxiflipper-firmware-subghz"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-subghz",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-ports",
+ "oxiflipper-ui",
+]
+
+[[package]]
+name = "oxiflipper-firmware-update"
+version = "0.1.0"
+dependencies = [
+ "cortex-m",
+ "oxiflipper-app",
+ "oxiflipper-area-update",
+ "oxiflipper-design",
+ "oxiflipper-modules",
+ "oxiflipper-packages",
+ "oxiflipper-ports",
+ "oxiflipper-protocol",
+ "oxiflipper-ui",
+ "oxiflipper-update",
 ]
 
 [[package]]

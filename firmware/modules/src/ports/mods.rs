@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "mods"))]
+
 use oxiflipper_app::Outbox;
-use oxiflipper_area_mods::{Found, Mods};
+use oxiflipper_area_mods::Found;
+pub use oxiflipper_area_mods::Mods;
 use oxiflipper_ports::{
     Permit,
     mods::{Mods as Shelves, Shelf},

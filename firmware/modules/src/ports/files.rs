@@ -1,8 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+#![cfg(any(not(feature = "code"), feature = "files"))]
+
 use oxiflipper_app::Tell;
 use oxiflipper_archive::WINDOW;
-use oxiflipper_area_files::{Files, Found, Worker};
+pub use oxiflipper_area_files::Files;
+use oxiflipper_area_files::{Found, Worker};
 use oxiflipper_ports::{Card, Clock, Images, Stop, apart};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Ending;

@@ -8,6 +8,7 @@ The module of an area is one of its [parts](areas.md#parts). Loading them runs i
 
 ```sh
 cargo modules                                   # makes all of them, and prints what each takes
+cargo modules ibutton nfc                       # only those of these areas, to see that while you work on them
 cargo modules --example module_test             # also a firmware that can load these, and no others
 scripts/module-test/run.py target/thumbv7em-none-eabihf/release/examples/module_test EMULATOR
 cargo budget badusb                             # which crates one is made of
@@ -18,16 +19,16 @@ scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_
 
 ## To add a part
 
-Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports), and each takes its own of it:
+Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once its name and what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports), and each takes its own of it:
 
 ```rust
-Badusb, for<'p> BadusbPorts<'p> {
+"badusb", badusb::Badusb, for<'p> BadusbPorts<'p> {
     0, "badusb.mod", |job| badusb::work(job.work, job.ports.files, job.ports.random, job.stop, &job.tell);
     1, "badusb-script.mod", |job| badusb::work_script(job.work, job.permit, job.ports.script(), job.held, job.stop, &mut job.change, &job.tell);
 }
 ```
 
-A new area also goes in the `Cargo.toml` beside it, and nothing else has to know. The lines are checked against `Area::PARTS`. The tool, the budget and the update find the parts by themselves, and the firmware asks with `Listed::of`, which has nothing for an area whose code is in flash.
+A new area also has a file in `ports`, a line in the `Cargo.toml` beside the list, and a package in [`firmware/parts`](../../firmware/parts) with the same name: that is one `Cargo.toml`, which names what the file in `ports` uses. What is forgotten there does not compile, or `cargo modules` says which part nobody makes. Nothing else has to know. The lines are checked against `Area::PARTS`. The tool, the budget and the update find the parts by themselves, and the firmware asks with `Listed::of`, which has nothing for an area whose code is in flash.
 
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
@@ -51,7 +52,11 @@ An area in which each thing fits in one part leaves `is_one_job` alone.
 
 ## How they are made
 
-All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made smaller than the firmware (`opt-level = "z"`), because they share the RAM with what is open and wait for a person.
+Each area is compiled into a static library of its own, and the linker takes each part out of that by its name. So another part costs the time to link it, a part has nothing of the others but what it uses too, and a change to one area makes only the parts of that one again. The packages in [`firmware/parts`](../../firmware/parts) have no source. All of them compile the one of `firmware/modules`, in which everything about an area is behind a feature with its name, and the firmware has that same crate with every area. They are packages and not only features of one, because cargo compiles the packages of one call beside each other, and features one after the other.
+
+One rustc makes a library, on one processor, with up to 1 GB of memory for the largest. As many run beside each other as `CARGO_BUILD_JOBS` says, so set that on a computer with little memory. What all areas share, such as `design`, makes all of them again when it changes. [`tools/modules`](../../tools/modules/src/parts.rs) does not write again what is the same as before, so nothing that depends on it is built again. When it is asked for some areas only, it writes nothing that a firmware is made with: the number of a build comes from all parts.
+
+The parts are made smaller than the firmware (`opt-level = "z"`), because they share the RAM with what is open and wait for a person.
 
 ## The script engine
 
