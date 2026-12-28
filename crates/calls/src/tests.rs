@@ -131,7 +131,14 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
     }
     let facts = [Fact::new("Modo", "Frio"), Fact { name: "Vento", value: LONG, sideways: true }];
     for pressed in [Some(Key::Up), None] {
-        say(Content::Value(Value { number: "23", facts: &facts, state: "Ligado", sends: true, pressed }));
+        say(Content::Value(Value {
+            number: "23",
+            facts: &facts,
+            state: "Ligado",
+            is_off: false,
+            sends: true,
+            pressed,
+        }));
     }
     let mut dial = Dial::new("433.92");
     dial.press(Key::Right);
@@ -521,7 +528,7 @@ fn what_version_1_says_stays_as_it_is() {
         [each_event(), each_news(), each_request(), each_did(), screens, vec![card], nfc::each_answer()].map(hash);
     assert_eq!(
         found,
-        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "76f0d650", "0d881fa3", "8e319559"],
+        ["7c8b9fbe", "a0194ae1", "f5df5317", "e5f3ff60", "ab4ce60a", "0d881fa3", "8e319559"],
         "what it hears, is told, asks for, did and shows, its card, and what it is answered"
     );
 }

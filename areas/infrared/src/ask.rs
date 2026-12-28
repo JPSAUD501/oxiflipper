@@ -13,7 +13,7 @@ use crate::{
     Gave, Held, Infrared, Options, REMOTE,
     button::Kind,
     keys::{Keys, Learned, Names},
-    screen::{Asked, Screen, Wanted},
+    screen::{Asked, Models, Screen, Wanted},
     work::{Edit, Given, HearAs, How, Lengths, ROWS, Which},
 };
 
@@ -141,7 +141,7 @@ impl Infrared {
                 if to.is_some_and(|to| to < from) {
                     return Err(ProblemCode::Invalid);
                 }
-                self.screen = Screen::Trying { at: 0, from, sent: from - 1, to, model: Line::default() };
+                self.screen = Screen::Trying { at: 0, from, sent: from - 1, to, models: Models::default() };
                 self.points_to(asked.path)?;
                 self.keys = Keys::Library(Names::of_group(name(asked.button)?));
             }

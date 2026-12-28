@@ -121,6 +121,7 @@ impl Page for Rfid {
             number: number.as_str(),
             facts: if is_on { &facts } else { &facts[..1] },
             state: sight.say(if is_on { Both("On", "Ligado") } else { Both("Off", "Desligado") }),
+            is_off: false,
             // While it is on, each change goes out as it is made.
             sends: is_on,
             pressed: self.pressed,

@@ -535,7 +535,7 @@ impl App for Ticking {
                 return to.view("test", &View { action, ..View::new(Name("Room"), Content::Graph(graph)) });
             }
             Shows::Value => {
-                let value = Value { number, facts: &[], state: "", sends: true, pressed: None };
+                let value = Value { number, facts: &[], state: "", is_off: false, sends: true, pressed: None };
                 return to.view("test", &View { action, ..View::new(Name("Room"), Content::Value(value)) });
             }
             Shows::Title => {

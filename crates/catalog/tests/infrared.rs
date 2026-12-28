@@ -491,6 +491,11 @@ impl Port {
         port
     }
 
+    /// What was learned and not saved, as it is on the card.
+    fn draft(&self) -> String {
+        self.world.file("infrared/.draft.ir").expect("it is on the card while it listens")
+    }
+
     /// How many rows of the screen say that they are done.
     fn rows_chosen(&mut self) -> usize {
         self.device.shell.look(0).lend(|screen| match screen.content {
@@ -669,12 +674,30 @@ fn an_air_conditioner_is_a_number_that_goes_up_and_down() {
     port.wait(3000);
     assert!(port.device.screen() == "infrared.remote.air" && port.read().contains("64°"), "{}", port.read());
     port.press(&[Key::Up]);
-    assert!(port.read().contains("73°") && port.read().contains("Sent: on"), "{}", port.read());
-    // The first thing that is there to choose is how to turn it off.
-    port.press(&[Key::Ok, Key::Ok, Key::Back]);
+    assert!(port.read().contains("73°") && port.read().contains("Sent"), "{}", port.read());
+    // It is turned off once, however long OK is down.
+    port.press_for(Key::Ok, 5000);
     assert!(port.read().contains("73°") && port.read().contains("Sent: off"), "{}", port.read());
     port.press(&[Key::Right]);
     assert_eq!(port.messages(), [0x17, 0x01, 0x27].map(nec));
+}
+
+/// A lamp has both on its arrows already.
+#[test]
+fn a_held_ok_turns_off_what_no_arrow_does() {
+    for (names, sent) in
+        [(["Vol_up", "Power"], Some(1)), (["Vol_up", "Off"], Some(1)), (["Power_on", "Power_off"], None)]
+    {
+        let mut port = Port::new();
+        let one = |(at, name): (usize, &str)| {
+            format!("#\nname: {name}\ntype: parsed\nprotocol: NEC\naddress: 04 00 00 00\ncommand: 0{at} 00 00 00\n")
+        };
+        let all: String = names.into_iter().enumerate().map(one).collect();
+        port.world.put(ON_CARD, &format!("Filetype: IR signals file\nVersion: 1\n{all}"));
+        open(&mut port);
+        port.press_for(Key::Ok, 3000);
+        assert_eq!(port.messages(), sent.map(nec).into_iter().collect::<Vec<_>>(), "{names:?}");
+    }
 }
 
 /// Power is one press away for whoever turned the TV on before.
@@ -893,11 +916,11 @@ fn a_program_sends_what_is_not_saved_and_tries_a_library() {
     // The person can send that one again, and look at the rest of the library.
     assert_eq!(port.device.screen(), "infrared.tried");
     port.world.forget();
-    port.press(&[Key::Ok, Key::Right, Key::Ok]);
+    port.press(&[Key::Ok, Key::Down, Key::Down, Key::Right, Key::Up, Key::Up, Key::Up, Key::Ok, Key::Down, Key::Down]);
     // One that is held goes on, and nothing goes out for that.
     port.press_for(Key::Right, 1000);
     port.press_for(Key::Left, 3000);
-    port.press(&[Key::Ok]);
+    port.press(&[Key::Up, Key::Up, Key::Up, Key::Ok]);
     let tried = |command, address| Message::new(Protocol::Nec, address, command).expect("it fits");
     assert_eq!(port.messages(), [tried(1, 1), tried(2, 7), tried(1, 1)]);
     port.press(&[Key::Back]);
@@ -982,7 +1005,7 @@ fn a_program_changes_only_the_remote_that_it_read() {
     let before = port.world.file(ON_CARD);
     port.ask_for(&delete("Mute", first)).expect("nothing goes on");
     port.wait(500);
-    assert!(port.read().contains("The file is another by now"), "{}", port.read());
+    assert!(port.read().contains("The file changed on the card"), "{}", port.read());
     assert_eq!(port.world.file(ON_CARD), before);
 }
 
@@ -1132,15 +1155,15 @@ fn a_remote_is_learned_and_saved_and_opens_again() {
     port.press(&[Key::Back]);
     port.choose("Save");
     assert_eq!(port.device.screen(), "infrared.name");
-    assert!(!port.read().contains("\"TV\"") && port.read().contains("TV Bedroom"), "{}", port.read());
-    port.choose("TV Bedroom");
+    assert!(!port.read().contains("\"TV\"") && port.read().contains("Bedroom TV"), "{}", port.read());
+    port.choose("Bedroom TV");
     port.wait(2000);
-    assert!(port.device.screen() == "infrared.remote" && port.read().contains("TV Bedroom"), "{}", port.read());
+    assert!(port.device.screen() == "infrared.remote" && port.read().contains("Bedroom TV"), "{}", port.read());
     port.world.forget();
     port.press(&[Key::Up]);
     assert_eq!(port.messages(), [panasonic(0x1C)]);
     assert_eq!(port.world.file(ON_CARD).as_deref(), Some(FILE), "no other remote changed");
-    let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
+    let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
     let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
     assert_eq!(names, ["Power", "Vol_up", "Vol_dn"]);
 }
@@ -1154,20 +1177,23 @@ fn a_button_that_a_library_knows_has_its_name() {
     let index = oxiflipper_libraries::index(sound.as_bytes()).expect("it is a library");
     port.world.put_bytes("infrared/assets/audio.ir.index", &index);
     port.press(LEARN_ANY);
-    for (case, name) in [("decoder_input1", "Surround"), ("decoder_input2", "Volume +"), ("decoder_input3", "Kaseikyo")]
-    {
+    for (case, name) in [("decoder_input1", "Surround"), ("decoder_input2", "Volume +"), ("decoder_input3", "Power")] {
         port.hear(&format!("test_kaseikyo {case}"));
         port.wait(1000);
         assert_eq!(port.device.screen(), "infrared.key.name");
         assert!(port.read().contains(name), "{}", port.read());
-        // To go back keeps the first row.
-        port.press(&[if name == "Surround" { Key::Back } else { Key::Ok }]);
+        // To go back keeps what a library calls it. Without one it is the last row that gives it no name.
+        port.press(match name {
+            "Surround" => &[Key::Back],
+            "Power" => &[Key::Up, Key::Ok],
+            _ => &[Key::Ok],
+        });
         assert_eq!(port.device.screen(), "infrared.learn");
     }
     port.wait(500);
     let draft = port.world.file("infrared/.draft.ir").expect("it is on the card");
     let names: Vec<_> = draft.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
-    assert_eq!(names, ["Surround", "Vol_up", "Kaseikyo 170"]);
+    assert_eq!(names, ["Surround", "Vol_up", "Button 1"]);
 }
 
 /// The card is slower than a person who goes from one button of a remote to the next.
@@ -1197,7 +1223,7 @@ fn what_was_learned_and_not_saved_waits() {
         port.hear_lengths(&long(start));
         assert_eq!(port.device.screen(), "infrared.key.name", "{}", port.read());
         port.wait(1000);
-        port.press(&[Key::Ok]);
+        port.press(&[Key::Up, Key::Ok]);
     }
     let draft = port.world.file(DRAFT).expect("it is on the card while it listens");
     for mut port in [port, Port::new()] {
@@ -1209,7 +1235,7 @@ fn what_was_learned_and_not_saved_waits() {
         }
         port.wait(500);
         assert_eq!(port.device.screen(), "infrared");
-        port.choose("Buttons");
+        port.choose("Unsaved");
         port.wait(500);
         assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 4 buttons"), "{}", port.read());
         port.press(&[Key::Back]);
@@ -1221,11 +1247,11 @@ fn what_was_learned_and_not_saved_waits() {
         port.hear("test_kaseikyo decoder_input3");
         port.press(&[Key::Back]);
         port.choose("Save");
-        port.choose("TV Bedroom");
+        port.choose("Bedroom TV");
         port.wait(2000);
-        let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
+        let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
         let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
-        assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "RAW 699 #1", "RAW 699 #2"]);
+        assert_eq!(names, ["Power", "Vol_up", "Vol_dn", "Button 1", "Button 2"]);
         for start in [300, 1500] {
             let lengths: Vec<_> = long(start).iter().map(u32::to_string).collect();
             assert!(saved.contains(&format!("\ndata: {}\n", lengths.join(" "))));
@@ -1234,7 +1260,7 @@ fn what_was_learned_and_not_saved_waits() {
         assert!(port.world.plays().is_empty());
         port.press(&[Key::Back]);
         port.wait(500);
-        assert!(port.device.screen() == "infrared" && !port.read().contains("Buttons"), "{}", port.read());
+        assert!(port.device.screen() == "infrared" && !port.read().contains("Unsaved"), "{}", port.read());
     }
 }
 
@@ -1250,7 +1276,7 @@ fn new_buttons_that_wait_go_to_their_remote() {
     assert_eq!(port.device.screen(), "home.favorites");
     port.press(&[Key::Ok]);
     port.wait(500);
-    port.choose("Buttons");
+    port.choose("Unsaved");
     port.wait(500);
     assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 1 new"), "{}", port.read());
     port.choose("Save");
@@ -1267,17 +1293,17 @@ fn a_card_that_goes_while_it_saves_costs_nothing() {
     port.press(&[Key::Back]);
     port.choose("Save");
     port.world.pull_out_the_card();
-    port.choose("TV Office");
+    port.choose("Office TV");
     assert!(port.read().contains("No SD card"), "{}", port.read());
     port.world.put_in_the_card(&mut port.device);
     port.wait(1000);
     // Nothing is saved by that alone.
-    assert_eq!((port.device.screen().as_str(), port.world.file("infrared/TV Office.ir")), ("infrared.learned", None));
+    assert_eq!((port.device.screen().as_str(), port.world.file("infrared/Office TV.ir")), ("infrared.learned", None));
     port.choose("Save");
-    port.choose("TV Office");
+    port.choose("Office TV");
     port.wait(2000);
     assert_eq!(port.device.screen(), "infrared.remote");
-    assert!(port.world.file("infrared/TV Office.ir").is_some_and(|saved| saved.contains("Kaseikyo")));
+    assert!(port.world.file("infrared/Office TV.ir").is_some_and(|saved| saved.contains("Kaseikyo")));
 }
 
 #[test]
@@ -1300,7 +1326,7 @@ fn a_remote_is_edited_and_the_rest_of_the_file_stays() {
     assert!(port.device.screen() == "infrared.key" && port.read().contains("Input"), "{}", port.read());
     port.choose("Delete");
     port.wait(1000);
-    assert!(port.read().contains("Input, NEC 04 09"), "{}", port.read());
+    assert!(port.read().contains("Input"), "{}", port.read());
     port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "infrared.key");
     port.choose("Delete");
@@ -1396,28 +1422,38 @@ fn find_by_trying(index: Option<&[u8]>) {
     assert_eq!(port.device.screen(), "infrared.universal");
     port.press(&[Key::Ok]);
     port.wait(500);
-    // One signal that two of them share is one.
-    assert!(port.device.screen() == "infrared.universal.keys" && port.read().contains("\"2\""), "{}", port.read());
+    assert_eq!(port.device.screen(), "infrared.universal.keys");
     assert!(port.world.plays().is_empty(), "it waits for the person");
     // The second one goes out, and the TV answers.
     port.device.press_for(Key::Ok, 50, &mut |device| port.world.run(device));
     assert_eq!(port.device.screen(), "infrared.trying");
+    // One signal that two of them share is one.
+    assert!(port.read().contains("of 2"), "{}", port.read());
     assert!(["One", "Two", "Three"].iter().any(|model| port.read().contains(model)), "{}", port.read());
     port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "infrared.tried");
     let tried = |command, address| Message::new(Protocol::Nec, address, command).expect("it fits");
     assert_eq!(port.messages().last(), Some(&tried(2, 7)));
     port.world.forget();
-    port.press(&[Key::Right, Key::Ok]);
+    port.press(&[Key::Down; 3]);
+    port.press(&[Key::Right, Key::Up, Key::Up, Key::Up, Key::Ok]);
     assert_eq!(port.messages(), [tried(2, 7)]);
 
-    // All that is of the same TV comes with it.
-    port.press(&[Key::Up]);
-    port.choose("TV Bedroom");
+    // After the test the next OK saves it, and all that is of the same TV comes with it.
+    port.wait(1000);
+    port.press(&[Key::Ok]);
+    port.choose("Bedroom TV");
     port.wait(2000);
-    let saved = port.world.file("infrared/TV Bedroom.ir").expect("it is on the card");
+    let saved = port.world.file("infrared/Bedroom TV.ir").expect("it is on the card");
     let three = LIBRARY.split_once("# Model: Three\n#\n").expect("it is there").1;
     assert_eq!(saved, format!("Filetype: IR signals file\nVersion: 1\n#\n{three}"));
+    // The person is told once that the rest can be learned, and goes to the remote from there.
+    assert_eq!(port.device.screen(), "infrared.done");
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert_eq!(port.device.screen(), "infrared.learn", "{}", port.read());
+    port.press(&[Key::Back]);
+    port.wait(1000);
     assert_eq!(port.device.screen(), "infrared.remote");
 }
 
@@ -1457,7 +1493,7 @@ fn trying_goes_on_where_it_stopped() {
     assert_eq!(port.device.screen(), "infrared.tried");
     port.wait(1000);
     port.world.forget();
-    port.press(&[Key::Down]);
+    port.choose("No, go on");
     port.wait(1000);
     assert_eq!(port.device.screen(), "infrared.trying.none");
     assert_eq!(port.messages(), [Message::new(Protocol::Nec, 7, 2).expect("it fits")]);
@@ -1780,7 +1816,10 @@ fn half_of_a_signal_is_no_part_of_the_next_one() {
     // The same area, with what it holds.
     port.press(&[Key::Ok]);
     port.hear_lengths(&[900; 9]);
-    assert!(port.read().contains("9 timings"), "{}", port.read());
+    port.wait(1000);
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert!(port.draft().ends_with("\ndata: 900 900 900 900 900 900 900 900 900\n"), "{}", port.draft());
 }
 
 /// Three keys at once, and OK is up again before what it did had its turn.
@@ -1952,12 +1991,12 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.hear_lengths(&[&lengths[..], &[500, 500]].concat());
     assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Just a quick tap", 0));
     port.hear_lengths(&lengths);
-    // Nobody asked for this one, so it needs a name, and the one that it has will do.
+    // Nobody asked for this one, so it needs a name, and the first one is what most people learn first.
     assert_eq!((title(&mut port).as_str(), port.device.screen().as_str()), ("Which button?", "infrared.key.name"));
     port.wait(1000);
     port.press(&[Key::Ok]);
     assert_eq!((title(&mut port).as_str(), port.rows_chosen()), ("Point and press", 1));
-    assert!(port.read().contains("RAW 1023"));
+    assert!(port.read().contains("Power"));
     // The same button once more, as a receiver hears it, is not another one.
     port.hear_lengths(&lengths.iter().map(|length| length + length / 10).collect::<Vec<_>>());
     assert_eq!(port.rows_chosen(), 1);
@@ -1976,7 +2015,12 @@ fn a_signal_that_no_protocol_knows_is_learned_whole_and_sent_again() {
     port.press(&[Key::Back, Key::Back]);
     port.press(&[Key::Ok, Key::Ok]);
     port.hear_lengths(&[900; 9]);
-    assert!(port.read().contains("9 timings"), "{}", port.read());
+    port.wait(1000);
+    port.press(&[Key::Ok, Key::Up]);
+    port.world.forget();
+    port.press_for(Key::Ok, HOLD);
+    let plays = port.world.plays();
+    assert!(plays[0].pulses[1..9].iter().all(|pulse| pulse.length() == 900), "{:?}", plays[0].pulses);
 }
 
 #[test]
@@ -1992,7 +2036,10 @@ fn what_it_listens_for_changes_while_it_listens() {
     port.press(&[Key::Ok]);
     port.hear("test_kaseikyo decoder_input1");
     assert_eq!(port.device.screen(), "infrared.key.name");
-    assert!(port.read().contains("99 timings"), "{}", port.read());
+    port.wait(1000);
+    port.press(&[Key::Ok]);
+    port.wait(1000);
+    assert!(port.draft().contains("\ntype: raw\n"), "{}", port.draft());
 }
 
 #[test]
@@ -2058,7 +2105,7 @@ fn a_program_picks_too() {
         assert_eq!(port.device.shell.choose(look.revision(), node.expect(words)), Ok(()), "{words}");
         port.run();
     };
-    choose(&mut port, "Saved ones");
+    choose(&mut port, "Saved");
     assert_eq!(port.device.screen(), "files.pick");
     choose(&mut port, "TV.ir");
     assert_eq!(port.device.screen(), "infrared.remote");

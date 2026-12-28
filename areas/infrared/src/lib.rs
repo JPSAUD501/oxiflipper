@@ -244,7 +244,7 @@ impl Area for Infrared {
             | Screen::Tried { is_sending: true, .. }
             | Screen::Pad { pressed: Some(Pressed { is_held: true, .. }), .. } => Says::SendingWhileHeld,
             Screen::Learn { .. } => Says::Signal(Signal::Working),
-            Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } => {
+            Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } | Screen::SavedSome => {
                 Says::Signal(Signal::Done)
             }
             Screen::Sending { .. } | Screen::Trying { .. } => Says::Signal(Signal::Sending),
@@ -310,7 +310,7 @@ impl Area for Infrared {
                 *is_sending = false;
             }
             Screen::Learn { sent: sent @ Sent::Now, .. } => *sent = Sent::Nothing,
-            Screen::Root { waits: waits @ None, .. } => *waits = Some(false),
+            Screen::Root { waits: None, .. } => self.nothing_waits(),
             Screen::Naming { is_looked_up: is_looked_up @ false, .. } => *is_looked_up = true,
             Screen::Options { is_looking: is_looking @ true, .. } => *is_looking = false,
             Screen::Learn { .. } if self.keys.count() > 0 => {
@@ -446,6 +446,7 @@ impl Area for Infrared {
             | Screen::Universal { .. }
             | Screen::Options { .. }
             | Screen::Opening { .. }
+            | Screen::SavedSome
             | Screen::Done { .. } => false,
             _ => matches!(self.keys, Keys::Learned(_)) && self.keys.count() > 0,
         }
@@ -504,8 +505,8 @@ impl Infrared {
                     names.push(name.as_str(), Mark::Group(count));
                 }
             }
-            (Found::Waits, Screen::Root { waits, .. }, _) => {
-                *waits = Some(true);
+            (Found::Waits(count), Screen::Root { waits, .. }, _) => {
+                *waits = Some(count);
                 return Change::Moved.into();
             }
             (Found::Module(is_there), ..) => self.has_module = Some(is_there),
@@ -519,17 +520,13 @@ impl Infrared {
             (Found::Kept { name, heard }, Screen::Opening { .. }, Keys::Learned(learned)) => {
                 learned.take(name.as_str(), heard);
             }
-            (
-                Found::Looks(new),
-                Screen::Key { looks, .. } | Screen::KeyDetails { looks, .. } | Screen::DeleteKey { looks, .. },
-                _,
-            ) => {
+            (Found::Looks(new), Screen::Key { looks, .. } | Screen::KeyDetails { looks, .. }, _) => {
                 *looks = Some(new);
                 return Change::Moved.into();
             }
             (Found::Name(name), ..) => return self.was_found(&name),
-            (Found::Model(name), Screen::Trying { model, .. }, _) => {
-                *model = name;
+            (Found::Model(name), Screen::Trying { sent, models, .. }, _) => {
+                models.change(name, *sent + 1);
                 return Change::Progress.into();
             }
             (Found::Row(row), ..) => self.gave.add(row.as_str()),
@@ -559,7 +556,7 @@ impl Infrared {
                 if self.gave.operation == Some(Operation::InfraredListen) {
                     self.gave.add(learned.row(slot, heard).as_str());
                 }
-                return self.was_heard(slot);
+                return self.was_heard(slot, language);
             }
             (found, Screen::Learn { wrong, .. }, _) => {
                 let words = match found {

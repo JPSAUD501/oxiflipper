@@ -72,7 +72,14 @@ impl FlipBip {
                 let count = Fact { name: words.rolled, value: count.as_str(), sideways: true };
                 let last = if rolls.count() == 0 { "−" } else { rolls.last() };
                 let facts = [count, Fact::new(words.last, last)];
-                let value = Value { number: face.as_str(), facts: &facts, state: "", sends: false, pressed: None };
+                let value = Value {
+                    number: face.as_str(),
+                    facts: &facts,
+                    state: "",
+                    is_off: false,
+                    sends: false,
+                    pressed: None,
+                };
                 let view = View::new(words.roll, Content::Value(value));
                 show(&View { action: Some(Action::press(words.add)), ..view });
             }

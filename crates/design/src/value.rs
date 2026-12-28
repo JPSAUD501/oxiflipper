@@ -38,8 +38,10 @@ impl<'a> Fact<'a> {
 pub struct Value<'a> {
     pub number: &'a str,
     pub facts: &'a [Fact<'a>],
-    /// What became of the last change: "Sent", "Off".
+    /// What became of the last change: "Sent". It is under the number in portrait.
     pub state: &'a str,
+    /// What the number is of was turned off, so this is only what it was at. It is drawn hollow.
+    pub is_off: bool,
     /// Each change is sent as it is made, as with an [`Action::sends`](crate::Action::sends).
     pub sends: bool,
     /// The key that was just used, as on a [`Pad`](crate::Pad). At its end the number stays the same, and this still
@@ -64,7 +66,6 @@ impl Value<'_> {
         LEAST + self.state_height(width) + self.facts_height(width - 4)
     }
 
-    /// In portrait. In landscape it is at the foot.
     fn state_height(&self, width: i32) -> i32 {
         count_lines(self.state, width, Weight::Regular) * LINE + 1
     }
@@ -73,9 +74,10 @@ impl Value<'_> {
         self.facts.iter().map(|fact| fact.height_as(Packing::Airy, width)).sum()
     }
 
+    /// `is_beside` is whether the state goes with the facts in landscape, because the foot has no room for it.
     #[inline(never)]
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
-        self.draw_parts(canvas);
+    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_beside: bool) {
+        self.draw_parts(canvas, is_beside);
         // Left and Right cannot change two things at once.
         if self.facts.iter().filter(|fact| fact.sideways).count() > 1 {
             canvas.worsen(Fit::Broken);
@@ -101,12 +103,12 @@ impl Value<'_> {
         step
     }
 
-    fn draw_parts(&self, canvas: &mut Canvas<'_>) {
+    fn draw_parts(&self, canvas: &mut Canvas<'_>, is_beside: bool) {
         let is_used = |key| self.pressed == Some(key);
         let number = numerals_width(self.number);
         let mut area = canvas.area();
         let portrait = canvas.is_portrait();
-        let state_height = if portrait { self.state_height(area.width) } else { 0 };
+        let state_height = self.state_height(if portrait { area.width } else { area.width - 51 });
         let height_in = |width| self.facts_height(width);
         let place = if portrait {
             // The facts need their place more than the number needs air.
@@ -115,7 +117,15 @@ impl Value<'_> {
             area.take_left(48)
         };
         let place = place.center(number, NUMERAL_HEIGHT);
-        canvas.write_numerals_within(self.number, place.x, place.y, if portrait { area.width } else { 48 });
+        if self.is_off {
+            canvas.outline_numerals(self.number, place.x, place.y);
+        } else {
+            canvas.write_numerals_within(self.number, place.x, place.y, if portrait { area.width } else { 48 });
+        }
+        // It blinks once with the change that it sends.
+        if self.sends && self.pressed.is_some() {
+            canvas.select(Area::new(place.x - 3, place.y - 1, place.width + 6, place.height + 2));
+        }
         // The arrows go over the digits and leave out the unit.
         let middle = place.x + numerals_width(self.number.trim_end_matches('°')) / 2;
         let (more, less) = (self.step("+"), self.step("−"));
@@ -129,7 +139,9 @@ impl Value<'_> {
         }
 
         if portrait {
-            let state = area.take_bottom(state_height);
+            // A second line of it does not move what is under it, while there is room.
+            let kept = state_height.max(2 * LINE + 1).min(area.height - height_in(area.width - 4)).max(state_height);
+            let state = area.take_top(kept);
             canvas.write_lines(self.state, state, Align::Center, Weight::Regular);
             const STACKED: i32 = 2 * LINE + 3;
             if self.facts.len() as i32 * STACKED <= area.height {
@@ -152,9 +164,10 @@ impl Value<'_> {
         // With what the values are by now they may take more than there is. They give way, and the keys never go.
         let height_as =
             |packing: Packing| self.facts.iter().map(|fact| fact.height_as(packing, area.width)).sum::<i32>();
-        let packing = Packing::ALL.into_iter().find(|packing| height_as(*packing) <= area.height);
+        let state = if portrait || !is_beside || self.state.is_empty() { 0 } else { state_height };
+        let packing = Packing::ALL.into_iter().find(|packing| height_as(*packing) + state <= area.height);
         let packing = packing.unwrap_or(Packing::Least);
-        area.take_top((area.height - height_as(packing)).max(0) / 2);
+        area.take_top((area.height - height_as(packing) - state).max(0) / 2);
         for fact in self.facts {
             let place = area.take_top(fact.height_as(packing, area.width));
             let air = i32::from(packing == Packing::Airy);
@@ -165,6 +178,13 @@ impl Value<'_> {
             // The values are in line, whether they have an arrow or not. One that is too wide for that has none.
             let arrow = if fact.sideways || weight.width_within(fact.value, room - 9).is_some() { 9 } else { 0 };
             fact.value(canvas, room - arrow, place.right() - arrow, place.bottom() + 2 - ROW, weight, self);
+        }
+        if state > 0 {
+            if area.height < state {
+                canvas.worsen(Fit::Broken);
+            }
+            area.take_top((area.height - state).clamp(1, 3));
+            canvas.write_lines(self.state, area, Align::Left, Weight::Regular);
         }
     }
 }

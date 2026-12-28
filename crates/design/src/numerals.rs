@@ -4,9 +4,9 @@
 
 use crate::{
     Drawing,
-    canvas::Canvas,
+    canvas::{Area, Canvas},
     drawing,
-    frame::Fit,
+    frame::{Fit, Ink},
     letters::Align,
     theme::{Face, Room},
 };
@@ -432,6 +432,10 @@ impl Canvas<'_> {
                 return;
             }
         }
+        self.write_our_numerals(text, x, y);
+    }
+
+    fn write_our_numerals(&mut self, text: &str, x: i32, y: i32) {
         let mut left = x;
         let sight = self.columns_in_sight();
         for character in text.chars() {
@@ -449,6 +453,27 @@ impl Canvas<'_> {
                 }
             }
             left += drawing.width() + GAP;
+        }
+    }
+
+    /// The same digits in the same place, hollow: a line around each of them. The lines of two of them are one. They are
+    /// ours with every theme, because nobody knows the form of others.
+    pub(crate) fn outline_numerals(&mut self, text: &str, x: i32, y: i32) {
+        self.write_our_numerals(text, x, y);
+        for ink in [Ink::Dark, Ink::Clear] {
+            let mut left = x;
+            for drawing in text.chars().filter_map(numeral) {
+                for (column, row) in drawing.dots() {
+                    let (x, y) = (left + column, y + row);
+                    if ink == Ink::Dark {
+                        self.fill(Area::new(x - 1, y, 3, 1), ink);
+                        self.fill(Area::new(x, y - 1, 1, 3), ink);
+                    } else {
+                        self.dot(x, y, ink);
+                    }
+                }
+                left += drawing.width() + GAP;
+            }
         }
     }
 }

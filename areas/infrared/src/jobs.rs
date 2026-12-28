@@ -647,10 +647,21 @@ async fn name_of(files: &mut Files<'_>, kind: Of, message: &Message, tell: &Tell
     Ok(())
 }
 
-/// Whether something was learned and not saved.
+/// How many buttons were learned and not saved.
 async fn waits(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<()> {
-    if files.stat(path_of(DRAFT)?).await.is_ok() {
-        tell.fact(Found::Waits).await;
+    let Ok(mut file) = files.open(path_of(DRAFT)?).await else { return Ok(()) };
+    let (mut count, mut from) = (0, Some(Place::START));
+    while let Some(place) = from {
+        from = match next(files, &mut file, place, &mut []).await {
+            Ok(Some(entry)) => entry.next,
+            Ok(None) => break,
+            // It is something all the same, and the screen that opens it says what is wrong.
+            Err(_) => None,
+        };
+        count += 1;
+    }
+    if count > 0 {
+        tell.fact(Found::Waits(count)).await;
     }
     Ok(())
 }

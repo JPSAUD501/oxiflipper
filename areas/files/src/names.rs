@@ -139,6 +139,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         (".picopass", of_mod(Both("PicoPass badge", "Crachá PicoPass"), Icon::Badge, "PicoPass")),
         (".mag", of_mod(Both("Magnetic stripe", "Tarja magnética"), Icon::Badge, "Magspoof")),
         (".ir", kind(Both("Infrared remote", "Controle remoto"), Icon::Remote)),
+        (".xr", of_mod(Both("Infrared remote", "Controle remoto"), Icon::Remote, "XRemote")),
         (".wav", of_mod(Both("Sound", "Som"), Icon::Sound, "WAV Player")),
         (".fuf", kind(Both("Firmware", "Firmware"), Icon::Update)),
         (".oxi", kind(Both("Mod", "Mod"), Icon::App)),
