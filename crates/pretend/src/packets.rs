@@ -3,9 +3,10 @@
 use std::collections::VecDeque;
 use std::task::{Context, Poll};
 
+use oxiflipper_cc1101::{self as cc1101, Station};
 use oxiflipper_ports::{
-    self as ports, Clock as _, LONGEST_PACKET, Limits, Packet, Radio as _, Tuning, Unheard, Untuned, Used, WakerSlot,
-    RadioGone,
+    self as ports, Clock as _, LONGEST_PACKET, Limits, Packet, Radio as _, RadioGone, Tuning, Unheard, Untuned, Used,
+    WakerSlot,
 };
 
 use crate::Radio;
@@ -45,7 +46,7 @@ impl Radio {
 impl ports::Packets for Radio {
     fn listen(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
         ports::Packets::rest(self);
-        let used = self.tune(to)?;
+        let used = self.go_to(Station::<cc1101::Packets>::of(to), to.from)?;
         self.air.borrow_mut().is_listening = true;
         Ok(used)
     }

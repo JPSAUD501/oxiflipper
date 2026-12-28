@@ -4,7 +4,7 @@ use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::task::{Context, Poll};
 
-use oxiflipper_cc1101::{Airtime, Direct, Law, OnAir, Region, Station, Switches};
+use oxiflipper_cc1101::{Airtime, Direct, Frequency, Law, OnAir, Region, Station, Switches};
 use oxiflipper_ports::{self as ports, Antenna, Barred, Clock as _, Emitter as _, Late, Limits, Tuning, Untuned, Used};
 use oxiflipper_signal::{Carrier, Pulse};
 
@@ -33,7 +33,7 @@ struct Front {
 
 struct Now {
     clock: Clock,
-    station: Cell<Option<Station<Direct>>>,
+    place: Cell<Option<Place>>,
     is_listening: Cell<bool>,
     law: Cell<&'static Law>,
     /// What the job last asked about, which is how far it may go.
@@ -45,6 +45,13 @@ struct Now {
     has_module: Cell<bool>,
     is_outside: Cell<bool>,
     signal: RefCell<Option<Signal>>,
+}
+
+/// Where it was tuned to last, whatever it hears there.
+#[derive(Clone, Copy)]
+struct Place {
+    frequency: Frequency,
+    is_isolated: bool,
 }
 
 struct Signal {
@@ -69,7 +76,7 @@ impl Radio {
     pub(crate) fn new(clock: Clock) -> Self {
         let now = Now {
             clock: clock.clone(),
-            station: Cell::new(None),
+            place: Cell::new(None),
             is_listening: Cell::default(),
             law: Cell::new(law(Some(Region::UNMARKED))),
             limits: Cell::default(),
@@ -87,12 +94,12 @@ impl Radio {
 
     /// Where it was tuned to last, in hertz.
     pub fn frequency(&self) -> Option<u32> {
-        self.front.now.station.get().map(|station| station.frequency.hertz())
+        self.front.now.place.get().map(|place| place.frequency.hertz())
     }
 
     /// Whether it was tuned to listen without its antenna.
     pub fn is_isolated(&self) -> bool {
-        self.front.now.station.get().is_some_and(|station| station.isolated)
+        self.front.now.place.get().is_some_and(|place| place.is_isolated)
     }
 
     /// Whether that was the radio outside.
@@ -126,6 +133,26 @@ impl Radio {
     }
 }
 
+impl Radio {
+    /// Goes where a job wants it, unless what the job said about it makes no sense to the chip.
+    pub(crate) fn go_to<M>(&self, station: Result<Station<M>, Untuned>, from: Antenna) -> Result<Used, Untuned> {
+        assert!(!self.ear.is_listening() && !self.emitter.is_sending(), "it is in use");
+        let now = &self.front.now;
+        now.is_listening.set(false);
+        let Station { frequency, isolated: is_isolated, .. } = station?;
+        now.untuned.get().map_or(Ok(()), Err)?;
+        let is_outside = match from {
+            Antenna::Automatic => now.has_module.get(),
+            Antenna::Inside => false,
+            Antenna::Outside if now.has_module.get() => true,
+            Antenna::Outside => return Err(Untuned::NoModule),
+        };
+        now.is_outside.set(is_outside);
+        now.place.set(Some(Place { frequency, is_isolated }));
+        Ok(if is_outside { Used::Outside } else { Used::Inside })
+    }
+}
+
 /// The person turned on both switches, so how far a job goes is up to what it asks for.
 fn law(region: Option<Region>) -> &'static Law {
     let law = Law::new(region, Airtime::new(|| NOW.get()));
@@ -141,7 +168,7 @@ impl Now {
     }
 
     fn begin(&self, carrier: Carrier) -> Option<Signal> {
-        let to = self.station.get().filter(|to| to.frequency.hertz() == carrier.frequency)?;
+        let to = self.place.get().filter(|to| to.frequency.hertz() == carrier.frequency)?;
         let law = self.law();
         let on_air = law.with(self.limits.get(), |rules| law.airtime().begin(rules, to.frequency)).ok()?;
         self.answers().then(|| Signal { on_air, check: self.clock.time() + CHECK })
@@ -155,20 +182,7 @@ impl Now {
 
 impl ports::Radio for Radio {
     fn tune(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
-        assert!(!self.ear.is_listening() && !self.emitter.is_sending(), "it is in use");
-        let now = &self.front.now;
-        now.is_listening.set(false);
-        let station = Station::<Direct>::of(to)?;
-        now.untuned.get().map_or(Ok(()), Err)?;
-        let is_outside = match to.from {
-            Antenna::Automatic => now.has_module.get(),
-            Antenna::Inside => false,
-            Antenna::Outside if now.has_module.get() => true,
-            Antenna::Outside => return Err(Untuned::NoModule),
-        };
-        now.is_outside.set(is_outside);
-        now.station.set(Some(station));
-        Ok(if is_outside { Used::Outside } else { Used::Inside })
+        self.go_to(Station::<Direct>::of(to), to.from)
     }
 
     fn may_send(&self, hertz: u32, limits: Limits) -> Result<(), Barred> {
@@ -197,7 +211,7 @@ impl ports::Radio for Radio {
 impl ports::Meter for Front {
     fn strength(&mut self) -> Option<i16> {
         let remote = self.now.remote.borrow();
-        let held = remote.as_ref().zip(self.now.station.get()).map(|(remote, to)| remote(to.frequency.hertz()));
+        let held = remote.as_ref().zip(self.now.place.get()).map(|(remote, to)| remote(to.frequency.hertz()));
         let is_there = self.now.is_listening.get() && self.now.answers();
         is_there.then(|| held.unwrap_or(self.now.strength.get()))
     }

@@ -63,6 +63,8 @@ pub fn others_do(bench: &mut Bench, line: &str) {
     }
     if line.starts_with("subghz rx_raw") {
         radio.ear.give([Pulse::high(400), Pulse::low(800), Pulse::high(1_234)]);
+        // A pulse ends with the next one, or with a silence.
+        radio.ear.give_silence();
     } else {
         radio.ear.give(remote());
         radio.ear.give([Pulse::low(SILENCE + 1)]);
