@@ -204,6 +204,8 @@ enum Joining {
     Moves,
     /// The same, with this number.
     Numbers(u32),
+    /// The folder that all comes from is in the one that it goes to, and what is in it wants its name. It gets this number.
+    StepsAside(u32),
     /// The first path leads to a folder that has to be emptied.
     Empties,
 }
@@ -239,6 +241,9 @@ impl Join {
             }
             Joining::Moves => match storage.rename(from.on_card(), to.on_card()).await {
                 Ok(()) => return Ok(self.moved(from)),
+                Err(Error::Exists) if to.len() == self.from && to.has_inside(from) => {
+                    self.now = Joining::StepsAside(1);
+                }
                 Err(Error::Exists) => {
                     let has_folder = storage.stat(to.on_card()).await?.is_folder;
                     self.now = match storage.stat(from.on_card()).await?.is_folder {
@@ -254,6 +259,21 @@ impl Join {
                 match storage.rename(from.on_card(), to.on_card()).await {
                     Ok(()) => return Ok(self.moved(from)),
                     Err(Error::Exists) => self.now = Joining::Numbers(number + 1),
+                    Err(error) => return Err(error.into()),
+                }
+            }
+            Joining::StepsAside(number) => {
+                to.number(number - 1, number)?;
+                match storage.rename(&from.on_card()[..self.from], to.on_card()).await {
+                    Ok(()) => {
+                        let length = to.len();
+                        to.follow(length, from, self.from)?;
+                        mem::swap(from, to);
+                        to.cut(self.from);
+                        self.from = length;
+                        self.now = Joining::Moves;
+                    }
+                    Err(Error::Exists) => self.now = Joining::StepsAside(number + 1),
                     Err(error) => return Err(error.into()),
                 }
             }

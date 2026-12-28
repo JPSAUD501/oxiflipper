@@ -9,7 +9,7 @@ use oxiflipper_files::{Data, Line as Written, Place as TextPlace, header};
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_storage::{Error, Place, Stamp};
 
-use crate::folders::{First, clear, family, find_free, first, join, make_way, split};
+use crate::folders::{First, clear, family, find_free, first, is_in, join, make_way, split};
 
 pub const FOLDER: &str = "/ext/.trash";
 
@@ -176,8 +176,7 @@ pub async fn page(files: &mut Files<'_>, before: u32, into: &mut [u32]) -> Resul
 ///
 /// What is larger than the trash is [`Error::TooLarge`], and what is in it already [`Error::Protected`].
 pub async fn put(files: &mut Files<'_>, thing: Put<'_>, room: u64) -> Result<u32, Error> {
-    let is_ours = |path: &str| path == FOLDER || path.strip_prefix(FOLDER).is_some_and(|rest| rest.starts_with('/'));
-    if is_ours(thing.path) || Path::named(thing.path)?.rest().is_empty() {
+    if is_in(thing.path, FOLDER) || Path::named(thing.path)?.rest().is_empty() {
         return Err(Error::Protected);
     }
     if thing.bytes > room {

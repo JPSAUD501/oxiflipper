@@ -18,7 +18,7 @@ use oxiflipper_design::{Key, Line, Turn};
 use oxiflipper_ports::{Desk, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Hardware, Tasks, run};
 use oxiflipper_protocol::oxi::{
-    Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
+    Effect, FileCopy, FileDelete, FileMove, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, SdCard, Target, Told};
@@ -195,6 +195,16 @@ impl Port {
     /// Goes from the first letter of the keyboard to the last of the commands beside it, and presses OK there.
     fn save(&mut self) {
         [Key::Left, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok].into_iter().for_each(|key| self.press(key));
+    }
+
+    /// A program asks for it, and it is done.
+    fn ask(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        self.device.shell.acts_for("Claude");
+        let order = self.device.ask(self.world.jobs + 1, request, None)?;
+        self.world.jobs += 1;
+        self.world.going = Some(order);
+        self.world.run(&mut self.device);
+        Ok(())
     }
 
     fn names(&self, folder: &str) -> Vec<String> {
@@ -662,13 +672,7 @@ fn a_file_of_a_mod_opens_with_whoever_is_installed() {
 fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {
-        let number = port.world.jobs + 1;
-        let request = Request::FileDelete(FileDelete { path, for_good: false });
-        port.device.shell.acts_for("Claude");
-        let order = port.device.ask(number, &request, None)?;
-        port.world.jobs = number;
-        port.world.going = Some(order);
-        port.world.run(&mut port.device);
+        port.ask(&Request::FileDelete(FileDelete { path, for_good: false }))?;
         let found = match port.device.shell.app().found() {
             JobFound::FileDelete(result) => Some(result.number),
             _ => None,
@@ -683,4 +687,32 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let records = port.names(".trash").into_iter().filter(|name| name.contains("."));
     let mut records = records.filter_map(|name| port.world.hardware.card.file(&format!(".trash/{name}")));
     assert!(records.any(|record| String::from_utf8_lossy(&record).contains("Who: Claude")));
+}
+
+#[test]
+fn a_program_that_moves_or_replaces_never_takes_more_away_than_it_puts_there() {
+    let image = Disk::image_with("a", b"");
+    let files = [("d.img", &image[..]), ("nfc/a.nfc", b"card"), ("nfc/a.shd", b"shadow"), ("nfc/b/c.nfc", b"other")];
+    let mut port = Port::new(&files);
+    let file = |port: &Port, path: &str| port.world.hardware.card.file(path);
+    // Under a name that makes it another kind of thing, its other file stays where it is.
+    let (path, on_taken) = ("/ext/nfc/a.nfc", OnTaken::Refuse);
+    let request = FileMove { path, to: "/ext/d.img/a.bak", on_taken, merge: false };
+    port.ask(&Request::FileMove(request)).expect("it can be asked");
+    let image = file(&port, "d.img").expect("the image");
+    assert_eq!(Disk::file_in(&image, "a.bak").as_deref(), Some(&b"card"[..]));
+    assert_eq!(
+        (file(&port, path.trim_start_matches("/ext/")), port.names("nfc")),
+        (None, vec!["a.shd".into(), "b".into()])
+    );
+
+    // The one to be replaced is the thing itself, or has it.
+    let on_taken = OnTaken::Replace;
+    for (path, to) in [("/ext/nfc/a.shd", "/ext/NFC/A.shd"), ("/ext/nfc/b/c.nfc", "/ext/NFC")] {
+        port.ask(&Request::FileCopy(FileCopy { path, to, on_taken })).expect("it can be asked");
+        port.ask(&Request::FileMove(FileMove { path, to, on_taken, merge: false })).expect("it can be asked");
+    }
+    let shadow = file(&port, "nfc/a.shd");
+    assert_eq!((shadow.as_deref(), port.names("")), (Some(&b"shadow"[..]), vec!["d.img".into(), "nfc".into()]));
+    assert_eq!(file(&port, "nfc/b/c.nfc").as_deref(), Some(&b"other"[..]));
 }

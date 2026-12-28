@@ -2,21 +2,21 @@
 
 use core::{cell::Cell, ops::ControlFlow};
 
-use oxiflipper_design::Line;
+use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{Files, Path, ROOM, Stop};
 use oxiflipper_storage::{Error, File, Info};
 use oxiflipper_update::Workspace;
 
 use crate::{
     archive::Archive,
-    folders::{Seen, Walk, clear, family, find_free, first, join, make_way, split},
+    folders::{Seen, Walk, clear, family, find_free, first, is_ours, is_same, is_taken, join, make_way, split},
     tar,
-    trash::FOLDER,
+    trash::{Put, put, restore},
 };
 
 /// Where a copy is until it is whole, so that no half of one is ever in the folder that the person chose. What was left
 /// there when the power went is cleared before the next one.
-const HALF: &str = "/ext/.copy";
+pub(crate) const HALF: &str = "/ext/.copy";
 
 /// Between two looks at the stop, and two steps of the bar.
 pub(crate) const PIECE: u64 = 16 * 1024;
@@ -64,20 +64,30 @@ impl<'f> Between<'_, 'f> {
     }
 }
 
-/// Copies a file, or a folder with all that is in it, and what belongs to it. Nothing may have the new name yet. It is there
-/// whole, or not at all.
+/// What has the name that another thing is to get. It stays in its place until the other one can take it, and is back there
+/// when that fails.
+#[derive(Clone, Copy, Debug)]
+pub struct Over<'a> {
+    pub old: Put<'a>,
+    /// How many bytes the trash may have.
+    pub room: u64,
+}
+
+/// Copies a file, or a folder with all that is in it, and what belongs to it. Nothing may have the new name but what is in
+/// `over`, which goes to the trash. It is there whole, or not at all.
 pub async fn copy(
     mut files: Between<'_, '_>,
     from: &str,
     to: &str,
     parts: &[&str],
+    over: Option<Over<'_>>,
     watch: Watch<'_>,
 ) -> Result<End, Error> {
     let goes_on = begin(files.to(), watch.has_begun).await?;
     let half = join(HALF, split(from).1).ok_or(Error::BadName)?;
     let mut end = copy_beside(&mut files, from, parts, Job { watch, goes_on, done: 0 }).await;
     if end == Ok(End::Whole) {
-        end = carry(files.to(), half.as_str(), to, parts).await.map(|()| End::Whole);
+        end = take_name(files.to(), half.as_str(), to, parts, over).await.map(|()| End::Whole);
     }
     tidy(files.to(), end).await
 }
@@ -109,6 +119,10 @@ async fn copy_beside(files: &mut Between<'_, '_>, from: &str, parts: &[&str], mu
                 return Ok(End::Stopped);
             }
             if let Seen::Folder(_) = seen {
+                if is_ours(walk.path()) {
+                    walk.skip();
+                    continue;
+                }
                 make_way(files.to(), half.as_str()).await?;
             } else if job.copy_file(files, walk.path(), &half).await? == End::Stopped {
                 return Ok(End::Stopped);
@@ -261,7 +275,7 @@ async fn pack_beside(files: &mut Between<'_, '_>, from: &str, half: &str, mut jo
         match seen {
             Seen::Left => {}
             Seen::TooLong(_) => return Err(Error::BadName),
-            Seen::Folder(_) if [HALF, FOLDER].contains(&walk.path()) => walk.skip(),
+            Seen::Folder(_) if is_ours(walk.path()) => walk.skip(),
             Seen::Folder(_) => new.head(files.to(), &walk.path()[folder + 1..], None).await?,
             Seen::File(info) => {
                 if job.pack_file(files, walk.path(), folder, info, &mut new).await? == End::Stopped {
@@ -321,27 +335,56 @@ async fn carry(files: &mut Files<'_>, from: &str, to: &str, parts: &[&str]) -> R
     Ok(())
 }
 
-/// Puts a thing in another place, or gives it another name, with all its files. Nothing may have that name yet.
-pub async fn move_to(files: &mut Files<'_>, from: &str, to: &str, parts: &[&str]) -> Result<(), Error> {
+/// As [`carry`], after what has the name now went to the trash.
+async fn take_name(
+    files: &mut Files<'_>,
+    from: &str,
+    to: &str,
+    parts: &[&str],
+    over: Option<Over<'_>>,
+) -> Result<(), Error> {
+    let id = match over {
+        // It is in the trash already when the card was out in between.
+        Some(Over { old, room }) if is_taken(files, old.path, &[]).await? => Some(put(files, old, room).await?),
+        _ => None,
+    };
+    let done = carry(files, from, to, parts).await;
+    if let Some(id) = id.filter(|_| done.is_err()) {
+        // What matters is why it did not work. What does not come back now is still in the trash.
+        let _ = restore(files, id).await;
+    }
+    done
+}
+
+/// Puts a thing in another place, or gives it another name, with all its files. Nothing may have that name but what is in
+/// `over`, which goes to the trash.
+pub async fn move_to(
+    files: &mut Files<'_>,
+    from: &str,
+    to: &str,
+    parts: &[&str],
+    over: Option<Over<'_>>,
+) -> Result<(), Error> {
     files.stat(Path::named(from)?).await?;
-    carry(files, from, to, parts).await
+    take_name(files, from, to, parts, over).await
 }
 
 /// Puts all that is in a folder into another one that is there. What has a name that is taken there gets a number, and this
 /// gives how many did. When it stops halfway, each thing is in one of the two folders.
 pub async fn merge(files: &mut Files<'_>, from: &str, to: &str) -> Result<u32, Error> {
-    let is_inside =
-        |path: &str, of: &str| path.strip_prefix(of).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'));
-    if is_inside(to, from) || is_inside(from, to) && split(from).0 != to {
-        return Err(Error::Inside);
+    // The card knows best whether both names are of the same folder, which then only gets the other one.
+    match files.rename(Path::named(from)?, Path::named(to)?).await {
+        Err(Error::Exists) => {}
+        done => return done.map(|()| 0),
     }
     let mut renamed = 0;
-    let (mut here, mut there) = (Line::whole(from).ok_or(Error::BadName)?, Line::whole(to).ok_or(Error::BadName)?);
+    let mut from = Line::whole(from).ok_or(Error::BadName)?;
+    let (mut here, mut there) = (from.clone(), Line::whole(to).ok_or(Error::BadName)?);
     loop {
         // What went is not there any more, so the next one is always the first.
         let (Some(found), _) = first(files, here.as_str(), oxiflipper_storage::Place::START).await? else {
             files.delete(Path::named(here.as_str())?).await?;
-            if here.as_str() == from {
+            if here == from {
                 return Ok(renamed);
             }
             here = Line::of(split(here.as_str()).0);
@@ -352,8 +395,18 @@ pub async fn merge(files: &mut Files<'_>, from: &str, to: &str) -> Result<u32, E
             return Err(Error::BadName);
         }
         let name = found.name.as_str();
-        let old = join(here.as_str(), name).ok_or(Error::BadName)?;
         let new = join(there.as_str(), name).ok_or(Error::BadName)?;
+        if is_same(new.as_str(), from.as_str()) {
+            // It is in the folder that it goes to, and what is in it wants its place there.
+            let (folder, name) = split(from.as_str());
+            let aside = find_free(files, folder, name, &[]).await?;
+            files.rename(Path::named(from.as_str())?, Path::named(aside.as_str())?).await?;
+            let rest = &here.as_str()[from.as_str().len()..];
+            here = Line::whole(Text::<300>::from_format(format_args!("{}{rest}", aside.as_str())).as_str())
+                .ok_or(Error::BadName)?;
+            from = aside;
+        }
+        let old = join(here.as_str(), name).ok_or(Error::BadName)?;
         let taken: Option<Info> = match files.stat(Path::named(new.as_str())?).await {
             Ok(info) => Some(info),
             Err(Error::NotFound) => None,

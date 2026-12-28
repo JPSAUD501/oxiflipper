@@ -20,7 +20,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, OnTaken, Operation, ProblemCode, Request, TrashEmptyResult, TrashRestoreResult,
 };
 use oxiflipper_storage::Info;
-use oxiflipper_trash::{Kept, Measured, archive_end, join, split};
+use oxiflipper_trash::{Kept, Measured, archive_end, is_in, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Choice, End, Ending, Entry, Errand,
     ErrandKind, Kinds, Lead, Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing,
@@ -51,7 +51,7 @@ pub use lent::Options;
 use lent::{How, Lent};
 use list::{Act, Kind, List, On, Seek};
 use menu::{Do, Menu, Of};
-use names::{ending, ends_with, image_of, is_image, is_in, is_mod, split_image};
+use names::{ending, ends_with, image_of, is_image, is_mod, split_image};
 use reader::Reader;
 pub use rows::From;
 use rows::Row;

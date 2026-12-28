@@ -483,6 +483,19 @@ fn a_tree_is_copied_joined_and_kept_apart_from_itself() {
     assert_eq!(terminal.says("storage migrate /ext/a /ext/b"), "");
     assert_eq!(terminal.says("storage migrate /ext/b/none.txt /ext/b/none1.txt"), "");
     assert!(terminal.files.has("b/none11.txt"));
+
+    // One goes into the folder that it is in, and has a folder with its own name.
+    for folder in ["c", "c/d", "c/d/d", "c/d/d1", "c/d/e", "c/d/e/d"] {
+        terminal.says(&format!("storage mkdir /ext/{folder}"));
+    }
+    for path in ["c/d/d/x", "c/d/d1/y", "c/d/e/d/z"] {
+        terminal.files.save(path, path.as_bytes());
+    }
+    assert_eq!(terminal.says("storage migrate /ext/c/d /ext/C"), "");
+    for (path, was) in [("c/d/x", "c/d/d/x"), ("c/d1/y", "c/d/d1/y"), ("c/e/d/z", "c/d/e/d/z")] {
+        assert_eq!(terminal.files.read(path).as_deref(), Some(was.as_bytes()), "{path}");
+    }
+    assert!(!terminal.files.has("c/d2") && !terminal.files.has("c/d1/x"));
 }
 
 #[test]

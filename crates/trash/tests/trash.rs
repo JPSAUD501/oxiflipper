@@ -8,8 +8,8 @@ use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::{Error, Fault, Stamp, Storage};
 use oxiflipper_trash::{
-    Back, Between, End, MOST, Measured, Put, Watch, Who, clear, copy, empty, measure, merge, pack, page, put, read,
-    restore, totals, unpack, unpacked_size,
+    Back, Between, End, MOST, Measured, Over, Put, Watch, Who, clear, copy, empty, measure, merge, pack, page, put,
+    read, restore, totals, unpack, unpacked_size,
 };
 use oxiflipper_update::Workspace;
 
@@ -299,7 +299,7 @@ fn a_copy_goes_on_with_the_card_that_it_began_on_and_with_no_other() {
                 if breaks {
                     room.device.card.fail_after(writes, Fault::Gone);
                 }
-                copy(Between::One(files), "/ext/nfc", "/ext/new", &[], watch).await
+                copy(Between::One(files), "/ext/nfc", "/ext/new", &[], None, watch).await
             })
         };
         let first = copy(true);
@@ -323,7 +323,7 @@ fn a_copy_goes_on_with_the_card_that_it_began_on_and_with_no_other() {
     let other = Room::new(&[("nfc/a.nfc", b"1")]);
     let (stop, has_begun) = (Stop::new(), Cell::new(true));
     let watch = Watch { stop: &stop, each: &mut |_| {}, has_begun: &has_begun };
-    let end = other.run(async |files| copy(Between::One(files), "/ext/nfc", "/ext/new", &[], watch).await);
+    let end = other.run(async |files| copy(Between::One(files), "/ext/nfc", "/ext/new", &[], None, watch).await);
     assert_eq!((end, other.names("")), (Err(Error::Changed), vec!["nfc".to_owned()]));
 }
 
@@ -343,6 +343,7 @@ fn a_copy_that_is_stopped_leaves_nothing() {
                 "/ext/nfc",
                 "/ext/new",
                 &[],
+                None,
                 Watch { stop, each: &mut each, has_begun: &Cell::new(false) },
             )
             .await
@@ -358,4 +359,64 @@ fn a_copy_that_is_stopped_leaves_nothing() {
     assert_eq!(room.run(async |files| merge(files, "/ext/new", "/ext/other").await), Ok(1));
     assert_eq!(room.names("other"), ["in", "one 2.nfc", "one.nfc"]);
     assert_eq!(room.names(""), ["nfc", "other"]);
+}
+
+#[test]
+fn a_folder_that_is_merged_with_itself_or_with_the_one_around_it_keeps_every_name() {
+    let room = Room::new(&[("Infrared/TV.ir", b"tv"), ("a/b/b/x", b"x"), ("a/b/b 2/y", b"y"), ("a/b/c/b", b"c")]);
+    let merge = |from: &str, to: &str| room.run(async |files| merge(files, from, to).await);
+    assert_eq!(merge("/ext/Infrared", "/ext/INFRARED"), Ok(0));
+    assert_eq!((room.names(""), room.names("infrared")), (vec!["INFRARED".into(), "a".into()], vec!["TV.ir".into()]));
+    assert_eq!(merge("/ext/a", "/ext/A/b"), Err(Error::Inside));
+    assert_eq!(merge("/ext/a/b", "/ext/A"), Ok(0));
+    assert_eq!((room.names("a"), room.names("a/b")), (["b", "b 2", "c"].map(String::from).into(), vec!["x".into()]));
+    assert_eq!((room.names("a/b 2"), room.names("a/c")), (vec!["y".to_owned()], vec!["b".to_owned()]));
+}
+
+/// The new one is copied over the old one, and the card goes out after each block that is written.
+#[test]
+fn what_is_replaced_is_in_its_place_until_the_copy_is_whole() {
+    let mut outs = 0;
+    for writes in 0.. {
+        let room = Room::new(&[("new.nfc", &[1; 900]), ("nfc/a.nfc", b"old"), ("nfc/a.shd", b"its shadow")]);
+        let stop = Stop::new();
+        let done = room.run(async |files| {
+            room.device.card.fail_after(writes, Fault::Damaged);
+            let parts = [".nfc", ".shd"];
+            let over = Over { old: thing("/ext/nfc/a.nfc", &parts, 13), room: ROOM };
+            let watch = Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) };
+            copy(Between::One(files), "/ext/new.nfc", "/ext/nfc/a.nfc", &parts, Some(over), watch).await
+        });
+        room.device.card.heal();
+        if done.is_ok() {
+            assert_eq!(room.device.card.file("nfc/a.nfc").as_deref(), Some(&[1; 900][..]));
+            assert_eq!((room.names("nfc"), ids(&room)), (vec!["a.nfc".to_owned()], vec![1]));
+            assert!(outs > 0);
+            break;
+        }
+        let is_there = room.device.card.file("nfc/a.nfc").as_deref() == Some(&b"old"[..]);
+        let kept = room.run(async |files| read(files, 1).await);
+        assert!(is_there || kept.is_ok_and(|kept| kept.name.as_str() == "a.nfc"), "after {writes} blocks");
+        outs += u32::from(is_there);
+    }
+
+    let room = Room::new(&[("one/a", &[1; 40_000]), ("two", b"old"), (".trash/1/x", b"-"), (".trash/1-1.txt", b"")]);
+    let stop = Stop::new();
+    let copied = |from: &str, to: &str, over: Option<Over<'_>>| {
+        let mut each = |done| {
+            if done == 40_000 && to == "/ext/two" {
+                stop.stop()
+            }
+        };
+        room.run(async |files| {
+            let watch = Watch { stop: &stop, each: &mut each, has_begun: &Cell::new(false) };
+            copy(Between::One(files), from, to, &[], over, watch).await
+        })
+    };
+    // The whole card goes into a folder of its own, without what was deleted and without the copy itself.
+    assert_eq!(copied("/ext", "/ext/all", None), Ok(End::Whole));
+    assert_eq!(room.names("all"), ["one", "two"]);
+    let over = Over { old: thing("/ext/two", &[], 3), room: ROOM };
+    assert_eq!(copied("/ext", "/ext/two", Some(over)), Ok(End::Stopped));
+    assert_eq!(room.device.card.file("two").as_deref(), Some(&b"old"[..]));
 }
