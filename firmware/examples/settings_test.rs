@@ -244,7 +244,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     region: Option<identity::Region>,
 }
 
@@ -254,14 +254,18 @@ fn start() {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts {
         shared,
-        keeper,
+        card: board.card,
         region: board.identity.region
     })));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -269,7 +273,8 @@ fn start() {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, region } = parts;
+    let Parts { shared, card, region } = parts;
+    let keeper = card_keeper(card, shared);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));

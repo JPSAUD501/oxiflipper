@@ -185,7 +185,7 @@ fn main() -> ! {
 struct Parts {
     shared: &'static Shared,
     identity: &'static Identity,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     display: display::Wires,
     keys: keys::Wires,
 }
@@ -206,9 +206,13 @@ fn take_apart() -> Parts {
     log::take_up_to(calendar::system().log_level());
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     let identity: &Identity = defmt::unwrap!(cortex_m::singleton!(: Identity = board.identity));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    Parts { shared, identity, keeper, display: board.display, keys: board.keys }
+    Parts { shared, identity, card: board.card, display: board.display, keys: board.keys }
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -216,7 +220,8 @@ fn take_apart() -> Parts {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, identity, keeper, display, keys } = parts;
+    let Parts { shared, identity, card, display, keys } = parts;
+    let keeper = card_keeper(card, shared);
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let users: &Users = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
     let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));

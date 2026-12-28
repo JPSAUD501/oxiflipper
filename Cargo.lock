@@ -2009,6 +2009,7 @@ name = "oxiflipper-area-files"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hash",
@@ -2017,7 +2018,6 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
- "oxiflipper-update",
 ]
 
 [[package]]
@@ -2466,6 +2466,7 @@ dependencies = [
  "ecdsa",
  "oxiflipper-animations",
  "oxiflipper-app",
+ "oxiflipper-archive",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
@@ -2863,6 +2864,7 @@ dependencies = [
  "embedded-hal-async",
  "heapless",
  "oxiflipper-app",
+ "oxiflipper-area-badusb",
  "oxiflipper-area-files",
  "oxiflipper-area-home",
  "oxiflipper-area-infrared",
@@ -4441,13 +4443,13 @@ dependencies = [
 name = "oxiflipper-trash"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-stays",
  "oxiflipper-storage",
- "oxiflipper-update",
 ]
 
 [[package]]

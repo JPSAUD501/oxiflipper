@@ -20,7 +20,6 @@ use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, Sign
 use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_subghz::{Code, Protocol};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
-use oxiflipper_update::Workspace;
 
 mod device;
 mod shelf;
@@ -104,7 +103,7 @@ impl World {
             }
             Work::Files(work) => {
                 let mut held = device.shell.lend(order.place).expect("nobody else has it");
-                let told = self.work_on_files(order, work, &mut held);
+                let told = self.work_on_files(device.part, order, work, &mut held);
                 device.shell.give_back(order.place, held);
                 told
             }
@@ -140,7 +139,13 @@ impl World {
         device.shell.tell(order.number, Told::Over(ending));
     }
 
-    fn work_on_files(&self, order: &Order<Work>, work: &files::Work, held: &mut Held<Small>) -> (Vec<Found>, Ending) {
+    fn work_on_files(
+        &self,
+        part: u8,
+        order: &Order<Work>,
+        work: &files::Work,
+        held: &mut Held<Small>,
+    ) -> (Vec<Found>, Ending) {
         let Held::Files(held) = held else { panic!("it is of the files") };
         let clock = &self.hardware.clock;
         let runner = Runner::<(), files::Found, 4>::new();
@@ -158,9 +163,13 @@ impl World {
                 Slot::new(&self.desks[0]).mount().await.expect("a card");
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
-                let worker = files::Worker { card: &self.desks[0], clock, stop: running.stop(), tell: &tell };
-                let mut space = Box::new(Workspace::new());
-                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
+                let (card, stop) = (&self.desks[0], running.stop());
+                let worker = files::Worker { card, images: None, clock, stop, tell: &tell };
+                let does = async || match part {
+                    0 => worker.look(work, held).await,
+                    _ => worker.run_errand(work, held, order.permit.as_ref()).await,
+                };
+                ending.set(running.run(clock, does).await);
             });
             tasks.add(async {
                 loop {

@@ -10,6 +10,7 @@ device-lint = [
     "--package=oxiflipper-arcade",
     "--package=oxiflipper-archive",
     "--package=oxiflipper-area-badusb",
+    "--package=oxiflipper-area-files",
     "--package=oxiflipper-avr",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",

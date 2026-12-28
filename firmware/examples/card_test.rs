@@ -15,7 +15,7 @@ use core::{
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::{InterruptExecutor, SendSpawner};
+use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, peripherals::PC10};
 use embassy_time::{Instant, Timer};
 use oxiflipper_card::Seen;
@@ -23,7 +23,7 @@ use oxiflipper_storage::{Error, Place, sd::Slot};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
-#[allow(dead_code)]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
@@ -191,8 +191,7 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    let (tasks, wires) = start();
-    tasks.spawn(defmt::unwrap!(interface::run(wires)));
+    start();
     loop {
         asm::wfi();
     }
@@ -200,25 +199,36 @@ fn main() -> ! {
 
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
-fn start() -> (SendSpawner, interface::Wires) {
+fn start() {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    let tasks = EXECUTOR.start(interrupt::LCD);
+    let panel = board.identity.panel;
+    let wires = interface::Wires { display: board.display, panel, bus: &shared.display_and_card, keys: board.keys };
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(board.card, shared, wires)));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
+
+/// The first task, which starts the others: what they share is only made for one executor.
+#[embassy_executor::task]
+async fn begin(card: board::Card, shared: &'static Shared, wires: interface::Wires) {
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
+    let keeper = keeper(card, shared);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     // Not Bluetooth and the modules on the header: the files here take their room, and what they leave is for the stack.
-    let panel = board.identity.panel;
-    let wires = interface::Wires { display: board.display, panel, bus: &shared.display_and_card, keys: board.keys };
-
     tasks.spawn(defmt::unwrap!(count(keeper)));
     tasks.spawn(defmt::unwrap!(go_through(keeper, shared)));
-    (tasks, wires)
+    tasks.spawn(defmt::unwrap!(interface::run(wires)));
 }
 
 #[embassy_executor::task]
