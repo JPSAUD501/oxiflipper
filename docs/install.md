@@ -17,6 +17,7 @@ A release has everything on one page, all of it with the same version:
 
 - **`oxiflipper-VERSION.tgz`** is what goes on the Flipper. You need no other file.
 - **`oxi-VERSION-...`** is a program for your computer, if you want one. There is a file for each kind of computer, and [its page](../tools/oxi/README.md) says which one is yours. It talks to a Flipper that runs Oxiflipper already, so the first time you install without it.
+- **`oxiflipper-VERSION-theme.tgz`** is our dolphin for a Flipper that runs Momentum. Oxiflipper has it already.
 - **`SHA256SUMS`** says whether what you downloaded is whole. On Linux, `sha256sum --check --ignore-missing SHA256SUMS` beside the files says OK. On a Mac it is `shasum -a 256 --check --ignore-missing SHA256SUMS`, and on Windows `Get-FileHash FILE` shows the number to compare. A release has no signature, so nothing says who made it but the page that you got it from.
 
 ## Install it

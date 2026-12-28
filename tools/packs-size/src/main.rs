@@ -107,7 +107,7 @@ mod all {
             Path::Manifest(home),
             Path::Animation { home, name, form: Form::Upright },
             Path::AnimationPicture { home, name, frame },
-            Path::Together { home, name },
+            Path::Together { home, name, form: Form::Wide },
         ];
         let _ = paths.iter().try_for_each(|path| write!(Nowhere, "{}", black_box(path)));
         black_box((order(name, black_box("b")), icon_names(black_box(Icon::Radio))));

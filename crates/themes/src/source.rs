@@ -98,11 +98,20 @@ fn is_on_card(name: &str) -> bool {
 }
 
 impl Theme {
-    /// Turns all of it into the files of a theme. What is wrong with one file hides nothing of the others, and only a
-    /// folder that cannot be read is an error.
+    /// Turns all of it into the files of a theme, as Momentum's packer does, so that it works in both firmwares. What is
+    /// wrong with one file hides nothing of the others, and only a folder that cannot be read is an error.
     pub fn pack(&self) -> Result<Packed, Error> {
-        let mut packing =
-            Packing { folder: &self.folder, packed: Packed { name: self.name.clone(), ..Packed::default() } };
+        self.pack_as(Across::Each)
+    }
+
+    /// The same for our firmware alone: the pictures of an animation are all in one file, so a card does not get thousands.
+    pub fn pack_together(&self) -> Result<Packed, Error> {
+        self.pack_as(Across::Together)
+    }
+
+    fn pack_as(&self, across: Across) -> Result<Packed, Error> {
+        let packed = Packed { name: self.name.clone(), ..Packed::default() };
+        let mut packing = Packing { folder: &self.folder, across, packed };
         for name in Listed::of(&self.folder)?.folders {
             if let Some(part) = PARTS.iter().find(|part| part.eq_ignore_ascii_case(&name) && **part != name) {
                 packing.says(Kind::Wrong, &name, format!("it is not looked at. Call the folder {part}"));
@@ -150,8 +159,17 @@ impl Packed {
     }
 }
 
+/// Where the pictures for the display held across go.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Across {
+    /// To a file for each, because Momentum opens nothing else.
+    Each,
+    Together,
+}
+
 struct Packing<'a> {
     folder: &'a Path,
+    across: Across,
     packed: Packed,
 }
 
@@ -272,18 +290,15 @@ impl Packing<'_> {
             } else {
                 self.read(&from)?
             };
-            match form {
-                Form::Wide => self.add(to, &from, bytes),
-                Form::Upright => _ = self.packed.inside.insert(to, File { bytes, from }),
+            match (form, self.across) {
+                (Form::Wide, Across::Each) => self.add(to, &from, bytes),
+                _ => _ = self.packed.inside.insert(to, File { bytes, from }),
             }
         }
-        if form == Form::Upright {
-            self.together(folder, &files)?;
-        }
-        Ok(())
+        self.together(folder, &files)
     }
 
-    /// Puts the pictures of an animation into one file. A theme that is packed already has it.
+    /// Puts the pictures of an animation that go together into one file. A theme that is packed already can have it.
     fn together(&mut self, folder: &str, files: &[String]) -> Result<(), Error> {
         let path = format!("{folder}/{TOGETHER}");
         let (mut places, mut pictures) = (Vec::with_capacity(Together::PLACES), Vec::new());

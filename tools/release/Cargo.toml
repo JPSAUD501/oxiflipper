@@ -12,6 +12,7 @@ oxiflipper-bundle = { path = "../bundle" }
 oxiflipper-hash.workspace = true
 oxiflipper-oxi = { path = "../oxi" }
 oxiflipper-rescue.workspace = true
+oxiflipper-themes.workspace = true
 serde_json.workspace = true
 
 [lints]

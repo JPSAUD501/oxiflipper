@@ -42,7 +42,7 @@ fn main() -> Result<()> {
     let root = &workspace.root;
     let mut resources = read_folder(&root.join("assets/card"))?;
     for theme in oxiflipper_themes::find(&root.join("themes"))? {
-        let packed = theme.pack()?.files.into_iter();
+        let packed = theme.pack_together()?.files.into_iter();
         resources.extend(packed.map(|(path, file)| (format!("asset_packs/{}/{path}", theme.name), file.bytes)));
     }
     let (mut pictures, mut example) = (None, None);
