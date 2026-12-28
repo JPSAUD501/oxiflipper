@@ -16,10 +16,11 @@ use core::{
     fmt::{self, Write},
     future::pending,
     mem::{self, MaybeUninit},
+    ops::Deref,
     pin::pin,
-    ptr::addr_of,
+    ptr::{self, addr_of},
     sync::atomic::{
-        AtomicU32,
+        AtomicPtr, AtomicU32,
         Ordering::{Relaxed, SeqCst},
         fence,
     },
@@ -218,18 +219,49 @@ struct Page<const ROOM: usize> {
 // SAFETY: only the task of the screens reaches what is not an atomic, and run.py writes the line while it does not look.
 unsafe impl Sync for Report {}
 
-static REPORT: Report = Report {
-    mark: *b"oxi pins test 1\0",
-    asked: AtomicU32::new(0),
-    done: AtomicU32::new(0),
-    version: AtomicU32::new(0),
-    sizes: [const { AtomicU32::new(0) }; 3],
-    stack_left: AtomicU32::new(0),
-    screen: Page::new(),
-    answer: Page::new(),
-    gave: Page::new(),
-    line: UnsafeCell::new([0; 1024]),
-};
+/// It is too large for the memory that is always there, so it lies in the arena, as the shell and its jobs do.
+struct InTheArena(AtomicPtr<Report>);
+
+static REPORT: InTheArena = InTheArena(AtomicPtr::new(ptr::null_mut()));
+
+impl InTheArena {
+    /// The first thing that is done. Apart from it, so that what this takes of the stack is free again.
+    #[inline(never)]
+    fn lie_in(&self, arena: &'static Arena) {
+        const NEW: Report = Report {
+            mark: *b"oxi pins test 1\0",
+            asked: AtomicU32::new(0),
+            done: AtomicU32::new(0),
+            version: AtomicU32::new(0),
+            sizes: [const { AtomicU32::new(0) }; 3],
+            stack_left: AtomicU32::new(0),
+            screen: Page::new(),
+            answer: Page::new(),
+            gave: Page::new(),
+            line: UnsafeCell::new([0; 1024]),
+        };
+        self.0.store(place(arena).write(NEW), Relaxed);
+    }
+}
+
+impl Deref for InTheArena {
+    type Target = Report;
+
+    fn deref(&self) -> &Report {
+        // SAFETY: `begin` puts it there before anything else, for good.
+        defmt::unwrap!(unsafe { self.0.load(Relaxed).as_ref() })
+    }
+}
+
+/// Room for one of these in the arena, and nobody else's from then on.
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
+fn place<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
+    let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
+    let mut place = block.start().cast::<MaybeUninit<T>>();
+    mem::forget(block);
+    // SAFETY: the block is as large as one and lies as one has to. It is never given back, so nobody else gets it.
+    unsafe { place.as_mut() }
+}
 
 impl<const ROOM: usize> Page<ROOM> {
     const fn new() -> Self {
@@ -338,6 +370,7 @@ async fn begin(shared: &'static Shared, card: board::Card, keys: keys::Wires) {
     let keeper = keeper(card, shared);
     let users: &Users = defmt::unwrap!(singleton!(: Users = Users::new()));
     let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    REPORT.lie_in(arena);
     let adapter: &Adapter<Quiet> = defmt::unwrap!(singleton!(: Adapter<Quiet> = Adapter::new(users, DEVICE, Quiet)));
     let lanes = [Lane::new(), Lane::new()];
     let room: &Room = defmt::unwrap!(singleton!(: Room = Room { shared, lanes, users, keeper, arena }));
@@ -464,16 +497,11 @@ async fn beside(room: &'static Room) {
 /// In the arena, because the RAM that is always there has no room for it here. Not in the task, which would need the room
 /// for it on the stack each time that it runs.
 #[inline(never)]
-#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
     settings.display.stays_lit = StaysLit::Always;
-    let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System>>()));
-    let mut place = block.start().cast::<MaybeUninit<Shell<System>>>();
-    mem::forget(block);
-    // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
-    Shell::new_in(unsafe { place.as_mut() }, || System::new(Rooms(arena)), settings)
+    Shell::new_in(place(arena), || System::new(Rooms(arena)), settings)
 }
 
 struct Device {

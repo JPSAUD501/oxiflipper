@@ -3,7 +3,7 @@
 """Uses the remotes of the device in the emulator as a person does, with firmware/examples/infrared_test.rs: its keys are
 pressed, a remote points at it, and what its light says is put together from what DMA wrote to the timer.
 
-    cargo firmware --example infrared_test
+    OXIFLIPPER_NO_STORE=1 CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo firmware --example infrared_test
     cargo libraries
     run.py target/thumbv7em-none-eabihf/release/examples/infrared_test EMULATOR target/card [PART...]
 

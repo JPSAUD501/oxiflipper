@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """Puts the jobs of the pins on trial in the emulator, over the drivers of the header, with firmware/examples/pins_test.rs.
 
-    cargo firmware --example pins_test
+    OXIFLIPPER_NO_STORE=1 CARGO_PROFILE_RELEASE_OPT_LEVEL=z cargo firmware --example pins_test
     run.py target/thumbv7em-none-eabihf/release/examples/pins_test [STEP...]
 
 It presses the keys that a person presses, and reads the sentences that the person reads. The other side of each pin is the
