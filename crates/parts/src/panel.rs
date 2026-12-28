@@ -23,7 +23,8 @@ const SHOW_MEMORY: u8 = 0xa4;
 const DISPLAY_ON: u8 = 0xaf;
 /// The strip in the last four bits.
 const STRIP: u8 = 0xb0;
-const COLUMN_0: [u8; 2] = [0x10, 0x00];
+/// The first column, with its upper half in the last four bits of this one, and its lower half in those of the next.
+const COLUMN: [u8; 2] = [0x10, 0x00];
 
 /// After its reset. Its memory has anything in it, so [`ON`] comes after the first picture.
 pub const fn start(voltages: Voltages) -> [u8; 9] {
@@ -41,5 +42,10 @@ pub const ON: [u8; 2] = [SHOW_MEMORY, DISPLAY_ON];
 
 /// Where the pixels that come next go: one of the eight strips, from the top.
 pub const fn strip(strip: u8) -> [u8; 3] {
-    [STRIP | strip, COLUMN_0[0], COLUMN_0[1]]
+    place(strip, 0)
+}
+
+/// The same, from this column on.
+pub const fn place(strip: u8, column: u8) -> [u8; 3] {
+    [STRIP | strip, COLUMN[0] | column >> 4, COLUMN[1] | column & 0xf]
 }

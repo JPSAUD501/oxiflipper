@@ -4,21 +4,20 @@
 //! by the file that it is opened with. It is for `firmware/examples/app_nfc_test.rs`.
 
 #![no_std]
-#![no_main]
 #![allow(unsafe_code)]
 
 use core::{arch::asm, slice::from_raw_parts_mut};
 
 use oxiflipper_calls::{Call, DESK, Families, NfcRequest, Reader, Request, Rest, Wave, Writer, read_answer};
 use oxiflipper_design::{Action, Content, Icon, Line, Message, Picture, Touch, View};
-use oxiflipper_firmware_apps::app;
+use oxiflipper_firmware_apps::{app, desk};
 use oxiflipper_kit::{
     About, App, Ban, Both, CardId, Change, Family, Group, Language, Layer, NfcCard, Origin, Part, Refusal, Right,
     Rights, Role, Scene, Technology, With,
     nfc::{self, Cycles, Frame, Front, Receive},
 };
 
-app!(Hostile, stack: 4096);
+app!(nfc_hostile, Hostile);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Deed {
@@ -202,7 +201,7 @@ fn refusal(answer: &[u8]) -> Option<Refusal> {
 
 /// Asks with whatever this writes on the desk, which is right after the stack.
 fn call(write: impl FnOnce(&mut Writer<'_>)) -> &'static [u8] {
-    let desk = ((&raw const STACK).addr() + size_of_val(&STACK)) as *mut u8;
+    let desk = desk() as *mut u8;
     // SAFETY: the app has one thread. What it answers with is written there only once this is over, and what this gave back
     // is not looked at after the next one.
     let desk = unsafe { from_raw_parts_mut(desk, DESK) };
