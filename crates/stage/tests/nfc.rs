@@ -2,9 +2,7 @@
 
 //! An app that asks a card in its own way, and one that is a card with answers of its own.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{

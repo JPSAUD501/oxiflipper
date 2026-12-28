@@ -13,7 +13,7 @@ use oxiflipper_ui::{
     options::{Kind, Number, Rgb, Setting, Unset},
 };
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

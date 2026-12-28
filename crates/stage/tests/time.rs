@@ -2,7 +2,7 @@
 
 //! The clock of the device, and work that takes long: what goes on while the person looks elsewhere.
 
-mod common;
+use crate::common;
 
 use oxiflipper_design::{Content, HOLD, Icon, Key, Line, Message, Picture, Progress, Signal, Touch, Turn, View};
 use oxiflipper_kit::{

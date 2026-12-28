@@ -3,9 +3,7 @@
 //! An app hears a weather sensor, a tire and a pager in what the radio gives it, says it in the units of the person, and
 //! keeps it in the files that Momentum's apps have.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{

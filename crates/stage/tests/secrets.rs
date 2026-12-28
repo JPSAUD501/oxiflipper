@@ -2,9 +2,7 @@
 
 //! What an app locks with a key of its own, and what it opens with one that is inside the chip.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use aes_gcm::{Aes256Gcm, KeyInit, Nonce, Tag, aead::AeadInOut};
 use oxiflipper_design::Key;
