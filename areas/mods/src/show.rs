@@ -84,6 +84,10 @@ impl Mods {
             Screen::Item { selected } => self.show_item(*selected, to, sight),
             Screen::Details { scroll, .. } => self.show_details(scroll, to, sight),
             Screen::Rights { selected, change } => self.show_rights(*selected, *change, to, sight),
+            Screen::Looking { path } => {
+                let file = path.as_str().rsplit('/').next().unwrap_or_default();
+                to.view("looking", &View::new(Name(file), Content::Loading(sight.say(OPENING))));
+            }
             Screen::Delete { selected, fits_trash } => {
                 let whole = self.known.as_ref().map(|known| known.whole(sight.language())).unwrap_or_default();
                 let [keep, trash, delete] =
@@ -179,7 +183,7 @@ impl Mods {
         let Some(mods) = self.window.count() else {
             return to.view(screen, &View::new(title, Content::Loading(sight.say(OPENING))));
         };
-        let act = Action::press(sight.say(if self.is_picking { common::USE } else { common::OPEN }));
+        let act = Action::press(sight.say(if self.why == crate::Why::Pick { common::USE } else { common::OPEN }));
         let count = self.rows();
         let selected = within(self.row, count);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {

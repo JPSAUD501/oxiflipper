@@ -144,6 +144,9 @@ pub enum Errand {
     /// Asks before it does it, and then says how it went: [`Answer::Trashed`], [`Answer::Deleted`] or
     /// [`Answer::NotDone`]. So the area that wants it has no question and no result of its own.
     Delete(Thing),
+    /// The same for a mod, by the path of its file. Its own files go with it, and only its area knows which they are.
+    /// [`Answer::NotDone`] without a question says that nobody knows the mod.
+    DeleteMod(Line),
     /// Gives it another name: [`Answer::Path`] is the new one.
     Name(Thing),
     /// Puts it in another folder: [`Answer::Path`] is where it is now.
@@ -174,6 +177,18 @@ pub struct Pick {
     /// Where to begin: a folder, which Back leaves, or one of these files. That one is selected in its folder, and Back
     /// goes up to the folder of its area, such as `/ext/infrared`.
     pub folder: Line,
+    /// A file that is of one of these kinds and nothing to pick, such as one that the area itself keeps there. Empty for
+    /// none.
+    pub without: &'static str,
+    /// What the person can do when there is nothing to pick. Without it the list says which files it looks for.
+    pub empty: Option<Words>,
+}
+
+impl Pick {
+    /// One file, and any of these.
+    pub fn new(title: Title, files: Kinds, folder: Line) -> Self {
+        Self { title, files, takes_folder: false, folder, without: "", empty: None }
+    }
 }
 
 /// What a screen is called.

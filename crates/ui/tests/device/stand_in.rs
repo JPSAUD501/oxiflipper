@@ -281,6 +281,7 @@ pub mod keeper {
                 Errand::Delete(thing) | Errand::Name(thing) | Errand::Place(thing) | Errand::Details(thing) => {
                     thing.name.as_str()
                 }
+                Errand::DeleteMod(what) => what.as_str(),
                 Errand::Pick(_) | Errand::PickMod => "",
             }
         }
@@ -350,7 +351,7 @@ pub mod keeper {
                 Errand::Delete(thing) if thing.path.as_str().starts_with("/ext/subghz") => {
                     Answer::NotDone(ProblemCode::NoCard)
                 }
-                Errand::Delete(_) => Answer::Trashed(7),
+                Errand::Delete(_) | Errand::DeleteMod(_) => Answer::Trashed(7),
                 Errand::Name(_) => other("/ext/nfc/Porta.nfc"),
                 Errand::Place(_) => other("/ext/nfc/Trabalho/Casa.nfc"),
                 Errand::Pick(_) | Errand::PickMod | Errand::Details(_) => Answer::Yes,

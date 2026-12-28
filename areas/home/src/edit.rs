@@ -612,10 +612,12 @@ impl Home {
             Offer::Action => return self.chooses(Choices::Actions, around),
             Offer::Mod => Errand::PickMod,
             Offer::Card => Errand::Pick(Pick {
-                title: Title::Ours(const { WHICH_ONE.both() }.into()),
-                files: Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
                 takes_folder: true,
-                folder: Line::of(FOLDER),
+                ..Pick::new(
+                    Title::Ours(const { WHICH_ONE.both() }.into()),
+                    Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
+                    Line::of(FOLDER),
+                )
             }),
         };
         if around.card() == Some(SdCard::Missing) {

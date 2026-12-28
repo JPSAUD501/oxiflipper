@@ -33,6 +33,7 @@ pub use work::{Found, New, Owner, PROGRAM, Put, Source, Standing, Work, Wrong};
 const FIND: Both = Both("Find Flipper", "Achar o Flipper");
 const ADD: Both = Both("Add", "Adicionar");
 const ACTIVE: Both = Both("Active", "Ativo");
+const PAUSED: Both = Both("Paused", "Pausado");
 const OFF: Both = Both("Off", "Desligado");
 const TURN_ON: Both = Both("Turn on", "Ligar");
 const TURN_OFF: Both = Both("Turn off", "Desligar");
@@ -48,6 +49,7 @@ const TAG: Both = Both("Finder tag", "Rastreador");
 const REPLACE: Both = Both("Change", "Trocar");
 const HELP: Both = Both("Help", "Ajuda");
 const FROM_FILE: Both = Both("From a file", "De um arquivo");
+const HELP_SAYS_HOW: Both = Both("Help says how to make one", "A Ajuda diz como fazer um");
 const TYPE_IT: Both = Both("Type it", "Digitar");
 const DATA: Both = Both("What it sends", "O que ele envia");
 const READING: Both = Both("Reading", "Lendo");
@@ -170,7 +172,7 @@ enum Turns {
 
 /// What the first row shows, and what OK does there.
 enum Switch<'a> {
-    /// The radio stack has no second signal to send.
+    /// It is off, and the radio stack has no such signal to send.
     Cannot,
     Off,
     On,
@@ -182,6 +184,8 @@ enum Switch<'a> {
 enum Item {
     Add,
     Active,
+    /// It is on, and nothing goes out.
+    Paused,
     Network,
     Every,
     Strength,
@@ -202,7 +206,7 @@ enum Trouble {
 /// Where Back goes from there.
 #[derive(Clone, Copy, Stays)]
 enum Before {
-    Rows,
+    Row(Item),
     Source,
     /// The list of files or the keyboard, with what was there.
     Origin,
@@ -211,11 +215,12 @@ enum Before {
 impl<'a> Switch<'a> {
     /// A touch counts at once, before the keeper says so.
     fn of(standing: &'a Standing, turns: Option<Turns>) -> Self {
-        match (standing.silent, turns, &standing.owner) {
-            (Some(Silent::NoStack | Silent::CannotDoIt), ..) => Self::Cannot,
-            (_, Some(Turns::On), _) | (_, None, Some(Owner::Person)) => Self::On,
-            (_, None, Some(Owner::Agent(name))) => Self::Borrowed(name.as_str()),
-            (_, Some(Turns::Off), _) | (_, None, None) => Self::Off,
+        match (turns, &standing.owner, standing.silent) {
+            // One that is on can be turned off, whatever keeps it silent.
+            (Some(Turns::On), ..) | (None, Some(Owner::Person), _) => Self::On,
+            (None, Some(Owner::Agent(name)), _) => Self::Borrowed(name.as_str()),
+            (_, _, Some(Silent::NoStack | Silent::CannotDoIt)) => Self::Cannot,
+            (_, _, Some(Silent::InUse) | None) => Self::Off,
         }
     }
 }
@@ -225,9 +230,18 @@ impl Item {
     const WITHOUT_TAG: &[Self] = &[Self::Add, Self::Help];
     const WITH_TAG: &[Self] =
         &[Self::Active, Self::Network, Self::Every, Self::Strength, Self::Address, Self::Tag, Self::Help];
+    const PAUSED: &[Self] =
+        &[Self::Active, Self::Paused, Self::Network, Self::Every, Self::Strength, Self::Address, Self::Tag, Self::Help];
 
     fn all(standing: &Standing) -> &'static [Self] {
-        if standing.tag.is_some() { Self::WITH_TAG } else { Self::WITHOUT_TAG }
+        match (&standing.tag, &standing.owner, standing.silent) {
+            (Some(_), Some(_), Some(_)) => Self::PAUSED,
+            (Some(_), ..) => Self::WITH_TAG,
+            // The device goes on with the one that was left on, and there is no card to say whose it is.
+            (None, Some(_), Some(_)) => &[Self::Active, Self::Paused, Self::Add, Self::Help],
+            (None, Some(_), None) => &[Self::Active, Self::Add, Self::Help],
+            (None, None, _) => Self::WITHOUT_TAG,
+        }
     }
 
     /// The first one when it is not there any more.
@@ -273,7 +287,12 @@ impl Trouble {
             }
             Self::NotRead => ("not-read", Both("It does not open", "Não abre"), NOTHING),
             Self::NotSaved => ("not-saved", Both("Not saved", "Não salvou"), NOTHING),
-            Self::Radio(Silent::CannotDoIt | Silent::InUse) => (
+            Self::Radio(Silent::InUse) => (
+                "radio",
+                Both("An app uses Bluetooth", "Um app usa o Bluetooth"),
+                Both("It goes on when the app closes", "Continua quando o app fechar"),
+            ),
+            Self::Radio(Silent::CannotDoIt) => (
                 "radio",
                 Both("Not supported", "Sem suporte"),
                 Both("This Bluetooth firmware cannot do it", "O firmware do Bluetooth não faz isso"),
@@ -378,21 +397,28 @@ impl Find {
         })
     }
 
-    /// The files, from the folder of the last one.
+    /// The files, on the last one.
     fn pick(&mut self) -> Step {
-        let folder = match self.file.as_str().rsplit_once('/') {
-            Some((folder, _)) => Line::of(folder),
-            None => Line::of(oxiflipper_findmy::FOLDER),
-        };
+        let before = self.standing.as_ref().map_or("", |standing| standing.file.as_str());
+        let last = [self.file.as_str(), before].into_iter().find(|path| !path.is_empty());
+        let folder = Line::of(last.unwrap_or(oxiflipper_findmy::FOLDER));
         let files = Kinds::new(&[".keys", ".txt"]).unwrap_or_default();
         self.is_typed = false;
         self.screen = Screen::Source { is_typing: false };
         Step::Go(Route::Errand(Errand::Pick(Pick {
-            title: Title::Ours(FROM_FILE.into()),
-            files,
-            takes_folder: false,
-            folder,
+            without: oxiflipper_findmy::PATH,
+            empty: Some(HELP_SAYS_HOW.into()),
+            ..Pick::new(Title::Ours(FROM_FILE.into()), files, folder)
         })))
+    }
+
+    /// Why nothing goes out. When it is about what is on the second core, there is a screen that says more.
+    fn why_silent(&mut self) -> Step {
+        match self.standing.as_ref().and_then(|standing| standing.silent) {
+            Some(Silent::InUse) => self.trouble(Trouble::Radio(Silent::InUse), Before::Row(Item::Paused)),
+            Some(Silent::NoStack | Silent::CannotDoIt) => Step::Go(Route::to("connection.radio")),
+            None => Change::Stay.into(),
+        }
     }
 
     /// To the list of files or the keyboard.
@@ -419,9 +445,9 @@ impl Find {
     /// How it is, from the one who knows.
     fn learn(&mut self, standing: Standing) -> Step {
         let is_first = self.standing.is_none();
-        if let (Screen::Rows { selected, .. }, Some(row)) = (&mut self.screen, self.row.take()) {
+        if let Screen::Rows { selected, .. } = &mut self.screen {
             let all = Item::all(&standing);
-            *selected = all[row.min(all.len() - 1)];
+            *selected = all[self.row.take().map_or_else(|| selected.place(all), |row| row.min(all.len() - 1))];
         }
         let is_same = self.standing.as_ref() == Some(&standing);
         self.standing = Some(standing);
@@ -451,7 +477,7 @@ impl Find {
             (Item::Active, Some(_)) if is_pressed => match Switch::of(standing, *turns) {
                 // Only a switch has two sides.
                 Switch::Cannot | Switch::Borrowed(_) if !is_ok => return Change::Stay.into(),
-                Switch::Cannot => return Step::Go(Route::to("connection.radio")),
+                Switch::Cannot => return self.why_silent(),
                 Switch::On => {
                     around.turns(Beside::Beacon, false);
                     *turns = Some(Turns::Off);
@@ -463,6 +489,7 @@ impl Find {
                     return Change::Moved.into();
                 }
             },
+            (Item::Paused, _) if is_ok => return self.why_silent(),
             // OK goes round, and the arrows end where the numbers do.
             (Item::Every, Some(by)) => {
                 let options = &mut *around.options;
@@ -519,7 +546,7 @@ impl Find {
             Screen::File { .. } | Screen::Kind { .. } | Screen::Saving { .. } => return self.origin(),
             Screen::Added => self.rows(Item::Active),
             Screen::Trouble { before, .. } => match before {
-                Before::Rows => self.rows(Item::Active),
+                Before::Row(item) => self.rows(item),
                 Before::Source => self.screen = Screen::Source { is_typing: false },
                 Before::Origin => return self.origin(),
             },
@@ -553,6 +580,7 @@ impl Find {
                             .detail(Detail::Switch(true)),
                     }
                 }
+                Item::Paused => Row::new(sight.say(PAUSED), open).detail(Detail::More),
                 Item::Network => Row::fact(sight.say(NETWORK), standing.tag.map_or("", |tag| network(tag.network()))),
                 Item::Every => {
                     value = Text::<17>::from_format(format_args!("{} s", every.get()));
@@ -829,7 +857,9 @@ impl Area for Find {
                 let Screen::Rows { turns, .. } = &mut self.screen else { return Change::Stay.into() };
                 *turns = None;
                 match silent {
-                    Some(silent) if code == ProblemCode::Failed => self.trouble(Trouble::Radio(silent), Before::Rows),
+                    Some(silent) if code == ProblemCode::Failed => {
+                        self.trouble(Trouble::Radio(silent), Before::Row(Item::Active))
+                    }
                     _ => Change::Moved.into(),
                 }
             }
@@ -855,13 +885,15 @@ impl Area for Find {
                 Change::Opened.into()
             }
             (Returned::Left | Returned::Answer(_), _) => Change::Returned.into(),
-            (Returned::NotOpened(ProblemCode::TooManyOpen), Screen::Rows { .. }) => {
-                self.trouble(Trouble::TooMany, Before::Rows)
+            (Returned::NotOpened(ProblemCode::TooManyOpen), Screen::Rows { selected, .. }) => {
+                let row = *selected;
+                self.trouble(Trouble::TooMany, Before::Row(row))
             }
             // The screen that says more is not there.
-            (Returned::NotOpened(_), Screen::Rows { .. }) => {
+            (Returned::NotOpened(_), Screen::Rows { selected, .. }) => {
+                let row = *selected;
                 let silent = self.standing.as_ref().and_then(|standing| standing.silent);
-                self.trouble(Trouble::Radio(silent.unwrap_or(Silent::NoStack)), Before::Rows)
+                self.trouble(Trouble::Radio(silent.unwrap_or(Silent::NoStack)), Before::Row(row))
             }
             (Returned::NotOpened(_), _) => self.trouble(Trouble::TooMany, Before::Source),
         }
@@ -897,7 +929,7 @@ impl Area for Find {
         const FILE: &str = "/ext/apps_data/findmy/keys_c15e0977ab20.keys";
         const LOG: &str = "/ext/apps_data/findmy/C1-5E-09-77-AB-20_2026-12-25 10_20_30.txt";
         let tag = oxiflipper_findmy::Tag::of_key(&KEY);
-        let standing = |owner| Standing { tag: Some(tag), keys: 1, owner, silent: None };
+        let standing = |owner| Standing { tag: Some(tag), keys: 1, owner, ..Standing::default() };
         let rows =
             |selected, standing| Self { standing: Some(standing), ..Self::new(Screen::Rows { selected, turns: None }) };
         let of_file = |path, screen| Self { file: Line::of(path), ..Self::new(screen) };
@@ -912,6 +944,14 @@ impl Area for Find {
         give("on", rows(Item::Active, standing(Some(Owner::Person))));
         give("borrowed", rows(Item::Active, standing(Some(Owner::Agent(Text::of("claude"))))));
         give("cannot", rows(Item::Active, Standing { silent: Some(Silent::CannotDoIt), ..standing(None) }));
+        let paused = |tag| {
+            let owner = Some(Owner::Person);
+            rows(Item::Paused, Standing { tag, owner, silent: Some(Silent::InUse), ..Standing::default() })
+        };
+        give("paused", paused(Some(tag)));
+        give("paused-no-card", paused(None));
+        let owner = Some(Owner::Person);
+        give("no-card", rows(Item::Active, Standing { owner, ..Standing::default() }));
         give("tag", rows(Item::Tag, standing(None)));
         give("every", rows(Item::Every, standing(Some(Owner::Person))));
         give("address", rows(Item::Address, standing(None)));
@@ -943,8 +983,10 @@ impl Area for Find {
         give("typed", typing(trouble(Trouble::Wrong(Wrong::Data), Before::Origin), ""));
         give("", of_file(FILE, trouble(Trouble::NotRead, Before::Origin)));
         give("", of_file(FILE, trouble(Trouble::NotSaved, Before::Origin)));
-        give("", Self::new(trouble(Trouble::Radio(Silent::NoStack), Before::Rows)));
-        give("cannot", Self::new(trouble(Trouble::Radio(Silent::CannotDoIt), Before::Rows)));
+        let radio = |silent| Self::new(trouble(Trouble::Radio(silent), Before::Row(Item::Active)));
+        give("", radio(Silent::NoStack));
+        give("cannot", radio(Silent::CannotDoIt));
+        give("in-use", radio(Silent::InUse));
         give("", Self::new(trouble(Trouble::TooMany, Before::Source)));
         give("", Self::new(Screen::Help(Scroll::default())));
     }

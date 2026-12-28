@@ -149,6 +149,8 @@ pub struct Standing {
     pub owner: Option<Owner>,
     /// Why nothing goes out, whether it is on or not.
     pub silent: Option<Silent>,
+    /// The file that was read last. The list of files opens on it.
+    pub file: Line,
 }
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]

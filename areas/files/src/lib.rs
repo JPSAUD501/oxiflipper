@@ -46,7 +46,7 @@ mod worker;
 use job::{Job, Now, State, Task};
 use list::{Act, Kind, List, On, Seek};
 use menu::{Do, Menu, Of};
-use names::{ending, ends_with, image_of, is_image, split_image};
+use names::{ending, ends_with, image_of, is_image, is_in, is_mod, split_image};
 use reader::Reader;
 pub use rows::From;
 use rows::Row;
@@ -276,9 +276,10 @@ fn before_ending(keyboard: Keyboard) -> Keyboard {
     keyboard.with_cursor(at)
 }
 
-/// `/ext/infrared` of all that is in there.
+/// `/ext/infrared` of all that is in there, and `/ext/apps_data/findmy` of what is in that one.
 fn area_of(folder: &str) -> &str {
-    folder.match_indices('/').nth(2).map_or(folder, |(at, _)| folder.split_at(at).0)
+    let after = if is_in(folder, "/ext/apps_data") { 3 } else { 2 };
+    folder.match_indices('/').nth(after).map_or(folder, |(at, _)| folder.split_at(at).0)
 }
 
 impl Default for Files {
@@ -350,8 +351,9 @@ impl Files {
             (Kind::Pick, Why::Pick(pick)) => pick.files.clone(),
             _ => Kinds::new(&[Kinds::ANY]).unwrap_or_default(),
         };
-        let without = match kind {
-            Kind::Place(_) if self.is_folder || is_image(self.path.as_str()) => self.path.clone(),
+        let without = match (kind, &self.why) {
+            (Kind::Place(_), _) if self.is_folder || is_image(self.path.as_str()) => self.path.clone(),
+            (Kind::Pick, Why::Pick(pick)) => Line::of(pick.without),
             _ => Line::default(),
         };
         Show { order: self.order, hidden: self.hidden, files, without }
@@ -395,7 +397,9 @@ impl Files {
         let folder = self.folder.clone();
         self.mark(folder.as_str(), !is_image(folder.as_str()));
         self.folder = Line::of(split(folder.as_str()).0);
-        self.depth = self.depth.saturating_sub(1);
+        if !matches!(kind, Kind::Place(_)) {
+            self.depth = self.depth.saturating_sub(1);
+        }
         self.open_list(kind, Seek::Mark);
         Change::Returned.into()
     }
@@ -403,12 +407,23 @@ impl Files {
     fn enter(&mut self, name: &str, kind: Kind) -> Step {
         match join(self.folder.as_str(), name) {
             Some(folder) => {
-                (self.folder, self.depth) = (folder, self.depth + 1);
+                self.folder = folder;
+                // The way to another folder leads back to the one where the thing is.
+                if !matches!(kind, Kind::Place(_)) {
+                    self.depth += 1;
+                }
                 self.open_list(kind, Seek::Start);
             }
             None => self.screen = Screen::Note(Note::TooLong, self.here(kind)),
         }
         Change::Opened.into()
+    }
+
+    /// Another place for the thing is looked for from the folder where it is. What is in an image goes out of it.
+    fn begin_place(&mut self, act: Act) {
+        let path = self.path.as_str();
+        self.folder = Line::of(split(image_of(path).unwrap_or(path)).0);
+        self.open_list(Kind::Place(act), Seek::Start);
     }
 
     /// The same list again.
@@ -811,8 +826,7 @@ impl Files {
                     Do::Copy => Act::Copy,
                     _ => Act::Move,
                 };
-                self.folder = Line::of(CARD);
-                self.open_list(Kind::Place(act), Seek::Start);
+                self.begin_place(act);
             }
             Do::Find => self.type_name(Naming::Find, ""),
             Do::NewFolder => self.type_name(Naming::NewFolder(None), ""),
@@ -826,6 +840,8 @@ impl Files {
                         return self.begin_job(Task::Restore(id), Line::default(), around);
                     }
                     self.screen = Screen::Question { ask: Ask::ForGood, selected: 0 };
+                } else if is_mod(self.path.as_str()) && !self.is_folder {
+                    return Step::Go(Route::Errand(Errand::DeleteMod(self.path.clone())));
                 } else {
                     self.screen = Screen::Weighing;
                 }
@@ -1175,7 +1191,9 @@ impl Files {
                 self.keep_what_was_found();
                 Change::Heard(Signal::Failed).into()
             }
-            Told::Over(Ending::Failed(ProblemCode::NotFound)) if kind == Kind::Pick && !is_root => {
+            Told::Over(Ending::Failed(ProblemCode::NotFound))
+                if matches!(kind, Kind::Pick | Kind::Place(_)) && !is_root =>
+            {
                 // The person begins in the nearest folder that is there.
                 let step = self.go_up(kind);
                 if let Why::Pick(pick) = &mut self.why
@@ -1344,15 +1362,14 @@ impl Area for Files {
                 self.parts = parts.clone();
                 match errand {
                     Errand::Name(_) => self.type_name(Naming::Rename, split(path.as_str()).1),
-                    Errand::Place(_) => {
-                        self.folder = Line::of(CARD);
-                        self.open_list(Kind::Place(Act::Move), Seek::Start);
-                    }
+                    Errand::Place(_) => self.begin_place(Act::Move),
                     Errand::Details(_) => self.screen = Screen::Details(Known::default()),
                     _ => self.screen = Screen::Weighing,
                 }
             }
-            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(Errand::PickMod) => return None,
+            To::Screen(_) | To::File(_) | To::Use(_) | To::Errand(Errand::PickMod | Errand::DeleteMod(_)) => {
+                return None;
+            }
         }
         Some(())
     }
@@ -1634,6 +1651,17 @@ impl Area for Files {
     fn returned(&mut self, with: Returned<'_>, around: &mut Us<'_, '_>) -> Step {
         self.follow(around);
         match (with, &self.screen) {
+            (Returned::Answer(Answer::Trashed(_) | Answer::Deleted), Screen::Menu) => {
+                let _ = around.favorites().remove(&self.target());
+                self.go_from_it()
+            }
+            // Nobody there knows it as a mod, so it is a file like others.
+            (Returned::Answer(Answer::NotDone(_)) | Returned::NotOpened(ProblemCode::NotFound), Screen::Menu)
+                if self.chosen == Do::Delete =>
+            {
+                self.screen = Screen::Weighing;
+                Change::Opened.into()
+            }
             (Returned::NotOpened(code), screen) => {
                 let of_mod = names::kind_of(self.path.as_str()).and_then(|kind| kind.of_mod);
                 let note = match (code, of_mod) {

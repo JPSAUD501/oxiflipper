@@ -53,7 +53,7 @@ fn job(path: &str, task: Task, state: State) -> Files {
 fn pick(title: Title, files: &[&str], takes_folder: bool, list: List) -> Files {
     let folder = Line::of("/ext/infrared");
     let files = Kinds::new(files).unwrap_or_default();
-    let why = Why::Pick(Pick { title, files, takes_folder, folder: folder.clone() });
+    let why = Why::Pick(Pick { takes_folder, ..Pick::new(title, files, folder.clone()) });
     Files { why, begin: Begin::Item, folder, ..new(CARD, Screen::List(list)) }
 }
 

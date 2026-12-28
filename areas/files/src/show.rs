@@ -225,6 +225,7 @@ impl Files {
                 let _ = write!(all, "{}{end}", if at == 0 { "" } else { ", " });
             }
             *kinds = match (all.as_str(), sight.language()) {
+                _ if let Some(words) = pick.empty => Line::of(sight.say(words)),
                 ("" | Kinds::ANY, _) => Line::default(),
                 (all, Language::English) => Line::from_format(format_args!("It looks for {all} files")),
                 (all, Language::Portuguese) => Line::from_format(format_args!("Procura arquivos {all}")),

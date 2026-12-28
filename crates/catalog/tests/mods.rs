@@ -5,14 +5,15 @@
 use std::pin::pin;
 use std::task::{Context, Poll, Waker};
 
+use oxiflipper_area_files as files;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key as Button, Text, Turn};
+use oxiflipper_design::{Key as Button, Line, Text, Turn};
 use oxiflipper_ports::{
     Permit,
     mods::{Mods, Refusal, Right, Trust},
 };
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
-use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
+use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Spot, Target, Told};
 
 mod device;
 mod shelf;
@@ -55,7 +56,27 @@ impl Port {
             }) else {
                 return;
             };
-            let Work::Mods(work) = &order.work else { panic!("nothing else has any work") };
+            let work = match &order.work {
+                Work::Mods(work) => work,
+                Work::Files(files::Work::List { folder, .. }) => {
+                    let mut names = self.shelf.files(folder.as_str());
+                    names.push("Old.oxi".to_owned());
+                    let window = files::Found::Window { first: 0, total: names.len(), at: 0 };
+                    let rows =
+                        names.iter().map(|name| files::Found::Row { name: Line::of(name), is_folder: false, id: 0 });
+                    for one in [window].into_iter().chain(rows) {
+                        self.device.shell.tell(order.number, Told::Found(Found::Files(one)));
+                    }
+                    self.device.shell.tell(order.number, Told::Over(Ending::Done));
+                    continue;
+                }
+                // The question about a file that is no mod.
+                Work::Files(files::Work::Weigh { .. }) => {
+                    self.going = Some(order);
+                    return;
+                }
+                _ => panic!("nothing else has any work"),
+            };
             let mut told = Vec::new();
             let ended = {
                 let mut mods = Mods::new(&self.shelf);
@@ -113,6 +134,33 @@ impl Port {
     fn screen(&mut self) -> String {
         self.device.screen()
     }
+}
+
+#[test]
+fn a_mod_that_is_deleted_in_the_files_takes_its_own_with_it() {
+    let mut port = Port::new();
+    let folder = Spot::new("files.list").about(Line::of("/ext/apps/Da Ana"));
+    assert_eq!(port.device.shell.open_spot(&folder), Ok(()));
+    port.wait();
+    let delete = |port: &mut Port| {
+        port.press(&[Button::Ok]);
+        while port.device.selected() != "Delete" {
+            port.press(&[Button::Down]);
+        }
+        port.press(&[Button::Ok]);
+    };
+    assert_eq!(port.device.selected(), "Agenda.oxi");
+    delete(&mut port);
+    assert_eq!(port.screen(), "mods.delete");
+    port.press(&[Button::Back]);
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("files.item", "Delete"));
+    port.press(&[Button::Ok, Button::Down, Button::Ok]);
+    assert_eq!(*port.shelf.trashed.borrow(), ["Agenda"]);
+    port.wait();
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("files.list", "Old.oxi"));
+    // Nobody knows that one, so the files ask about it as about any other.
+    delete(&mut port);
+    assert!(matches!(&port.going, Some(Order { work: Work::Files(files::Work::Weigh { .. }), .. })));
 }
 
 #[test]

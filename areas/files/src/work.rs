@@ -140,7 +140,7 @@ pub struct Show {
     pub hidden: bool,
     /// Folders are always in it.
     pub files: Kinds,
-    /// All but this one, because a folder cannot go into itself.
+    /// All but this one: a folder cannot go into itself, and an area leaves out a file that is nothing to pick.
     pub without: Line,
 }
 
