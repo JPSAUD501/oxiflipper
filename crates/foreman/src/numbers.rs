@@ -1,7 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::Key;
-use oxiflipper_ports::Clock;
 use oxiflipper_ui::{App, Order, Shell, Told};
 
 /// The numbers of what goes on beside the front begin here. No job in front ever gets one of these.
@@ -23,25 +22,20 @@ pub trait Numbers<A: App> {
     fn tell(&mut self, number: u32, told: Told<A::Found>, shell: &mut Shell<A>);
 
     /// The person pressed Back, which stops a program too. The shell hears of the press in here, and of its end from
-    /// whoever reads the keys.
-    fn back(&mut self, shell: &mut Shell<A>);
+    /// whoever reads the keys. `now` is the time that the shell hears with its next [`Shell::tick`], in milliseconds. With a
+    /// later one the key would be down since after that, which to the shell is for ever, and a short press would be held.
+    fn back(&mut self, shell: &mut Shell<A>, now: u64);
 }
 
 /// It only counts, for a firmware without programs.
-pub struct Counting<'c> {
-    clock: &'c dyn Clock,
+#[derive(Default)]
+pub struct Counting {
     front: Option<u32>,
     last: u32,
     last_beside: u32,
 }
 
-impl<'c> Counting<'c> {
-    pub const fn new(clock: &'c dyn Clock) -> Self {
-        Self { clock, front: None, last: 0, last_beside: 0 }
-    }
-}
-
-impl<A: App> Numbers<A> for Counting<'_> {
+impl<A: App> Numbers<A> for Counting {
     fn order(&mut self, shell: &mut Shell<A>) -> Option<Order<A::Work>> {
         let number = self.last % (BESIDE - 1) + 1;
         let order = shell.order(|_| self.front.is_none().then_some(number))?;
@@ -61,8 +55,8 @@ impl<A: App> Numbers<A> for Counting<'_> {
         shell.tell(number, told);
     }
 
-    fn back(&mut self, shell: &mut Shell<A>) {
+    fn back(&mut self, shell: &mut Shell<A>, now: u64) {
         // The clock of the shell goes round every 49 days, which it allows for.
-        shell.down(Key::Back, self.clock.now() as u32);
+        shell.down(Key::Back, now as u32);
     }
 }

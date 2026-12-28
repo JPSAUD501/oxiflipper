@@ -64,15 +64,16 @@ impl Drop for On<'_> {
 }
 
 /// Numbers what a program asks for, and all else as [`Counting`] does.
-struct Link<'d> {
-    counting: Counting<'d>,
+#[derive(Default)]
+struct Link {
+    counting: Counting,
     /// What a program asked for and did not begin yet.
     asked: Vec<u32>,
     /// The number of each job that is over, and how it ended.
     ended: Vec<(u32, Ending)>,
 }
 
-impl Numbers<App> for Link<'_> {
+impl Numbers<App> for Link {
     fn order(&mut self, shell: &mut Shell<App>) -> Option<Order<<App as oxiflipper_ui::App>::Work>> {
         while let Some(number) = self.asked.pop() {
             match shell.ask(number, &LOOK, None) {
@@ -94,8 +95,8 @@ impl Numbers<App> for Link<'_> {
         self.counting.tell(number, told, shell);
     }
 
-    fn back(&mut self, shell: &mut Shell<App>) {
-        self.counting.back(shell);
+    fn back(&mut self, shell: &mut Shell<App>, now: u64) {
+        self.counting.back(shell, now);
     }
 }
 
@@ -104,7 +105,7 @@ struct Desk<'d> {
     jobs: &'d Jobs,
     log: &'d Log,
     clock: &'d Clock,
-    link: Link<'d>,
+    link: Link,
     tasks: Tasks<'d>,
 }
 
@@ -176,8 +177,7 @@ impl Room {
         let mut settings = Settings::default();
         settings.lock.after = LockAfter::Never;
         let shell = Shell::new(App::default(), settings);
-        let link = Link { counting: Counting::new(clock), asked: Vec::new(), ended: Vec::new() };
-        let mut desk = Desk { shell, jobs, log, clock, link, tasks };
+        let mut desk = Desk { shell, jobs, log, clock, link: Link::default(), tasks };
         desk.wait(1000);
         desk
     }
@@ -219,7 +219,7 @@ impl Desk<'_> {
 
     fn down(&mut self, key: Key) {
         match key {
-            Key::Back => self.link.back(&mut self.shell),
+            Key::Back => self.link.back(&mut self.shell, self.clock.time()),
             _ => self.shell.down(key, self.now()),
         }
         self.round();
