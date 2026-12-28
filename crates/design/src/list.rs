@@ -11,6 +11,7 @@ use crate::{
     glide::{Kept, Part, SLIDES, short_of},
     keys::{Key, Touch},
     letters::{Align, LINE, Label, Name, Rule, Weight},
+    line::count_letters,
     message::Message,
 };
 
@@ -427,7 +428,7 @@ impl Detail<'_> {
             Self::Choice(text) if !portrait || selected => text.width(Weight::Regular) + ARROWS,
             // Close to its name, a word would look like one more of it.
             Self::Text(text) | Self::News(text) | Self::Choice(text) => {
-                text.width(Weight::Regular) + if !portrait || text.text.chars().count() < 4 { 4 } else { 8 }
+                text.width(Weight::Regular) + if !portrait || count_letters(text.text) < 4 { 4 } else { 8 }
             }
             Self::Switch(_) => ON.width() + 4,
             Self::Chosen(true) => CHOSEN.width() + 2,

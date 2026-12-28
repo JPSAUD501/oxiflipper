@@ -570,10 +570,12 @@ impl Frame {
         &mut self.stage
     }
 
+    #[inline(always)]
     pub fn is_dark(&self, x: usize, y: usize) -> bool {
         x < WIDTH && y < HEIGHT && self.strips[y / STRIP_ROWS * WIDTH + x] & 1 << (y % STRIP_ROWS) != 0
     }
 
+    #[inline(always)]
     pub(crate) fn dot(&mut self, x: usize, y: usize, ink: Ink) {
         if let Some(byte) = self.strips.get_mut(y / STRIP_ROWS * WIDTH + x) {
             ink.put(byte, 1 << (y % STRIP_ROWS));
@@ -582,6 +584,7 @@ impl Frame {
 
     /// Puts dots of one column here, from this row on, with the first one in the lowest bit. Says whether each of them
     /// changed something.
+    #[inline(always)]
     pub(crate) fn dots_down(&mut self, x: usize, y: usize, dots: u16, ink: Ink) -> bool {
         let (mut at, mut dots) = (y / STRIP_ROWS * WIDTH + x, u32::from(dots) << (y % STRIP_ROWS));
         let mut is_new = true;
@@ -595,6 +598,7 @@ impl Frame {
     }
 
     /// The same for dots of one row, from this column on.
+    #[inline(always)]
     pub(crate) fn dots_across(&mut self, x: usize, y: usize, dots: u16, ink: Ink) -> bool {
         let (from, bit) = (y / STRIP_ROWS * WIDTH + x, 1 << (y % STRIP_ROWS));
         let (mut dots, mut is_new) = (u32::from(dots), true);
@@ -625,9 +629,13 @@ impl Frame {
     }
 }
 
-/// A number that is almost never the same for two texts (FNV-1a).
+/// A number that is almost never the same for two texts (FNV-1a). Four bytes go in one step, because a picture has this of
+/// each name in it, however long that is.
 pub(crate) fn digest(before: u32, text: &str) -> u32 {
-    text.bytes().fold(before ^ 0x811c_9dc5, |sum, byte| (sum ^ u32::from(byte)).wrapping_mul(0x0100_0193))
+    let add = |sum: u32, byte: &u8| (sum ^ u32::from(*byte)).wrapping_mul(0x0100_0193);
+    let (fours, rest) = text.as_bytes().as_chunks();
+    let whole = fours.iter().fold(before ^ 0x811c_9dc5, |sum, [a, b, c, d]| add(add(add(add(sum, a), b), c), d));
+    rest.iter().fold(whole, add)
 }
 
 impl Default for Frame {

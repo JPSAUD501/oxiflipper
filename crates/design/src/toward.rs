@@ -44,6 +44,7 @@ impl Toward {
     }
 
     /// From a place in such a picture to the same place on the display as it is built.
+    #[inline(always)]
     pub(crate) const fn on_display(self, x: usize, y: usize) -> (usize, usize) {
         match self {
             Self::Up => (x, y),
