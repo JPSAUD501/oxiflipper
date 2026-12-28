@@ -382,7 +382,9 @@ pub enum Found {
     Lengths(Piece),
     /// The file is one with signals.
     Opened,
-    /// What is to be written has a place on the card, or nothing is.
+    /// The file that all of it goes to is there, with nothing in it.
+    Created,
+    /// That file has its first lines, or there is none.
     Ready,
     /// A signal of a file that is only lengths.
     Recording {
@@ -391,8 +393,11 @@ pub enum Found {
     },
     /// The next one says already what it is.
     Known,
-    /// This one could not be written, and that is why the work is about to fail.
-    Unsaved(Line),
+    /// This one could not be written, and that is why the work is about to fail. The first of its file has the number 0.
+    Unsaved {
+        name: Line,
+        number: u16,
+    },
     /// What a library calls it.
     Name(Line),
     /// The device that the signals from here on are of, as a library says it. Empty when it does not.

@@ -243,19 +243,25 @@ impl Infrared for InfraredDoor<'_> {
     async fn decode(&mut self, from: &str, to: Option<&str>) -> Result<(), NotDecoded> {
         self.station.finish().await;
         let from = Line::whole(from).ok_or(NotDecoded::NoFile)?;
-        let to = to.map(|to| Line::whole(to).ok_or(NotDecoded::NotWritten)).transpose()?;
+        let to = to.map(|to| Line::whole(to).ok_or(NotDecoded::NotMade)).transpose()?;
         self.station.start(Work::Decode { from, to });
-        let mut is_open = false;
+        // What it is when it ends here. A file that is not one with signals is known by why it ended.
+        let mut last = NotDecoded::NoFile;
         loop {
             match self.found().await {
-                Ok(Its::Opened) => is_open = true,
+                Ok(Its::Opened) => last = NotDecoded::NotMade,
+                Ok(Its::Created) => last = NotDecoded::NotWritten,
                 Ok(Its::Ready) => return Ok(()),
                 Ok(_) => {}
-                Err(_) if is_open => return Err(NotDecoded::NotWritten),
-                Err(Ending::Failed(ProblemCode::Unsupported | ProblemCode::Damaged)) => {
+                Err(Ending::Failed(ProblemCode::Unsupported | ProblemCode::Damaged)) if last == NotDecoded::NoFile => {
                     return Err(NotDecoded::BadHead);
                 }
-                Err(_) => return Err(NotDecoded::NoFile),
+                Err(ending) => {
+                    if last != NotDecoded::NoFile {
+                        self.station.failed(ending);
+                    }
+                    return Err(last);
+                }
             }
         }
     }
@@ -269,11 +275,20 @@ impl Infrared for InfraredDoor<'_> {
                 Ok(Its::Heard(Heard::Known(message))) => Decoded::Message(Self::say(message, false)),
                 Ok(Its::Again(message)) => Decoded::Message(Self::say(message, true)),
                 Ok(Its::Known) => Decoded::Known,
-                Ok(Its::Unsaved(name)) => Decoded::NotSaved { name: keep(name.as_str(), into) },
+                Ok(Its::Unsaved { name, number }) => {
+                    let name = keep(name.as_str(), into);
+                    // Why comes right after it.
+                    if let Err(ending) = self.found().await {
+                        self.station.failed(ending);
+                    }
+                    Decoded::NotSaved { name, number: number.into() }
+                }
                 Ok(_) => continue,
                 Err(Ending::Failed(ProblemCode::Damaged | ProblemCode::Unsupported)) => Decoded::Invalid,
-                // The last of it did not go on the card.
-                Err(Ending::Failed(_)) => Decoded::NotSaved { name: 0 },
+                Err(ending @ Ending::Failed(_)) => {
+                    self.station.failed(ending);
+                    Decoded::NotWritten
+                }
                 Err(_) => Decoded::End,
             };
         }

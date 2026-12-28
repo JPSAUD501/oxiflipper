@@ -3,6 +3,7 @@
 use oxiflipper_infrared::{Decoder, Message, Protocol, SILENCE, Signal};
 use oxiflipper_pretend::Play;
 use oxiflipper_signal::{Decoder as _, Encoder as _, Level, Pulse};
+use oxiflipper_storage::Fault;
 
 use crate::bench::Bench;
 
@@ -46,4 +47,32 @@ fn what(play: &Play) -> String {
 /// Everything that the diode did, as the recordings say it.
 pub fn what_went_out(bench: &Bench) -> Vec<String> {
     bench.room.device.emitter.plays().iter().map(what).collect()
+}
+
+#[test]
+fn a_file_that_the_card_does_not_take_whole_says_where_it_ended_and_why() {
+    let mut bench = Bench::new();
+    let data = PULSES.map(|length| length.to_string()).join(" ");
+    let lights = (0..30).map(|number| {
+        format!("#\nname: Light_{number}\ntype: raw\nfrequency: 38000\nduty_cycle: 0.330000\ndata: {data}\n")
+    });
+    let file = "Filetype: IR signals file\nVersion: 1\n".to_owned() + &lights.collect::<String>();
+    let (mut unsaved, mut unwritten) = (0, 0);
+    for writes in 0.. {
+        bench.put("lights.ir", file.as_bytes());
+        bench.room.device.card.fail_after(writes, Fault::Damaged);
+        let said = bench.ask("ir decode /ext/lights.ir /ext/out.ir");
+        bench.room.device.card.heal();
+        if said.contains("File successfully decoded.") {
+            break;
+        }
+        assert!(said.contains("It did not work: "), "{said}");
+        if let Some((_, light)) = said.split_once("Failed to save signal: \"Light_") {
+            let (name, rest) = light.split_once('"').expect("it ends");
+            assert!(rest.starts_with(&format!(" index: {name}\r\n")), "{said}");
+            unsaved += 1;
+        }
+        unwritten += usize::from(said.contains("Failed to write to the output file: \"/ext/out.ir\"\r\n"));
+    }
+    assert!(unsaved > 0 && unwritten > 0, "{unsaved} {unwritten}");
 }

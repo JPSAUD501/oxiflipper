@@ -34,6 +34,12 @@ const WE_CHOSE: &[(&str, &str, &str, &str)] = &[
         "File is not RFID raw file\r\n",
         "\r\nIt did not work: it is not there\r\n",
     ),
+    (
+        "signals get a protocol",
+        "ir decode /ext/a.ir /ext/none/b.ir\r",
+        "writing: \"/ext/none/b.ir\"\r\n",
+        "writing: \"/ext/none/b.ir\"\r\n\r\nIt did not work: it is not there\r\n",
+    ),
     // There it plays nothing, and goes on until it is stopped.
     (
         "pulses of a tag",

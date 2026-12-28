@@ -1502,14 +1502,16 @@ async fn decode<'f>(
         return Ok((None, Ok(())));
     };
     let mut saving = files.save(path_of(to)?).await?;
+    tell.fact(Found::Created).await;
     saving.write_text(header(KINDS[usize::from(kind == Kind::Library)].name, 1)).await?;
     tell.fact(Found::Ready).await;
-    while let Some(at) = place {
+    for number in 0.. {
+        let Some(at) = place else { break };
         let mut reading = Reading::new(held.room());
         let after = saving.read_text(&mut file, at, |part| reading.see(&part)).await?.break_value();
         let Some(entry) = reading.finish(after) else { break };
         place = entry.next;
-        match say_what_it_is(entry, held, Some(&mut saving), tell).await {
+        match say_what_it_is(entry, held, Some((&mut saving, number)), tell).await {
             Ok(()) => {}
             Err(broken @ Failure::Trouble(_)) => return Ok((Some(saving), Err(broken))),
             Err(other) => return Err(other),
@@ -1521,15 +1523,15 @@ async fn decode<'f>(
 async fn say_what_it_is(
     entry: Entry,
     held: &Held,
-    mut to: Option<&mut Saving<'_>>,
+    mut to: Option<(&mut Saving<'_>, u16)>,
     tell: &Tell<'_, Found>,
 ) -> Result<()> {
     let Entry { name, kept, .. } = entry;
     let mut keep = async |signal: Signal<'_>| {
-        let Some(to) = &mut to else { return Ok(()) };
+        let Some((to, number)) = &mut to else { return Ok(()) };
         let written = to.write_text(signal.lines(name.as_str())).await;
         if written.is_err() {
-            tell.fact(Found::Unsaved(name.clone())).await;
+            tell.fact(Found::Unsaved { name: name.clone(), number: *number }).await;
         }
         written.map_err(Failure::from)
     };

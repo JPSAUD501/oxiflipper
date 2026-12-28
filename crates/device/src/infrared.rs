@@ -84,7 +84,9 @@ pub enum NotDecoded {
     NoFile,
     /// It is not a file with signals.
     BadHead,
-    /// The file where they go.
+    /// The file where they go cannot be made.
+    NotMade,
+    /// It is there, and takes nothing.
     NotWritten,
 }
 
@@ -104,13 +106,19 @@ pub enum Decoded {
     /// The signal with a name of this length was not written, and it ends here.
     NotSaved {
         name: usize,
+        /// Its place in the file, from 0.
+        number: usize,
     },
+    /// The card gives or takes no more, and it ends here.
+    NotWritten,
     End,
 }
 
 const LIST: List = List::These(&[Command::new("ir", "<cmd> <args>", "Receives infrared signals, or sends them")
     .words(&["decode", "rx", "tx", "universal"])
     .alone()]);
+
+const NOT_WRITTEN: &str = "Failed to write to the output file: \"";
 
 const USAGE: &str = "Usage:\r\n\
     \tir rx [raw]\r\n\
@@ -345,14 +353,15 @@ impl<I: Infrared> InfraredCommands<I> {
             let (from, to) = (names.quoted().unwrap_or_default(), names.quoted());
             *is_on = true;
             let result = self.infrared.decode(from, to).await;
-            if let (Some(to), Ok(()) | Err(NotDecoded::NotWritten)) = (to, result) {
+            if let (Some(to), Ok(()) | Err(NotDecoded::NotMade | NotDecoded::NotWritten)) = (to, result) {
                 page.text("Writing output to file: \"").text(to).text("\"\r\n");
             }
             let (text, name) = match result {
                 Ok(()) => return Next::More,
                 Err(NotDecoded::NoFile) => ("Failed to open file for reading: \"", from),
                 Err(NotDecoded::BadHead) => ("Invalid or corrupted input file: \"", from),
-                Err(NotDecoded::NotWritten) => ("Failed to open file for writing: \"", to.unwrap_or_default()),
+                Err(NotDecoded::NotMade) => ("Failed to open file for writing: \"", to.unwrap_or_default()),
+                Err(NotDecoded::NotWritten) => (NOT_WRITTEN, to.unwrap_or_default()),
             };
             page.text(text).text(name).text("\"\r\n");
             return Next::Done;
@@ -382,9 +391,17 @@ impl<I: Infrared> InfraredCommands<I> {
                     page.text("Invalid signal\r\n");
                     return Next::Done;
                 }
-                Decoded::NotSaved { name: count } => {
+                Decoded::NotSaved { name: count, number } => {
                     name(BEFORE, count);
-                    page.text("\"\r\n");
+                    page.text("\" index: ").number(number as u64).text("\r\n");
+                    return Next::Done;
+                }
+                Decoded::NotWritten => {
+                    let mut names = Arguments::new(names);
+                    let (_, to) = (names.quoted(), names.quoted());
+                    if let Some(to) = to {
+                        page.text(NOT_WRITTEN).text(to).text("\"\r\n");
+                    }
                     return Next::Done;
                 }
                 Decoded::End => {
