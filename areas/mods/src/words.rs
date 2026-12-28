@@ -48,7 +48,7 @@ pub const ERROR: Both = Both("Error", "Erro");
 pub const THIS_ONE_HAS: Both = Both("This one has", "Este tem");
 
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
-pub const NEWER: Both = Both("Newer version of it?", "É versão nova dele?");
+pub const NEWER: Both = Both("Newer version?", "Versão nova?");
 pub const GETS_ITS_FILES: Both = Both("It gets the files and the key", "Fica com os arquivos e a chave");
 pub const ANOTHER_MOD: Both = Both("Another mod", "Outro mod");
 pub const NEWER_VERSION: Both = Both("Newer version", "Versão nova");
