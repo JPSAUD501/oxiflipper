@@ -83,6 +83,7 @@ names! {
     LockShowsHint "lock_shows.hint"
     LockShowsDolphin "lock_shows.dolphin"
     LockShowsMotion "lock_shows.motion"
+    LockShowsSlides "lock_shows.slides"
     HomeOpensOn "home.opens_on"
     ClockHours "clock.hours"
     ClockMidnight "clock.midnight"
@@ -210,6 +211,7 @@ const CONTRAST: &str = "display.contrast";
 const KEYS_VIBRATE: &str = "vibration.keys";
 const ANGRIER_AFTER: &str = "dolphin.angrier_after";
 const LOCK_SECONDS: &str = "lock_shows.seconds";
+const LOCK_MOTION: &str = "lock_shows.motion";
 const DATE_ORDER: &str = "clock.date";
 const VIBRATION: &str = "vibration.on";
 
@@ -362,6 +364,7 @@ impl Page {
                 Item::Set(Named::LockShowsHint),
                 Item::Set(Named::LockShowsDolphin),
                 Item::Set(Named::LockShowsMotion),
+                Item::Set(Named::LockShowsSlides),
             ],
             Self::Passcode => &[Item::NewPasscode, Item::RemovePasscode],
             Self::Length => &[
@@ -615,6 +618,8 @@ fn short_name(item: Item) -> Option<Word> {
         Item::Set(Named::LockShowsLine) => STATUS,
         Item::Set(Named::LockShowsHint) => HINT,
         Item::Set(Named::LockShowsDolphin) => DOLPHIN,
+        Item::Set(Named::LockShowsMotion) => IT_MOVES,
+        Item::Set(Named::LockShowsSlides) => COVER,
         Item::Set(Named::LineDarkBand) => BAND,
         Item::Set(Named::DolphinAngrierAfter) => ANGRIER,
         Item::Set(Named::DolphinAlwaysHappy) => HAPPY,
@@ -879,7 +884,9 @@ impl Rows<'_> {
                 Kind::Switch if name == VIBRATION && is_idle => {
                     show(Row::fact(words, self.sight.say(PIN_IN_USE)));
                 }
-                Kind::Switch if is_idle => show(Row::fact(words, self.sight.say(OFF))),
+                Kind::Switch if is_idle => {
+                    show(Row::fact(words, self.sight.say(if self.is_short { OFF_SHORT } else { OFF })))
+                }
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
                 Kind::Choice(give) => {
                     let value = (0..).map_while(give).find(|(key, _)| *key == setting.now);
@@ -906,6 +913,7 @@ impl Rows<'_> {
 pub(crate) fn is_idle(settings: &Device, name: &str) -> bool {
     match name {
         LOCK_SECONDS => !settings.lock_shows.time,
+        LOCK_MOTION => !settings.lock_shows.dolphin,
         ANGRIER_AFTER => settings.dolphin.always_happy,
         // The color light hangs on the pin of the motor.
         VIBRATION => settings.look.has_color,

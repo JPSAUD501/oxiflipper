@@ -245,6 +245,8 @@ type Motion = (&'static str, fn(Gallery) -> Gallery, u32);
 pub const MOTIONS: &[Motion] = &[
     ("start", started, 160),
     ("off", |gallery| gallery.hold(Key::Back).press(&[Key::Up]).hold(Key::Ok), 80),
+    ("cover-down", |gallery| gallery.after(100).locked(), 80),
+    ("cover-up", |gallery| gallery.locked().press(&[Key::Back]).press(&PASSCODE), 80),
     ("dolphin", |gallery| gallery.show(Screen::Welcome), 80),
     ("done", |gallery| gallery.show(Screen::Saved { about: About::Thing(BADGE), is_new: true }), 80),
     ("failed", |gallery| gallery.show(Screen::Moved), 80),

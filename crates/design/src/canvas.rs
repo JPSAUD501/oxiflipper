@@ -533,6 +533,15 @@ impl<'f> Canvas<'f> {
         self.frame.fill(columns, rows, ink);
     }
 
+    /// Makes this place look as it does in another picture, which is held the same way.
+    pub(crate) fn keep(&mut self, from: &Frame, area: Area) {
+        for (y, x) in (area.y..area.bottom()).flat_map(|y| (area.x..area.right()).map(move |x| (y, x))) {
+            if let Some((x, y)) = self.on_display(self.part.x + x, self.part.y + y) {
+                self.frame.dot(x, y, if from.is_dark(x, y) { Ink::Dark } else { Ink::Clear });
+            }
+        }
+    }
+
     /// Turns dark and clear around, leaving the four corner dots. It is what "selected" looks like.
     pub fn select(&mut self, area: Area) {
         if area.width > 0 && area.height > 0 {

@@ -59,6 +59,10 @@ oxiflipper_ui::words! {
         NEW = Both("New", "Novo"),
         NEW_ALARM = Both("New alarm", "Novo alarme"),
         OFF = Both("Off", "Desligado"),
+        /// The same, where the device is held upright and the whole word has no room.
+        OFF_SHORT = Both("Off", "Não"),
+        IT_MOVES = Both("It moves", "Se move"),
+        COVER = Both("Cover", "Capa"),
         NONE = Both("None", "Nenhum"),
         REPEATS = Both("Repeats", "Repete"),
         NO_SUCH_TIME = Both("No such time", "Hora não existe"),

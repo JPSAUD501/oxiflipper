@@ -11,6 +11,7 @@ mod animation;
 pub mod brand;
 mod canvas;
 mod color;
+mod cover;
 mod drawing;
 mod frame;
 mod icons;
