@@ -136,6 +136,6 @@ impl Condition {
             (false, false) => Ground::Plain,
         };
         let time = if line.clock { self.time.as_str() } else { "" };
-        Status { time, battery, marks: marks.all(), ground }
+        Status { time, battery, marks: marks.all(), ground, strength: None }
     }
 }

@@ -377,6 +377,14 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     let (sent, last) = (&plays[0].pulses, pulses.len() - 2);
     assert_eq!((sent.len(), &sent[..last]), (last + 1, &pulses[..last]));
 
+    // With the sound and the pin on, it goes to both.
+    let copies = Copies { on_speaker: true, on_pin: true };
+    let Work::Send(sending) = send(&kept, How::Times(1)) else { unreachable!() };
+    assert_eq!(room.device.radio.copies(), NO_COPIES);
+    assert_eq!(stage.does(Work::Send(Sending { copies, ..sending })), (Ok(()), vec![Found::Sent(1)]));
+    assert_eq!(room.device.radio.copies(), copies);
+    assert_eq!(room.device.radio.emitter.plays().last().map(|play| &play.pulses), Some(sent));
+
     // Back stops it wherever it is.
     stage.start(send(&kept, How::Times(1)));
     stage.run_for(50);
@@ -549,10 +557,33 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
     assert_eq!(stage.does(Work::Keep { path: Line::of("/ext/subghz/Out.sub"), from }).0, Ok(()));
     assert!(has_it(stage.file("subghz/Out.sub")));
 
+    // Two of them stay beside each other in the list, also after the device was off.
+    stage.start(listen("Slow"));
+    stage.give(&pressed(&princeton(0x12_3456)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(slow)] = &found[..] else { panic!("nothing makes room for it: {found:?}") };
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::Recall).1.len(), 3);
+    for (at, name, is_wide) in [(gate.at, "Wide one", true), (slow.at, "Slow one", false)] {
+        assert_eq!(stage.does(save(What::Heard(at), name)).0, Ok(()));
+        assert_eq!(has_it(stage.file(&format!("subghz/{name}.sub"))), is_wide);
+    }
+
+    // A new remote whose file has registers of its own hears the old one with those.
+    let like_file = Some(Line::of("/ext/subghz/Gate.sub"));
+    let wants = Wants::Seed(Protocol::FaacSlh);
+    stage.start(Work::Learn(Lesson { setting: set("Gone"), like_file, wants }));
+    assert!(room.device.radio.ear.is_listening());
+    stage.stop(Why::Person);
+
     // Where listening begins changes nothing else.
     assert_eq!(stage.does(Work::ChangeLists(ListEdit::First(868_350_000))).0, Ok(()));
     let file = String::from_utf8(stage.file("subghz/assets/setting_user")).expect("it is text");
     assert_eq!(file, format!("{text}Default_frequency: 868350000\n"));
+    // It is read, whoever wrote it.
+    assert!(stage.does(Work::Recall).1.contains(&Found::First(868_350_000)));
+    assert!(stage.does(Work::ReadLists).1.contains(&Found::First(868_350_000)));
 }
 
 /// With its checksum, as a module says it.
@@ -832,6 +863,30 @@ fn a_remote_that_has_a_name_is_listed_with_it_and_once_when_the_person_wants_it_
     assert_eq!((only.times, only.is_saved), (2, true));
     let (_, found) = stage.does(Work::Open { what: What::Heard(only.at) });
     assert_eq!(counter_of(opened(&found)), Some(9), "the last one is what the receiver knows");
+
+    // It is found by its name in whichever folder, and not where nobody gave it one.
+    let of_beach = |counter| {
+        let remote = Remote { serial: 0x65_4321, button: 2, counter: Some(counter) };
+        made(New { protocol: Protocol::CameAtomo, bits: 62, remote, seed: None }, &Secret::None)
+    };
+    let house = Room::new();
+    let mut there = Stage::new(&house);
+    there.start(LISTEN);
+    there.give(&pressed(&of_beach(11)));
+    let found = there.stop(Why::Person);
+    let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(there.does(save(What::Heard(heard.at), "Front")).0, Ok(()));
+    drop(stage);
+    for path in ["subghz/Autosave/2026-12-25.sub", "subghz/Beach/House/Front.sub"] {
+        room.device.card.put(path, &there.file("subghz/Front.sub"));
+    }
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.does(Work::StartOver).0, Ok(()));
+    stage.start(LISTEN);
+    stage.give(&pressed(&of_beach(12)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(heard), Found::Named { at, name }] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((heard.at, name.as_str()), (*at, "Front"));
 }
 
 #[test]
@@ -1075,7 +1130,7 @@ fn a_new_remote_gets_what_only_the_old_one_of_its_gate_says() {
         made(New { protocol, bits: 64, remote, seed: Some(SEED) }, secret)
     };
     let seed = NonZeroU32::new(SEED).expect("it is one");
-    let learn = |wants| Work::Learn(Lesson { setting: SETTING, wants });
+    let learn = |wants| Work::Learn(Lesson { setting: SETTING, like_file: None, wants });
     let new = |stage: &mut Stage<'_>, maker: &str, protocol, name: &str| {
         let is_it = |model: &Model| model.brand().name() == maker && model.recipe().protocol == protocol;
         let model = Model::all().find(is_it).expect("it can be made");

@@ -21,7 +21,7 @@ use crate::{
     asked::Asked,
     folder::Folder,
     gate,
-    heard::{Row, Rows},
+    heard::{Row, Rows, bars},
     job::does,
     lessons::Does,
     name::Offered,
@@ -449,14 +449,25 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             GoesOn::Recording => Signal::Working,
             GoesOn::Listening => area.listens(),
         });
+        let stays_open = keeps.is_some();
+        // The GPS is on for these alone, and has no place yet.
+        let looks_for_place = matches!(place.screen, Screen::Radio | Screen::Position(_) | Screen::Places(_))
+            && area.radio.watching.gps.is_some()
+            && !area.is_unwatched
+            && area.here().is_none();
+        let keeps = keeps.or(looks_for_place.then_some(Signal::Waiting));
         // How far it may send is for whoever answers for it.
         let is_only_for_person = match place.screen {
             Screen::Region => place.row > 0,
             Screen::Allow { .. } => true,
             _ => false,
         };
-        let listens_locked = matches!(place.screen, Screen::Listen { is_on: true });
-        let stays_open = keeps.is_some();
+        // The two screens with a row for the lock.
+        let listens_locked = match place.screen {
+            Screen::Listen { is_on } => is_on,
+            Screen::Options => area.is_listening(),
+            _ => false,
+        };
         Nature { says, end, is_awaited, is_only_for_person, stays_open, keeps, listens_locked, ..Nature::STILL }
     }
 
@@ -746,7 +757,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
         area.why = None;
         match work {
             Work::Listen(_) => {
-                (area.hears_from, area.goes_next) = (HearsFrom::Inside, None);
+                (area.hears_from, area.goes_next, area.bars) = (HearsFrom::Inside, None, 0);
                 area.is_due &= const { !has::<C>(Group::Settles) };
             }
             Work::Record(how) | Work::RecordTo { how, .. } if const { any::<C>(&[Group::Recording, Group::ToHear]) } => {
@@ -888,6 +899,13 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.hears_from = HearsFrom::InsideAgain;
                 Change::Heard(Signal::Failed).into()
             }
+            Found::Louder { strength, .. }
+                if const { has::<C>(Group::Listening) } && matches!(work, Work::Listen(_)) =>
+            {
+                area.bars = bars(strength);
+                // Only the list shows it.
+                if matches!(area.screen(), Screen::Listen { .. }) { Change::Progress.into() } else { STAY }
+            }
             Found::Louder { strength, tenths } if const { any::<C>(&[Group::Recording, Group::ToHear]) } => {
                 area.samples.add(strength, tenths);
                 Change::Progress.into()
@@ -995,6 +1013,9 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
                 area.sheet.set_lists(lists);
                 Change::Moved.into()
             }
+            Found::First(first) if const { any::<C>(&[Group::Recalls, Group::Lists, Group::Frequency]) } => {
+                area.begins_with(first, around.options)
+            }
             // Only the works of another part or of a command find these.
             Found::Seed(_)
             | Found::Near { .. }
@@ -1020,6 +1041,7 @@ impl<C: Cut> Door<Subghz> for DoorTo<C> {
             | Found::Waits(_)
             | Found::Tables(_)
             | Found::Lists(_)
+            | Found::First(_)
             // Only a command asks for these.
             | Found::Pulses(_)
             | Found::Makers(_) => STAY,
