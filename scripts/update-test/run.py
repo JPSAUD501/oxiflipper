@@ -314,14 +314,10 @@ class Flipper:
         return int(line.split("R15=")[1].split()[0], 16)
 
     def is_in_recovery(self) -> bool:
-        """The emulator does not run the program that turns this blue into white and back. Each start is blue for a moment
-        too, and then goes on."""
-        end = time.monotonic() + 0.5
-        while time.monotonic() < end:
-            if self.light() != BLUE or self.runs() - START >= RESIDENT or self.flash()[:RESIDENT] != self.resident:
-                return False
-            time.sleep(0.02)
-        return True
+        """The light goes between white and blue by itself. The emulator then gives the brightest that it gets."""
+        blinks = self.command("qom-get /machine/led blinking").strip() == "true"
+        runs = blinks and self.light() == WHITE and self.runs() - START < RESIDENT
+        return runs and self.flash()[:RESIDENT] == self.resident
 
     def notes(self) -> int:
         return int(self.command(f"xp /1wx {NOTES:#x}").split(":")[1].split()[0], 16)
@@ -566,7 +562,7 @@ class Walk:
         with self.flipper(self.old[:FIRMWARE].ljust(SIZE, b"\xff")) as flipper:
             flipper.on()
             flipper.waits()
-            flipper.press_until("ok", lambda: flipper.light() != BLUE)
+            flipper.press_until("ok", lambda: not flipper.is_in_recovery())
             self.until_home(flipper, self.new)
 
     def damaged(self) -> None:
