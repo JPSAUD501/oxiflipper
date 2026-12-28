@@ -15,11 +15,12 @@ use crate::{
     guests::{Arrival, Guest},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
-    memory::{First, Memory, PartId},
+    memory::{First, Memory, NotHere, PartId},
     options::Groups,
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     seat::{Lack, OnLine, Screens, Seat, Whose},
     settings::Settings,
+    shell::Lent,
     shown::Shown,
     ticket::{Kept, Ticket},
     words::Both,
@@ -178,6 +179,8 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     last: u32,
     /// The works that are of no room, for as long as they go on: see [`apart`].
     apart: [Option<Kept<R::Work>>; 3],
+    /// What a program shows while it has the display.
+    lent: Option<M::Place<Lent>>,
     memory: M,
     pub options: R::Options,
 }
@@ -253,6 +256,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             lacks: None,
             last: 0,
             apart: [const { None }; 3],
+            lent: None,
             memory,
             options: R::Options::default(),
         };
@@ -1086,6 +1090,29 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     fn home(&mut self, device: &mut Device<'_>) {
         self.close(device);
         self.renew();
+    }
+
+    /// It gets the room of what is under the screen that is on, as an area that a program opens does.
+    fn lend(&mut self) -> bool {
+        self.lent = loop {
+            match self.memory.place() {
+                Err(NotHere::NoRoom) if self.make_room(Way::ForProgram) => {}
+                place => break place.ok(),
+            }
+        };
+        self.lent.is_some()
+    }
+
+    fn lent(&self) -> Option<&Lent> {
+        self.lent.as_deref()
+    }
+
+    fn lent_mut(&mut self) -> Option<&mut Lent> {
+        self.lent.as_deref_mut()
+    }
+
+    fn end_lent(&mut self) {
+        self.lent = None;
     }
 
     fn work(&self) -> Option<Ticket> {

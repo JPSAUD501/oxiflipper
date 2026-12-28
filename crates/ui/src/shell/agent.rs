@@ -250,7 +250,7 @@ impl<A: App> Shell<A> {
         }
         let says = self.nature().says;
         let is_awaited = self.is_opening() && !self.opens_for_program();
-        let is_busy = self.scene.is_some() || self.lent.is_some() || self.fingers.is_any_down();
+        let is_busy = self.scene.is_some() || self.is_lent || self.fingers.is_any_down();
         if is_busy || says == Says::Critical || is_awaited {
             return Err(ProblemCode::Busy);
         }

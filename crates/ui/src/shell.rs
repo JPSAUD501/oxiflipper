@@ -53,8 +53,7 @@ mod whose;
 
 pub use doer::Waited;
 pub use kept::Unchanged;
-pub use lent::LENT_PICTURE;
-use lent::Lent;
+pub use lent::{LENT_PICTURE, Lent};
 use locked::Keeper;
 use over::Answered;
 pub use over::Lets;
@@ -218,8 +217,8 @@ pub struct Shell<A: App> {
     keeper: Keeper,
     /// A mod is on its way, or did not open.
     opening: Option<Opening>,
-    /// A program has the display.
-    lent: Option<Lent>,
+    /// A program has the display, and [`App::lent`] is what there is of it.
+    is_lent: bool,
     said_to_opening: Option<Said>,
     /// What the screen says, and since when.
     saying: Option<(Pattern, u32)>,
@@ -352,7 +351,7 @@ impl<A: App> Shell<A> {
             locked: None,
             keeper: Keeper::default(),
             opening: None,
-            lent: None,
+            is_lent: false,
             said_to_opening: None,
             saying: None,
             once: None,
@@ -1126,7 +1125,7 @@ impl<A: App> Shell<A> {
 
     fn is_covered(&self) -> bool {
         let is_under = self.locked.is_some() || self.opening.is_some();
-        let is_lent = self.lent.is_some() && !self.guests.is_on();
+        let is_lent = self.is_lent && !self.guests.is_on();
         self.panel.is_some() || is_under && !self.is_ringing() || is_lent || self.scene.is_some()
     }
 
@@ -1555,7 +1554,7 @@ impl<A: App> Shell<A> {
             }
         } else if touch == Touch::Hold(Key::Back) {
             self.open_panel();
-        } else if self.lent.is_some() {
+        } else if self.is_lent {
             // The program gets the keys before they are touches.
         } else if let Some(opening) = &mut self.opening {
             match opening.touch(touch, is_ok) {
@@ -1716,7 +1715,7 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
         self.fingers.guards.uncover(self.now);
         // Under the lock there may still be a program that has the display.
-        if self.lent.is_none() && core::mem::take(&mut self.is_unseen) {
+        if !self.is_lent && core::mem::take(&mut self.is_unseen) {
             self.settle();
             self.follow(Change::Opened);
         } else {
@@ -1987,7 +1986,7 @@ impl<A: App> Shell<A> {
             locked.show(eye, &lock::State { settings, known, is_waiting, down_for, turns_off, behind });
         } else if let Some(selected) = self.panel {
             self.show_panel(eye, selected);
-        } else if let Some(lent) = &self.lent {
+        } else if let Some(lent) = self.app.lent() {
             self.show_lent(eye, lent);
         } else if let Some(opening) = &self.opening {
             opening.show(eye, self.settings.language);
