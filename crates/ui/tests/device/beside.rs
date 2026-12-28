@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Cue, Key, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, SignalSendResult, TagRead};
-use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
+use oxiflipper_ui::{BadCard, Beside, By, Ending, Order, SdCard, Ticket, Told};
 
 use super::stand_in::{
     Device, Found, Work,
@@ -339,6 +339,9 @@ fn a_card_that_nothing_waits_for_is_said_once() {
     assert_eq!(says(READY), Some(put_in));
     assert_eq!(says(SdCard::Reading), None, "it is read again, and stayed where it was");
     assert_eq!(says(READY), None);
+    says(SdCard::Missing);
+    assert_eq!(says(SdCard::Reading), None);
+    assert_eq!(says(SdCard::Bad(BadCard::FileSystem)), Some(Signal::Failed.pattern()));
 
     let mut empty = Device::new();
     empty.shell.started();

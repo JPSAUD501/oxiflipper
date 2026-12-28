@@ -476,14 +476,14 @@ fn choose(card: a::Identity) -> Vec<Frame> {
 }
 
 #[test]
-fn what_a_reader_writes_gets_to_the_file() {
+fn what_a_reader_writes_gets_beside_the_file() {
     let room = Room::new();
     let card = ntag(6);
     room.put("a.nfc", card);
     assert_eq!(room.act(NfcRequest::Be(Role::File("none.nfc"))), Err(Refusal::File(kit::Trouble::Gone)));
     assert_eq!(room.act(NfcRequest::Be(Role::File("a.nfc"))), Ok(()));
     let before = room.file("a.nfc");
-    let (reader, page) = change(card);
+    let (reader, line) = change(card);
     room.radio.visit(&reader);
     for wanted in [News::Field(Part::Nfc, Some(13_560_000)), News::Chosen, News::Field(Part::Nfc, None)] {
         assert_eq!(room.hear(), Some(wanted));
@@ -491,12 +491,24 @@ fn what_a_reader_writes_gets_to_the_file() {
     assert_eq!(reader.borrow().answers().pop().flatten().map(|frame| frame.bits()), Some(4));
     // As soon as the reader has nothing more to say, and without an end to the card.
     room.wait(2_000);
-    let after = room.file("a.nfc");
-    assert!(after.contains(page) && !before.contains(page));
+    assert!(room.file("a.shd").contains(line) && !before.contains(line));
     assert!(room.radio.acts().is_some());
     let written = room.device.card.written();
     room.wait(5_000);
     assert_eq!(room.device.card.written(), written);
+    assert_eq!(room.file("a.nfc"), before);
+
+    // The next time the card has them, until another one takes its place.
+    room.desk.leave(Leaves::Back);
+    assert_eq!(room.hear(), STOPPED);
+    assert_eq!(room.act(NfcRequest::Write("a.nfc")), Ok(()));
+    room.radio.hold(nfc::Technology::A, chip(ntag(6)));
+    assert_eq!(room.hear_result(), Some(News::Ended(Part::Nfc, Ending::Whole)));
+    assert_eq!(page(&room, 5), Some([0xDE, 0xAD, 0xBE, 0xEF]));
+    assert_eq!(room.act(ANY), Ok(()));
+    assert!(matches!(room.hear_result(), Some(News::Card(_))));
+    assert_eq!(room.act(NfcRequest::Save("a.nfc")), Ok(()));
+    assert!(room.file("a.nfc").contains(line) && room.device.card.file("a.shd").is_none());
 }
 
 /// The app is told that it is over when the file is right.
@@ -510,7 +522,7 @@ fn back_waits_for_nothing_and_loses_nothing() {
         assert_eq!(room.act(NfcRequest::Be(Role::File("a.nfc"))), Ok(()));
         room.radio.visit(&reader);
         room.wait(50);
-        assert!(!room.file("a.nfc").contains(page));
+        assert!(room.device.card.file("a.shd").is_none());
         if !is_card_there {
             room.device.card.pull_out();
         }
@@ -520,7 +532,7 @@ fn back_waits_for_nothing_and_loses_nothing() {
         assert!(room.radio.acts().is_none());
         if is_card_there {
             assert_eq!(ending, STOPPED);
-            assert!(room.file("a.nfc").contains(page));
+            assert!(room.file("a.shd").contains(page));
         } else {
             assert_eq!(ending, Some(News::Ended(Part::Nfc, Ending::Refused(Refusal::File(kit::Trouble::NoCard)))));
         }
@@ -713,6 +725,10 @@ fn a_file_is_written_to_the_card_that_comes() {
     room.wait(1_000);
     assert_eq!(page(&room, 39), Some([0; 4]));
     room.radio.take_card();
+    // Each time that it leaves it has as long to come back.
+    left.set(10);
+    room.wait(9_000);
+    assert!(room.desk.is_sending() && left.get() == 0);
     left.set(usize::MAX);
     assert_eq!(room.hear_result(), Some(News::Ended(Part::Nfc, Ending::Whole)));
     assert!(!room.desk.is_sending());

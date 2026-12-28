@@ -11,6 +11,7 @@ use oxiflipper_st25r3916::{self as chip, Fault, Reading};
 
 use crate::{
     bench::Bench,
+    header::scope,
     radios::{
         nfc::{self, Clock, Nfc, Rises, nfc},
         nfc_card::{self, Wires},
@@ -86,6 +87,8 @@ impl Near for Antenna<'_> {
         if let Some(number) = draw(self.random) {
             card.card.stir(number);
         }
+        let copy = scope::Played::new();
+        self.wires.copy(copy.is_some());
         // An answer cannot wait for a task, so all of it goes on in an interrupt. This only waits, and keeps it in numbers.
         let work = pin!(self.nfc.emulate(&guise, &mut card, &mut self.wires));
         match select(self.urgent.run(work), keep(&numbers, self.random)).await {

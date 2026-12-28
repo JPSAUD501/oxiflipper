@@ -31,6 +31,22 @@ pub trait Near {
     ) -> impl Future<Output = NearFault>;
 }
 
+/// Whoever has it lends it.
+impl<N: Near> Near for &mut N {
+    fn talk(&mut self, reader: &mut dyn Reader) -> impl Future<Output = Result<(), NearFault>> {
+        N::talk(self, reader)
+    }
+
+    fn act(
+        &mut self,
+        permit: &impl Permit,
+        guise: &Guise,
+        card: &mut (dyn Card + Send),
+    ) -> impl Future<Output = NearFault> {
+        N::act(self, permit, guise, card)
+    }
+}
+
 /// The same radio, for who does not know beforehand all that will be said, or only looks whether a reader is there.
 pub trait Reach: Near {
     type Field<'a>: Field

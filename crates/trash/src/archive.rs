@@ -92,6 +92,11 @@ impl<'w> Archive<'w> {
         Ok(Self { file, packed })
     }
 
+    /// Whether [`Archive::finish`] finds out that a part of it is missing.
+    pub fn has_sum(&self) -> bool {
+        self.packed.is_some()
+    }
+
     /// How much of the file is done when the archive is done up to here.
     pub fn done(&self, at: u64) -> u64 {
         self.packed.as_ref().map_or(at, |packed| packed.read)

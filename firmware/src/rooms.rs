@@ -172,7 +172,7 @@ impl Memory for Rooms {
     fn code<A: Area>(&mut self, part: PartId) -> Result<Code<A>, NotHere> {
         // It is known as this is compiled, so the flash has nothing of what is on the card.
         if const { !Listed::has_area(A::CARD.name) } {
-            return Ok(Code::Flash(A::code(part.part)));
+            return Ok(Code::Flash(A::whole_code().unwrap_or_else(|| A::code(part.part))));
         }
         let listed = Listed::of(A::CARD.name, part.part).and_then(|part| self.0.0.find(part.file));
         let listed = listed.ok_or(NotHere::Not(ProblemCode::NotFound))?;

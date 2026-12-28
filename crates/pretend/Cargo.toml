@@ -10,6 +10,9 @@ publish.workspace = true
 [dependencies]
 # The lock of the interrupts, as a computer has one.
 critical-section = { version = "1.2", features = ["std"] }
+aes = "0.9"
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
+oxiflipper-area-login = { path = "../../areas/login" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-cc1101 = { path = "../cc1101" }
 oxiflipper-design.workspace = true
@@ -23,6 +26,8 @@ oxiflipper-second-core = { path = "../second-core" }
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-u2f = { path = "../../protocols/u2f" }
+p256 = { version = "0.14", default-features = false, features = ["ecdsa"] }
 
 [dev-dependencies]
 embassy-futures.workspace = true
@@ -34,6 +39,7 @@ oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-link.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-weather = { path = "../../protocols/weather" }

@@ -140,7 +140,7 @@ impl<'a> Stops<'a> {
     }
 
     /// What a program hears about a code.
-    pub fn explain(&self, code: ProblemCode, place: Place, now: u64) -> Problem {
+    pub fn explain(&self, code: ProblemCode, place: Place, now: u64) -> Problem<'static> {
         let again_after_ms = if code == ProblemCode::StoppedByPerson { self.left(place, now) } else { 0 };
         Problem { again_after_ms, ..problem(code) }
     }

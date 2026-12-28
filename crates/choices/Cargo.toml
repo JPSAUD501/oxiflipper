@@ -16,6 +16,7 @@ oxiflipper-old-settings.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-ui.workspace = true
+oxiflipper-update.workspace = true
 
 [dev-dependencies]
 oxiflipper-golden.workspace = true

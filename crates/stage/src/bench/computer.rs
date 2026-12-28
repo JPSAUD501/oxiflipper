@@ -147,8 +147,12 @@ impl Bluetooth for Tools<'_> {
             Err(Refusal::NotAllowed(Ban::Key)) if is_same => {}
             checked => checked?,
         }
+        let used = self.bench.used;
         self.bench.beacon = Some(*beacon);
         self.begin(Part::Beacon, Does::Works, 0, Lasts::UntilStopped, Act::Beacon(*beacon));
+        if is_same {
+            self.bench.used = used;
+        }
         Ok(())
     }
 }

@@ -46,13 +46,16 @@ pub async fn run_commands(
             Some(out) => {
                 let unlit = Unlit { out, from: *from, pins, clock };
                 let is_toggled = held.toggle();
-                let signal = match what {
-                    What::Given(signal) => given(signal, held),
-                    What::Typed(carrier, lengths) => typed(*carrier, lengths.iter(), held),
-                    _ => return OTHER,
-                };
-                let signal = signal.ok_or(Reason::Gone);
-                stop.race(async || go_out(unlit, &signal?, *how, is_toggled, stop, tell).await).await
+                let files = &mut files;
+                stop.race(async || {
+                    let signal = match what {
+                        What::Given(signal) => given(files, signal, held).await?,
+                        What::Typed(carrier, lengths) => typed(*carrier, lengths.iter(), held).ok_or(Reason::Gone)?,
+                        _ => return Err(Reason::Unsaid.into()),
+                    };
+                    go_out(unlit, &signal, *how, is_toggled, stop, tell).await
+                })
+                .await
             }
             None => Ok(Err(Failure::Stopped)),
         },

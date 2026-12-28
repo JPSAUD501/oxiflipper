@@ -48,8 +48,6 @@ pub struct Updating {
     answer: Signal<NoopRawMutex, Option<Reader>>,
     /// The other end was told, and the device may go.
     goes: Signal<NoopRawMutex, ()>,
-    /// The settings on the card are others now. Whoever has those of the device reads them again.
-    pub restored: Signal<NoopRawMutex, ()>,
 }
 
 /// The person said yes on the display. Only [`Updating::agree`] lets one be made.
@@ -77,7 +75,6 @@ impl Updating {
             offer: RefCell::new(None),
             answer: Signal::new(),
             goes: Signal::new(),
-            restored: Signal::new(),
         }
     }
 
@@ -171,7 +168,10 @@ impl Updating {
 
     async fn back_up(&self, card: &dyn Card) -> End {
         let place = self.place()?;
-        let saved = save_settings(&mut OnCard::new(card, None), place.as_str(), |_| false, &mut [0; 512]).await;
+        let files = &mut OnCard::new(card, None);
+        // Those of this firmware are not among the files of Momentum until this writes them there.
+        self.updates.ports(card).own.write(files).await.map_err(|_| reason(Reason::CardWrite))?;
+        let saved = save_settings(files, place.as_str(), |_| false, &mut [0; 512]).await;
         saved.map(|_| ()).map_err(reason)
     }
 
@@ -187,10 +187,9 @@ impl Updating {
         let place = self.place()?;
         let _working = ending::begin(Kind::Critical).ok_or("The Flipper turns off")?;
         let mut work = Kept::new(self.arena, || const { Workspace::new() }).ok_or(NO_MEMORY)?;
-        let restored = restore_settings(&mut OnCard::new(card, None), place.as_str(), &mut work).await;
-        // Also when it ended halfway, some of them are others.
-        self.restored.signal(());
-        restored.map(|_| ()).map_err(reason)
+        restore_settings(&mut OnCard::new(card, None), place.as_str(), &mut work).await.map_err(reason)?;
+        self.updates.ports(card).own.chosen.restored();
+        Ok(())
     }
 }
 

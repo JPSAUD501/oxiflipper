@@ -115,7 +115,7 @@ impl Reader for Watched<'_> {
     fn next(&mut self) -> Step<'_> {
         let step = self.1.next();
         match step {
-            Step::Send(_) => self.0.is_on.set(true),
+            Step::Send(_) | Step::Wait(_) => self.0.is_on.set(true),
             Step::Reset(_) => self.0.is_on.set(false),
             Step::Over => {}
         }

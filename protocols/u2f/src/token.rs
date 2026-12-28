@@ -28,7 +28,7 @@ pub struct Token {
 }
 
 /// What to do with files that cannot be used, which is for the person to say. Whatever goes is set aside, not deleted.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Start {
     /// Use what is there. What is missing is made.
     AsItIs,

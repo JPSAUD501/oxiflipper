@@ -131,7 +131,10 @@ async fn reach(
         What::Signals => hear(ports.ear, inside, held, tell).await,
         What::Usb(plug) => {
             let mut cable = Until { port: ports.cable, rest: Cable::rest };
-            say.check(cable.set(*plug)).await?;
+            if let Err(refused) = cable.set(*plug) {
+                tell.fact(Found::Cable(cable.look())).await;
+                say.check(Err(refused)).await?;
+            }
             loop {
                 tell.fact(Found::Cable(cable.look())).await;
                 say.check(cable.check()).await?;

@@ -22,6 +22,7 @@ mod choosing;
 mod command;
 mod everyone;
 mod file;
+mod losses;
 mod reading;
 mod writing;
 
@@ -31,6 +32,7 @@ pub use choosing::{ANSWER, Choosing, Identity, Named};
 pub use command::{Refusal, WRITTEN, answered, ask};
 pub use everyone::Everyone;
 pub use file::{Loading, Saving};
+pub use losses::{Losses, Next};
 pub use reading::Reading;
 pub use writing::{Order, Orders, Outcome, Writing};
 

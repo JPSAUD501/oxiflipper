@@ -13,7 +13,7 @@ impl Rules for KeepSending {
             Part::Infrared | Part::SubGhz => Right::Radio,
             _ => Right::Card,
         };
-        Some(Takes { part: self.0, right, nature: Nature::Sends, needs: Needs::Start })
+        Some(Takes { part: self.0, right, nature: Nature::Sends, needs: Needs::Keep })
     }
 
     fn is_possible(&self) -> bool {

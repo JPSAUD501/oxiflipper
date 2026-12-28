@@ -27,6 +27,9 @@
 //!
 //! No screen tests the radio of the second core, so `bt` has no job. [`serve_bluetooth`] asks the driver itself.
 //!
+//! An NFC field that a command keeps on is the exception to its end: the code and the radio stay for the next command of
+//! its kind, and any other one ends that first.
+//!
 //! What a job finds goes to the command piece by piece. When the cable is slow the job waits for it, and nothing is
 //! gathered here.
 
@@ -41,6 +44,7 @@ mod contacts;
 mod errands;
 mod infrared;
 mod meeting;
+mod nfc;
 mod pins;
 mod rfid;
 mod station;
@@ -54,6 +58,7 @@ pub use calls::{Absent, Caller, Calls, Family, Wanted};
 pub use contacts::{ContactsDrivers, serve_contacts};
 pub use errands::Errands;
 pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared};
+pub use nfc::{NfcDrivers, serve_nfc};
 pub use pins::{HeldPins, PinsDoor, PinsDrivers, serve_pins};
 pub use rfid::{RfidDrivers, serve_rfid};
 pub use subghz::{SubGhzDrivers, serve_subghz};

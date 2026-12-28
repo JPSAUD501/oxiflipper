@@ -39,6 +39,7 @@ pub mod owner;
 pub mod pulses;
 pub mod row;
 pub mod samples;
+pub mod scope;
 pub mod serial;
 pub mod spy;
 pub mod wires;

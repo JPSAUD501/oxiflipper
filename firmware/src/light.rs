@@ -11,7 +11,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{FULL, Pattern, Text};
+use oxiflipper_design::{Color, FULL, Light, Pattern, Text};
 use oxiflipper_parts::{
     engine::{self, Program},
     light::{self, ADDRESS, Way},
@@ -47,8 +47,14 @@ impl Wish {
 
 struct State {
     layers: Layers,
+    /// How far the start is, until the screen says something.
+    start: Option<Color>,
     /// What a job says over the screen, since when.
     said: Option<(Pattern, Instant)>,
+    /// The same in a color of its own, up to then.
+    own: Option<(Rgb, Instant)>,
+    /// How a job wants the light of the display, whatever the screen says.
+    display: Option<bool>,
     /// What both of these have shown.
     seen: Seen,
     comfort: Comfort,
@@ -70,7 +76,11 @@ static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
         alarm: None,
         is_dark: false,
     },
+    // The drivers go. Before that it was green, from the part that starts this firmware.
+    start: Some(Color::White),
     said: None,
+    own: None,
+    display: None,
     seen: Seen::NOTHING,
     comfort: Comfort::MOST,
     colors: None,
@@ -99,8 +109,14 @@ fn change(act: impl FnOnce(&mut State)) {
     CHANGED.signal(());
 }
 
+/// The start came to its next step. It counts for nothing any more once the screen is there.
+pub fn starts(step: Color) {
+    change(|state| state.start = state.start.and(Some(step)));
+}
+
 pub fn wish(wish: Wish) {
     change(|state| {
+        state.start = None;
         state.layers.screen = wish.says;
         state.layers.is_display_lit = wish.is_display_lit;
         state.layers.is_calling = wish.is_calling;
@@ -126,7 +142,29 @@ pub fn check() -> Result<(), Refused> {
 /// Says this over the screen. One that lasts goes on until there is another, or none.
 pub fn say(pattern: Option<Pattern>) {
     let now = Instant::now();
-    change(|state| state.said = pattern.map(|pattern| (pattern, now)));
+    change(|state| {
+        (state.said, state.own) = (pattern.map(|pattern| (pattern, now)), None);
+        // With none, whoever said something is gone.
+        state.display = state.display.filter(|_| pattern.is_some());
+    });
+}
+
+/// The same with one light in this color, for so many milliseconds.
+pub fn shine_in(color: Rgb, milliseconds: u16) {
+    let end = Instant::now() + Duration::from_millis(milliseconds.into());
+    change(|state| (state.said, state.own) = (None, Some((color, end))));
+}
+
+/// The light of the display is on, or off, until [`say`] has nothing more to say.
+pub fn keep_display(is_lit: bool) {
+    change(|state| state.display = Some(is_lit));
+}
+
+/// The person pressed a key, and sees what it does.
+pub fn wake() {
+    if STATE.lock(|state| state.display == Some(false)) {
+        change(|state| state.display = None);
+    }
 }
 
 pub fn battery(does: Option<Use>) {
@@ -210,15 +248,23 @@ fn end_of_said(now: Instant) -> Option<Instant> {
     };
     STATE.lock(|state| {
         state.said = state.said.filter(|said| end(said).is_none_or(|end| now < end));
-        state.said.as_ref().and_then(end)
+        state.own = state.own.filter(|(_, end)| now < *end);
+        // Only one of them is there.
+        state.own.map(|(_, end)| end).or(state.said.as_ref().and_then(end))
     })
 }
 
 /// What all of them show, and when to look again for a color that has to stay until then.
 fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
+    let layers = Layers { is_display_lit: state.display.unwrap_or(state.layers.is_display_lit), ..state.layers };
+    if let Some((color, _)) = state.own.filter(|(_, end)| now < *end) {
+        let guest = Guest { color: Some(color), ..layers.guest };
+        return (Layers { screen: None, guest, ..layers }.shown(), None);
+    }
     let said = state.said.map(|(pattern, since)| Saying::of(&pattern, since.as_millis() as u32));
-    let (screen, again) = state.seen.next(said.or(state.layers.screen), now.as_millis());
-    (Layers { screen, ..state.layers }.shown(), again.map(Instant::from_millis))
+    let start = state.start.map(|color| Saying { color, light: Light::Steady, since: 0 });
+    let (screen, again) = state.seen.next(said.or(layers.screen).or(start), now.as_millis());
+    (Layers { screen, ..layers }.shown(), again.map(Instant::from_millis))
 }
 
 /// The light of three colors, as the part was told to have it.

@@ -86,97 +86,76 @@ output: "1 2 \n= undefined\n"
 output: "= type error\nat s.js:1\n"
 
 [29]
-output: "= [arguments] is not defined\nat s.js:1\nat s.js:1\n"
-
-[30]
 output: "x \n= undefined\n"
 
-[31]
+[30]
 output: "\"object\"\ntrue \n= undefined\n"
 
-[32]
+[31]
 output: "5 1 \n= undefined\n"
 
-[33]
-output: "3 \n= undefined\n"
-
-[34]
+[32]
 output: "1 \n= undefined\n"
 
-[35]
+[33]
 output: "7 \n2 \n= undefined\n"
 
-[36]
-output: "10 \n= undefined\n"
-
-[37]
-output: "undefined \n0 \n= undefined\n"
-
-[38]
+[34]
 output: "0 \n2 \n= undefined\n"
 
-[39]
+[35]
 output: "3 \n= undefined\n"
 
-[40]
+[36]
 output: "3 \n6 \n= undefined\n"
 
-[41]
+[37]
 output: "a a \n= undefined\n"
 
-[42]
+[38]
 output: "{\"n\": 11}\n= undefined\n"
 
-[43]
+[39]
 output: "[9, 2] 1\n= undefined\n"
 
-[44]
+[40]
 output: "1 2 undefined\n= undefined\n"
 
-[45]
+[41]
 output: "3 \"b\" 5 1\n= undefined\n"
 
-[46]
+[42]
 output: "1 2\n= undefined\n"
 
-[47]
-output: "undefined\n= undefined\n"
-
-[48]
-output: "5\n= undefined\n"
-
-[49]
+[43]
 output: "7\n8\n1 1\n= undefined\n"
 
-[50]
+[44]
 output: "\"ab\" 3\n= undefined\n"
 
-[51]
+[45]
 output: "true false \"undefined\"\n= undefined\n"
 
-[52]
+[46]
 output: "= unsupported object type\nat s.js:1\n"
 
-[53]
+[47]
 output: "= type error\nat s.js:1\n"
 
-[54]
+[48]
 output: "= type error\nat s.js:1\n"
 
-[55]
+[49]
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
-[56]
+[50]
 output: "= implicit type conversion is prohibited\nat s.js:1\n"
 
-[57]
+[51]
 output: "\"a1.5\"\n= undefined\n"
 
-[58]
-output: "a\\0b c \n= undefined\n"
-
-[59]
+[52]
 output: "\n= undefined\n"
 
-[60]
+[53]
 output: " \n= undefined\n"

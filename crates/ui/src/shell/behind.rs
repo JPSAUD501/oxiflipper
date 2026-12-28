@@ -37,7 +37,7 @@ impl<A: App> Shell<A> {
                 && given.place == self.app.place()
                 && self.app.work().is_some_and(|now| is_same(&given.work, &now))
         };
-        self.lets_programs() && self.given.as_ref().is_some_and(is_it)
+        self.lets_programs() && (self.given.as_ref().is_some_and(is_it) || self.is_in_job_of_program())
     }
 
     /// Whether one goes on there now.

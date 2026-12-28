@@ -9,17 +9,17 @@ use core::{cell::RefCell, mem::MaybeUninit};
 use oxiflipper_design::{
     Action, Begins, Canvas, Color, Content, Cue, Detail, Fit, Frame, Icon, Key, Line, List, Meaning, Message, Moment,
     Motion, NamesRead, Needs, Pattern, Picture, Row, Signal, Takes, Touch, Trail, Turn, View, leap,
-    system::{self, CLOSING, COMMAND, START},
+    system::{self, ASKING, CLOSING, COMMAND, START},
     theme::Theme,
 };
 use oxiflipper_protocol::{
-    REFUSED_FOR,
+    KeptDetail, REFUSED_FOR,
     oxi::{Effect, ProblemCode},
 };
 
 use crate::{
     app::{App, Change, Device, End, Says, Wish},
-    area::Spot,
+    area::{Spot, Wrong},
     beside::{Beside, Marks},
     condition::Condition,
     favorites::Favorites,
@@ -43,6 +43,7 @@ mod behind;
 mod doer;
 mod feel;
 mod home;
+mod job;
 mod kept;
 mod lent;
 mod locked;
@@ -149,6 +150,8 @@ struct Given<W> {
     is_command: bool,
     /// A program asked for it by the name of the operation.
     is_by_name: bool,
+    /// What the job that it is of may do.
+    lets: Effect,
     /// How far it said last that it is.
     done: u32,
     /// It was still wanted whenever somebody asked. One that was not is over, also when the same is wanted again.
@@ -204,6 +207,8 @@ pub struct Shell<A: App> {
     /// What a program asked for, which waits for the same.
     asked_for: Option<doer::AskedFor>,
     given: Option<Given<A::Work>>,
+    /// What comes after the last work, of the same job.
+    rest: Option<job::Rest>,
     askers: Askers,
     /// When a program last did something.
     acted: Option<u32>,
@@ -266,6 +271,8 @@ pub struct Shell<A: App> {
     said_to_work: Option<bool>,
     /// What the last touch turns on or off.
     turns: Option<(Beside, bool)>,
+    /// For the program that asked for what went wrong.
+    detail: KeptDetail,
     sides: [Side<A::Work>; Beside::ALL.len()],
     /// What was on as the panel opened.
     has_row: [bool; Beside::ALL.len()],
@@ -297,7 +304,8 @@ impl<A: App> Shell<A> {
     /// The same, by a clock that did not begin with the shell.
     pub fn begun(mut app: A, settings: Settings, now: u32) -> Self {
         let home = app.at_home();
-        let mut shell = Self::closed(app, home, settings, now);
+        let mut shell = Self::closed(app, home, settings.turn, now);
+        shell.settings = settings;
         shell.first_look();
         shell
     }
@@ -318,29 +326,34 @@ impl<A: App> Shell<A> {
         Self::put_in(place, app, home, settings)
     }
 
-    /// What this takes on the stack is free again before the shell does anything.
+    /// What this takes on the stack is free again before the shell does anything. The settings come after the rest, or they
+    /// are in there twice on their way: 2.5 KB, as `cargo budget` counts it.
     #[inline(never)]
     fn put_in(place: &mut MaybeUninit<Self>, app: A, home: A::Home, settings: Settings) -> &mut Self {
-        place.write(Self::closed(app, home, settings, 0))
+        let shell = place.write(Self::closed(app, home, settings.turn, 0));
+        shell.settings = settings;
+        shell
     }
 
     /// For the pictures of the documentation and the checks that go over all of them: with a scene in it, which may be of
     /// something that sends. The person said yes to that, and nothing begins, because no key did it.
     pub fn of_scene(mut app: A, settings: Settings) -> Self {
         let home = app.at_home();
-        let mut shell = Self::closed(app, home, settings, 0);
+        let mut shell = Self::closed(app, home, settings.turn, 0);
+        shell.settings = settings;
         shell.is_of_scene = true;
         shell.kept = shell.settings_in_short();
         shell.follow_touch(Change::Opened, true);
         shell
     }
 
+    /// Whoever asks puts the settings in after this.
     #[inline]
-    fn closed(app: A, home: A::Home, settings: Settings, now: u32) -> Self {
+    fn closed(app: A, home: A::Home, turn: Turn, now: u32) -> Self {
         Self {
             app,
-            passing: Passing::new(settings.turn),
-            settings,
+            passing: Passing::new(turn),
+            settings: Settings::default(),
             theme: None,
             favorites: Favorites::default(),
             home,
@@ -357,6 +370,7 @@ impl<A: App> Shell<A> {
             tapped: None,
             named: now,
             allowed: None,
+            rest: None,
             sends_with_arrows: false,
             pending: None,
             awaited: None,
@@ -396,6 +410,7 @@ impl<A: App> Shell<A> {
             wish: None,
             said_to_work: None,
             turns: None,
+            detail: KeptDetail::default(),
             sides: [const { Side::NONE }; _],
             has_row: [false; _],
             gave: None,
@@ -439,6 +454,7 @@ impl<A: App> Shell<A> {
         // To forget it opens the device, and half of it is erased. One that cannot be read is not here to be forgotten.
         if self.settings.code.is_some() && !self.keeper.is_erasing() {
             (self.now, self.scene, self.is_stale) = (now, Some((Scene::Forgot, now)), true);
+            (self.saying, self.started) = (Some((ASKING, now)), Some(ASKING));
             self.fingers.guards.wait(Key::Ok, ASKED, now);
         }
     }
@@ -451,7 +467,7 @@ impl<A: App> Shell<A> {
         } else if !matches!(touch, Touch::Press(Key::Back) | Touch::Hold(Key::Back)) {
             return;
         }
-        self.scene = Some((Scene::Start, self.now));
+        (self.scene, self.saying) = (Some((Scene::Start, self.now)), None);
     }
 
     /// The first start goes on where the person left it, and after that this is where they hear of an update. Whoever
@@ -513,9 +529,24 @@ impl<A: App> Shell<A> {
     /// Does something in the app, with what it may change of the device.
     fn with<T>(&mut self, act: impl FnOnce(&mut A, &mut Device<'_>) -> T) -> T {
         let (goes, card, taken) = (self.goes(), self.card, self.kept_from_program());
-        let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, .. } = self;
+        let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, detail, .. } = self;
         let (condition, now, lets) = (condition.as_ref(), *now, said_to_work);
-        act(app, &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, goes, taken })
+        act(
+            app,
+            &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, detail, goes, taken },
+        )
+    }
+
+    /// More about why the last thing that a program asked for did not begin, or its work failed, than the code says. The link
+    /// tells it to the program with the problem, so whoever joins them takes it at once, as with [`Shell::found`]. The next
+    /// problem does not get it again.
+    pub fn take_detail(&mut self) -> KeptDetail {
+        core::mem::take(&mut self.detail)
+    }
+
+    /// Why something that is answered at once is not done, for [`Shell::take_detail`] to say more about.
+    pub fn refuses(&mut self, wrong: Wrong) -> ProblemCode {
+        self.with(|_, device| device.refuses(wrong))
     }
 
     /// Whether there is nothing left to show, so that the power can go.
@@ -772,6 +803,7 @@ impl<A: App> Shell<A> {
                 needs_permit(&work)
                     && (work.effect() != Effect::Sends || self.app.nature().is_sending() && self.allowed.is_none())
                     && !self.is_going(&work)
+                    && self.rest_with(&work).is_none()
             });
         if is_stuck {
             self.stop_here();
@@ -949,7 +981,8 @@ impl<A: App> Shell<A> {
     /// [`Shell::tell`]. The last thing it says is [`Told::Over`], also when nobody wants it any more.
     ///
     /// `begin` gives the job its number. When it cannot begin yet, because another job still ends, it gives none, and
-    /// what is to be done waits for as long as its screen says that it is done.
+    /// what is to be done waits for as long as its screen says that it is done. The next work of a job that a program asked
+    /// for has the number of that job, and `begin` is not asked: see [`Shell::is_unfinished`].
     ///
     /// A work that sends or changes anything only comes from a touch whose picture said so: an [`Action::sends`], a key
     /// whose arrow does the same, or an [`Action::commits`]. What is given for one touch of a remote is one command,
@@ -960,6 +993,7 @@ impl<A: App> Shell<A> {
         if let Some(number) = self.given.as_ref().map(|given| given.number) {
             self.wants(number);
         }
+        self.forget_rest();
         let next = match self.pending.take() {
             Some(pending) if pending.is_command => pending,
             // Its value may be another by now.
@@ -971,13 +1005,16 @@ impl<A: App> Shell<A> {
                     self.allowed = None;
                 }
                 let work = self.app.work()?;
-                if needs_permit(&work) || !self.is_wanted(&work) || self.is_going(&work) {
+                let rest = self.rest_with(&work);
+                if needs_permit(&work) && rest.is_none() || !self.is_wanted(&work) || self.is_going(&work) {
                     return None;
                 }
-                Pending { work, by: self.asker()?, is_command: false, is_asked_for: false }
+                let by = rest.map_or_else(|| self.asker(), |rest| Some(rest.by()))?;
+                Pending { work, by, is_command: false, is_asked_for: false }
             }
         };
-        match begin(&next.work) {
+        let of_program = self.rest_of(&next).and_then(|rest| rest.number());
+        match of_program.or_else(|| begin(&next.work)) {
             Some(number) => Some(self.give(number, next)),
             None => {
                 self.pending = Some(Pending { is_asked_for: true, ..next });
@@ -986,15 +1023,32 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// What this goes on with, when it is not the first work of its job.
+    fn rest_of(&self, next: &Pending<A::Work>) -> Option<job::Rest> {
+        self.rest_with(&next.work).filter(|rest| !next.is_command && rest.by() == next.by)
+    }
+
     fn give(&mut self, number: u32, pending: Pending<A::Work>) -> Order<A::Work> {
+        let rest = self.rest_of(&pending);
         let Pending { work, by, is_command, .. } = pending;
         debug_assert!(by == By::Person || self.refused.is_none(), "the person stopped the program that this is for");
+        self.detail = KeptDetail::default();
         // What it brings may be on the screen already, from the time before.
         self.app.begins(&work);
         self.is_stale = true;
         let place = self.app.place();
-        let given =
-            Given { number, work: work.clone(), place, by, is_command, is_by_name: false, done: 0, is_wanted: true };
+        self.rest = None;
+        let given = Given {
+            number,
+            work: work.clone(),
+            place,
+            by,
+            is_command,
+            is_by_name: rest.is_some_and(|rest| rest.number().is_some()),
+            lets: rest.map_or(work.effect(), |rest| rest.lets),
+            done: 0,
+            is_wanted: true,
+        };
         self.given = Some(given);
         let permit = needs_permit(&work).then(|| Permit::new(by, work.effect(), &self.program));
         Order { number, work, by, permit, place, beside: None }
@@ -1081,7 +1135,10 @@ impl<A: App> Shell<A> {
         let is_heard = is_command || is_wanted;
         let is_over = matches!(told, Told::Over(_));
         if is_over {
-            self.given = None;
+            let given = self.given.take();
+            if let Some(given) = given.filter(|_| !matches!(told, Told::Over(crate::Ending::Failed(_)))) {
+                self.leaves_rest(&given);
+            }
             self.answered = None;
         }
         if is_heard {
@@ -1093,6 +1150,7 @@ impl<A: App> Shell<A> {
         } else if is_over && self.app.place() == place {
             self.go_on_with(|app, device| app.stopped(&work, done, device));
         }
+        self.forget_rest();
         // The mark of a key stays for its time after the command is over, and the same may have begun again since: with a
         // key, or by itself when it needs none.
         let is_mark = is_command && !self.app.nature().is_at_work();
@@ -1117,10 +1175,12 @@ impl<A: App> Shell<A> {
             && self.given.as_ref().is_some_and(|given| {
                 given.number == number && (!given.is_command || nature.is_at_work()) && self.is_going_on(given)
             });
-        if is_going {
+        let is_between = self.rest.is_some_and(|rest| rest.number() == Some(number));
+        if is_going || is_between {
+            self.rest = None;
             self.go_on_with(A::stop);
         }
-        is_going
+        is_going || is_between
     }
 
     /// Takes back what a touch began, unless it is there to stay.
@@ -1156,12 +1216,20 @@ impl<A: App> Shell<A> {
         );
         if is_allowed && (is_command || !self.is_going(&work)) {
             self.app.keeps();
+            self.rest = None;
             self.pending = Some(Pending { work, by, is_command, is_asked_for: false });
+        } else if !needs_permit(&work) {
+            self.begins_before(does, by);
         }
     }
 
     pub fn is_locked(&self) -> bool {
         self.locked.is_some()
+    }
+
+    /// Whether a computer finds the command line on the cable. A locked device has none, unless the person chose that.
+    pub fn is_open_to_the_cable(&self) -> bool {
+        !self.is_locked() || self.settings.lock.usb
     }
 
     fn is_covered(&self) -> bool {
@@ -1446,7 +1514,7 @@ impl<A: App> Shell<A> {
                 if starts { Some(nature.says) } else { self.allowed.filter(|says| is_same && *says == nature.says) };
             self.allowed = self.allowed.filter(|_| nature.is_sending());
         }
-        if nature.is_sending() && self.is_let() {
+        if nature.is_sending() && (self.is_let() || self.is_in_what_sends()) {
             self.allowed = Some(nature.says);
         }
         // Only the person starts to send, so it does not begin by itself, or go on after what came over it.

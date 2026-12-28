@@ -131,8 +131,11 @@ impl Mods {
                     }
                 }
                 Ok(Some(Seen::Left | Seen::TooLong(_))) => {}
-                // The card never had a mod.
-                Ok(None) | Err(Error::NotFound) => return Ok(None),
+                Ok(None) => return Ok(None),
+                // The card never had a mod, or the folder went away meanwhile.
+                Err(Error::NotFound) => {}
+                // One folder that makes no sense takes none of the others with it.
+                Err(Error::Corrupt | Error::Damaged) if !in_apps(self.0.path()).is_empty() => {}
                 Err(error) => return Err(error),
             }
         }

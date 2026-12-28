@@ -4,14 +4,14 @@
 
 use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
-use oxiflipper_ui::{Area as _, Around, Door, Nature, NewNames, Returned, Shown, Sight, Spot, Step, To, Told};
+use oxiflipper_ui::{Area as _, Around, Door, Nature, NewNames, Returned, Shown, Sight, Spot, Step, To, Told, Wrong};
 
 use crate::{Found, Options, Rfid, Work};
 
 /// What only one part does. It leads only to screens of that part.
 pub(crate) trait Does {
     fn open(&self, area: &mut Rfid, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()>;
-    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), ProblemCode>;
+    fn asked(&self, area: &mut Rfid, request: &Request<'_>) -> Result<(), Wrong>;
     fn show(&self, area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>);
     fn touch(&self, area: &mut Rfid, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step;
     /// Whether something is typed that would be lost.
@@ -36,7 +36,7 @@ impl<P: Does + Sync> Door<Rfid> for Rest<P> {
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
         (area.asked, area.names) = (request.operation(), NewNames::of(around.settings()));
-        self.0.asked(area, request)
+        self.0.asked(area, request).map_err(|wrong| around.refuses(wrong))
     }
 
     fn nature(&self, area: &Rfid) -> Nature {

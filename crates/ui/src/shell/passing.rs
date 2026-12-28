@@ -194,7 +194,8 @@ impl<A: App> Shell<A> {
         let waits = self.is_stale.then_some(STEP);
         // Another picture may be ready behind the words of the lock.
         let behind = self.goes_on(Beside::Lock).then_some(STEP);
-        let next = [moves, is_moving.then_some(step), waits, behind].into_iter().flatten().min();
+        let counts = self.guests.next_count(self.drawn);
+        let next = [moves, is_moving.then_some(step), waits, behind, counts].into_iter().flatten().min();
         // Nobody sees each step of it in the dark.
         let is_dark = !self.is_awake() && !is_filling && self.scene.is_none();
         next.map(|every| if is_dark { REST } else { every })

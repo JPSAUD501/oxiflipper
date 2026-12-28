@@ -84,15 +84,17 @@ fn each_command_and_its_answer_are_the_same() {
     let asked = file.cases().iter().filter(|case| case.find("ask").is_some());
     let mut count = 0;
     for case in asked {
-        let mut ours = None;
+        let mut ours: Option<(&str, _)> = None;
         let mut heard = None;
         for (key, value) in case.fields() {
             match (key, heard) {
-                ("ask", _) => ours = Some(command(value).packet()),
+                ("ask", _) => ours = Some((value, command(value).packet())),
                 ("send", _) => {
                     // What it sends without being asked here is how it looks for the length of a bank.
-                    if let Some(ours) = ours.take() {
-                        assert_eq!(ours.bytes(), hex(value), "{}", case.name());
+                    if let Some((ask, ours)) = ours.take() {
+                        // It leaves the first of the two bits as it is, which locks for good what is locked now.
+                        let is_mended = ask.ends_with(" off-forever");
+                        assert_eq!(ours.bytes() != hex(value), is_mended, "{ask}");
                         count += 1;
                     }
                 }

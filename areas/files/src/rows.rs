@@ -82,7 +82,7 @@ impl Rows {
         self.insert(self.count, row)
     }
 
-    fn remove(&mut self, at: usize) {
+    pub fn remove(&mut self, at: usize) {
         let Place { start, length, .. } = self.all[at];
         self.names.copy_within(usize::from(start + length)..self.used, start.into());
         self.used -= usize::from(length);

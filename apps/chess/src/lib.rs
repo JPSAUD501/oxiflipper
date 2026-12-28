@@ -16,7 +16,7 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Scene, Seen, Step, With,
 };
 use oxiflipper_voice::{RATE, Speech};
 
@@ -42,6 +42,7 @@ pub struct Chess {
     game: Game,
     /// The board and the settings as the card has them.
     kept: (Board, Settings),
+    seen: Seen,
     settings: Settings,
     state: State,
     /// When the last move was made.
@@ -50,7 +51,7 @@ pub struct Chess {
     /// The list is over the board, with this row selected.
     menu: Option<usize>,
     /// Why the card does not have the game or the settings.
-    trouble: Option<Trouble>,
+    trouble: Option<NotSaved>,
     /// What the Flipper is saying.
     speech: Option<Speech>,
 }
@@ -94,7 +95,7 @@ enum Entry {
     Side(Color),
     Sound,
     Vibration,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 impl Chess {
@@ -144,7 +145,7 @@ impl Chess {
     fn keep(&mut self, with: &mut With<'_>) {
         self.trouble = None;
         if self.game.board != self.kept.0 {
-            match save::write(with.files, &self.game.board) {
+            match save::write(with.files, &mut self.seen, &self.game.board) {
                 Ok(()) => self.kept.0 = self.game.board,
                 Err(trouble) => self.trouble = Some(trouble),
             }
@@ -152,7 +153,7 @@ impl Chess {
         if self.settings != self.kept.1 {
             match save::write_settings(with.files, &self.settings) {
                 Ok(()) => self.kept.1 = self.settings,
-                Err(trouble) => self.trouble = Some(trouble),
+                Err(trouble) => self.trouble = Some(trouble.into()),
             }
         }
     }
@@ -383,7 +384,7 @@ impl Chess {
             Some(Entry::Vibration) => {
                 show(Row::new(words.vibration, change).detail(Detail::Switch(self.settings.has_vibration)));
             }
-            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
+            Some(Entry::NotSaved(trouble)) => show(trouble.row(language)),
             None => {}
         };
         let title = if matches!(self.state, State::Over { .. }) { words.over } else { words.paused };
@@ -442,11 +443,13 @@ impl App for Chess {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let board = save::read(with.files).unwrap_or_else(Board::new);
+        let (board, seen) = save::open(with.files);
+        let board = board.unwrap_or_else(Board::new);
         let settings = save::read_settings(with.files);
         let mut app = Self {
             game: Game::new(board),
             kept: (board, settings),
+            seen,
             settings,
             state: State::Person { picked: None },
             moved: with.now,

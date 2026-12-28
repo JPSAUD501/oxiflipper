@@ -292,8 +292,8 @@ impl<'a, M: Machine> Keeper<'a, M> {
             return Err(Trouble::NotFound);
         }
         let mut files = Files::new(self.card);
-        let known = self.grants.find(&mut files, id.as_str(), package.card.folder).await.map_err(file::trouble)?;
-        let allowed = known.allowed.filter(|allowed| package.is(allowed)).ok_or(Trouble::Unsigned)?;
+        let known = self.grants.find(&mut files, &package).await.map_err(file::trouble)?;
+        let allowed = known.allowed().ok_or(Trouble::Unsigned)?;
         let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
         old::take_over(&mut files, &package.card, &folder).await.map_err(file::trouble)?;
         Ok(Prepared { path: whole, folder, allowed, memory: package.memory(), shelf: package.shelf() })

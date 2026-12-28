@@ -69,9 +69,15 @@ pub struct Areas(u32);
 
 impl Areas {
     pub const NONE: Self = Self(1 << Area::Link as u32);
+    /// Also those that come later.
+    pub const ALL: Self = Self(u32::MAX);
 
     pub const fn with(self, area: Area) -> Self {
         Self(self.0 | 1 << area as u32)
+    }
+
+    pub const fn without(self, area: Area) -> Self {
+        Self(self.0 & !(1 << area as u32))
     }
 
     pub(crate) const fn has(self, area: Area) -> bool {
@@ -219,6 +225,13 @@ pub(crate) fn of_ours<'a>(request: &Request<'a>) -> Option<Meaning<'a>> {
         | Request::SubghzSend(_) => Area::Signals,
         Request::CardFormat(_) => Area::Format,
         Request::AppGet(_) | Request::AppInstall(_) | Request::AppDelete(_) => Area::Apps,
+        Request::ScriptRun(_)
+        | Request::ScriptTry(_)
+        | Request::ScriptGoOn(_)
+        | Request::ScriptEnd
+        | Request::ScriptList(_)
+        | Request::ScriptCheck(_)
+        | Request::ScriptOutput => Area::Apps,
         Request::ConnectionList(_) | Request::ConnectionForget(_) => Area::Connection,
         Request::LoginRead | Request::LoginOpen => Area::Login,
         Request::SettingsList(_) | Request::SettingsGet(_) | Request::SettingsSet(_) => Area::Settings,

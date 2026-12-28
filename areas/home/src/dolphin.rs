@@ -6,9 +6,11 @@ use oxiflipper_animations::{Act, Does, Hour, Ours, Picture, Piece, Play, Says, T
 use oxiflipper_design::{Canvas, Content, Key, LevelUp, Name, Text, Turn, View, brand::MARK};
 use oxiflipper_files::Place;
 use oxiflipper_packs::{Bubble, Conditions, Form, Pace, Size, Stay, Stood, Tail};
-use oxiflipper_ui::{Around, Backdrop, Condition, Mood, NoOptions, SdCard, Shown, Sight, Stays, settings::NextOne};
+use oxiflipper_ui::{
+    Around, Backdrop, Condition, Mood, NoOptions, SdCard, Shown, Sight, Stays, say_level, settings::NextOne,
+};
 
-use crate::{CARD_PAGE, say_level, words::*};
+use crate::{CARD_PAGE, words::*};
 
 /// How long it says that a card works, in milliseconds.
 pub const SAYS_FOR: u32 = 3_000;

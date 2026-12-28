@@ -45,6 +45,9 @@ pub struct Size {
     pub is_target: bool,
     pub is_kept: bool,
     pub is_required: bool,
+    /// What is longer goes into a file on the card.
+    pub is_in_file: bool,
+    pub goes_on: bool,
 }
 
 impl Definitions {
@@ -195,7 +198,16 @@ impl Definitions {
             is_target: is("is_target"),
             is_kept: is("is_kept"),
             is_required: is("is_required") || is("is_target"),
+            is_in_file: self.in_file(field).is_some(),
+            goes_on: is("goes_on"),
         }
+    }
+
+    /// The field that says in which file a text is that is too long for its own.
+    fn in_file(&self, field: &FieldDescriptor) -> Option<String> {
+        let options = field.options();
+        let name = options.get_extension(&self.size).as_message()?.get_field_by_name("in_file")?.as_str()?.to_owned();
+        (!name.is_empty()).then_some(name)
     }
 
     /// The most bytes that a message of ours takes.
@@ -235,6 +247,11 @@ impl Definitions {
                     return Err(format!(
                         "{name}: a text, bytes and a list say how large they can be, and nothing else"
                     ));
+                }
+                if let Some(file) = self.in_file(&field)
+                    && !message.get_field_by_name(&file).is_some_and(|file| file.kind() == Kind::String)
+                {
+                    return Err(format!("{name}: there is no text {file} to say where the file is"));
                 }
                 let is_message = matches!(kind, Kind::Message(_));
                 if field.is_list() && !is_message || choice_of(&field).is_some() && !is_message {

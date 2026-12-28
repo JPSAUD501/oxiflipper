@@ -67,6 +67,7 @@ mod header;
 #[path = "../src/held.rs"]
 mod held;
 #[path = "../src/interface.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod interface;
 #[path = "../src/interrupts.rs"]
 mod interrupts;

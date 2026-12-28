@@ -21,6 +21,9 @@ const DEBUG: Both = Both("Debug", "Depuração");
 const SLEEP: Both = Both("Sleep", "Sono");
 const DEEP: Both = Both("Deep", "Profundo");
 const LIGHT: Both = Both("Light", "Leve");
+const SIGNALS: Both = Both("Signals", "Sinais");
+const ON_PINS: Both = Both("Pins 2, 5", "Pinos 2, 5");
+const OFF: Both = Both("Off", "Desligado");
 const TURN_ON: Both = Both("Turn on", "Ligar");
 
 /// After the two rows that change something.
@@ -42,10 +45,15 @@ pub(crate) struct Start {
 }
 
 impl Start {
-    const ROWS: usize = 2 + LINKS.len();
+    /// The last one, and only in debug mode.
+    const SIGNAL_PINS: usize = 2 + LINKS.len();
 
     pub fn new(row: usize) -> Self {
-        Self { selected: row.min(Self::ROWS - 1), health: None }
+        Self { selected: row.min(Self::SIGNAL_PINS), health: None }
+    }
+
+    fn rows(is_debug: bool) -> usize {
+        Self::SIGNAL_PINS + usize::from(is_debug)
     }
 }
 
@@ -62,10 +70,14 @@ impl Page for Start {
                     Row::new(sight.say(SLEEP), change).detail(Detail::Choice(now.into()))
                 }
                 (2, Some(count)) => link(sight, PROBLEMS).detail(Detail::News(count.as_str().into())),
+                (Self::SIGNAL_PINS, _) => {
+                    let now = sight.say(if system.signal_pins { ON_PINS } else { OFF });
+                    Row::new(sight.say(SIGNALS), change).detail(Detail::Choice(now.into()))
+                }
                 _ => link(sight, LINKS[(at - 2).min(LINKS.len() - 1)].0),
             });
         };
-        let list = List { count: Self::ROWS, selected: self.selected, row: &row, empty: None };
+        let list = List { count: Self::rows(system.debug), selected: self.selected, row: &row, empty: None };
         to.view("", &View::new(sight.say(TITLE), Content::List(list)));
     }
 
@@ -75,8 +87,12 @@ impl Page for Start {
             (0, Some(_)) => around.change_device().system.debug = false,
             (1, Some(_)) if around.settings().system.deep_sleep => return Then::To(Place::Sleep),
             (1, Some(_)) => around.change_device().system.deep_sleep = true,
+            (Self::SIGNAL_PINS, Some(_)) => {
+                let system = &mut around.change_device().system;
+                system.signal_pins = !system.signal_pins;
+            }
             (at, _) if is_ok => return Then::To(LINKS[(at - 2).min(LINKS.len() - 1)].1),
-            _ => self.selected = step(self.selected, Self::ROWS, touch),
+            _ => self.selected = step(self.selected, Self::rows(around.settings().system.debug), touch),
         }
         MOVED
     }

@@ -6,10 +6,12 @@
 use core::fmt;
 
 use oxiflipper_desfire::{
-    Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Sharing, Storage, Who,
+    Application, Changes, Cipher, Contents, File, FileKind, KeySettings, Memory, Reason, Sharing, Storage, Who,
 };
 use oxiflipper_design::Text;
-use oxiflipper_felica::{Access, Family, Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System};
+use oxiflipper_felica::{
+    Access, Family as FelicaFamily, Kind as FelicaKind, LiteBlock, Node, Purse, Service, Sort, System,
+};
 use oxiflipper_known_cards::Moment;
 use oxiflipper_nfc::blocks::{Ats, CardA, CardB};
 use oxiflipper_nfc::{a, b};
@@ -20,12 +22,13 @@ use oxiflipper_ui::{Both, Language, words::common};
 use oxiflipper_ultralight::{Counters, Limit, Model};
 
 use crate::{
-    card::{Felica, Has, Hex, InHand, Kind, NO, Plus, Secrets, Uid, YES},
-    facts::{Style, Value},
+    card::{Felica, Has, Hex, InHand, Kind, Lacks, NO, Plus, Secrets, Uid, Unread, YES},
+    facts::{Style, Value, Word},
     held::{Dump, Held, Stayed},
     known::{About, each},
+    part::{Cards, Family, takes},
     terms::Term,
-    work::{Data, Entry, Level, Lines, Note, Opens, Part, Window},
+    work::{Chip, Data, Entry, Level, Lines, Note, Opens, Part, Window},
 };
 
 const COUNTERS: [Term; 3] = [Term::Counter0, Term::Counter1, Term::Counter2];
@@ -45,54 +48,76 @@ fn plus_of(ats: &Ats) -> Option<Plus> {
     })
 }
 
-fn kind_of(dump: &mut Dump) -> Kind {
+pub(crate) fn kind_of<C: Cards>(dump: &mut Dump) -> Kind {
     match dump {
         Dump::Nothing | Dump::A(_) => Kind::A { has_blocks: false },
         Dump::Blocks(card) => plus_of(&card.ats).map_or(Kind::A { has_blocks: true }, Kind::Plus),
         Dump::TMoney { .. } => Kind::A { has_blocks: true },
         Dump::B(_) => Kind::B { has_blocks: false },
         Dump::BlocksB(_) | Dump::Calypso { .. } => Kind::B { has_blocks: true },
-        Dump::Ultralight(card) => {
+        Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => {
             // The byte for the antenna is 1 for the common one, and 2 for the one with an H in its name.
             let is_ev1 = matches!(card.model(), Model::Ultralight11 | Model::Ultralight21);
             Kind::Ultralight { model: card.model(), is_large: is_ev1 && card.version[3] == 2 }
         }
-        Dump::Type4 { rest, .. } => match rest.version {
+        Dump::Type4 { rest, .. } if const { takes::<C>(Family::Type4) } => match rest.version {
             Some(version) if version.is_ntag4xx() && rest.container.is_none() => Kind::Ntag4xx(version.chip()),
             _ => Kind::Type4,
         },
-        Dump::Desfire { used, memory, .. } => {
+        Dump::Desfire { used, memory, .. } if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             let version = memory.version();
             let size = version.and_then(|version| version.storage()).map_or(0, kilobytes);
             Kind::Desfire { generation: version.and_then(|version| version.generation()), size }
         }
         Dump::Bank { .. } => Kind::Bank,
-        Dump::St25tb(card) => Kind::St25tb(card.model),
-        Dump::Felica(card) => Kind::Felica(Felica::of(card.identity.ic().map(|ic| ic.family))),
-        Dump::V { card, slix } => {
+        Dump::St25tb(card) if const { takes::<C>(Family::St25tb) } => Kind::St25tb(card.model),
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } => {
+            Kind::Felica(Felica::of(card.identity.ic().map(|ic| ic.family)))
+        }
+        Dump::V { card, slix } if const { takes::<C>(Family::V) } => {
             oxiflipper_slix::Model::of(card.uid).filter(|_| slix.is_some()).map_or(Kind::V, Kind::Slix)
         }
+        // No part has in hand what it does not know.
+        _ => Kind::A { has_blocks: false },
+    }
+}
+
+/// What a card has that is not here, but for what only a password or a key opens.
+pub(crate) fn lacks<C: Cards>(dump: &mut Dump) -> Lacks {
+    let (is_cut, is_whole) = match dump {
+        Dump::Type4 { rest, memory } if const { takes::<C>(Family::Type4) } && rest.container.is_some() => {
+            let tag = Tag::with(memory, rest.clone());
+            (tag.is_cut(), tag.is_whole())
+        }
+        Dump::Desfire { used, memory, .. } if const { takes::<C>(Family::Desfire) } => {
+            let memory = Memory::kept(memory, *used);
+            let has = |reason| memory.gaps().any(|gap| gap.reason == reason);
+            (has(Reason::NoRoom), !has(Reason::Lost))
+        }
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } && card.kind() == FelicaKind::Standard => {
+            (card.is_cut(), card.is_whole())
+        }
+        // The blocks that are missing for another reason are counted.
+        Dump::V { card, .. } if const { takes::<C>(Family::V) } => (card.kept() < card.blocks(), true),
+        _ => (false, true),
+    };
+    match (is_cut, is_whole) {
+        (true, _) => Lacks::Room,
+        (false, false) => Lacks::Rest,
+        (false, true) => Lacks::Nothing,
     }
 }
 
 /// What the screens say of the card in hand, but for the facts that somebody knows of it. None is when there is none.
-pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
-    if matches!(dump, Dump::Nothing) {
+pub(crate) fn sum<C: Cards>(dump: &mut Dump) -> Option<InHand> {
+    if matches!(dump, Dump::Nothing) || !dump.is_of::<C>() {
         return None;
     }
-    let mut hand = InHand::new(kind_of(dump), Uid::new(dump.uid()));
+    let mut hand = InHand::new(kind_of::<C>(dump), Uid::new(dump.uid()));
     hand.answers = dump.identity().map(|identity| (identity.atqa, identity.sak));
     let (read, total, has) = match dump {
-        Dump::Nothing
-        | Dump::A(_)
-        | Dump::Blocks(_)
-        | Dump::TMoney { .. }
-        | Dump::B(_)
-        | Dump::BlocksB(_)
-        | Dump::Calypso { .. }
-        | Dump::Bank { .. } => (0, 0, Has::default()),
-        Dump::Ultralight(card) => {
+        Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => {
             let secrets = match (card.key(), card.password()) {
                 (Some(_), _) => Secrets::Keys,
                 (None, Some(_)) => Secrets::Passwords,
@@ -102,21 +127,21 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
             let is_locked = !is_whole && (card.model().settings().is_some() || card.model() == Model::UltralightC);
             (card.known(), card.total(), Has { contents: true, secrets, is_locked, ..Has::default() })
         }
-        Dump::Type4 { rest, memory } => {
+        Dump::Type4 { rest, memory } if const { takes::<C>(Family::Type4) } => {
             let has_message = !Tag::with(memory, rest.clone()).message().is_empty();
             (0, 0, Has { contents: has_message, ..Has::default() })
         }
-        Dump::Desfire { used, memory, .. } => {
+        Dump::Desfire { used, memory, .. } if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             let has_applications = memory.applications().next().is_some();
             (0, 0, Has { contents: has_applications, ..Has::default() })
         }
-        Dump::St25tb(card) => {
+        Dump::St25tb(card) if const { takes::<C>(Family::St25tb) } => {
             let total = card.model.places().count() as u16;
             let read = total - card.missing().count() as u16;
             (read, total, Has { contents: true, ..Has::default() })
         }
-        Dump::Felica(card) => match card.kind() {
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } => match card.kind() {
             FelicaKind::Lite => {
                 let total = LiteBlock::COUNT as u16;
                 let missing = card.missing().count() as u16;
@@ -128,26 +153,53 @@ pub(crate) fn sum(dump: &mut Dump) -> Option<InHand> {
                 (0, 0, Has { contents: card.systems().next().is_some(), ..Has::default() })
             }
         },
-        Dump::V { card, slix } => {
+        Dump::V { card, slix } if const { takes::<C>(Family::V) } => {
             let total = card.blocks();
             let has = Has {
                 contents: total > 0,
                 secrets: if slix.is_some() { Secrets::Passwords } else { Secrets::None },
                 takes_any: slix.as_ref().map(|slix| slix.takes_any_password),
-                is_locked: slix.is_some() && !card.is_whole(),
+                is_locked: slix.is_some() && card.missing().next().is_some(),
             };
             (total - card.missing().count() as u16, total, has)
         }
+        // Each of the others is all read, or nothing more is known of it.
+        _ => (0, 0, Has::default()),
     };
-    (hand.read, hand.total, hand.has) = (read, total, has);
+    (hand.read, hand.total, hand.has, hand.lacks) = (read, total, has, lacks::<C>(dump));
+    hand.unread = unread::<C>(dump);
     hand.memory = match dump {
         Dump::Ultralight(_) | Dump::St25tb(_) => u32::from(total) * 4,
-        Dump::Type4 { rest, memory } => Tag::with(memory, rest.clone()).message().len() as u32,
-        Dump::Felica(_) => u32::from(total) * 16,
-        Dump::V { card, .. } => u32::from(total) * u32::from(card.size()),
+        Dump::Type4 { rest, memory } if const { takes::<C>(Family::Type4) } => {
+            Tag::with(memory, rest.clone()).message().len() as u32
+        }
+        Dump::Felica(_) if const { takes::<C>(Family::Felica) } => u32::from(total) * 16,
+        Dump::V { card, .. } if const { takes::<C>(Family::V) } => u32::from(total) * u32::from(card.size()),
         _ => 0,
     };
     Some(hand)
+}
+
+/// By the number that people give them.
+fn unread<C: Cards>(dump: &Dump) -> Unread {
+    match dump {
+        Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => {
+            Unread::of((0..card.total()).filter(|at| card.page(*at).is_none()))
+        }
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } && card.kind() == FelicaKind::Lite => {
+            let is_read = |at: &usize| LiteBlock::at(*at).and_then(|at| card.block(at)).is_some_and(|it| it.is_read());
+            Unread::of((0..LiteBlock::COUNT).filter(|at| !is_read(at)).map(|at| at as u16))
+        }
+        Dump::V { card, .. } if const { takes::<C>(Family::V) } => {
+            let is_read = |at: &u16| card.block(*at).is_some_and(|block| block.is_read);
+            Unread::of((0..card.blocks()).filter(|at| !is_read(at)))
+        }
+        Dump::St25tb(card) if const { takes::<C>(Family::St25tb) } => {
+            let places = card.model.places().enumerate();
+            Unread::of(places.filter(|(_, place)| card.get(*place).is_none()).map(|(at, _)| at as u16))
+        }
+        _ => Unread::default(),
+    }
 }
 
 /// What a line has when it is one of a few words.
@@ -225,19 +277,43 @@ fn identity(lines: &mut Lines, standard: &str, card: &a::Identity) {
     lines.push(Term::Sak, format_args!("{:02X}", card.sak));
 }
 
-fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
+/// A signature with what it proves. It is of the number alone, and whoever copies the number can copy it too.
+fn signature(lines: &mut Lines, signed: Option<bool>, language: Language) {
+    let (word, says, is_silent) = match signed {
+        None => return lines.push(Term::Signature, format_args!("{}", NO.of(language))),
+        Some(true) => (
+            Word::OfNxp,
+            Both("NXP made a tag with this number", "A NXP fez uma tag com este número"),
+            Some(Both("If this is that tag, or who wrote in it", "Se é esta tag, nem quem gravou nela")),
+        ),
+        Some(false) => (
+            Word::DoesNotMatch,
+            Both("The number was changed, or its key is new", "O número foi trocado, ou a chave é nova"),
+            None,
+        ),
+    };
+    lines.push(Term::Signature, format_args!("{}", word.words().of(language)));
+    lines.push(Term::SignatureSays, format_args!("{}", says.of(language)));
+    if let Some(is_silent) = is_silent {
+        lines.push(Term::SignatureIsSilent, format_args!("{}", is_silent.of(language)));
+    }
+}
+
+pub(crate) fn technical<C: Cards>(dump: &mut Dump, lines: &mut Lines, signed: Option<bool>, language: Language) {
     match dump {
         Dump::Nothing => {}
         Dump::A(card) => identity(lines, "ISO 14443-3A", card),
-        Dump::Blocks(CardA { identity: card, ats }) | Dump::TMoney { card: CardA { identity: card, ats }, .. } => {
+        Dump::Blocks(CardA { identity: card, ats }) | Dump::TMoney { card: CardA { identity: card, ats }, .. }
+            if const { takes::<C>(Family::Blocks) } =>
+        {
             identity(lines, "ISO 14443-4A", card);
             ways(lines, ats, language);
         }
         Dump::B(card) => technical_b(lines, "ISO 14443-3B", card, language),
-        Dump::BlocksB(CardB(card)) | Dump::Calypso { card: CardB(card), .. } => {
+        Dump::BlocksB(CardB(card)) | Dump::Calypso { card: CardB(card), .. } if const { takes::<C>(Family::Blocks) } => {
             technical_b(lines, "ISO 14443-4B", card, language)
         }
-        Dump::Ultralight(card) => {
+        Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => {
             identity(lines, "ISO 14443-3A", &card.identity);
             lines.push(Term::Memory, format_args!("{} bytes", u32::from(card.total()) * 4));
             match card.settings() {
@@ -254,7 +330,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 lines.push(Term::Version, format_args!("{}", Hex(&card.version)));
             }
             if card.model().has_signature() {
-                lines.push(Term::Signature, format_args!("{}", yes(card.signature != [0; 32], language)));
+                signature(lines, signed, language);
             }
             if let Some(otp) = card.page(3) {
                 lines.push(Term::Otp, format_args!("{}", Hex(&otp)));
@@ -267,7 +343,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 }
             }
         }
-        Dump::Type4 { rest, memory } => {
+        Dump::Type4 { rest, memory } if const { takes::<C>(Family::Type4) } => {
             let tag = Tag::with(memory, rest.clone());
             identity(lines, "ISO 14443-4A", &tag.identity);
             if let Some(version) = &tag.version {
@@ -318,7 +394,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             }
             ways(lines, &tag.ats, language);
         }
-        Dump::Desfire { card, used, memory } => {
+        Dump::Desfire { card, used, memory } if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             identity(lines, "ISO 14443-4A", &card.identity);
             if let Some(version) = memory.version() {
@@ -346,7 +422,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             }
             ways(lines, &card.ats, language);
         }
-        Dump::Bank { card, data } => {
+        Dump::Bank { card, data } if const { takes::<C>(Family::Bank) } => {
             if let Some(application) = data.application() {
                 lines.push(Term::AppId, format_args!("{}", Hex(&application.id)));
             }
@@ -356,7 +432,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             identity(lines, "ISO 14443-4A", &card.identity);
             ways(lines, &card.ats, language);
         }
-        Dump::St25tb(card) => {
+        Dump::St25tb(card) if const { takes::<C>(Family::St25tb) } => {
             lines.push(Term::Standard, format_args!("ISO 14443-2B"));
             if let Some(name) = card.model.older() {
                 lines.push(Term::OlderName, format_args!("{name}"));
@@ -371,20 +447,20 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 }
             }
         }
-        Dump::Felica(card) => {
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } => {
             lines.push(Term::Standard, format_args!("JIS X 6319-4"));
             lines.push(Term::Idm, format_args!("{}", Hex(&card.identity.idm)));
             lines.push(Term::Pmm, format_args!("{}", Hex(&card.identity.pmm)));
             if let Some(ic) = card.identity.ic() {
                 let (family, mode) = match ic.family {
-                    Family::Standard => ("Standard", None),
-                    Family::Mobile => ("Mobile", None),
-                    Family::Plug => ("Plug", None),
-                    Family::LinkAsPlug => ("Link", Some("Plug")),
-                    Family::LinkAsLite => ("Link", Some("Lite-S")),
-                    Family::LinkAsPeer => ("Link", Some("NFC-DEP")),
-                    Family::Lite => ("Lite", None),
-                    Family::LiteS => ("Lite-S", None),
+                    FelicaFamily::Standard => ("Standard", None),
+                    FelicaFamily::Mobile => ("Mobile", None),
+                    FelicaFamily::Plug => ("Plug", None),
+                    FelicaFamily::LinkAsPlug => ("Link", Some("Plug")),
+                    FelicaFamily::LinkAsLite => ("Link", Some("Lite-S")),
+                    FelicaFamily::LinkAsPeer => ("Link", Some("NFC-DEP")),
+                    FelicaFamily::Lite => ("Lite", None),
+                    FelicaFamily::LiteS => ("Lite-S", None),
                 };
                 match ic.model {
                     Some(model) => lines.push(Term::Chip, format_args!("{family} {model}")),
@@ -402,7 +478,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 lines.push(Term::Systems, format_args!("{}", card.systems().count()));
             }
         }
-        Dump::V { card, slix } => {
+        Dump::V { card, slix } if const { takes::<C>(Family::V) } => {
             lines.push(Term::Standard, format_args!("ISO 15693-3"));
             lines.push(Term::Memory, format_args!("{} bytes", u32::from(card.blocks()) * u32::from(card.size())));
             lines.push(Term::Blocks, format_args!("{} x {} bytes", card.blocks(), card.size()));
@@ -422,7 +498,7 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
             if let Some(slix) = slix {
                 lines.push(Term::EasLocked, format_args!("{}", yes(slix.is_eas_locked, language)));
                 lines.push(Term::Hidden, format_args!("{}", yes(slix.is_private, language)));
-                lines.push(Term::Signature, format_args!("{}", yes(slix.signature.is_some(), language)));
+                signature(lines, signed, language);
                 if oxiflipper_slix::Model::of(card.uid) == Some(oxiflipper_slix::Model::Slix2) {
                     let [lower, upper] = [false, true].map(|is_upper| slix.condition.of(is_upper));
                     let word = |needs: bool| if needs { Term::Locked } else { Term::Open }.of(language);
@@ -433,6 +509,8 @@ fn technical(dump: &mut Dump, lines: &mut Lines, language: Language) {
                 }
             }
         }
+        // Another part knows that one.
+        _ => {}
     }
 }
 
@@ -449,9 +527,9 @@ fn technical_b(lines: &mut Lines, standard: &str, card: &b::Identity, language: 
     );
 }
 
-fn secrets(dump: &mut Dump, lines: &mut Lines) {
+fn secrets<C: Cards>(dump: &mut Dump, lines: &mut Lines) {
     match dump {
-        Dump::Ultralight(card) => {
+        Dump::Ultralight(card) if const { takes::<C>(Family::Ultralight) } => {
             if let Some(key) = card.key() {
                 lines.push(Term::Key, format_args!("{}", Hex(&key)));
             }
@@ -460,12 +538,12 @@ fn secrets(dump: &mut Dump, lines: &mut Lines) {
                 lines.push(Term::Answer, format_args!("{}", Hex(&answer)));
             }
         }
-        Dump::Felica(card) => {
+        Dump::Felica(card) if const { takes::<C>(Family::Felica) } => {
             if let Some(key) = card.block(LiteBlock::Ck) {
                 lines.push(Term::Key, format_args!("{}", Hex(key.data)));
             }
         }
-        Dump::V { card, slix: Some(slix) } => {
+        Dump::V { card, slix: Some(slix) } if const { takes::<C>(Family::V) } => {
             let Some(model) = oxiflipper_slix::Model::of(card.uid) else { return };
             for password in Password::ALL.into_iter().filter(|password| model.has(*password)) {
                 let name = match password {
@@ -488,6 +566,14 @@ fn who(who: Who, language: Language) -> Text<24> {
         Who::Key(number) => Text::from_format(format_args!("{} {number}", Term::Key.of(language))),
         Who::Anyone => Text::of(Term::Anyone.of(language)),
         Who::Nobody => Text::of(Term::Nobody.of(language)),
+    }
+}
+
+/// The rules of a DESFire itself. No other card has such.
+pub(crate) fn rules_of_card<C: Cards>(dump: &mut Dump, lines: &mut Lines, language: Language) {
+    if let Dump::Desfire { used, memory, .. } = dump {
+        let memory = Memory::kept(memory, *used);
+        rules(lines, memory.keys().settings(), memory.keys().versions(), language);
     }
 }
 
@@ -602,23 +688,21 @@ fn stayed(lines: &mut Lines, stayed: &Stayed, language: Language) {
 }
 
 /// All that is told of one part.
-pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
+/// `signed` is whether the signature of the tag is right, for the page that says so.
+pub(crate) fn tell<C: Cards>(held: &mut Held, part: Part, signed: Option<bool>, language: Language) -> Lines {
     let mut lines = Lines::default();
     match (part, &mut held.dump) {
-        (Part::Technical, dump) => technical(dump, &mut lines, language),
-        (Part::Secrets, dump) => secrets(dump, &mut lines),
+        (Part::Technical, dump) => technical::<C>(dump, &mut lines, signed, language),
+        (Part::Secrets, dump) => secrets::<C>(dump, &mut lines),
         (Part::Stayed, _) => stayed(&mut lines, &held.stayed, language),
-        (Part::About, Dump::Desfire { used, memory, .. }) => {
-            let memory = Memory::kept(memory, *used);
-            rules(&mut lines, memory.keys().settings(), memory.keys().versions(), language);
-        }
-        (Part::Application(at), Dump::Desfire { used, memory, .. }) => {
+        (Part::About, dump) => rules_of_card::<C>(dump, &mut lines, language),
+        (Part::Application(at), Dump::Desfire { used, memory, .. }) if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             if let Some(application) = memory.applications().nth(at.into()) {
                 rules(&mut lines, application.keys().settings(), application.keys().versions(), language);
             }
         }
-        (Part::File(application, at), Dump::Desfire { used, memory, .. }) => {
+        (Part::File(application, at), Dump::Desfire { used, memory, .. }) if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             if let Some(found) = find_file(&memory, application, at) {
                 file(&mut lines, &found, language);
@@ -628,7 +712,7 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
                 });
             }
         }
-        (Part::System(at), Dump::Felica(card)) => {
+        (Part::System(at), Dump::Felica(card)) if const { takes::<C>(Family::Felica) } => {
             if let Some(system) = card.systems().nth(at.into()) {
                 lines.push(Term::Areas, format_args!("{}", system.areas().count()));
                 lines.push(Term::Services, format_args!("{}", system.services().count()));
@@ -637,7 +721,7 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
                 lines.push(Term::Blocks, format_args!("{}", system.blocks().count()));
             }
         }
-        (Part::Block(at), Dump::Felica(card)) => {
+        (Part::Block(at), Dump::Felica(card)) if const { takes::<C>(Family::Felica) } => {
             if let Some(block) = LiteBlock::at(at.into())
                 && let Some(told) = card.block(block)
             {
@@ -659,7 +743,7 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
                 }
             }
         }
-        (Part::Service(system, at), Dump::Felica(card)) => {
+        (Part::Service(system, at), Dump::Felica(card)) if const { takes::<C>(Family::Felica) } => {
             if let Some(system_) = card.systems().nth(system.into())
                 && let Some(Node::Service(service)) = system_.nodes().nth(at.into())
             {
@@ -676,11 +760,11 @@ pub(crate) fn tell(held: &mut Held, part: Part, language: Language) -> Lines {
     lines
 }
 
-fn find_file<'m>(memory: &'m Memory<'_>, application: u8, at: u8) -> Option<File<'m>> {
+pub(crate) fn find_file<'m>(memory: &'m Memory<'_>, application: u8, at: u8) -> Option<File<'m>> {
     memory.applications().nth(application.into())?.files().nth(at.into())
 }
 
-fn file_bytes<'a>(file: &File<'a>) -> Option<&'a [u8]> {
+pub(crate) fn file_bytes<'a>(file: &File<'a>) -> Option<&'a [u8]> {
     match file.contents() {
         Contents::All(bytes) | Contents::Beginning(bytes) => Some(bytes).filter(|bytes| !bytes.is_empty()),
         Contents::NeedsKey | Contents::Missing(_) => None,
@@ -750,9 +834,9 @@ fn nodes(system: &System<'_>, index: u8, inside: Option<u8>, language: Language,
 }
 
 /// The tickets of a card, or the times that it was used: what each is called, and the first day in it.
-fn uses(dump: &mut Dump, now: Moment, level: Level, style: Style, give: &mut dyn FnMut(Entry)) {
+pub(crate) fn uses<C: Cards>(dump: &mut Dump, now: Moment, level: Level, style: Style, give: &mut dyn FnMut(Entry)) {
     let mut last: Option<Entry> = None;
-    each(dump, now, &mut |said| {
+    each::<C>(dump, now, &mut |said| {
         let part = match (level, said.about) {
             (Level::Tickets, About::Ticket(at)) => Part::Ticket(at),
             (Level::History, About::Use(at)) => Part::Use(at),
@@ -779,10 +863,10 @@ fn uses(dump: &mut Dump, now: Moment, level: Level, style: Style, give: &mut dyn
 }
 
 /// Every row of a level.
-pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, give: &mut dyn FnMut(Entry)) {
+pub(crate) fn list<C: Cards>(dump: &mut Dump, level: Level, style: Style, give: &mut dyn FnMut(Entry)) {
     let language = style.language;
     match (level, dump) {
-        (Level::Top, Dump::Desfire { used, memory, .. }) => {
+        (Level::Top, Dump::Desfire { used, memory, .. }) if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             give(about(Part::About, language));
             for (at, application) in memory.applications().enumerate() {
@@ -795,13 +879,14 @@ pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, giv
                 give(Entry { name, note, opens: Opens::Level(Level::Application(at as u8)) });
             }
         }
-        (Level::Application(at), Dump::Desfire { used, memory, .. }) => {
+        (Level::Application(at), Dump::Desfire { used, memory, .. }) if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             if let Some(application) = memory.applications().nth(at.into()) {
                 files(&application, at, language, give);
             }
         }
-        (Level::Records(application, at), Dump::Desfire { used, memory, .. }) => {
+        (Level::Records(application, at), Dump::Desfire { used, memory, .. }) if const { takes::<C>(Family::Desfire) } =>
+        {
             let memory = Memory::kept(memory, *used);
             let Some(file) = find_file(&memory, application, at) else { return };
             for (place, record) in (0..).zip(file.records()) {
@@ -814,7 +899,7 @@ pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, giv
                 give(Entry { name, note, opens: Opens::Data(Data::Record(application, at, place)) });
             }
         }
-        (Level::Top, Dump::Felica(card)) if card.kind() == FelicaKind::Lite => {
+        (Level::Top, Dump::Felica(card)) if const { takes::<C>(Family::Felica) } && card.kind() == FelicaKind::Lite => {
             give(Entry {
                 name: Text::of(Term::AllOfIt.of(language)),
                 note: Note::None,
@@ -827,14 +912,14 @@ pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, giv
                 give(Entry { name, note, opens: Opens::Part(Part::Block(at)) });
             }
         }
-        (Level::Top, Dump::Felica(card)) => {
+        (Level::Top, Dump::Felica(card)) if const { takes::<C>(Family::Felica) } => {
             for (at, system) in card.systems().enumerate() {
                 let name = Text::from_format(format_args!("{:04X}", system.code));
                 let note = Note::Text(Text::from_format(format_args!("{}", system.services().count())));
                 give(Entry { name, note, opens: Opens::Level(Level::System(at as u8)) });
             }
         }
-        (Level::System(index) | Level::Area(index, _), Dump::Felica(card)) => {
+        (Level::System(index) | Level::Area(index, _), Dump::Felica(card)) if const { takes::<C>(Family::Felica) } => {
             let inside = if let Level::Area(_, at) = level { Some(at) } else { None };
             if let Some(system) = card.systems().nth(index.into()) {
                 if inside.is_none() {
@@ -843,22 +928,23 @@ pub(crate) fn list(dump: &mut Dump, now: Moment, level: Level, style: Style, giv
                 nodes(&system, index, inside, language, give);
             }
         }
-        (Level::Tickets | Level::History, dump) => uses(dump, now, level, style, give),
         _ => {}
     }
 }
 
 /// The bytes from one of the places where a [`Window`] can begin.
-pub(crate) fn bytes(dump: &mut Dump, data: Data, from: u32) -> Window {
+pub(crate) fn bytes<C: Cards>(dump: &mut Dump, data: Data, from: u32) -> Window {
     let mut window =
         Window { from, total: 0, bytes: [0; Window::ROOM], known: [0; Window::ROOM / 8], unit: 1, locked: 0 };
     match (data, dump) {
-        (Data::Whole, Dump::Ultralight(card)) => {
+        (Data::Whole, Dump::Ultralight(card)) if const { takes::<C>(Family::Ultralight) } => {
             let get = |at: usize| card.page((at / 4) as u16).map(|page| page[at % 4]);
             fill(&mut window, usize::from(card.total()) * 4, 4, get, |_| false);
         }
-        (Data::Whole, Dump::Type4 { rest, memory }) => message(&mut window, rest, memory),
-        (Data::Whole, Dump::St25tb(card)) => {
+        (Data::Whole, Dump::Type4 { rest, memory }) if const { takes::<C>(Family::Type4) } => {
+            message(&mut window, rest, memory)
+        }
+        (Data::Whole, Dump::St25tb(card)) if const { takes::<C>(Family::St25tb) } => {
             // The system block is the last one, as the card has it.
             let blocks = card.model.places().count() - 1;
             let place = |at: usize| if at / 4 < blocks { Place::Block((at / 4) as u8) } else { Place::System };
@@ -867,11 +953,11 @@ pub(crate) fn bytes(dump: &mut Dump, data: Data, from: u32) -> Window {
                 unit < blocks && card.is_locked(unit as u8) == Some(true)
             });
         }
-        (Data::Whole, Dump::Felica(card)) => {
+        (Data::Whole, Dump::Felica(card)) if const { takes::<C>(Family::Felica) } => {
             let get = |at: usize| Some(card.block(LiteBlock::at(at / 16)?)?.data[at % 16]);
             fill(&mut window, LiteBlock::COUNT * 16, 16, get, |_| false);
         }
-        (Data::Whole, Dump::V { card, .. }) => {
+        (Data::Whole, Dump::V { card, .. }) if const { takes::<C>(Family::V) } => {
             let size = usize::from(card.size()).max(1);
             let get = |at: usize| {
                 let block = card.block((at / size) as u16).filter(|block| block.is_read)?;
@@ -880,18 +966,20 @@ pub(crate) fn bytes(dump: &mut Dump, data: Data, from: u32) -> Window {
             let is_locked = |unit: usize| card.block(unit as u16).is_some_and(|block| block.is_locked());
             fill(&mut window, usize::from(card.blocks()) * size, size, get, is_locked);
         }
-        (Data::File(application, at), Dump::Desfire { used, memory, .. }) => {
+        (Data::File(application, at), Dump::Desfire { used, memory, .. }) if const { takes::<C>(Family::Desfire) } => {
             let memory = Memory::kept(memory, *used);
             let bytes = find_file(&memory, application, at).and_then(|file| file_bytes(&file)).unwrap_or_default();
             fill(&mut window, bytes.len(), 1, |at| bytes.get(at).copied(), |_| false);
         }
-        (Data::Record(application, at, record), Dump::Desfire { used, memory, .. }) => {
+        (Data::Record(application, at, record), Dump::Desfire { used, memory, .. })
+            if const { takes::<C>(Family::Desfire) } =>
+        {
             let memory = Memory::kept(memory, *used);
             let file = find_file(&memory, application, at);
             let bytes = file.and_then(|file| file.records().nth(record.into())).unwrap_or_default();
             fill(&mut window, bytes.len(), 1, |at| bytes.get(at).copied(), |_| false);
         }
-        (Data::Service(system, at), Dump::Felica(card)) => {
+        (Data::Service(system, at), Dump::Felica(card)) if const { takes::<C>(Family::Felica) } => {
             if let Some(system) = card.systems().nth(system.into())
                 && let Some(Node::Service(service)) = system.nodes().nth(at.into())
             {
@@ -944,4 +1032,23 @@ pub(crate) fn risk(dump: &Dump) -> crate::work::Risk {
         },
         _ => Risk::NoLimit,
     }
+}
+
+/// What the chip of an Ultralight or an NTAG says of itself.
+pub(crate) fn chip(dump: &Dump) -> Option<Chip> {
+    let Dump::Ultralight(card) = dump else { return None };
+    let model = card.model();
+    Some(Chip {
+        model,
+        uid: Uid::new(card.identity.uid.bytes()),
+        atqa: card.identity.atqa,
+        sak: card.identity.sak,
+        pages: core::array::from_fn(|at| card.page(at as u16).unwrap_or_default()),
+        read: card.known(),
+        total: card.total(),
+        counters: card.counters,
+        tearing: card.tearing,
+        version: model.has_version().then_some(card.version),
+        signature: (model.has_signature() && card.signature != [0; 32]).then_some(card.signature),
+    })
 }

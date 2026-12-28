@@ -32,9 +32,7 @@
         "maximum": 4294967295
       },
       "timings": {
-        "type": "string",
-        "maxLength": 600,
-        "description": "There is room for about 130. More is answered with TOO_LONG: write them to a file."
+        "type": "string"
       },
       "carrier": {
         "type": "integer",
@@ -55,6 +53,11 @@
       "is_numbered": {
         "type": "boolean",
         "description": "When another button has the name, it gets the next one that is free, such as \"Power 2\". If not, the answer is EXISTS."
+      },
+      "timings_file": {
+        "type": "string",
+        "maxLength": 64,
+        "description": "In place of `timings`: a text file on the SD card that has them, and nothing else."
       }
     },
     "required": [

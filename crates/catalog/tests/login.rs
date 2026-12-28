@@ -11,17 +11,15 @@ use oxiflipper_area_login::{self as login, job};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
-use oxiflipper_ports::{self as ports, Asking, Desk, Files, Slot, serve};
-use oxiflipper_pretend::Tasks;
+use oxiflipper_ports::{Asking, Desk, Files, Slot, serve};
+use oxiflipper_pretend::{KeyChip, Tasks};
 use oxiflipper_protocol::oxi::{Effect, LoginResultState, ProblemCode, Reply, Request};
 use oxiflipper_storage::{Fault, Storage};
-use oxiflipper_u2f::{ChipFault, Hid, Packet};
+use oxiflipper_u2f::{Hid, Packet};
 use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, SdCard, Told, Work as _, settings::LockAfter};
 
-use crate::chip;
 use crate::device;
 
-use chip::Software;
 use device::{Device, System};
 
 const KEY: &str = "u2f/key.u2f";
@@ -32,20 +30,13 @@ const OTHER: &str = "https://login.example";
 const YES: u16 = 0x9000;
 const ASK_AGAIN: u16 = 0x6985;
 
-impl job::KeyChip for Software {
-    async fn fill_own(&mut self, _: &impl ports::Permit) -> Result<(), ChipFault> {
-        self.own.get_or_insert([0x11; 32]);
-        Ok(())
-    }
-}
-
 /// What lives in a `static` of the firmware.
 struct Room {
     device: oxiflipper_pretend::Device,
     jobs: Runner<Order<Work>, login::Found, 2>,
     asking: Asking,
     desks: [Desk; 2],
-    chip: RefCell<Software>,
+    chip: RefCell<KeyChip>,
     is_mounted: Cell<bool>,
 }
 
@@ -57,7 +48,7 @@ impl Room {
             jobs: Runner::new(),
             asking: Asking::new(),
             desks: [Desk::new(), Desk::new()],
-            chip: RefCell::new(Software { own: None, ..Software::default() }),
+            chip: RefCell::new(KeyChip { own: None, ..KeyChip::default() }),
             is_mounted: Cell::new(false),
         }
     }
@@ -89,10 +80,10 @@ async fn work(room: &Room) {
                 };
                 running.run(clock, || job::serve(parts, insists, stop, &tell)).await;
             }
-            Work::Login(login::Work::Make { instead }) => {
+            Work::Login(login::Work::Make { start }) => {
                 let permit = permit.expect("a key of the person began it");
                 assert_eq!(permit.effect(), Effect::Changes);
-                running.run(clock, || job::make(files, &mut chip, clock, hid.room(), instead, &permit, &tell)).await;
+                running.run(clock, || job::make(files, &mut chip, clock, hid.room(), start, &permit, &tell)).await;
                 *room.chip.borrow_mut() = chip.clone();
             }
             other => panic!("nobody asked for {}", other.name()),
@@ -552,6 +543,26 @@ fn a_key_that_does_not_open_is_never_lost_without_a_yes() {
     assert!(room.device.card.file(KEY) != before);
     stage.connect();
     stage.is_added_to(GITHUB);
+}
+
+#[test]
+fn a_count_that_does_not_open_costs_no_login() {
+    const COUNT: &str = "u2f/cnt.u2f";
+    let mut room = Room::new();
+    room.device.cable.plug_in();
+    let mut stage = Stage::new(&room);
+    stage.press(Key::Ok);
+    let key = room.device.card.file(KEY);
+    drop(stage);
+    room.restarts();
+    room.device.card.put(COUNT, b"Filetype: Flipper U2F Counter File\nVersion: 3\n");
+    let mut stage = Stage::new(&room);
+    assert_eq!(stage.sees(), "login.broken");
+    stage.wait(100);
+    stage.press(Key::Ok);
+    assert_eq!(stage.sees(), "login");
+    assert!(key.is_some() && room.device.card.file(KEY) == key);
+    assert!(room.device.card.file("u2f/cnt.u2f.old").is_some());
 }
 
 #[test]

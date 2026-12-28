@@ -7,7 +7,7 @@ use core::{
     fmt::Arguments,
     future::poll_fn,
     mem::MaybeUninit,
-    sync::atomic::{AtomicU8, Ordering::Relaxed},
+    sync::atomic::{AtomicU8, AtomicU32, Ordering::Relaxed},
     task::Poll,
 };
 
@@ -23,6 +23,8 @@ const SIZE: usize = 2048;
 /// How many can wait for a line: two serial ports, a console on the cable and one over Bluetooth, a program and a screen.
 /// One more would only wake the others too often.
 const WAITING: usize = 6;
+/// How many seconds the lines that somebody follows get in after they last said so.
+const FOLLOWED: u32 = 5;
 
 /// Nothing sets it to zero at the start.
 #[unsafe(link_section = ".uninit.log")]
@@ -50,6 +52,9 @@ static LOG: CriticalSectionMutex<Kept> =
 
 /// The most that gets in, as a [`Level`].
 static MOST: AtomicU8 = AtomicU8::new(Level::Info as u8);
+/// The same for whoever follows them, and until which second of this run.
+static FOLLOWS: AtomicU32 = AtomicU32::new(0);
+static UNTIL: AtomicU32 = AtomicU32::new(0);
 
 /// Says something, with how much it matters and who says it.
 macro_rules! say {
@@ -64,10 +69,25 @@ pub fn take_up_to(level: u8) {
     MOST.store(if level == 0 { Level::Info as u8 } else { level }, Relaxed);
 }
 
+/// Somebody follows the lines down to this level, and says so again and again. Of two of them, the one who wants more counts.
+#[allow(dead_code, reason = "a trial can have nobody who asks")]
+pub fn follow(level: Level) {
+    FOLLOWS.store((level as u32).max(followed()), Relaxed);
+    UNTIL.store(seconds() + FOLLOWED, Relaxed);
+}
+
+fn followed() -> u32 {
+    if seconds() < UNTIL.load(Relaxed) { FOLLOWS.load(Relaxed) } else { 0 }
+}
+
+fn seconds() -> u32 {
+    Instant::now().as_secs() as u32
+}
+
 /// Whether a line that matters this much gets in.
 #[allow(dead_code, reason = "only the apps ask")]
 pub fn takes(level: Level) -> bool {
-    level as u8 <= MOST.load(Relaxed)
+    level as u8 <= MOST.load(Relaxed) || level as u32 <= followed()
 }
 
 pub fn push(level: Level, tag: &str, text: Arguments<'_>) {

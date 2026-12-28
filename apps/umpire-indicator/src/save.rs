@@ -6,15 +6,19 @@
 use core::fmt;
 
 use oxiflipper_files::{Data, Header, Items, Kind, Line, header};
-use oxiflipper_kit::{Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Files, NotSaved, Seen, Trouble, as_nothing, read_lines};
 
 use crate::count::{Count, Counts};
 
 const FILE: &str = "count.txt";
 const KINDS: &[Kind<()>] = &[Kind { name: "Oxiflipper Umpire Count", versions: 1..=1, kind: () }];
 
-/// From zero when there are none, or none that make sense.
-pub fn read(files: &mut dyn Files) -> Counts {
+/// None when there are none, or none that make sense.
+pub fn open(files: &mut dyn Files) -> (Option<Counts>, Seen) {
+    Seen::open(FILE, files, read)
+}
+
+fn read(files: &mut dyn Files) -> Result<Option<Counts>, Trouble> {
     let mut start = Header::new(KINDS);
     let mut counts = None;
     let result = read_lines::<128>(files, FILE, |part| {
@@ -26,12 +30,12 @@ pub fn read(files: &mut dyn Files) -> Counts {
         }
         Ok(())
     });
-    counts.flatten().filter(|_| result.is_ok() && start.missing().is_none()).unwrap_or(Counts::new())
+    as_nothing(result, counts.flatten().filter(|_| start.missing().is_none()))
 }
 
-pub fn write(files: &mut dyn Files, counts: &Counts) -> Result<(), Trouble> {
+pub fn write(files: &mut dyn Files, seen: &mut Seen, counts: &Counts) -> Result<(), NotSaved> {
     let line = Line::Field("Counts", Data::Items(&All(counts.all())));
-    save_lines(files, FILE, Over::Itself, header(KINDS[0].name, 1).into_iter().chain([line]))
+    seen.save_lines(files, header(KINDS[0].name, 1).into_iter().chain([line]))
 }
 
 struct All<'a>(&'a [Count]);

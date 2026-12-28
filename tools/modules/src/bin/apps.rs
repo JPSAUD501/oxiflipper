@@ -5,6 +5,7 @@
 //!
 //! ```sh
 //! cargo apps                        # only the packages
+//! cargo apps counter tetris         # only these
 //! cargo apps --example app_test     # also this example of the firmware, with the packages in it that it opens. What comes
 //!                                   # after its name is for `cargo build`
 //! ```
@@ -36,10 +37,11 @@ const LARGER: [(&str, u32); 7] = [
 
 fn main() -> Result<ExitCode, Box<dyn Error>> {
     let workspace = Workspace::find()?;
-    let packages = workspace.packages()?;
+    let mut only: Vec<String> = env::args().skip(1).collect();
+    let more = only.split_off(only.iter().position(|word| word.starts_with('-')).unwrap_or(only.len()));
+    let packages = workspace.packages(&only)?;
     println!("{}", table(&packages));
 
-    let more: Vec<_> = env::args().skip(1).collect();
     if let [first, rest @ ..] = &more[..] {
         let example = rest.first().filter(|_| first == "--example").ok_or("say --example and its name first")?;
         let trial = workspace.trial(example)?;
@@ -66,7 +68,7 @@ fn table(packages: &[Package]) -> String {
     let head = ["App", "Code", "Constants", "State", "Room", "Stack", "Memory", "Limit", "File"];
     let mut lines = vec![row(&head.map(str::to_owned)), format!("|{}", " --- |".repeat(head.len()))];
     for package in &packages {
-        let Package { id, code, constants, state, room, stack, memory, file } = package;
+        let Package { id, code, constants, state, room, stack, memory, file, has_notice: _ } = package;
         let numbers = [code, constants, state, room, stack, memory, &most_of(id), file];
         lines.push(row(&[&[id.clone()][..], &numbers.map(|bytes| number((*bytes).into()))].concat()));
     }

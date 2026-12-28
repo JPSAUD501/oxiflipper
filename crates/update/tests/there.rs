@@ -6,7 +6,7 @@ use oxiflipper_storage::Storage;
 use oxiflipper_update::has_files;
 
 const PARTS: [Listed; 2] = [part("nfc.mod", 40), part("subghz.mod", 16)];
-const OURS: Manifest = Manifest { build: Build([7; 16]), modules: &PARTS };
+const OURS: Manifest = Manifest { build: Build([7; 16]), lent: &[], modules: &PARTS };
 
 const fn part(name: &'static str, image: u32) -> Listed {
     Listed { name, hash: [0; 32], image, zeros: 8, moves: 4 }

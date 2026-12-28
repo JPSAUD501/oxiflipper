@@ -153,13 +153,7 @@ class Cards(Trial):
                 print(f"      everything else waits for {after.words['waited'] / 64:.1f} us at most", flush=True)
 
     def time(self, reader: str, record: str) -> None:
-        exchanges = [line.split()[1:] for line in record.splitlines()]
-        took = {}
-        for (who, *said), (_, *then) in itertools.pairwise(exchanges):
-            if who == "reader" and then[:1] == ["took"]:
-                bits = int(said[said.index(">") + 1])
-                took[int(then[1]) / 1000, bits // 8] = said[2][:8]
-        slowest = sorted(took.items(), reverse=True)[:4]
+        slowest = answers(record)[:4]
         for (micros, length), question in slowest:
             print(f"      {micros:.1f} us for {length} bytes, to {question}", flush=True)
         if reader in ("ntag", "t4t"):
@@ -184,7 +178,7 @@ class Cards(Trial):
     def words(self) -> dict[str, int]:
         return self.until(lambda _: True, "the report").words
 
-    def read(self, reader: str) -> str:
+    def read(self, reader: str, key: bytes = KEY) -> str:
         import fe_nfc_reader
 
         if reader == "ntag":
@@ -200,7 +194,7 @@ class Cards(Trial):
         try:
             link.on()
             if reader == "ulc":
-                key = "\n".join(f"Page {44 + at}: {KEY[at * 4 :][:4].hex(' ')}" for at in range(4))
+                key = "\n".join(f"Page {44 + at}: {key[at * 4 :][:4].hex(' ')}" for at in range(4))
                 return fe_nfc_reader.read_ulc(link, key)[0]
             return getattr(fe_nfc_reader, f"read_{reader}")(link)[0]
         except (RuntimeError, fe_nfc_reader.Silence) as trouble:
@@ -208,6 +202,17 @@ class Cards(Trial):
             return ""
         finally:
             link.close()
+
+
+def answers(record: str) -> list[tuple[tuple[float, int], str]]:
+    """How many microseconds the firmware took for each, the slowest first, with its bytes and the start of its question."""
+    exchanges = [line.split()[1:] for line in record.splitlines()]
+    took = {}
+    for (who, *said), (_, *then) in itertools.pairwise(exchanges):
+        if who == "reader" and then[:1] == ["took"]:
+            bits = int(said[said.index(">") + 1])
+            took[int(then[1]) / 1000, bits // 8] = said[2][:8]
+    return sorted(took.items(), reverse=True)
 
 
 def made(kind: str, uid: bytes) -> tuple[str, str]:
@@ -233,7 +238,7 @@ def made(kind: str, uid: bytes) -> tuple[str, str]:
     return whole, whole
 
 
-def given(reader: str, card: str) -> str:
+def given(reader: str, card: str, key: bytes = KEY) -> str:
     """What a reader gets of the example, where that is not what it gets of the emulator's own card."""
     # What no reader is told, and what this kind of card does not have.
     hidden = {"ulc": ("signature", "counter", "tearing"), "vicinity": ("pwd-",)}.get(reader, ())
@@ -241,7 +246,7 @@ def given(reader: str, card: str) -> str:
     if reader == "ntag":
         lines[-2] = "mem 00 00 00 00"  # Nobody reads a password.
     elif reader == "ulc":
-        lines[-4:] = [f"mem {KEY[at * 4 :][:4].hex(' ')}" for at in range(4)]  # The reader keeps the key that was right.
+        lines[-4:] = [f"mem {key[at * 4 :][:4].hex(' ')}" for at in range(4)]  # The reader keeps the key that was right.
     elif reader == "felica":
         blocks = [at for at, line in enumerate(lines) if line.startswith("mem")]
         lines[blocks[22]] = f"mem {bytes(18).hex(' ')}"  # The key, in place of which there are zeros.

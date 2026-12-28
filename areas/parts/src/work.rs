@@ -177,7 +177,7 @@ async fn begin(
         rest: ON_THE_WAY,
         speed: None,
     };
-    leave_word(card, &place, word).await.map_err(card_code)?;
+    leave_word(card, &place, word, ports.own).await.map_err(card_code)?;
     Ok(true)
 }
 

@@ -66,6 +66,22 @@ impl<const MOST: usize> Shelf<MOST> {
         }
     }
 
+    /// Leaves whoever has this range only its first `size` bytes, and gives back the rest. None when it has fewer.
+    pub fn shrink(&mut self, range: &Range<usize>, size: usize) -> Option<Range<usize>> {
+        let taken = self.taken[..self.count].iter_mut().find(|taken| *taken == range)?;
+        if size > taken.len() {
+            return None;
+        }
+        taken.end = taken.start + size;
+        Some(taken.clone())
+    }
+
+    /// The most that one thing can still get.
+    pub fn widest(&self, align: usize) -> usize {
+        let width = |gap: Range<usize>| Some(gap.end.saturating_sub(gap.start.checked_next_multiple_of(align)?));
+        self.between().filter_map(width).max().unwrap_or(0)
+    }
+
     /// How much is free, all together.
     pub fn free(&self) -> usize {
         self.whole.len() - self.taken().iter().map(Range::len).sum::<usize>()
@@ -82,9 +98,14 @@ impl<const MOST: usize> Shelf<MOST> {
 
     /// Where there is something free, the lowest first.
     pub fn gaps(&self) -> impl Iterator<Item = Range<usize>> {
+        self.between().filter(|gap| !gap.is_empty())
+    }
+
+    /// What nobody has, one before the first thing, one after each, and any of them may be empty.
+    fn between(&self) -> impl Iterator<Item = Range<usize>> {
         let starts = core::iter::once(self.whole.start).chain(self.taken().iter().map(|range| range.end));
         let ends = self.taken().iter().map(|range| range.start).chain([self.whole.end]);
-        starts.zip(ends).map(|(start, end)| start..end).filter(|gap| !gap.is_empty())
+        starts.zip(ends).map(|(start, end)| start..end)
     }
 
     fn taken(&self) -> &[Range<usize>] {

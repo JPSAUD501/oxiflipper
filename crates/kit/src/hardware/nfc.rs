@@ -37,7 +37,8 @@ pub trait Nfc {
     /// asks it to.
     fn answer(&mut self, bytes: &[u8]) -> Result<(), Refusal>;
 
-    /// Writes what is in a `.nfc` file to the card that comes, when it can take it. [`News::Progress`] says how far it is.
+    /// Writes what is in a `.nfc` file, or in the `.shd` with its changes, to the card that comes, when it can take it.
+    /// [`News::Progress`] says how far it is.
     /// It [`Sends`](crate::Nature::Sends).
     ///
     /// [`News::Progress`]: crate::News::Progress
@@ -61,7 +62,8 @@ pub trait Nfc {
     /// never shorter than the step says, and often some milliseconds longer, which no card minds.
     ///
     /// A step that takes longer than [`Came::LONGEST_STEP`] is [`Refusal::NotPossible`], and so is a frame that
-    /// [is cut](nfc::Frame::is_cut).
+    /// [is cut](nfc::Frame::is_cut). [`Step::Wait`](nfc::Step::Wait) is, too: the field stays on between two steps, so an
+    /// app waits by itself, with [`App::wakes`](crate::App::wakes).
     fn step(&mut self, step: nfc::Step<'_>, into: &mut nfc::Frame) -> Result<Came, Refusal>;
 
     /// Lets a reader go on for a few frames, and says whether it is over. Until then the app returns
@@ -128,6 +130,7 @@ impl Came {
         match step {
             nfc::Step::Send(send) => send.gap.plus(send.listen.within) <= Self::LONGEST_STEP && !send.frame.is_cut(),
             nfc::Step::Reset(time) => *time <= Self::LONGEST_STEP,
+            nfc::Step::Wait(_) => false,
             nfc::Step::Over => true,
         }
     }
@@ -226,7 +229,9 @@ pub struct CardId {
 /// The card that the device is.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Role<'a> {
-    /// The one in this `.nfc` file, with all that it has. What a reader changes is in the file afterwards.
+    /// The one in this `.nfc` file, with all that it has. The file stays as it is: what a reader changes is in the `.shd`
+    /// beside it, which looks the same inside, and from then on the card opens with that, here and in the NFC area. One
+    /// that is larger than what the device keeps is [`Refusal::NotPossible`].
     File(&'a str),
     /// An NTAG21x with this in the memory that is free to use, which begins at page 4. It is the smallest one that has
     /// room for it, up to the [`Role::LONGEST_MEMORY`] of an NTAG216. No reader can write to it.

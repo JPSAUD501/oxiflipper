@@ -23,7 +23,7 @@ use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Next, Refu
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
-    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window,
+    Kinds, Lead, Nature, NoOptions, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, To, Told, Window, Wrong,
 };
 
 pub use groups::Among;
@@ -101,6 +101,11 @@ enum Screen {
         under: Under,
     },
     Unknown {
+        under: Under,
+        selected: usize,
+    },
+    /// It could be a newer version of one that the person allowed, and only they can say so.
+    Newer {
         under: Under,
         selected: usize,
     },
@@ -371,6 +376,7 @@ impl Mods {
             | Screen::Leads { under, .. }
             | Screen::Led { under }
             | Screen::Unknown { under, .. }
+            | Screen::Newer { under, .. }
             | Screen::Transmits { under }
             | Screen::Problem { under, .. }
             | Screen::Reason { under, .. }
@@ -378,7 +384,12 @@ impl Mods {
             Screen::Item { .. }
             | Screen::Rights { .. }
             | Screen::Delete { .. }
-            | Screen::Details { is_alone: false, .. } => Under::Item,
+            | Screen::Details { is_alone: false, .. } => match (&self.known, self.window.count()) {
+                (Some(_), _) => Under::Item,
+                // The page of a mod that nobody could read would only look for it again.
+                (None, Some(_)) => Under::List,
+                (None, None) => Under::Nothing,
+            },
             Screen::Deleting { under, .. } | Screen::Deleted { under, .. } => under,
             _ => Under::Nothing,
         }
@@ -399,6 +410,7 @@ impl Mods {
             | Screen::Leads { under, .. }
             | Screen::Led { under }
             | Screen::Unknown { under, .. }
+            | Screen::Newer { under, .. }
             | Screen::Transmits { under }
             | Screen::Problem { under, .. }
             | Screen::NotDone { under, .. } => return self.back_to(under),
@@ -415,7 +427,7 @@ impl Mods {
         match &mut self.screen {
             Screen::Groups => self.group = leap(self.group, group_rows, touch),
             Screen::List => self.row = leap(self.row, rows, touch),
-            Screen::Unknown { selected, .. } => *selected = step(*selected, 2, touch),
+            Screen::Unknown { selected, .. } | Screen::Newer { selected, .. } => *selected = step(*selected, 2, touch),
             Screen::Item { selected } => *selected = leap(*selected, doings, touch),
             Screen::Delete { selected, fits_trash } => {
                 *selected = step(*selected, 2 + usize::from(*fits_trash), touch);
@@ -583,7 +595,7 @@ impl Mods {
                 match (self.file(), count, self.window.get(0)) {
                     (Some(_), 0, _) => return Step::NotOpened(ProblemCode::NotFound),
                     // With only one there is nothing to choose.
-                    (Some(_), 1, Some(listed @ Listed { key: Key::Mod(_), .. })) => {
+                    (Some(_), 1, Some(listed @ Listed { key: Key::Mod(_), .. })) if is_first => {
                         let listed = listed.clone();
                         self.take(&listed);
                         return self.start(Under::Nothing, How::Asking);
@@ -627,7 +639,9 @@ impl Mods {
             }
             Found::Asks(asks) => {
                 let under = self.under();
+                let is_like_one = self.known.as_ref().is_some_and(|known| known.about.before.is_some());
                 self.screen = match asks {
+                    Asks::ToTrust if is_like_one => Screen::Newer { under, selected: 0 },
                     Asks::ToTrust => Screen::Unknown { under, selected: 0 },
                     Asks::ToTransmit => Screen::Transmits { under },
                 };
@@ -667,8 +681,9 @@ impl Mods {
             // It closed. What it may do can be another now.
             Screen::Opening { under, .. } => {
                 let under = *under;
-                around.did(Deed::OpenedMod);
-                self.known = None;
+                if self.known.take().is_none_or(|known| !known.about.is_for_fun) {
+                    around.did(Deed::OpenedMod);
+                }
                 let under = self.goes_back_to(under);
                 self.back_to(under)
             }
@@ -820,8 +835,10 @@ impl Area for Mods {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(1000)), ..Nature::STILL }
             }
             // What a mod may do is only said with a key of the device, and so is whether to trust one that nobody known
-            // signed. The no of a program is Back.
-            Screen::Rights { .. } | Screen::Unknown { .. } => Nature { is_only_for_person: true, ..Nature::STILL },
+            // signed, and which one it is. The no of a program is Back.
+            Screen::Rights { .. } | Screen::Unknown { .. } | Screen::Newer { .. } => {
+                Nature { is_only_for_person: true, ..Nature::STILL }
+            }
             _ => Nature::STILL,
         }
     }
@@ -859,6 +876,14 @@ impl Area for Mods {
                 let under = *under;
                 self.start(under, How::Trusted)
             }
+            Screen::Newer { under, selected: 0 } => {
+                self.screen = Screen::Unknown { under: *under, selected: 0 };
+                Change::Opened.into()
+            }
+            Screen::Newer { under, .. } => {
+                let under = *under;
+                self.start(under, How::Newer)
+            }
             Screen::Transmits { under } => {
                 let under = *under;
                 self.start(under, How::Told)
@@ -894,9 +919,9 @@ impl Area for Mods {
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.screen {
-            // It stays as it was.
+            // It can be written down already, and reading it again says so.
             Screen::Rights { change: change @ Some(_), .. } => {
-                *change = None;
+                (*change, self.known) = (None, None);
                 Change::Moved.into()
             }
             Screen::Opening { under, .. } | Screen::Leads { under, .. } => {
@@ -987,7 +1012,7 @@ impl Area for Mods {
                 match &mut self.screen {
                     Screen::Item { .. } => self.known = None,
                     // What they said yes to is over, and only a key says it again.
-                    Screen::Rights { change, .. } => *change = None,
+                    Screen::Rights { change, .. } if change.is_some() => (*change, self.known) = (None, None),
                     Screen::Opening { how, .. } => *how = How::Asking,
                     _ => {}
                 }
@@ -1029,32 +1054,32 @@ impl Area for Mods {
         false
     }
 
-    fn ask(&mut self, request: &Request<'_>, _: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
-        let mod_with = |id: &str| match Text::whole(id) {
-            _ if id.is_empty() => Err(ProblemCode::Invalid),
+    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
+        let mod_with = |id: &str, around: &mut Around<'_, '_, NoOptions>| match Text::whole(id) {
+            _ if id.is_empty() => Err(around.refuses(Wrong::value("id"))),
             Some(id) => Ok(Key::Mod(id)),
             None => Err(ProblemCode::NotFound),
         };
         self.screen = match request {
             Request::AppGet(request) => {
-                self.key = Some(mod_with(request.id)?);
+                self.key = Some(mod_with(request.id, around)?);
                 Screen::Details { is_alone: true, scroll: Scroll::default() }
             }
             Request::AppInstall(request) => {
                 let is_folder = |name: &str| !name.contains(['/', '\\', ':']) && !name.starts_with('.');
                 if !is_folder(request.group) {
-                    return Err(ProblemCode::Invalid);
+                    return Err(around.refuses(Wrong::value("group")));
                 }
                 Screen::Installing {
-                    path: Line::whole(request.path).ok_or(ProblemCode::Invalid)?,
-                    folder: Text::whole(request.group).ok_or(ProblemCode::Invalid)?,
+                    path: Line::whole(request.path).ok_or_else(|| around.refuses(Wrong::too_long("path")))?,
+                    folder: Text::whole(request.group).ok_or_else(|| around.refuses(Wrong::too_long("group")))?,
                     is_unsigned: request.may_be_unsigned,
                     percent: None,
                 }
             }
             Request::AppDelete(request) => {
                 let how = Delete { is_for_good: request.for_good, keeps_files: request.keep_files };
-                Screen::Deleting { under: Under::Nothing, key: mod_with(request.id)?, how, percent: None }
+                Screen::Deleting { under: Under::Nothing, key: mod_with(request.id, around)?, how, percent: None }
             }
             _ => return Err(ProblemCode::Unsupported),
         };

@@ -18,11 +18,11 @@ use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_ears::Listener;
 use oxiflipper_operations::{
-    Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, PinsDrivers,
-    RfidDrivers, SubGhzDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared, serve_pins,
-    serve_rfid, serve_subghz,
+    Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
+    PinsDrivers, RfidDrivers, SubGhzDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared,
+    serve_nfc, serve_pins, serve_rfid, serve_subghz,
 };
-use oxiflipper_ports::{Clock as _, Desk, Slot, WakerSlot, serve};
+use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
@@ -190,6 +190,8 @@ impl Bench {
             || device.radio.hears_packets()
             || device.speaker.is_sounding()
             || self.room.tester.is_testing()
+            || device.near.is_acting()
+            || device.near.is_field_on()
     }
 
     /// How many signals went out.
@@ -246,6 +248,11 @@ async fn bring(room: &Room) {
                     let drivers = BuzzerDrivers { speaker: &mut device.speaker.clone(), clock };
                     serve_buzzer(calls, begins.then_some(drivers)).await
                 }
+                Family::Nfc => {
+                    let near = &mut device.near.clone();
+                    let drivers = NfcDrivers { card, near, random, clock, ticks: clock.ticks() };
+                    serve_nfc(calls, begins.then_some(drivers)).await
+                }
                 Family::Rfid => {
                     let drivers = RfidDrivers { card, coil: &mut device.coil.clone(), random, clock };
                     serve_rfid(calls, begins.then_some(drivers)).await
@@ -297,7 +304,10 @@ async fn cable(room: &'static Room) {
     loop {
         let now = room.device.clock.time();
         if !room.is_in.get() {
-            shell.close(&mut commands, now).await;
+            let clock: &dyn Clock = &room.device.clock;
+            while let Some(at) = shell.close(&mut commands, room.device.clock.time(), &mut || {}).await {
+                clock.until(at).await;
+            }
             return;
         }
         let first: Vec<u8> = room.typed.borrow().iter().copied().collect();

@@ -4,66 +4,54 @@
 //! mJS does it, so that the two can be compared.
 
 pub mod cases;
+#[allow(dead_code, reason = "only what Node and test262 judge needs it")]
+pub mod judged;
+pub mod show;
+pub mod turns;
+#[allow(dead_code, reason = "only the sessions need it")]
+pub mod world;
 
 use std::fmt::{self, Write};
 
-use oxiflipper_script::{Class, Event, Failure, Fault, Host, Kind, List, Member, Object, Script, Text, Value};
+use oxiflipper_script::{
+    CallId, Class, ClassId, Classes, Event, Fault, Loaded, Member, Object, PAGE, Part, Script, Text, Value,
+};
+use show::{MOST_TEXT, arguments, show};
+use turns::{Names, Source, Steps};
 
 /// Finds a file by the name that a script gives.
 pub type Files<'f> = &'f dyn Fn(&str) -> Option<Vec<u8>>;
 
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Function {
-    Print(&'static str),
-    Show,
-    Delay,
-    Load,
-    Require,
+pub static CLASSES: &[Class] = &[
+    Class {
+        name: "",
+        members: &[
+            ("print", Member::Function),
+            ("show", Member::Function),
+            ("delay", Member::Function),
+            ("load", Member::Function),
+            ("require", Member::Function),
+        ],
+        is_owned: false,
+    },
+    Class {
+        name: "console",
+        members: &[
+            ("log", Member::Function),
+            ("warn", Member::Function),
+            ("error", Member::Function),
+            ("debug", Member::Function),
+        ],
+        is_owned: false,
+    },
+];
+
+pub fn console() -> ClassId {
+    Classes::FIRST.plus(1)
 }
 
-#[derive(Clone, Copy, PartialEq)]
-pub enum Module {
-    Global,
-    Console,
-}
-
-#[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Broken {
-    NoFile,
-    NoModule,
-}
-
-pub struct Shell;
-
-impl Host for Shell {
-    type Function = Function;
-    type Class = Module;
-    type Fault = Broken;
-
-    const CLASSES: &'static [Class<Module, Function>] = &[
-        Class {
-            name: Module::Global,
-            members: &[
-                ("print", Member::Function(Function::Print(""))),
-                ("show", Member::Function(Function::Show)),
-                ("delay", Member::Function(Function::Delay)),
-                ("load", Member::Function(Function::Load)),
-                ("require", Member::Function(Function::Require)),
-            ],
-            dropped: None,
-        },
-        Class {
-            name: Module::Console,
-            members: &[
-                ("log", Member::Function(Function::Print("[log] "))),
-                ("warn", Member::Function(Function::Print("[warn] "))),
-                ("error", Member::Function(Function::Print("[error] "))),
-                ("debug", Member::Function(Function::Print("[debug] "))),
-            ],
-            dropped: None,
-        },
-    ];
-}
+const NO_FILE: Fault = Fault::Module(0);
+const NO_MODULE: Fault = Fault::Module(1);
 
 /// What a script printed, and how it ended: a value, or an error with the lines it went through.
 #[derive(PartialEq, Debug, Default)]
@@ -127,328 +115,228 @@ impl Outcome {
 
 /// Where a run ends that would go on for ever.
 const MOST_STEPS: u32 = 3_000_000;
-/// Where a run ends that prints without an end. A list with twenty times itself in it has three million elements, as deep
-/// as `show` looks.
-const MOST_TEXT: usize = 1 << 20;
 const TOO_LONG: &str = "(too long)";
+
+/// How a file is given to its reader.
+#[derive(Clone, Copy)]
+pub struct Pieces {
+    /// The steps of each turn.
+    pub steps: u32,
+    /// The most bytes of the file at a time.
+    pub page: usize,
+    /// The bytes that the reader has to work in.
+    pub scratch: usize,
+}
+
+/// Where a script goes after each run, if it does not stay.
+type Spare<'m> = Option<&'m mut [u8]>;
 
 struct Run<'f> {
     files: Files<'f>,
+    pieces: Pieces,
+    /// The steps of a run.
+    steps: u32,
     printed: String,
-    /// The names of the files that wait for another one.
-    loading: Vec<String>,
+    /// The names of the files that wait for another one, and the calls that wait for them.
+    loading: Vec<(String, CallId)>,
+    /// The call that failed last. If the script goes on after that, it waits for no file any more.
+    failed: Option<CallId>,
 }
 
-type Answer = Result<Value, Failure<Broken>>;
+/// A file that a script wants.
+struct Wanted {
+    path: String,
+    source: Vec<u8>,
+    names: Names,
+}
+
+/// What the reader of a file gets to work in: more than any test needs.
+pub const SCRATCH: usize = 64 * 1024;
+
+/// How a file is read when that is not what a test is about.
+const WHOLE: Pieces = Pieces { steps: 97, page: PAGE, scratch: SCRATCH };
 
 /// Runs a file in so much memory.
 pub fn run(name: &str, source: &[u8], memory: &mut [u8], files: Files) -> Outcome {
-    let mut run = Run { files, printed: String::new(), loading: Vec::new() };
-    let mut script = match Script::<Shell>::new(memory) {
-        Ok(script) => script,
-        Err(fault) => return Outcome { end: words(&fault.into(), "", None), ..Outcome::default() },
-    };
-    let (end, trace) = match run.start(&mut script, name, source) {
-        Ok(value) => (run.go(&mut script, value), true),
-        Err(fault) => (words(&fault, "", None), true),
-    };
-    let mut lines = Vec::new();
-    while trace && let Some(place) = script.place(lines.len()) {
-        lines.push(format!("{}:{}", String::from_utf8_lossy(place.file), place.line));
+    run_in(name, source, memory, files, WHOLE)
+}
+
+/// The same, with every file in pieces.
+pub fn run_in(name: &str, source: &[u8], memory: &mut [u8], files: Files, pieces: Pieces) -> Outcome {
+    // A number that no loop of a script has, so that it stops in the middle of everything.
+    let run = Run { files, pieces, steps: 97, printed: String::new(), loading: Vec::new(), failed: None };
+    run.whole(name, source, memory, None)
+}
+
+/// Runs a file a step at a time. After each one the script is put down, and goes on in other memory.
+#[allow(dead_code, reason = "one test needs it")]
+pub fn run_moved(name: &str, source: &[u8], size: usize, files: Files) -> Outcome {
+    let run = Run { files, pieces: WHOLE, steps: 1, printed: String::new(), loading: Vec::new(), failed: None };
+    run.whole(name, source, &mut vec![0; size], Some(&mut vec![0; size]))
+}
+
+fn set_up(script: &mut Script, name: &str) -> Result<(), Fault> {
+    let values = script.values().ok_or(Fault::Busy)?;
+    let filename = values.new_text(name.as_bytes())?;
+    let folder = values.new_text(b".")?;
+    let global = values.global();
+    values.set(global, "__filename", filename)?;
+    values.set(global, "__dirname", folder)?;
+    values.set(global, "console", console().into())?;
+    for part in Part::ALL {
+        script.offer(part, true);
     }
-    Outcome { printed: run.printed, end, trace: lines }
+    Ok(())
+}
+
+/// Puts a script down, and takes it up again in the spare memory. Nothing is left where it was.
+fn moved<'m>(script: Script<'m>, classes: &'m Classes, spare: &mut Spare<'m>) -> Script<'m> {
+    let Some(there) = spare.take() else { return script };
+    let here = script.pause();
+    there.copy_from_slice(here);
+    here.fill(0xff);
+    *spare = Some(here);
+    Script::resume(there, classes).expect("the script was put down")
 }
 
 impl Run<'_> {
-    fn start(&mut self, script: &mut Script<Shell>, name: &str, source: &[u8]) -> Result<(), Failure<Broken>> {
-        let filename = script.new_text(name.as_bytes())?;
-        let folder = script.new_text(b".")?;
-        let console = script.module(Module::Console);
-        let global = script.global();
-        script.set(global, "__filename", filename)?;
-        script.set(global, "__dirname", folder)?;
-        script.set(global, "console", console)?;
-        script.open(name.as_bytes())?;
-        read(script, source, 97);
-        script.start(None);
-        Ok(())
+    fn whole(mut self, name: &str, source: &[u8], memory: &mut [u8], spare: Spare) -> Outcome {
+        let classes = turns::classes(CLASSES);
+        let started = Script::new(memory, &classes).and_then(|mut script| set_up(&mut script, name).map(|()| script));
+        let script = match started {
+            Ok(script) => script,
+            Err(fault) => return Outcome { end: words(fault, ""), ..Outcome::default() },
+        };
+        let script = self.read(script, &classes, name, source, Names::Global);
+        let (script, end) = self.go(script, &classes, spare);
+        let mut lines = Vec::new();
+        while let Some(place) = script.place(lines.len()) {
+            lines.push(format!("{}:{}", String::from_utf8_lossy(place.file), place.line));
+        }
+        Outcome { printed: self.printed, end, trace: lines }
     }
 
-    fn go(&mut self, script: &mut Script<Shell>, (): ()) -> String {
+    fn read<'m>(&self, script: Script<'m>, classes: &'m Classes, name: &str, bytes: &[u8], names: Names) -> Script<'m> {
+        let Pieces { steps, page, scratch } = self.pieces;
+        turns::load(script, classes, &Source { name, bytes, names, page, scratch }, &mut Steps(steps)).0
+    }
+
+    fn go<'m>(&mut self, mut script: Script<'m>, classes: &'m Classes, mut spare: Spare<'m>) -> (Script<'m>, String) {
         let mut left = MOST_STEPS;
+        // What the file came to. After that there are only jobs.
+        let mut end = None;
         loop {
             // A loop that calls the host each time around never pauses, so each turn counts and not each pause.
-            left = left.saturating_sub(97);
+            left = left.saturating_sub(self.steps);
             if left == 0 || self.printed.len() >= MOST_TEXT {
-                return TOO_LONG.to_owned();
+                return (script, TOO_LONG.to_owned());
             }
-            // A number that no loop of a script has, so that it stops in the middle of everything.
-            match script.run(97) {
-                Event::Paused => {}
-                Event::Call(Function::Load) => match self.load(script) {
-                    Ok(true) => {}
-                    Ok(false) => script.answer(Value::UNDEFINED),
-                    Err(failure) => script.fail(failure),
-                },
-                Event::Call(function) => match self.call(script, function) {
-                    Ok(value) => script.answer(value),
-                    Err(failure) => script.fail(failure),
-                },
-                Event::Returned(value) => {
-                    if self.loading.pop().is_none() {
-                        let mut text = String::new();
-                        return match show(script, value, 0, &mut text) {
-                            Err(fault) => words(&fault.into(), "", None),
-                            Ok(()) if text.len() >= MOST_TEXT => TOO_LONG.to_owned(),
-                            Ok(()) => text,
-                        };
+            script = moved(script, classes, &mut spare);
+            let event = script.run(self.steps);
+            if let Event::Call(..) | Event::Returned(..) = event
+                && let Some(failed) = self.failed.take()
+            {
+                self.loading.retain(|loading| loading.1 != failed);
+            }
+            match event {
+                Event::Paused { .. } => {}
+                Event::Left(call) => self.loading.retain(|loading| loading.1 != call),
+                Event::NeedsCode(_) => classes.bring(Loaded::ALL),
+                Event::Needs(part) => {
+                    if let Err(fault) = turns::load_part(&mut script, part, &mut Steps(self.pieces.steps)) {
+                        script.end(fault);
                     }
-                    script.answer(value);
                 }
-                Event::Failed(failure) => {
-                    let wrong = script.arguments().find(|value| matches!(script.kind(*value), Kind::Function));
+                Event::Call(call, class, item) => {
+                    let result = match turns::name_of(CLASSES, class, item) {
+                        ("", "load") => self.load(&mut script, call),
+                        (class, member) => self.call(&mut script, class, member).map(|()| None),
+                    };
+                    match result {
+                        Ok(Some(Wanted { path, source, names })) => {
+                            script = self.read(script, classes, &path, &source, names);
+                        }
+                        Ok(None) => {
+                            script.answer(call, Value::UNDEFINED);
+                        }
+                        Err(fault) => {
+                            script.fail(call, fault);
+                            self.failed = Some(call);
+                        }
+                    }
+                }
+                Event::Returned(_, value) => {
+                    if let Some((_, call)) = self.loading.pop() {
+                        script.answer(call, value);
+                        continue;
+                    }
+                    let mut text = String::new();
+                    let result = script.values().ok_or(Fault::Busy).and_then(|it| show(it, value, None, &mut text));
+                    end = Some(match result {
+                        Err(fault) => words(fault, ""),
+                        Ok(()) if text.len() >= MOST_TEXT => TOO_LONG.to_owned(),
+                        Ok(()) => text,
+                    });
+                }
+                Event::Idle => return (script, end.unwrap_or_else(|| "(waits)".to_owned())),
+                Event::Failed(fault) => {
                     let subject = String::from_utf8_lossy(script.subject()).into_owned();
                     let mut text = String::new();
-                    for name in &self.loading {
+                    for (name, _) in &self.loading {
                         let _ = write!(text, "failed to exec file \"{name}\": ");
                     }
-                    return text + &words(&failure, &subject, wrong);
+                    let words = show::thrown(&mut script).unwrap_or_else(|| words(fault, &subject));
+                    return (script, text + &words);
                 }
                 event => panic!("{event:?} without a reason"),
             }
         }
     }
 
-    /// Starts a file, or says that there is none to start.
-    fn load(&mut self, script: &mut Script<Shell>) -> Result<bool, Failure<Broken>> {
-        let Ok(path) = script.argument::<Text>(0) else { return Ok(false) };
-        let path = String::from_utf8_lossy(script.text(path)).into_owned();
-        let names = script.argument::<Object>(1).ok();
-        self.loading.push(path.clone());
-        let source = (self.files)(&path).ok_or(Broken::NoFile).map_err(Failure::Module)?;
-        script.open(path.as_bytes())?;
-        read(script, &source, 1);
-        script.start(names);
-        Ok(true)
+    /// The file that a script wants, if it names one.
+    fn load(&mut self, script: &mut Script, call: CallId) -> Result<Option<Wanted>, Fault> {
+        let values = script.values().ok_or(Fault::Busy)?;
+        let Ok(path) = values.argument::<Text>(0) else { return Ok(None) };
+        let path = String::from_utf8_lossy(values.text(path)).into_owned();
+        let names = if values.argument::<Object>(1).is_ok() { Names::Argument(1) } else { Names::Global };
+        self.loading.push((path.clone(), call));
+        let source = (self.files)(&path).ok_or(NO_FILE)?;
+        Ok(Some(Wanted { path, source, names }))
     }
 
-    fn call(&mut self, script: &mut Script<Shell>, function: Function) -> Answer {
-        match function {
-            Function::Print(prefix) => {
-                self.printed += prefix;
-                let mut result = Ok(());
-                for value in script.arguments() {
-                    if self.printed.len() >= MOST_TEXT {
-                        break;
-                    }
-                    let mut text = Vec::new();
-                    if let Err(fault) = script.show(value, &mut |piece| text.extend_from_slice(piece)) {
-                        text = format!("err {}", no_text(script.kind(value) == Kind::Function)).into_bytes();
-                        result = Err(fault);
-                    }
-                    self.printed += &String::from_utf8_lossy(&text);
-                    self.printed.push(' ');
-                }
-                self.printed.push('\n');
-                result?;
+    fn call(&mut self, script: &mut Script, class: &str, member: &str) -> Result<(), Fault> {
+        let values = script.values().ok_or(Fault::Busy)?;
+        match (class, member) {
+            ("console", _) => {
+                let _ = write!(self.printed, "[{member}] ");
+                show::print(values, &mut self.printed)?;
             }
-            Function::Show => {
-                let values: Vec<Value> = script.arguments().collect();
-                for (index, value) in values.into_iter().enumerate() {
+            (_, "print") => show::print(values, &mut self.printed)?,
+            (_, "show") => {
+                for (index, value) in arguments(values).into_iter().enumerate() {
                     if index > 0 {
                         self.printed.push(' ');
                     }
-                    show(script, value, 0, &mut self.printed)?;
+                    show(values, value, None, &mut self.printed)?;
                 }
                 self.printed.push('\n');
             }
-            Function::Delay => {
-                script.argument::<f64>(0)?;
+            (_, "delay") => {
+                values.argument::<f64>(0)?;
             }
-            Function::Require => {
-                script.argument::<Text>(0)?;
-                return Err(Failure::Module(Broken::NoModule));
+            _ => {
+                values.argument::<Text>(0)?;
+                return Err(NO_MODULE);
             }
-            Function::Load => unreachable!("load has its own way"),
         }
-        Ok(Value::UNDEFINED)
+        Ok(())
     }
 }
 
-/// Reads a file, for so many steps at a time.
-pub fn read(script: &mut Script<Shell>, mut source: &[u8], steps: u32) {
-    while !source.is_empty() {
-        source = &source[script.read(source, steps)..];
-    }
-}
-
-/// Shows a value whole, with the bytes of a text and what is inside an object. When the text has got too long it shows
-/// nothing more, and whoever called it sees that.
-fn show(script: &mut Script<Shell>, value: Value, depth: usize, out: &mut String) -> Result<(), Fault> {
-    if out.len() >= MOST_TEXT {
-        return Ok(());
-    }
-    let kind = script.kind(value);
-    let word = match kind {
-        Kind::Number => {
-            let number = script.read_as::<f64>(value).unwrap_or(f64::NAN);
-            *out += &shortest(number);
-            return Ok(());
-        }
-        Kind::Text => {
-            let text = script.read_as::<Text>(value).map(|text| script.text(text).to_vec()).unwrap_or_default();
-            out.push('"');
-            for byte in text {
-                if (32..127).contains(&byte) && byte != b'"' && byte != b'\\' {
-                    out.push(byte as char);
-                } else {
-                    let _ = write!(out, "\\x{byte:02x}");
-                }
-            }
-            out.push('"');
-            return Ok(());
-        }
-        Kind::Buffer | Kind::View => {
-            let bytes = script.read_as(value).map(|bytes| script.bytes(bytes).to_vec()).unwrap_or_default();
-            let digits: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
-            let _ = write!(out, "{}buffer({digits})", if kind == Kind::View { "view:" } else { "" });
-            return Ok(());
-        }
-        Kind::Array => {
-            if depth > 4 {
-                *out += "[...]";
-                return Ok(());
-            }
-            out.push('[');
-            if let Some(list) = script.read_as::<List>(value) {
-                for index in 0..script.length(list) {
-                    if index > 0 {
-                        *out += ", ";
-                    }
-                    let element = script.element(list, index);
-                    show(script, element, depth + 1, out)?;
-                }
-            }
-            out.push(']');
-            return Ok(());
-        }
-        Kind::Object => {
-            if depth > 4 {
-                *out += "{...}";
-                return Ok(());
-            }
-            out.push('{');
-            let mut first = true;
-            if let Some(object) = script.read_as::<Object>(value) {
-                let mut fields = script.fields(object);
-                while let Some((key, value)) = script.next_field(&mut fields)? {
-                    if !std::mem::take(&mut first) {
-                        *out += ", ";
-                    }
-                    show(script, key.into(), depth, out)?;
-                    *out += ": ";
-                    show(script, value, depth + 1, out)?;
-                }
-            }
-            out.push('}');
-            return Ok(());
-        }
-        Kind::Undefined => "undefined",
-        Kind::Null => "null",
-        Kind::Boolean => {
-            if value == Value::TRUE {
-                "true"
-            } else {
-                "false"
-            }
-        }
-        Kind::Function => "function",
-        Kind::Foreign => "foreign_ptr",
-    };
-    *out += word;
-    Ok(())
-}
-
-/// `%.17g` of C.
-fn shortest(number: f64) -> String {
-    if number.is_nan() {
-        return "nan".to_owned();
-    }
-    if number.is_infinite() {
-        return if number > 0.0 { "inf" } else { "-inf" }.to_owned();
-    }
-    let text = format!("{number:.16e}");
-    let (digits, power) = text.split_once('e').unwrap_or((&text, "0"));
-    let power: i32 = power.parse().unwrap_or(0);
-    let trim = |text: &str| {
-        if text.contains('.') { text.trim_end_matches('0').trim_end_matches('.').to_owned() } else { text.to_owned() }
-    };
-    if (-4..17).contains(&power) {
-        trim(&format!("{number:.*}", (16 - power) as usize))
-    } else {
-        format!("{}e{}{:02}", trim(digits), if power < 0 { '-' } else { '+' }, power.abs())
-    }
-}
-
-fn no_text(is_function: bool) -> &'static str {
-    if is_function { "unknown type to convert to string" } else { "conversion from object to string is not supported" }
-}
-
-fn kind_word(kind: Kind) -> &'static str {
-    match kind {
-        Kind::Undefined => "undefined",
-        Kind::Null => "null",
-        Kind::Boolean => "boolean",
-        Kind::Number => "number",
-        Kind::Text => "string",
-        Kind::Object => "object",
-        Kind::Array => "array",
-        Kind::Function => "function",
-        Kind::Buffer => "array_buf",
-        Kind::View => "data_view",
-        Kind::Foreign => "foreign_ptr",
-    }
-}
-
-/// The words of mJS for an error. An argument has a number here, and not the name that mJS gives it.
-fn words(failure: &Failure<Broken>, subject: &str, wrong: Option<Value>) -> String {
-    let fault = match failure {
-        Failure::Module(Broken::NoFile) => return "failed to read file".to_owned(),
-        Failure::Module(Broken::NoModule) => return "module load fail".to_owned(),
-        Failure::Script(fault) => fault,
-    };
+fn words(fault: Fault, subject: &str) -> String {
     match fault {
-        Fault::Syntax => format!("parse error: [{subject}]"),
-        Fault::Unsupported => format!("[{subject}] is not implemented"),
-        Fault::TooLarge => "too large".to_owned(),
-        Fault::TooManyFiles => "too many files".to_owned(),
-        Fault::Memory => "out of memory".to_owned(),
-        Fault::NotDefined => format!("[{subject}] is not defined"),
-        Fault::OfTheFirmware => format!("[{subject}] reaches into the firmware, which a script cannot do here"),
-        Fault::NotCallable => "calling non-callable".to_owned(),
-        Fault::NoMember => "type error".to_owned(),
-        Fault::NotWritable => "unsupported object type".to_owned(),
-        Fault::MixedKinds => "implicit type conversion is prohibited".to_owned(),
-        Fault::NoKeys => "can't iterate over non-object value".to_owned(),
-        Fault::LooseEqual => "Use ===, not ==".to_owned(),
-        Fault::LooseNotEqual => "Use !==, not !=".to_owned(),
-        Fault::MisplacedBreak => "misplaced 'break'".to_owned(),
-        Fault::MisplacedContinue => "misplaced 'continue'".to_owned(),
-        Fault::MisplacedReturn => "cannot return".to_owned(),
-        Fault::WrongThis { wanted, given } => {
-            format!("this should be a {}, {} given", kind_word(*wanted), kind_word(*given))
-        }
-        Fault::MissingArgument(_) => "missing argument".to_owned(),
-        Fault::WrongArgument { wanted, given, .. } => {
-            format!("argument should be a {}, {} given", kind_word(*wanted), kind_word(*given))
-        }
-        Fault::BadArgument(_) => "bad argument".to_owned(),
-        Fault::MissingField => format!("missing {subject}"),
-        Fault::WrongField { wanted, given } => {
-            format!("{subject} should be a {}, {} given", kind_word(*wanted), kind_word(*given))
-        }
-        Fault::BadField => format!("bad {subject}"),
-        Fault::NoText => no_text(wrong.is_some()).to_owned(),
-        Fault::Died => subject.to_owned(),
+        NO_FILE => "failed to read file".to_owned(),
+        NO_MODULE => "module load fail".to_owned(),
+        fault => show::words(&fault, subject),
     }
 }

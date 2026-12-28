@@ -21,8 +21,8 @@ use super::settle::{Called, Then, Under};
 use super::sky::Watcher;
 use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, report};
 use crate::{
-    Found, Goes, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report, Reports,
-    Sending, Setting, What, WhenFull, Where, Work, report::Senses, words,
+    Found, Goes, HeardWith, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report,
+    Reports, Sending, Setting, What, WhenFull, Where, Work, heard::bars, report::Senses, words,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
@@ -105,7 +105,7 @@ pub struct Tuner<'a> {
     setting: &'a Setting,
     preset: Preset,
     /// As a [`Moment`] has it.
-    pub modulation: Option<Modulation>,
+    pub modulation: HeardWith,
     tell: &'a Tell<'a, Found>,
     is_outside: bool,
 }
@@ -118,7 +118,17 @@ impl<'a> Tuner<'a> {
         tell: &'a Tell<'a, Found>,
     ) -> Result<Self, Trouble> {
         let preset = card::preset_of(&setting.modulation, files).await?;
-        let modulation = hold(&preset, held, tell).await;
+        Self::with(setting, preset, held, tell).await
+    }
+
+    /// With registers that somebody has already, whatever the setting says.
+    pub async fn with(
+        setting: &'a Setting,
+        preset: Preset,
+        held: &mut Held,
+        tell: &'a Tell<'a, Found>,
+    ) -> Result<Self, Trouble> {
+        let modulation = hold(&preset, held, tell).await?;
         Ok(Self { setting, preset, modulation, tell, is_outside: false })
     }
 
@@ -144,11 +154,11 @@ pub fn listening<'t>(setting: &Setting, preset: &'t Preset, hertz: u32) -> Tunin
 }
 
 /// The modulation of what is heard with this from now on, for a [`Moment`].
-async fn hold(preset: &Preset, held: &mut Held, tell: &Tell<'_, Found>) -> Option<Modulation> {
+async fn hold(preset: &Preset, held: &mut Held, tell: &Tell<'_, Found>) -> Result<HeardWith, Trouble> {
     while let Some(gone) = held.make_room(preset) {
         tell.fact(Found::Forgotten(gone)).await;
     }
-    held.tune(preset)
+    held.tune(preset).ok_or(Trouble::Gone)
 }
 
 /// What makes signals out of the pulses, and says which frequency is next.
@@ -334,7 +344,7 @@ pub(super) async fn listen<T: Then>(
         catcher.hop(over, files, |_| true).await;
     }
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, clock.now()));
-    let mut goes_next = None;
+    let (mut goes_next, mut shown) = (None, 0);
     loop {
         warn(how, held, &mut goes_next, tell).await;
         let used = tuner.go(radio, catcher.frequency).await?;
@@ -356,6 +366,16 @@ pub(super) async fn listen<T: Then>(
                 place: watcher.as_ref().and_then(|watcher| watcher.place(now)),
                 of: Of::Air,
             };
+            let louder = match caught {
+                Caught::Nothing => Some(moment.strength),
+                // Somewhere else nobody heard anything yet.
+                Caught::Elsewhere => Some(Strength(i16::MIN)),
+                _ => None,
+            };
+            if let Some(strength) = louder.filter(|strength| bars(*strength) != shown) {
+                shown = bars(strength);
+                tell.fact(Found::Louder { strength, tenths: 0 }).await;
+            }
             let (at, is_again) = match caught {
                 Caught::Nothing => continue,
                 Caught::Elsewhere => break,
@@ -602,7 +622,7 @@ pub async fn record(
 async fn fill(
     draft: &mut Draft<'_>,
     how: &Recording,
-    modulation: Option<Modulation>,
+    modulation: HeardWith,
     files: &mut Files<'_>,
     mut there: There<'_>,
     codes: &mut dyn Codes,
@@ -775,7 +795,7 @@ pub async fn decode(
     let Signal::Raw(from) = saved.signal else { return Err(Trouble::Gone) };
     let moment = Moment {
         frequency: saved.radio.frequency,
-        modulation: hold(&saved.radio.preset, held, tell).await,
+        modulation: hold(&saved.radio.preset, held, tell).await?,
         // A file does not say it.
         strength: Strength(0),
         when,

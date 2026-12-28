@@ -2,7 +2,7 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware loads the parts of every area that is begun from the card ([`list`](../../firmware/modules/src/lib.rs)). Home, settings and whatever helps after a failure stay in the flash, so a device without a card always has those.
+The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware loads the parts of every area that is begun from the card ([`list`](../../firmware/modules/src/lib.rs)), and the [pieces of the script engine](#the-script-engine) are made the same way. Home, settings and whatever helps after a failure stay in the flash, so a device without a card always has those.
 
 ## How to use it
 
@@ -14,6 +14,8 @@ cargo modules --example rooms_test --features oxiflipper-firmware/begun   # the 
 scripts/rooms-test/run.py target/thumbv7em-none-eabihf/release/examples/rooms_test EMULATOR target/modules
 cargo budget badusb                             # which crates one is made of
 cargo bundle                                    # the whole update, with them in the files for the card
+cargo modules --example script_test             # the same for the script engine
+scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_test EMULATOR
 ```
 
 ## To add a part
@@ -31,10 +33,30 @@ A new area also goes in the `Cargo.toml` beside it, and nothing else has to know
 
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
+- **An `if` around an `.await` cuts nothing.** The compiler keeps the code of every future that an `async` function may wait for, also where the condition is known to be false. The same `if` in a plain function does cut. So [`only!`](../../areas/nfc/src/part.rs) asks the future from a plain function, and what a part of NFC does not know stays out of it.
+
+## A job that needs two parts
+
+NFC has more families of cards than fit in one part, so its parts are cut twice: by what is done, and by the family of the card. Then what one person or program asked for once can take more than one of them. To be the card of a file, one part opens the file and says what is in it, and only then is it known which part can be that card. They cannot both be in memory.
+
+So a job goes on in a second work. The area says with `Nature::is_one_job` that the screen that is on wants nothing but what was asked for, and the shell keeps who asked, where, and [how strong an effect](../../crates/ui/src/shell/job.rs) that was let have. Between the two it loads the part of the next one, as for any screen.
+
+- **It is one job for whoever asked.** When a program asked by name, the next work has the number of the first. After `Told::Over`, whoever runs jobs asks `Shell::is_unfinished`, and answers with `Shell::found` once that is false. That is also after the part of the last screen came, because that part gives the answer.
+- **Nobody is asked again, and nothing more is let.** The next work gets a permit for what the touch or the request was for, or for less. One that is stronger does not begin.
+- **It ends with its screen.** Back, another screen, a problem and a part that does not come all end the job, and what is left of it never begins later. While the display shows `Opening`, nothing goes out.
+- **Without its part the program hears that nothing was found,** and not why. The screen says why.
+
+An area in which each thing fits in one part leaves `is_one_job` alone.
 
 ## How they are made
 
-All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made smaller than the firmware (`opt-level = "z"`), because they share the RAM with what is open and wait for a person.
+All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made for size (`opt-level = "z"`), because they share the RAM with what is open and wait for a person. So is the firmware, which does not fit any other way.
+
+## The script engine
+
+Its modules are programs in [`firmware/script/src/bin`](../../firmware/script/src/bin), each with one line that says what it brings: one of the two halves of the engine, or what only some scripts use. No area is behind them, so they have a head of their own, and [`engine.rs`](../../firmware/src/engine.rs) puts them in memory. The JavaScript of its library goes in files of the same form, with code for the engine and not for the chip.
+
+**What the compiler calls by itself is lent to them.** These are copying, and arithmetic that the chip does not have, such as an `f64`. They have no state, so one of each is enough, and it is in flash. In a module there is a jump of 8 bytes in the place of each ([`lent.rs`](../../firmware/script/src/lent.rs)). The file has only the number of the function there, and the loader writes the address. `cargo modules` finds out which functions the modules want, and makes the firmware's list from that. Their names in that order are a part of the build that a module names in its header, so one that was made with another list is `OtherBuild`, and a number that is not in the list is `Changed`. The parts of areas borrow nothing yet.
 
 ## Only from the same build
 
@@ -75,6 +97,29 @@ The arena is where it is so that the memory protection of the chip can cover it 
 
 With three, the arena can start at any multiple of 2 KB from `0x2000C000` to `0x20010000`, and of 4 KB from there to `0x20018000`.
 
+### The script engine takes turns
+
+One half of [`crates/script`](../../crates/script/src/lib.rs) reads files, and the other runs what was read. Together they take more than 100 KB, so only one is in memory at a time. What stays is the block of the script, which is plain words without an address.
+
+The half that reads is there twice, made from one source: for files in JavaScript, and for those in TypeScript, where it also has to know types to skip them. The one without types is 11.6 KB smaller, and a script gets that memory. Which one reads a file is in the end of its name, `.ts`, `.mts` or `.cts`. The language is a type parameter of the reader and not a feature of its crate, for the reason [above](#only-from-the-same-build). The place for the halves is as large as the first file of a script needs it, and a script in JavaScript can still load a file with types, which then has less memory to be read in.
+
+If each half were loaded where there is room, the first one would leave two gaps when it goes, and none large enough for the other. So [`engine.rs`](../../firmware/src/engine.rs) takes one place for both and keeps it, and a module can be loaded into a place that is held already:
+
+```text
+| area | block of the script ................ | reader, and what it works in |    while files are read
+| area | block | what the script needs ...... | runner                       |    while it runs
+```
+
+At first the block takes all that is left, because nobody knows how large the files are. When they are read, it gets smaller, and what the script needs beside it goes into the gap. That is the only thing here that changes its size, and it never moves.
+
+When a script loads a file while it runs, the reader comes and the runner after it. If a half cannot be loaded, the block is as it was.
+
+Most of what a list, a text or a typed array can do, all that `Object` has, iterators, promises, `RegExp`, `Date`, much of `Math`, and what writes JSON or makes texts of bytes are JavaScript of ours, in [files](../../crates/script/library) beside the engine. `cargo modules` compiles each of them with the reader of the engine, and the manifest has them like the modules. The runner does not know the names in them. When a script asks a list for something that it does not have, the code for lists is copied from the card into the block of the script, and the step begins again. No reader has to come for that, because the code has no address in it. This is for what calls a function of the script, where our JavaScript is as fast as a loop in the script. For a search in a list or a text it is not: each item takes about 5,000 instructions, so such a method belongs in the runner as soon as it has room.
+
+The runner has to leave room for the script, so it may take 85 KB and no more, and what most scripts do without is in modules of its own. `script_regexp` reads and runs regular expressions, `script_curves` has the sine, the logarithms, the square root and the powers with a fraction, `script_tables` what finds a key in a `Map` or a `Set`, and `script_seldom` reads JSON and goes over the bytes of texts and buffers. Such a module comes when a script first uses it, and stands in the gap beside the block until the script ends. When there is no gap for it, the block gets smaller by so much, and a script that uses all of its memory ends with an error instead. Three of them work on the script itself, with the same code as the runner, so each also has a copy of the small functions that it needs: moving a part out only pays when it is large.
+
+What the engine asks of the device by itself is chance, the time, and how far the clock of the place is ahead of UTC. The clock of the chip knows no zone, so today a host has to answer 0 there.
+
 ## How it is moved to where there is room
 
 A module is linked as if it started at 0. The linker leaves a note for each address in it, and [`tools/modules`](../../tools/modules/src/lib.rs) turns these into a list of two bytes for most of them. While the list is read, the loader adds where the module is.
@@ -83,7 +128,7 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 ## What crosses
 
-**Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time`, no `defmt` and no critical section of its own, and gets time, files and radios lent, as ports.
+**Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time` and no `defmt`, and gets time, files and radios lent, as ports. A critical section it may have: on one core that is a register of the processor and no `static`, so two copies of the code keep out the same interrupts.
 
 **A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built once too, from two small modules that are gone, and then thrown away (bytes on the card):
 
@@ -95,6 +140,8 @@ Nobody has to trust that this finds every address: the tool links each module a 
 | Generic, with the files of `crates/storage` | 46,952 | 38,332 |
 
 The call itself costs the same everywhere. A generic one carries its drivers with it, and the table is `unsafe` for no gain.
+
+**What is one long wait is begun by the firmware.** The driver of [`Near`](../../crates/ports/src/near.rs) does what is due in microseconds inside of its two waits, so a part that made one would have the driver in it. A part asks an [`Antenna`](../../firmware/modules/src/ports.rs) for one instead, and gets a wait that has begun. The firmware [makes it](../../firmware/src/ports/antenna.rs) in a block of the arena with room for the larger of the two, 568 bytes, which it takes before the card is there. A part that stops waiting drops it, and the field is off. While the device is a card, the driver runs in its interrupt from the flash, and of the part only what the card says to a question is in the time of an answer.
 
 **Code that more than one part needs can be a port too.** The fifty protocols of Sub-GHz are the largest piece of its area, and whatever listens, sends, opens a file or makes a remote needs them. So they stay in the firmware once, behind [`Codes`](../../crates/codes/src/codes.rs). What goes through it are values, and they and the files of the area are in the same crate, so an area cannot bring the protocols along by mistake. [`protocols/subghz`](../../protocols/subghz/src/engine.rs) is the port itself and not something behind it, so the recorded answers of Momentum go through the very code that the device has.
 
@@ -117,7 +164,9 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 ## What it costs
 
-- **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too.
+- **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too. What it lends to the script engine is 31 functions, and 4.9 KB of them are for `f64`, which nothing else in the firmware uses today. The list of their addresses is 124 bytes.
 - **In time:** from OK to the first picture, 17 to 88 ms in the emulator: 44 for the computer, 75 for Bad USB, 88 for Pins, whose file has 99 KB. Two thirds of that is the hash, 38 instructions for each byte, and most of the rest is the way through the file system. An area that is not saved goes to the card first in 13 ms more. The emulator takes 16 ns for each instruction and no time for the card. **Assumed:** a real card adds about 25 ms for 99 KB at 32 MHz, and the chip some more for the wait states of its flash, so Pins would be close to the 150 ms after which the display says "Opening". Nobody has measured that.
-- **In RAM:** the first part of Bad USB takes 70,848 bytes and that of Pins 61,296. A work takes up to 5,808 and 3,040 more while it goes on. A part may take 96,000. Of Sub-GHz most still take more, and so do two of Files and the update: [`parts.rs`](../../tools/budget/src/parts.rs) lists them, and until they are smaller the device says that there is no room.
+- **In RAM:** the first part of Bad USB takes 70,848 bytes and that of Pins 61,296. Those of NFC take from 36,088 to 93,968. A work takes up to 5,808 more while it goes on. A part may take 96,000. Of Sub-GHz most still take more, and so do two of Files and the update: [`parts.rs`](../../tools/budget/src/parts.rs) lists them, and until they are smaller the device says that there is no room.
+- **On the card:** the 34 parts of NFC take 2.8 MB, because the picture of a screen and the reader of a file are in each. Fewer and larger ones do not fit in memory.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.
+- **The script engine:** the reader takes 58.8 KB for JavaScript and 70.2 for TypeScript, with 16 more to work in, and the runner 84.8. In an arena of 136 KB a script has 48.5 KB for its files while they are read, or 47.0 if it is in TypeScript. In a script that uses them, regular expressions take 19.6 KB more, the curves 14.6, `Map` and `Set` 8.6, and JSON with what else is there 21.7. For one file that a running script loads, both are loaded, which takes at least 184 ms, and then the card. A part of the library takes 6 ms at most, and then the card. It stays in the block of the script: 3.9 KB for lists, 2.3 for texts, 3.8 for `Object`, 2.7 for iterators, 4.5 for promises, 3.4 more for `async` generators and `for await`, and 5.6 for `RegExp`. What holds the place of the halves takes 1.5 KB of flash.

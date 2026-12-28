@@ -191,11 +191,17 @@ fn only(marks: &Marks) -> Option<Status<'_>> {
 
 impl Painter<'_, '_> {
     fn view(&mut self, view: &View<'_>) {
-        let Some(status) = only(&self.marks).filter(|_| view.status.is_none()) else {
-            return view.draw(self.canvas);
-        };
+        let Some(beside) = only(&self.marks) else { return view.draw(self.canvas) };
+        // A screen that has a line of its own keeps what it says there, after what goes on beside it.
+        let own = view.status.unwrap_or(Status { marks: &[], ..beside });
+        let beside = beside.marks;
+        let mut marks = [Mark::Waiting; Mark::ALL.len()];
+        let all = beside.iter().chain(own.marks.iter().filter(|mark| !beside.contains(mark)));
+        let count = marks.iter_mut().zip(all).map(|(place, mark)| *place = *mark).count();
+        let status = Status { marks: &marks[..count], ..own };
+        let has_line = !view.title.text().is_empty() && !matches!(view.content, Content::Drawing(_));
         // Where there is no title there is no line to put them in.
-        if view.title.text().is_empty() || matches!(view.content, Content::Drawing(_)) {
+        if view.status.is_none() && !has_line {
             view.draw(self.canvas);
             status.draw_over(self.canvas);
         } else {

@@ -20,6 +20,10 @@ impl Heard {
         Self { bytes: [0; ROOM], length: 0 }
     }
 
+    pub(crate) fn len(&self) -> usize {
+        self.length
+    }
+
     pub fn is_empty(&self) -> bool {
         self.length == 0
     }

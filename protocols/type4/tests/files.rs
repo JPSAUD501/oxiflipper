@@ -72,3 +72,21 @@ fn what_only_we_save_comes_back() {
     assert_eq!((again.container, again.version, again.message()), (tag.container, tag.version, tag.message()));
     assert_eq!(again.version.map(|version| version.chip()), Some(Chip::Ntag424Tamper));
 }
+
+/// Momentum keeps whatever a card says, which can be more than there is room for here.
+#[test]
+fn a_message_that_has_no_room_is_cut_and_says_how_long_it_was() {
+    let mut memory = [7; 100];
+    let mut tag = Tag::new(&mut memory);
+    tag.renew([1, 2, 3, 4, 5, 6]);
+    tag.write_message(|_| 100);
+    let mut file = text(&tag);
+    // The second time it is the file that was cut.
+    for _ in 0..2 {
+        let mut memory = [0; 40];
+        let mut cut = Tag::new(&mut memory);
+        load(file.as_bytes(), Protocol::Type4, &mut Loading::new(&mut cut)).expect("it is a good file");
+        assert_eq!((cut.message(), cut.length(), cut.is_cut()), (&[7; 40][..], 100, true));
+        file = text(&cut);
+    }
+}

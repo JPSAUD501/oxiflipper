@@ -26,6 +26,16 @@ impl<'p> Files<'p> {
         Self { card }
     }
 
+    /// The same files, for a part of the job that has them for a while.
+    pub const fn again(&mut self) -> Files<'_> {
+        Files { card: self.card }
+    }
+
+    /// The card that they are on.
+    pub const fn slot(&mut self) -> Slot<'_> {
+        Slot::new(self.card)
+    }
+
     async fn ask(&mut self, ask: Ask<'_>) -> Result<Answer, Error> {
         wait(self.card, ask).await
     }
@@ -115,12 +125,17 @@ impl<'p> Files<'p> {
     }
 
     /// Makes a new file that is the image of a disk with nothing on it, for a [`Disk`](crate::Disk). The serial is any number
-    /// that another one is not likely to have. A size that no disk has is [`Error::Unknown`].
+    /// that another one is not likely to have. A size that no disk has is [`Error::Unknown`]. The disk is called as its
+    /// file, as far as that fits, and has no name when a letter of it cannot be in one.
     ///
     /// All of it is written, so a large one takes long: a computer that writes far into it does not have to wait for what is
     /// before that. An error leaves no file. When this is dropped there can be one that is not ready.
     pub async fn create_image(&mut self, path: Path<'_>, size: u64, serial: u32) -> Result<(), Error> {
-        let blank = Blank::new(u32::try_from(size / ROOM as u64).map_err(|_| Error::TooLarge)?, "", serial)?;
+        let blocks = u32::try_from(size / ROOM as u64).map_err(|_| Error::TooLarge)?;
+        let blank = match Blank::new(blocks, label(path), serial) {
+            Err(Error::BadName) => Blank::new(blocks, "", serial),
+            blank => blank,
+        }?;
         let mut file = self.create(path).await?;
         let result = self.lay_image(&mut file, size, &blank).await;
         if result.is_err() {
@@ -216,6 +231,15 @@ impl<'p> Files<'p> {
 /// The folder of the area is not for a job to delete or to give another name.
 fn named(path: Path<'_>) -> Result<(), Error> {
     if path.rest().is_empty() { Err(Error::Protected) } else { Ok(()) }
+}
+
+/// The start of the name of a file, without its ending.
+fn label(path: Path<'_>) -> &str {
+    const LONGEST: usize = 11;
+
+    let name = path.rest().rsplit('/').next().unwrap_or_default();
+    let name = name.rsplit_once('.').map_or(name, |(name, _)| name);
+    name.char_indices().nth(LONGEST).map_or(name, |(end, _)| &name[..end])
 }
 
 fn copy(bytes: &[u8], room: &mut [u8]) -> usize {

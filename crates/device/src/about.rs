@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Page, Wrong};
+use oxiflipper_design::Text;
 
 use crate::{Card, Device, State};
 
@@ -44,7 +45,7 @@ impl<D: Device, C: Card> AboutCommands<D, C> {
     fn say(&self, line: usize, page: &mut Page<'_>) {
         let facts = self.device.facts();
         let firmware = facts.firmware;
-        let name = facts.name.unwrap_or("Flipper");
+        let name = facts.name.as_ref().map_or("Flipper", Text::as_str);
         match line {
             0 => _ = page.text("you").text(PLAIN).text("@").text(COLOR).text(name),
             1 => {

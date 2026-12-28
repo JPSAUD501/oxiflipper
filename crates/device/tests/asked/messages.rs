@@ -232,6 +232,34 @@ fn a_file_is_written_whole_or_not_at_all() {
 }
 
 #[test]
+fn a_program_can_ask_for_other_things_between_the_parts_of_a_file() {
+    let mut desk = Desk::new(empty_card());
+    let id = desk.connect();
+    let key = |r#type| {
+        let event = gui::SendInputEventRequest { key: gui::InputKey::Ok.into(), r#type };
+        Content::GuiSendInputEventRequest(event)
+    };
+    let others = [
+        Content::SystemPowerInfoRequest(Default::default()),
+        key(gui::InputType::Press.into()),
+        key(gui::InputType::Release.into()),
+        Content::SystemGetDatetimeRequest(Default::default()),
+        Content::PropertyGetRequest(property::GetRequest { key: "devinfo".into() }),
+    ];
+    let part = [b'n'; 512];
+    desk.files.save("file", b"old");
+    for other in &others {
+        desk.send(id, &write(9, "/ext/file", &part, true));
+        assert!(desk.ask(id, other.clone()).is_ok(), "{other:?}");
+    }
+    assert_eq!(desk.files.read("file").as_deref(), Some(&b"old"[..]));
+    desk.send(id, &write(9, "/ext/file", b"end", false));
+    let said = desk.received(id);
+    assert_eq!(said.iter().map(|main| (main.command_id, main.command_status())).collect::<Vec<_>>(), [(9, Status::Ok)]);
+    assert_eq!(desk.files.read("file"), Some([&part.repeat(others.len())[..], b"end"].concat()));
+}
+
+#[test]
 fn an_upload_that_is_dropped_leaves_a_whole_file_and_gets_one_answer() {
     let files = empty_card();
     let (old, new) = ([b'o'; 1_000], [b'n'; 1_000]);

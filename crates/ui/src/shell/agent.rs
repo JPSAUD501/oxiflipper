@@ -8,7 +8,10 @@
 //! touches nothing, and what it asks for by name goes on there where the person let it.
 
 use oxiflipper_design::{Content, Key, Keyboard, Signal, Takes, Touch, View};
-use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays};
+use oxiflipper_protocol::{
+    KeptDetail,
+    oxi::{Effect, JobFound, ProblemCode, Reply, Request, ScreenSays},
+};
 
 use super::{Digest, Does, Pending, Shell};
 use crate::{
@@ -169,9 +172,12 @@ impl<A: App> Shell<A> {
     /// When its code comes from the card first, it is [`ProblemCode::Busy`], and [`Shell::waited`] says when to ask again,
     /// with the same number.
     ///
+    /// It may take more than one work. The others come from [`Shell::order`], and [`Shell::is_unfinished`] says when it is over.
+    ///
     /// One that has no screen begins beside whatever is open, and [`Order::beside`] says so. [`Shell::found_by`] has what it
     /// found.
     pub fn ask(&mut self, number: u32, request: &Request<'_>, yes: Option<Yes>) -> Result<Order<A::Work>, ProblemCode> {
+        self.detail = KeptDetail::default();
         let operation = request.operation().ok_or(ProblemCode::Unsupported)?;
         let yes = self.yes_of(number, yes);
         // A yes from before the lock was for a device that somebody had in their hand.
@@ -192,8 +198,9 @@ impl<A: App> Shell<A> {
         let work = self.app.work().filter(|work| work.effect() <= effect);
         debug_assert!(work.is_some(), "its screen does not do what it was asked for");
         let work = work.ok_or(ProblemCode::Failed)?;
+        self.rest = None;
         let order = self.give(number, Pending { work, by: By::Agent, is_command: false, is_asked_for: false });
-        self.given.iter_mut().for_each(|given| given.is_by_name = true);
+        self.given.iter_mut().for_each(|given| (given.is_by_name, given.lets) = (true, effect));
         Ok(order)
     }
 

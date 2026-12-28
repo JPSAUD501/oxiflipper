@@ -8,6 +8,7 @@ use core::str::Chars;
 
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_storage::Stamp;
+use oxiflipper_trash::is_in;
 use oxiflipper_ui::{Both, Kinds, Language, settings::Order};
 
 /// The end of a name that says what kind of file it is, with its dot. ".draft" is a hidden file and no ending.
@@ -21,11 +22,6 @@ pub fn ending(name: &str) -> &str {
 pub fn ends_with(name: &str, end: &str) -> bool {
     let (name, end) = (name.as_bytes(), end.as_bytes());
     name.len().checked_sub(end.len()).is_some_and(|at| name[at..].eq_ignore_ascii_case(end))
-}
-
-/// Whether a path is this one, or of something in it.
-pub fn is_in(path: &str, folder: &str) -> bool {
-    path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
 /// A folder as a person says it: without the name that the whole card has. Empty for the card itself.
@@ -186,10 +182,13 @@ pub fn kind_of(path: &str) -> Option<Kind> {
 /// The ends of the names of all files of the same thing: see [`Thing`](oxiflipper_ui::Thing).
 pub fn parts_of(path: &str) -> Kinds {
     const CARD: &[&str] = &[".nfc", ".shd"];
+    const BADGE: &[&str] = &[".rfid", ".shd"];
     const RECORDING: &[&str] = &[".ask.raw", ".psk.raw"];
     const LOGIN: &[&str] = &["key.u2f", "cnt.u2f"];
     Kinds::of(if ends_with(path, ".nfc") {
         CARD
+    } else if ends_with(path, ".rfid") {
+        BADGE
     } else if RECORDING.iter().any(|end| ends_with(path, end)) {
         RECORDING
     } else if is_login(path) {

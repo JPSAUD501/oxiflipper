@@ -61,6 +61,10 @@ pub const THIS_ONE_HAS: Both = Both("This one has", "Este tem");
 pub const TRUST: Both = Both("Trust this one?", "Confiar nele?");
 pub const NOBODY_KNOWS: Both = Both("We do not know who made it", "Não sabemos quem fez");
 pub const NOBODY_KNOWS_AND_SENDS: Both = Both("Maker unknown, and it transmits", "Autor desconhecido, e transmite");
+pub const NEWER: Both = Both("Newer version?", "Versão nova?");
+pub const GETS_ITS_FILES: Both = Both("It gets the files and the key", "Fica com os arquivos e a chave");
+pub const ANOTHER_ONE: Both = Both("Another", "Outro mod");
+pub const NEWER_ONE: Both = Both("Newer one", "Mais novo");
 pub const TRANSMITS: Both = Both("This mod transmits", "Este mod transmite");
 pub const ON_A_KEY: Both = Both("Only on a key that you press", "Só na tecla que você apertar");
 pub const UPDATE: Both = Both("Update", "Atualizar");
@@ -81,10 +85,9 @@ pub const fn not_done(why: Reason) -> (Both, Both) {
         Reason::Failed => (NOT_DONE, Both("Nothing was changed", "Nada mudou")),
         Reason::NotDeleted => (NOT_DONE, Both("Part of it may still be there", "Uma parte pode ter ficado")),
         Reason::Damaged => (NOT_DONE, Both("The file is damaged", "O arquivo está com defeito")),
-        Reason::FavoritesFull => (
-            Both("Favorites are full", "Favoritos cheios"),
-            Both("There is room for 100. Take one out first", "Cabem 100. Tire um antes"),
-        ),
+        Reason::FavoritesFull => {
+            (Both("Favorites are full", "Favoritos cheios"), Both("Take one out first", "Tire um antes"))
+        }
         Reason::Busy => (
             Both("Another mod is open", "Outro mod está aberto"),
             Both("Close it, and this one opens", "Feche-o para abrir este"),

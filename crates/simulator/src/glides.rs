@@ -6,8 +6,9 @@ use std::{error::Error, path::Path};
 
 use oxiflipper_design::{Fit, Turn};
 use oxiflipper_gallery::{GLIDES, MOMENTS};
+use oxiflipper_pictures::Sheet;
 
-use crate::{gallery::check, sheet::Sheet};
+use crate::gallery::check;
 
 pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
     for (turn, name) in [(Turn::Landscape, "landscape"), (Turn::Portrait, "portrait")] {

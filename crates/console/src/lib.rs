@@ -13,7 +13,8 @@
 //! An area brings its commands from its own crate, with [`Commands`], and several of them join as a pair: `(A, (B, C))`.
 //! A command reads its [`Arguments`] once, into a type of its own. Then it is asked for the next piece of its answer
 //! until there is none, so an answer can have any length, and Ctrl+C stops it between two pieces. Back does not have to wait
-//! for the end of a piece: [`Shell::work`] can be dropped where it waits, and the command is stopped after that.
+//! for the end of a piece: [`Shell::work`] can be dropped where it waits, and the command is stopped after that. What stops
+//! which command is in [`Ends`].
 //!
 //! ```
 //! use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, List, Next, Wrong};
@@ -69,4 +70,4 @@ pub use oxiflipper_protocol::oxi::{Effect, Operation};
 pub use oxiflipper_terminal::Arguments;
 pub use page::Page;
 pub use shell::{Greeting, Shell, Trust, Work};
-pub use table::{Around, Command, Commands, Either, Hears, List, Next, Wrong};
+pub use table::{Around, Command, Commands, Either, Ends, Hears, List, Next, Wrong};

@@ -49,14 +49,23 @@ fn a_radio_takes_a_right_and_a_key_whatever_the_app_says() {
                 keep(NO_KEY),
             ],
         ),
-        // With one it sends, but no file that it could not read.
+        // With one it sends one signal, but no file that it could not read.
         (
             OK,
             vec![
-                air(casa, Ok(())),
-                air(file("old.txt"), Ok(())),
                 air(file("/ext/apps_data/other/secret.txt"), Err(Refusal::File(Trouble::NotAllowed))),
+                air(file("old.txt"), Ok(())),
+                air(casa, NO_KEY),
+                keep(NO_KEY),
+            ],
+        ),
+        // It is still the same key as it comes up.
+        (Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true }, vec![air(casa, NO_KEY)]),
+        (
+            OK,
+            vec![
                 keep(Ok(())),
+                air(casa, NO_KEY),
                 air(OnAir::MaySend { frequency: 1 }, Err(Refusal::NotPossible)),
                 air(OnAir::MaySend { frequency: 433_920_000 }, Err(Refusal::Broken)),
             ],
@@ -67,7 +76,6 @@ fn a_radio_takes_a_right_and_a_key_whatever_the_app_says() {
     let done = play(&Room::new(), RADIO, RADIO, Action::press("Send").sends(), events);
     let sent = [
         format!("{:?}", OnAir::ListenInfrared),
-        format!("{:?}", file("nfc/Casa.nfc")),
         format!("{:?}", file("apps_data/mine/old.txt")),
         format!("{:?}", Part::Infrared),
         format!("{:?}", OnAir::MaySend { frequency: 433_920_000 }),

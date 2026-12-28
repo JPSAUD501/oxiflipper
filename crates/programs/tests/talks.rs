@@ -120,6 +120,8 @@ impl World for Desk {
     fn stop_typist(&mut self) {
         self.typist.acts = false;
     }
+
+    fn lock_typist(&mut self, _: bool) {}
 }
 
 impl Links for Desk {

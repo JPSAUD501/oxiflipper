@@ -77,6 +77,8 @@ pub struct Bench {
     pub(crate) has_key: bool,
     /// It also `commits`.
     pub(crate) is_final: bool,
+    /// What the last key sent, or began to send. It sends nothing else.
+    pub(crate) used: Option<Part>,
     is_locked: bool,
     uses: HashMap<Part, Use>,
     /// What something outside puts on a pin.
@@ -389,6 +391,7 @@ impl Default for Bench {
             named: Rights::NONE,
             has_key: false,
             is_final: false,
+            used: None,
             is_locked: false,
             uses: HashMap::new(),
             news: VecDeque::new(),
@@ -712,7 +715,8 @@ impl Tools<'_> {
         // One pin more, or another rate, is not a new use.
         let changes = matches!(part, Part::Pins | Part::Spi | Part::Serial | Part::Power)
             && with.and_then(|with| with.begun).is_some_and(|begun| begun.nature == nature);
-        if nature.needs_key() && !self.bench.has_key && !keeps && !changes {
+        let has_key = self.bench.has_key && (nature != Nature::Sends || self.bench.used.is_none());
+        if nature.needs_key() && !has_key && !keeps && !changes {
             return Err(Refusal::NotAllowed(Ban::Key));
         }
         self.bench.taken.get(&part).map_or(Ok(()), |by| Err(Refusal::InUse(*by)))
@@ -737,6 +741,9 @@ impl Tools<'_> {
         self.check(part, right, nature)?;
         self.bench.log(self.now, act);
         let begun = Begun { nature, does, lasts: Lasts::UntilStopped, until: None };
+        if nature == Nature::Sends {
+            self.bench.used = Some(part);
+        }
         self.bench.uses.entry(part).or_default().begun = Some(begun);
         Ok(())
     }
@@ -750,7 +757,11 @@ impl Tools<'_> {
         };
         self.bench.log(self.now, act);
         self.bench.made.remove(&part);
-        self.bench.uses.entry(part).or_default().begun = Some(Begun { nature: Nature::Sends, does, lasts, until });
+        let with = self.bench.uses.entry(part).or_default();
+        with.begun = Some(Begun { nature: Nature::Sends, does, lasts, until });
+        if !with.keeps {
+            self.bench.used = Some(part);
+        }
     }
 }
 
@@ -765,8 +776,15 @@ impl Hardware for Tools<'_> {
             Part::Nfc | Part::Rfid | Part::ContactKey => Right::Card,
             _ => return Err(Refusal::NotPossible),
         };
-        self.check(part, right, Nature::Sends)?;
-        self.bench.uses.entry(part).or_default().keeps = true;
+        // The key that sent the first of them may ask for it too.
+        let used = self.bench.used.take_if(|used| *used == part);
+        let checked = self.check(part, right, Nature::Sends);
+        self.bench.used = self.bench.used.or(used);
+        checked?;
+        let with = self.bench.uses.entry(part).or_default();
+        if !core::mem::replace(&mut with.keeps, true) {
+            self.bench.used = Some(part);
+        }
         Ok(())
     }
 

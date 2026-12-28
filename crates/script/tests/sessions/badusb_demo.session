@@ -1,0 +1,6 @@
+script modules/badusb_demo.js
+answer badusb.isConnected 0 true
+answer flipper.getModel 0 "Flipper Zero"
+answer flipper.getName 0 "Oxi"
+answer flipper.getBatteryCharge 0 87
+event 500 dialog0.input "center"

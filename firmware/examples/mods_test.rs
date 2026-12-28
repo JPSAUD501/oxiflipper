@@ -32,7 +32,7 @@ use oxiflipper_parts::{
 };
 use oxiflipper_ports::{
     Clock, Files, KeyDesk, Keys, Path, Pool,
-    mods::{Among, Key, Mods, Next, Refusal, Trouble},
+    mods::{Among, Key, Kin, Mods, Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{Beside, Door as _, Game, catch_up};
 use oxiflipper_storage::Stamp;
@@ -455,7 +455,7 @@ async fn try_all(
     for id in ["counter", "hostile"] {
         let key = Key::Mod(id_of(id));
         found.is("nobody allowed it yet", mods.open(&key, None).await == Err(Trouble::Unsigned));
-        found.is("  and then somebody did", mods.trust(&key).await == Ok(()));
+        found.is("  and then somebody did", mods.trust(&key, Kin::Another).await == Ok(()));
     }
 
     let before = Instant::now();

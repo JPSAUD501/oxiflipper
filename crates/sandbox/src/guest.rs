@@ -371,6 +371,12 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
         }
         // Only a name that is longer than the card can have would not fit.
         let length = to.finish().ok_or(End::Nonsense)?;
+        // What the program presses that leads the app is a key that the person let it press.
+        let is_led = matches!(news, Some(News::Led(Led::Press(_) | Led::Tap(_))));
+        // A key that repeats or comes up is still the same one.
+        if is_led || matches!(event, Event::Touch { touch: Touch::Press(_) | Touch::Hold(_), .. }) {
+            self.guard.pressed();
+        }
         let mut left = self.cage.call(length).await;
         loop {
             left = match called(left)? {
@@ -379,8 +385,6 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
                     let request = asked(copy(&mut self.cage, &mut self.request, length)?)?;
                     let length = if let Some(asks) = Asks::of(request)? {
                         let screen = self.screen;
-                        // What the program presses that leads the app is a key that the person let it press.
-                        let is_led = matches!(news, Some(News::Led(Led::Press(_) | Led::Tap(_))));
                         let led = || Press { sends: true, commits: false };
                         let press = || if is_led { led() } else { screen.0.borrow().press(event, turn) };
                         let Self { cage, files, drivers, guard, reply, .. } = self;

@@ -100,7 +100,6 @@
           },
           "rows": {
             "type": "array",
-            "maxItems": 5,
             "items": {
               "type": "object",
               "properties": {
@@ -180,7 +179,6 @@
         "properties": {
           "lines": {
             "type": "array",
-            "maxItems": 10,
             "items": {
               "type": "object",
               "properties": {

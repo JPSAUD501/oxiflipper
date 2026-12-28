@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_console::{
-    Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Operation, Page, Wrong,
+    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Wrong,
 };
 use oxiflipper_protocol::gui::{InputKey, InputType};
 
@@ -558,6 +558,14 @@ impl<D: Device> Commands for DeviceCommands<D> {
         }
     }
 
+    fn ends(run: &Run) -> Ends {
+        match run {
+            // It is over with the yes.
+            Run::Reset { .. } => Ends::WithPort,
+            _ => Ends::of(Self::effect(run), Self::hears(run)),
+        }
+    }
+
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         match run {
@@ -667,8 +675,6 @@ impl<D: Device> Commands for DeviceCommands<D> {
         match run {
             Run::Log { is_on: true, .. } => self.device.follow_log(None),
             Run::Dump { is_on: true } => self.device.follow_keys(false),
-            // It was said already, and a program that turns the device off does not stay to see it.
-            Run::End { end, at: Some(_) } => _ = self.device.end(*end),
             _ => {}
         }
     }

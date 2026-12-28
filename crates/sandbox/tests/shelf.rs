@@ -18,13 +18,13 @@ use oxiflipper_kit::{Family, Language, Right as KitRight, Rights};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{
     Desk, Permit, Slot,
-    mods::{Among, Delete, Installed, Key, Mods, Next, Refusal, Right, Trouble, Trust, Which},
+    mods::{About, Among, Delete, Installed, Key, Kin, Mods, Next, Refusal, Right, Trouble, Trust, Which},
     serve,
 };
 use oxiflipper_pretend::{Device, Tasks, run as wait};
 use oxiflipper_sandbox::{
-    Bell, Counters, Door, Facts, Files as _, Guest, Head, Keeper, Machine, Opening, Piece, Pieces, Sizes, Sorter,
-    Tally, Visit, run,
+    Bell, Counters, Door, Facts, Files as _, Guest, Head, Keeper, List, Listed, Machine, Opening, Piece, Pieces, Sizes,
+    Sorter, Tally, Visit, run,
 };
 use oxiflipper_storage::{Stamp, Storage};
 use puppet::{Does, Mute, Outside, Puppet};
@@ -43,6 +43,9 @@ struct Made<'a> {
     version: &'a str,
     rights: Rights,
 }
+
+/// What comes with each of them.
+const SHIPPED: (&str, &[u8]) = ("bands.txt", b"AM FM");
 
 const RADIO: Made<'_> = Made {
     id: "radio",
@@ -73,10 +76,14 @@ fn package(made: Made<'_>) -> Vec<u8> {
     to.put(false);
     to.put(made.opens);
     let length = to.finish().expect("it is short");
-    let mut head = Head { calls: VERSION, card: length as u16, sizes: SIZES, list: 0, hash: [0; 32] };
-    let body = [&bytes[..length], &[0x11; 48]].concat();
+    let mut entry = [0; 32];
+    let listed = Listed { name: SHIPPED.0, bytes: SHIPPED.1.len() as u32 }.write(&mut entry).expect("it is short");
+    let list = List { bytes: SHIPPED.1.len() as u32, hash: sha256(&[SHIPPED.1]) }.write();
+    let list = [&list[..], &entry[..listed]].concat();
+    let mut head = Head { calls: VERSION, card: length as u16, sizes: SIZES, list: list.len() as u32, hash: [0; 32] };
+    let body = [&bytes[..length], &[0x11; 48], &list].concat();
     head.hash = sha256(&[&head.write()[..Head::HASHED], &body]);
-    [&head.write()[..], &body].concat()
+    [&head.write()[..], &body, SHIPPED.1].concat()
 }
 
 /// Opens an app that saves `it.txt` in its folder, and goes on until it is closed.
@@ -85,6 +92,7 @@ struct Fake<'a> {
     shell: &'a Bell,
     visit: &'a RefCell<Option<Rc<Visit<'a>>>>,
     log: &'a RefCell<Vec<String>>,
+    first: &'a Cell<[u8; 32]>,
 }
 
 struct Once(Option<&'static [u8]>);
@@ -140,6 +148,10 @@ impl Machine for Fake<'_> {
         let mut memory = vec![0; opening.memory().size()];
         opening.load(&mut memory, 0x2001_0000).await?;
         let mut home = opening.home()?;
+        self.first.set(*opening.allowed().to_bytes()[32..].first_chunk().expect("it is there"));
+        let mut shipped = [0; SHIPPED.1.len()];
+        assert_eq!(home.read("/assets/bands.txt", 0, &mut shipped).await, Ok(shipped.len()));
+        assert_eq!(shipped, SHIPPED.1);
         let may = home.list("/ext/nfc", 0, &mut |_| true).await.is_ok();
         self.log.borrow_mut().push(format!("opens, and reads all: {may}"));
         if let Some(file) = opening.file() {
@@ -186,6 +198,8 @@ struct Rig<'a> {
     counters: &'a Counters,
     visit: &'a RefCell<Option<Rc<Visit<'a>>>>,
     log: &'a RefCell<Vec<String>>,
+    /// The first file of the mod that opened last, from which its key is made.
+    first: &'a Cell<[u8; 32]>,
 }
 
 impl<'a> Rig<'a> {
@@ -229,6 +243,26 @@ impl<'a> Rig<'a> {
         task
     }
 
+    fn about(&mut self, id: &'static str) -> About {
+        self.ask(async move |mods| mods.about(Which::Key(&key(id))).await.expect("it is there"))
+    }
+
+    fn trust(&mut self, id: &'static str, kin: Kin) -> Result<(), Trouble> {
+        self.ask(async move |mods| mods.trust(&key(id), kin).await)
+    }
+
+    fn install(&mut self, from: &'static str) -> Result<Installed, Trouble> {
+        self.ask(async move |mods| mods.install(from, "", true, &mut |_, _| ()).await)
+    }
+
+    /// Opens and closes it, and gives what its key is made from.
+    fn first(&mut self, id: &'static str, end: &'a Ended) -> [u8; 32] {
+        self.open(id, end);
+        self.back();
+        assert_eq!(end.take(), Some(Ok(None)));
+        self.first.get()
+    }
+
     fn back(&mut self) {
         let visit = self.visit.borrow().clone().expect("it is open");
         visit.close(self.device.clock.time() as u32);
@@ -249,11 +283,12 @@ fn with_card(fill: impl FnOnce(&Device), test: impl for<'a> FnOnce(&mut Rig<'a>,
     let storage = RefCell::new(Storage::new(device.card.clone()));
     let (counters, shell) = (Counters::new(), Bell::new());
     let (visit, log, end) = (RefCell::new(None), RefCell::default(), Cell::new(None));
+    let first = Cell::default();
     let mut tasks = Tasks::new();
     tasks.add(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
     tasks.add(async { Slot::new(desks[1]).mount().await.expect("a card") });
     tasks.settle();
-    let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log };
+    let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log, first: &first };
     let mut keeper = Keeper::new(&counters, &desk, &device.clock, Tally::open(&device.store, [7; 32]), machine);
     tasks.add(async {
         loop {
@@ -261,7 +296,7 @@ fn with_card(fill: impl FnOnce(&Device), test: impl for<'a> FnOnce(&mut Rig<'a>,
             keeper.serve().await;
         }
     });
-    test(&mut Rig { tasks, device: &device, counters: &counters, visit: &visit, log: &log }, &end);
+    test(&mut Rig { tasks, device: &device, counters: &counters, visit: &visit, log: &log, first: &first }, &end);
 }
 
 #[test]
@@ -346,7 +381,7 @@ fn a_mod_is_offered_for_the_files_that_it_opens_and_reads_the_one_that_was_chose
             };
             assert_eq!(rig.ask(list), Ok(count), "{path}");
         }
-        rig.ask(async |mods| mods.trust(&key("radio")).await).expect("it is whole");
+        rig.ask(async |mods| mods.trust(&key("radio"), Kin::Another).await).expect("it is whole");
         rig.log.take();
         let counters = rig.counters;
         rig.tasks.add(async move {
@@ -368,7 +403,7 @@ fn a_card_is_explained_by_the_first_mod_that_knows_it_and_that_the_person_allowe
     };
     with_card(fill, |rig, _| {
         for id in ["breaks", "knows", "later", "other"] {
-            rig.ask(async move |mods| mods.trust(&key(id)).await).expect("it is whole");
+            rig.ask(async move |mods| mods.trust(&key(id), Kin::Another).await).expect("it is whole");
         }
         for (protocol, facts, asked) in [
             (Protocol::Desfire, &["Bytes: 4"][..], &["asks breaks", "asks knows"][..]),
@@ -412,7 +447,7 @@ fn a_mod_opens_after_a_yes_to_its_very_file_and_has_only_the_rights_that_it_was_
             Err(Trouble::Unsigned)
         );
 
-        assert_eq!(rig.ask(async |mods| mods.trust(&key("radio")).await), Ok(()));
+        assert_eq!(rig.ask(async |mods| mods.trust(&key("radio"), Kin::Another).await), Ok(()));
         rig.log.take();
         rig.open("radio", end);
         rig.back();
@@ -446,14 +481,14 @@ fn a_folder_belongs_to_the_mod_that_was_allowed_first() {
     };
     with_card(fill, |rig, end| {
         for id in ["radio", "thief"] {
-            assert_eq!(rig.ask(async move |mods| mods.trust(&key(id)).await), Ok(()));
+            assert_eq!(rig.ask(async move |mods| mods.trust(&key(id), Kin::Another).await), Ok(()));
             rig.open(id, end);
             rig.back();
             assert_eq!(end.take(), Some(Ok(None)));
         }
         assert_eq!(rig.device.card.names("apps_data"), ["radio", "RADIO-2"]);
         let refused = Err(Trouble::Refused(Refusal::Damaged));
-        assert_eq!(rig.ask(async |mods| mods.trust(&key("none")).await), refused);
+        assert_eq!(rig.ask(async |mods| mods.trust(&key("none"), Kin::Another).await), refused);
 
         // Its folder stays its own while the files are there.
         let how = Delete { is_for_good: false, keeps_files: true };
@@ -492,7 +527,7 @@ fn an_open_mod_stays_for_who_comes_back_and_goes_for_who_asks_for_something_else
     };
     with_card(fill, |rig, end| {
         for id in ["radio", "other"] {
-            assert_eq!(rig.ask(async move |mods| mods.trust(&key(id)).await), Ok(()));
+            assert_eq!(rig.ask(async move |mods| mods.trust(&key(id), Kin::Another).await), Ok(()));
         }
         rig.log.take();
         let waits = rig.open("radio", end);
@@ -541,7 +576,7 @@ fn an_older_version_leaves_its_files_to_the_new_one_and_nothing_else_can_be_take
     };
     with_card(fill, |rig, end| {
         for id in ["qr", "bad"] {
-            assert_eq!(rig.ask(async move |mods| mods.trust(&key(id)).await), Ok(()));
+            assert_eq!(rig.ask(async move |mods| mods.trust(&key(id), Kin::Another).await), Ok(()));
             rig.open(id, end);
             rig.back();
         }
@@ -588,5 +623,88 @@ fn a_mod_is_installed_over_the_one_from_before_and_deleted_with_its_files() {
         let mut names = rig.device.card.names(".trash/2");
         names.sort();
         assert_eq!(names, ["Radio.oxi", "radio"]);
+    });
+}
+
+/// The id, the name and the folder are what anybody can write.
+#[test]
+fn only_the_person_hands_the_folder_and_the_key_to_a_newer_version() {
+    let newer = package(Made { version: "2.0", ..RADIO });
+    let copy = package(Made { version: "6.6", ..RADIO });
+    let fill = |device: &Device| {
+        device.card.put("apps/radio.oxi", &package(RADIO));
+        device.card.put("Download/radio.oxi", &newer);
+    };
+    let delete = |is_for_good| Delete { is_for_good, keeps_files: false };
+    with_card(fill, |rig, end| {
+        assert_eq!(rig.trust("radio", Kin::Newer), Err(Trouble::Unsigned));
+        assert_eq!(rig.trust("radio", Kin::Another), Ok(()));
+        let first = rig.first("radio", end);
+        rig.device.card.put("apps_data/radio/log.txt", b"1 2 3");
+
+        // A program brings the next version. It cannot say what it is.
+        assert!(rig.install("/ext/Download/radio.oxi").is_ok());
+        rig.open("radio", end);
+        assert_eq!(end.take(), Some(Err(Trouble::Unsigned)));
+        let about = rig.about("radio");
+        assert_eq!((about.before, about.file_bytes), (Some(Text::of("Radio")), None));
+        assert_eq!(rig.trust("radio", Kin::Newer), Ok(()));
+        assert_eq!(rig.first("radio", end), first);
+        let about = rig.about("radio");
+        assert_eq!((about.before, about.folder.as_str(), about.file_bytes), (None, "radio", Some(7)));
+
+        // Somebody else's says the same of itself. It neither gets nor deletes the files.
+        rig.device.card.put("apps/radio.oxi", &copy);
+        assert_eq!(rig.trust("radio", Kin::Another), Ok(()));
+        assert_ne!(rig.first("radio", end), first);
+        assert_eq!(rig.device.card.names("apps_data"), ["radio", "radio-2"]);
+        let gone = rig.ask(async move |mods| mods.delete(&key("radio"), delete(true), &Allowed, &mut |_, _| ()).await);
+        assert_eq!(gone, Ok(None));
+        assert_eq!(rig.device.card.names("apps_data"), ["radio"]);
+
+        // From the trash it comes back to its folder and its key, after a yes.
+        rig.device.card.put("apps/radio.oxi", &newer);
+        let gone = rig.ask(async move |mods| mods.delete(&key("radio"), delete(false), &Allowed, &mut |_, _| ()).await);
+        assert!(gone.is_ok());
+        rig.device.card.put("apps/radio.oxi", &newer);
+        rig.open("radio", end);
+        assert_eq!(end.take(), Some(Err(Trouble::Unsigned)));
+        assert_eq!(rig.trust("radio", Kin::Another), Ok(()));
+        assert_eq!((rig.first("radio", end), rig.about("radio").folder.as_str()), (first, "radio"));
+    });
+}
+
+#[test]
+fn an_update_that_fails_leaves_the_one_from_before_as_it_was() {
+    let fill = |device: &Device| {
+        device.card.put("apps/radio.oxi", &package(RADIO));
+        device.card.put("Download/radio.oxi", &package(Made { version: "2.0", ..RADIO }));
+        device.card.put("apps/Tools", b"not a folder");
+    };
+    with_card(fill, |rig, end| {
+        assert_eq!(rig.trust("radio", Kin::Another), Ok(()));
+        let first = rig.first("radio", end);
+        let into =
+            async |mods: &mut Mods<'_>| mods.install("/ext/Download/radio.oxi", "Tools", true, &mut |_, _| ()).await;
+        assert!(rig.ask(into).is_err());
+        assert_eq!(rig.device.card.file("apps/radio.oxi"), Some(package(RADIO)));
+        assert_eq!(rig.first("radio", end), first);
+    });
+}
+
+#[test]
+fn a_file_that_the_card_lost_hides_no_other_one_and_can_go() {
+    let fill = |device: &Device| {
+        ["a", "lost", "z"].into_iter().for_each(|id| {
+            device.card.put(&format!("apps/{id}.oxi"), &package(Made { id, name: id, folder: id, ..RADIO }));
+        });
+        device.card.lose(b"LOST    OXI");
+    };
+    with_card(fill, |rig, _| {
+        assert_eq!(rig.names(""), ["a", "lost!", "z"]);
+        let how = Delete { is_for_good: false, keeps_files: false };
+        let gone = rig.ask(async move |mods| mods.delete(&key("lost"), how, &Allowed, &mut |_, _| ()).await);
+        assert_eq!(gone, Ok(None));
+        assert_eq!(rig.names(""), ["a", "z"]);
     });
 }

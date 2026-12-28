@@ -14,6 +14,7 @@ use oxiflipper_console::{
 };
 
 const STOPPED: &str = "the person pressed Back on the Flipper";
+const LOCKED: &str = "the Flipper is locked";
 
 /// Some that act as those of an area do.
 #[derive(Default)]
@@ -24,18 +25,26 @@ struct Some {
 }
 
 enum Run {
-    Count { next: u32, last: u32 },
+    Count {
+        next: u32,
+        last: u32,
+    },
     Lamp,
     Glow,
     Mark,
     Wipe,
     Stuck,
-    Take { left: usize },
+    Take {
+        left: usize,
+    },
     Say(String),
     Long(usize),
+    /// A game on the card, with what was typed after its name.
+    Card(String),
 }
 
-const COMMANDS: List = List::These(&[
+const COMMANDS: List = List::Both(&HERE, &List::ByName(Command::new("<game>", "", "A game on the card, by its name")));
+const HERE: List = List::These(&[
     Command::new("count", "<last>", "Counts, one each second"),
     Command::new("lamp", "", "Has a light on until Ctrl+C").alone(),
     Command::new("mark", "", "Makes a mark"),
@@ -65,13 +74,15 @@ impl Commands for Some {
             ("take", _) => Run::Take { left: arguments.number().ok_or(Wrong::Say("how many?"))? as usize },
             ("say", None) => Run::Say(arguments.rest().into()),
             ("long", _) => Run::Long(0),
+            ("<game>", _) if arguments.rest().contains('/') => return Err(Wrong::Unknown),
+            ("<game>", _) => Run::Card(arguments.rest().into()),
             _ => Run::Say("deep".into()),
         })
     }
 
     fn effect(run: &Run) -> Effect {
         match run {
-            Run::Lamp | Run::Glow | Run::Mark | Run::Stuck => Effect::Changes,
+            Run::Lamp | Run::Glow | Run::Mark | Run::Stuck | Run::Card(_) => Effect::Changes,
             Run::Take { .. } => Effect::Reads,
             Run::Wipe => Effect::Critical,
             _ => Effect::Open,
@@ -127,6 +138,15 @@ impl Commands for Some {
             }
             Run::Say(text) => {
                 page.text(text);
+                Next::Done
+            }
+            Run::Card(line) => {
+                let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+                if !["snake", "say"].contains(&name) {
+                    page.text(name);
+                    return Next::Unknown;
+                }
+                page.text("plays ").text(name).text(" with ").text(rest);
                 Next::Done
             }
             Run::Long(count) => {
@@ -285,7 +305,7 @@ fn a_command_that_ends_only_with_ctrl_c_always_hears_it() {
 
     // It goes off too when the cable comes out.
     terminal.types("lamp\r");
-    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
     assert!(!terminal.commands.lamp);
 }
 
@@ -312,7 +332,7 @@ fn a_command_that_is_dropped_where_it_waits_is_stopped() {
     assert_eq!(terminal.types("say no\r"), "say no\r\nno\r\n>: ");
 
     let mut terminal = dropped();
-    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
     assert!(!terminal.commands.lamp);
 
     // Nobody knows how far it came, so it does not go on.
@@ -330,9 +350,45 @@ fn a_script_can_send_a_line_and_leave() {
         for _ in 0..rounds {
             wait(terminal.shell.work(&mut terminal.commands, terminal.now));
         }
-        wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+        let was_done = terminal.commands.mark;
+        let mut is_told = false;
+        wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || is_told = true));
         assert!(terminal.commands.mark, "after {rounds} rounds");
+        assert!(is_told || was_done, "after {rounds} rounds nobody sees it");
     }
+}
+
+/// Nobody reads the first one any more, and the second one is still wanted.
+#[test]
+fn a_line_after_one_that_only_reads_is_still_done() {
+    for first in ["long", "count 100", "help"] {
+        for rounds in 0..12 {
+            let mut terminal = Terminal::ready();
+            terminal.shell.feed(format!("{first}\rmark\r").as_bytes());
+            for _ in 0..rounds {
+                wait(terminal.shell.work(&mut terminal.commands, terminal.now));
+                terminal.shell.take(&mut [0; 64]);
+            }
+            assert_eq!(wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {})), None);
+            assert!(terminal.commands.mark, "{first} after {rounds} rounds");
+        }
+    }
+}
+
+#[test]
+fn back_stops_the_last_line_of_a_script_that_left() {
+    let mut terminal = Terminal::ready();
+    terminal.shell.feed(b"stuck\rmark\r");
+    let mut is_told = false;
+    {
+        let mut acts = || is_told = true;
+        let close = pin!(terminal.shell.close(&mut terminal.commands, terminal.now, &mut acts));
+        assert!(close.poll(&mut Context::from_waker(Waker::noop())).is_pending());
+    }
+    assert!(is_told && terminal.commands.lamp);
+    terminal.shell.stop(terminal.now);
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
+    assert!(!terminal.commands.lamp && !terminal.commands.mark);
 }
 
 #[test]
@@ -446,6 +502,27 @@ fn some_commands_wait_until_the_app_is_closed() {
 }
 
 #[test]
+fn a_name_that_is_no_command_can_be_on_the_card() {
+    let mut terminal = Terminal::ready();
+    assert_eq!(terminal.types("snake level 3\r"), "snake level 3\r\nplays snake with level 3\r\n>: ");
+    // What the device has itself wins.
+    assert_eq!(terminal.types("say no\r"), "say no\r\nno\r\n>: ");
+    assert!(terminal.types("mork 1\r").contains("could not find command `mork`, did you mean `mark`?"));
+    assert!(terminal.types("games/snake\r").contains("could not find command `games/snake`"));
+    let help = terminal.types("help\r");
+    assert!(help.contains("stuck") && help.contains("A game on the card, by its name\r\n`help <command>`"), "{help}");
+    // An inner command line has only its own.
+    assert!(terminal.types("deep\rsnake\r").contains("could not find command `snake`"));
+
+    let mut terminal = Terminal::open(Trust::Asks);
+    terminal.after(100);
+    terminal.types("snake\r");
+    assert_eq!(terminal.work, Work::Ask(Effect::Changes));
+    terminal.shell.decide(Trust::No);
+    assert!(!terminal.see().contains("plays"));
+}
+
+#[test]
 fn an_inner_command_line_has_its_own_commands() {
     let mut terminal = Terminal::ready();
     assert_eq!(terminal.types("deep\r"), "deep\r\nIt is dark\r\n\r\n[deep]>: ");
@@ -471,7 +548,7 @@ fn what_a_command_leaves_on_goes_off_with_whoever_wanted_it() {
             terminal.shell.stop(terminal.now);
             terminal.see();
         },
-        &|terminal| wait(terminal.shell.close(&mut terminal.commands, terminal.now)),
+        &|terminal| _ = wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {})),
     ];
     for end in ends {
         let mut terminal = glows();
@@ -517,7 +594,7 @@ fn a_line_that_is_too_long_is_not_run_in_part() {
 fn the_lines_that_were_typed_outlive_the_cable() {
     let mut terminal = Terminal::ready();
     terminal.types("say 1\rsay 2\rsay 1\r");
-    wait(terminal.shell.close(&mut terminal.commands, terminal.now));
+    wait(terminal.shell.close(&mut terminal.commands, terminal.now, &mut || {}));
     terminal.shell.open(Greeting::default(), Trust::Yes, terminal.now);
     terminal.after(100);
     terminal.types("say 3");
@@ -537,4 +614,36 @@ fn tab_knows_what_goes_after_a_command() {
     assert!(menu.contains("\x1b[7mhello") && menu.contains("help me"));
     // The next one, then into the line, then run.
     assert!(terminal.types("\t\r\r").ends_with("\r\nhelp me\r\n>: "));
+}
+
+#[test]
+fn a_locked_device_answers_only_what_it_is() {
+    let mut terminal = Terminal::ready();
+    terminal.types("lamp\r");
+    terminal.shell.set_locked(true);
+    assert!(terminal.see().contains(LOCKED));
+    assert!(!terminal.commands.lamp);
+    for command in ["take 3\r", "mark\r", "wipe\r"] {
+        assert!(terminal.types(command).contains(LOCKED), "{command}");
+    }
+    assert!(!terminal.commands.mark);
+    assert_eq!(terminal.types("count 2\r"), "count 2\r\n1\r\n");
+    terminal.shell.set_locked(true);
+    assert_eq!(terminal.after(1_000), "2\r\n\r\n>: ");
+
+    // The yes was for as long as the cable is in.
+    terminal.shell.set_locked(false);
+    terminal.types("mark\r");
+    assert!(terminal.commands.mark);
+
+    let mut terminal = Terminal::open(Trust::Asks);
+    terminal.after(100);
+    terminal.types("mark\r");
+    assert_eq!(terminal.work, Work::Ask(Effect::Changes));
+    terminal.shell.set_locked(true);
+    assert_eq!(wait(terminal.shell.work(&mut terminal.commands, terminal.now)), Work::AskNoMore);
+    // It came too late.
+    terminal.shell.decide(Trust::Yes);
+    assert!(terminal.see().contains(LOCKED));
+    assert!(!terminal.commands.mark);
 }

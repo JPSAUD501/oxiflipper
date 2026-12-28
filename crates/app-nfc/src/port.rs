@@ -168,6 +168,7 @@ impl Drivers for Port<'_> {
                 listen: send.listen,
             }),
             Step::Reset(time) => Mail::TurnOff(time),
+            Step::Wait(time) => Mail::Wait(time),
             Step::Over => return Ok(Came::Silence),
         };
         match self.0.ask(mail).await {

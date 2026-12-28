@@ -1,0 +1,4 @@
+script modules/spi.js
+answer spi.writeRead 1 buffer(ffffffffef15)
+answer spi.read 0 buffer(ef4016)
+event 900 navigation undefined

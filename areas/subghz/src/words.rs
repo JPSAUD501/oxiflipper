@@ -61,6 +61,7 @@ pub const COUNTER_STEP: Both = Both("Counter step", "Contador");
 pub const TO_THE_TOP: Both = Both("To the top", "Até o fim");
 pub const AT_THE_ENDS: Both = Both("At the ends", "Nas pontas");
 pub const STILL: Both = Both("Still", "Parado");
+pub const LOCK: Both = Both("Lock", "Bloquear");
 pub const TYPE_IN_NAME: Both = Both("Type in name", "Tipo no nome");
 pub const DATA_ON_17: Both = Both("Pin 17", "Pino 17");
 pub const REGION: Both = Both("Region", "Região");

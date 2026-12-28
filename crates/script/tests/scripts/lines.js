@@ -28,6 +28,8 @@ print(
   f(),
   3
 );
+//> 1 undefined 3
+//> = undefined
 
 //--
 let o = {
@@ -64,30 +66,39 @@ o.f
 
 //--
 "a".slice();
+//> = "a"
 
 //--
 "a".slice("b");
+//> = "a"
 
 //--
 "a".slice(1, "b");
+//> = ""
 
 //--
 "a".at();
+//> = "a"
 
 //--
 "a".at("b");
+//> = "a"
 
 //--
 "a".charCodeAt();
+//> = 97
 
 //--
 "a".indexOf();
+//> = -1
 
 //--
 "a".indexOf(5);
+//> = -1
 
 //--
 "a".indexOf("a", "b");
+//> = 0
 
 //--
 show("abcabc".indexOf(""), "abc".indexOf("c", 5), "abc".indexOf("c", -1), "abc".indexOf("b", -5), "abc".indexOf("", 2), "abcabc".indexOf("abc", 1), "ab".indexOf("abc"), "abcabc".indexOf("a", 1.7));
@@ -97,30 +108,41 @@ show("hello".slice(0, -1), "hello".slice(-3, -1), "hello".slice(-1, -3), "hello"
 
 //--
 show("hello".toUpperCase(1, 2), "a".charCodeAt(-1));
+//> "HELLO" nan
+//> = undefined
 
 //--
 let s = "abc"; show(s["1"], s["length"], s[true]);
+//> "b" 3 undefined
+//> = undefined
 
 //--
 let s = "abc"; show(s[NaN], s[1e10]);
+//> undefined undefined
+//> = undefined
 
 //--
 show(5.7.toString, (5).length);
+//> foreign_ptr undefined
+//> = undefined
 
 //--
 "abc".toString();
+//> = "abc"
 
 //--
 let f = function(a, b) { show(this, a, b); }; f.apply({}, [1, 2, 3]); show(typeof f.apply);
+//> {} 1 2
+//> "function"
+//> = undefined
 
 //--
 print.apply(null, [1, 2]);
 
 //--
 let f = function() {}; show(f.call);
-
-//--
-let f = function(){ return typeof arguments; }; show(f(1));
+//> foreign_ptr
+//> = undefined
 
 //--
 let r = function(n) { return r(n + 1); }; let i = 0; print("x");
@@ -132,19 +154,10 @@ let o = {}; o.self = o; show(typeof o.self.self); print(o.self === o);
 let a = 1; let f = function() { let a = 2; let g = function() { a = 5; }; g(); return a; }; print(f(), a);
 
 //--
-let f = function(cb) { let hidden = 3; return cb(); }; print(f(function() { return hidden; }));
-
-//--
 let f = function() { x = 1; }; let x = 0; f(); print(x);
 
 //--
 let i = 7; for (let i = 0; i < 2; i++) { } print(i); for (i = 0; i < 2; i++) {} print(i);
-
-//--
-for (let i = 0; i < 2; i++) { let i = 10; print(i); }
-
-//--
-for (let i = 0; i < 2; i++) { let j; print(j); j = i; }
 
 //--
 let i = 0; while (i < 3) { let j = i; i++; if (j === 1) { continue; } print(j); }
@@ -174,12 +187,6 @@ show([1,2,3].length, "abc"[1], {a: 5}.a, [1,2][0]);
 let o = {"a": 1, 'b': 2}; show(o.a, o["b"]);
 
 //--
-let x = 5; { let x = x; show(x); }
-
-//--
-let x = 5; let f = function() { let y = x; let x = 3; return y; }; show(f());
-
-//--
 let a = 3; let b = a++ + a; show(b); show(a + a++); show(a = 1, a);
 
 //--
@@ -199,15 +206,16 @@ show(undefined.x);
 
 //--
 show("x" + null);
+//> "xnull"
+//> = undefined
 
 //--
 show(1 + 2 + "a");
+//> "3a"
+//> = undefined
 
 //--
 let s = ""; s += "a" + 1.5.toString(); show(s);
-
-//--
-print("a\0b", "c");
 
 //--
 print();

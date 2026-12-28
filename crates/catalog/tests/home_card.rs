@@ -13,7 +13,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text as Name, Turn};
 use oxiflipper_ports::{Desk, Files, Folder, Slot, WakerSlot, mods::Mods, serve};
-use oxiflipper_pretend::{Device as Chip, Tasks};
+use oxiflipper_pretend::{Device as Chip, Mods as Shelf, Tasks};
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenContent};
 use oxiflipper_services::{
     Text,
@@ -24,26 +24,41 @@ use oxiflipper_shortcuts::{Home, Table, keep_crash};
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Target, Told, settings::HomeRows};
 
-use crate::{device, shelf};
+use crate::device;
 
 use device::{Device, System};
-use shelf::Pretend;
 
 const FAVORITES: &str = "favorites.txt";
 const MENU: &str = ".int/.mainmenu_apps.txt";
 
 /// The hardware, and what its tasks and the screens share.
-#[derive(Default)]
 struct Room {
     chip: Chip,
     desks: [Desk; 3],
-    mods: Pretend,
+    mods: Shelf,
     table: Table,
     news: Cell<Option<Option<u32>>>,
     keeper: WakerSlot,
     asked: RefCell<Option<home::Work>>,
     reader: WakerSlot,
     told: RefCell<Vec<Told<Found>>>,
+}
+
+impl Default for Room {
+    fn default() -> Self {
+        let chip = Chip::default();
+        Self {
+            mods: Shelf::new(chip.card.clone()),
+            chip,
+            desks: Default::default(),
+            table: Table::default(),
+            news: Cell::default(),
+            keeper: WakerSlot::default(),
+            asked: RefCell::default(),
+            reader: WakerSlot::default(),
+            told: RefCell::default(),
+        }
+    }
 }
 
 impl Room {
@@ -181,7 +196,8 @@ impl<'a> Person<'a> {
 
 /// Things, an app that is an area here, an app of the card, and arrows of its own.
 fn momentum() -> Room {
-    let room = Room { mods: Pretend::new(), ..Room::default() };
+    let mut room = Room::default();
+    room.mods = Shelf::many(room.chip.card.clone());
     let files: [(&str, &[u8]); 7] = [
         (FAVORITES, b"/ext/infrared/TV.ir\n/app:u2f/U2F Token\n/ext/nfc/Office.nfc\n/ext/subghz/Gone.sub\n"),
         (MENU, b"MenuAppList Version 1\nSub-GHz\nNFC\nInfrared\nU2F\nsnake_game\n"),

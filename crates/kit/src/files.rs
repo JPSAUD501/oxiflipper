@@ -175,7 +175,7 @@ impl From<Error> for Fault {
     }
 }
 
-const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
+pub(crate) const fn message(icon: Icon, heading: &'static str, body: &'static str) -> Message<'static> {
     Message { picture: Picture::Icon(icon), heading, body, progress: None }
 }
 

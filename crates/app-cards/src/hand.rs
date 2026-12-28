@@ -80,6 +80,9 @@ impl<H: Host> Drop for Hand<'_, '_, H> {
     }
 }
 
+/// Somebody else needed the bench before the app had it.
+const TAKEN: Refusal = Refusal::InUse(By::Other);
+
 /// What the coil can take without a wave, which is a current that only its wire holds back. In microseconds: a stripe that
 /// is pulled as slowly as a reader takes it turns every 2 to 3 ms.
 const LONGEST_ON: u32 = 5_000;
@@ -181,11 +184,15 @@ impl<H: Host> Hand<'_, '_, H> {
             state.drop_part(Part::OneWire);
             if needs_bench { state.claim(&cards.host, Part::OneWire) } else { Ok(()) }
         })?;
-        let bench = if needs_bench { Some(self.bench().await) } else { None };
-        let made = make(&cards.host, bench).await;
+        let made = async {
+            let bench = if needs_bench { Some(self.bench().await?) } else { None };
+            make(&cards.host, bench).await
+        };
+        let made = made.await;
         cards.with(|state| {
             let done = match made {
                 Ok(_) if state.is_locked => Err(Refusal::NotAllowed(Ban::Locked)),
+                Ok(_) if needs_bench && state.user != Some(Part::OneWire) => Err(TAKEN),
                 Ok(wire) => {
                     state.wire = wire;
                     return Ok(());
@@ -197,13 +204,16 @@ impl<H: Host> Hand<'_, '_, H> {
         })
     }
 
-    /// The bench that was claimed for the wire, once the last job gave it back.
-    async fn bench(&self) -> H::Bench {
+    /// The bench that was claimed for the wire, once the last job gave it back. Somebody else can take it until then.
+    async fn bench(&self) -> Result<H::Bench, Refusal> {
         poll_fn(|cx| {
             self.cards.hand.register(cx.waker());
             let mut state = self.cards.state.borrow_mut();
+            if state.user != Some(Part::OneWire) {
+                return Poll::Ready(Err(TAKEN));
+            }
             match core::mem::replace(&mut state.bench, Bench::OnWire) {
-                Bench::Here(bench) => Poll::Ready(bench),
+                Bench::Here(bench) => Poll::Ready(Ok(bench)),
                 other => {
                     state.bench = other;
                     Poll::Pending

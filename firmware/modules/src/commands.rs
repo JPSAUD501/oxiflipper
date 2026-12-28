@@ -6,8 +6,8 @@
 use core::future::Future;
 
 use oxiflipper_operations::{
-    BuzzerDrivers, Calls, InfraredDrivers, PinsDrivers, RfidDrivers, serve_buzzer, serve_infrared,
-    serve_pins, serve_rfid,
+    BuzzerDrivers, Calls, InfraredDrivers, PinsDrivers, RfidDrivers, serve_buzzer, serve_infrared, serve_pins,
+    serve_rfid,
 };
 use oxiflipper_ui::Ending;
 

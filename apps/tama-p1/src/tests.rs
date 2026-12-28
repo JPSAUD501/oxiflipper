@@ -151,6 +151,28 @@ fn a_pet_that_is_not_saved_is_not_left_without_a_word() {
     assert_eq!(stage.slot().bytes(save::PET).map(|pet| pet[53]), Some(1));
 }
 
+#[test]
+fn the_pet_of_another_card_stays_there() {
+    let mut other = stage(slot(&that_counts_keys()));
+    other.tap(Key::Right);
+    other.press(Key::Back);
+    let other = other.slot().clone();
+    let mut stage = stage(slot(&that_counts_keys()));
+    stage.tap(Key::Left);
+    stage.press(Key::Back);
+    let own = stage.slot().clone();
+    stage.press(Key::Ok);
+    stage.tap(Key::Left);
+    stage.change_slot(|slot| *slot = other.clone());
+    stage.press(Key::Back);
+    assert_eq!(stage.app().saved, Saved::Not(NotSaved::Another));
+    assert_eq!(stage.slot().bytes(save::PET), other.bytes(save::PET));
+    // Its own card is back.
+    stage.change_slot(|slot| *slot = own);
+    stage.press(Key::Back);
+    assert!(stage.has_left());
+}
+
 /// No way through the app loses the file of a pet that it cannot read.
 #[test]
 fn a_file_that_is_no_pet_stays_on_the_card() {

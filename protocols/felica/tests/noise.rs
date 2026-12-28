@@ -4,10 +4,10 @@
 //! nothing about other cards: `momentum.rs` is for that.
 
 use oxiflipper_felica::{
-    Card, Chip, Identity, Kind, LiteBlock, Loading, Login, Proof, Reader, Reading, Trust, Writing,
+    Card, Chip, Identity, Kind, LiteBlock, Loading, Login, Proof, Reader, Reading, Saving, Trust, Writing,
 };
 use oxiflipper_nfc::air::{Harm, meet};
-use oxiflipper_nfc::file::load;
+use oxiflipper_nfc::file::{load, save};
 use oxiflipper_nfc::{Card as _, Checksum, Cycles, Dialog, Frame, Protocol, Reply, Technology, Trouble};
 use proptest::prelude::*;
 
@@ -238,6 +238,30 @@ fn any_one_frame_can_be_lost_in_a_login() {
     }
 }
 
+/// A card that did it and was not heard refuses the same proof, and has the data.
+#[test]
+fn any_one_frame_can_be_lost_in_a_writing() {
+    let from = lite(LITE_S, [1; 8]);
+    for lost in 0..80 {
+        let mut on = lite(LITE_S, [2; 8]);
+        let mut chip = Chip::new(&mut on, 7);
+        for at in 0..3 {
+            assert_eq!(write(&mut chip, LiteBlock::Pad(at), [9; 16], None), [0, 0]);
+        }
+        chip.field_lost();
+        let mut count = 0;
+        let reader = talk(Reader::new(Writing::new(&from, Some(LOGIN))), &mut chip, |_| {
+            count += 1;
+            if count == lost { Harm::Lose } else { Harm::None }
+        });
+        let outcome = reader.dialog().outcome();
+        assert_eq!((reader.result(), outcome.failed, outcome.first), (Some(Ok(())), 0, None), "without {lost}");
+        for at in 0..3 {
+            assert_eq!(data(chip.card(), LiteBlock::Pad(at)), [at + 1; 16], "without {lost}");
+        }
+    }
+}
+
 /// Whoever knows the old key gives a new one to a card that is closed, when its maker allowed that.
 #[test]
 fn a_closed_card_can_take_a_new_key() {
@@ -383,6 +407,118 @@ fn one_of_two_cards_is_read() {
     assert!(firsts[0] > 50 && firsts[1] > 50, "{firsts:?}");
 }
 
+fn text(card: &Card) -> String {
+    let saving = Saving::new(card);
+    let mut writer = save(&saving);
+    let mut text = Vec::new();
+    let mut piece = [0; 64];
+    loop {
+        match writer.fill(&mut piece) {
+            0 => return String::from_utf8(text).expect("a file is text"),
+            count => text.extend_from_slice(&piece[..count]),
+        }
+    }
+}
+
+/// Says no more than the card has, and is only called whole when it is all of it. The file says the same.
+fn check(card: &Card, known: &Card) {
+    let again = opened(&text(card));
+    assert_eq!(text(&again), text(card));
+    assert_eq!(again.is_whole(), card.is_whole());
+    if !card.is_whole() {
+        return;
+    }
+    // These are not said, or another one after a login.
+    let is_own = |block: &LiteBlock| {
+        !matches!(block, LiteBlock::Ck | LiteBlock::MacA | LiteBlock::Rc | LiteBlock::Wcnt | LiteBlock::State)
+    };
+    for block in LiteBlock::all().filter(is_own) {
+        assert_eq!(card.block(block), known.block(block), "{block}");
+    }
+    let of = |card: &Card| {
+        let systems = card.systems().map(|system| (system.code, system.nodes().count(), system.blocks().count()));
+        systems.collect::<Vec<_>>()
+    };
+    assert_eq!(of(card), of(known));
+}
+
+/// This many answers to a command are broken.
+fn broken(command: u8, mut count: usize) -> impl FnMut(&Frame) -> Harm {
+    move |frame| {
+        if count == 0 || frame.bytes().get(1) != Some(&(command + 1)) {
+            return Harm::None;
+        }
+        count -= 1;
+        Harm::Break
+    }
+}
+
+/// A card that does not know the question is silent. One that is not has a list, even if nobody understands it.
+#[test]
+fn a_card_with_two_systems_is_none_with_one() {
+    for (count, systems) in [(5, 2), (6, 1)] {
+        let mut theirs = standard();
+        let known = theirs.clone();
+        let mut card = Room::new();
+        let reader = Reader::new(Reading::new(&mut card));
+        let reader = talk(reader, &mut Chip::new(&mut theirs, 7), broken(0x0C, count));
+        assert_eq!(reader.result(), Some(Ok(())));
+        assert_eq!((card.systems().count(), card.is_whole()), (systems, systems == 2));
+        check(&card, &known);
+    }
+}
+
+#[test]
+fn what_is_refused_after_a_lost_login_is_not_known() {
+    let mut theirs = lite(LITE_S, [1; 8]);
+    let mut chip = Chip::new(&mut theirs, 7);
+    // Block 5 is only for who is logged in.
+    let closed = first(&[0xFF, 0xFF, 0xFF, 0x00, 0x07, 0x00, 0x20]);
+    assert_eq!(write(&mut chip, LiteBlock::Mc, closed, None), [0, 0]);
+    for (count, status) in [(5, Some([0, 0])), (100, None)] {
+        chip.field_lost();
+        let mut card = Room::new();
+        let reader = Reader::new(Reading::with(&mut card, Some(LOGIN)));
+        let reader = talk(reader, &mut chip, broken(0x08, count));
+        assert_eq!(reader.result(), Some(Ok(())));
+        assert_eq!(card.block(LiteBlock::Pad(5)).map(|block| block.status), status, "{count} losses");
+        assert_eq!(card.is_whole(), status.is_some());
+    }
+}
+
+/// A file has two digits for the number of a block, and a card can have more.
+#[test]
+fn a_service_with_more_blocks_than_a_file_can_say_is_not_whole() {
+    for count in [255, 256] {
+        let start = "Filetype: Flipper NFC device\nVersion: 4\nDevice type: FeliCa\nUID: 01 01 02 03 04 05 06 07\n\
+            Data format version: 2\nManufacture id: 01 01 02 03 04 05 06 07\n\
+            Manufacture parameter: 01 20 00 00 00 00 00 00\nSystem found: 1\nSystem 00: 0003\nArea found: 0\n\
+            Service found: 1\nService 000: | Code 008B |\n";
+        let blocks = (0..count).map(|at| {
+            format!("Block {at:04X}: | Service code 008B | Block index {at:02X} | Data: {} |\n", hex(&[at as u8; 16]))
+        });
+        let file = [start.to_string(), format!("Public blocks read: {count}\n")].into_iter().chain(blocks);
+        let (mut theirs, mut card) = (Card::<[u8; 6000]>::new(), Card::<[u8; 6000]>::new());
+        load(file.collect::<String>().as_bytes(), Protocol::Felica, &mut Loading::new(&mut theirs))
+            .expect("it is right");
+        let reader = talk(Reader::new(Reading::new(&mut card)), &mut Chip::new(&mut theirs, 7), |_| Harm::None);
+        assert_eq!(reader.result(), Some(Ok(())));
+        assert_eq!((card.systems().flat_map(|system| system.blocks()).count(), card.is_whole()), (count, count == 255));
+    }
+}
+
+/// No card should have two, and nobody stops one that does.
+#[test]
+fn two_services_with_one_code_stay_two() {
+    let mut file = text(&standard());
+    file = file.replace("Code 1008", "Code 008B");
+    let public = file.find("System 01").expect("it has two");
+    file.insert_str(public, "Services not read: 008B 008B\n");
+    let card = opened(&file);
+    assert_eq!(text(&opened(&text(&card))), text(&card));
+    assert_eq!(card.systems().map(|system| system.unread().count()).collect::<Vec<_>>(), [2, 0]);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(1000))]
 
@@ -421,6 +557,34 @@ proptest! {
             for block in ours.blocks() {
                 prop_assert!(theirs.blocks().any(|other| other == block));
             }
+        }
+    }
+
+    /// What is called whole is all that the card has. The harms are fewer than the times that a question is asked: nobody
+    /// can tell a card that is silent from one of which every answer is lost.
+    #[test]
+    fn a_loss_is_no_answer(
+        is_lite: bool,
+        has_key: bool,
+        harms in prop::collection::vec((0..120_usize, harm()), 0..6),
+        leaves in prop::option::of(0..120_usize),
+    ) {
+        let mut theirs = if is_lite { lite(LITE_S, [1; 8]) } else { standard() };
+        let known = theirs.clone();
+        let mut chip = Chip::new(&mut theirs, 7);
+        let mut card = Room::new();
+        let mut at = 0;
+        let reader = Reader::new(Reading::with(&mut card, has_key.then_some(LOGIN)));
+        let reader = talk(reader, &mut chip, |_| {
+            at += 1;
+            if leaves.is_some_and(|leaves| at > leaves) {
+                return Harm::Lose;
+            }
+            harms.iter().find(|(place, _)| *place == at).map_or(Harm::None, |(_, harm)| *harm)
+        });
+        let is_found = reader.identity().is_some();
+        if is_found {
+            check(&card, &known);
         }
     }
 

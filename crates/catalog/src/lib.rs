@@ -20,7 +20,7 @@ oxiflipper_ui::areas! {
     computer: Computer = oxiflipper_area_computer::Computer, begun;
     login: Login = oxiflipper_area_login::Login, begun;
     pins: Pins = oxiflipper_area_pins::Pins, begun;
-    scripts: Scripts = oxiflipper_area_scripts::Scripts;
+    scripts: Scripts = oxiflipper_area_scripts::Scripts, begun;
     mods: Mods = oxiflipper_area_mods::Mods, begun;
     find: Find = oxiflipper_area_find::Find, begun;
     look: Look = oxiflipper_area_look::Look, begun;
@@ -33,8 +33,38 @@ oxiflipper_ui::areas! {
 }
 
 pub use oxiflipper_area_pins::TvColors;
+use oxiflipper_ports::Uart;
 
 /// The colors that go out with each picture of the display, for the TV of a Video Game Module.
 pub fn tv_colors<M: oxiflipper_ui::Memory>(system: &System<M>, look: &oxiflipper_ui::settings::Look) -> TvColors {
     oxiflipper_area_pins::ForTv::tv_colors(&system.options.pins, look)
+}
+
+/// For the works that tell what they find while they go on.
+#[cfg(feature = "begun")]
+mod told {
+    use super::Found;
+
+    impl From<oxiflipper_area_files::Found> for Found {
+        fn from(found: oxiflipper_area_files::Found) -> Self {
+            Self::Files(found)
+        }
+    }
+
+    impl From<oxiflipper_area_login::Found> for Found {
+        fn from(found: oxiflipper_area_login::Found) -> Self {
+            Self::Login(found)
+        }
+    }
+
+    impl From<oxiflipper_area_diagnostics::Found> for Found {
+        fn from(found: oxiflipper_area_diagnostics::Found) -> Self {
+            Self::Diagnostics(found)
+        }
+    }
+}
+
+/// Where the device waits for a module to call. It does not when the person turned that off.
+pub fn waits_for_modules_on<M: oxiflipper_ui::Memory>(system: &System<M>) -> Option<Uart> {
+    oxiflipper_area_pins::ForModules::waits_on(&system.options.pins)
 }

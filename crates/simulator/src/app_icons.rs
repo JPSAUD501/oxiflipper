@@ -10,7 +10,9 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{App, Both, Group, Language};
 
-use crate::{gallery, sheet::Sheet};
+use oxiflipper_pictures::Sheet;
+
+use crate::gallery;
 
 struct Entry {
     name: Both<&'static str>,

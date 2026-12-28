@@ -8,10 +8,12 @@ use oxiflipper_files::Fault;
 use oxiflipper_old_settings::{File as OldFile, Reading as OldReading, Unusable};
 use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_storage::Error;
+use oxiflipper_update::{OWN, OwnCheck};
 
 use crate::{
     Choices, Desk, Offer, Shared, Which, aside,
-    kept::{Asks, Short},
+    form::{FORM, PIECE, Piece},
+    kept::{Asks, Short, Whose},
     shared::{self, ROOM},
 };
 
@@ -91,7 +93,10 @@ impl Choices {
         if why != Why::Changed {
             region(files, says).await?;
             move_old_names(files, says).await?;
-            self.read_old(files, why, says).await?;
+            // What a copy has of ours is all that was set then, and the files of Momentum beside it are older.
+            if !self.read_own(files, why, says).await? {
+                self.read_old(files, why, says).await?;
+            }
         }
         for which in Which::ALL {
             self.share(files, which, says).await?;
@@ -99,9 +104,53 @@ impl Choices {
         Ok(())
     }
 
+    /// Takes what a copy had of the settings of this firmware, once it came back, and goes on with it for as long as it has
+    /// something to ask. It says whether it is this file that counts.
+    async fn read_own(&self, files: &mut Files<'_>, why: Why, says: Says<'_>) -> Result<bool, Error> {
+        let rest = self.kept.borrow().asks.filter(|asks| matches!(asks.of, Whose::Own(_)) && why != Why::Restored);
+        if why != Why::Restored && rest.is_none() {
+            return Ok(false);
+        }
+        let (mut check, mut short) = (OwnCheck::new(), Short::new());
+        let mut add = |piece: &[u8]| {
+            check.add(piece);
+            short.add(piece);
+        };
+        match usable(OWN, each_piece(files, OWN, &mut add).await, says)? {
+            Some(true) => {}
+            is_there => return Ok(is_there.is_none()),
+        }
+        let Ok(value) = check.finish() else { return failed(OWN, Error::Damaged, says).map(|()| true) };
+        let of = Whose::own(short.sum());
+        if rest.is_some_and(|rest| rest.of != of) {
+            return Ok(false);
+        }
+        self.offer(Offer::Begins { asks: rest.unwrap_or(Asks { answered: 0, of }), is_rest: rest.is_some() }).await;
+        let mut file = files.open(on_card(OWN)?).await?;
+        let mut at = value.start;
+        let mut form = [0];
+        files.read(&mut file, at, &mut form).await?;
+        let is_text = at < value.end && form != [FORM];
+        at += u64::from(form == [FORM]);
+        while at < value.end {
+            let mut piece = Piece { is_text, bytes: [0; PIECE], length: 0 };
+            let left = (value.end - at).min(PIECE as u64) as usize;
+            piece.length = files.read(&mut file, at, &mut piece.bytes[..left]).await?;
+            piece.end_with_a_whole_one();
+            if piece.length == 0 {
+                break;
+            }
+            at += piece.length as u64;
+            self.offer(Offer::Own(piece)).await;
+        }
+        self.offer(Offer::OwnEnds).await;
+        Ok(true)
+    }
+
     /// Goes through the files of old settings when that was never done, and again for as long as they have something to ask.
     async fn read_old(&self, files: &mut Files<'_>, why: Why, says: Says<'_>) -> Result<(), Error> {
-        let (taken, asks) = (self.kept.borrow().old, self.kept.borrow().asks);
+        let taken = self.kept.borrow().old;
+        let asks = self.kept.borrow().asks.filter(|asks| matches!(asks.of, Whose::Old { .. }));
         let is_restored = why == Why::Restored;
         if taken.is_some() && asks.is_none() && !is_restored {
             return Ok(());
@@ -120,7 +169,7 @@ impl Choices {
         }
         let rest = asks.filter(|_| is_the_same);
         self.offer(Offer::Begins {
-            asks: rest.unwrap_or(Asks { answered: 0, wins: is_restored }),
+            asks: rest.unwrap_or(Asks { answered: 0, of: Whose::Old { wins: is_restored } }),
             is_rest: rest.is_some(),
         })
         .await;

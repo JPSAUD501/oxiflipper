@@ -4,9 +4,11 @@ use core::cell::Cell;
 use core::ops::ControlFlow;
 use oxiflipper_stays::Stays;
 
-use oxiflipper_design::{Line, free_name};
+use oxiflipper_design::{Line, free_name, is_same_name};
 use oxiflipper_ports::{Files, Path};
 use oxiflipper_storage::{Error, Info, Place};
+
+use crate::{copy::HALF, trash::FOLDER};
 
 /// The path of something in a folder. There is none when it is longer than a path can be.
 pub fn join(folder: &str, name: &str) -> Option<Line> {
@@ -17,6 +19,17 @@ pub fn join(folder: &str, name: &str) -> Option<Line> {
 /// The folder that something is in, and its name there.
 pub fn split(path: &str) -> (&str, &str) {
     path.rsplit_once('/').unwrap_or(("", path))
+}
+
+/// Whether a path is this one, or of something in it. The card takes large and small letters for the same.
+pub fn is_in(path: &str, folder: &str) -> bool {
+    let mut names = path.split('/');
+    folder.split('/').all(|folder| names.next().is_some_and(|name| is_same_name(name, folder)))
+}
+
+/// Whether two paths lead to the same thing.
+pub fn is_same(one: &str, other: &str) -> bool {
+    is_in(one, other) && is_in(other, one)
 }
 
 /// The files of one thing: this one, and then the others beside it whose names have the other ends. One whose path would
@@ -149,6 +162,7 @@ impl Walk {
         }
     }
 
+    /// When a folder cannot be read, that is what [`path`](Self::path) is, and who can do without it goes on after it.
     pub async fn next(&mut self, files: &mut Files<'_>) -> Result<Option<Seen>, Error> {
         let from = match core::mem::replace(&mut self.next, Next::Over) {
             Next::Over => return Ok(None),
@@ -161,25 +175,25 @@ impl Walk {
             Next::Out => {
                 let (folder, name) = split(self.path.as_str());
                 let (folder, name) = (Line::of(folder), Line::of(name));
+                self.path = folder;
+                self.next = Next::Out;
                 let mut is_past = false;
-                let place = files.list(Path::named(folder.as_str())?, Place::START, |listed| {
+                let place = files.list(Path::named(self.path.as_str())?, Place::START, |listed| {
                     if is_past {
                         return ControlFlow::Break(());
                     }
                     is_past = listed.name == name.as_str();
                     ControlFlow::Continue(())
                 });
-                let place = place.await?;
-                self.path = folder;
-                place
+                place.await?
             }
         };
+        self.next = Next::Out;
         let found = match from {
             Some(place) => first(files, self.path.as_str(), place).await?,
             None => (None, None),
         };
         let (Some(First { name, is_cut, info }), next) = found else {
-            self.next = Next::Out;
             return Ok(Some(Seen::Left));
         };
         let length = self.path.as_str().len();
@@ -195,6 +209,11 @@ impl Walk {
         self.next = Next::After(length, next);
         Ok(Some(Seen::File(info)))
     }
+}
+
+/// Whether it is a folder that the device keeps on the card for itself, and that nobody means who means the whole card.
+pub(crate) fn is_ours(folder: &str) -> bool {
+    [HALF, FOLDER].contains(&folder)
 }
 
 /// How much something is, with all that is in it. A folder does not count itself.
@@ -218,7 +237,9 @@ pub async fn measure(files: &mut Files<'_>, path: &str, each: &mut dyn FnMut(&Me
     let mut walk = Walk::new(Line::whole(path).ok_or(Error::BadName)?);
     while let Some(seen) = walk.next(files).await? {
         let (Seen::File(info) | Seen::Folder(info) | Seen::TooLong(info)) = seen else { continue };
-        if info.is_folder {
+        if matches!(seen, Seen::Folder(_)) && is_ours(walk.path()) {
+            walk.skip();
+        } else if info.is_folder {
             all.folders += 1;
         } else {
             all.bytes = all.bytes.saturating_add(info.size);

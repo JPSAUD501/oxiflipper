@@ -9,7 +9,7 @@ use oxiflipper_catalog::{System, Work};
 pub use oxiflipper_catalog::Areas;
 use oxiflipper_ui::{Ending, Order, oxi::ProblemCode};
 
-use crate::{ports::given::Given, rooms::Rooms};
+use crate::{header::serial::Which, ports::given::Given, rooms::Rooms};
 
 pub type App = System<Rooms>;
 
@@ -19,6 +19,11 @@ pub const FACTS: usize = 4;
 pub const SIDES: usize = 0;
 
 pub type Running<'f> = oxiflipper_foreman::Running<'f, Areas, FACTS>;
+
+/// The port of the header where a module may say that it is there, as the person chose.
+pub fn waits_for_modules_on(app: &App) -> Option<Which> {
+    oxiflipper_catalog::waits_for_modules_on(app).map(Which::from)
+}
 
 /// Does it with what the device has, until it is done or [`Running::stop`] says so. What it opens is at rest when this
 /// ends, also when it is dropped halfway.

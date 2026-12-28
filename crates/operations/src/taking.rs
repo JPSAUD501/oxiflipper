@@ -1,7 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Needs;
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Operation, Page, Wrong};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Ends, Hears, List, Next, Operation, Page, Wrong,
+};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use crate::station::{Does, Station};
@@ -13,6 +15,11 @@ const LOOK_EVERY: u64 = 50;
 pub trait Takes: Commands {
     /// There is nothing to take for what only says something, or reads files.
     fn needs(run: &Self::Run) -> Option<Needs>;
+
+    /// Whether it goes on with what the last one left on, as [`Next::Keeps`] says. Any other command ends that.
+    fn goes_on(_: &Self::Run) -> bool {
+        false
+    }
 }
 
 /// The commands of an area, each with its job: it is over before the next prompt, and why it failed is said when the
@@ -31,6 +38,10 @@ impl<'s, 't, W, F, C> Taking<'s, 't, W, F, C> {
 impl<W: Does, F, C: Takes> Takes for Taking<'_, '_, W, F, C> {
     fn needs(run: &C::Run) -> Option<Needs> {
         C::needs(run)
+    }
+
+    fn goes_on(run: &C::Run) -> bool {
+        C::goes_on(run)
     }
 }
 
@@ -55,6 +66,10 @@ impl<W: Does, F, C: Takes> Commands for Taking<'_, '_, W, F, C> {
         C::hears(run)
     }
 
+    fn ends(run: &C::Run) -> Ends {
+        C::ends(run)
+    }
+
     async fn next(&mut self, run: &mut C::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let next = self.commands.next(run, Around { now, heard, page }).await;
@@ -64,7 +79,7 @@ impl<W: Does, F, C: Takes> Commands for Taking<'_, '_, W, F, C> {
             return Next::Done;
         }
         match next {
-            Next::Done | Next::Keeps => {
+            Next::Done | Next::Unknown => {
                 self.station.finish().await;
                 next
             }
@@ -84,6 +99,7 @@ impl<W: Does, F, C: Takes> Commands for Taking<'_, '_, W, F, C> {
 
     async fn release(&mut self) {
         self.commands.release().await;
+        self.station.finish().await;
     }
 }
 

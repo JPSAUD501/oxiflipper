@@ -7,17 +7,19 @@
 
 use core::{alloc::Layout, mem::MaybeUninit};
 
-use oxiflipper_packages::{Last, OnCard, Place, Ports, Stayed, Weighed, Yes, hand_over, told, untold, weigh};
+use oxiflipper_packages::{Last, OnCard, Own, Place, Ports, Stayed, Weighed, Yes, hand_over, told, untold, weigh};
 use oxiflipper_ports::Card;
+use oxiflipper_rescue::{Journal, Page, Torn};
 use oxiflipper_storage::Error;
 use oxiflipper_update::Workspace;
 
 use super::{battery::Kept, clock::Ticking, machine::Machine};
-use crate::arena::Arena;
+use crate::{arena::Arena, flash};
 
 /// As the [`Machine`], it is for one job at a time.
 pub struct Updates {
     machine: &'static Machine,
+    own: Own<'static>,
     arena: &'static Arena,
 }
 
@@ -31,13 +33,13 @@ pub enum Unweighed {
 }
 
 impl Updates {
-    pub const fn new(machine: &'static Machine, arena: &'static Arena) -> Self {
-        Self { machine, arena }
+    pub const fn new(machine: &'static Machine, own: Own<'static>, arena: &'static Arena) -> Self {
+        Self { machine, own, arena }
     }
 
     /// For what `crates/packages` does without the memory, such as finding the packages.
     pub fn ports<'p>(&self, card: &'p dyn Card) -> Ports<'p> {
-        Ports { card, clock: &Ticking, battery: &Kept, machine: self.machine, parts: &[] }
+        Ports { card, clock: &Ticking, battery: &Kept, machine: self.machine, parts: &[], own: self.own }
     }
 
     /// Reads all of a package, and writes nothing. It tells how many kilobytes it read, and of how many.
@@ -56,7 +58,9 @@ impl Updates {
 
     /// How the last update ended, when nobody told the person yet.
     pub async fn untold(&self, card: &dyn Card) -> Result<Option<Last>, Error> {
-        untold(&mut OnCard::new(card, None), self.ports(card).machine.chip()).await
+        let read = |page: Page, from: usize, into: &mut [u8]| flash::look(page, from, into).map_err(|_| Torn);
+        let journal = Journal::read_with(read);
+        untold(&mut OnCard::new(card, None), self.ports(card).machine.chip(), journal.state()).await
     }
 
     /// The person knows it now.

@@ -374,9 +374,9 @@ async fn pass(from: &mut Reader<'_>, to: &mut Writer<'_>) -> Result<(), Gone> {
 /// An A whenever the lamps change.
 async fn type_until_caps_lock(mut keyboard: Keyboard<'_>) {
     keyboard.line().here().await;
-    let mut lamps = keyboard.lamps();
+    let mut lamps = keyboard.lamps().unwrap_or_default();
     while !lamps.caps_lock {
-        lamps = keyboard.lamps_other_than(lamps).await;
+        lamps = keyboard.lamps_other_than(Some(lamps)).await;
         let _: Result<(), Unsent> = press_and_release(&mut keyboard).await;
     }
 }

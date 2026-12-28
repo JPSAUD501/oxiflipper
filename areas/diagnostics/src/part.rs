@@ -6,11 +6,11 @@
 use core::marker::PhantomData;
 
 use oxiflipper_design::{Icon, Key, Signal, Text, Touch, View};
-use oxiflipper_ports::bench::{Refused, Wrong};
+use oxiflipper_ports::bench::{self, Refused};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
     Around, At, Both, CardTrouble, Change, Door, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step,
-    To, Told, words::common,
+    To, Told, Wrong, words::common,
 };
 
 use crate::{
@@ -42,7 +42,7 @@ pub(crate) trait Scenes {
         request: &Request<'_>,
         around: &Around<'_, '_, Options>,
         screen: &mut Screen,
-    ) -> Result<(Place, Option<u32>), ProblemCode>;
+    ) -> Result<(Place, Option<u32>), Wrong>;
 }
 
 /// The door of a part.
@@ -64,7 +64,7 @@ const USED_BY: Both = Both("{} is using it", "{} está usando");
 fn why(problem: &Problem, language: Language) -> (Both, Text<64>) {
     let said = match &problem.refused {
         Some(Refused::Busy(who)) if !who.as_str().is_empty() => fill(USED_BY.of(language), &[&who.as_str()]),
-        Some(Refused::Wrong(Wrong { what, measured, expected })) => {
+        Some(Refused::Wrong(bench::Wrong { what, measured, expected })) => {
             let number = |number: &u32| Text::<12>::from_format(format_args!("{number:02X}"));
             let (measured, expected) = (number(measured), number(expected));
             fill(WRONG.of(language), &[&what.as_str(), &measured.as_str(), &expected.as_str()])
@@ -179,8 +179,14 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         let change = match told {
             Told::Progress { done, total } => area.act::<S, _>(Change::Stay, |page| page.progress(done, total)),
             Told::Found(found) => {
-                if let Found::Refused(why) = &found {
-                    area.refused = Some(why.clone());
+                match &found {
+                    Found::Refused(why) => area.refused = Some(why.clone()),
+                    Found::Cable(look) => {
+                        if let Some(who) = &look.user {
+                            around.is_held_by(who.as_str());
+                        }
+                    }
+                    _ => {}
                 }
                 area.act::<S, _>(Change::Stay, |page| page.found(found, around))
             }
@@ -233,7 +239,7 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
         request: &Request<'_>,
         around: &mut Around<'_, '_, Options>,
     ) -> Result<(), ProblemCode> {
-        (area.place, area.limit) = S::ask(request, around, &mut area.screen)?;
+        (area.place, area.limit) = S::ask(request, around, &mut area.screen).map_err(|wrong| around.refuses(wrong))?;
         area.root = area.place;
         Ok(())
     }

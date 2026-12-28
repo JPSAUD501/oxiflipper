@@ -9,7 +9,7 @@ use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, RadioListen, RadioListenResult, RadioPath, RadioSend, RadioSendPattern, RadioSendResult,
     RadioSendSays, RadioUsed,
 };
-use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, words::common};
+use oxiflipper_ui::{Around, Both, Change, Ending, Nature, Shown, Sight, Stays, Wrong, words::common};
 
 use crate::{
     GOT_IT, Give, Options, Place, Screen, What,
@@ -203,21 +203,21 @@ impl Subghz {
         }
     }
 
-    pub fn listen(asked: &RadioListen) -> Result<Self, ProblemCode> {
+    pub fn listen(asked: &RadioListen) -> Result<Self, Wrong> {
         let test = if asked.counts_packets { Test::Packets } else { Test::Carrier };
         Ok(Self { does: Does::Listens, test, ..Self::asked(asked.radio, asked.kilohertz, asked.antenna)? })
     }
 
-    pub fn send(asked: &RadioSend) -> Result<Self, ProblemCode> {
+    pub fn send(asked: &RadioSend) -> Result<Self, Wrong> {
         let test = match asked.says {
             RadioSendSays::Carrier => Test::Carrier,
             RadioSendSays::Packets => Test::Packets,
             RadioSendSays::Code => Test::Code,
-            RadioSendSays::Hopping => return Err(ProblemCode::Unsupported),
+            RadioSendSays::Hopping => return Err(ProblemCode::Unsupported.into()),
         };
         let code = if asked.code == 0 { CODES[0] } else { asked.code };
         if code > 0x00FF_FFFF {
-            return Err(ProblemCode::Invalid);
+            return Err(Wrong::value("code"));
         }
         Ok(Self {
             does: Does::Sends,
@@ -228,10 +228,10 @@ impl Subghz {
         })
     }
 
-    fn asked(radio: RadioUsed, kilohertz: u32, path: RadioPath) -> Result<Self, ProblemCode> {
+    fn asked(radio: RadioUsed, kilohertz: u32, path: RadioPath) -> Result<Self, Wrong> {
         let kilohertz = if kilohertz == 0 { FREQUENCIES[FIRST] } else { kilohertz };
         if !is_reached(kilohertz) {
-            return Err(ProblemCode::Invalid);
+            return Err(Wrong::value("kilohertz"));
         }
         let is_outside = radio == RadioUsed::SubghzOutside;
         Ok(Self { kilohertz, path: path as usize, is_outside, is_asked: true, ..Self::new(0) })
@@ -583,18 +583,18 @@ impl Bluetooth {
         }
     }
 
-    pub fn listen(asked: &RadioListen) -> Result<Self, ProblemCode> {
+    pub fn listen(asked: &RadioListen) -> Result<Self, Wrong> {
         let test = if asked.counts_packets { BluetoothTest::Packets } else { BluetoothTest::Carrier };
         let channel = Self::channel(asked.channel)?;
         Ok(Self { does: Does::Listens, test, channel, is_fast: asked.is_fast, ..Self::ready() })
     }
 
-    pub fn send(asked: &RadioSend) -> Result<Self, ProblemCode> {
+    pub fn send(asked: &RadioSend) -> Result<Self, Wrong> {
         let test = match asked.says {
             RadioSendSays::Carrier => BluetoothTest::Carrier,
             RadioSendSays::Hopping => BluetoothTest::Hopping,
             RadioSendSays::Packets => BluetoothTest::Packets,
-            RadioSendSays::Code => return Err(ProblemCode::Unsupported),
+            RadioSendSays::Code => return Err(ProblemCode::Unsupported.into()),
         };
         let pattern = match asked.pattern {
             RadioSendPattern::Prbs9 => 0,
@@ -605,14 +605,14 @@ impl Bluetooth {
             RadioSendPattern::Zeros => 5,
         };
         let channel = Self::channel(asked.channel)?;
-        let power = POWERS.iter().position(|power| u32::from(*power) == asked.power).ok_or(ProblemCode::Invalid)?;
+        let power = POWERS.iter().position(|power| u32::from(*power) == asked.power).ok_or(Wrong::value("power"))?;
         let is_fast = asked.is_fast;
         let (does, air) = (Does::Sends, Air::of(Does::Sends));
         Ok(Self { does, air, test, channel, power, pattern, is_fast, ..Self::ready() })
     }
 
-    fn channel(channel: u32) -> Result<usize, ProblemCode> {
-        usize::try_from(channel).ok().filter(|channel| *channel < CHANNELS).ok_or(ProblemCode::Invalid)
+    fn channel(channel: u32) -> Result<usize, Wrong> {
+        usize::try_from(channel).ok().filter(|channel| *channel < CHANNELS).ok_or(Wrong::value("channel"))
     }
 
     /// The radio itself says when it cannot.

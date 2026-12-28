@@ -8,7 +8,7 @@ use core::task::Poll;
 
 use oxiflipper_app::Needs;
 use oxiflipper_console::{
-    Arguments, Around, Command, Effect, Heard, Hears, LONGEST_LINE, Next, Operation, Page, Wrong,
+    Arguments, Around, Command, Effect, Ends, Heard, Hears, LONGEST_LINE, Next, Operation, Page, Wrong,
 };
 
 use crate::{Errands, Takes};
@@ -19,7 +19,23 @@ pub(crate) struct Called {
     pub effect: Effect,
     pub needs_yes: Option<Operation>,
     pub hears: Hears,
+    pub ends: Ends,
     pub needs: Option<Needs>,
+    /// It goes on with what the last one left on.
+    pub goes_on: bool,
+}
+
+impl Called {
+    fn of<C: Takes>(run: &C::Run) -> Self {
+        Self {
+            effect: C::effect(run),
+            needs_yes: C::needs_yes(run),
+            hears: C::hears(run),
+            ends: C::ends(run),
+            needs: C::needs(run),
+            goes_on: C::goes_on(run),
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -35,7 +51,7 @@ enum Said {
     Called(Called),
     /// What is wrong with the arguments is on the paper.
     Wrong,
-    Next(Next, Hears),
+    Next(Next, Called),
     Done,
     /// There is nobody who could do it.
     Nobody,
@@ -79,6 +95,8 @@ impl Paper {
                 return;
             }
             Wrong::Argument(name, usage) => (name, usage),
+            // Each of these commands has a name.
+            Wrong::Unknown => return,
         };
         const ILLEGAL: &str = ": illegal option -- ";
         let before = name.len() + ILLEGAL.len();
@@ -134,8 +152,8 @@ impl Meeting {
         }
     }
 
-    /// The next piece of the answer, and what the command hears from here on.
-    pub async fn next(&self, around: Around<'_, '_>, hears: Hears) -> Result<(Next, Hears), Nobody> {
+    /// The next piece of the answer, and how the command is from here on.
+    pub async fn next(&self, around: Around<'_, '_>, hears: Hears) -> Result<(Next, Called), Nobody> {
         let Around { now, heard, page } = around;
         // What is typed ahead stays with the command line.
         let takes = hears == Hears::All;
@@ -146,9 +164,9 @@ impl Meeting {
         if takes {
             *heard = core::mem::take(&mut *self.heard.borrow_mut());
         }
-        let Said::Next(next, hears) = said else { return Err(Nobody) };
+        let Said::Next(next, called) = said else { return Err(Nobody) };
         self.print(page);
-        Ok((next, hears))
+        Ok((next, called))
     }
 
     pub fn print(&self, page: &mut Page<'_>) {
@@ -171,15 +189,7 @@ impl Meeting {
         self.errands
             .run(async |ask| match ask {
                 Ask::Read => match self.start(commands).await {
-                    Some(started) => {
-                        let started = run.insert(started);
-                        Said::Called(Called {
-                            effect: C::effect(started),
-                            needs_yes: C::needs_yes(started),
-                            hears: C::hears(started),
-                            needs: C::needs(started),
-                        })
-                    }
+                    Some(started) => Said::Called(Called::of::<C>(run.insert(started))),
                     None => Said::Wrong,
                 },
                 Ask::Next(now) => {
@@ -188,7 +198,7 @@ impl Meeting {
                     let mut page = paper.page();
                     let next = commands.next(run, Around { now, heard, page: &mut page }).await;
                     paper.length = page.len();
-                    Said::Next(next, C::hears(run))
+                    Said::Next(next, Called::of::<C>(run))
                 }
                 Ask::Stop => {
                     if let Some(run) = &mut run {

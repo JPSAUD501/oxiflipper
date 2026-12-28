@@ -11,6 +11,7 @@ use oxiflipper_console::Effect;
 use oxiflipper_device::contacts::{self, ContactCommands, Contacts, KeyKind, NotWritten, Run};
 use oxiflipper_ibutton::{Cyfral, Dallas, Key, Metakom, Model, Protocol, Rom};
 use oxiflipper_ports::{Card, Clock, Contact, Files, Permit, Power, Supply};
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, Told};
 
 use crate::{
@@ -69,14 +70,23 @@ impl<'s> ContactsDoor<'s> {
     }
 
     /// The next thing that is worth a word. A key that says a wrong number, or that was not there in time, ends a job and
-    /// not the command, so the job begins again.
+    /// not the command, so the job begins again. What else fails would only fail again, and ends the command.
     fn look(&mut self) -> Option<Touched> {
         loop {
             match self.station.look()? {
                 Came::Fact(touched) => return Some(touched),
                 Came::Progress(_) => {}
                 Came::Over(Ending::Stopped) => return None,
-                Came::Over(_) => self.station.start(self.work.clone()?),
+                Came::Over(Ending::Done | Ending::Failed(ProblemCode::NotFound | ProblemCode::Invalid)) => {
+                    self.station.start(self.work.clone()?);
+                }
+                Came::Over(ending) => {
+                    // Without a work what there was to say was said.
+                    if self.work.take().is_some() {
+                        self.station.failed(ending);
+                    }
+                    return None;
+                }
             }
         }
     }

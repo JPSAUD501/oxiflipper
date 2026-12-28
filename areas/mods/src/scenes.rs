@@ -50,9 +50,11 @@ fn snake() -> About {
         bytes: 42 << 10,
         file_bytes: Some(1_300_000),
         folder: Text::of("snake"),
+        before: None,
         rights,
         wiring: Wiring::default(),
         transmits: false,
+        is_for_fun: true,
         made_for: Text::of("0.4"),
         here: Text::of("0.3"),
         license: Text::of("GPL-3.0"),
@@ -68,6 +70,7 @@ fn remote() -> About {
         name: Text::of("Fan Remote"),
         purpose: Text::of("Turns a ceiling fan on and off"),
         transmits: true,
+        is_for_fun: false,
         path: Text::of("/ext/apps/Sub-GHz/Fan Remote.oxi"),
         ..snake()
     }
@@ -82,6 +85,7 @@ fn plain() -> About {
         file_bytes: None,
         folder: Text::default(),
         rights: Rights::default(),
+        is_for_fun: false,
         wiring: Wiring { bus: Some(Bus::Serial), pins: [13, 14, 0, 0, 0, 0] },
         path: Text::of("/ext/apps/GPIO/GPS Speedometer.oxi"),
         ..snake()
@@ -146,6 +150,11 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     let unknown = |selected| Screen::Unknown { under, selected };
     give("", at(plain(), unknown(0)));
     give("transmits", at(About { trust: Trust::Unknown, ..remote() }, unknown(1)));
+    let newer = |name, selected| {
+        at(About { trust: Trust::Unknown, before: Some(Text::of(name)), ..snake() }, Screen::Newer { under, selected })
+    };
+    give("", newer("Snake", 0));
+    give("long", newer("GPS Speedometer", 1));
     give("", at(remote(), Screen::Transmits { under }));
     let opening = Screen::Opening { under, what: What::Key(snake().key), how: How::Asking };
     give("", at(snake(), opening));

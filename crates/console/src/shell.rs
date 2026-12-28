@@ -10,7 +10,7 @@ use crate::{
     Effect, Operation,
     console::{Console, EVERY, RED, RESET},
     heard::Heard,
-    table::{Around, Command, Commands, Hears, List, Next, Wrong},
+    table::{Around, Command, Commands, Ends, Hears, List, Next, Wrong},
 };
 
 /// Nothing is said before this. qFlipper opens the port and closes it at once, and then opens it again.
@@ -22,6 +22,7 @@ const SENT_WITHIN: u64 = 500;
 const CTRL_C: u8 = 0x03;
 /// A script that reads only an error would try again.
 const STOPPED: &str = "the person pressed Back on the Flipper, so ask them before you go on";
+const LOCKED: &str = "the Flipper is locked";
 
 const HINT: &str = "Run `help` or `?` to list the commands, and Ctrl+C to stop one.\r\n\
     The Flipper may ask you before the first that reads or changes something.\r\n";
@@ -84,7 +85,11 @@ enum Now<R> {
     },
     Types,
     /// The arguments of this command are read, which can take a moment. They are still in the console.
-    Starts(&'static Command),
+    Starts {
+        command: &'static Command,
+        /// The arguments begin with what was typed as the name, because no command has that.
+        has_name: bool,
+    },
     /// Lists the commands, after the last one that is listed.
     Helps {
         last: &'static str,
@@ -118,8 +123,9 @@ pub struct Shell<C: Commands> {
     once: Trust,
     /// Ctrl+C, or Back on the device.
     is_stopping: bool,
-    /// It is Back that stops what runs, and whoever sent the command does not know it yet.
-    is_by_person: bool,
+    /// What whoever sent the command hears about that, when it was not them.
+    why: Option<&'static str>,
+    is_locked: bool,
     /// When the person last pressed Back.
     stopped_at: Option<u64>,
     /// The question is gone, and the display does not know it yet.
@@ -150,7 +156,8 @@ impl<C: Commands> Shell<C> {
             trust: Trust::Asks,
             once: Trust::Asks,
             is_stopping: false,
-            is_by_person: false,
+            why: None,
+            is_locked: false,
             stopped_at: None,
             is_withdrawn: false,
             kept: None,
@@ -173,52 +180,78 @@ impl<C: Commands> Shell<C> {
         self.heard.clear();
         self.keys = Keys::new();
         self.trust = trust;
-        self.is_by_person = false;
+        self.why = None;
         self.now = Now::Greets { until: now + QUIET_FOR, greeting };
     }
 
-    /// The port is closed, or the device is locked. What runs stops, but a line that came before that and was not read
-    /// yet is still done when it changes something: a script can send `power reboot` and leave. The lines that were
+    /// The port is closed, or the device is locked. What runs [ends with that](Ends), or goes on to its end, and so does
+    /// each line that came before and was not read yet: a script can send `power reboot` and leave. The lines that were
     /// typed stay for the next time.
     ///
-    /// Call it again when it was dropped where it waits.
-    pub async fn close(&mut self, commands: &mut C, now: u64) {
-        if self.acts() > Some(Effect::Reads) {
-            // It may have been read and nothing more, and whoever left cannot know that.
+    /// It calls `acts` before it does more than read, because the person still has to see that. Call it again at the time
+    /// that it gives, when what goes on waits for that, and until it gives none. For the Back of the person, drop it where
+    /// it waits, and call it again after [`Shell::stop`].
+    pub async fn close(&mut self, commands: &mut C, now: u64, acts: &mut dyn FnMut()) -> Option<u64> {
+        // Whether what runs would wait for somebody who left.
+        let mut is_in_vain = false;
+        loop {
+            // Nobody reads it.
             self.console.drop_output();
-            self.work(commands, now).await;
-        }
-        while self.has_line() {
-            self.console.drop_output();
-            self.work(commands, now).await;
-            while let Now::Runs(run) = &self.now
-                && C::effect(run) > Effect::Reads
-            {
-                self.console.drop_output();
-                if self.work(commands, now).await != Work::Again {
+            match &mut self.now {
+                Now::Types if !self.heard.is_empty() => {}
+                Now::Starts { .. } => {}
+                Now::Helps { .. } => {
+                    self.done();
+                    continue;
+                }
+                Now::Runs(run) => {
+                    let takes_all = C::hears(run) == Hears::All;
+                    let goes_on = match C::ends(run) {
+                        _ if is_in_vain => false,
+                        Ends::ByItself => true,
+                        Ends::WhenTold => !self.is_stopping,
+                        // It is done as far as it needs nobody. What it takes may be there already, such as the yes to
+                        // its question or the end of a text.
+                        Ends::WithPort => {
+                            let has_more = self.next == Next::More || takes_all && !self.heard.is_empty();
+                            !self.is_stopping && has_more && C::effect(run) > Effect::Reads
+                        }
+                    };
+                    if !goes_on {
+                        commands.stop(run).await;
+                        if takes_all {
+                            self.heard.clear();
+                        }
+                        self.done();
+                        is_in_vain = false;
+                        continue;
+                    }
+                    if C::effect(run) > Effect::Reads {
+                        acts();
+                    }
+                }
+                Now::Asks { is_shown, .. } => {
+                    self.is_withdrawn |= *is_shown;
                     break;
                 }
+                _ => break,
             }
-        }
-        match &mut self.now {
-            Now::Runs(run) => commands.stop(run).await,
-            Now::Asks { is_shown, .. } => self.is_withdrawn |= *is_shown,
-            _ => {}
+            let waiting = self.heard.len();
+            let work = self.work(commands, now).await;
+            if let Now::Runs(run) = &self.now {
+                is_in_vain = match (C::ends(run), work) {
+                    (Ends::WithPort, _) => self.next != Next::More && self.heard.len() == waiting,
+                    (_, Work::Wait(Some(at))) => return Some(at),
+                    (_, work) => work == Work::Wait(None),
+                };
+            }
         }
         self.release(commands).await;
         commands.leave().await;
         self.now = Now::Closed;
         self.console.clear();
         self.heard.clear();
-    }
-
-    /// Whether something that was sent is not begun yet.
-    fn has_line(&self) -> bool {
-        match self.now {
-            Now::Types => !self.heard.is_empty(),
-            Now::Starts(_) => true,
-            _ => false,
-        }
+        None
     }
 
     async fn release(&mut self, commands: &mut C) {
@@ -241,7 +274,7 @@ impl<C: Commands> Shell<C> {
             }
             Now::Talks => return 0,
             Now::Greets { .. } | Now::Types | Now::Opens => return self.heard.put(bytes),
-            Now::Starts(_) | Now::Helps { .. } | Now::Asks { .. } => Hears::Stop,
+            Now::Starts { .. } | Now::Helps { .. } | Now::Asks { .. } => Hears::Stop,
             Now::Runs(run) => C::hears(run),
         };
         if hears == Hears::All {
@@ -250,7 +283,7 @@ impl<C: Commands> Shell<C> {
         let stop = bytes.iter().rposition(|byte| *byte == CTRL_C);
         let after = stop.map_or(0, |at| at + 1);
         if stop.is_some() {
-            self.is_stopping = true;
+            self.is_stopping = self.hears_stop();
             self.heard.clear();
         }
         match hears {
@@ -291,15 +324,42 @@ impl<C: Commands> Shell<C> {
         runs.max(self.kept)
     }
 
-    /// The person pressed Back on the device. What runs stops, and for ten seconds nothing starts that does more than read.
-    /// Whoever sent it is told why.
+    /// Whether Ctrl+C and Back stop what goes on.
+    pub fn hears_stop(&self) -> bool {
+        !matches!(&self.now, Now::Runs(run) if C::ends(run) == Ends::ByItself)
+    }
+
+    /// The person pressed Back on the device. What runs stops, unless it only [ends by itself](Ends::ByItself), and for ten
+    /// seconds nothing starts that does more than read. Whoever sent it is told why.
     pub fn stop(&mut self, now: u64) {
         self.stopped_at = Some(now);
         self.is_releasing = true;
-        if let Now::Starts(_) | Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
-            (self.is_stopping, self.is_by_person) = (true, true);
-            self.heard.clear();
+        if !self.hears_stop() {
+            return;
         }
+        if let Now::Starts { .. } | Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
+            self.interrupt(STOPPED);
+        }
+    }
+
+    /// The device was locked or unlocked. A locked one answers only what it is: anything else stops, with its question, and
+    /// does not start. What the person said about whoever is there is good again once it is unlocked.
+    pub fn set_locked(&mut self, is_locked: bool) {
+        let was_locked = mem::replace(&mut self.is_locked, is_locked);
+        if was_locked || !is_locked {
+            return;
+        }
+        self.is_releasing = true;
+        if let Now::Asks { run, .. } | Now::Runs(run) = &self.now
+            && C::effect(run) > Effect::Open
+        {
+            self.interrupt(LOCKED);
+        }
+    }
+
+    fn interrupt(&mut self, why: &'static str) {
+        (self.is_stopping, self.why) = (true, Some(why));
+        self.heard.clear();
     }
 
     /// What was typed after `start_rpc_session`. It is for the session.
@@ -327,15 +387,15 @@ impl<C: Commands> Shell<C> {
         self.console.prompt();
         self.now = Now::Types;
         self.next = Next::More;
-        (self.is_stopping, self.is_by_person) = (false, false);
+        (self.is_stopping, self.why) = (false, None);
     }
 
     /// The same for what was stopped.
     fn done_early(&mut self) {
-        if self.is_by_person {
+        if let Some(why) = self.why {
             // It can be in the middle of a line.
             self.console.say_text("\r\n");
-            self.done_with(STOPPED);
+            self.done_with(why);
         } else {
             self.done();
         }
@@ -351,8 +411,8 @@ impl<C: Commands> Shell<C> {
     /// Does the next thing. Call it after anything that went in, or that was taken.
     ///
     /// It can be dropped where it waits, for Back or when the cable is out. Nobody knows then how far the command came, so
-    /// it does not go on: the next call stops it, and so does [`Shell::close`]. Never drop it only because bytes came. It
-    /// does a short piece, and they can wait for that.
+    /// it does not go on: the next call stops it, and so does [`Shell::close`]. Only what [ends by itself](Ends::ByItself)
+    /// does that piece again. Never drop it only because bytes came. It does a short piece, and they can wait for that.
     pub async fn work(&mut self, commands: &mut C, now: u64) -> Work {
         if mem::take(&mut self.is_withdrawn) {
             return Work::AskNoMore;
@@ -395,9 +455,9 @@ impl<C: Commands> Shell<C> {
                 None => *until = Some(now + SENT_WITHIN),
             },
             Now::Asks { .. } => return self.go_on_asking(now),
-            Now::Starts(command) => {
-                let command = *command;
-                self.go_on_starting(commands, command, now).await;
+            Now::Starts { command, has_name } => {
+                let (command, has_name) = (*command, *has_name);
+                self.go_on_starting(commands, command, has_name, now).await;
             }
             Now::Runs(_) => return self.go_on(commands, now).await,
         }
@@ -432,10 +492,14 @@ impl<C: Commands> Shell<C> {
     /// Out of [`Shell::work`], so that what it has on the stack is gone while a command waits for the card.
     #[inline(never)]
     fn start(&mut self, commands: &mut C, now: u64) {
-        let (name, mut arguments) = arguments_of(self.console.text());
-        let Some(command) = self.console.find(Self::ALL, name) else {
-            let other = if self.console.within.is_none() { commands.other(name, arguments.rest()) } else { None };
-            return match other {
+        let line = self.console.text();
+        let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+        let mut arguments = Arguments::new(trim(rest));
+        let found = self.console.find(Self::ALL, name);
+        let has_name = found.is_none();
+        let Some(command) = found.or_else(|| self.console.by_name(Self::ALL)) else {
+            let is_ours = self.console.within.is_none();
+            return match is_ours.then(|| commands.other(name, trim(rest))).flatten() {
                 Some(run) => self.begin(run, now),
                 None => {
                     self.console.say_unknown(Self::ALL);
@@ -466,15 +530,17 @@ impl<C: Commands> Shell<C> {
                 self.is_releasing = true;
                 self.done();
             }
-            _ => self.now = Now::Starts(command),
+            _ => self.now = Now::Starts { command, has_name },
         }
     }
 
-    async fn go_on_starting(&mut self, commands: &mut C, command: &'static Command, now: u64) {
+    async fn go_on_starting(&mut self, commands: &mut C, command: &'static Command, has_name: bool, now: u64) {
         if self.is_stopping {
             return self.done_early();
         }
-        let mut arguments = arguments_of(self.console.text()).1;
+        let line = self.console.text();
+        let mut arguments =
+            Arguments::new(if has_name { line } else { line.split_once(' ').map_or("", |(_, rest)| trim(rest)) });
         // It stays so when this is dropped where it waits.
         self.is_stopping = true;
         let started = commands.start(command, &mut arguments).await;
@@ -483,6 +549,7 @@ impl<C: Commands> Shell<C> {
         match started {
             Err(Wrong::Argument(name, usage)) => self.console.say_usage(name, usage, left),
             Err(Wrong::Say(text)) => self.console.say_text(text),
+            Err(Wrong::Unknown) => self.console.say_unknown(Self::ALL),
             Ok(run) => match command.opens {
                 Some((inner, greeting)) => {
                     self.console.say_text(greeting);
@@ -499,6 +566,9 @@ impl<C: Commands> Shell<C> {
         let effect = C::effect(&run);
         if effect == Effect::Open {
             return self.run(run);
+        }
+        if self.is_locked {
+            return self.done_with(LOCKED);
         }
         if effect > Effect::Reads && self.stopped_at.is_some_and(|at| now < at + u64::from(REFUSED_FOR)) {
             return self.done_with(STOPPED);
@@ -578,17 +648,23 @@ impl<C: Commands> Shell<C> {
         let until = match self.next {
             Next::At(at) if now < at => Some(at),
             Next::Listen => None,
-            Next::More | Next::At(_) | Next::Done | Next::Keeps => Some(now),
+            Next::More | Next::At(_) | Next::Done | Next::Keeps | Next::Unknown => Some(now),
         };
         if until != Some(now) && !has_news {
             return Work::Wait(until);
         }
         let mut page = self.console.page();
         // It stays so when this is dropped where it waits.
-        self.is_stopping = true;
+        self.is_stopping = C::ends(run) != Ends::ByItself;
         self.next = commands.next(run, Around { now, heard: &mut self.heard, page: &mut page }).await;
         self.is_stopping = false;
         let length = page.len();
+        if self.next == Next::Unknown {
+            self.console.take_page(length);
+            self.console.say_unknown(Self::ALL);
+            self.done();
+            return Work::Again;
+        }
         if length > 0 {
             self.console.say_page(length);
         }
@@ -598,10 +674,4 @@ impl<C: Commands> Shell<C> {
         }
         Work::Again
     }
-}
-
-/// The name of the command in a line, and what comes after it.
-fn arguments_of(line: &str) -> (&str, Arguments<'_>) {
-    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
-    (name, Arguments::new(trim(rest)))
 }

@@ -127,11 +127,12 @@ impl Programs {
 
     pub fn crates_of(&self, part: &str) -> Result<Crates, Box<dyn Error>> {
         let mut parts = self.parts.all.iter();
-        let Some(found) = parts.find(|one| one.stem() == part) else {
-            let names: Vec<_> = self.parts.all.iter().map(|part| part.stem()).collect();
+        let Some(found) = parts.find(|one| one.stem() == part && one.program.is_some()) else {
+            let names: Vec<_> =
+                self.parts.all.iter().filter(|one| one.program.is_some()).map(|part| part.stem()).collect();
             return Err(format!("there is no part {part}, only {}", names.join(", ")).into());
         };
-        Ok(crates(&self.read(&self.workspace.described(&found.name)?)?))
+        Ok(crates(&self.read(&self.workspace.described(found)?)?))
     }
 
     fn firmware(&self) -> Result<Program, Box<dyn Error>> {
@@ -178,7 +179,9 @@ impl Measure {
         let firmware = programs.firmware()?;
         let mut parts = BTreeMap::new();
         for part in &programs.parts.all {
-            let program = programs.read(&programs.workspace.program_of(part))?;
+            // A library for scripts goes in the memory of the script, and has no program.
+            let Some(path) = &part.program else { continue };
+            let program = programs.read(path)?;
             let stack = Stack::of(&program, is_panic);
             let stack = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
             let memory = part.image as u64 + u64::from(part.zeros);

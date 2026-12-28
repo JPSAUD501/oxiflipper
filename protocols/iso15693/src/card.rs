@@ -27,6 +27,10 @@ pub struct Card<M: ?Sized = [u8]> {
     pub ic: Option<u8>,
     pub is_dsfid_locked: bool,
     pub is_afi_locked: bool,
+    /// What the tag says about itself was lost, so it may be larger than this.
+    pub(crate) has_lost_info: bool,
+    /// Nobody heard which blocks are locked, and all of them look as if they were not.
+    pub(crate) has_lost_locks: bool,
     blocks: u16,
     size: u8,
     memory: M,
@@ -49,6 +53,8 @@ impl<const ROOM: usize> Card<[u8; ROOM]> {
             ic: None,
             is_dsfid_locked: false,
             is_afi_locked: false,
+            has_lost_info: false,
+            has_lost_locks: false,
             blocks: 0,
             size: 0,
             memory: [0; ROOM],
@@ -88,6 +94,8 @@ impl Card {
         self.uid = [0; 8];
         (self.dsfid, self.afi, self.ic) = (None, None, None);
         (self.is_dsfid_locked, self.is_afi_locked) = (false, false);
+        self.has_lost_info = false;
+        self.has_lost_locks = false;
         self.format(0, 0);
     }
 
@@ -153,8 +161,9 @@ impl Card {
         (0..self.blocks).filter(|at| !self.block(*at).is_some_and(|block| block.is_read))
     }
 
+    /// Whether all that the tag gives is there.
     pub fn is_whole(&self) -> bool {
-        self.missing().next().is_none()
+        !self.has_lost_info && !self.has_lost_locks && self.missing().next().is_none()
     }
 
     /// It has fewer blocks than was thought.

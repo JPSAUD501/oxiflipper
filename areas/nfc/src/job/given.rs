@@ -11,6 +11,7 @@ use super::{Trouble, file, make, renumber, take_any};
 use crate::{
     card::{InHand, New, Numbers, Uid},
     held::{Dump, Held},
+    part::Cards,
     said,
     work::{Edit, Source},
 };
@@ -20,24 +21,21 @@ fn made(new: New, uid: Uid, held: &mut Held) {
     renumber(&Numbers { uid, answers: None }, &mut held.dump);
 }
 
-/// Brings the card that a work is about into the memory, and says what it is. None when it is there already.
-pub(super) async fn bring(files: &mut Files<'_>, of: &Source, held: &mut Held) -> Result<Option<InHand>, Trouble> {
-    if !matches!(held.dump, Dump::Nothing) {
-        return Ok(None);
-    }
+/// Makes the card that a program said, when that is what a work is about. One that is in a file is in hand by now.
+pub(super) fn bring<C: Cards>(of: &Source, held: &mut Held) -> Result<Option<InHand>, Trouble> {
     match of {
-        Source::Hand => Err(Error::NotFound.into()),
-        Source::File(path) => file::open(files, path, held).await.map(Some),
+        _ if !held.is_empty() => Ok(None),
+        Source::Hand | Source::File(_) => Err(Error::NotFound.into()),
         Source::New(new, uid) => {
             made(*new, *uid, held);
-            Ok(said::sum(&mut held.dump))
+            Ok(said::sum::<C>(&mut held.dump))
         }
     }
 }
 
 /// Makes a card and says where its file goes, which is there for nobody else.
 pub(super) async fn plan(files: &mut Files<'_>, path: &Line, is_numbered: bool) -> Result<Line, Trouble> {
-    if !file::is_there(files, path.as_str()).await? {
+    if !file::is_taken(files, path.as_str()).await? {
         return Ok(path.clone());
     }
     if !is_numbered {
@@ -46,23 +44,9 @@ pub(super) async fn plan(files: &mut Files<'_>, path: &Line, is_numbered: bool) 
     file::free_path(files, path.as_str()).await
 }
 
-pub(super) fn store(new: New, uid: Uid, held: &mut Held) -> Option<InHand> {
+pub(super) fn store<C: Cards>(new: New, uid: Uid, held: &mut Held) -> Option<InHand> {
     made(new, uid, held);
-    said::sum(&mut held.dump)
-}
-
-/// Opens the card of a file, when it is still the one that the program read. With 0 it can be any.
-pub(super) async fn open(
-    files: &mut Files<'_>,
-    path: &Line,
-    revision: u32,
-    held: &mut Held,
-) -> Result<InHand, Trouble> {
-    let card = file::open(files, path, held).await?;
-    if revision != 0 && revision != card.revision {
-        return Err(Trouble::Code(ProblemCode::Changed));
-    }
-    Ok(card)
+    said::sum::<C>(&mut held.dump)
 }
 
 pub(super) fn edit(edit: &Edit, card: &InHand, dump: &mut Dump) -> Result<(), ProblemCode> {
@@ -91,7 +75,7 @@ pub(super) fn edit(edit: &Edit, card: &InHand, dump: &mut Dump) -> Result<(), Pr
         }
         Edit::Memory { from, bytes, count } => {
             let (from, bytes) = (*from as usize, &bytes[..usize::from(*count)]);
-            let end = from + bytes.len();
+            let end = from.checked_add(bytes.len()).ok_or(ProblemCode::Invalid)?;
             match dump {
                 Dump::Ultralight(card) => {
                     /// What comes before is the number of the tag, which has seven bytes and two checks.

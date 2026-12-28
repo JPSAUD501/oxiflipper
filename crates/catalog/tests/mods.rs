@@ -12,35 +12,37 @@ use oxiflipper_ports::{
     Permit,
     mods::{Mods, Next, Refusal, Right, Trust},
 };
+use oxiflipper_pretend::{self as pretend, Card};
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Spot, Target, Told};
 
 use crate::device;
-use crate::shelf;
 
 use device::{Device, System};
-use shelf::{Item, Pretend, item};
 
 /// Whoever runs the work, and asks after every key.
 struct Port {
     device: Device,
-    shelf: Pretend,
+    card: Card,
+    shelf: pretend::Mods,
     going: Option<Order<Work>>,
     jobs: u32,
     found: Option<String>,
 }
 
 /// The names of the files that the mods have in this folder.
-fn files_in(shelf: &Pretend, folder: &str) -> Vec<String> {
-    let items = shelf.items.borrow();
-    let paths = items.iter().filter_map(|item| item.about.path.as_str().rsplit_once('/'));
+fn files_in(shelf: &pretend::Mods, folder: &str) -> Vec<String> {
+    let all = shelf.paths();
+    let paths = all.iter().filter_map(|path| path.rsplit_once('/'));
     paths.filter(|(place, _)| *place == folder).map(|(_, name)| name.to_owned()).collect()
 }
 
 impl Port {
     fn new() -> Self {
         let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        Self { device, shelf: Pretend::new(), going: None, jobs: 0, found: None }
+        let card = pretend::Device::new().card;
+        let shelf = pretend::Mods::many(card.clone());
+        Self { device, card, shelf, going: None, jobs: 0, found: None }
     }
 
     /// In the list of the games, as a person gets there from the menu.
@@ -168,7 +170,7 @@ fn a_mod_that_is_deleted_in_the_files_takes_its_own_with_it() {
     port.press(&[Button::Back]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("files.item", "Delete"));
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
-    assert_eq!(*port.shelf.trashed.borrow(), ["Agenda"]);
+    assert_eq!(port.shelf.trashed(), ["Agenda"]);
     port.wait();
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("files.list", "Old.oxi"));
     // Nobody knows that one, so the files ask about it as about any other.
@@ -188,7 +190,7 @@ fn a_long_list_has_every_mod_on_its_row() {
     port.press(&[Button::Up]);
     assert_eq!(port.device.selected(), "Game 39");
     port.press(&[Button::Ok]);
-    assert_eq!(*port.shelf.opened.borrow(), ["Game 39"]);
+    assert_eq!(port.shelf.opened(), ["Game 39"]);
     // It closed, and the person is where they were.
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.list", "Game 39"));
 }
@@ -196,36 +198,36 @@ fn a_long_list_has_every_mod_on_its_row() {
 #[test]
 fn what_nobody_signed_opens_after_one_yes_and_not_after_a_no() {
     let mut port = Port::in_games();
-    port.shelf.items.borrow_mut()[0].about.trust = Trust::Unknown;
+    port.shelf.at(0, |about| about.trust = Trust::Unknown);
     port.press(&[Button::Ok]);
     assert_eq!(port.screen(), "mods.unknown");
     port.press(&[Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 0));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 0));
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 1));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 1));
     port.press(&[Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 2));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 2));
 }
 
 /// Another mod plays the file that the first one leads to. It is as good as any screen that opens a file.
 #[test]
 fn a_mod_that_leads_to_a_file_is_there_again_only_when_it_wants_to_be() {
-    let next = |comes_back| Some(Next { file: Line::of("/ext/som.wav"), comes_back });
+    let next = |comes_back| Next { file: Line::of("/ext/som.wav"), comes_back };
     for (comes_back, opened) in [
         (true, &["Game 00", "Player with /ext/som.wav", "Game 00"][..]),
         (false, &["Game 00", "Player with /ext/som.wav"][..]),
     ] {
         let mut port = Port::in_games();
-        port.shelf.items.borrow_mut().push(Item { files: &[".wav"], ..item("Media", "Player") });
-        port.shelf.next.replace(next(comes_back));
+        port.shelf.put_for("Media", "Player", &[".wav"]);
+        port.shelf.leads_to(next(comes_back));
         port.press(&[Button::Ok]);
-        assert_eq!(*port.shelf.opened.borrow(), opened);
+        assert_eq!(port.shelf.opened(), opened);
         assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.list", "Game 00"));
     }
 
     // Nothing opens it, and that is said over the list.
     let mut port = Port::in_games();
-    port.shelf.next.replace(next(false));
+    port.shelf.leads_to(next(false));
     port.press(&[Button::Ok]);
     assert_eq!(port.screen(), "mods.not-done");
     port.press(&[Button::Back]);
@@ -235,7 +237,7 @@ fn a_mod_that_leads_to_a_file_is_there_again_only_when_it_wants_to_be() {
 #[test]
 fn a_program_says_no_to_what_nobody_signed_and_never_yes() {
     let mut port = Port::in_games();
-    port.shelf.items.borrow_mut()[0].about.trust = Trust::Unknown;
+    port.shelf.at(0, |about| about.trust = Trust::Unknown);
     port.press(&[Button::Ok]);
     let revision = port.device.shell.look(0).revision();
     for node in [1, 2] {
@@ -247,28 +249,38 @@ fn a_program_says_no_to_what_nobody_signed_and_never_yes() {
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.unknown", "No"));
     assert_eq!(port.device.shell.press_key(revision, Button::Back, false), Ok(()));
     port.wait();
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 0));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 0));
 }
 
 /// Its page is the yes, each time, and one that nobody signed says both things on one page.
 #[test]
 fn one_that_transmits_says_so_each_time_before_it_opens() {
     let mut port = Port::in_games();
-    port.shelf.items.borrow_mut()[0].about.transmits = true;
+    port.shelf.at(0, |about| about.transmits = true);
     for opened in 0..2 {
         port.press(&[Button::Ok]);
-        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.transmits", opened));
+        assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.transmits", opened));
         port.press(&[Button::Back]);
-        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", opened));
+        assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", opened));
         port.press(&[Button::Ok, Button::Ok]);
-        assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", opened + 1));
+        assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", opened + 1));
     }
-    port.shelf.items.borrow_mut()[0].about.trust = Trust::Unknown;
+    port.shelf.at(0, |about| about.trust = Trust::Unknown);
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 3));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 3));
 }
 
 /// The person is asked first, and is then at the one that took its place.
+#[test]
+fn the_dolphin_has_points_for_a_mod_that_works_and_none_for_a_game() {
+    let mut port = Port::in_games();
+    for (is_for_fun, points) in [(true, 0), (false, 2), (true, 2)] {
+        port.shelf.at(0, |about| about.is_for_fun = is_for_fun);
+        port.press(&[Button::Ok]);
+        assert_eq!(port.device.shell.home.dolphin.points(), points);
+    }
+}
+
 #[test]
 fn a_mod_goes_to_the_trash_with_its_files() {
     let mut port = Port::in_games();
@@ -281,30 +293,41 @@ fn a_mod_goes_to_the_trash_with_its_files() {
     port.press(&[Button::Ok, Button::Down, Button::Ok]);
     port.wait();
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.list", "Game 02"));
-    assert_eq!(*port.shelf.trashed.borrow(), ["Game 01"]);
+    assert_eq!(port.shelf.trashed(), ["Game 01"]);
 }
 
 #[test]
 fn one_that_does_not_run_says_why() {
     let mut port = Port::in_games();
-    port.shelf.items.borrow_mut()[0].about.refused = Some(Refusal::OtherFirmware);
+    port.shelf.at(0, |about| about.refused = Some(Refusal::OtherFirmware));
     port.press(&[Button::Ok]);
     assert_eq!(port.screen(), "mods.problem");
     port.press(&[Button::Down]);
     assert_eq!(port.screen(), "mods.problem.details");
     port.press(&[Button::Back, Button::Back]);
-    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 0));
+    assert_eq!((port.screen().as_str(), port.shelf.opened().len()), ("mods.list", 0));
+}
+
+#[test]
+fn back_leaves_the_page_of_a_mod_that_is_gone() {
+    let mut port = Port::in_games();
+    port.hold();
+    port.shelf.remove(0);
+    port.press(&[Button::Ok]);
+    assert_eq!(port.screen(), "mods.problem");
+    port.press(&[Button::Back]);
+    assert_eq!(port.screen(), "mods.list");
 }
 
 #[test]
 fn a_card_that_goes_in_again_brings_the_list_back() {
     let mut port = Port::new();
-    port.shelf.has_card.set(false);
+    port.card.pull_out();
     assert_eq!(port.device.shell.open("mods", None), Ok(()));
     port.device.shell.sd_card(SdCard::Missing);
     port.wait();
     assert_eq!(port.screen(), "sdcard.missing");
-    port.shelf.has_card.set(true);
+    port.card.put_in();
     port.device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
     port.wait();
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods", "All"));
@@ -317,7 +340,7 @@ fn only_a_key_of_the_device_changes_what_a_mod_may_do() {
     port.hold();
     port.press(&[Button::Down, Button::Ok]);
     assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.rights", "Hear the radio"));
-    let may = |port: &Port| port.shelf.items.borrow()[0].about.rights.get(Right::Radio);
+    let may = |port: &Port| port.shelf.at(0, |about| about.rights.get(Right::Radio));
     let look = port.device.shell.look(0);
     assert_eq!(port.device.shell.choose(look.revision(), 1), Err(ProblemCode::Refused));
     port.wait();
@@ -331,6 +354,7 @@ fn only_a_key_of_the_device_changes_what_a_mod_may_do() {
 #[test]
 fn a_program_reads_installs_and_deletes_a_mod() {
     let mut port = Port::new();
+    port.card.put("Download/Snake.oxi", b"");
     let install = |may_be_unsigned| {
         Request::AppInstall(AppInstall { path: "/ext/Download/Snake.oxi", group: "Games", may_be_unsigned })
     };

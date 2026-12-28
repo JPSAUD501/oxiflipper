@@ -76,13 +76,14 @@ doctest = false
 
 [dependencies]
 oxiflipper-apps = { workspace = true, optional = true }
-oxiflipper-calls.workspace = true
 # Only for its feature, which is then on in every app.
 oxiflipper-hash = { workspace = true, features = ["small"] }
-oxiflipper-kit.workspace = true
+oxiflipper-program.workspace = true
 
 [dev-dependencies]
+oxiflipper-calls.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-kit.workspace = true
 
 [lints]
 workspace = true

@@ -11,7 +11,7 @@ use oxiflipper_design::{Fact, Line, Text};
 use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{
     WakerSlot,
-    mods::{About, Among, Answer, Ask, Delete, Key, Listed, Right, Shelf, Trouble, Which, is_for},
+    mods::{About, Among, Answer, Ask, Delete, Key, Kin, Listed, Right, Shelf, Trouble, Which, is_for},
 };
 
 use super::record::Record;
@@ -59,7 +59,7 @@ pub(super) enum Question {
     Folders,
     List { is_first: bool },
     About(Target),
-    Trust(Key),
+    Trust { key: Key, kin: Kin },
     Allow { key: Key, right: Right, is_allowed: bool },
     Open(Wanted),
     Explain { protocol: Protocol, file: Line },
@@ -109,7 +109,7 @@ impl Question {
             Ask::List { from, .. } => Self::List { is_first: *from == 0 },
             Ask::About { which: Which::Key(key), .. } => Self::About(Target::Key((*key).clone())),
             Ask::About { which: Which::Path(path), .. } => Self::About(Target::Path(Line::whole(path)?)),
-            Ask::Trust(key) => Self::Trust((*key).clone()),
+            Ask::Trust { key, kin } => Self::Trust { key: (*key).clone(), kin: *kin },
             Ask::Allow { key, right, is_allowed } => {
                 Self::Allow { key: (*key).clone(), right: *right, is_allowed: *is_allowed }
             }

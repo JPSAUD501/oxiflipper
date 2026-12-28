@@ -747,7 +747,8 @@ impl<S: SubGhz> Commands for SubGhzCommands<S> {
                 let mut after = *arguments;
                 let mut read = || {
                     let (key, frequency) = (after.number_in(16)?, after.number()?);
-                    let key = SimpleKey { key, pulse: after.number()?, repeat: after.number()? };
+                    let pulse = after.number().filter(|pulse| *pulse > 0)?;
+                    let key = SimpleKey { key, pulse, repeat: after.number()? };
                     Some(Run::SendKey { radio: device(&mut after)?, frequency, key, is_on: false })
                 };
                 read().ok_or(TX)?

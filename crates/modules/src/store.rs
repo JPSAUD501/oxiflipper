@@ -388,7 +388,7 @@ impl<G: Ground, E> Store<G, E> {
         let mut block = block.ok_or(Refusal::NoRoom)?;
         let mut file = files.part(part).await.map_err(Refusal::Unread)?;
         let (bytes, base) = G::bytes(&mut block);
-        read(part, self.manifest.build, &mut file, bytes, base).await?;
+        read(self.manifest, part, &mut file, bytes, base).await?;
         let code = self.ground.begin(part, block);
         self.inside.borrow_mut().keep(part, code.clone());
         Ok(code)
@@ -513,7 +513,7 @@ impl<G: Ground, E> Store<G, E> {
         let file = files.part(part).await.map_err(unread)?;
         let file = &mut Wanted { file, is_unwanted: &self.is_unwanted };
         let (bytes, base) = G::bytes(&mut block);
-        read(part, self.manifest.build, file, bytes, base).await?;
+        read(self.manifest, part, file, bytes, base).await?;
         Ok(self.ground.begin(part, block))
     }
 

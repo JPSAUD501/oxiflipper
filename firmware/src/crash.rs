@@ -30,7 +30,7 @@ use oxiflipper_services::{
     record::{self, Cause, Fault, Found, GUARD, Last, RadioCore, Record, Registers, WORDS, trail},
 };
 
-use crate::{arena, calendar, log};
+use crate::{arena, calendar, log, restart};
 
 /// Nothing sets it to zero at the start.
 #[unsafe(link_section = ".uninit.crash")]
@@ -226,7 +226,7 @@ fn keep(cause: Cause, registers: Registers, place: Text<48>, message: Text<96>) 
     while DCB::is_debugger_attached() {
         asm::bkpt();
     }
-    SCB::sys_reset()
+    restart::after_a_crash()
 }
 
 #[panic_handler]

@@ -1,0 +1,50 @@
+# SPDX-License-Identifier: GPL-3.0-only
+name: Release files of the firmware
+
+# Builds all that a person installs on a Flipper, twice, and leaves it with the run. release.yml calls it for a tag, and
+# everything else is a trial. It publishes nothing.
+on:
+  workflow_call:
+  workflow_dispatch:
+  pull_request:
+    paths: ["tools/release/**", "tools/bundle/**", ".github/workflows/release-firmware.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-firmware-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          # The notes are made of all that was merged since the last tag.
+          fetch-depth: 0
+      # Installs what rust-toolchain.toml names. There is no cache, so that a release is made of its source alone.
+      - run: rustup toolchain install
+      - run: cargo release "$REVISION" --twice
+        env:
+          REVISION: ${{ github.ref_type == 'tag' && github.ref_name || 'HEAD' }}
+      - id: made
+        run: |
+          folder=$(echo target/releases/*)
+          cat "$folder/SIZES.md" >> "$GITHUB_STEP_SUMMARY"
+          echo "folder=$folder" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-release
+          path: ${{ steps.made.outputs.folder }}
+          if-no-files-found: error
+      - name: What the two builds have that is not the same
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: firmware-differences
+          path: target/releases
+          if-no-files-found: ignore

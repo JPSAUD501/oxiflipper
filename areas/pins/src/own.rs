@@ -11,6 +11,7 @@ use oxiflipper_protocol::oxi::{
     PinsLookResultDoes, PinsLookResultHole, PinsPowerRail, PinsPowerResult, PinsPowerResultFault, PinsSet,
     PinsSetResult, PinsWatch, PinsWatchPull, PinsWatchResult, ProblemCode, Request,
 };
+use oxiflipper_ui::Wrong;
 
 use crate::{
     Current,
@@ -52,7 +53,7 @@ impl Tools for Own {
         }
     }
 
-    fn ask(request: &Request<'_>, _: &Options, is_debug: bool, tool: &mut Current) -> Result<Until, ProblemCode> {
+    fn ask(request: &Request<'_>, _: &Options, is_debug: bool, tool: &mut Current) -> Result<Until, Wrong> {
         Ok(match request {
             Request::PinsLook => {
                 *tool = Current::Header(Header::first());
@@ -66,12 +67,12 @@ impl Tools for Own {
                 *tool = match power.rail {
                     PinsPowerRail::FiveVolts => Current::Home(Home::turning(power.is_on)),
                     PinsPowerRail::ThreeVolts if is_debug => Current::Header(Header::turning(power.is_on)),
-                    PinsPowerRail::ThreeVolts => return Err(ProblemCode::Invalid),
+                    PinsPowerRail::ThreeVolts => return Err(Wrong::value("rail")),
                 };
                 Until::Stopped
             }
             Request::PinsWatch(PinsWatch { pin, pull, for_ms }) => {
-                let pin = numbered(*pin, is_debug).ok_or(ProblemCode::Invalid)?;
+                let pin = numbered(*pin, is_debug).ok_or(Wrong::value("pin"))?;
                 let pull = match pull {
                     PinsWatchPull::None => Pull::None,
                     PinsWatchPull::Up => Pull::Up,
@@ -85,7 +86,7 @@ impl Tools for Own {
                 *tool = Current::Modules(Modules::new());
                 Until::Once
             }
-            _ => return Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported.into()),
         })
     }
 
@@ -192,26 +193,32 @@ fn pins(numbers: &str, is_debug: bool) -> Option<PinSet> {
     })
 }
 
-fn drives(set: &PinsSet<'_>, is_debug: bool) -> Result<Drive, ProblemCode> {
-    let pins = |numbers| pins(numbers, is_debug).ok_or(ProblemCode::Invalid);
-    let (high, low) = (pins(set.high)?, pins(set.low)?);
+fn drives(set: &PinsSet<'_>, is_debug: bool) -> Result<Drive, Wrong> {
+    let pins = |numbers, field| pins(numbers, is_debug).ok_or(Wrong::value(field));
+    let (high, low) = (pins(set.high, "high")?, pins(set.low, "low")?);
     let pulse = if set.pulse == 0 { 50 } else { set.pulse };
     let wave = match set.wave {
         0 => None,
         number => {
-            let pin = Pin::numbered(number).filter(|pin| pin.makes_waves());
+            let pin = Pin::numbered(number).filter(|pin| pin.makes_waves()).ok_or(Wrong::value("wave"))?;
             let pulse = u8::try_from(pulse).ok().filter(|pulse| (1..=99).contains(pulse));
-            let (Some(pin), Some(pulse), true) = (pin, pulse, HERTZ.contains(&set.hertz)) else {
-                return Err(ProblemCode::Invalid);
-            };
+            let pulse = pulse.ok_or(Wrong::value("pulse"))?;
+            if !HERTZ.contains(&set.hertz) {
+                return Err(Wrong::value("hertz"));
+            }
             Some(Wave { pin, hertz: set.hertz, pulse })
         }
     };
     let waves = wave.map_or(0, |wave| wave.pin.bit());
     let drive = Drive { high, low, wave, reads: None };
     // One pin cannot do two things.
-    let is_right = high & low == 0 && (high | low) & waves == 0 && drive.is_driving();
-    is_right.then_some(drive).ok_or(ProblemCode::Invalid)
+    if high & low != 0 {
+        return Err(Wrong::value("low"));
+    }
+    if (high | low) & waves != 0 {
+        return Err(Wrong::value("wave"));
+    }
+    drive.is_driving().then_some(drive).ok_or(Wrong::value("high"))
 }
 
 const fn does(now: Use) -> PinsLookResultDoes {

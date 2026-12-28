@@ -7,9 +7,9 @@ use std::{error::Error, fs, io::BufWriter, path::Path};
 
 use oxiflipper_design::{Align, Canvas, Color, Frame, HEIGHT, LINE, Moment, Turn, WIDTH, Weight};
 use oxiflipper_parts::keys::{Closed, KEYS};
+use oxiflipper_pictures::{APART, DOT, EDGE, LIT, PAPER, is_dark};
 
 use super::reel::{Reel, Shot};
-use crate::sheet::{APART, DOT, EDGE, LIT, PAPER, is_dark};
 
 /// Each dot of the film is a square this wide.
 const SCALE: usize = 4;

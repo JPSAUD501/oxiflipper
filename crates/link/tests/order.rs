@@ -409,7 +409,7 @@ fn back_stops_a_job_and_its_program_for_a_while() {
     device.now += 1_000;
     device.ask(id, 3, "job.get", json!({ "job": 1 }));
     let job = &device.replies(id)[1].1;
-    let problem = json!({ "code": "STOPPED_BY_PERSON", "retry": "AFTER_CHANGE", "job": 0, "again_after_ms": 9_000, "missing_kb": 0 });
+    let problem = json!({ "code": "STOPPED_BY_PERSON", "retry": "AFTER_CHANGE", "job": 0, "again_after_ms": 9_000, "missing_kb": 0, "about": "NOTHING", "subject": "" });
     assert_eq!((&job["state"], &job["problem"]), (&json!("STOPPED"), &problem));
 
     // It is refused for the rest of the time, by either kind of message, and can still look at what happened.
@@ -1370,7 +1370,10 @@ fn a_message_that_is_not_understood_ends_nothing_and_one_that_is_none_ends_the_s
     device.send_bytes(id, &[10, 0x08, 7, 0xE2, 0x12, 5, 0x0A, 3, 0x9A, 0x06, 0]);
     assert_eq!(
         device.replies(id),
-        [(7, json!({ "code": "UNSUPPORTED", "retry": "NEVER", "job": 0, "again_after_ms": 0, "missing_kb": 0 }))]
+        [(
+            7,
+            json!({ "code": "UNSUPPORTED", "retry": "NEVER", "job": 0, "again_after_ms": 0, "missing_kb": 0, "about": "NOTHING", "subject": "" })
+        )]
     );
 
     // One that is cut, and one with nothing in it. Its answer goes out first, and nothing more is heard.
@@ -1793,7 +1796,7 @@ fn what_is_too_long_is_cut_or_refused_and_never_waits_forever() {
     device.ask(id, 3, "job.get", json!({ "job": 1 }));
     let found = device.replies(id)[1].1["found"]["tag_read"].clone();
     assert_eq!(found["kind"], "é".repeat(16));
-    assert_eq!(found["missing"].as_array().map(Vec::len), Some(16));
+    assert_eq!(found["missing"].as_array().map(Vec::len), Some(8));
 
     let did = device.send(id, old(4, Content::StorageReadRequest(storage::ReadRequest { path: "/ext/a".into() })));
     let [Did::Do(ticket)] = did[..] else { panic!("{did:?}") };

@@ -61,6 +61,12 @@ impl<A: App> Shell<A> {
         if !is_leaving && (self.now.wrapping_sub(since) < SETTLED || self.fingers.keys.is_down()) {
             return None;
         }
+        self.settings_to_keep_now()
+    }
+
+    /// The same for somebody who waits for it, such as a copy of the settings, so no key keeps it back.
+    pub fn settings_to_keep_now(&mut self) -> Option<u32> {
+        self.changes.filter(|_| !self.keeper.is_erasing())?;
         let now = self.settings_in_short();
         if now == self.kept {
             self.changes = None;

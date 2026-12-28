@@ -103,9 +103,18 @@ pub struct Console {
     offers: Cell<bool>,
     /// What the person said about them.
     answer: Cell<Option<bool>>,
-    /// The person pressed Back.
-    stopped: Signal<CriticalSectionRawMutex, ()>,
+    stopped: Signal<CriticalSectionRawMutex, Stopped>,
+    /// Until somebody says that it is not.
+    is_locked: Cell<bool>,
     answered: Signal<CriticalSectionRawMutex, ()>,
+}
+
+/// What cuts off whatever they do.
+#[derive(Clone, Copy)]
+enum Stopped {
+    /// The person pressed Back.
+    ByBack,
+    ByLock,
 }
 
 struct Talk {
@@ -192,6 +201,7 @@ impl Console {
             offers: Cell::new(false),
             answer: Cell::new(None),
             stopped: Signal::new(),
+            is_locked: Cell::new(true),
             answered: Signal::new(),
         }
     }
@@ -211,7 +221,14 @@ impl Console {
 
     /// The person pressed Back while they act.
     pub fn stop(&self) {
-        self.stopped.signal(());
+        self.stopped.signal(Stopped::ByBack);
+    }
+
+    /// Whether the device is locked.
+    pub fn lock(&self, is_locked: bool) {
+        if !self.is_locked.replace(is_locked) && is_locked {
+            self.stopped.signal(Stopped::ByLock);
+        }
     }
 
     /// Serves whoever opens the port, for as long as the device is on. The cable plays this as its usual role meanwhile.
@@ -284,6 +301,7 @@ impl Console {
                 }
             };
             select(left, self.go(&mut talk)).await;
+            talk.shell.set_locked(self.is_locked.get());
             if !talk.is_carrying {
                 // A script types its last command and leaves.
                 talk.shell.feed(talk.came.left());
@@ -292,7 +310,24 @@ impl Console {
                     talk.shell.feed(&packet[..count]);
                 }
             }
-            talk.put_in_order().await;
+            talk.end_session();
+            // The last command can go on for a while, and Back stops it as any other.
+            let mut acts = || self.tell(Typist { asks: None, acts: true });
+            loop {
+                self.show(&talk);
+                let goes_on = async {
+                    match talk.close(&mut acts).await {
+                        Some(at) => reaches(at).await,
+                        None => return false,
+                    }
+                    true
+                };
+                match select(goes_on, self.stopped.wait()).await {
+                    Either::First(true) => {}
+                    Either::First(false) => break,
+                    Either::Second(stopped) => talk.stop(stopped),
+                }
+            }
             self.show(&talk);
             self.sessions.end().await;
         }
@@ -304,6 +339,7 @@ impl Console {
         loop {
             // A command with much to do leaves room for the others.
             yield_now().await;
+            talk.shell.set_locked(self.is_locked.get());
             if let Some(is_allowed) = self.answer.take() {
                 talk.shell.decide(if is_allowed { Trust::Yes } else { Trust::No });
                 talk.asks = None;
@@ -328,8 +364,8 @@ impl Console {
                         return self.end_well().await;
                     }
                 }
-                Either::Second(()) => {
-                    talk.shell.stop(millis());
+                Either::Second(stopped) => {
+                    talk.stop(stopped);
                     continue;
                 }
             }
@@ -363,16 +399,15 @@ impl Console {
             };
             let time = async {
                 match wakes_at {
-                    // A tick is no whole part of a millisecond.
-                    Some(at) => Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await,
+                    Some(at) => reaches(at).await,
                     None => pending().await,
                 }
             };
-            // Back has nothing to drop now, and is looked at in the next round.
+            // Nothing is dropped now, and what stopped is looked at in the next round.
             match select3(has_room, more, select3(time, self.answered.wait(), self.stopped.wait())).await {
                 Either3::First(count) => said.at += count,
                 Either3::Second(count) => (talk.came.at, talk.came.end) = (0, count),
-                Either3::Third(Either3::Third(())) => talk.shell.stop(millis()),
+                Either3::Third(Either3::Third(stopped)) => talk.stop(stopped),
                 Either3::Third(_) => {}
             }
         }
@@ -429,7 +464,10 @@ impl Console {
     }
 
     fn show(&self, talk: &Talk) {
-        let typist = Typist { asks: talk.asks, acts: talk.shell.acts().is_some_and(|effect| effect > Effect::Reads) };
+        self.tell(Typist { asks: talk.asks, acts: talk.shell.acts().is_some_and(|effect| effect > Effect::Reads) });
+    }
+
+    fn tell(&self, typist: Typist) {
         let offers = self.updating.asks();
         // The command looks for how it ended again and again, so a package is seen soon.
         if self.typist.replace(typist) != typist || self.offers.replace(offers) != offers {
@@ -445,20 +483,40 @@ impl Role for Console {
     fn play<'s>(&'s self, stage: Stage<'s>, arena: &'s Arena) -> Option<Placed<'s>> {
         let plug = stage.users.look().plug;
         let session = async move |port: &mut Serial<'_>, guest: &Guest<'_>| self.serve(port, guest, plug).await;
-        Placed::new(arena, || usb::command_line(stage, self.own.name(), session))
+        Placed::new(arena, || async move {
+            let known = self.own.on_the_cable();
+            usb::command_line(stage, known.name(), session).await;
+        })
     }
 }
 
 impl Talk {
-    /// Call it again when it was dropped where it waits.
-    async fn put_in_order(&mut self) {
+    fn stop(&mut self, stopped: Stopped) {
+        match stopped {
+            Stopped::ByBack => self.shell.stop(millis()),
+            Stopped::ByLock => self.shell.set_locked(true),
+        }
+    }
+
+    fn end_session(&mut self) {
         (self.rest, self.came, self.is_carrying) = (Rest::EMPTY, Rest::EMPTY, false);
         self.shell.session_ended();
-        // A line that was typed before its program left can still turn the device off.
-        self.shell.close(self.commands, millis()).await;
-        self.own.let_go();
-        self.asks = None;
     }
+
+    /// Ends the command line, or says when to call this again: what was typed before its program left can still be done.
+    async fn close(&mut self, acts: &mut dyn FnMut()) -> Option<u64> {
+        let goes_on = self.shell.close(self.commands, millis(), acts).await;
+        if goes_on.is_none() {
+            self.own.let_go();
+            self.asks = None;
+        }
+        goes_on
+    }
+}
+
+async fn reaches(at: u64) {
+    // A tick is no whole part of a millisecond.
+    Timer::at(Instant::from_millis(at) + Duration::from_ticks(1)).await;
 }
 
 fn millis() -> u64 {

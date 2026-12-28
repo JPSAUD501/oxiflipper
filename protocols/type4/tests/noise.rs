@@ -5,8 +5,9 @@
 
 use oxiflipper_nfc::air::{Harm, meet};
 use oxiflipper_nfc::blocks::{Answering, Application, Asking, Message, Talk, Work};
-use oxiflipper_nfc::{Frame, Technology, Trouble, a};
-use oxiflipper_type4::{Container, Emulated, Reading, Stop, Tag, Writing};
+use oxiflipper_nfc::file::{load, save};
+use oxiflipper_nfc::{Frame, Protocol, Technology, Trouble, a};
+use oxiflipper_type4::{Container, Emulated, Loading, Reading, Stop, Tag, Writing};
 use proptest::prelude::*;
 
 /// Lets this talk to a card with that application, and says how it ended.
@@ -104,6 +105,18 @@ proptest! {
     }
 }
 
+fn text(tag: &Tag<'_>) -> String {
+    let mut writer = save(tag);
+    let mut text = Vec::new();
+    let mut piece = [0; 64];
+    loop {
+        match writer.fill(&mut piece) {
+            0 => return String::from_utf8(text).expect("a file is text"),
+            count => text.extend_from_slice(&piece[..count]),
+        }
+    }
+}
+
 fn answer() -> impl Strategy<Value = Vec<u8>> {
     let container = (any::<[u8; 4]>(), any::<u16>()).prop_map(|(most, size)| {
         let [high, low] = size.to_be_bytes();
@@ -172,4 +185,29 @@ fn locks_hold_and_are_told() {
     tag.container = Some(open);
     let (result, writing) = talk(Writing::new(&[1; 101], false), &card, Emulated::new(&mut tag), |_| Harm::None);
     assert_eq!((result, writing.stop()), (Ok(()), Some(Stop::TooLong)));
+}
+
+#[test]
+fn a_tag_that_left_too_soon_is_not_an_empty_one() {
+    let mut memory = [7; 100];
+    let mut tag = Tag::new(&mut memory);
+    tag.renew([1; 6]);
+    tag.write_message(|_| 100);
+    let card = (tag.identity, tag.ats.clone());
+    for leaves in 0..60 {
+        let mut memory = [0; 100];
+        let mut copy = Tag::new(&mut memory);
+        let mut at = 0;
+        let harm = |_: &Frame| {
+            at += 1;
+            if at > leaves { Harm::Lose } else { Harm::None }
+        };
+        let _ = talk(Reading::new(&mut copy), &card, Emulated::new(&mut tag), harm);
+        let mut memory = [0; 100];
+        let mut again = Tag::new(&mut memory);
+        load(text(&copy).as_bytes(), Protocol::Type4, &mut Loading::new(&mut again)).expect("it is ours");
+        for tag in [copy, again] {
+            assert_eq!(tag.is_whole(), tag.message().len() == 100, "after {leaves} frames");
+        }
+    }
 }

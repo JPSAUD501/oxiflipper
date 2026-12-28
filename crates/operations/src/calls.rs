@@ -5,7 +5,9 @@ use core::future::poll_fn;
 use core::task::Poll;
 
 use oxiflipper_app::Needs;
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Operation, Page, Wrong};
+use oxiflipper_console::{
+    Arguments, Around, Command, Commands, Effect, Ends, Hears, List, Next, Operation, Page, Wrong,
+};
 use oxiflipper_device::{self as device, pins::Pins as _};
 use oxiflipper_ports::WakerSlot;
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -29,14 +31,16 @@ pub enum Family {
     Buzzer,
     Pins,
     Bluetooth,
+    Nfc,
 }
 
 const RADIOS: List = List::Both(&device::infrared::LIST, &List::Both(&device::rfid::LIST, &CONTACTS));
 const CONTACTS: List = List::Both(&device::contacts::LIST, &device::subghz::LIST);
-const REST: List = List::Both(&device::buzzer::LIST, &List::Both(&device::pins::LIST, &device::bluetooth::LIST));
+const REST: List = List::Both(&NEAR, &List::Both(&device::buzzer::LIST, &device::pins::LIST));
+const NEAR: List = List::Both(&device::nfc::LIST, &device::bluetooth::LIST);
 
 impl Family {
-    const ALL: [(Self, &'static List); 7] = [
+    const ALL: [(Self, &'static List); 8] = [
         (Self::Infrared, &device::infrared::LIST),
         (Self::Rfid, &device::rfid::LIST),
         (Self::Ibutton, &device::contacts::LIST),
@@ -44,6 +48,7 @@ impl Family {
         (Self::Buzzer, &device::buzzer::LIST),
         (Self::Pins, &device::pins::LIST),
         (Self::Bluetooth, &device::bluetooth::LIST),
+        (Self::Nfc, &device::nfc::LIST),
     ];
 
     fn of(command: &Command) -> Option<Self> {
@@ -181,8 +186,8 @@ impl Calls {
 /// All commands that are not always there, for the command line.
 pub struct Caller<'c> {
     calls: &'c Calls,
-    /// One of them left something on, and is still there.
-    kept: Option<Family>,
+    /// One of them left something on, and is still there. The effect is that of what it left on.
+    kept: Option<(Family, Effect)>,
     /// The pins that its commands set. They stay so while other commands come and go.
     pins: Option<PinsDoor<'c>>,
 }
@@ -201,6 +206,16 @@ enum Now {
     Waits,
     GoesOn,
 }
+
+/// A line that nothing comes of.
+const WRONG: Called = Called {
+    effect: Effect::Open,
+    needs_yes: None,
+    hears: Hears::Stop,
+    ends: Ends::WithPort,
+    needs: None,
+    goes_on: false,
+};
 
 impl<'c> Caller<'c> {
     pub fn new(calls: &'c Calls) -> Self {
@@ -242,7 +257,7 @@ impl Commands for Caller<'_> {
     async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let family = Family::of(command).ok_or(Wrong::Say(Absent::NoFile.text()))?;
         let calls = self.calls;
-        if self.kept.is_some_and(|kept| kept != family) {
+        if self.kept.is_some_and(|(kept, _)| kept != family) {
             self.release().await;
         }
         if self.kept.is_none() {
@@ -254,17 +269,17 @@ impl Commands for Caller<'_> {
             calls.bring(Wanted { family, needs: None, begins: false });
         }
         let read = calls.meeting.read().await;
-        let now = if self.kept.is_some() { Now::GoesOn } else { Now::Waits };
         if self.kept.is_none() {
             // The person may have to be asked first, and that can take a while.
             calls.send_away().await;
         }
         match read {
-            Ok(Some(called)) => Ok(Run { family, called, now }),
-            Ok(None) => {
-                let called = Called { effect: Effect::Open, needs_yes: None, hears: Hears::Stop, needs: None };
-                Ok(Run { family, called, now: Now::Says })
+            Ok(Some(called)) if self.kept.is_some() && called.goes_on => Ok(Run { family, called, now: Now::GoesOn }),
+            Ok(Some(called)) => {
+                self.release().await;
+                Ok(Run { family, called, now: Now::Waits })
             }
+            Ok(None) => Ok(Run { family, called: WRONG, now: Now::Says }),
             Err(Nobody) => Err(Wrong::Say(calls.absent.get().text())),
         }
     }
@@ -281,13 +296,20 @@ impl Commands for Caller<'_> {
         run.called.hears
     }
 
+    fn ends(run: &Run) -> Ends {
+        run.called.ends
+    }
+
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let Calls { turns, meeting, .. } = self.calls;
         match run.now {
             Now::Says => {
                 meeting.print(page);
-                return Next::Done;
+                let Some((_, effect)) = self.kept else { return Next::Done };
+                // The display goes on to show it.
+                run.called.effect = effect;
+                return Next::Keeps;
             }
             Now::Waits => {
                 if !self.begin(run, page).await {
@@ -303,8 +325,8 @@ impl Commands for Caller<'_> {
             return Next::At(now + LOOK_EVERY);
         }
         let next = match meeting.next(Around { now, heard, page }, run.called.hears).await {
-            Ok((next, hears)) => {
-                run.called.hears = hears;
+            Ok((next, called)) => {
+                run.called = called;
                 next
             }
             Err(Nobody) => {
@@ -312,8 +334,8 @@ impl Commands for Caller<'_> {
                 Next::Done
             }
         };
-        self.kept = (next == Next::Keeps).then_some(run.family);
-        if next == Next::Done {
+        self.kept = (next == Next::Keeps).then_some((run.family, run.called.effect));
+        if let Next::Done | Next::Unknown = next {
             self.end().await;
         }
         next

@@ -91,7 +91,20 @@ impl Terminal {
 
     /// The cable is out.
     pub fn close(&mut self) {
-        run(self.shell.close(&mut self.commands, self.now));
+        loop {
+            let mut acts = || {};
+            let close = self.shell.close(&mut self.commands, self.now, &mut acts);
+            match run_within(&mut self.polls, close) {
+                // It is called again, as after Back.
+                None => {}
+                Some(None) => return,
+                Some(Some(at)) => {
+                    assert!(at > self.now, "it hangs");
+                    self.now = at;
+                    self.world.now.set(at);
+                }
+            }
+        }
     }
 
     fn after(&mut self, time: u64) -> String {
@@ -301,17 +314,49 @@ fn a_command_that_is_dropped_leaves_nothing_half_done() {
 }
 
 #[test]
-fn a_format_can_be_stopped_and_begun_again() {
-    let mut terminal = Terminal::ready(empty_card(), Fake::default());
-    terminal.send(b"storage format /ext\r");
-    terminal.shell.feed(b"y");
-    for _ in 0..4 {
-        assert_eq!(run(terminal.shell.work(&mut terminal.commands, terminal.now)), Work::Again);
+fn a_format_that_began_goes_on_to_its_end() {
+    // Ctrl+C and Back can still take the place of a yes that was not read yet.
+    type Stop = fn(&mut Terminal);
+    let stops: [(usize, Stop); 3] = [
+        (1, |terminal| _ = terminal.shell.feed(b"\x03")),
+        (1, |terminal| terminal.shell.stop(terminal.now)),
+        (0, Terminal::close),
+    ];
+    for (from, stop) in stops {
+        // Wherever it is by then, and when a piece is dropped.
+        for (rounds, polls) in (from..8).flat_map(|rounds| [None, Some(0), Some(2)].map(|polls| (rounds, polls))) {
+            let mut terminal = Terminal::ready(empty_card(), Fake::default());
+            terminal.files.save("a", b"1");
+            terminal.send(b"storage format /ext\r");
+            terminal.shell.feed(b"y");
+            for _ in 0..rounds {
+                run(terminal.shell.work(&mut terminal.commands, terminal.now));
+                terminal.shell.take(&mut [0; 64]);
+            }
+            terminal.polls = polls;
+            stop(&mut terminal);
+            terminal.see();
+            assert!(!terminal.files.has("a"), "{rounds}");
+            assert_eq!(terminal.files.get().system(), Some(System::Fat16), "{rounds}");
+        }
     }
-    let seen = terminal.send(b"\x03");
-    assert!(seen.ends_with(b"please wait...\r\n\r\n>: "), "{}", seen.escape_ascii());
-    terminal.send(b"storage format /ext\r");
-    assert!(terminal.send(b"y").ends_with(b"successfully formatted.\r\n\r\n>: "));
+}
+
+/// How far it came by then depends on milliseconds that nobody sees.
+#[test]
+fn what_a_program_sent_before_it_left_is_done() {
+    for rounds in 0..12 {
+        let mut terminal = Terminal::ready(empty_card(), Fake::default());
+        terminal.files.save("file", &[b'x'; 40_000]);
+        terminal.shell.feed(b"storage list /ext\rstorage copy /ext/file /ext/other\rstorage remove /ext/file\r");
+        for _ in 0..rounds {
+            run(terminal.shell.work(&mut terminal.commands, terminal.now));
+            terminal.shell.take(&mut [0; 64]);
+        }
+        terminal.close();
+        assert_eq!(terminal.files.read("other").map(|file| file.len()), Some(40_000), "{rounds}");
+        assert!(!terminal.files.has("file"), "{rounds}");
+    }
 }
 
 #[test]
@@ -485,6 +530,19 @@ fn a_tree_is_copied_joined_and_kept_apart_from_itself() {
     assert_eq!(terminal.says("storage migrate /ext/a /ext/b"), "");
     assert_eq!(terminal.says("storage migrate /ext/b/none.txt /ext/b/none1.txt"), "");
     assert!(terminal.files.has("b/none11.txt"));
+
+    // One goes into the folder that it is in, and has a folder with its own name.
+    for folder in ["c", "c/d", "c/d/d", "c/d/d1", "c/d/e", "c/d/e/d"] {
+        terminal.says(&format!("storage mkdir /ext/{folder}"));
+    }
+    for path in ["c/d/d/x", "c/d/d1/y", "c/d/e/d/z"] {
+        terminal.files.save(path, path.as_bytes());
+    }
+    assert_eq!(terminal.says("storage migrate /ext/c/d /ext/C"), "");
+    for (path, was) in [("c/d/x", "c/d/d/x"), ("c/d1/y", "c/d/d1/y"), ("c/e/d/z", "c/d/e/d/z")] {
+        assert_eq!(terminal.files.read(path).as_deref(), Some(was.as_bytes()), "{path}");
+    }
+    assert!(!terminal.files.has("c/d2") && !terminal.files.has("c/d1/x"));
 }
 
 #[test]

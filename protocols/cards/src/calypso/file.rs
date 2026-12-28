@@ -90,9 +90,10 @@ impl Loading {
 }
 
 fn place(key: &str) -> Option<Place> {
-    let (id, record) = key.strip_prefix("AID ")?.split_once(" FID ")?;
-    let id = u16::from_str_radix(id, 16).ok()?;
-    let record = u8::from_str_radix(record, 16).ok()?;
+    let mut words = key.split(' ');
+    let mut after = |name| (words.next()? == name).then(|| words.next())?;
+    let id = u16::from_str_radix(after("AID")?, 16).ok()?;
+    let record = u8::from_str_radix(after("FID")?, 16).ok()?;
     let file = File::ALL.into_iter().find(|file| file.id() == id)?;
     (1..=file.records()).contains(&record).then_some(Place { file, record })
 }

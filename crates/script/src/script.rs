@@ -1,27 +1,46 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use crate::code::TEXT_HEAD;
-use crate::fault::{Failure, Fault, Raised};
-use crate::host::{Argument, Bytes, Function, Host, List, Member, Object, Site, Table, Text};
-use crate::machine::{Machine, Stop};
-use crate::memory::{Memory, Root, WORD};
-use crate::parser::Parser;
-use crate::value::{Kind, Spot, Tag, Value};
+use crate::code::FILE_NAME;
+use crate::device::Code;
+use crate::door::{ClassId, Classes, Function, Values};
+use crate::fault::Fault;
+use crate::library::Part;
+use crate::machine::{Machine, SMALL, Stop};
+use crate::memory::{FEWEST_FREE, Memory, Root, WORD};
+use crate::reader::Wrong;
+use crate::value::{Spot, Value};
+
+/// The number of a call: of a function of the host by the script, or of something that the host started.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct CallId(u32);
 
 /// What [`Script::run`] came to.
 #[derive(Clone, Copy, PartialEq, Debug)]
-pub enum Event<F, E> {
-    /// The steps are used up. The script goes on with the next run.
-    Paused,
-    /// The script calls a function of the host, and waits for [`Script::answer`] or [`Script::fail`].
-    Call(F),
-    /// The file, or the function that the host called, is done.
-    Returned(Value),
-    /// No script reaches an object of the host any more: the function of its class that hears of it, and its number.
-    Dropped(F, u32),
+pub enum Event {
+    /// The steps are used up, and the script goes on with the next run. At rest, the host can work with its
+    /// [values](Script::values) before that.
+    Paused { at_rest: bool },
+    /// The script calls a function of the host, which is the one at that place in the class. It waits for
+    /// [`Script::answer`] or [`Script::fail`]. With [`Script::park`] the host can call functions of the script meanwhile.
+    Call(CallId, ClassId, u8),
+    /// The file, or the function that the host called, is done. What it left to be done later goes on with the next runs, up
+    /// to [`Event::Idle`]. An `async` function comes to a promise at once, and a file that waits at its top to its end.
+    Returned(CallId, Value),
+    /// An error went past this call to whoever catches it. If the script waited for the host, it waits no more. If the
+    /// host started it, it does not return.
+    Left(CallId),
+    /// No script reaches an object of the host any more: its class, and its number there.
+    Dropped(ClassId, u32),
+    /// The script uses a method of this part of the library. The host puts its code into the [place](Script::room_for_part)
+    /// for it and [starts](Script::start_part) it, or [says](Script::offer) that it has none.
+    Needs(Part),
+    /// The script uses code for the chip that is a file of its own. The host loads it, [gives](Classes::bring) it to the
+    /// classes for as long as the script lives, and runs on. Without it the host [ends](Script::end) the script.
+    NeedsCode(Code),
     /// The script is over. [`Script::place`] and [`Script::subject`] say where and what.
-    Failed(Failure<E>),
-    /// There is nothing to run until the host answers, or calls a function.
+    Failed(Fault),
+    /// There is nothing to run until the host answers, or calls a function. If the script waits for neither an answer nor a
+    /// [promise](Script::promise), and nobody is going to call it, that is its end.
     Idle,
 }
 
@@ -32,82 +51,86 @@ pub struct Place<'s> {
     pub line: u32,
 }
 
-/// A value that the host holds for as long as it wants. It gives it back with [`Script::release`].
-#[derive(PartialEq, Eq, Debug)]
-pub struct Kept(usize);
+/// Makes a block the memory of a new script that was put down, for the reader of its first [`File`](crate::File) or for
+/// [`Script::resume`]. A script takes up to 256 KB. With less than 1.5 KB it does not get far.
+pub fn prepare(block: &mut [u8]) -> Result<(), Fault> {
+    Memory::new(block)?.put_down();
+    Ok(())
+}
 
 /// A script and everything that it made, in one block of memory. To stop it, the host lets go of it, and of the objects
 /// that it did not hear of in an [`Event::Dropped`] yet.
 ///
-/// A value that the host makes, or gets from here, lives until the next [run](Self::run), and an argument until its call is
-/// answered. For longer the host [keeps](Self::keep) it.
-pub struct Script<'m, H: Host> {
+/// All that is outside of the block is written into it by [`Self::pause`]. Then the script is the block and nothing else,
+/// and goes on from there with [`Self::resume`], also at another address. It is how a [`File`](crate::File) gets in, too.
+pub struct Script<'m> {
     machine: Machine<'m>,
-    /// The file that is read, or the one that made no sense.
-    parser: Option<Parser>,
-    unit: u8,
-    /// What the host did, for the next run to tell.
-    pending: Option<Result<Stop, Failure<H::Fault>>>,
-    is_over: bool,
-    /// The last field that was not as the host wants it.
-    field: Option<&'static str>,
 }
 
-impl<'m, H: Host> Script<'m, H> {
-    /// A script takes up to 256 KB. With less than 1 KB it does not get far, and with more one [run](Self::run) can take
-    /// longer.
-    pub fn new(memory: &'m mut [u8]) -> Result<Self, Fault> {
-        let machine = Machine::new(Memory::new(memory), Table::<H>::NAMES);
-        let mut script = Self { machine, parser: None, unit: 0, pending: None, is_over: false, field: None };
-        let global = script.attempt(0, Value::UNDEFINED, |machine| machine.new_object(Value::NULL))?;
-        script.machine.memory.set_root(Root::Global, global);
-        Ok(script)
+impl<'m> Script<'m> {
+    /// A new one, in a block that was [prepared](prepare) for it here.
+    pub fn new(block: &'m mut [u8], classes: &'m Classes) -> Result<Self, Fault> {
+        prepare(block)?;
+        Self::resume(block, classes).ok_or(Fault::Memory)
+    }
+
+    /// Goes on with the script that was put down in a block, if there is one. The classes are the ones that it had, in the
+    /// same order.
+    pub fn resume(block: &'m mut [u8], classes: &'m Classes) -> Option<Self> {
+        let mut machine = Machine::new(Memory::take_up(block)?, classes);
+        machine.carry(false);
+        Some(Self { machine })
+    }
+
+    /// Puts the script down, wherever it is. The block has to come back as it is now.
+    pub fn pause(mut self) -> &'m mut [u8] {
+        self.machine.carry(true);
+        self.machine.memory.put_down()
     }
 
     // Files.
 
-    /// Starts to read a file, whose name is for errors.
-    pub fn open(&mut self, name: &[u8]) -> Result<(), Fault> {
-        let (unit, parser) = self.attempt(name.len(), Value::UNDEFINED, |machine| {
-            let unit = machine.memory.add_unit(TEXT_HEAD + name.len())?;
-            Ok((unit, Parser::new(&mut machine.memory, name)?))
-        })?;
-        self.unit = unit;
-        self.parser = Some(parser);
-        self.machine.memory.set_root(Root::File, Value::text(Spot { unit, at: 0 }));
-        Ok(())
+    /// Whether a [`File`](crate::File) can be read now: no code of the script runs, and what it does not reach any more was
+    /// thrown away, because the reader cannot do that. If it is not so, a [run](Self::run) gets nearer to it. With
+    /// [`Event::NeedsCode`] it says the same about [cutting](crate::shrink) the block.
+    pub fn ready_to_read(&mut self) -> bool {
+        (self.machine.needs_code.is_some() || self.machine.is_still()) && self.is_tidy()
     }
 
-    /// The next bytes of the file, which can come in pieces of any size. It reads for about as long as [`Self::run`] takes
-    /// for so many steps, and says how many of the bytes it took. The host gives the others again, and no byte that was
-    /// taken. It can be none, when what it did was to look for memory.
+    /// Whether there is a file for a part of the library. A new script has none, and then its methods are not there.
+    pub fn offer(&mut self, part: Part, is_there: bool) {
+        self.machine.offer(part, is_there);
+    }
+
+    /// The place for a part that the script [needs](Event::Needs), whose [code](crate::compile) has so many bytes. If there
+    /// is none, a [run](Self::run) gets nearer to it, as for [`Self::room_for`].
     ///
-    /// Between two pieces the host can [call](Self::call) a function, and goes on with the file when that has returned.
-    #[must_use]
-    pub fn read(&mut self, bytes: &[u8], steps: u32) -> usize {
-        match &mut self.parser {
-            Some(parser) => {
-                self.machine.memory.use_unit(self.unit);
-                parser.read(&mut self.machine.memory, bytes, steps)
-            }
-            None => bytes.len(),
+    /// What is written there has to be that code, byte for byte, of this version of the engine.
+    pub fn room_for_part(&mut self, size: usize) -> Result<Option<&mut [u8]>, Fault> {
+        if !self.room_for(size, 1)? {
+            return Ok(None);
         }
+        self.machine.place_part(size).map(Some)
     }
 
-    /// Runs the file that was read to its end. Its names go to the object, and are looked for there first. Without one
-    /// they are for every file. What was wrong with the file is the next event.
-    pub fn start(&mut self, names: Option<Object>) {
-        let Some(parser) = &mut self.parser else { return };
-        let names = names.map_or(self.machine.memory.root(Root::Global), Value::from);
-        self.machine.memory.use_unit(self.unit);
-        let result = parser.finish(&mut self.machine.memory).and_then(|()| {
-            self.parser = None;
-            self.machine.memory.set_root(Root::File, Value::UNDEFINED);
-            self.machine.enter_file(self.unit, names)
-        });
-        if let Err(Raised) = result {
-            self.pending = Some(Err(self.machine.memory.fault().into()));
+    /// Goes on with a script that needs this part, whose code is in the place for it.
+    pub fn start_part(&mut self, part: Part) {
+        self.machine.start_part(part);
+    }
+
+    /// Runs the file that was read last, before anything else that waits. If something was wrong with it, that is an error
+    /// where the script waits for the file.
+    pub fn start(&mut self) -> CallId {
+        let id = self.machine.start_file();
+        let wrong = match Wrong::read(&self.machine.memory) {
+            Some(wrong) => wrong.fault,
+            None if self.machine.memory.root(Root::File).as_spot().is_none() => Some(Fault::Changed),
+            None => None,
+        };
+        if let Some(fault) = wrong {
+            self.machine.start_throw(fault);
         }
+        CallId(id)
     }
 
     // Running.
@@ -115,421 +138,175 @@ impl<'m, H: Host> Script<'m, H> {
     /// Runs the script for about so many steps, and comes back, whatever the script is.
     ///
     /// A step takes up to a thousand instructions of the chip. What takes longer, such as joining two long texts, counts for
-    /// as many steps as that is, but it is not cut in two. So a run can go past its end by one such thing. The longest that
-    /// was found makes a view of a list of fractions that fills the memory: 32 instructions for each byte of it. With 48 KB
-    /// that is 1.6 million, or 32 ms at 64 MHz, which is just inside a frame, and with more memory it is not. The
-    /// instructions were counted on a model of this core, and the time assumes 1.3 cycles for each.
-    ///
-    /// Looking for memory is a turn of its own and takes about half as long. No call of a script does it twice, and none
-    /// that was measured takes longer than that one.
-    pub fn run(&mut self, steps: u32) -> Event<H::Function, H::Fault> {
-        self.machine.memory.set_root(Root::Held, Value::UNDEFINED);
-        if let Some((function, handle)) = self.next_dropped() {
-            return Event::Dropped(function, handle);
+    /// as many steps as that is, and is cut in parts. So is looking for memory. A run goes past its end by one such part at
+    /// most, and a run of one step takes no more than 100,000 instructions, which is 2 ms at 64 MHz if each takes 1.3
+    /// cycles.
+    pub fn run(&mut self, steps: u32) -> Event {
+        if let Some((class, handle)) = self.machine.next_dropped() {
+            return Event::Dropped(class, handle);
         }
-        let result = match self.pending.take() {
-            Some(result) => result,
-            None if self.is_over || self.machine.is_idle() || self.machine.is_waiting() => return Event::Idle,
-            None => self.machine.run(steps).map_err(|Raised| self.machine.memory.fault().into()),
+        let result = match self.machine.fault.take().filter(|_| !self.machine.is_over) {
+            Some(fault) => {
+                self.machine.forget_error();
+                Err(fault)
+            }
+            None => self.machine.run(steps),
         };
         match result {
-            Ok(Stop::Paused) => Event::Paused,
-            Ok(Stop::Returned(value)) => Event::Returned(value),
-            Ok(Stop::Call(class, item)) => {
-                match H::CLASSES.get(class as usize).and_then(|class| class.members.get(item as usize)) {
-                    Some((_, Member::Function(function))) => Event::Call(*function),
-                    _ => Event::Idle,
-                }
-            }
-            Err(failure) => {
-                let is_field =
-                    |fault| matches!(fault, Fault::MissingField | Fault::WrongField { .. } | Fault::BadField);
-                if !matches!(failure, Failure::Script(fault) if is_field(fault)) {
-                    self.field = None;
-                }
-                self.is_over = true;
-                Event::Failed(failure)
+            Ok(Stop::Paused) => Event::Paused { at_rest: self.machine.is_at_rest() },
+            Ok(Stop::Call(id, class, item)) => Event::Call(CallId(id), ClassId(class), item),
+            Ok(Stop::Returned(id, value)) => Event::Returned(CallId(id), value),
+            Ok(Stop::Left(id)) => Event::Left(CallId(id)),
+            Ok(Stop::Needs(part)) => Event::Needs(part),
+            Ok(Stop::NeedsCode(code)) => Event::NeedsCode(code),
+            Ok(Stop::Idle) => Event::Idle,
+            Err(fault) => {
+                // What the last step was at is given up.
+                self.machine.memory.task.end();
+                self.machine.is_over = true;
+                Event::Failed(fault)
             }
         }
     }
 
-    fn next_dropped(&mut self) -> Option<(H::Function, u32)> {
-        while self.machine.memory.gone > 0 {
-            let memory = &mut self.machine.memory;
-            let block = memory.next_gone()?;
-            let (class, handle) = (memory.get(block, 1).tag(), memory.get(block, 2).tag());
-            memory.forget(block);
-            if let (Tag::Class(class), Tag::Handle(handle)) = (class, handle)
-                && let Some(function) = H::CLASSES.get(class as usize).and_then(|class| class.dropped)
-            {
-                return Some((function, handle));
-            }
-        }
-        None
+    /// The values of the script, if it is at rest. It is with every event but some of [`Event::Paused`].
+    pub fn values(&mut self) -> Option<&mut (dyn Values + 'm)> {
+        if self.machine.is_at_rest() { Some(&mut self.machine) } else { None }
     }
 
-    /// Finds everything that the script does not reach any more. The machine does it when memory runs out, and a host
-    /// that waits for an [`Event::Dropped`] can do it earlier.
+    /// Whether so many bytes in so many values can be made, and before that a few small ones. If not, the script looks for
+    /// them with the next [runs](Self::run), up to one that comes back at rest. Then the host asks again. It is an error if
+    /// they are not there for as long as the script uses what it has.
+    ///
+    /// A list or an object that grows moves to a new place when it has to, so it needs twice the bytes that it has then.
+    pub fn room_for(&mut self, bytes: usize, values: usize) -> Result<bool, Fault> {
+        if !self.machine.is_at_rest() {
+            return Ok(false);
+        }
+        let memory = &mut self.machine.memory;
+        let (words, places) = (bytes.div_ceil(WORD) + values + SMALL, values + FEWEST_FREE);
+        if memory.room() >= words && memory.spares >= places {
+            return Ok(true);
+        }
+        if memory.is_clean && memory.collection.was_for(words, places) {
+            return Err(Fault::Memory);
+        }
+        memory.start_collection(words, places, true);
+        Ok(false)
+    }
+
+    /// Finds everything that the script does not reach any more, with the next runs. The machine does it when memory runs
+    /// out, and a host that waits for an [`Event::Dropped`] can have it earlier. It does nothing while the script is not at
+    /// rest.
     pub fn collect(&mut self) {
-        self.machine.memory.collect();
+        self.is_tidy();
     }
 
-    /// Gives the script what the function that it called came to, now or any time later. It does nothing while no function
-    /// waits, also when one that the host [called](Self::call) in the meantime has not returned.
-    pub fn answer(&mut self, value: impl Into<Value>) {
-        if self.machine.is_waiting() {
-            self.pending = self.machine.leave(value.into()).map(Ok);
+    fn is_tidy(&mut self) -> bool {
+        let is_at_rest = self.machine.is_at_rest();
+        if is_at_rest && !self.machine.memory.is_clean {
+            self.machine.memory.start_collection(0, 0, true);
+            return false;
         }
+        is_at_rest
     }
 
-    /// Ends the script because of the function that it called.
-    pub fn fail(&mut self, failure: impl Into<Failure<H::Fault>>) {
-        self.pending = Some(Err(failure.into()));
+    // The three ways in which a function of the host answers. It is done at once or in a while, and the script stands still
+    // up to then. It is done in a while, and the script can be called meanwhile. Or it gives the script a promise at once,
+    // and the script goes on.
+
+    /// Gives the script what a function that it called came to, now or any time later. It says whether that call waits.
+    pub fn answer(&mut self, call: CallId, value: impl Into<Value>) -> bool {
+        self.machine.answer(call.0, value.into())
     }
 
-    /// Calls a function of the script, also while the script waits for an answer or is paused. The next runs run it and
-    /// nothing else, up to its [`Event::Returned`]. Between two calls there is a run.
-    pub fn call(&mut self, function: Function, this: Value, arguments: &[Value]) {
-        let enter = |machine: &mut Machine| machine.enter(function.into(), this, arguments);
-        if let Err(fault) = self.attempt(arguments.len() * WORD, Value::UNDEFINED, enter) {
-            self.pending = Some(Err(fault.into()));
+    /// The function that the script called fails with an error, which the script can catch there. What it is about, the host
+    /// [says](Values::blame) before. It says whether that call waits.
+    pub fn fail(&mut self, call: CallId, fault: Fault) -> bool {
+        self.machine.fail(call.0, fault)
+    }
+
+    /// The function that the script called gives it a promise, which the host [settles](Self::settle) later. It says whether
+    /// that call waits.
+    pub fn promise(&mut self, call: CallId) -> bool {
+        self.machine.promise(call.0)
+    }
+
+    /// How something ended that the script waits for: one of the two, or the promise that it was given. For a promise the
+    /// script has to be at rest and to have room, as for [`Self::call`]. It says whether the call or the promise is there;
+    /// a promise that nobody holds any more is.
+    pub fn settle(&mut self, call: CallId, result: Result<Value, Fault>) -> Result<bool, Fault> {
+        let is_answered = match result {
+            Ok(value) => self.answer(call, value),
+            Err(fault) => self.fail(call, fault),
+        };
+        if is_answered || self.machine.memory.part(Part::Promises).as_spot().is_none() {
+            return Ok(is_answered);
         }
+        if !self.machine.is_at_rest() {
+            return Err(Fault::Busy);
+        }
+        self.machine.attempt(|machine| machine.settle_later(call.0, result)).map(|()| true)
+    }
+
+    /// The script can be [called](Self::call) while it waits for this answer, as in the loop that brings it its events. It
+    /// says whether that call waits.
+    pub fn park(&mut self, call: CallId) -> bool {
+        self.machine.park(call.0)
+    }
+
+    /// Ends the script with the next run. It cannot catch this.
+    pub fn end(&mut self, fault: Fault) {
+        self.machine.fault = Some(fault);
+    }
+
+    /// Calls a function of the script, which comes to its [`Event::Returned`] or [`Event::Left`]. It begins when the ones
+    /// before it are done, and the script has nothing to do or is [parked](Self::park). The script has to be at rest.
+    pub fn call(&mut self, function: Function, this: Value, arguments: &[Value]) -> Result<CallId, Fault> {
+        if !self.machine.is_at_rest() {
+            return Err(Fault::Busy);
+        }
+        self.machine.attempt(|machine| machine.call_later(function.into(), this, arguments)).map(CallId)
+    }
+
+    /// What the last run did, for a test of how long one can take.
+    #[cfg(test)]
+    pub(crate) fn work(&self) -> u32 {
+        self.machine.memory.work()
     }
 
     // Errors.
 
-    /// Where the script stands: the line that runs, the one that called its function, and so on.
+    /// What the script threw, if it is over because nobody caught that.
+    pub fn thrown(&self) -> Option<Value> {
+        let is_thrown = self.machine.is_over && self.machine.thrown == Some(Fault::Thrown);
+        is_thrown.then(|| self.machine.memory.root(Root::Thrown))
+    }
+
+    /// Where the script stands: the line that runs, the one that called its function, and so on. When it ended with an
+    /// error, that is where the error was made, for the last eight calls if it was caught on its way.
     pub fn place(&self, index: usize) -> Option<Place<'_>> {
-        let (spot, line) = match &self.parser {
-            Some(parser) if index == 0 => (Spot { unit: self.unit, at: 0 }, parser.wrong_line()),
-            _ => {
-                let spot = self.machine.place(index - self.parser.is_some() as usize)?;
-                (spot, self.machine.line(spot))
-            }
+        let (unit, line) = match self.machine.memory.root(Root::Trace).as_block() {
+            Some(trace) if self.machine.is_over => self.machine.place_in(trace, index)?,
+            _ => match Wrong::read(&self.machine.memory) {
+                Some(wrong) if index == 0 => (wrong.unit, wrong.line),
+                wrong => {
+                    let spot = self.machine.place(index - wrong.is_some() as usize)?;
+                    (spot.unit, self.machine.line(spot))
+                }
+            },
         };
-        let file = self.machine.text(Value::text(Spot { at: 0, ..spot })).unwrap_or_default();
-        Some(Place { file, line })
+        // Without the room for a file there is not even its name.
+        let is_there = self.machine.memory.is_unit(unit);
+        let file = is_there.then(|| self.machine.text(Value::text(Spot { unit, at: FILE_NAME }))).flatten();
+        Some(Place { file: file.unwrap_or_default(), line })
     }
 
     /// What a [`Fault`] is about.
     pub fn subject(&self) -> &[u8] {
-        match (&self.parser, self.field) {
-            (Some(parser), _) => parser.near(),
-            (_, Some(field)) => field.as_bytes(),
-            _ => self.machine.text(self.machine.memory.root(Root::Subject)).unwrap_or_default(),
-        }
-    }
-
-    // Reading values.
-
-    /// An argument of the call that the script waits for. The first one is number 0.
-    pub fn argument<T: Argument>(&self, index: u8) -> Result<T, Fault> {
-        let value = self.machine.argument(index as usize).unwrap_or(Value::UNDEFINED);
-        Site::Argument(index).read(self, value)
-    }
-
-    /// Every argument of the call, for a function that takes any number of them.
-    pub fn arguments(&self) -> impl Iterator<Item = Value> + '_ {
-        (0..).map_while(|index| self.machine.argument(index))
-    }
-
-    /// The number of the object that the function was called on.
-    pub fn this(&self, class: H::Class) -> Result<u32, Fault> {
-        let this = self.machine.this();
-        let wrong = || Fault::WrongThis { wanted: Kind::Object, given: self.kind(this) };
-        self.handle(this, class).ok_or_else(wrong)
-    }
-
-    /// The number that [`Self::new_handle`] gave to an object of this class.
-    pub fn handle(&self, value: Value, class: H::Class) -> Option<u32> {
-        self.machine.handle(value, Self::class(class))
-    }
-
-    pub fn kind(&self, value: Value) -> Kind {
-        self.machine.kind(value)
-    }
-
-    pub(crate) fn number(&self, value: Value) -> Option<f64> {
-        self.machine.number(value)
-    }
-
-    pub fn text(&self, text: Text) -> &[u8] {
-        self.machine.text(text.0).unwrap_or_default()
-    }
-
-    pub fn bytes(&self, bytes: Bytes) -> &[u8] {
-        self.machine.bytes(bytes.0)
-    }
-
-    pub fn length(&self, list: List) -> usize {
-        self.machine.array_length(list.0).unwrap_or(0)
-    }
-
-    /// An element of a list, or `undefined`.
-    pub fn element(&self, list: List, index: usize) -> Value {
-        self.machine.element(list.0, index)
-    }
-
-    /// Reads a value as a Rust type, such as an element of a list.
-    pub fn read_as<T: Argument>(&self, value: Value) -> Option<T> {
-        if value.is_nothing() { T::missing() } else { T::read(self, value) }
-    }
-
-    /// A field of an object, such as an option for a module.
-    pub fn field<T: Argument>(&mut self, object: Object, name: &'static str) -> Result<T, Fault> {
-        let value = self.make(name.len(), |machine| {
-            let name = machine.key_of(name)?;
-            machine.get(object.0, name)
-        })?;
-        let result = Site::Field.read(self, value);
-        if result.is_err() {
-            self.field = Some(name);
-        }
-        result
-    }
-
-    /// The fields of an object that are its own, from the newest to the oldest one, for [`Self::next_field`].
-    pub fn fields(&self, object: Object) -> Fields {
-        Fields { object, cursor: self.machine.first_key(object.0) }
-    }
-
-    /// The next field and its value. An object can have thousands, and the host says how many of them it reads at a time.
-    pub fn next_field(&mut self, fields: &mut Fields) -> Result<Option<(Text, Value)>, Fault> {
-        let object = fields.object.0;
-        let Some((key, value, next)) = fields.cursor.and_then(|cursor| self.machine.next_key(object, cursor)) else {
-            return Ok(None);
-        };
-        let key = self.make(0, |machine| {
-            let key = machine.key_text(key)?;
-            machine.hold(value)?;
-            Ok(key)
-        })?;
-        fields.cursor = Some(next);
-        Ok(Some((Text(key), value)))
-    }
-
-    /// Writes a value as `print` shows it. An object has no text.
-    pub fn show(&self, value: Value, write: &mut dyn FnMut(&[u8])) -> Result<(), Fault> {
-        self.told(self.machine.show(value, write))
-    }
-
-    // Making values.
-
-    pub fn new_number(&mut self, number: f64) -> Result<Value, Fault> {
-        self.make(0, |machine| machine.new_number(number))
-    }
-
-    pub fn new_text(&mut self, text: &[u8]) -> Result<Value, Fault> {
-        self.make(text.len(), |machine| machine.new_text(text))
-    }
-
-    /// An `ArrayBuffer` with these bytes.
-    pub fn new_buffer(&mut self, bytes: &[u8]) -> Result<Value, Fault> {
-        let value = self.make(bytes.len(), |machine| machine.new_buffer(bytes.len()))?;
-        if let Some(block) = value.as_block() {
-            let place = self.machine.memory.span(block).start;
-            self.machine.memory.write(place, bytes);
-        }
-        Ok(value)
-    }
-
-    pub fn new_list(&mut self) -> Result<List, Fault> {
-        self.make(0, |machine| machine.new_array()).map(List)
-    }
-
-    pub fn append(&mut self, list: List, value: Value) -> Result<(), Fault> {
-        self.attempt(0, list.0, |machine| machine.append(list.0, value))
-    }
-
-    pub fn new_object(&mut self) -> Result<Object, Fault> {
-        self.make(0, |machine| machine.new_object(Value::NULL)).map(Object)
-    }
-
-    /// The names that every file of the script sees.
-    pub fn global(&self) -> Object {
-        Object(self.machine.memory.root(Root::Global))
-    }
-
-    pub fn set(&mut self, object: Object, name: &str, value: Value) -> Result<(), Fault> {
-        self.attempt(name.len(), object.0, |machine| {
-            let name = machine.key_of(name)?;
-            machine.set(object.0, name, value)
-        })
-    }
-
-    fn class(class: H::Class) -> u8 {
-        // The first class has the global names and makes no object, so a class that is not in the list is an empty one.
-        H::CLASSES.iter().position(|other| other.name == class).map_or(u8::MAX, |index| index as u8)
-    }
-
-    /// A module as an object. It takes no memory of the script, and so the script cannot write to it.
-    pub fn module(&self, class: H::Class) -> Value {
-        Value::class(Self::class(class))
-    }
-
-    /// An object with the members of a class, and a number by which the host knows it, of 25 bits.
-    pub fn new_handle(&mut self, class: H::Class, handle: u32) -> Result<Object, Fault> {
-        let class = Self::class(class);
-        let is_owned = H::CLASSES.get(class as usize).is_some_and(|class| class.dropped.is_some());
-        let object = self.make(0, |machine| machine.new_handle(class, handle))?;
-        // Not before it is sure that the host gets this one, or it would hear of the ones that were given up.
-        if let Some(block) = object.as_block().filter(|_| is_owned) {
-            self.machine.memory.set_owned(block);
-        }
-        Ok(Object(object))
-    }
-
-    /// Holds a value until its [release](Self::release), such as a function to call when a button is pressed.
-    pub fn keep(&mut self, value: Value) -> Result<Kept, Fault> {
-        self.attempt(0, self.machine.memory.root(Root::Kept), |machine| machine.keep(value)).map(Kept)
-    }
-
-    pub fn kept(&self, kept: &Kept) -> Value {
-        self.machine.element(self.machine.memory.root(Root::Kept), kept.0)
-    }
-
-    /// Lets go of a value, also of the one that [`Self::kept`] gave.
-    pub fn release(&mut self, kept: Kept) {
-        self.machine.clear_element(self.machine.memory.root(Root::Kept), kept.0);
-    }
-
-    /// The bytes that are free without collecting.
-    pub fn room(&self) -> usize {
-        self.machine.memory.room() * WORD
-    }
-
-    fn told<T>(&self, result: Result<T, Raised>) -> Result<T, Fault> {
-        result.map_err(|Raised| self.machine.memory.fault())
-    }
-
-    /// Makes a value for the host, and holds it up to the next run.
-    fn make(&mut self, bytes: usize, make: impl Fn(&mut Machine) -> Result<Value, Raised>) -> Result<Value, Fault> {
-        self.attempt(bytes, self.machine.memory.root(Root::Held), |machine| {
-            let value = make(machine)?;
-            machine.hold(value)?;
-            Ok(value)
-        })
-    }
-
-    /// Does something for the host, and again when there was no room at first. What it makes comes to about so many bytes,
-    /// and the block that grows for it may have to move: after a collection there is room for that, or there is none.
-    fn attempt<T>(
-        &mut self,
-        bytes: usize,
-        grows: Value,
-        act: impl Fn(&mut Machine) -> Result<T, Raised>,
-    ) -> Result<T, Fault> {
-        let most = bytes.div_ceil(WORD) + grows.as_block().map_or(0, |block| self.machine.memory.words(block)) + SMALL;
-        let depth = self.machine.memory.depth;
-        self.machine.memory.begin();
-        let mut result = act(&mut self.machine);
-        if result.is_err() {
-            self.machine.memory.depth = depth;
-            if self.machine.memory.make_room(most) {
-                self.machine.memory.begin();
-                result = act(&mut self.machine);
-            }
-        }
-        self.told(result)
-    }
-}
-
-/// The words of all the small things that one call of the host makes.
-const SMALL: usize = 64;
-
-/// The fields of an object that the host has not read yet.
-pub struct Fields {
-    object: Object,
-    cursor: Option<Value>,
-}
-
-/// The part of the door that is the same for every host.
-impl Machine<'_> {
-    /// Holds what the host has, up to the next run.
-    fn hold(&mut self, value: Value) -> Result<(), Raised> {
-        if matches!(value.tag(), Tag::Block(_) | Tag::Text(_) | Tag::Function(_)) {
-            let list = self.list(Root::Held)?;
-            self.append(list, value)?;
-        }
-        Ok(())
-    }
-
-    /// A list among the roots, which is made when it is first needed.
-    fn list(&mut self, root: Root) -> Result<Value, Raised> {
-        if self.memory.root(root) == Value::UNDEFINED {
-            let list = self.new_array()?;
-            self.memory.set_root(root, list);
-        }
-        Ok(self.memory.root(root))
-    }
-
-    fn key_of(&mut self, name: &str) -> Result<Value, Raised> {
-        let name = self.new_text(name.as_bytes())?;
-        self.key(name)
-    }
-
-    fn new_handle(&mut self, class: u8, handle: u32) -> Result<Value, Raised> {
-        let value = self.new_object(Value::class(class))?;
-        if let Some(block) = value.as_block() {
-            self.memory.set(block, 1, Value::class(class));
-            self.memory.set(block, 2, Value::handle(handle));
-        }
-        Ok(value)
-    }
-
-    fn keep(&mut self, value: Value) -> Result<usize, Raised> {
-        let list = self.list(Root::Kept)?;
-        let place = self.first_hole(list);
-        self.set(list, Value::int(place as i32), value)?;
-        Ok(place)
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use std::format;
-    use std::vec;
-
-    use super::*;
-    use crate::host::Class;
-
-    struct Nobody;
-
-    impl Host for Nobody {
-        type Function = ();
-        type Class = ();
-        type Fault = ();
-        const CLASSES: &'static [Class<(), ()>] = &[];
-    }
-
-    /// Reads a file one byte at a time, and says what the longest one took.
-    fn longest_byte(script: &mut Script<Nobody>, source: &str) -> u32 {
-        script.open(b"a.js").expect("there is memory");
-        let mut longest = 0;
-        for byte in source.as_bytes() {
-            while script.read(&[*byte], 1) == 0 {
-                longest = longest.max(script.machine.memory.work());
-            }
-            longest = longest.max(script.machine.memory.work());
-        }
-        longest
-    }
-
-    /// One token can close hundreds of things, and each of them writes code. With hardly any memory left, that was a
-    /// collection for each.
-    #[test]
-    fn a_token_collects_once_however_much_it_closes() {
-        const SIZE: usize = 16 * 1024;
-        for closed in (300..1000).step_by(50) {
-            // From a memory that is too full for the file to one that has room for it.
-            for full in (0..SIZE).step_by(212) {
-                let mut memory = vec![0; SIZE];
-                let mut script = Script::<Nobody>::new(&mut memory).expect("there is memory");
-                let Ok(bytes) = script.new_buffer(&vec![0; full]) else { continue };
-                let Ok(_kept) = script.keep(bytes) else { continue };
-                let longest = longest_byte(&mut script, &format!("{}1;;", "x*=".repeat(closed)));
-                assert!(longest < SIZE as u32, "{closed} closed with {full} bytes in use: {longest}");
-            }
+        match Wrong::read(&self.machine.memory) {
+            Some(wrong) => wrong.near_in(&self.machine.memory),
+            None => self.machine.text(self.machine.memory.root(Root::Subject)).unwrap_or_default(),
         }
     }
 }

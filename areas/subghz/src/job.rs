@@ -127,7 +127,14 @@ impl<P: Permit> Doing<'_, '_, P> {
 
     async fn recall(&mut self) -> Done {
         let Self { tools: Tools { files, codes, .. }, held, stop, tell } = self;
-        stop.race(|| log::recall(files, *codes, held, tell)).await
+        stop.race(async || {
+            // It is known before anybody listens. A file that does not open says nothing of it, and stops nothing.
+            if let Ok(Some(first)) = card::first(files).await {
+                tell.fact(Found::First(first)).await;
+            }
+            log::recall(files, *codes, held, tell).await
+        })
+        .await
     }
 
     async fn start_over(&mut self) -> Done {
@@ -271,8 +278,8 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn make(&mut self, path: &str, radio: &Tuned, code: &Code) -> Done {
-        let Self { tools: Tools { files, .. }, stop, .. } = self;
-        card::finish(stop.race(|| card::make(path, radio, code, files)).await).await
+        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
+        card::finish(stop.race(|| card::make(path, radio, code, files, tell)).await).await
     }
 
     async fn create(&mut self, path: &Line, model: Model, given: &Given, is_numbered: bool) -> Done {

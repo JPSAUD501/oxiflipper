@@ -3,7 +3,7 @@
 use core::ops::ControlFlow;
 
 use oxiflipper_console::{
-    Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Operation, Page, Wrong,
+    Arguments, Around, Command, Commands, Effect, Ends, Heard, Hears, List, Next, Operation, Page, Wrong,
 };
 use oxiflipper_hash::Md5;
 use oxiflipper_storage::{BLOCK, Blocks, Entry, File, Info, Place, Storage, System};
@@ -492,7 +492,7 @@ impl<C: Card> FileCommands<C> {
         };
         page.text("Label: ");
         if !is_card {
-            page.text(self.card.device_name().unwrap_or("Unknown"));
+            page.text(self.card.device_name().as_ref().map_or("Unknown", oxiflipper_design::Text::as_str));
         }
         let space = space?;
         let mut guard = self.card.storage().await?;
@@ -689,6 +689,14 @@ impl<C: Card> Commands for FileCommands<C> {
             Run::Write { .. } | Run::WriteChunk { .. } | Run::ReadChunks { .. } => Hears::All,
             Run::Format(Formatting::Asks | Formatting::Waits) => Hears::All,
             _ => Hears::Stop,
+        }
+    }
+
+    fn ends(run: &Run<C::Format>) -> Ends {
+        match run {
+            // Before the yes there is nothing to break.
+            Run::Format(Formatting::Asks | Formatting::Waits) => Ends::WithPort,
+            _ => Ends::of(Self::effect(run), Self::hears(run)),
         }
     }
 
