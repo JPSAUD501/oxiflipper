@@ -48,7 +48,13 @@ pub(crate) async fn next(
     let mut long = None;
     loop {
         let mut block = [0; BLOCK as usize];
-        if archive.read(by, at, &mut block).await? < block.len() || block.iter().all(|byte| *byte == 0) {
+        let count = archive.read(by, at, &mut block).await?;
+        // Zeros end an archive. One without them may have been cut between two files, and only the sum of a packed one,
+        // which is looked at in the end, tells that it was not.
+        if count < block.len() && (count > 0 || !archive.has_sum()) {
+            return Err(Error::Corrupt);
+        }
+        if block.iter().all(|byte| *byte == 0) {
             return Ok(None);
         }
         if number(&block[148..156]) != Some(sum(&block)) {

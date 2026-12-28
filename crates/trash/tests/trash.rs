@@ -85,6 +85,32 @@ fn a_thing_with_two_files_comes_back_whole_beside_the_one_that_took_its_name() {
     assert_eq!(room.names(".trash"), [""; 0]);
 }
 
+/// The card goes out after each block that is written, one after the other, and the person asks for the thing again.
+#[test]
+fn a_thing_that_comes_back_in_two_goes_keeps_its_files_together() {
+    for writes in 0.. {
+        let room = Room::new(&[("nfc/a.nfc", b"card"), ("nfc/a.shd", b"shadow")]);
+        let id = room.run(async |files| put(files, thing("/ext/nfc/a.nfc", &[".nfc", ".shd"], 10), ROOM).await);
+        let id = id.expect("room");
+        // The first name is not free.
+        room.device.card.put("nfc/a.nfc", b"other");
+        let first = room.run(async |files| {
+            room.device.card.fail_after(writes, Fault::Gone);
+            restore(files, id).await
+        });
+        room.device.card.heal();
+        let is_back = room.device.card.file("nfc/a 2.nfc").is_some();
+        if !is_back {
+            let back = room.run(async |files| restore(files, id).await).expect("it is still there");
+            assert_eq!(back.path.as_str(), "/ext/nfc/a 2.nfc", "after {writes} blocks");
+        }
+        assert_eq!(room.names("nfc"), ["a 2.nfc", "a 2.shd", "a.nfc"], "after {writes} blocks");
+        if first.is_ok() {
+            return;
+        }
+    }
+}
+
 #[test]
 fn a_folder_that_is_gone_is_made_again_and_nothing_is_said_of_an_unknown_one() {
     let room = Room::new(&[("infrared/old/TV.ir", b"tv"), (".trash/7/by hand.txt", b"?"), (".trash/notes.txt", b"!")]);
@@ -189,9 +215,18 @@ fn an_archive_is_there_whole_or_not_at_all() {
     tar.extend(member("a/nnn", b'0', b"two"));
     tar.extend(member(&full, b'0', b"three"));
     let half = tar[..tar.len() - 512].to_vec();
+    let between = tar.clone();
+    let in_the_zeros = tar[..tar.len() - 100].to_vec();
     tar.extend([0; 1024]);
     let out = [member("../out.txt", b'0', b"x"), vec![0; 1024]].concat();
-    let room = Room::new(&[("a.tar", &tar), ("half.tar", &half), ("out.tar", &out), ("no.tar", b"nothing")]);
+    let room = Room::new(&[
+        ("a.tar", &tar),
+        ("between.tar", &between),
+        ("half.tar", &half),
+        ("no.tar", b"nothing"),
+        ("out.tar", &out),
+        ("zeros.tar", &in_the_zeros),
+    ]);
     let unpack = |archive: &str, to: &str| {
         let (stop, mut space) = (Stop::new(), Box::new(Workspace::new()));
         room.run(async |files| {
@@ -211,8 +246,10 @@ fn an_archive_is_there_whole_or_not_at_all() {
     assert_eq!(room.device.card.file(&format!("new/{long}")).as_deref(), Some(&b"two"[..]));
     assert_eq!(unpack("/ext/out.tar", "/ext/out"), Err(Error::BadName));
     assert_eq!(unpack("/ext/no.tar", "/ext/no"), Err(Error::Corrupt));
-    assert_eq!(unpack("/ext/half.tar", "/ext/half"), Err(Error::Corrupt));
-    assert_eq!(room.names(""), ["a.tar", "half.tar", "new", "no.tar", "out.tar"]);
+    for cut in ["half", "between", "zeros"] {
+        assert_eq!(unpack(&format!("/ext/{cut}.tar"), "/ext/cut"), Err(Error::Corrupt), "{cut}");
+    }
+    assert_eq!(room.names(""), ["a.tar", "between.tar", "half.tar", "new", "no.tar", "out.tar", "zeros.tar"]);
 }
 
 /// They were made with the scripts of Momentum: see `make.py` beside them.
