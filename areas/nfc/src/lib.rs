@@ -1239,7 +1239,7 @@ impl Area for Nfc {
         let signal = Says::Signal;
         let says = match &self.screen {
             Screen::Read { .. }
-            | Screen::Reading { .. }
+            | Screen::Reading { is_over: false, .. }
             | Screen::Copying { over: None, .. }
             | Screen::Talking { over: None, .. }
             | Screen::Page { over: None, .. }
