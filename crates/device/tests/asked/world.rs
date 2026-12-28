@@ -703,7 +703,7 @@ impl Infrared for Light {
             return Err(NotDecoded::BadHead);
         }
         if to.is_some_and(|to| !self.world.has(folder(to))) {
-            return Err(NotDecoded::NotWritten);
+            return Err(NotDecoded::NotMade);
         }
         let raw = |name: &str, pulses| infrared::Decoded::Raw { name: name.len(), pulses };
         self.names = ["Pulses", "Noise"].into();
