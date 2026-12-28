@@ -47,6 +47,12 @@ impl Command {
 pub enum List {
     These(&'static [Command]),
     Both(&'static List, &'static List),
+    /// Commands that nobody knows before they are typed, such as the apps on the card. `help` shows this one in the place
+    /// of all of them, after the others, so its name is in the shape of `<app>` and what it is about says where they are.
+    ///
+    /// It starts when no other command has the name that was typed, and its arguments begin with that name. There is one
+    /// of these at most.
+    ByName(Command),
 }
 
 impl List {
@@ -58,6 +64,16 @@ impl List {
                 first.each(each);
                 second.each(each);
             }
+            Self::ByName(_) => {}
+        }
+    }
+
+    /// The one for a name that no command has.
+    pub(crate) fn by_name(&'static self) -> Option<&'static Command> {
+        match self {
+            Self::These(_) => None,
+            Self::Both(first, second) => first.by_name().or_else(|| second.by_name()),
+            Self::ByName(command) => Some(command),
         }
     }
 
@@ -77,8 +93,10 @@ impl List {
     }
 
     fn has(&self, one: &Command) -> bool {
+        let is_it = |it: &Command| (it.name, it.within) == (one.name, one.within);
         match self {
-            Self::These(commands) => commands.iter().any(|it| (it.name, it.within) == (one.name, one.within)),
+            Self::These(commands) => commands.iter().any(is_it),
+            Self::ByName(command) => is_it(command),
             Self::Both(first, second) => first.has(one) || second.has(one),
         }
     }
@@ -92,6 +110,8 @@ pub enum Wrong {
     Argument(&'static str, &'static str),
     /// A text for the person, such as all that the command can do.
     Say(&'static str),
+    /// The first argument is the name of no command. Only for [`List::ByName`].
+    Unknown,
 }
 
 /// What a command wants after a piece of its answer.
@@ -107,6 +127,8 @@ pub enum Next {
     /// It is done, and what it turned on stays on for the next command. The display shows that, and it ends with
     /// [`Commands::release`].
     Keeps,
+    /// Nothing has the name that was typed, and the page has that name and nothing else. Only for [`List::ByName`].
+    Unknown,
 }
 
 /// What happens with what is typed while a command runs.
