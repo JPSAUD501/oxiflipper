@@ -8,7 +8,7 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::Text;
 use oxiflipper_ports::{Backlight, Files};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
-use oxiflipper_theme::{Shelf, Summary, ThemeName, Unused, Wardrobe};
+use oxiflipper_theme::{Fitting, Summary, ThemeName, Unused};
 use oxiflipper_ui::{Needs, Permit, Stays, card_code, options::Rgb};
 
 use crate::{
@@ -78,33 +78,33 @@ impl Found {
 }
 
 /// What a work needs. The light and the card are each for one work at a time.
-pub struct Tools<'a, 'f, S> {
+pub struct Tools<'a, 'f> {
     pub files: &'a mut Files<'f>,
     pub bench: &'a mut Bench,
     pub backlight: &'a dyn Backlight,
-    /// Whoever keeps its [`fetch`](Wardrobe::fetch) going has another desk for the files, because this work waits for it.
-    pub wardrobe: &'a Wardrobe<S>,
+    /// Whoever keeps its [`fetch`](oxiflipper_theme::Wardrobe::fetch) going has another desk for the files, because this work waits for it.
+    pub fitting: &'a Fitting,
 }
 
 /// Does a work. It can be dropped at any time, and then nothing is half done. So whoever runs it drops it as soon as nobody
 /// wants it: see [`Stop::race`](oxiflipper_ports::Stop::race).
-pub async fn work<S: Shelf>(
+pub async fn work(
     work: &Work,
     permit: Option<&Permit>,
-    tools: Tools<'_, '_, S>,
+    tools: Tools<'_, '_>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), ProblemCode> {
-    let Tools { files, bench, backlight, wardrobe } = tools;
+    let Tools { files, bench, backlight, fitting } = tools;
     match (work, permit) {
         (Work::List, _) => list(files, tell).await,
         (Work::Check { theme }, _) => check(files, bench, theme, tell).await,
         (Work::Use { theme }, Some(permit)) => {
             let made = prepare(files, bench, theme, true, permit, tell).await?;
-            let trial = match (wardrobe.try_on(theme).await, made) {
+            let trial = match (fitting.try_on(theme).await, made) {
                 // Somebody else changed the file that was there, and only whoever reads all of it sees that.
                 (Err(Unused::NotPrepared | Unused::Damaged), Made::Before) => {
                     prepare(files, bench, theme, false, permit, tell).await?;
-                    wardrobe.try_on(theme).await
+                    fitting.try_on(theme).await
                 }
                 (tried, _) => tried,
             };

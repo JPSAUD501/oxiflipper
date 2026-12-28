@@ -21,7 +21,7 @@ pub async fn work(
     tell: &Tell<'_, Found>,
 ) -> Ending {
     let (mut bench, backlight) = (Bench::new(), Backlight::new());
-    let tools = Tools { files, bench: &mut bench, backlight: &backlight, wardrobe };
+    let tools = Tools { files, bench: &mut bench, backlight: &backlight, fitting: wardrobe.fitting() };
     match stop.race(|| look::work(work, permit, tools, tell)).await {
         Ok(Ok(())) => Ending::Done,
         Ok(Err(code)) => Ending::Failed(code),

@@ -20,7 +20,7 @@ scripts/script-test/run.py target/thumbv7em-none-eabihf/release/examples/script_
 
 ## To add a part
 
-Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports.rs), and each takes its own of it:
+Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports), and each takes its own of it:
 
 ```rust
 Badusb, for<'p> BadusbPorts<'p> {
@@ -34,6 +34,8 @@ A new area also goes in the `Cargo.toml` beside it, and nothing else has to know
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
 - **An `if` around an `.await` cuts nothing.** The compiler keeps the code of every future that an `async` function may wait for, also where the condition is known to be false. The same `if` in a plain function does cut. So [`only!`](../../areas/nfc/src/part.rs) asks the future from a plain function, and what a part of NFC does not know stays out of it.
+- **What goes on without its screens is not in a part.** The beacon of Find works after a restart and with nothing open, so what keeps it is in flash, and the part only asks how far it is.
+- **Memory that a work needs only for a moment is lent,** and as an `Option`: the 34 KB behind which an archive is unpacked, or a package checked, are more than a part could keep to itself. A part that has them beside it has to be smaller by as much, and the budget does not count that.
 
 ## A job that needs two parts
 
@@ -158,6 +160,8 @@ To hear a pulse takes 2,503 instructions with the protocols at hand and 2,501 th
 
 What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears/src/lib.rs) for the same reason. It is 14,896 bytes in the flash of the firmware and 848 bytes beside the job, and what the area does while it listens went from 115,288 to 105,464 bytes with it. It is a port of its own because these are never sent, and few works listen for them.
 
+**What hears and what writes it down are apart.** Each of them takes about half of what a part may. So a part of Sub-GHz that has another screen over the list only hears, and says to its state what the card does not have yet. The part of the list writes each code as it comes, and another one the sensors, the pages and what is saved by itself. That one is loaded when the listening ends, or after a quiet moment, because nobody listens while a part is loaded ([`settle.rs`](../../areas/subghz/src/job/settle.rs)). What waits is lost with the battery, and never for longer than ten minutes.
+
 **A screen crosses as a [`View`](../../crates/design/src/view.rs),** lent to whoever draws it. A module that draws by itself has a copy of all that `design` can draw: 70,000 bytes more.
 
 **An area opens with its `Default`, and not from a constant.** A constant is in the file whole, with every zero of a list that is still empty. It was 4 KB of infrared.
@@ -168,7 +172,7 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 - **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too. What it lends to the script engine is 31 functions, and 4.9 KB of them are for `f64`, which nothing else in the firmware uses today. The list of their addresses is 124 bytes.
 - **In time:** from OK to the first picture, 17 to 88 ms in the emulator: 44 for the computer, 75 for Bad USB, 88 for Pins, whose file has 99 KB. Two thirds of that is the hash, 38 instructions for each byte, and most of the rest is the way through the file system. An area that is not saved goes to the card first in 13 ms more. The emulator takes 16 ns for each instruction and no time for the card. **Assumed:** a real card adds about 25 ms for 99 KB at 32 MHz, and the chip some more for the wait states of its flash, so Pins would be close to the 150 ms after which the display says "Opening". Nobody has measured that.
-- **In RAM:** the first part of Bad USB takes 70,848 bytes and that of Pins 61,296. Those of NFC take from 36,088 to 93,968. A work takes up to 5,808 more while it goes on. A part may take 96,000. Of Sub-GHz most still take more, and so do two of Files and the update: [`parts.rs`](../../tools/budget/src/parts.rs) lists them, and until they are smaller the device says that there is no room.
+- **In RAM:** Find takes 32,508 bytes, the list of Bad USB 73,224, and the largest one that fits 95,208, which is the list of files. Those of NFC take from 36,088 to 93,968. A work takes at most 3 to 10 KB more while it goes on, and that of the mods 14,116, for all rows of a list at once. A part may take 96,000 of the arena, less when more is open beside it, and `cargo budget` stops at one that takes more. Two parts of the files and all of 125 kHz are still larger. They are named in [`parts.rs`](../../tools/budget/src/parts.rs), and until they are cut the device says that there is no room.
 - **On the card:** the 34 parts of NFC take 2.8 MB, because the picture of a screen and the reader of a file are in each. Fewer and larger ones do not fit in memory.
 - **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.
 - **The script engine:** the reader takes 58.8 KB for JavaScript and 70.2 for TypeScript, with 16 more to work in, and the runner 84.8. In an arena of 136 KB a script has 48.5 KB for its files while they are read, or 47.0 if it is in TypeScript. In a script that uses them, regular expressions take 19.6 KB more, the curves 14.6, `Map` and `Set` 8.6, and JSON with what else is there 21.7. For one file that a running script loads, both are loaded, which takes at least 184 ms, and then the card. A part of the library takes 6 ms at most, and then the card. It stays in the block of the script: 3.9 KB for lists, 2.3 for texts, 3.8 for `Object`, 2.7 for iterators, 4.5 for promises, 3.4 more for `async` generators and `for await`, and 5.6 for `RegExp`. What holds the place of the halves takes 1.5 KB of flash.

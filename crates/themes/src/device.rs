@@ -104,7 +104,7 @@ impl Room {
             let (tell, mut bench) = (running.tell(), Box::new(Bench::new()));
             let mut files = Files::new(&self.desks[0]);
             let backlight = &self.device.backlight;
-            let tools = Tools { files: &mut files, bench: &mut bench, backlight, wardrobe: &wardrobe };
+            let tools = Tools { files: &mut files, bench: &mut bench, backlight, fitting: wardrobe.fitting() };
             _ = running.run(&self.device.clock, || look::work(&work, permit, tools, &tell)).await;
         });
         loop {

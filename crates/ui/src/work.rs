@@ -174,6 +174,13 @@ pub enum Ending {
     Failed(ProblemCode),
 }
 
+/// Of a work that only says what went wrong. Whoever stopped it knows that it did.
+impl From<Result<(), ProblemCode>> for Ending {
+    fn from(done: Result<(), ProblemCode>) -> Self {
+        done.map_or_else(Self::Failed, |()| Self::Done)
+    }
+}
+
 impl<F> Told<F> {
     pub const fn as_ref(&self) -> Told<&F> {
         match self {

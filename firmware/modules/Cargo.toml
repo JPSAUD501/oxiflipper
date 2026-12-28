@@ -34,13 +34,16 @@ oxiflipper-area-look = { path = "../../areas/look" }
 oxiflipper-area-mods = { path = "../../areas/mods" }
 oxiflipper-area-nfc = { path = "../../areas/nfc" }
 oxiflipper-area-pins = { path = "../../areas/pins" }
+oxiflipper-area-rfid = { path = "../../areas/rfid" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
+oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-theme.workspace = true
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true

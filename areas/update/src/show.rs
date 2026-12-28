@@ -18,7 +18,7 @@ use oxiflipper_update::{Reason, Step};
 use oxiflipper_updating::{CHECKING, INSTALLING, SAFE_TO_STOP, draw_on, draw_scene, time_left, time_needed};
 
 use crate::{
-    Before, BeforePages, COPY, Group, Item, Names, Recovery, Screen, Slide, Trouble, Update, draw, packages,
+    Before, BeforePages, COPY, Item, Names, Recovery, Screen, Slide, Trouble, Update, draw, packages,
     words::{self, *},
 };
 
@@ -30,17 +30,8 @@ fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content
 }
 
 impl Update {
-    pub(crate) fn draw(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        match self.group() {
-            Group::Look => self.draw_look(to, sight),
-            Group::Install => self.draw_install(to, sight),
-            Group::Restore => self.draw_restore(to, sight),
-            Group::Repair => self.draw_repair(to, sight),
-        }
-    }
-
-    /// The screens of [`Group::Look`].
-    pub fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Look`](crate::Group::Look).
+    pub(crate) fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let title = say(UPDATE);
         let stop = Some(say(common::STOP));
@@ -212,8 +203,8 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::Install`].
-    pub fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Install`](crate::Group::Install).
+    pub(crate) fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let package = self.chosen.as_ref();
         let name = package.map_or("", |package| package.name.as_str());
@@ -325,8 +316,8 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::Restore`].
-    pub fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Restore`](crate::Group::Restore).
+    pub(crate) fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let say = |words: Both| sight.say(words);
         let close = Some(Action::press(say(CLOSE)));
         match &self.screen {
@@ -354,8 +345,8 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::Repair`].
-    pub fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Repair`](crate::Group::Repair).
+    pub(crate) fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let stop = Some(say(common::STOP));
         let close = Some(Action::press(say(CLOSE)));
