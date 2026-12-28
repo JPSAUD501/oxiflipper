@@ -24,7 +24,8 @@ pub(super) struct Outer<'a, 'f, A> {
 
 /// Whether the app names a right that lets it use this.
 const fn has<A: App>(part: Part) -> bool {
-    A::RIGHTS.and(part.rights()).bits() != 0
+    let is_link = matches!(part, Part::Usb | Part::Bluetooth);
+    A::RIGHTS.and(part.rights()).bits() != 0 && (A::HAS_LINKS || !is_link)
 }
 
 impl<'a, 'f, A> Outer<'a, 'f, A> {

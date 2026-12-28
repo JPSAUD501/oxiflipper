@@ -118,10 +118,11 @@ const fn upper(number: u64) -> u32 {
     (number >> 32) as u32
 }
 
-/// Both halves of the family do the same, with words of another size that turn by other numbers.
+/// Both halves of the family do the same, with words of another size that turn by other numbers. The shorter one of each
+/// half only leaves out the end, so there is one function for two.
 macro_rules! family {
     ($name:ident, $word:ty, $rounds:literal, $cut:expr, $sums:expr, $mixes:expr) => {
-        fn $name<const BYTES: usize>(start: [$word; 8], text: &[u8]) -> [u8; BYTES] {
+        fn $name(start: [$word; 8], text: &[u8]) -> [u8; 8 * size_of::<$word>()] {
             const SIZE: usize = size_of::<$word>();
             const BLOCK: usize = 16 * SIZE;
             let bits = 8 * text.len() as u64;
@@ -174,7 +175,8 @@ family!(short, u32, 64, upper, [[2, 13, 22], [6, 11, 25]], [[7, 18, 3], [17, 19,
 family!(long, u64, 80, core::convert::identity, [[28, 34, 39], [14, 18, 41]], [[1, 8, 7], [19, 61, 6]]);
 
 pub fn sha224(text: &[u8]) -> [u8; 28] {
-    short(NEXT_ROOTS.map(|root| root as u32), text)
+    let whole = short(NEXT_ROOTS.map(|root| root as u32), text);
+    array::from_fn(|at| whole[at])
 }
 
 pub fn sha256(text: &[u8]) -> [u8; 32] {
@@ -182,7 +184,8 @@ pub fn sha256(text: &[u8]) -> [u8; 32] {
 }
 
 pub fn sha384(text: &[u8]) -> [u8; 48] {
-    long(NEXT_ROOTS, text)
+    let whole = long(NEXT_ROOTS, text);
+    array::from_fn(|at| whole[at])
 }
 
 pub fn sha512(text: &[u8]) -> [u8; 64] {

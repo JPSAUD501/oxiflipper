@@ -2,10 +2,9 @@
 
 //! The codes of RFC 4226 and RFC 6238, those of Steam, and the two ways to write a secret.
 
-use hmac::{Hmac, KeyInit, Mac};
-use sha1::Sha1;
-use sha2::{Sha256, Sha512};
 use zeroize::Zeroizing;
+
+use crate::hash::{Hash, Mac};
 
 /// The longest secret in bytes. The 255 letters that Momentum's keyboard takes are 159 of them.
 pub const LONGEST_SECRET: usize = 256;
@@ -68,19 +67,15 @@ impl Algorithm {
 
     /// The four bytes that the code is made of, without the highest bit.
     fn number(self, secret: &[u8], message: &[u8]) -> u32 {
-        fn cut<M: KeyInit + Mac>(secret: &[u8], message: &[u8]) -> u32 {
-            // A key of any length is right for these, so there is always one.
-            let Ok(mut mac) = <M as KeyInit>::new_from_slice(secret) else { return 0 };
-            mac.update(message);
-            let hash = mac.finalize().into_bytes();
-            let from = hash.last().map_or(0, |last| usize::from(last & 0xF));
-            hash.iter().skip(from).take(4).fold(0, |number, byte| number << 8 | u32::from(*byte)) & 0x7FFF_FFFF
-        }
-        match self {
-            Self::Sha1 | Self::Steam => cut::<Hmac<Sha1>>(secret, message),
-            Self::Sha256 => cut::<Hmac<Sha256>>(secret, message),
-            Self::Sha512 => cut::<Hmac<Sha512>>(secret, message),
-        }
+        let hash = match self {
+            Self::Sha1 | Self::Steam => Hash::SHA1,
+            Self::Sha256 => Hash::SHA256,
+            Self::Sha512 => Hash::SHA512,
+        };
+        let length = hash.length();
+        let hash = Mac::new(hash, secret).of(message);
+        let from = usize::from(hash[length - 1] & 0xF);
+        hash.iter().skip(from).take(4).fold(0, |number, byte| number << 8 | u32::from(*byte)) & 0x7FFF_FFFF
     }
 
     pub fn code(self, secret: &Plain, counter: u64, digits: Digits) -> Code {

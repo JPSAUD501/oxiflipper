@@ -16,7 +16,7 @@ const HIGHEST_CUTOFF: u16 = 0x7ff;
 const MOST_JUMPS: usize = 4 * PROGRAM;
 
 /// What a voice does with the song, beside what the synthesizer knows of it.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Track {
     instrument: Option<u8>,
     is_playing: bool,
@@ -47,8 +47,36 @@ struct Track {
     slide: u8,
 }
 
+impl Track {
+    const NEW: Self = Self {
+        instrument: None,
+        is_playing: false,
+        has_program: false,
+        vibrates: false,
+        sways: false,
+        note: 0,
+        target: 0,
+        last: 0,
+        fixed: None,
+        detune: 0,
+        arpeggio: 0,
+        given: [0; 2],
+        volume: 0,
+        counter: 0,
+        step: 0,
+        laps: 0,
+        period: 0,
+        cutoff: 0,
+        resonance: 0,
+        vibrato: Swing::STILL,
+        sway: Swing::STILL,
+        width: 0,
+        slide: 0,
+    };
+}
+
 /// Something that goes up and down by itself.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 struct Swing {
     speed: u8,
     depth: u8,
@@ -57,6 +85,8 @@ struct Swing {
 }
 
 impl Swing {
+    const STILL: Self = Self { speed: 0, depth: 0, delay: 0, at: 0 };
+
     fn set(&mut self, [speed, depth, delay]: [u8; 3]) {
         (self.speed, self.depth, self.delay) = (speed, depth, delay);
     }
@@ -104,25 +134,6 @@ pub struct Player {
     until_tick: u32,
 }
 
-impl Default for Player {
-    fn default() -> Self {
-        Self {
-            synth: Synth::new(),
-            tracks: Default::default(),
-            muted: [false; VOICES],
-            plays: Plays::Nothing,
-            position: 0,
-            row: 0,
-            tick: 0,
-            speed: 6,
-            rate: 50,
-            master: FULL,
-            laps: None,
-            until_tick: 0,
-        }
-    }
-}
-
 /// The volume that a voice gets, of its own and of the whole. More than 255 goes round, as in Momentum's engine.
 fn mixed(volume: u8, master: u8) -> u8 {
     (u32::from(volume) * u32::from(master) / u32::from(FULL)) as u8
@@ -135,6 +146,21 @@ fn tuned(note: u8, instrument: &Instrument) -> u16 {
 }
 
 impl Player {
+    pub const NEW: Self = Self {
+        synth: Synth::new(),
+        tracks: [Track::NEW; VOICES],
+        muted: [false; VOICES],
+        plays: Plays::Nothing,
+        position: 0,
+        row: 0,
+        tick: 0,
+        speed: 6,
+        rate: 50,
+        master: FULL,
+        laps: None,
+        until_tick: 0,
+    };
+
     /// From the row where it is. Who is muted stays so.
     pub fn play(&mut self, song: &Song) {
         self.begin(Plays::Song, song.rate);
@@ -142,7 +168,7 @@ impl Player {
     }
 
     fn begin(&mut self, plays: Plays, rate: u8) {
-        (self.synth, self.tracks) = (Synth::new(), Default::default());
+        (self.synth, self.tracks) = (Synth::new(), [Track::NEW; VOICES]);
         (self.plays, self.tick, self.laps, self.rate) = (plays, 0, None, rate);
         // The first tick is right away.
         self.until_tick = RATE;

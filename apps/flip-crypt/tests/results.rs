@@ -2,8 +2,10 @@
 
 //! What comes out, against Momentum's app and against what is published.
 
-use oxiflipper_flip_crypt::{Bytes, Code, Form, Group, Input, Key, Keys, LONGEST, Method, Number, Phrase, Way, Wrong};
-use oxiflipper_kit::Language;
+use oxiflipper_flip_crypt::{
+    Bytes, Code, FlipCrypt, Form, Group, Input, Key, Keys, LONGEST, Method, Number, Phrase, Way, Wrong,
+};
+use oxiflipper_kit::{App, Both, Language, shipped_name};
 
 fn choose(keys: &mut Keys, number: Number, value: u8) {
     let found = (0..=u8::MAX).any(|_| {
@@ -142,8 +144,11 @@ fn a_lesson_says_what_the_app_gives() {
     ];
     for (method, key, text) in cases {
         let result = give(method, Way::To, key, text).expect("a result");
-        for language in [Language::English, Language::Portuguese] {
-            assert!(method.lesson(language).contains(&result), "{method:?} {result}");
+        let Both { english, portuguese } = method.lesson();
+        for name in [english, portuguese] {
+            let lesson = FlipCrypt::FILES.iter().find(|file| shipped_name(name) == Some(file.name));
+            let lesson = str::from_utf8(lesson.expect("it comes with the app").bytes).expect("a text");
+            assert!(lesson.contains(&result), "{name} {result}");
         }
     }
 }

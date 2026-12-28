@@ -4,9 +4,9 @@
 
 use core::ops::RangeInclusive;
 
-/// For the frames, for what was there before the last change, and for reading a file beside them. A PNG may point back
-/// 32 KB, so with this a small picture is always read. 128 by 64 takes 1 KB a frame.
-const POOL: usize = 40 * 1024;
+/// For the frames, for what was there before the last change, and for reading a file beside them. 128 by 64 takes 1 KB a
+/// frame.
+const POOL: usize = 22 * 1024;
 
 /// A person makes at most 128 by 64, and a file may have more, for as long as its frames fit.
 pub const LONGEST_SIDE: u16 = 1024;
@@ -90,13 +90,10 @@ enum Undo {
     Carry { from: u16, to: u16 },
 }
 
-impl Default for Album {
-    fn default() -> Self {
-        Self { pool: [0; POOL], size: Size::FIRST, count: 1, open: 0, rate: FIRST_RATE, undo: None }
-    }
-}
-
 impl Album {
+    /// One empty picture.
+    pub const NEW: Self = Self { pool: [0; POOL], size: Size::FIRST, count: 1, open: 0, rate: FIRST_RATE, undo: None };
+
     /// An empty picture in the place of all there is.
     pub fn clear(&mut self, size: Size) {
         self.pool[..size.bytes()].fill(0);

@@ -21,7 +21,6 @@ pub struct Words {
     pub age: &'static str,
     /// How many cells live.
     pub alive: &'static str,
-    pub not_saved: &'static str,
 }
 
 pub const WORDS: Both<Words> = Both {
@@ -40,7 +39,6 @@ pub const WORDS: Both<Words> = Both {
         change: "Change",
         age: "Age",
         alive: "Alive",
-        not_saved: "Not saved",
     },
     portuguese: Words {
         name: "Jogo da vida",
@@ -57,6 +55,5 @@ pub const WORDS: Both<Words> = Both {
         change: "Mudar",
         age: "Idade",
         alive: "Vivas",
-        not_saved: "Não salvo",
     },
 };
