@@ -8,7 +8,7 @@
 use oxiflipper_ports::codes::{Code, Codes, Extra, New, Owner, Pace, Preset, Protocol, Radio, Refused, Remote, Secret};
 use oxiflipper_ports::{NoneLeft, Random};
 use oxiflipper_protocol::oxi::{ProblemCode, SubghzKind, SubghzMaker};
-use oxiflipper_ui::{Both, Choice, Stays};
+use oxiflipper_ui::{Both, Choice, Stays, options::Named};
 
 use crate::Modulation;
 
@@ -478,12 +478,19 @@ impl Brand {
 impl Choice for Brand {
     const ALL: &'static [Self] = &Self::EACH;
 
-    fn key(self) -> &'static str {
-        self.name()
-    }
+    const NAMES: &'static [Named] = &{
+        let mut names = [("", Both("", "")); MAKERS.len()];
+        let mut at = 0;
+        while at < names.len() {
+            let name = MAKERS[at].name;
+            names[at] = (name, Both(name, name));
+            at += 1;
+        }
+        names
+    };
 
-    fn words(self) -> Both {
-        Both(self.name(), self.name())
+    fn place(self) -> usize {
+        self.row()
     }
 }
 
@@ -626,7 +633,7 @@ impl Recipe {
         SubghzKind {
             kind: self.kind,
             frequency: self.frequency,
-            modulation: self.modulation.name(),
+            modulation: Modulation::NAMES[self.modulation as usize].0,
             bits: self.bits as u32,
             is_rolling: self.is_rolling(),
             code_digits: self.digits(Part::Code),

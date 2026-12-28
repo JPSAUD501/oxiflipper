@@ -564,10 +564,10 @@ pub(crate) fn change(settings: &mut Device, name: &str, steps: i32) {
     settings.find(name, &mut |setting| {
         next = match setting.kind {
             Kind::Switch => Text::of(if setting.now == "on" { "off" } else { "on" }),
-            Kind::Choice(give) => {
-                let count = (0..).map_while(give).count() as i32;
-                let now = (0..).map_while(give).position(|(key, _)| key == setting.now).unwrap_or(0) as i32;
-                Text::of(give((now + steps).rem_euclid(count.max(1)) as usize).map_or(setting.now, |(key, _)| key))
+            Kind::Choice(names) => {
+                let now = names.iter().position(|(key, _)| *key == setting.now).unwrap_or(0) as i32;
+                let next = (now + steps).rem_euclid(names.len().max(1) as i32) as usize;
+                Text::of(names.get(next).map_or(setting.now, |(key, _)| key))
             }
             Kind::Number { least, most, step } => {
                 let now: i32 = setting.now.parse().unwrap_or(least);
@@ -975,8 +975,8 @@ impl Rows<'_> {
                 }
                 Kind::Switch if is_idle => show(Row::fact(words, self.off())),
                 Kind::Switch => show(change.detail(Detail::Switch(setting.now == "on"))),
-                Kind::Choice(give) => {
-                    let value = (0..).map_while(give).find(|(key, _)| *key == setting.now);
+                Kind::Choice(names) => {
+                    let value = names.iter().find(|(key, _)| *key == setting.now);
                     let value = value.map_or(setting.now, |(_, words)| words.of(language));
                     // The order of a date is read best on a real one.
                     let today = self.known.now.filter(|_| name == DATE_ORDER);

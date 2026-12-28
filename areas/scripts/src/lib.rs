@@ -39,7 +39,7 @@ pub use work::{
 options! {
     pub struct Options {
         /// The path of the one that ran last, which is the first one of the list.
-        pub last: Text<96> = Text::default() => words::LAST,
+        pub last: Text<96> = Text::EMPTY => words::LAST,
     }
 }
 

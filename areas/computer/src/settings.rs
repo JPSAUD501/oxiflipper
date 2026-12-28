@@ -15,7 +15,7 @@ options! {
     pub struct Options on "computer.options" {
         pub by: By = By::Automatic => @next_connection crate::CONNECT_BY,
         /// The usual one when it is empty.
-        pub name: Text<19> = Text::default() => @next_connection crate::SHOWN_AS,
+        pub name: Text<19> = Text::EMPTY => @next_connection crate::SHOWN_AS,
         /// What the computer is, because the keys of many programs are others on a Mac.
         pub system: System = System::Pc => crate::SYSTEM,
         pub speed: Speed = Speed::Normal => crate::MOUSE_SPEED,
@@ -73,21 +73,7 @@ macro_rules! choice {
             $($(#[$about])* $value,)+
         }
 
-        impl Choice for $name {
-            const ALL: &'static [Self] = &[$(Self::$value),+];
-
-            fn key(self) -> &'static str {
-                match self {
-                    $(Self::$value => $key,)+
-                }
-            }
-
-            fn words(self) -> Both {
-                match self {
-                    $(Self::$value => $words,)+
-                }
-            }
-        }
+        oxiflipper_ui::choice!($name { $($value = $key $words),+ });
     };
 }
 

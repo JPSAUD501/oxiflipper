@@ -7,8 +7,8 @@ use oxiflipper_design::Text;
 use oxiflipper_hid::{Address, Name, Pairing, UsbIdentity};
 use oxiflipper_ports::Me;
 use oxiflipper_ui::{
-    Both, Choice, Language, Stays, options,
-    options::{Kind, Value},
+    Choice, Language, Stays, choice, options,
+    options::{Kind, Plain, Value},
 };
 
 use crate::{keyboards::LayoutName, words::*};
@@ -36,23 +36,10 @@ impl Way {
     }
 }
 
-impl Choice for Way {
-    const ALL: &'static [Self] = &[Self::Cable, Self::Bluetooth];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Cable => "cable",
-            Self::Bluetooth => "bluetooth",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::Cable => CABLE,
-            Self::Bluetooth => BLUETOOTH,
-        }
-    }
-}
+choice!(Way {
+    Cable = "cable" CABLE,
+    Bluetooth = "bluetooth" BLUETOOTH,
+});
 
 /// What the person does on both sides so that a computer knows the device.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -72,31 +59,19 @@ impl Pair {
     }
 }
 
-impl Choice for Pair {
-    const ALL: &'static [Self] = &[Self::Compare, Self::Type, Self::Accept];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Compare => "compare",
-            Self::Type => "type",
-            Self::Accept => "accept",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::Compare => COMPARE,
-            Self::Type => TYPE_THERE,
-            Self::Accept => JUST_YES,
-        }
-    }
-}
+choice!(Pair {
+    Compare = "compare" COMPARE,
+    Type = "type" TYPE_THERE,
+    Accept = "accept" JUST_YES,
+});
 
 /// So many digits of a number in base 16, or none at all, which is the usual one.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
 pub struct Digits<const COUNT: usize>(Text<COUNT>);
 
 impl<const COUNT: usize> Digits<COUNT> {
+    const EMPTY: Self = Self(Text::EMPTY);
+
     pub fn as_str(&self) -> &str {
         self.0.as_str()
     }
@@ -131,11 +106,12 @@ impl<const COUNT: usize> Digits<COUNT> {
 impl<const COUNT: usize> Value for Digits<COUNT> {
     const KIND: Kind = Kind::Text { least: 0, most: COUNT };
 
-    fn say(&self, give: &mut dyn FnMut(&str)) {
-        give(self.as_str());
+    fn plain(&self) -> Plain<'_> {
+        Plain::Text(self.as_str())
     }
 
-    fn read(text: &str) -> Option<Self> {
+    fn from_plain(value: Plain<'_>) -> Option<Self> {
+        let Plain::Text(text) = value else { return None };
         let is_whole = text.is_empty() || text.len() == COUNT && text.bytes().all(|digit| digit.is_ascii_hexdigit());
         Text::whole(text).filter(|_| is_whole).map(Self)
     }
@@ -145,20 +121,20 @@ options! {
     /// What is empty is the usual one.
     pub struct Options on "badusb.options" {
         /// By the name of its file, without the end: "pt-BR".
-        pub layout: LayoutName = LayoutName::default() => KEYBOARD,
+        pub layout: LayoutName = LayoutName::EMPTY => KEYBOARD,
         pub by: Way = Way::Cable => CONNECT_BY,
-        pub usb_maker: Text<31> = Text::default() => MAKER,
-        pub usb_product: Text<31> = Text::default() => PRODUCT,
+        pub usb_maker: Text<31> = Text::EMPTY => MAKER,
+        pub usb_product: Text<31> = Text::EMPTY => PRODUCT,
         /// Of the maker and then of the product: "046DC529".
-        pub usb_numbers: Digits<8> = Digits::default() => USB_NUMBERS,
-        pub bluetooth_name: Text<19> = Text::default() => BLUETOOTH_NAME,
+        pub usb_numbers: Digits<8> = Digits::EMPTY => USB_NUMBERS,
+        pub bluetooth_name: Text<19> = Text::EMPTY => BLUETOOTH_NAME,
         /// In the order in which people read it.
-        pub bluetooth_address: Digits<12> = Digits::default() => ADDRESS,
+        pub bluetooth_address: Digits<12> = Digits::EMPTY => ADDRESS,
         /// Whether the computer stays paired after the script.
         pub bluetooth_remember: bool = true => REMEMBER,
         pub bluetooth_pair: Pair = Pair::Compare => TO_PAIR,
         /// The path of the script that ran last. One whose path is longer than this is not kept.
-        pub last: Text<96> = Text::default() => LAST_SCRIPT,
+        pub last: Text<96> = Text::EMPTY => LAST_SCRIPT,
         /// The person said what is to happen with the scripts of the old folder.
         pub old_asked: bool = false => OLD_FOLDER_ASKED,
     }

@@ -8,8 +8,8 @@ use oxiflipper_stays::Stays;
 
 use super::same;
 use crate::{
-    options,
-    options::{Choice, Kind, Number, Value},
+    choice, options,
+    options::{Kind, Number, Plain, Value},
     words::{Both, common},
 };
 
@@ -61,7 +61,7 @@ options! {
     /// What it says that it is, to a phone and to a computer.
     pub struct Identity on "settings.name" {
         /// Empty for the one it was made with.
-        pub name: OwnName = OwnName::default() => @next_connection Both("Name", "Nome"),
+        pub name: OwnName = OwnName::EMPTY => @next_connection Both("Name", "Nome"),
         /// The Bluetooth address, the name on USB and the serial number change with it.
         pub address: bool = false => @next_connection Both("Address", "Endereço"),
     }
@@ -167,6 +167,8 @@ impl HomeRows {
 pub struct OwnName(Text<8>);
 
 impl OwnName {
+    const EMPTY: Self = Self(Text::EMPTY);
+
     pub fn new(name: &str) -> Option<Self> {
         name.bytes().all(|letter| letter.is_ascii_alphanumeric()).then_some(Self(Text::whole(name)?))
     }
@@ -180,11 +182,12 @@ impl OwnName {
 impl Value for OwnName {
     const KIND: Kind = Kind::Text { least: 0, most: 8 };
 
-    fn say(&self, give: &mut dyn FnMut(&str)) {
-        give(self.0.as_str());
+    fn plain(&self) -> Plain<'_> {
+        Plain::Text(self.0.as_str())
     }
 
-    fn read(text: &str) -> Option<Self> {
+    fn from_plain(value: Plain<'_>) -> Option<Self> {
+        let Plain::Text(text) = value else { return None };
         Self::new(text)
     }
 }

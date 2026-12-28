@@ -3,7 +3,7 @@
 //! A card as a person knows it: by the numbers that are printed on it.
 
 use core::fmt::Write as _;
-use oxiflipper_ui::{Both, Choice, Language, Stays};
+use oxiflipper_ui::{Both, Choice, Language, Stays, options::Named};
 
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_rfid::{Card, Facts, Format, HidProx, Jablotron, Keri, KeriNumbers, Protocol, RadioKey};
@@ -370,13 +370,16 @@ impl Choice for Kind {
         Self(Protocol::Viking),
     ];
 
-    fn key(self) -> &'static str {
-        self.0.name()
-    }
-
-    fn words(self) -> Both {
-        Both(self.0.name(), self.0.name())
-    }
+    const NAMES: &'static [Named] = &{
+        let mut names = [("", Both("", "")); Self::ALL.len()];
+        let mut at = 0;
+        while at < names.len() {
+            let name = Self::ALL[at].0.name();
+            names[at] = (name, Both(name, name));
+            at += 1;
+        }
+        names
+    };
 }
 
 impl Kind {

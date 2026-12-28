@@ -8,7 +8,7 @@ use oxiflipper_infrared::Message;
 use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Carrier;
-use oxiflipper_ui::{Both, Choice, Language, Needs, NewNames, Stays, Wrong};
+use oxiflipper_ui::{Both, Language, Needs, NewNames, Stays, Wrong, choice};
 
 use crate::{
     Heard,
@@ -286,25 +286,11 @@ pub enum HearAs {
     Raw,
 }
 
-impl Choice for HearAs {
-    const ALL: &'static [Self] = &[Self::Automatic, Self::Known, Self::Raw];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Automatic => "automatic",
-            Self::Known => "known",
-            Self::Raw => "raw",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::Automatic => Both("Automatic", "Automático"),
-            Self::Known => Both("Known only", "Conhecidos"),
-            Self::Raw => Both("As heard", "Como veio"),
-        }
-    }
-}
+choice!(HearAs {
+    Automatic = "automatic" Both("Automatic", "Automático"),
+    Known = "known" Both("Known only", "Conhecidos"),
+    Raw = "raw" Both("As heard", "Como veio"),
+});
 
 impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {

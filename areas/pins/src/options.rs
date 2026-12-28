@@ -20,17 +20,7 @@ macro_rules! choices {
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name { $($(#[$about])* $one,)+ }
 
-        impl Choice for $name {
-            const ALL: &'static [Self] = &[$(Self::$one),+];
-
-            fn key(self) -> &'static str {
-                match self { $(Self::$one => $key,)+ }
-            }
-
-            fn words(self) -> Both {
-                match self { $(Self::$one => $words,)+ }
-            }
-        }
+        oxiflipper_ui::choice!($name { $($one = $key $words),+ });
     )+};
 }
 

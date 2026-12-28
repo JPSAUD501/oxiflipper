@@ -5,7 +5,7 @@
 use oxiflipper_design::Line;
 use oxiflipper_files::hex_byte;
 use oxiflipper_ibutton::{Dallas, Key, Model, Protocol, Rom};
-use oxiflipper_ui::{Both, Choice, Stays};
+use oxiflipper_ui::{Both, Choice, Stays, choice};
 
 use crate::{
     What,
@@ -164,43 +164,25 @@ pub enum Kind {
     Other,
 }
 
-impl Choice for Kind {
-    const ALL: &'static [Self] = &[
-        Self::Ds1990,
-        Self::Cyfral,
-        Self::Metakom,
-        Self::Ds1992,
-        Self::Ds1996,
-        Self::Ds1971,
-        Self::Ds1420,
-        Self::Other,
-    ];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Ds1990 => "ds1990",
-            Self::Cyfral => "cyfral",
-            Self::Metakom => "metakom",
-            Self::Ds1992 => "ds1992",
-            Self::Ds1996 => "ds1996",
-            Self::Ds1971 => "ds1971",
-            Self::Ds1420 => "ds1420",
-            Self::Other => "other",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::Other => OTHER,
-            _ => Both(kind_name(self.protocol()), kind_name(self.protocol())),
-        }
-    }
-}
+choice!(Kind {
+    Ds1990 = "ds1990" Kind::Ds1990.name(),
+    Cyfral = "cyfral" Kind::Cyfral.name(),
+    Metakom = "metakom" Kind::Metakom.name(),
+    Ds1992 = "ds1992" Kind::Ds1992.name(),
+    Ds1996 = "ds1996" Kind::Ds1996.name(),
+    Ds1971 = "ds1971" Kind::Ds1971.name(),
+    Ds1420 = "ds1420" Kind::Ds1420.name(),
+    Other = "other" OTHER,
+});
 
 impl Kind {
     /// Of a key that somebody typed, for the way back to where they chose it.
     pub(crate) fn of(protocol: Protocol) -> Self {
         Self::ALL.iter().copied().find(|kind| kind.protocol() == protocol).unwrap_or(Self::Other)
+    }
+
+    const fn name(self) -> Both {
+        Both(kind_name(self.protocol()), kind_name(self.protocol()))
     }
 
     pub(crate) const fn protocol(self) -> Protocol {

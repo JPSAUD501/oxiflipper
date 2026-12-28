@@ -179,7 +179,7 @@ fn LCD() {
 options! {
     /// That of the area of the computer, whose file both firmwares write.
     struct Remote {
-        name: Text<19> = Text::default() => Both("", ""),
+        name: Text<19> = Text::EMPTY => Both("", ""),
     }
 }
 

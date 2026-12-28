@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_design::{Icon, Key, Keyboard, Line, Scroll, Text};
-use oxiflipper_ui::{Both, Choice, Stays, Words};
+use oxiflipper_ui::{Both, Stays, Words, choice};
 
 use crate::{
     Looks, Trouble,
@@ -282,25 +282,11 @@ pub enum Layer {
     Arrows,
 }
 
-impl Choice for Layer {
-    const ALL: &'static [Self] = &[Self::First, Self::More, Self::Arrows];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::First => "first",
-            Self::More => "more",
-            Self::Arrows => "arrows",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::First => Both("First", "Primeiras"),
-            Self::More => words::MORE,
-            Self::Arrows => words::ARROWS,
-        }
-    }
-}
+choice!(Layer {
+    First = "first" Both("First", "Primeiras"),
+    More = "more" words::MORE,
+    Arrows = "arrows" words::ARROWS,
+});
 
 /// What was sent last of the remote that is open.
 #[derive(Clone, Copy, Default, Stays)]

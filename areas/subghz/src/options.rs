@@ -1,11 +1,11 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use oxiflipper_design::{Signal, Text};
+use oxiflipper_design::Signal;
 use oxiflipper_ports::codes::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
 use oxiflipper_ports::{Copies, Limits, SerialPins};
 use oxiflipper_ui::{
     Both, Choice, Stays, options,
-    options::{Kind, Number, Value},
+    options::{Kind, Named, Number, Plain, Value},
 };
 
 use crate::{Brand, Serial, words};
@@ -153,12 +153,13 @@ impl Hertz {
 impl Value for Hertz {
     const KIND: Kind = Kind::Number { least: 281_000_000, most: 962_000_000, step: 1_000 };
 
-    fn say(&self, give: &mut dyn FnMut(&str)) {
-        give(Text::<12>::from_format(format_args!("{}", self.0)).as_str());
+    fn plain(&self) -> Plain<'_> {
+        Plain::Number(self.0 as i32)
     }
 
-    fn read(text: &str) -> Option<Self> {
-        text.parse().ok().filter(|hertz: &u32| hertz.is_multiple_of(1_000)).and_then(Self::new)
+    fn from_plain(value: Plain<'_>) -> Option<Self> {
+        let Plain::Number(hertz) = value else { return None };
+        Self::new(hertz as u32)
     }
 }
 
@@ -194,26 +195,29 @@ impl<const LEFT_OUT: usize> Loud<LEFT_OUT> {
         each
     };
 
-    /// Its place in [`LOUD`].
-    fn place(self) -> Option<usize> {
-        usize::from(self.0).checked_sub(1).map(|at| at + LEFT_OUT)
-    }
+    const NAMED: [Named; LOUD.len() + 1] = {
+        let mut named = [("off", if LEFT_OUT == 0 { words::OFF } else { words::ALL_OF_IT }); LOUD.len() + 1];
+        let mut at = 1;
+        while at + LEFT_OUT < named.len() {
+            let (key, words) = LOUD[at - 1 + LEFT_OUT];
+            named[at] = (key, Both(words, words));
+            at += 1;
+        }
+        named
+    };
 
     pub fn strength(self) -> Option<Strength> {
-        self.place().map(|at| Strength(50 * at as i16 - 900))
+        let at = usize::from(self.0).checked_sub(1)? + LEFT_OUT;
+        Some(Strength(50 * at as i16 - 900))
     }
 }
 
 impl<const LEFT_OUT: usize> Choice for Loud<LEFT_OUT> {
     const ALL: &'static [Self] = Self::EACH.split_at(LOUD.len() + 1 - LEFT_OUT).0;
+    const NAMES: &'static [Named] = Self::NAMED.split_at(LOUD.len() + 1 - LEFT_OUT).0;
 
-    fn key(self) -> &'static str {
-        self.place().and_then(|at| LOUD.get(at)).map_or("off", |(key, _)| key)
-    }
-
-    fn words(self) -> Both {
-        let nothing = if LEFT_OUT == 0 { words::OFF } else { words::ALL_OF_IT };
-        self.place().and_then(|at| LOUD.get(at)).map_or(nothing, |(_, words)| Both(words, words))
+    fn place(self) -> usize {
+        self.0.into()
     }
 }
 
@@ -224,24 +228,7 @@ macro_rules! choice {
         #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
         pub enum $name { $($each),* }
 
-        impl $name {
-            /// Its key, also where a table is made.
-            pub(crate) const fn name(self) -> &'static str {
-                match self { $(Self::$each => $key),* }
-            }
-        }
-
-        impl Choice for $name {
-            const ALL: &'static [Self] = &[$(Self::$each),*];
-
-            fn key(self) -> &'static str {
-                self.name()
-            }
-
-            fn words(self) -> Both {
-                match self { $(Self::$each => $words),* }
-            }
-        }
+        oxiflipper_ui::choice!($name { $($each = $key $words),* });
     };
     // Those that are the same in both languages, and as a key.
     ($(#[$note:meta])* $name:ident { $($each:ident = $key:literal),* $(,)? }) => {
@@ -289,13 +276,13 @@ impl Chosen {
 impl Value for Chosen {
     const KIND: Kind = Kind::Text { least: 1, most: Name::LONGEST };
 
-    fn say(&self, give: &mut dyn FnMut(&str)) {
-        give(self.as_str());
+    fn plain(&self) -> Plain<'_> {
+        Plain::Text(self.as_str())
     }
 
-    fn read(text: &str) -> Option<Self> {
-        let own = || Name::new(text).filter(|_| !text.is_empty() && !text.contains(char::is_control));
-        Modulation::read(text).map(Self::Ours).or_else(|| own().map(Self::Own))
+    fn from_plain(value: Plain<'_>) -> Option<Self> {
+        let Plain::Text(text) = value else { return None };
+        Modulation::read(text).map(Self::Ours).or_else(|| Name::new(text).map(Self::Own))
     }
 }
 
