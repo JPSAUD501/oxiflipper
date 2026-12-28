@@ -202,7 +202,8 @@ impl Subghz {
             Screen::Signals => self.waiting.is_read = true,
             Screen::Folder if self.sheet.folder().is_none() => self.end_list(),
             Screen::Names(About::New) if !self.has_numbers() => return self.leave(),
-            Screen::Names(_) if self.offered().is_none() => self.set_offered(Offered::default()),
+            // It looks for names once it knows what the thing is.
+            Screen::Names(_) if self.offered().is_none() && !self.opens() => self.set_offered(Offered::default()),
             Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::no_region(),
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)
                 if self.sheet.lists().is_none() =>

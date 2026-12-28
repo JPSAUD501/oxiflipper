@@ -311,7 +311,7 @@ impl Subghz {
     }
 
     /// Whether what the screen is about has to be read first.
-    fn opens(&self) -> bool {
+    pub(crate) fn opens(&self) -> bool {
         // A lesson has no time for it, and shows nothing that a sending changes.
         let is_lesson = self.screen().group() == Group::Lesson;
         self.about().is_some() && (self.facts().is_none() || self.is_old && !is_lesson)
