@@ -572,7 +572,7 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     give("empty", blank(Screen::Repeated));
 
     give("", blank(Screen::Options));
-    give("lock", on_row(blank(Screen::Options), 9));
+    give("lock", on_row(blank(Screen::Options), 10));
     give("", blank(Screen::Ignore));
     give("", listed(blank(Screen::Frequency(For::Listening))));
     give("begin", listed(blank(Screen::Frequency(For::Begin))));

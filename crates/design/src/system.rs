@@ -217,8 +217,8 @@ const TRACK: Drawing = drawing!("#####" "#...#" "#####");
 
 impl Lock<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        /// Between the time and the words.
-        const AIR: i32 = 5;
+        // Between the time and the words. Over a picture there is less, or the line around them leaves no room for the date.
+        let air = if self.behind.is_some() { 3 } else { 5 };
         let portrait = canvas.is_portrait();
         let whole = canvas.area();
         let mut area = whole;
@@ -244,7 +244,7 @@ impl Lock<'_> {
         // that room to be seen.
         let size = if portrait && self.behind.is_none() {
             let under = if self.half.is_empty() { 0 } else { LINE };
-            Size::for_room(numerals, area.width - 2, area.height - AIR - under - note)
+            Size::for_room(numerals, area.width - 2, area.height - air - under - note)
         } else {
             Size::Plain
         };
@@ -253,7 +253,7 @@ impl Lock<'_> {
         let is_beside = size == Size::Plain && plain + 3 + half <= whole.width - 2;
         let time = if is_beside && !self.half.is_empty() { plain + 3 + half } else { plain };
         let under = if is_beside || self.half.is_empty() { 0 } else { LINE };
-        let clock = if self.time.is_empty() { 0 } else { digits + under + AIR };
+        let clock = if self.time.is_empty() { 0 } else { digits + under + air };
         // What the person should know comes before the date.
         let date = if clock + date + note > area.height - edge { 0 } else { date };
         let tall = clock + date + note;

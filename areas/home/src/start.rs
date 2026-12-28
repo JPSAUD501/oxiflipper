@@ -295,6 +295,11 @@ impl Start {
             Stage::Keys => {
                 show_keys("start.arrows", KEYS, &keypad::ARROWS, (ARROWS_MOVE, OK_OPENS), to, sight);
             }
+            // Upright, the words leave no room for the keys.
+            Stage::Back if sight.settings.turn == Turn::Portrait => {
+                let lock = Picture::Icon(Icon::Lock);
+                show_page("start.back", WHEREVER, lock, (HOLD_BACK, FROM_THERE), SKIP, to, sight);
+            }
             Stage::Back => show_keys("start.back", WHEREVER, &keypad::BACK, (HOLD_BACK, FROM_THERE), to, sight),
             Stage::Things => self.show_things(to, sight),
         }
