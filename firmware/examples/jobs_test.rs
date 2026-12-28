@@ -98,6 +98,8 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/start.rs"]
@@ -169,17 +171,18 @@ mod areas {
     use core::sync::atomic::Ordering::Relaxed;
 
     use embassy_time::Timer;
+    use oxiflipper_app::Tell;
     use oxiflipper_cc1101::{Frequency, Preset};
     use oxiflipper_protocol::oxi::ProblemCode;
-    use oxiflipper_ui::{Ending, Order};
+    use oxiflipper_ui::{Ending, Order, Shapes};
 
     use crate::{
         REPORT,
         bench::Bench,
         header::serial::Which,
         made_up::{
-            System, Work,
-            jobs::{Found, Work as Job},
+            System,
+            jobs::{Found, Trial, Work as Job},
         },
         ports::given::Given,
         radios::{
@@ -188,16 +191,17 @@ mod areas {
             subghz::inside,
         },
         rooms::Rooms,
+        slips::Work,
     };
 
     pub use crate::made_up::Areas;
 
     pub type App = System<Rooms>;
 
-    pub const FACTS: usize = 4;
+    pub const FACTS: usize = Shapes::FACTS;
     pub const SIDES: usize = 0;
 
-    pub type Running<'f> = oxiflipper_foreman::Running<'f, Areas, FACTS>;
+    pub type Running<'f> = oxiflipper_foreman::Running<'f, Areas, Rooms, FACTS>;
 
     const REMOTE: u32 = 433_920_000;
 
@@ -207,17 +211,19 @@ mod areas {
     }
 
     pub async fn work(running: &Running<'_>, order: &Order<Work>, given: &mut Given) -> Ending {
-        let Work::Trial(job) = &order.work else { return Ending::Failed(ProblemCode::Unsupported) };
+        let Some(job) = order.work.look::<Trial>() else { return Ending::Failed(ProblemCode::Unsupported) };
         REPORT.began.fetch_add(1, Relaxed);
         let _over = Over;
+        let telling = order.work.telling::<Trial>(running.tell());
+        let tell = Tell::new(&telling);
         if *job == Job::Fail {
             return Ending::Failed(ProblemCode::Unsupported);
         }
         let done = running.stop().race(async || {
             let mut bench = given.shared.bench.take().await;
             match job {
-                Job::ReadCards | Job::BreakReading => read(running, &mut bench, *job == Job::BreakReading).await,
-                _ => listen(running, &mut bench, *job == Job::BreakListening).await,
+                Job::ReadCards | Job::BreakReading => read(&tell, &mut bench, *job == Job::BreakReading).await,
+                _ => listen(&tell, &mut bench, *job == Job::BreakListening).await,
             }
         });
         done.await.unwrap_or(Ending::Stopped)
@@ -243,16 +249,16 @@ mod areas {
         };
     }
 
-    async fn listen(running: &Running<'_>, bench: &mut Bench, breaks: bool) -> Ending {
+    async fn listen(tell: &Tell<'_, Found>, bench: &mut Bench, breaks: bool) -> Ending {
         let Some(frequency) = Frequency::new(REMOTE) else { return Ending::Failed(ProblemCode::Unsupported) };
         let radio = inside(wires!(bench).for_subghz(), &mut bench.subghz_select, &mut bench.subghz_antenna);
         let receiving = radio.tune(&Preset::AM650, frequency).and_then(|tuned| tuned.isolate().receive());
         let Ok(_receiving) = receiving else { return Ending::Failed(ProblemCode::Failed) };
-        go_on(running, breaks).await
+        go_on(tell, breaks).await
     }
 
     /// Looks for the field of a reader, and makes none.
-    async fn read(running: &Running<'_>, bench: &mut Bench, breaks: bool) -> Ending {
+    async fn read(tell: &Tell<'_, Found>, bench: &mut Bench, breaks: bool) -> Ending {
         let mut radio = nfc(
             Parts {
                 wires: wires!(bench),
@@ -264,16 +270,16 @@ mod areas {
             Clock::new(),
         );
         let Ok(_watching) = radio.watch().await else { return Ending::Failed(ProblemCode::Failed) };
-        go_on(running, breaks).await
+        go_on(tell, breaks).await
     }
 
     /// Says ten times a second that it is there, which waits when nobody listens.
-    async fn go_on(running: &Running<'_>, breaks: bool) -> ! {
+    async fn go_on(tell: &Tell<'_, Found>, breaks: bool) -> ! {
         let mut count = 0;
         loop {
             Timer::after_millis(100).await;
             count += 1;
-            running.tell().fact(Found(count)).await;
+            tell.fact(Found(count)).await;
             REPORT.said.fetch_add(1, Relaxed);
             assert!(!breaks || count < 10, "this one was asked for");
         }

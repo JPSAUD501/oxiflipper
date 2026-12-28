@@ -20,7 +20,7 @@ use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, TagRead, Tag
 use oxiflipper_ui::{Beside, Ending, Order, Settings, Shell, Told, settings::LockAfter};
 
 type App = System<Heap>;
-type Jobs = Foreman<Areas, 4, 4, Held<Heap>>;
+type Jobs = Foreman<Areas, Heap, 4, 4>;
 
 /// How long one code of a signal takes.
 const CODE: u64 = 40;

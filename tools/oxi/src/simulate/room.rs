@@ -13,7 +13,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_login as login;
 use oxiflipper_area_mods as mods;
 use oxiflipper_catalog::{Areas, Found, Work};
-use oxiflipper_foreman::{Foreman, Running, Side, Spot};
+use oxiflipper_foreman::{Foreman, Side, Spot};
 use oxiflipper_ports::{
     Asking, Charge, Clock, Desk, Files, ImageSlot, Stop,
     bench::{Inside as _, Power},
@@ -38,7 +38,8 @@ const SINCE_1970: u32 = 946_684_800;
 
 pub type System = oxiflipper_catalog::System<Heap>;
 pub type Held = oxiflipper_catalog::Held<Heap>;
-pub type Jobs = Foreman<Areas, FACTS, SIDES, Held>;
+pub type Jobs = Foreman<Areas, Heap, FACTS, SIDES>;
+type Running<'f> = oxiflipper_foreman::Running<'f, Areas, Heap, FACTS>;
 pub type Desks = [Desk; 3];
 
 /// The desk of each one who uses the files, by its place.
@@ -188,23 +189,21 @@ impl<'b> Room<'b> {
         });
         tasks.add(async {
             let mut own = Own { space: Box::new(Workspace::new()), hid: Box::new(Hid::new(0)) };
-            let work = async |running: &Running<'_, Areas, FACTS>, order: &Order<Work>, held: Option<&mut Held>| {
+            let work = async |running: &Running<'_>, order: &Order<Work>, held: Option<&mut Held>| {
                 self.front(&mut own, running, order, held).await
             };
             self.jobs.work_with(Spot::Front, clock, work).await
         });
         tasks.add(async {
-            let work = async |running: &Running<'_, Areas, FACTS>, order: &Order<Work>, _: Option<&mut Held>| {
+            let work = async |running: &Running<'_>, order: &Order<Work>, _: Option<&mut Held>| {
                 self.beacon(running, order).await
             };
             self.jobs.work_with(Spot::Beside(Side::Beacon), clock, work).await
         });
         for side in [Side::FiveVolts, Side::Listening, Side::Asked] {
-            let work = async |running: &Running<'_, Areas, FACTS>, order: &Order<Work>, _: Option<&mut Held>| {
-                match &order.work {
-                    Work::Find(work) => self.find(work, order.permit.as_ref(), running.stop(), &running.tell()).await,
-                    _ => Ending::Failed(ProblemCode::Unsupported),
-                }
+            let work = async |running: &Running<'_>, order: &Order<Work>, _: Option<&mut Held>| match &order.work {
+                Work::Find(work) => self.find(work, order.permit.as_ref(), running.stop(), &running.tell()).await,
+                _ => Ending::Failed(ProblemCode::Unsupported),
             };
             tasks.add(self.jobs.work_with(Spot::Beside(side), clock, work));
         }
@@ -214,7 +213,7 @@ impl<'b> Room<'b> {
     async fn front(
         &self,
         own: &mut Own,
-        running: &Running<'_, Areas, FACTS>,
+        running: &Running<'_>,
         order: &Order<Work>,
         held: Option<&mut Held>,
     ) -> Ending {
@@ -317,7 +316,7 @@ impl<'b> Room<'b> {
     }
 
     /// It goes on until nobody wants it, and meanwhile the shell may want another one.
-    async fn beacon(&self, running: &Running<'_, Areas, FACTS>, first: &Order<Work>) -> Ending {
+    async fn beacon(&self, running: &Running<'_>, first: &Order<Work>) -> Ending {
         let mut next = None;
         loop {
             let order: &Order<Work> = next.as_ref().unwrap_or(first);

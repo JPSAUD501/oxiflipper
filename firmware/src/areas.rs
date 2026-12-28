@@ -4,21 +4,21 @@
 //!
 //! None of them has its ports yet, so each order comes back as something that the device cannot do.
 
-use oxiflipper_catalog::{System, Work};
+use oxiflipper_catalog::System;
 
 pub use oxiflipper_catalog::Areas;
-use oxiflipper_ui::{Ending, Order, oxi::ProblemCode};
+use oxiflipper_ui::{Ending, Order, Shapes, oxi::ProblemCode};
 
-use crate::{header::serial::Which, ports::given::Given, rooms::Rooms};
+use crate::{header::serial::Which, ports::given::Given, rooms::Rooms, slips::Work};
 
 pub type App = System<Rooms>;
 
-/// How many things that a job found wait for the screen to look. The job waits when there are more.
-pub const FACTS: usize = 4;
+/// See [`Shapes::FACTS`].
+pub const FACTS: usize = Shapes::FACTS;
 /// How many jobs go on beside the one in front.
 pub const SIDES: usize = 0;
 
-pub type Running<'f> = oxiflipper_foreman::Running<'f, Areas, FACTS>;
+pub type Running<'f> = oxiflipper_foreman::Running<'f, Areas, Rooms, FACTS>;
 
 /// The port of the header where a module may say that it is there, as the person chose.
 pub fn waits_for_modules_on(app: &App) -> Option<Which> {

@@ -6,7 +6,7 @@
 use embassy_futures::join::join;
 use oxiflipper_app::Why;
 use oxiflipper_foreman::{Foreman as Of, Spot};
-use oxiflipper_ui::{Ending, Order, Registry, Work as _};
+use oxiflipper_ui::{Ending, Order};
 use oxiflipper_whole::Kind;
 
 use crate::{
@@ -14,19 +14,21 @@ use crate::{
     platform::ending,
     ports::{given::Given, store::Store},
     power,
+    rooms::Rooms,
+    slips::Work,
 };
 
-pub type Foreman = Of<Areas, FACTS, SIDES>;
+pub type Foreman = Of<Areas, Rooms, FACTS, SIDES>;
 
 /// The jobs of the screen that the person sees, one after the other.
 #[embassy_executor::task]
 pub async fn front(foreman: &'static Foreman, store: &'static Store, mut given: Given) {
     let clock = given.clock;
-    let does = async |running: &areas::Running<'_>, order: &Order<<Areas as Registry>::Work>| {
+    let does = async |running: &areas::Running<'_>, order: &Order<Work>| {
         // Nothing begins once the device ends, and the end waits for what goes on.
         let Some(_working) = ending::begin(Kind::Job) else { return Ending::Stopped };
         // The charger is heard on every antenna, and an erase of the flash stops this core for longer than a signal waits.
-        let _quiet = order.work.needs().has_bench().then(|| (power::pause_charging(), store.hold_still()));
+        let _quiet = running.needs().has_bench().then(|| (power::pause_charging(), store.hold_still()));
         areas::work(running, order, &mut given).await
     };
     let stop = async {

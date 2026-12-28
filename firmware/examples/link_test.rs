@@ -32,7 +32,7 @@ use embassy_futures::{
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app::{End, Job, Needs, News, Runner, Why};
+use oxiflipper_app::{End, Job, Needs, News, Runner, Tell, Why};
 use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_card::State;
 use oxiflipper_design::{Key, Turn};
@@ -155,6 +155,8 @@ mod shared;
 mod signals;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -178,7 +180,7 @@ mod made {
 
 use arena::Arena;
 use board::Board;
-use device::{Found, System, Work};
+use device::System;
 use kept::Kept;
 use light::Wish;
 use platform::{
@@ -262,20 +264,18 @@ const REPORTS: Duration = Duration::from_millis(100);
 const COLORS: (u32, u32) = (0x00FF_8C29, 0x001B_120C);
 
 /// What a job tells: what it found, and then how it ended.
-#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put it in")]
 enum Said {
-    Found(Found),
+    Found(slips::Found),
     Over(Ending),
 }
 
-impl From<oxiflipper_area_files::Found> for Said {
-    fn from(found: oxiflipper_area_files::Found) -> Self {
-        Self::Found(Found::Files(found))
+impl From<slips::Found> for Said {
+    fn from(found: slips::Found) -> Self {
+        Self::Found(found)
     }
 }
 
-/// With the part of its area whose code does it.
-type Jobs = Runner<(Order<Work>, u8), Said, 4>;
+type Jobs = Runner<Order<slips::Work>, Said, 4>;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 /// A finger went onto Up, or left it.
@@ -508,15 +508,20 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
         : oxiflipper_area_files::Held = oxiflipper_area_files::Held::default()
     ));
     loop {
-        let (running, (order, part)) = jobs.next().await;
+        let (running, order) = jobs.next().await;
         REPORT.jobs.fetch_add(1, Relaxed);
         let ending = running.run(&Ticking, || async {
-            let (tell, permit) = (running.tell::<Said>(), order.permit.as_ref());
-            match &order.work {
-                Work::Files(work) => {
-                    let (card, stop, tell) = (desk.card(), running.stop(), &running.tell());
+            let permit = order.permit.as_ref();
+            match (
+                order.work.look::<oxiflipper_area_files::Files>(),
+                order.work.look::<oxiflipper_area_connection::Connection>(),
+                order.work.look::<oxiflipper_area_home::Home>(),
+            ) {
+                (Some(work), ..) => {
+                    let telling = order.work.telling::<oxiflipper_area_files::Files>(running.tell());
+                    let (card, stop, tell) = (desk.card(), running.stop(), &Tell::new(&telling));
                     let worker = oxiflipper_area_files::Worker { card, images: &NoImages, clock: &Ticking, stop, tell };
-                    match part {
+                    match order.work.part().map_or(0, |part| part.part) {
                         0 => worker.look(work, held).await,
                         1 => worker.run_errand(work, held, permit).await,
                         2 => worker.run_job(work, permit).await,
@@ -527,20 +532,24 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
                         },
                     }
                 }
-                Work::Connection(work) => {
+                (_, Some(work), _) => {
                     let permit = permit.map(|permit| permit as _);
-                    let found = async |found| tell.fact(Said::Found(Found::Connection(found))).await;
+                    let telling = order.work.telling::<oxiflipper_area_connection::Connection>(running.tell());
+                    let tell = Tell::new(&telling);
+                    let found = async |found| tell.fact(found).await;
                     oxiflipper_area_connection::work(work, permit, links, &Ticking, found).await
                 }
                 // There is nothing of the person here that the first screen could show.
-                Work::Home(oxiflipper_area_home::Work::Things) => {
-                    tell.fact(Said::Found(Found::Home(oxiflipper_area_home::Found::Things(true)))).await;
+                (_, _, Some(work)) => {
+                    let telling = order.work.telling::<oxiflipper_area_home::Home>(running.tell());
+                    let found = match work {
+                        oxiflipper_area_home::Work::Things => oxiflipper_area_home::Found::Things(true),
+                        _ => oxiflipper_area_home::Found::Count(0),
+                    };
+                    Tell::new(&telling).fact(found).await;
                     Ending::Done
                 }
-                Work::Home(_) => {
-                    tell.fact(Said::Found(Found::Home(oxiflipper_area_home::Found::Count(0)))).await;
-                    Ending::Done
-                }
+                _ => Ending::Failed(ProblemCode::Unsupported),
             }
         });
         if let Some(ending) = ending.await {
@@ -583,15 +592,12 @@ impl People {
         if jobs.front().is_none()
             && let Some(order) = host.order(shell)
         {
-            let (number, part) = (order.number, order.work.part.part);
+            let (number, effect) = (order.number, order.work.effect());
             match shell.whole(order) {
-                Some(order) => {
-                    let effect = order.work.effect();
-                    defmt::assert!(
-                        jobs.start(Job { number, effect, needs: Needs::NOTHING, work: (order, part) }).is_ok()
-                    );
+                Ok(work) => {
+                    defmt::assert!(jobs.start(Job { number, effect, needs: Needs::NOTHING, work }).is_ok());
                 }
-                None => host.tell(number, Told::Over(Ending::Stopped), shell),
+                Err(ending) => host.tell(number, Told::Over(ending), shell),
             }
         }
         self.report();

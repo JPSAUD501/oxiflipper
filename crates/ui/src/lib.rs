@@ -49,8 +49,8 @@ pub use area::{
     Thing, Title, To, Wrong,
 };
 pub use arrows::{Arrow, Arrows, AtHome};
-pub use beside::{Beside, Goes, Marks};
-pub use cases::{Block, Cases, Kind, Label, OfAll, Opened, Packs, Parcel, Row, Shape, Sort, sort};
+pub use beside::{Beside, Goes, Lasted, Lasting, Marks};
+pub use cases::{Block, Cases, Kind, Label, OfAll, Opened, Packs, Row, Shape, Shapes, Sort, sort};
 pub use condition::{Condition, Date, Half, Programs};
 pub use decimal::Decimal;
 pub use dolphin::{Deed, Dolphin, Group, Mood};
@@ -63,7 +63,7 @@ pub use leads::{ErrandKind, Lead};
 pub use loading::Loading;
 pub use lock::{Answer as PasscodeAnswer, Code, Erase, Erased, LockRecord, Tries, Unreadable};
 pub use look::Look;
-pub use memory::{Both as BothBlocks, Library, Memory, NotHere, PartId};
+pub use memory::{Both as BothBlocks, Found, Library, Memory, NotHere, PartId, Typed, Wanted};
 pub use naming::{NewNames, first_free};
 pub use opening::{Problem, Reason, Said};
 pub use options::{Choice, Groups, NoOptions, Options};
@@ -84,9 +84,9 @@ pub use work::{By, Ending, NoWork, Order, Permit, Place, Program, Told, Work};
 #[doc(hidden)]
 pub use {
     cases::have_own_marks,
-    gate::{Judge, Judges, gate_of},
+    gate::{About, Judge, Judges, gate_of},
     leads::{Resident, are_apart, leads_somewhere},
     oxiflipper_protocol::oxi,
     seat::{Front, Seat},
-    system::{Make, Registry, Scene, Scenes, With, is_name, shapes},
+    system::{Make, Registry, Scene, Scenes, With, does_in, is_name, lasting_in},
 };

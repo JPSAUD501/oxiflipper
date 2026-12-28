@@ -51,6 +51,7 @@ mod semaphore;
 mod shared;
 mod signals;
 mod sleep;
+mod slips;
 mod speaker;
 mod start;
 mod strip;

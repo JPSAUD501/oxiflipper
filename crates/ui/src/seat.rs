@@ -13,10 +13,10 @@ use crate::{
     app::{Change, Nature},
     area::{Area, Backdrop, Card, Spot, Step, To},
     beside::Beside,
-    cases::{Block, Cases, Opened, Parcel, Row, sort},
+    cases::{Block, Cases, Opened, Row, sort},
     favorites::Favorites,
     gate::{Asks, Happens, Hears, Judge, KNOWN, Like, Looks, Slot, Within},
-    memory::{Memory, NotHere, PartId},
+    memory::{Found, Memory, NotHere, PartId},
     sdcard::{SdCard, Stand},
     settings::Settings,
     shown::Shown,
@@ -84,7 +84,7 @@ pub enum Whose<'a, C: Cases> {
     /// The one in front, for its screen.
     Front(&'a Ticket),
     Beside(Beside),
-    /// It is of no room, and this is it: see [`Area::lasting`] and [`Area::does`].
+    /// It is of no room, and this is it: see [`Area::lasting`].
     Nobody(C::Seen<'a>),
 }
 
@@ -122,9 +122,9 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     ///
     /// Its room comes first. Nobody waits for code then that has no room to work with.
     pub(crate) fn make(part: PartId, memory: &mut M) -> Result<Self, Lack> {
-        let (of_room, of_held) = R::SHAPES.get(usize::from(part.area)).ok_or(Lack::Not(ProblemCode::NotFound))?;
-        let mut room: M::Block<Front> = memory.block(of_room).map_err(Lack::room)?;
-        let mut held: M::Block<()> = memory.block(of_held).map_err(Lack::room)?;
+        let shapes = R::SHAPES.get(usize::from(part.area)).ok_or(Lack::Not(ProblemCode::NotFound))?;
+        let mut room: M::Block<Front> = memory.block(&shapes.room).map_err(Lack::room)?;
+        let mut held: M::Block<()> = memory.block(&shapes.held).map_err(Lack::room)?;
         let code = Self::load(part, memory)?;
         let Opened { front, first, .. } = room.open();
         code.fill(first, Some(held.open().first));
@@ -136,7 +136,7 @@ impl<R: Registry, M: Memory> Seat<R, M> {
     /// it shows nothing.
     pub(crate) fn first(memory: &mut M) -> Self {
         let part = PartId { area: 0, part: 0 };
-        let mut room: M::Block<Front> = memory.first_block(&R::SHAPES[0].0);
+        let mut room: M::Block<Front> = memory.first_block(&R::SHAPES[0].room);
         let code = R::gate::<M>(part).map(M::always);
         if let Some(code) = &code {
             code.fill(room.open().first, None);
@@ -483,8 +483,26 @@ impl<R: Registry, M: Memory> Seat<R, M> {
         told: Told<M::Found<R>>,
         with: &mut With<'_, '_, R>,
     ) -> Step {
-        let mut told = told.map(M::parcel);
-        let told = told.as_mut().map(Parcel::lent);
+        let found = match told {
+            Told::Found(found) => found,
+            Told::Progress { done, total } => return self.told(whose, Told::Progress { done, total }, with),
+            Told::Over(ending) => return self.told(whose, Told::Over(ending), with),
+        };
+        let (area, mut step) = (self.part.area, Change::Stay.into());
+        let mut hear = |found: <M::Cases as Cases>::Lent<'_>| step = self.told(whose, Told::Found(found), with);
+        match M::see::<R>(&found) {
+            Found::Lasts(lasted) => R::found_of::<M::Cases>(area, lasted.clone(), &mut hear),
+            Found::Of(_) => M::open::<R>(found, &mut hear),
+        }
+        step
+    }
+
+    fn told(
+        &mut self,
+        whose: &Whose<'_, M::Cases>,
+        told: Told<<M::Cases as Cases>::Lent<'_>>,
+        with: &mut With<'_, '_, R>,
+    ) -> Step {
         match (whose, self.slot_of(whose)) {
             (Whose::Nobody(work), _) => self.does(Happens::Heard(*work, told), with),
             (_, Some(slot)) => self.says(slot, Said::Told(told), with),
@@ -560,9 +578,6 @@ impl<R: Registry, M: Memory> Seat<R, M> {
 
     /// The work that was given, for whoever does it.
     pub(crate) fn given<'a>(&'a self, whose: &Whose<'a, M::Cases>) -> Option<<M::Cases as Cases>::Seen<'a>> {
-        match whose {
-            Whose::Nobody(work) => Some(*work),
-            whose => self.room.one(self.slot_of(whose)? as usize),
-        }
+        self.room.one(self.slot_of(whose)? as usize)
     }
 }

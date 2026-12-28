@@ -7,6 +7,7 @@ use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_stays::Stays;
 
 use crate::{
+    beside::Lasting,
     gate::{About, KNOWN, Like, Slot},
     memory::PartId,
     work::Work,
@@ -74,16 +75,18 @@ pub(crate) const fn mark_beside((number, version): Mark, like: Like) -> Mark {
 /// When none began before.
 pub(crate) const FIRST: Mark = (1, 0);
 
-#[derive(Clone, Stays)]
-pub(crate) struct Kept<W> {
+/// One that [lasts](crate::Beside::lasts), for as long as it goes on.
+pub(crate) struct Kept {
     pub mark: Mark,
-    pub work: W,
+    /// The line of the area that has it.
+    pub area: u8,
+    pub what: Lasting,
 }
 
-impl<W: Work> Kept<W> {
+impl Kept {
     /// See [`mark_beside`].
-    pub fn beside(begun: Option<&Self>, work: &W) -> Mark {
-        begun.map_or(FIRST, |kept| mark_beside(kept.mark, Like::of(&kept.work, work)))
+    pub fn mark_of(begun: Option<&Self>, what: &Lasting) -> Mark {
+        begun.map_or(FIRST, |kept| mark_beside(kept.mark, kept.what.like(what)))
     }
 }
 

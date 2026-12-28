@@ -10,8 +10,8 @@ use std::{
 
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Area, Block, BothBlocks as Both, Cases, Front, Gate, Library, Memory, NotHere, OfAll as _, Opened, Packs, PartId,
-    Registry, Row, Shape, Sort, Stays,
+    Area, Block, BothBlocks as Both, Cases, Found, Front, Gate, Library, Memory, NotHere, OfAll as _, Opened, Packs,
+    PartId, Registry, Row, Shape, Sort, Stays, Wanted,
 };
 
 /// The values of the areas on a computer, which knows the type of each.
@@ -85,27 +85,14 @@ fn owned<T: 'static>(value: Rc<dyn Any>) -> Result<T, Rc<dyn Any>> {
     value.downcast().map(|value| Rc::into_inner(value).expect("it has one owner"))
 }
 
-/// What a work found.
-pub struct Parcel(Rc<dyn Any>);
-
 /// Puts a value in a box.
 struct InBox;
 
 impl Packs for InBox {
-    type Packed = Parcel;
+    type Packed = Rc<dyn Any>;
 
-    fn pack<A: Area, S: Sort>(self, value: S::Of<A>) -> Parcel {
-        Parcel(Rc::new(value))
-    }
-}
-
-impl oxiflipper_ui::Parcel<Typed> for Parcel {
-    fn seen(&self) -> &dyn Any {
-        &*self.0
-    }
-
-    fn lent(&mut self) -> Lent<'_> {
-        Lent::Place(&mut self.0)
+    fn pack<A: Area, S: Sort>(self, value: S::Of<A>) -> Rc<dyn Any> {
+        Rc::new(value)
     }
 }
 
@@ -173,10 +160,31 @@ fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
     Boxed { front: (), first: Rc::<A::Held>::from(held), row: Vec::new() }
 }
 
+fn work_of<R: Registry>(area: u8, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+    match wanted {
+        Wanted::Work(work) => R::work_of::<Typed>(work, area),
+        Wanted::Lasts(what) => {
+            let mut given = None;
+            R::work_that_lasts::<Typed>(area, what, &mut |work| given = R::work_of::<Typed>(Typed::peek(&work), area));
+            given
+        }
+    }
+}
+
 /// The memory of a computer, for the areas that are open: there is always room for one more, and all of the code is in the
 /// program.
 #[derive(Clone, Copy, Default, Debug)]
 pub struct Heap;
+
+impl oxiflipper_ui::Typed for Heap {
+    fn held<A: Area>(block: Boxed<()>) -> Result<Box<A::Held>, Boxed<()>> {
+        held::<A>(block)
+    }
+
+    fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
+        block_of::<A>(held)
+    }
+}
 
 impl Memory for Heap {
     type Cases = Typed;
@@ -184,8 +192,9 @@ impl Memory for Heap {
     type Block<H: Stays + Default> = Boxed<H>;
     type Away = Both<Self>;
     type Code = &'static dyn Gate<Typed>;
+    type Work<R: Registry> = R::Work;
     type Found<R: Registry> = R::Found;
-    type Parcel<R: Registry> = Parcel;
+    type Held<R: Registry> = R::Held<Self>;
 
     const LIBRARY: Library = Library::Parts;
 
@@ -205,20 +214,24 @@ impl Memory for Heap {
         Boxed::new(shape)
     }
 
-    fn held<A: Area>(block: Boxed<()>) -> Result<Box<A::Held>, Boxed<()>> {
-        held::<A>(block)
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+        work_of::<R>(part.area, wanted)
     }
 
-    fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
-        block_of::<A>(held)
+    fn see<R: Registry>(found: &R::Found) -> Found<'_, Typed> {
+        Found::Of(R::see_found::<Typed>(found))
     }
 
-    fn see_found<R: Registry>(found: &R::Found) -> &dyn Any {
-        R::see_found::<Typed>(found)
+    fn open<R: Registry>(found: R::Found, to: &mut dyn FnMut(Lent<'_>)) {
+        to(Lent::Place(&mut found.pack(InBox)));
     }
 
-    fn parcel<R: Registry>(found: R::Found) -> Parcel {
-        found.pack(InBox)
+    fn lend<R: Registry>(block: Boxed<()>, area: u8) -> Result<R::Held<Self>, Boxed<()>> {
+        R::held(block, area)
+    }
+
+    fn take_back<R: Registry>(held: R::Held<Self>) -> Boxed<()> {
+        R::block_of(held)
     }
 
     fn code(
@@ -387,14 +400,25 @@ impl Deref for Code {
     }
 }
 
+impl oxiflipper_ui::Typed for Small {
+    fn held<A: Area>(block: Boxed<()>) -> Result<Box<A::Held>, Boxed<()>> {
+        held::<A>(block)
+    }
+
+    fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
+        block_of::<A>(held)
+    }
+}
+
 impl Memory for Small {
     type Cases = Typed;
     type Place<T: Stays> = Box<T>;
     type Block<H: Stays + Default> = Boxed<H>;
     type Away = Both<Self>;
     type Code = Code;
+    type Work<R: Registry> = R::Work;
     type Found<R: Registry> = R::Found;
-    type Parcel<R: Registry> = Parcel;
+    type Held<R: Registry> = R::Held<Self>;
 
     const LIBRARY: Library = Library::Parts;
 
@@ -414,20 +438,24 @@ impl Memory for Small {
         Boxed::new(shape)
     }
 
-    fn held<A: Area>(block: Boxed<()>) -> Result<Box<A::Held>, Boxed<()>> {
-        held::<A>(block)
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Typed>) -> Option<R::Work> {
+        work_of::<R>(part.area, wanted)
     }
 
-    fn block_of<A: Area>(held: Box<A::Held>) -> Boxed<()> {
-        block_of::<A>(held)
+    fn see<R: Registry>(found: &R::Found) -> Found<'_, Typed> {
+        Found::Of(R::see_found::<Typed>(found))
     }
 
-    fn see_found<R: Registry>(found: &R::Found) -> &dyn Any {
-        R::see_found::<Typed>(found)
+    fn open<R: Registry>(found: R::Found, to: &mut dyn FnMut(Lent<'_>)) {
+        to(Lent::Place(&mut found.pack(InBox)));
     }
 
-    fn parcel<R: Registry>(found: R::Found) -> Parcel {
-        found.pack(InBox)
+    fn lend<R: Registry>(block: Boxed<()>, area: u8) -> Result<R::Held<Self>, Boxed<()>> {
+        R::held(block, area)
+    }
+
+    fn take_back<R: Registry>(held: R::Held<Self>) -> Boxed<()> {
+        R::block_of(held)
     }
 
     fn code(&mut self, _: &'static str, part: PartId, gate: Option<&'static dyn Gate<Typed>>) -> Result<Code, NotHere> {

@@ -17,7 +17,7 @@ use oxiflipper_protocol::{
 use crate::{
     app::{Change, Device, Nature, Wish},
     arrows::AtHome,
-    beside::{Beside, Marks},
+    beside::{Beside, Lasted, Lasting, Marks},
     condition::Condition,
     dolphin::Deed,
     door::{Door, Whole},
@@ -699,15 +699,29 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// What a [`Beside`] that [lasts](Beside::lasts) does while it is on, whether the area is open or not. Another setting
-    /// gives another value. One area has each of them.
-    fn lasting(_: Beside, _: &Self::Options) -> Option<Self::Work> {
+    /// gives another value. One area has each of them, and says with the next three what it is among its own.
+    fn lasting(_: Beside, _: &Self::Options) -> Option<Lasting> {
+        None
+    }
+
+    /// It as a work of this area. There is none for what another one has.
+    fn work_of(_: &Lasting) -> Option<Self::Work> {
+        None
+    }
+
+    fn found_of(_: Lasted) -> Option<Self::Found> {
+        None
+    }
+
+    /// And the other way. There is none for what only another work finds.
+    fn lasted_of(_: &Self::Found) -> Option<Lasted> {
         None
     }
 
     /// What one that lasts says, whether this area is open or not, and also after somebody turned it off. Its options keep
     /// what is to be known of it. An area that is open hears the same with [`Area::heard`] after this. Where no screen of it
     /// changed with that, what this gives comes to the person by itself.
-    fn lasted(_: &Self::Work, _: Told<&Self::Found>, _: &mut Self::Options, _now: u32) -> Option<Arrival> {
+    fn lasted(_: &Lasting, _: Told<&Self::Found>, _: &mut Self::Options, _now: u32) -> Option<Arrival> {
         None
     }
 

@@ -5,17 +5,18 @@
 
 use core::{cell::Cell, ops::Deref};
 
-use oxiflipper_firmware_modules::{Listed, Marked, Seen};
+use oxiflipper_firmware_modules::{self as parts, Listed, Marked};
 use oxiflipper_modules::{self as modules, Bytes, Files};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Area, BothBlocks, Front, Gate, Library, Memory, NotHere, PartId, Registry, Shape, Stays};
+use oxiflipper_ui::{BothBlocks, Front, Gate, Library, Memory, NotHere, PartId, Registry, Shape, Stays, Wanted};
 
 use crate::{
     Stored,
     arena::Arena,
     loader::Loaded,
     made,
-    rooms::{self, Erased, Found, Room, Rooms, Shelves},
+    rooms::{self, Erased, Room, Rooms, Shelves},
+    slips::{Found, Work},
 };
 
 pub struct Store {
@@ -93,8 +94,9 @@ impl Memory for Lent {
     type Block<H: Stays + Default> = Erased<H>;
     type Away = BothBlocks<Self>;
     type Code = Code;
-    type Found<R: Registry> = R::Found;
-    type Parcel<R: Registry> = Found<R>;
+    type Work<R: Registry> = Work;
+    type Found<R: Registry> = Found;
+    type Held<R: Registry> = Erased<()>;
 
     const LIBRARY: Library = Library::Parts;
 
@@ -114,20 +116,24 @@ impl Memory for Lent {
         Rooms::<true>(&self.0.shelves).first_block(shape)
     }
 
-    fn held<A: Area>(block: Erased<()>) -> Result<Room<A::Held>, Erased<()>> {
-        <Rooms>::held::<A>(block)
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked>) -> Option<Work> {
+        Rooms::<true>(&self.0.shelves).work::<R>(part, wanted)
     }
 
-    fn block_of<A: Area>(held: Room<A::Held>) -> Erased<()> {
-        <Rooms>::block_of::<A>(held)
+    fn see<R: Registry>(found: &Found) -> oxiflipper_ui::Found<'_, Marked> {
+        <Rooms>::see::<R>(found)
     }
 
-    fn see_found<R: Registry>(found: &R::Found) -> Seen<'_> {
-        <Rooms>::see_found::<R>(found)
+    fn open<R: Registry>(found: Found, to: &mut dyn FnMut(parts::Lent<'_>)) {
+        <Rooms>::open::<R>(found, to);
     }
 
-    fn parcel<R: Registry>(found: R::Found) -> Found<R> {
-        <Rooms>::parcel::<R>(found)
+    fn lend<R: Registry>(block: Erased<()>, area: u8) -> Result<Erased<()>, Erased<()>> {
+        <Rooms>::lend::<R>(block, area)
+    }
+
+    fn take_back<R: Registry>(held: Erased<()>) -> Erased<()> {
+        <Rooms>::take_back::<R>(held)
     }
 
     fn code(

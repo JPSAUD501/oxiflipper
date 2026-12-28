@@ -2,9 +2,14 @@
 
 //! What goes on beside the screen that is on: over other screens, behind the lock, or with no screen at all.
 
-use oxiflipper_design::{Icon, Mark};
+use oxiflipper_design::{Icon, Line, Mark};
+use oxiflipper_ports::{
+    Supply,
+    disk::{State, User},
+};
+use oxiflipper_stays::Stays;
 
-use crate::words::Both;
+use crate::{gate::Like, options::Number, words::Both};
 
 /// All that can go on beside what the screen itself does. The list is closed, so the person can always see each of them:
 /// it is what they look at, or it has a mark in the status line, and one that stays on after its screen has a row in the quick panel, too. There is
@@ -76,6 +81,35 @@ impl Beside {
             Self::Listening | Self::Gps | Self::Lock | Self::Asked => Both("", ""),
         }
     }
+}
+
+/// What one that [lasts](Beside::lasts) does. It goes on with no area open and while an app has all of the memory, so it is
+/// kept as it is, with nothing of its area.
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
+#[derive(Clone, PartialEq, Debug, Stays)]
+pub enum Lasting {
+    FiveVolts,
+    Beacon { every: Number<1, 10>, strength: Number<0, 6> },
+    Disk { path: Line, is_read_only: bool },
+}
+
+impl Lasting {
+    pub(crate) fn like(&self, now: &Self) -> Like {
+        match (self, now) {
+            (before, now) if before == now => Like::Same,
+            (Self::Beacon { .. }, Self::Beacon { .. }) => Like::Becomes,
+            _ => Like::Other,
+        }
+    }
+}
+
+/// What one of them finds out.
+#[derive(Clone, PartialEq, Debug, Stays)]
+pub enum Lasted {
+    Supply(Supply),
+    Disk(State),
+    /// Who has the cable.
+    Cable(User),
 }
 
 /// Which of them go on now.

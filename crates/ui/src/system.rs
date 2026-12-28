@@ -9,16 +9,16 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     app::{App, Change, Device, Nature},
-    area::{Answer, Area, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
+    area::{Answer, Area, Around, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
     arrows::AtHome,
-    beside::Beside,
-    cases::{Cases, OfAll, Shape},
+    beside::{Beside, Lasted, Lasting},
+    cases::{Cases, OfAll, Shapes, sort},
     favorites::Favorites,
     gate::{About, Gate, Happens, Judge},
     guests::{Arrival, Guest},
     leads::{Leads, Resident},
     loading::{Came, Lead, Loading, What},
-    memory::{Memory, NotHere, PartId},
+    memory::{Found, Memory, NotHere, PartId, Typed, Wanted},
     options::Groups,
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     seat::{Away, Lack, Seat, Whose},
@@ -27,7 +27,7 @@ use crate::{
     shown::Shown,
     ticket::{Kept, Ticket},
     words::Both,
-    work::{Order, Place, Told, Work, needs_permit},
+    work::{Ending, Order, Place, Told, Work, needs_permit},
 };
 
 /// How many areas have room at once, over the first screen.
@@ -51,8 +51,8 @@ pub trait Registry: Sized + 'static {
     const CARDS: &'static [&'static Card];
     /// What is always there of each, in the same order.
     const AREAS: &'static [Resident];
-    /// What an open one and what its works keep take, of each in the same order.
-    const SHAPES: &'static [(Shape, Shape)];
+    /// What is made for each, in the same order.
+    const SHAPES: &'static [Shapes];
 
     /// The code of this part, when it is [in the program](Memory::LIBRARY).
     fn gate<M: Memory>(part: PartId) -> Option<&'static dyn Gate<M::Cases>>;
@@ -64,24 +64,33 @@ pub trait Registry: Sized + 'static {
     /// Of the area on this line.
     fn see_options<C: Cases>(options: &Self::Options, area: u8) -> C::Seen<'_>;
     fn lend_options<C: Cases>(options: &mut Self::Options, area: u8) -> C::Lent<'_>;
-    fn see_work<C: Cases>(work: &Self::Work) -> C::Seen<'_>;
-    fn see_found<C: Cases>(found: &Self::Found) -> C::Seen<'_>;
-    fn lend_found<C: Cases>(found: &mut Self::Found) -> C::Lent<'_>;
-    fn work_of<C: Cases>(work: C::Seen<'_>, area: u8) -> Option<Self::Work>;
-    fn held<M: Memory>(held: M::Block<()>, area: u8) -> Result<Self::Held<M>, M::Block<()>>;
-    fn block_of<M: Memory>(held: Self::Held<M>) -> M::Block<()>;
 
-    fn lasting(beside: Beside, options: &Self::Options) -> Option<Self::Work>;
-    fn does(area: u8, request: &Request<'_>, with: &mut With<'_, '_, Self>) -> Option<Result<Self::Work, ProblemCode>>;
-    fn gave<C: Cases>(found: C::Seen<'_>) -> JobFound<'_>;
+    /// For a computer, which knows all of the types.
+    fn work_of<C: Cases>(work: C::Seen<'_>, area: u8) -> Option<Self::Work>;
+    fn see_found<C: Cases>(found: &Self::Found) -> C::Seen<'_>;
+    fn held<M: Typed>(held: M::Block<()>, area: u8) -> Result<Self::Held<M>, M::Block<()>>;
+    fn block_of<M: Typed>(held: Self::Held<M>) -> M::Block<()>;
+
+    /// With the line of the area that has it.
+    fn lasting(beside: Beside, options: &Self::Options) -> Option<(u8, Lasting, About)>;
+    /// It as a work of this area, and then what that found.
+    fn work_that_lasts<C: Cases>(area: u8, what: &Lasting, give: &mut dyn FnMut(C::Lent<'_>));
+    fn found_of<C: Cases>(area: u8, lasted: Lasted, give: &mut dyn FnMut(C::Lent<'_>));
     fn lasted<C: Cases>(
-        work: &Self::Work,
+        area: u8,
+        what: &Lasting,
         told: Told<C::Seen<'_>>,
         options: &mut Self::Options,
         now: u32,
     ) -> Option<Arrival>;
-    /// The line of the one that has this work.
-    fn area_of(work: &Self::Work) -> u8;
+    /// Gives the work itself to whoever keeps it.
+    fn does<C: Cases>(
+        area: u8,
+        request: &Request<'_>,
+        with: &mut With<'_, '_, Self>,
+        give: &mut dyn FnMut(C::Lent<'_>),
+    ) -> Option<Result<About, ProblemCode>>;
+    fn gave<C: Cases>(found: C::Seen<'_>) -> JobFound<'_>;
 }
 
 /// Makes the scene in this place, when there is room for it, and sets the options that go with it.
@@ -196,20 +205,21 @@ pub struct System<R: Registry, M: Memory> {
     lacks: Option<u64>,
     /// The last number that a work of a screen got.
     last: u32,
-    /// The works that are of no room, for as long as they go on: see [`apart`].
-    apart: [Option<Kept<R::Work>>; 4],
+    /// The works that are of no room, for as long as they go on: those that [last](Beside::lasts), and the one that a
+    /// program asked for.
+    lasting: [Option<Kept>; 3],
+    asked: Option<M::Work<R>>,
     memory: M,
     pub options: R::Options,
 }
 
-/// Only these go on whether an area is open or not.
-const fn apart(beside: Beside) -> Option<usize> {
+/// The place of one that goes on whether an area is open or not.
+const fn lasts(beside: Beside) -> Option<usize> {
     match beside {
         Beside::FiveVolts => Some(0),
         Beside::Beacon => Some(1),
-        Beside::Asked => Some(2),
-        Beside::Disk => Some(3),
-        Beside::Listening | Beside::Gps | Beside::Lock => None,
+        Beside::Disk => Some(2),
+        Beside::Listening | Beside::Gps | Beside::Lock | Beside::Asked => None,
     }
 }
 
@@ -288,7 +298,8 @@ impl<R: Registry, M: Memory> System<R, M> {
             began_with: None,
             lacks: None,
             last: 0,
-            apart: [const { None }; 4],
+            lasting: [const { None }; 3],
+            asked: None,
             memory,
             options: R::Options::default(),
         };
@@ -311,31 +322,38 @@ impl<R: Registry, M: Memory> System<R, M> {
         Self::cards().flat_map(|card| card.guests).copied()
     }
 
-    /// The work of a job, by what it was given with. It is there until the next one of its kind begins there.
-    pub fn work_of(&self, order: &Order<Ticket>) -> Option<R::Work> {
-        let whose = match order.beside {
-            None => Whose::Front(&order.work),
-            Some(beside) => match apart(beside) {
-                Some(at) => return self.apart[at].as_ref().map(|kept| kept.work.clone()),
-                None => Whose::Beside(beside),
-            },
+    /// The work of a job, by what it was given with, for whoever does it. When there is none, this is how the job ended.
+    pub fn work_of(&mut self, order: &Order<Ticket>) -> Result<M::Work<R>, Ending> {
+        let wanted = match order.beside {
+            Some(Beside::Asked) => return self.asked.clone().ok_or(Ending::Stopped),
+            Some(beside) if let Some(at) = lasts(beside) => {
+                Wanted::Lasts(&self.lasting[at].as_ref().ok_or(Ending::Stopped)?.what)
+            }
+            beside => {
+                let whose = beside.map_or(Whose::Front(&order.work), Whose::Beside);
+                let here = match self.rooms.get(order.place.at) {
+                    _ if order.place.opening == 0 => Some(&self.first),
+                    Some(Some((opening, here))) if *opening == order.place.opening => Some(here),
+                    _ => None,
+                };
+                Wanted::Work(here.and_then(|here| here.given(&whose)).ok_or(Ending::Stopped)?)
+            }
         };
-        let here = self.at(order.place)?;
-        R::work_of::<M::Cases>(here.given(&whose)?, here.part().area)
+        self.memory.work(order.work.part, wanted).ok_or(Ending::Failed(ProblemCode::TooManyOpen))
     }
 
     /// What the works of this area keep, for whoever does them. It is lent until [`System::give_back`], and nobody else has
     /// it meanwhile. There is none in the first screen.
-    pub fn lend(&mut self, place: Place) -> Option<R::Held<M>> {
+    pub fn lend(&mut self, place: Place) -> Option<M::Held<R>> {
         let seat = self.seat_mut(place)?;
         let area = seat.part().area;
-        R::held(seat.held().take()?, area).ok()
+        M::lend(seat.held().take()?, area).ok()
     }
 
     /// It is gone when the area closed meanwhile.
-    pub fn give_back(&mut self, place: Place, held: R::Held<M>) {
+    pub fn give_back(&mut self, place: Place, held: M::Held<R>) {
         if let Some(seat) = self.seat_mut(place) {
-            *seat.held() = Some(R::block_of(held));
+            *seat.held() = Some(M::take_back(held));
         }
     }
 
@@ -1414,24 +1432,40 @@ impl<R: Registry, M: Memory> App for System<R, M> {
     }
 
     fn lasted(&mut self, beside: Beside, told: &Told<M::Found<R>>, device: &mut Device<'_>) -> Option<Arrival> {
-        let work = &self.apart[apart(beside)?].as_ref()?.work;
-        R::lasted::<M::Cases>(work, told.as_ref().map(M::see_found), &mut self.options, device.now)
+        let Kept { area, what, .. } = self.lasting[lasts(beside)?].as_ref()?;
+        let options = &mut self.options;
+        let mut hear =
+            |told: Told<<M::Cases as Cases>::Seen<'_>>| R::lasted::<M::Cases>(*area, what, told, options, device.now);
+        match told {
+            Told::Found(found) => match M::see::<R>(found) {
+                Found::Of(found) => hear(Told::Found(found)),
+                Found::Lasts(lasted) => {
+                    let mut news = None;
+                    let mut hear =
+                        |found: <M::Cases as Cases>::Lent<'_>| news = hear(Told::Found(M::Cases::peek(&found)));
+                    R::found_of::<M::Cases>(*area, lasted.clone(), &mut hear);
+                    news
+                }
+            },
+            Told::Progress { done, total } => hear(Told::Progress { done: *done, total: *total }),
+            Told::Over(ending) => hear(Told::Over(*ending)),
+        }
     }
 
     fn lasting(&self, beside: Beside) -> Option<Ticket> {
-        let work = R::lasting(beside, &self.options)?;
-        let mark = Kept::beside(self.apart[apart(beside)?].as_ref(), &work);
-        Some(Ticket::new(PartId { area: R::area_of(&work), part: 0 }, mark, About::of(&work)))
+        let (area, what, about) = R::lasting(beside, &self.options)?;
+        let mark = Kept::mark_of(self.lasting[lasts(beside)?].as_ref(), &what);
+        Some(Ticket::new(PartId { area, part: 0 }, mark, about))
     }
 
     fn begins_beside(&mut self, beside: Beside, place: Place, is_new: bool) {
-        match apart(beside) {
+        match lasts(beside) {
             // It was kept as it was asked for.
-            Some(_) if beside == Beside::Asked => {}
+            None if beside == Beside::Asked => {}
             Some(at) => {
-                if let Some(work) = R::lasting(beside, &self.options) {
-                    let mark = Kept::beside(self.apart[at].as_ref(), &work);
-                    self.apart[at] = Some(Kept { mark, work });
+                if let Some((area, what, _)) = R::lasting(beside, &self.options) {
+                    let mark = Kept::mark_of(self.lasting[at].as_ref(), &what);
+                    self.lasting[at] = Some(Kept { mark, area, what });
                 }
             }
             None => {
@@ -1453,15 +1487,24 @@ impl<R: Registry, M: Memory> App for System<R, M> {
         let of_its_kind = || self.all().find(|(_, here)| here.part().area == work.part.area).map(|(place, _)| place);
         let Some(place) = place.or_else(of_its_kind) else { return Change::Stay };
         let is_on = place == self.place() && self.stand().is_none() && self.loading.is_none();
-        // It is of no room, so it is with the system, which cannot lend both at once.
-        let kept = apart(beside).and_then(|at| self.apart[at].take());
-        let whose =
-            kept.as_ref().map_or(Whose::Beside(beside), |kept| Whose::Nobody(R::see_work::<M::Cases>(&kept.work)));
-        let step = self.at_mut(place).map(|(here, options)| here.heard(&whose, told, &mut With { options, device }));
-        if let Some(at) = apart(beside) {
-            self.apart[at] = kept;
+        // One that lasts is of no room, so it is with the system, which cannot lend both at once.
+        let kept = lasts(beside).and_then(|at| self.lasting[at].take());
+        let Some((here, options)) = self.at_mut(place) else { return Change::Stay };
+        let with = &mut With { options, device };
+        let mut step = Change::Stay.into();
+        if let Some(Kept { area, what, .. }) = &kept {
+            let mut told = Some(told);
+            R::work_that_lasts::<M::Cases>(*area, what, &mut |work| {
+                if let Some(told) = told.take() {
+                    step = here.heard(&Whose::Nobody(M::Cases::peek(&work)), told, with);
+                }
+            });
+        } else {
+            step = here.heard(&Whose::Beside(beside), told, with);
         }
-        let Some(step) = step else { return Change::Stay };
+        if let Some(at) = lasts(beside) {
+            self.lasting[at] = kept;
+        }
         if is_on {
             let change = self.follow_here(step, device);
             return self.done(change, device);
@@ -1503,29 +1546,36 @@ impl<R: Registry, M: Memory> App for System<R, M> {
 
     fn does(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<Ticket, ProblemCode>> {
         let part = Self::LEADS.operation(request).ok()?;
-        let work = R::does(part.area, request, &mut With { options: &mut self.options, device })?;
-        let at = apart(Beside::Asked)?;
-        Some(work.and_then(|work| {
-            // One goes on at a time, and whoever does it still asks for its work.
-            if self.apart[at].is_some() {
+        // One goes on at a time, and whoever does it still asks for its work.
+        let is_free = self.asked.is_none();
+        let (memory, asked) = (&mut self.memory, &mut self.asked);
+        let about =
+            R::does::<M::Cases>(part.area, request, &mut With { options: &mut self.options, device }, &mut |work| {
+                if is_free {
+                    *asked = memory.work(part, Wanted::Work(M::Cases::peek(&work)));
+                }
+            })?;
+        Some(about.and_then(|about| {
+            if !is_free {
                 return Err(ProblemCode::Busy);
             }
+            if self.asked.is_none() {
+                return Err(ProblemCode::TooManyOpen);
+            }
             self.last += 1;
-            let mark = (self.last, 0);
-            let ticket = Ticket::new(part, mark, About::of(&work));
-            self.apart[at] = Some(Kept { mark, work });
-            Ok(ticket)
+            Ok(Ticket::new(part, (self.last, 0), about))
         }))
     }
 
     fn is_done(&mut self) {
-        if let Some(at) = apart(Beside::Asked) {
-            self.apart[at] = None;
-        }
+        self.asked = None;
     }
 
     fn gave<'a>(&self, found: &'a M::Found<R>) -> JobFound<'a> {
-        R::gave::<M::Cases>(M::see_found(found))
+        match M::see::<R>(found) {
+            Found::Of(found) => R::gave::<M::Cases>(found),
+            Found::Lasts(_) => JobFound::Unknown,
+        }
     }
 
     fn heard(&mut self, work: &Ticket, told: Told<M::Found<R>>, device: &mut Device<'_>) -> Change {
@@ -1691,8 +1741,26 @@ pub const fn is_name(name: &str, line: &str) -> bool {
 }
 
 #[doc(hidden)]
-pub const fn shapes<A: Area>() -> (Shape, Shape) {
-    (Shape::room::<A>(), Shape::held::<A>())
+pub fn lasting_in<A: Area>(area: u8, beside: Beside, options: &A::Options) -> Option<(u8, Lasting, About)> {
+    let what = A::lasting(beside, options)?;
+    let about = About::of(&A::work_of(&what)?);
+    Some((area, what, about))
+}
+
+#[doc(hidden)]
+pub fn does_in<A: Area, C: Cases>(
+    request: &Request<'_>,
+    around: &mut Around<'_, '_, A::Options>,
+    give: &mut dyn FnMut(C::Lent<'_>),
+) -> Option<Result<About, ProblemCode>> {
+    /// Apart, because a work is large and most areas have none for this.
+    #[inline(never)]
+    fn gives<A: Area, C: Cases>(work: A::Work, give: &mut dyn FnMut(C::Lent<'_>)) -> About {
+        let about = About::of(&work);
+        C::give::<A, sort::Work>(work, give);
+        about
+    }
+    Some(A::does(request, around)?.map(|work| gives::<A, C>(work, give)))
 }
 
 /// The registry of the areas, one line for each: the first screen of the device, and then the others in the order of the
@@ -1725,10 +1793,8 @@ macro_rules! areas {
             type Held<M: $crate::Memory> = Held<M>;
             const CARDS: &'static [&'static $crate::Card] = CARDS;
             const AREAS: &'static [$crate::Resident] = AREAS;
-            const SHAPES: &'static [($crate::Shape, $crate::Shape)] = &[
-                $crate::shapes::<$First>(),
-                $($crate::shapes::<$Name>(),)*
-            ];
+            const SHAPES: &'static [$crate::Shapes] =
+                &[$crate::Shapes::of::<$First>(), $($crate::Shapes::of::<$Name>(),)*];
 
             fn gate<M: $crate::Memory>(part: $crate::PartId) -> Option<&'static dyn $crate::Gate<M::Cases>> {
                 $crate::areas! { @gate M, part, $First $($Name)* }
@@ -1760,24 +1826,10 @@ macro_rules! areas {
                 C::lend::<$First, $crate::sort::Options>(&mut options.$first)
             }
 
-            fn see_work<C: $crate::Cases>(work: &Work) -> C::Seen<'_> {
-                match work {
-                    Work::$First(work) => C::see::<$First, $crate::sort::Work>(work),
-                    $(Work::$Name(work) => C::see::<$Name, $crate::sort::Work>(work),)*
-                }
-            }
-
             fn see_found<C: $crate::Cases>(found: &Found) -> C::Seen<'_> {
                 match found {
                     Found::$First(found) => C::see::<$First, $crate::sort::Found>(found),
                     $(Found::$Name(found) => C::see::<$Name, $crate::sort::Found>(found),)*
-                }
-            }
-
-            fn lend_found<C: $crate::Cases>(found: &mut Found) -> C::Lent<'_> {
-                match found {
-                    Found::$First(found) => C::lend::<$First, $crate::sort::Found>(found),
-                    $(Found::$Name(found) => C::lend::<$Name, $crate::sort::Found>(found),)*
                 }
             }
 
@@ -1791,7 +1843,7 @@ macro_rules! areas {
                 None
             }
 
-            fn held<M: $crate::Memory>(held: M::Block<()>, area: u8) -> Result<Held<M>, M::Block<()>> {
+            fn held<M: $crate::Typed>(held: M::Block<()>, area: u8) -> Result<Held<M>, M::Block<()>> {
                 if area == AreaLine::$First as u8 {
                     return M::held::<$First>(held).map(Held::$First);
                 }
@@ -1801,48 +1853,74 @@ macro_rules! areas {
                 Err(held)
             }
 
-            fn block_of<M: $crate::Memory>(held: Held<M>) -> M::Block<()> {
+            fn block_of<M: $crate::Typed>(held: Held<M>) -> M::Block<()> {
                 match held {
                     Held::$First(held) => M::block_of::<$First>(held),
                     $(Held::$Name(held) => M::block_of::<$Name>(held),)*
                 }
             }
 
-            fn lasting(beside: $crate::Beside, options: &Options) -> Option<Work> {
-                let first = <$First as $crate::Area>::lasting(beside, &options.$first).map(Work::$First);
-                first$(.or_else(|| <$Name as $crate::Area>::lasting(beside, &options.$field).map(Work::$Name)))*
+            fn lasting(
+                beside: $crate::Beside,
+                options: &Options,
+            ) -> Option<(u8, $crate::Lasting, $crate::About)> {
+                let first = $crate::lasting_in::<$First>(AreaLine::$First as u8, beside, &options.$first);
+                first$(.or_else(|| {
+                    $crate::lasting_in::<$Name>(AreaLine::$Name as u8, beside, &options.$field)
+                }))*
+            }
+
+            fn work_that_lasts<C: $crate::Cases>(
+                area: u8,
+                what: &$crate::Lasting,
+                give: &mut dyn FnMut(C::Lent<'_>),
+            ) {
+                $crate::areas! { @one area, $First $($Name)*, Area => {
+                    if let Some(work) = <Area as $crate::Area>::work_of(what) {
+                        C::give::<Area, $crate::sort::Work>(work, give);
+                    }
+                } }
+            }
+
+            fn found_of<C: $crate::Cases>(area: u8, lasted: $crate::Lasted, give: &mut dyn FnMut(C::Lent<'_>)) {
+                $crate::areas! { @one area, $First $($Name)*, Area => {
+                    if let Some(found) = <Area as $crate::Area>::found_of(lasted) {
+                        C::give::<Area, $crate::sort::Found>(found, give);
+                    }
+                } }
             }
 
             fn lasted<C: $crate::Cases>(
-                work: &Work,
+                area: u8,
+                what: &$crate::Lasting,
                 told: $crate::Told<C::Seen<'_>>,
                 options: &mut Options,
                 now: u32,
             ) -> Option<$crate::Arrival> {
-                match work {
-                    Work::$First(work) => {
-                        let told = told.of(C::look::<$First, $crate::sort::Found>)?;
-                        <$First as $crate::Area>::lasted(work, told, &mut options.$first, now)
-                    }
-                    $(Work::$Name(work) => {
-                        let told = told.of(C::look::<$Name, $crate::sort::Found>)?;
-                        <$Name as $crate::Area>::lasted(work, told, &mut options.$field, now)
-                    })*
+                if area == AreaLine::$First as u8 {
+                    let told = told.of(C::look::<$First, $crate::sort::Found>)?;
+                    return <$First as $crate::Area>::lasted(what, told, &mut options.$first, now);
                 }
+                $(if area == AreaLine::$Name as u8 {
+                    let told = told.of(C::look::<$Name, $crate::sort::Found>)?;
+                    return <$Name as $crate::Area>::lasted(what, told, &mut options.$field, now);
+                })*
+                None
             }
 
-            fn does(
+            fn does<C: $crate::Cases>(
                 area: u8,
                 request: &$crate::oxi::Request<'_>,
                 with: &mut $crate::With<'_, '_, Self>,
-            ) -> Option<Result<Work, $crate::oxi::ProblemCode>> {
+                give: &mut dyn FnMut(C::Lent<'_>),
+            ) -> Option<Result<$crate::About, $crate::oxi::ProblemCode>> {
                 if area == AreaLine::$First as u8 {
                     let around = &mut $crate::Around::new(&mut with.options.$first, with.device, CARDS);
-                    return <$First as $crate::Area>::does(request, around).map(|work| work.map(Work::$First));
+                    return $crate::does_in::<$First, C>(request, around, give);
                 }
                 $(if area == AreaLine::$Name as u8 {
                     let around = &mut $crate::Around::new(&mut with.options.$field, with.device, CARDS);
-                    return <$Name as $crate::Area>::does(request, around).map(|work| work.map(Work::$Name));
+                    return $crate::does_in::<$Name, C>(request, around, give);
                 })*
                 None
             }
@@ -1855,13 +1933,6 @@ macro_rules! areas {
                     return <$Name as $crate::Area>::gave(found);
                 })*
                 $crate::oxi::JobFound::Unknown
-            }
-
-            fn area_of(work: &Work) -> u8 {
-                match work {
-                    Work::$First(_) => AreaLine::$First as u8,
-                    $(Work::$Name(_) => AreaLine::$Name as u8,)*
-                }
             }
         }
     };
@@ -1876,6 +1947,14 @@ macro_rules! areas {
             } else {
                 $crate::gate_of::<$Name, $M::Cases, false>($part.part)
             };
+        })*
+    };
+
+    // Does this for the area on this line, which is called `Area` in there.
+    (@one $line:ident, $($Name:ident)*, $Area:ident => $does:block) => {
+        $(if $line == AreaLine::$Name as u8 {
+            type $Area = $Name;
+            return $does;
         })*
     };
 

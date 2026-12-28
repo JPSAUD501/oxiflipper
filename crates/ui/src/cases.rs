@@ -128,6 +128,30 @@ impl Shape {
     }
 }
 
+/// All that is made for one area.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Shapes {
+    pub room: Shape,
+    pub held: Shape,
+    /// Of a job: its work, and what that found and nobody took yet.
+    pub job: Shape,
+}
+
+impl Shapes {
+    /// How many things that a job found wait for the screen to look. The job waits when there are more.
+    pub const FACTS: usize = 4;
+
+    #[doc(hidden)]
+    pub const fn of<A: Area>() -> Self {
+        let job = Shape {
+            first: Label::of::<A, sort::Work>(),
+            each: Label::of::<A, sort::Found>(),
+            count: Self::FACTS as u8,
+        };
+        Self { room: Shape::room::<A>(), held: Shape::held::<A>(), job }
+    }
+}
+
 /// How the values go from one side to the other. The device compares a [`Label`], and a computer knows the types.
 ///
 /// Nothing that these take back is a panic: whoever gets a value of something else has none.
@@ -154,12 +178,6 @@ pub trait Cases: 'static {
 
     /// What somebody has been lent, to look at.
     fn peek<'a>(lent: &'a Self::Lent<'_>) -> Self::Seen<'a>;
-}
-
-/// Something of an area that somebody has, with nothing said of what it is.
-pub trait Parcel<C: Cases>: 'static {
-    fn seen(&self) -> C::Seen<'_>;
-    fn lent(&mut self) -> C::Lent<'_>;
 }
 
 /// The three things that are in a [`Block`], each for itself.

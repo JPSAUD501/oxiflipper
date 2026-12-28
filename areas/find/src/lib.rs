@@ -19,8 +19,8 @@ use oxiflipper_findmy::{Network, PublicKey, Signal as Heard};
 use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Answer, App, Area, Around, At, Beside, Both, By, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature,
-    Pick, Returned, Route, Says, Shared, Shell, Shown, Sight, Spot, Stays, Step, Title, To, Told, options,
+    Answer, App, Area, Around, At, Beside, Both, By, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Lasting,
+    Nature, Pick, Returned, Route, Says, Shared, Shell, Shown, Sight, Spot, Stays, Step, Title, To, Told, options,
     options::Number, words::common,
 };
 
@@ -961,9 +961,14 @@ impl Area for Find {
         }
     }
 
-    fn lasting(beside: Beside, options: &Options) -> Option<Work> {
+    fn lasting(beside: Beside, options: &Options) -> Option<Lasting> {
         let Options { every, strength, .. } = *options;
-        (beside == Beside::Beacon).then_some(Work::Beacon { every, strength })
+        (beside == Beside::Beacon).then_some(Lasting::Beacon { every, strength })
+    }
+
+    fn work_of(lasting: &Lasting) -> Option<Work> {
+        let Lasting::Beacon { every, strength } = *lasting else { return None };
+        Some(Work::Beacon { every, strength })
     }
 
     fn does(request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Option<Result<Work, ProblemCode>> {

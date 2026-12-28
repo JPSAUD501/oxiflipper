@@ -9,7 +9,8 @@ use oxiflipper_stays::Stays;
 
 use crate::{
     area::Area,
-    cases::{Block, Cases, Parcel, Shape},
+    beside::{Lasted, Lasting},
+    cases::{Block, Cases, Shape},
     gate::Gate,
     seat::Front,
     system::Registry,
@@ -32,10 +33,12 @@ pub trait Memory: Sized + 'static {
     type Away: 'static;
     /// The code stays for as long as this is there.
     type Code: Deref<Target = dyn Gate<Self::Cases>> + 'static;
-    /// What a work found, as whoever does the works of these areas gives it.
+    /// A work, as whoever does the works of these areas gets it. Its clones are the same one.
+    type Work<R: Registry>: Clone + 'static;
+    /// What a work found, as they give it.
     type Found<R: Registry>: 'static;
-    /// The same, on its way to the screen that wants it.
-    type Parcel<R: Registry>: Parcel<Self::Cases>;
+    /// What the works of an area keep, as they have it.
+    type Held<R: Registry>: 'static;
 
     const LIBRARY: Library;
 
@@ -52,12 +55,16 @@ pub trait Memory: Sized + 'static {
     /// The same for the first screen of the device, as [`Memory::first`].
     fn first_block<H: Stays + Default>(&mut self, shape: &'static Shape) -> Self::Block<H>;
 
-    /// For whoever does the works of an area and knows which it is. It is given back when it is of another one.
-    fn held<A: Area>(block: Self::Block<()>) -> Result<Self::Place<A::Held>, Self::Block<()>>;
-    fn block_of<A: Area>(held: Self::Place<A::Held>) -> Self::Block<()>;
+    /// A work that this part wants, for whoever does it. There is none when it has no room.
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Self::Cases>) -> Option<Self::Work<R>>;
 
-    fn see_found<R: Registry>(found: &Self::Found<R>) -> <Self::Cases as Cases>::Seen<'_>;
-    fn parcel<R: Registry>(found: Self::Found<R>) -> Self::Parcel<R>;
+    fn see<R: Registry>(found: &Self::Found<R>) -> Found<'_, Self::Cases>;
+    /// Gives it to whoever may keep it. What [lasts](Found::Lasts) is only to be seen.
+    fn open<R: Registry>(found: Self::Found<R>, to: &mut dyn FnMut(<Self::Cases as Cases>::Lent<'_>));
+
+    /// It is given back when it is not of the area on this line.
+    fn lend<R: Registry>(block: Self::Block<()>, area: u8) -> Result<Self::Held<R>, Self::Block<()>>;
+    fn take_back<R: Registry>(held: Self::Held<R>) -> Self::Block<()>;
 
     /// To ask again for what is on its way changes nothing. What came is kept at least until something else is asked for.
     /// `area` is its name, and `gate` is the code itself, when it is in the program.
@@ -78,6 +85,25 @@ pub trait Memory: Sized + 'static {
 
     /// What cannot come now stays where it is, so nothing is lost while the card is out.
     fn bring_back(&mut self, away: Self::Away) -> Result<Both<Self>, (Self::Away, NotHere)>;
+}
+
+/// Memory that gives what the works of an area keep with its type, as on a computer.
+pub trait Typed: Memory {
+    /// It is given back when it is of another area.
+    fn held<A: Area>(block: Self::Block<()>) -> Result<Self::Place<A::Held>, Self::Block<()>>;
+    fn block_of<A: Area>(held: Self::Place<A::Held>) -> Self::Block<()>;
+}
+
+/// What somebody wants done.
+pub enum Wanted<'a, C: Cases> {
+    Lasts(&'a Lasting),
+    Work(C::Seen<'a>),
+}
+
+/// What there is to see of a find.
+pub enum Found<'a, C: Cases> {
+    Lasts(&'a Lasted),
+    Of(C::Seen<'a>),
 }
 
 /// What an area knows, and what its works keep.

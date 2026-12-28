@@ -56,7 +56,7 @@ impl Desk {
     /// All that begins now, in front and beside.
     fn begins(&mut self) -> Vec<(u32, Does)> {
         let mut begun = Vec::new();
-        while let Some(order) = self.next().and_then(|order| self.device.shell.whole(order)) {
+        while let Some(order) = self.next().and_then(|order| self.device.shell.whole(order).ok()) {
             assert_eq!(order.permit.is_some(), oxiflipper_ui::Work::effect(&order.work) > Effect::Listens);
             let Work::Radio(work) = order.work else { panic!("it is of another area") };
             begun.push((order.number, work));

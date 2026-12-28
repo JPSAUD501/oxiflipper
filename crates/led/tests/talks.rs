@@ -191,7 +191,7 @@ impl Flipper {
                 return;
             }
             let order = self.led.order(self.now, &mut self.link, &mut self.shell);
-            let Some(order) = order.and_then(|order| self.shell.whole(order)) else { return };
+            let Some(order) = order.and_then(|order| self.shell.whole(order).ok()) else { return };
             match self.begin(&order) {
                 Some(ending) => self.end(&order, ending),
                 None => self.going = Some(order),

@@ -37,7 +37,7 @@ use oxiflipper_modules::FOLDER;
 use oxiflipper_protocol::oxi::ScreenContent;
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Arrival, Ending, Guest, Language, Rank, SdCard, Settings, Shell, Shown, Spot, Told, settings::LockAfter,
+    Arrival, Ending, Guest, Language, Order, Rank, SdCard, Settings, Shell, Shown, Spot, Told, settings::LockAfter,
 };
 use panic_probe as _;
 
@@ -106,6 +106,8 @@ mod semaphore;
 mod shared;
 #[path = "../src/sleep.rs"]
 mod sleep;
+#[path = "../src/slips.rs"]
+mod slips;
 #[path = "../src/speaker.rs"]
 mod speaker;
 #[path = "../src/strip.rs"]
@@ -358,21 +360,27 @@ impl Person {
         let number = self.orders + 1;
         let Some(order) = self.shell.order(|_| Some(number)) else { return };
         self.orders = number;
-        let (found, ending) = match self.shell.whole(order).map(|order| order.work) {
-            Some(Work::Home(home::Work::Things)) => (Some(Found::Home(home::Found::Things(false))), Ending::Done),
-            Some(Work::Home(_)) => (Some(Found::Home(home::Found::Count(0))), Ending::Done),
-            Some(Work::Ibutton(ibutton::Work::Read(_))) => {
-                let key = Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]));
-                let key = ibutton::Found::Key { key: oxiflipper_ibutton::Key::Dallas(key), at: 1, of: 1 };
-                (Some(Found::Ibutton(key)), Ending::Done)
-            }
+        let work = match self.shell.whole(order) {
+            Ok(Order { work, .. }) => work,
+            Err(ending) => return self.shell.tell(number, Told::Over(ending)),
+        };
+        let found = if let Some(work) = work.look::<Home>() {
+            work.found::<Home>(match work {
+                home::Work::Things => home::Found::Things(false),
+                _ => home::Found::Count(0),
+            })
+        } else if let Some(ibutton::Work::Read(_)) = work.look::<Ibutton>() {
+            let key = Dallas::of(Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]));
+            let key = ibutton::Found::Key { key: oxiflipper_ibutton::Key::Dallas(key), at: 1, of: 1 };
+            work.found::<Ibutton>(key)
+        } else {
             // It goes on until somebody stops it.
-            _ => return self.going = Some(number),
+            return self.going = Some(number);
         };
         if let Some(found) = found {
             self.shell.tell(number, Told::Found(found));
         }
-        self.shell.tell(number, Told::Over(ending));
+        self.shell.tell(number, Told::Over(Ending::Done));
     }
 
     fn is_opening(&self) -> bool {

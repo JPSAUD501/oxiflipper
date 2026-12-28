@@ -509,7 +509,7 @@ impl<'r> World<'r> {
             self.tell(number, shell);
             let changed = shell.change(number).and_then(|order| {
                 let part = order.work.part.part;
-                shell.whole(order).map(|order| Todo { order, part, held: None })
+                shell.whole(order).ok().map(|order| Todo { order, part, held: None })
             });
             return changed.is_some_and(|todo| jobs.change(number, todo));
         }
@@ -522,9 +522,12 @@ impl<'r> World<'r> {
     fn start(&mut self, order: Order<Ticket>, shell: &mut Shell) -> bool {
         let part = order.work.part.part;
         let number = order.number;
-        let Some(order) = shell.whole(order) else {
-            shell.tell(number, Told::Over(Ending::Stopped));
-            return true;
+        let order = match shell.whole(order) {
+            Ok(order) => order,
+            Err(ending) => {
+                shell.tell(number, Told::Over(ending));
+                return true;
+            }
         };
         if !matches!(
             order.work,

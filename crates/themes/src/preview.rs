@@ -251,7 +251,9 @@ impl Room {
                 now += EVERY;
                 shell.tick(now);
                 let order = shell.order(|_| Some(now));
-                if let Some(Order { number, work: Work::Home(work), .. }) = order.and_then(|order| shell.whole(order)) {
+                if let Some(Order { number, work: Work::Home(work), .. }) =
+                    order.and_then(|order| shell.whole(order).ok())
+                {
                     match work {
                         home::Work::Play(play) => {
                             if let Some(front) = jobs.front() {
@@ -276,7 +278,7 @@ impl Room {
                 }
                 if let Some(front) = jobs.front()
                     && let Some(Order { work: Work::Home(home::Work::Play(play)), .. }) =
-                        shell.change(front).and_then(|order| shell.whole(order))
+                        shell.change(front).and_then(|order| shell.whole(order).ok())
                 {
                     jobs.change(front, play);
                 }

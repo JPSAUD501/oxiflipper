@@ -16,16 +16,17 @@ use oxiflipper_firmware_modules::{AREAS, Job, Lent, Listed, Marked, Seen, Works}
 use oxiflipper_modules::{self as modules, Lack, Manifest, Refusal, Trouble};
 use oxiflipper_storage::Error;
 use oxiflipper_ui::{
-    Area, Block as _, BothBlocks, Cases as _, Front, Gate, Label, Library, Memory, NotHere, Opened, Parcel, PartId,
-    Registry, Row, Shape, Stays, card_code, oxi::ProblemCode, sort,
+    Area, Block as _, BothBlocks, Cases as _, Front, Gate, Label, Library, Memory, NotHere, Opened, PartId, Registry,
+    Row, Shape, Stays, Wanted, card_code, oxi::ProblemCode, sort,
 };
 
 use crate::{
     arena::{Arena, Block},
     loader::{Doing, Loaded},
+    slips::{Found, Slip, Work},
 };
 
-type Store = modules::Store<&'static Arena, Error>;
+pub type Store = modules::Store<&'static Arena, Error>;
 
 /// Whoever has the card runs its [`Store::run`], and whoever has the shell gives it a [`Rooms`] and all of its news.
 pub struct Shelves(pub Store);
@@ -149,7 +150,7 @@ fn fill<T: Default>(place: &mut MaybeUninit<T>) {
 
 /// Where the values are behind the `H`, and how much all of it takes. There is none for a shape that is larger than any
 /// memory.
-fn plan<H>(shape: &Shape) -> Option<(Layout, usize, usize)> {
+pub fn plan<H>(shape: &Shape) -> Option<(Layout, usize, usize)> {
     let (first, each) = (shape.first.layout()?, shape.each.layout()?);
     // The size of a type is a multiple of its alignment, so there is nothing between two of them.
     let row = Layout::from_size_align(each.size().checked_mul(shape.count.into())?, each.align()).ok()?;
@@ -174,7 +175,8 @@ pub struct Values<'a> {
     is_there: &'a mut u8,
 }
 
-fn place(start: NonNull<u8>, each: Label, at: usize) -> NonNull<u8> {
+/// Where the value with this number is in a row that starts there.
+pub fn place(start: NonNull<u8>, each: Label, at: usize) -> NonNull<u8> {
     let size = each.layout().map_or(0, |each| each.size());
     start.map_addr(|start| start.saturating_add(at * size))
 }
@@ -243,16 +245,26 @@ impl<H: 'static> oxiflipper_ui::Block<H, Marked> for Erased<H> {
     }
 }
 
-/// What a work found, with the value still where the registry has it.
-pub struct Found<R: Registry>(R::Found);
-
-impl<R: Registry> Parcel<Marked> for Found<R> {
-    fn seen(&self) -> Seen<'_> {
-        R::see_found::<Marked>(&self.0)
+/// What the works of an area keep.
+#[allow(dead_code, reason = "nobody does the works of the areas yet, except in a trial")]
+impl Erased<()> {
+    /// None when it is of another area.
+    pub fn held<A: Area>(&mut self) -> Option<&mut A::Held> {
+        Marked::open::<A, sort::Held>(self.open().first)
     }
 
-    fn lent(&mut self) -> Lent<'_> {
-        R::lend_found::<Marked>(&mut self.0)
+    /// The same for good, and the way back.
+    pub fn into_room<A: Area>(self) -> Result<Room<A::Held>, Self> {
+        // With nothing in front of it, the value is at the start of its block.
+        match Marked::look::<A, sort::Held>(self.first()) {
+            Some(_) => Ok(Room { block: self.block, _value: PhantomData }),
+            None => Err(self),
+        }
+    }
+
+    pub fn from_room<A: Area>(held: Room<A::Held>) -> Self {
+        let shape = const { &Shape::held::<A>() };
+        Self { block: held.block, inside: Inside { shape, is_filled: true, row: 0 }, _front: PhantomData }
     }
 }
 
@@ -281,8 +293,9 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
     type Block<H: Stays + Default> = Erased<H>;
     type Away = Away;
     type Code = Code;
-    type Found<R: Registry> = R::Found;
-    type Parcel<R: Registry> = Found<R>;
+    type Work<R: Registry> = Work;
+    type Found<R: Registry> = Found;
+    type Held<R: Registry> = Erased<()>;
 
     const LIBRARY: Library = Library::Whole { except: if IS_ON_CARD { AREAS } else { &[] } };
 
@@ -314,25 +327,34 @@ impl<const IS_ON_CARD: bool> Memory for Rooms<IS_ON_CARD> {
         defmt::unwrap!(self.block(shape).ok())
     }
 
-    fn held<A: Area>(block: Erased<()>) -> Result<Room<A::Held>, Erased<()>> {
-        // With nothing in front of it, the value is at the start of its block.
-        match Marked::look::<A, sort::Held>(block.first()) {
-            Some(_) => Ok(Room { block: block.block, _value: PhantomData }),
-            None => Err(block),
+    fn work<R: Registry>(&mut self, part: PartId, wanted: Wanted<'_, Marked>) -> Option<Work> {
+        Some(match wanted {
+            Wanted::Lasts(what) => Work::Lasts(what.clone()),
+            Wanted::Work(work) => {
+                Work::Of(Slip::new(&self.0.0, &R::SHAPES.get(usize::from(part.area))?.job, part, work)?)
+            }
+        })
+    }
+
+    fn see<R: Registry>(found: &Found) -> oxiflipper_ui::Found<'_, Marked> {
+        match found {
+            Found::Lasts(lasted) => oxiflipper_ui::Found::Lasts(lasted),
+            Found::Of(fact) => oxiflipper_ui::Found::Of(fact.seen()),
         }
     }
 
-    fn block_of<A: Area>(held: Room<A::Held>) -> Erased<()> {
-        let shape = const { &Shape::held::<A>() };
-        Erased { block: held.block, inside: Inside { shape, is_filled: true, row: 0 }, _front: PhantomData }
+    fn open<R: Registry>(found: Found, to: &mut dyn FnMut(Lent<'_>)) {
+        if let Found::Of(fact) = found {
+            fact.open(to);
+        }
     }
 
-    fn see_found<R: Registry>(found: &R::Found) -> Seen<'_> {
-        R::see_found::<Marked>(found)
+    fn lend<R: Registry>(block: Erased<()>, _: u8) -> Result<Erased<()>, Erased<()>> {
+        Ok(block)
     }
 
-    fn parcel<R: Registry>(found: R::Found) -> Found<R> {
-        Found(found)
+    fn take_back<R: Registry>(held: Erased<()>) -> Erased<()> {
+        held
     }
 
     fn code(
