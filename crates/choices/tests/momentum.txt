@@ -47,7 +47,6 @@ line.frame: off
 line.dark_band: on
 files.order: by_name
 files.hidden: on
-files.internal: on
 files.path: whole
 files.closes_after: 15
 names.word_first: off

@@ -25,7 +25,7 @@ use oxiflipper_services::{
 use crate::{
     arena::Arena,
     bus::Bus,
-    crash, display,
+    clock, crash, display,
     header::modules,
     interrupts, log,
     platform::roles::Roles,
@@ -117,6 +117,10 @@ impl Inside for Within {
             memory: None,
             processor,
         })
+    }
+
+    fn crystal_runs(&self) -> bool {
+        clock::is_exact()
     }
 
     fn idle(&self) -> u16 {

@@ -7,7 +7,7 @@ use std::{
 };
 
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Stays};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, Own, PartId, Stays};
 
 /// The memory of a computer, for the areas that are open: there is always room for one more, and all of the code is in the
 /// program.
@@ -18,6 +18,7 @@ impl Memory for Heap {
     type Place<T: Stays> = Box<T>;
     type Away<T: Stays> = Box<T>;
     type Code<A: Area> = &'static dyn Door<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())
@@ -196,6 +197,7 @@ impl Memory for Small {
     type Place<T: Stays> = Box<T>;
     type Away<T: Stays> = Box<T>;
     type Code<A: Area> = Code<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Box<T>, NotHere> {
         Ok(Box::default())

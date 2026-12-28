@@ -21,7 +21,7 @@ use oxiflipper_device::{
         self, Answer, CardTrouble, Chosen, Counter, Counters, Exchange, Kind, Nfc, NfcCommands, NotLoaded, Place,
         Technology, Ultralight,
     },
-    pins::{Pin, PinCommands, PinMode, Pins},
+    pins::{NotSet, Pin, PinCommands, PinMode, Pins, Pull},
     rfid::{self, LONGEST_TAG, NotRaw, RawHead, Rfid, RfidCommands, Tag, TagKind, Trouble, Wave, Written},
     scripts::{Said, ScriptCommands, Scripts},
     secrets::{NewKey, NotStored, SecretCommands, Secrets},
@@ -190,21 +190,41 @@ impl Pins for Header {
         self.modes[number].unwrap_or(if number == HIGH { PinMode::Input } else { PinMode::Other })
     }
 
-    fn set_mode(&mut self, number: usize, mode: PinMode) {
+    async fn set_mode(&mut self, number: usize, mode: PinMode) -> Result<(), NotSet> {
         self.modes[number] = Some(mode);
         self.world.note(format!("{} {mode:?}", PINS[number].0));
+        Ok(())
     }
 
-    fn is_high(&self, number: usize) -> bool {
-        number == HIGH
+    async fn set_pull(&mut self, number: usize, pull: Pull) -> Result<(), NotSet> {
+        self.world.note(format!("{} pull {pull:?}", PINS[number].0));
+        Ok(())
     }
 
-    fn set_high(&mut self, number: usize, is_high: bool) {
+    async fn is_high(&mut self, number: usize) -> Result<bool, NotSet> {
+        Ok(number == HIGH)
+    }
+
+    async fn set_high(&mut self, number: usize, is_high: bool) -> Result<(), NotSet> {
         self.world.note(format!("{} {is_high}", PINS[number].0));
+        Ok(())
     }
 
-    async fn answers(&mut self, address: u8) -> bool {
-        matches!(address, 0x3c | 0x68)
+    async fn has_power(&mut self) -> bool {
+        false
+    }
+
+    async fn set_power(&mut self, is_on: bool) -> Result<(), NotSet> {
+        self.world.note(format!("5 V {is_on}"));
+        Ok(())
+    }
+
+    fn let_go(&mut self) {
+        self.modes = [None; 15];
+    }
+
+    async fn find_chips(&mut self) -> Option<u128> {
+        Some(1 << 0x3c | 1 << 0x68)
     }
 }
 

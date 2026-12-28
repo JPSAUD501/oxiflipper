@@ -13,8 +13,8 @@ use oxiflipper_protocol::oxi::{JobFound, NfcLogResult, Operation, ProblemCode, R
 use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Door, End, Ending, Entry, Errand, Kinds, Language, Lead,
-    Nature, NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title, To, Told,
-    Whole,
+    Nature, NewNames, NoOptions, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target, Thing, Title,
+    To, Told, Whole,
 };
 use oxiflipper_ultralight::Outcome;
 
@@ -108,6 +108,8 @@ pub struct Nfc {
     /// How many frames a reader and this card said since it was opened.
     frames: u32,
     style: Style,
+    /// How the person wants what is new to be called.
+    names: NewNames,
     /// A program opened it, for this.
     asked: Option<Asked>,
 }
@@ -131,6 +133,7 @@ impl Nfc {
             draft: None,
             frames: 0,
             style,
+            names: NewNames::START,
             asked: None,
         }
     }
@@ -351,7 +354,7 @@ impl Nfc {
 
     fn wanted(&self) -> Wanted {
         let kind = self.hand.card().map(|hand| hand.kind_of_file(self.style.language)).unwrap_or_default();
-        Wanted { sort: InHand::SORT, kind, language: self.style.language }
+        Wanted { sort: InHand::SORT, kind, names: self.names }
     }
 
     fn use_it(&mut self, ends_after: u32) -> Step {
@@ -969,16 +972,21 @@ impl Nfc {
                 Change::Progress.into()
             }
             (Work::Names { .. }, Told::Found(Found::Free(free))) => {
-                if let Screen::Naming { naming, is_known, .. } = &mut self.screen {
+                if let Screen::Naming { naming, .. } = &mut self.screen {
                     naming.know(free);
-                    *is_known = true;
                 }
                 Change::Corrected.into()
             }
-            (Work::Save { .. }, Told::Found(Found::Taken(number))) => {
+            (Work::Names { .. }, Told::Over(_)) => {
+                if let Screen::Naming { is_known, .. } = &mut self.screen {
+                    *is_known = true;
+                }
+                Change::Stay.into()
+            }
+            (Work::Save { .. }, Told::Found(Found::Taken(free))) => {
                 let Screen::Naming { naming, saving, .. } = &mut self.screen else { return Change::Stay.into() };
                 *saving = None;
-                naming.is_taken(number).into()
+                naming.is_taken(&free).into()
             }
             (
                 Work::Save { .. } | Work::Store { .. } | Work::Keep { .. },
@@ -1136,7 +1144,7 @@ const fn has_key(kind: Kind) -> bool {
 /// The person picks a card that is saved.
 fn pick_card() -> Step {
     let files = Kinds::new(&[".nfc"]).unwrap_or_default();
-    let pick = Pick { title: Title::ours(WHICH), files, takes_folder: false, folder: Line::of(FOLDER) };
+    let pick = Pick::new(Title::ours(WHICH), files, Line::of(FOLDER));
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
 
@@ -1307,7 +1315,7 @@ impl Area for Nfc {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let (turn, now) = (around.settings().turn, around.now);
-        self.style = Style::of(around.settings());
+        (self.style, self.names) = (Style::of(around.settings()), NewNames::of(around.settings()));
         let wanted = self.wanted();
         // Those that type have a Back of their own.
         match &mut self.screen {
@@ -1620,7 +1628,7 @@ impl Area for Nfc {
     }
 
     fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, NoOptions>) -> Result<(), ProblemCode> {
-        self.style = Style::of(around.settings());
+        (self.style, self.names) = (Style::of(around.settings()), NewNames::of(around.settings()));
         self.asked(request)
     }
 

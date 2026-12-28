@@ -10,6 +10,7 @@ use oxiflipper_stays::Stays;
 use crate::{
     app::{App, Change, Device, Nature},
     area::{Answer, Area, Around, At, Backdrop, Card, Returned, Route, Spot, Step, To, has},
+    arrows::AtHome,
     beside::Beside,
     favorites::Favorites,
     guests::{Arrival, Guest},
@@ -56,7 +57,7 @@ pub trait Registry: Sized + 'static {
     fn lasting(beside: Beside, options: &Self::Options) -> Option<Self::Work>;
     fn does(area: u8, request: &Request<'_>, with: &mut With<'_, '_, Self>) -> Option<Result<Self::Work, ProblemCode>>;
     fn gave(found: &Self::Found) -> JobFound<'_>;
-    fn unheard(found: &Self::Found) -> Option<Arrival>;
+    fn lasted(work: &Self::Work, told: &Told<Self::Found>, options: &mut Self::Options, now: u32) -> Option<Arrival>;
     /// The line of the one that has this work.
     fn area_of(work: &Self::Work) -> u8;
 }
@@ -69,7 +70,7 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
 
     fn make(part: PartId, memory: &mut M) -> Result<Self, Lack>;
     /// Gives each scene of each area, which is made in the memory that it is then given.
-    fn scenes(give: &mut dyn FnMut(&'static str, &mut Make<'_, M, Self>));
+    fn scenes(give: &mut Scenes<'_, M, R::Options, Self>);
     fn screens(&self) -> &dyn Screens<R>;
     fn screens_mut(&mut self) -> &mut dyn Screens<R>;
     fn wake(&mut self, memory: &mut M) -> Result<(), Lack>;
@@ -84,9 +85,13 @@ pub trait Seats<R: Registry, M: Memory>: Sized + 'static {
     fn give_back(&mut self, held: Self::Held);
 }
 
-/// Makes something in this memory, when there is room for it.
+/// Makes something in this memory, when there is room for it, and sets the options that go with it.
 #[doc(hidden)]
-pub type Make<'a, M, T> = dyn FnMut(&mut M) -> Option<T> + 'a;
+pub type Make<'a, M, O, T> = dyn FnMut(&mut M, &mut O) -> Option<T> + 'a;
+
+/// Takes each scene, with the word for what is special about it.
+#[doc(hidden)]
+pub type Scenes<'a, M, O, T> = dyn FnMut(&'static str, &mut Make<'_, M, O, T>) + 'a;
 
 /// What is at hand when something is done in an area.
 pub struct With<'a, 'b, R: Registry> {
@@ -180,7 +185,7 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     /// The last number that a work of a screen got.
     last: u32,
     /// The works that are of no room, for as long as they go on: see [`apart`].
-    apart: [Option<Kept<R::Work>>; 3],
+    apart: [Option<Kept<R::Work>>; 4],
     memory: M,
     pub options: R::Options,
 }
@@ -191,6 +196,7 @@ const fn apart(beside: Beside) -> Option<usize> {
         Beside::FiveVolts => Some(0),
         Beside::Beacon => Some(1),
         Beside::Asked => Some(2),
+        Beside::Disk => Some(3),
         Beside::Listening | Beside::Gps | Beside::Lock => None,
     }
 }
@@ -210,9 +216,15 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
             system.first.show_scene(first);
             give(words, system.ready());
         });
+        <<R as OnLine<0>>::Area as Area>::scenes_with(&mut |words, first, own| {
+            let mut system = Self::default();
+            system.first.show_scene(first);
+            *<R as OnLine<0>>::options_mut(&mut system.options) = own;
+            give(words, system.ready());
+        });
         R::Here::<M>::scenes(&mut |words, make| {
             let mut system = Self::default();
-            if let Some(here) = make(&mut system.memory) {
+            if let Some(here) = make(&mut system.memory, &mut system.options) {
                 system.put((0, Seating::Over), here, false);
                 give(words, system.ready());
             }
@@ -272,7 +284,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             began_with: None,
             lacks: None,
             last: 0,
-            apart: [const { None }; 3],
+            apart: [const { None }; 4],
             memory,
             options: R::Options::default(),
         };
@@ -832,6 +844,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                 self.stands(Stand::new(trouble, self.began_with.is_some()));
                 Change::Opened
             }
+            Step::Instead(route) => self.leads_on(route, device),
             Step::Go(_) => {
                 debug_assert!(false, "it goes to another area, and no key said so");
                 Change::Stay
@@ -839,13 +852,40 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         }
     }
 
-    fn leave(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
-        // There is nowhere to go from the first screen.
-        let Some(last) = self.links().count().checked_sub(1) else { return Change::Stay };
+    /// The last area is over, and this opens in its place. The first screen is under all others, so to go there would close
+    /// what the person came from too. Then they go back to that.
+    fn leads_on(&mut self, route: Route, device: &mut Device<'_>) -> Change {
+        let part = Self::part_of(&route);
+        if self.links().count() > 1 && part.is_none_or(|part| part.area == 0) {
+            return self.leave(Returned::Left, device);
+        }
+        if !self.close_last() {
+            return Change::Stay;
+        }
+        match (self.go_to(&route, Way::Over, device), part) {
+            (Ok(change), _) => change,
+            (Err(lack @ (Lack::Waits | Lack::Missing(_))), Some(part)) => {
+                self.waits_for(part, What::Opens { route }, lack, device.now)
+            }
+            // Nobody there asked for it.
+            (Err(_), _) => self.unfold(Returned::Left, device),
+        }
+    }
+
+    /// It says whether there was one. There is nowhere to go from the first screen.
+    fn close_last(&mut self) -> bool {
+        let Some(last) = self.links().count().checked_sub(1) else { return false };
         if let Some(Link::Open(at)) = self.chain[last].take() {
             self.rooms[at] = None;
         }
         self.is_asked = false;
+        true
+    }
+
+    fn leave(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
+        if !self.close_last() {
+            return Change::Stay;
+        }
         self.unfold(with, device)
     }
 
@@ -1135,6 +1175,11 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     type Work = Ticket;
     type Found = R::Found;
     type Picture = M::Place<LentPicture>;
+    type Home = M::Place<AtHome>;
+
+    fn at_home(&mut self) -> Self::Home {
+        self.memory.first()
+    }
 
     fn nature(&self) -> Nature {
         if let Some(loading) = &self.loading {
@@ -1233,6 +1278,11 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
 
     fn backdrop(&self) -> Option<&dyn Backdrop> {
         self.first.backdrop()
+    }
+
+    fn lasted(&mut self, beside: Beside, told: &Told<R::Found>, device: &mut Device<'_>) -> Option<Arrival> {
+        let work = &self.apart[apart(beside)?].as_ref()?.work;
+        R::lasted(work, told, &mut self.options, device.now)
     }
 
     fn lasting(&self, beside: Beside) -> Option<Ticket> {
@@ -1466,11 +1516,6 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         Self::guests().find(|guest| guest.operation() == Some(operation))
     }
 
-    fn unheard(&self, work: &Ticket, found: &R::Found) -> Option<Arrival> {
-        let is_open = self.all().any(|(_, here)| here.part().area == work.part.area);
-        if is_open { None } else { R::unheard(found) }
-    }
-
     fn options(&self) -> &dyn Groups {
         &self.options
     }
@@ -1547,6 +1592,30 @@ macro_rules! areas {
                 first$(.or_else(|| <$Name as $crate::Area>::lasting(beside, &options.$field).map(Work::$Name)))*
             }
 
+            fn lasted(
+                work: &Work,
+                told: &$crate::Told<Found>,
+                options: &mut Options,
+                now: u32,
+            ) -> Option<$crate::Arrival> {
+                match work {
+                    Work::$First(work) => {
+                        let told = told.as_ref().of(|found| match found {
+                            Found::$First(found) => Some(found),
+                            _ => None,
+                        })?;
+                        <$First as $crate::Area>::lasted(work, told, &mut options.$first, now)
+                    }
+                    $(Work::$Name(work) => {
+                        let told = told.as_ref().of(|found| match found {
+                            Found::$Name(found) => Some(found),
+                            _ => None,
+                        })?;
+                        <$Name as $crate::Area>::lasted(work, told, &mut options.$field, now)
+                    })*
+                }
+            }
+
             fn does(
                 area: u8,
                 request: &$crate::oxi::Request<'_>,
@@ -1574,13 +1643,6 @@ macro_rules! areas {
                 match work {
                     Work::$First(_) => AreaLine::$First as u8,
                     $(Work::$Name(_) => AreaLine::$Name as u8,)*
-                }
-            }
-
-            fn unheard(found: &Found) -> Option<$crate::Arrival> {
-                match found {
-                    Found::$First(found) => <$First as $crate::Area>::unheard(found),
-                    $(Found::$Name(found) => <$Name as $crate::Area>::unheard(found),)*
                 }
             }
         }
@@ -1739,11 +1801,21 @@ macro_rules! areas {
                 Err($crate::Lack::Not($crate::oxi::ProblemCode::NotFound))
             }
 
-            fn scenes(give: &mut dyn FnMut(&'static str, &mut $crate::Make<'_, M, Self>)) {
-                $(<$Name as $crate::Area>::scenes(&mut |words, area| {
-                    let mut area = Some(area);
-                    give(words, &mut |memory| $crate::Seat::of_scene(area.take()?, memory).map(Self::$Name));
-                });)*
+            fn scenes(give: &mut $crate::Scenes<'_, M, Options, Self>) {
+                $(
+                    <$Name as $crate::Area>::scenes(&mut |words, area| {
+                        let mut area = Some(area);
+                        give(words, &mut |memory, _| $crate::Seat::of_scene(area.take()?, memory).map(Self::$Name));
+                    });
+                    <$Name as $crate::Area>::scenes_with(&mut |words, area, own| {
+                        let mut both = Some((area, own));
+                        give(words, &mut |memory, options| {
+                            let (area, own) = both.take()?;
+                            *<Areas as $crate::OnLine<{ AreaLine::$Name as usize }>>::options_mut(options) = own;
+                            $crate::Seat::of_scene(area, memory).map(Self::$Name)
+                        });
+                    });
+                )*
             }
 
             fn screens(&self) -> &dyn $crate::Screens<Areas> {

@@ -586,13 +586,14 @@ impl FlizzerTracker {
 
             Item::Instrument(number) => self.open_instrument(number),
             Item::NewInstrument => {
-                let last = self.song.instruments().len() as u8 - 1;
-                match self.song.add_instrument() {
+                let count = self.song.instruments().len();
+                match self.song.new_instrument() {
                     Some(new) => {
-                        self.changed();
+                        if usize::from(new) == count {
+                            self.changed();
+                        }
                         self.open_instrument(new)
                     }
-                    None if self.song.instrument(last) == Some(&Instrument::NEW) => self.open_instrument(last),
                     None => self.tell(Notice::InstrumentsFull),
                 }
             }
@@ -603,7 +604,7 @@ impl FlizzerTracker {
                 Change::Progress
             }
             Item::InstrumentName => {
-                let text = line(format_args!("{}", self.shown_instrument().map_or("", Instrument::name)));
+                let text = Line::of(self.shown_instrument().map_or("", Instrument::name));
                 self.wish(Wish::InstrumentName, Ask::Text { title: words.name, longest: INSTRUMENT_LETTERS, text })
             }
             Item::Group(group) => {
@@ -617,9 +618,9 @@ impl FlizzerTracker {
             Item::SaveInstrument => {
                 let name = match self.shown_instrument().map_or("", Instrument::name) {
                     "" => with.new_name(words.instrument),
-                    name => line(format_args!("{name}")),
+                    name => Line::of(name),
                 };
-                let own = Some(line(format_args!("{}", file::INSTRUMENTS)));
+                let own = Some(Line::of(file::INSTRUMENTS));
                 let ask = Ask::Name { title: words.name, ends: file::INSTRUMENT, name, own };
                 self.wish(Wish::SaveInstrument, ask)
             }
@@ -642,7 +643,7 @@ impl FlizzerTracker {
             }
 
             Item::SongName => {
-                let text = line(format_args!("{}", self.song.name()));
+                let text = Line::of(self.song.name());
                 self.wish(Wish::SongName, Ask::Text { title: words.name, longest: SONG_LETTERS, text })
             }
             Item::Speed => self.ask_number(Wish::Speed, words.speed, 2, 0xff, self.song.speed.into()),
@@ -672,9 +673,9 @@ impl FlizzerTracker {
 
     fn ask_song_name(&mut self, words: &'static Words, with: &mut With<'_>) -> Change {
         let name = match &self.file {
-            Some(file) => line(format_args!("{}", oxiflipper_kit::name_of(file.as_str(), file::SONG))),
+            Some(file) => Line::of(oxiflipper_kit::name_of(file.as_str(), file::SONG)),
             None if self.song.name().is_empty() => with.new_name(words.song),
-            None => line(format_args!("{}", self.song.name())),
+            None => Line::of(self.song.name()),
         };
         self.wish(Wish::SaveSong, Ask::Name { title: words.name, ends: file::SONG, name, own: None })
     }
@@ -692,72 +693,87 @@ impl FlizzerTracker {
         let words = WORDS.of(language);
         // What the row says when it is none of our words.
         let (own, text): (Line, Line);
-        let more = Detail::More;
+        let mut detail = Detail::None;
         let chosen = |point: u8| Detail::Chosen(self.song.has_loop() && u16::from(point) == self.position());
-        let (kind, name, detail) = match item {
-            Item::Play => (Kind::Does, words.play, Detail::None),
-            Item::Patterns => (Kind::Opens, words.patterns, Detail::None),
-            Item::Order => (Kind::Opens, words.order, Detail::None),
-            Item::Instruments => (Kind::Opens, words.instruments, Detail::None),
-            Item::Song => (Kind::Opens, words.song, Detail::None),
-            Item::OpenSong => (Kind::Does, words.open_song, Detail::None),
-            Item::Save | Item::SaveInstrument => (Kind::Does, words.save, Detail::None),
-            Item::SaveAs => (Kind::Does, words.save_as, Detail::None),
-            Item::New => (Kind::Does, words.new, Detail::None),
-            Item::Example => (Kind::Does, words.example, Detail::None),
-            Item::Help => (Kind::Reads, words.help, Detail::None),
+        let (kind, name) = match item {
+            Item::Play => (Kind::Does, words.play),
+            Item::Patterns => (Kind::Opens, words.patterns),
+            Item::Order => (Kind::Opens, words.order),
+            Item::Instruments => (Kind::Opens, words.instruments),
+            Item::Song => (Kind::Opens, words.song),
+            Item::OpenSong => (Kind::Does, words.open_song),
+            Item::Save | Item::SaveInstrument => (Kind::Does, words.save),
+            Item::SaveAs => (Kind::Does, words.save_as),
+            Item::New => (Kind::Does, words.new),
+            Item::Example => (Kind::Does, words.example),
+            Item::Help => (Kind::Reads, words.help),
 
-            Item::Release => (Kind::Does, words.release, Detail::None),
-            Item::Cut => (Kind::Does, words.cut, Detail::None),
-            Item::Clear | Item::ClearStep => (Kind::Does, words.clear, Detail::None),
-            Item::CellEffect => (Kind::Opens, words.choose_effect, more),
-            Item::CopyPattern => (Kind::Does, words.copy_pattern, Detail::None),
-            Item::CutPattern => (Kind::Does, words.cut_pattern, Detail::None),
-            Item::Paste => (Kind::Does, words.paste_pattern, Detail::None),
-            Item::ClearPattern => (Kind::Does, words.clear_pattern, Detail::None),
+            Item::Release => (Kind::Does, words.release),
+            Item::Cut => (Kind::Does, words.cut),
+            Item::Clear | Item::ClearStep => (Kind::Does, words.clear),
+            Item::CellEffect => {
+                detail = Detail::More;
+                (Kind::Opens, words.choose_effect)
+            }
+            Item::CopyPattern => (Kind::Does, words.copy_pattern),
+            Item::CutPattern => (Kind::Does, words.cut_pattern),
+            Item::Paste => (Kind::Does, words.paste_pattern),
+            Item::ClearPattern => (Kind::Does, words.clear_pattern),
 
             Item::Effect(at) => {
                 let Some(effect) = effects::all(true).get(usize::from(at)) else { return };
-                (Kind::Chooses, *effect.name.of(language), Detail::None)
+                (Kind::Chooses, *effect.name.of(language))
             }
 
             Item::Position(position) => {
                 let [one, two, three, four] = self.song.at(position).map(u32::from);
                 own = line(format_args!("{}: {one} {two} {three} {four}", u32::from(position) + 1));
-                (Kind::OpensOwn, own.as_str(), Detail::None)
+                (Kind::OpensOwn, own.as_str())
             }
             Item::Channel(channel) => {
                 own = line(format_args!("{} {}", words.channel, u32::from(channel) + 1));
                 text = number(self.song.at(self.position())[usize::from(channel)].into());
-                (Kind::Changes, own.as_str(), Detail::Choice(text.as_str().into()))
+                detail = Detail::Choice(text.as_str().into());
+                (Kind::Changes, own.as_str())
             }
-            Item::Edit => (Kind::Does, words.edit, Detail::None),
-            Item::PlayHere => (Kind::Does, words.play_here, Detail::None),
-            Item::Repeat => (Kind::Does, words.repeat, Detail::None),
-            Item::Remove => (Kind::Does, words.remove, Detail::None),
-            Item::LoopStart => (Kind::Does, words.loop_start, chosen(self.song.loop_start)),
-            Item::LoopEnd => (Kind::Does, words.loop_end, chosen(self.song.loop_end)),
-            Item::NoLoop => (Kind::Does, words.no_loop, Detail::None),
+            Item::Edit => (Kind::Does, words.edit),
+            Item::PlayHere => (Kind::Does, words.play_here),
+            Item::Repeat => (Kind::Does, words.repeat),
+            Item::Remove => (Kind::Does, words.remove),
+            Item::LoopStart => {
+                detail = chosen(self.song.loop_start);
+                (Kind::Does, words.loop_start)
+            }
+            Item::LoopEnd => {
+                detail = chosen(self.song.loop_end);
+                (Kind::Does, words.loop_end)
+            }
+            Item::NoLoop => (Kind::Does, words.no_loop),
 
             Item::Instrument(number) => {
                 own = self.instrument_label(number, words);
-                (Kind::OpensOwn, own.as_str(), Detail::None)
+                (Kind::OpensOwn, own.as_str())
             }
-            Item::NewInstrument => (Kind::Does, words.new_voice, Detail::None),
+            Item::NewInstrument => (Kind::Does, words.new_voice),
             Item::Hear => {
                 text = signs(&note_signs(Note::Key(self.hears)));
-                (Kind::Hears, words.hear, Detail::Choice(text.as_str().into()))
+                detail = Detail::Choice(text.as_str().into());
+                (Kind::Hears, words.hear)
             }
             Item::InstrumentName => {
                 let name = self.shown_instrument().map_or("", Instrument::name);
-                (Kind::Changes, words.name, Detail::Text(Name(name).into()))
+                detail = Detail::Text(Name(name).into());
+                (Kind::Changes, words.name)
             }
-            Item::Group(group) => (Kind::Opens, (words.groups)(group), more),
-            Item::OpenInstrument => (Kind::Does, words.open, Detail::None),
+            Item::Group(group) => {
+                detail = Detail::More;
+                (Kind::Opens, (words.groups)(group))
+            }
+            Item::OpenInstrument => (Kind::Does, words.open),
 
             Item::Param(param) => {
                 let Some(own) = self.shown_instrument() else { return };
-                let detail = match param.shown(own) {
+                detail = match param.shown(own) {
                     Shown::Switch(is_on) => Detail::Switch(is_on),
                     Shown::Text(shown) => {
                         text = shown;
@@ -766,7 +782,7 @@ impl FlizzerTracker {
                     Shown::Mix(mix) => Detail::Choice((*words.mixes.get(mix).unwrap_or(&words.mixes[0])).into()),
                     Shown::Itself => Detail::Choice(words.itself.into()),
                 };
-                (Kind::Changes, param.name(language), detail)
+                (Kind::Changes, param.name(language))
             }
             Item::Step(at) => {
                 let step = self.shown_instrument().map_or(program::NOTHING, |own| own.program[usize::from(at)]);
@@ -776,21 +792,28 @@ impl FlizzerTracker {
                     name.push(sign);
                 });
                 own = name;
-                (Kind::Opens, own.as_str(), Detail::Text(effects::name(step, language).unwrap_or_default().into()))
+                detail = Detail::Text(effects::name(step, language).unwrap_or_default().into());
+                (Kind::Opens, own.as_str())
             }
             Item::StepEffect => {
                 let effect = effects::name(self.program_step(), language).unwrap_or_default();
-                (Kind::Changes, words.effect, Detail::Text(effect.into()))
+                detail = Detail::Text(effect.into());
+                (Kind::Changes, words.effect)
             }
             Item::StepValue => {
                 text = hex(effects::value(self.program_step()));
-                (Kind::Changes, words.value, Detail::Choice(text.as_str().into()))
+                detail = Detail::Choice(text.as_str().into());
+                (Kind::Changes, words.value)
             }
             Item::Together => {
-                (Kind::Changes, words.together, Detail::Switch(self.program_step() & program::TOGETHER != 0))
+                detail = Detail::Switch(self.program_step() & program::TOGETHER != 0);
+                (Kind::Changes, words.together)
             }
 
-            Item::SongName => (Kind::Changes, words.name, Detail::Text(Name(self.song.name()).into())),
+            Item::SongName => {
+                detail = Detail::Text(Name(self.song.name()).into());
+                (Kind::Changes, words.name)
+            }
             Item::Speed | Item::Rate | Item::Rows | Item::Volume => {
                 let (name, value) = match item {
                     Item::Speed => (words.speed, self.song.speed.into()),
@@ -799,11 +822,13 @@ impl FlizzerTracker {
                     _ => (words.volume, self.player.master.into()),
                 };
                 text = number(value.into());
-                (Kind::Changes, name, Detail::Choice(text.as_str().into()))
+                detail = Detail::Choice(text.as_str().into());
+                (Kind::Changes, name)
             }
             Item::Room => {
                 text = line(format_args!("{}%", self.song.percent()));
-                (Kind::Tells, words.room, Detail::Text(text.as_str().into()))
+                detail = Detail::Text(text.as_str().into());
+                (Kind::Tells, words.room)
             }
         };
         let action = match kind {

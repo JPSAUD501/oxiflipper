@@ -17,7 +17,7 @@ use oxiflipper_ui::{Choice, options::Value as _};
 
 use super::{Trouble, place};
 use crate::{
-    Found, Held, Kind, Modulation, Moment, Of, Opened, Page, Repeats, Report, WhenFull,
+    Fault, Found, Held, Kind, Modulation, Moment, Of, Opened, Page, Repeats, Report, WhenFull, Wrong,
     report::{seconds_of, stamp_of},
 };
 
@@ -79,8 +79,8 @@ pub async fn write(report: &Report, radio: &Radio, when: Stamp, to: &mut Saving<
 }
 
 /// Whether a file that is none of a remote may be one of these.
-pub const fn may_be(error: &files::Error) -> bool {
-    matches!(error.fault, files::Fault::OtherKind | files::Fault::Unknown)
+pub const fn may_be(fault: &Fault) -> bool {
+    matches!(fault.wrong, Wrong::OtherFile | Wrong::Unknown)
 }
 
 async fn read_with(
@@ -98,12 +98,12 @@ async fn read_with(
     Ok(())
 }
 
-/// Reads the file of a sensor or of a page. `error` is what is wrong with it as that of a remote, and `when` is when it was
+/// Reads the file of a sensor or of a page. `fault` is what is wrong with it as that of a remote, and `when` is when it was
 /// written.
-pub async fn open(path: &str, files: &mut Files<'_>, error: files::Error, when: Stamp) -> Result<Opened, Trouble> {
+pub async fn open(path: &str, files: &mut Files<'_>, fault: Fault, when: Stamp) -> Result<Opened, Trouble> {
     let mut reader = SavedReader::new();
     read_with(path, files, |part| reader.read(part)).await?;
-    let error = match reader.finish() {
+    let fault = match reader.finish().map_err(|error| super::fault(error, "")) {
         Ok(weather::Saved { radio, heard, time }) => {
             let report = match heard {
                 weather::Heard::Weather(reading) => Report::Weather(reading),
@@ -111,13 +111,13 @@ pub async fn open(path: &str, files: &mut Files<'_>, error: files::Error, when: 
             };
             return Ok(Opened::new(&radio, Kind::Report(report), stamp_of(time)));
         }
-        Err(better) if !may_be(&better) => return Err(better.into()),
-        Err(better) if error.fault == files::Fault::OtherKind => better,
-        Err(_) => error,
+        Err(better) if !may_be(&better) => return Err(Trouble::File(better)),
+        Err(better) if fault.wrong == Wrong::OtherFile => better,
+        Err(_) => fault,
     };
     let mut reader = PageReader::new();
     read_with(path, files, |part| reader.read(part)).await?;
-    match reader.finish() {
+    match reader.finish().map_err(|error| super::fault(error, "")) {
         Ok(saved) => Ok(Opened {
             frequency: saved.frequency.unwrap_or(0),
             modulation: saved.preset.as_ref().and_then(Modulation::of),
@@ -125,8 +125,8 @@ pub async fn open(path: &str, files: &mut Files<'_>, error: files::Error, when: 
             kind: Kind::Report(Report::Page(Page::of(&saved.page))),
             when,
         }),
-        Err(better) if !may_be(&better) => Err(better.into()),
-        Err(_) => Err(error.into()),
+        Err(better) if !may_be(&better) => Err(Trouble::File(better)),
+        Err(_) => Err(Trouble::File(fault)),
     }
 }
 

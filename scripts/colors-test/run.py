@@ -98,9 +98,9 @@ def dimmed(lights: Lights, level: int) -> Lights:
     return tuple(tuple(part * level // 255 for part in light) for light in lights)
 
 
-def fade(start: int, end: int) -> list[int]:
-    """The levels of the display after the first one, as `towards` in crates/parts has them."""
-    step = 26 if end > start else -26
+def fade(start: int, end: int, is_slow: bool = False) -> list[int]:
+    """The levels of the display after the first one, as `Way` in crates/parts has them."""
+    step = 26 if end > start else -4 if is_slow else -26
     return [*range(start + step, end, step), end]
 
 
@@ -156,7 +156,7 @@ def moves(hue: int, step: int, every: int, count: int, strength: int, is_wave: b
 
 def goes_out(bursts: list[Burst]) -> str | None:
     """A rainbow and then the dark, where nothing moves any more."""
-    allowed = {rainbow(hue, 255, level, True) for hue in range(256) for level in (255, *fade(255, 0))}
+    allowed = {rainbow(hue, 255, level, True) for hue in range(256) for level in (255, *fade(255, 0, True))}
     if any(burst.lights not in allowed for burst in bursts):
         return "a color that is not in a rainbow"
     return None if bursts[-1].lights == DARK and len(bursts) > 5 else "it does not end in the dark"
@@ -167,15 +167,15 @@ def comes_back(bursts: list[Burst]) -> str | None:
     return None if is_right else "the rainbow does not go on, or does not end"
 
 
-def still(start: int, end: int) -> list[Lights]:
-    return [dimmed(STILL, level) for level in fade(start, end)]
+def still(start: int, end: int, is_slow: bool = False) -> list[Lights]:
+    return [dimmed(STILL, level) for level in fade(start, end, is_slow)]
 
 
 RED: Lights = ((127, 0, 0),) * 3
 PARTS: list[tuple[str, Check]] = [
     ("nothing but a push of the motor before the person has them", feels),
     ("three colors", shows([STILL])),
-    ("they go dark with the display", shows(still(255, 0))),
+    ("they go dark with the display", shows(still(255, 0, True))),
     ("and come back with it", shows(still(0, 255))),
     ("half as bright", shows(still(255, 127))),
     ("colors that a job tries, and the ones before", shows([RED, dimmed(STILL, 127)])),
@@ -188,7 +188,7 @@ PARTS: list[tuple[str, Check]] = [
     ("they go out when the person has them no longer", shows([DARK])),
     ("and then the motor is one again", feels),
     ("with an interrupt every 37 us", shows([STILL])),
-    ("cut off, and sent again", shows(still(255, 0), is_disturbed=True)),
+    ("cut off, and sent again", shows(still(255, 0, True), is_disturbed=True)),
     ("the same in the light", shows(still(0, 255), is_disturbed=True)),
     ("the device turns off", shows(still(255, 0))),
 ]

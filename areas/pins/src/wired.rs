@@ -12,6 +12,7 @@ use oxiflipper_protocol::oxi::{
     SerialOpenLines, SerialOpenPort, SerialOpenResult, SerialReadResult, SerialWriteDirection, SerialWriteResult,
     SfpReadResult,
 };
+use oxiflipper_ui::Decimal;
 
 use crate::{
     Current,
@@ -143,7 +144,7 @@ impl Tools for Wired {
             }
             (Operation::SfpRead, Current::Sfp(sfp)) => {
                 sfp.say_facts();
-                let measured = sfp.module.as_ref().and_then(|module| module.measured());
+                let measured = sfp.module.as_ref().and_then(|module| module.measured(Decimal::POINT.0));
                 Lends::Words(measured.map_or(Text::default(), |[warmth, volts, current, out, back]| {
                     let (warmth, volts, current) = (warmth.as_str(), volts.as_str(), current.as_str());
                     Text::from_format(format_args!(

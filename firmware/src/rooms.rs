@@ -14,7 +14,7 @@ use core::{
 use oxiflipper_firmware_modules::{Job, Listed, Works};
 use oxiflipper_modules::{self as modules, Lack, Manifest, Refusal, Trouble};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Stays, card_code, oxi::ProblemCode};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, Own, PartId, Stays, card_code, oxi::ProblemCode};
 
 use crate::{
     arena::{Arena, Block},
@@ -158,6 +158,7 @@ impl Memory for Rooms {
     type Place<T: Stays> = Room<T>;
     type Away<T: Stays> = Away<T>;
     type Code<A: Area> = Code<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         self.0.0.block(Layout::new::<T>()).map(Room::new).map_err(|lack| Missing::from(lack).0)

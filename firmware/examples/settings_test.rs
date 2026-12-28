@@ -20,13 +20,13 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Ticker};
-use oxiflipper_cc1101::{Limits, Place, Range, Rules};
+use oxiflipper_cc1101::{Place, Range, Rules};
 use oxiflipper_choices::{Choices, NAME};
 use oxiflipper_design::{Content, Name, Text, Touch, View};
 use oxiflipper_parts::identity;
-use oxiflipper_ports::Store as _;
+use oxiflipper_ports::{Limits, Store as _};
 use oxiflipper_ui::{
-    App, Both, Change, Device, Favorites, Groups, Nature, NoWork, Settings, Shell, Shown, groups, options,
+    App, AtHome, Both, Change, Device, Favorites, Groups, Nature, NoWork, Settings, Shell, Shown, groups, options,
 };
 use panic_probe as _;
 
@@ -206,6 +206,11 @@ impl App for Areas {
     type Work = NoWork;
     type Found = NoWork;
     type Picture = &'static mut oxiflipper_ui::LentPicture;
+    type Home = &'static mut AtHome;
+
+    fn at_home(&mut self) -> Self::Home {
+        defmt::unwrap!(cortex_m::singleton!(: AtHome = AtHome::default()))
+    }
 
     fn nature(&self) -> Nature {
         Nature::STILL

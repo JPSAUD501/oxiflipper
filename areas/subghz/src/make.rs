@@ -20,8 +20,10 @@ pub(crate) const NEW: Both = Both("New remote", "Novo");
 const NEW_REMOTE: Both = Both("New remote", "Novo controle");
 pub(crate) const CHOOSE: Both = Both("Choose", "Escolher");
 const NOT_SURE: Both = Both("Not sure?", "Não sabe?");
-pub(crate) const NO_KEYS: Both = Both("Its keys are missing", "Faltam as chaves dele");
-pub(crate) const NOT_ON_CARD: Both = Both("The SD card has none of this maker", "O cartão não tem as do fabricante");
+const CANNOT_MAKE: Both = Both("Cannot make it", "Não dá para criar");
+const NO_KEY_OF_MAKER: Both =
+    Both("The key of this maker is not on the card", "A chave deste fabricante não está no cartão");
+const OTHER_MAKER: Both = Both("Other maker", "Outra marca");
 /// Why to put a card in.
 pub(crate) const KEYS_ARE_THERE: Both = Both("The keys of this maker are on it", "As chaves do fabricante ficam nele");
 const NAME_IT: Both = Both("Name it", "Dar nome");
@@ -203,7 +205,10 @@ impl Subghz {
                 Some((part, count)) => self.go_type(*part, *count),
                 None => self.leave(),
             },
-            Screen::NoKeys => self.leave(),
+            Screen::NoKeys => {
+                self.way.pop_to(|screen| screen == Screen::Makers);
+                Change::Returned.into()
+            }
             Screen::Made(model) if row == 0 => {
                 let recipe = model.recipe();
                 self.go_teach(Course::of(recipe.protocol, recipe.key.unwrap_or_default()))
@@ -275,7 +280,7 @@ impl Subghz {
         match failure {
             // The card is another one by now.
             Some(ProblemCode::Unsupported) => {
-                return self.fail_instead(Problem::new(words::NOT_SAVED, words::NO_KEYS).again(again));
+                return self.fail_instead(Problem::no_key().again(again));
             }
             Some(code) => return self.fail_instead(Problem::file(words::NOT_SAVED, code).again(again)),
             None => {}
@@ -319,11 +324,11 @@ impl Subghz {
                 let title = self.title_of_new();
                 let message = Message {
                     picture: Picture::Icon(Icon::Info),
-                    heading: sight.say(NO_KEYS),
-                    body: sight.say(NOT_ON_CARD),
+                    heading: sight.say(CANNOT_MAKE),
+                    body: sight.say(NO_KEY_OF_MAKER),
                     progress: None,
                 };
-                let action = Some(Action::press(sight.say(words::GOT_IT)));
+                let action = Some(Action::press(sight.say(OTHER_MAKER)));
                 to.view("new.no-keys", &View { action, ..View::new(Name(title.as_str()), Content::Message(message)) });
             }
             Screen::Numbers => {

@@ -222,12 +222,12 @@ impl<'a> Action<'a> {
         }
     }
 
-    /// Fills the place it is drawn in. It is only full when the hold is done.
-    pub(crate) fn fill(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) {
-        if self.is_filling(canvas) {
-            let area = self.area(x, y, has_label);
-            canvas.select(Area { width: filled(area.width, canvas.moment().ok_down_for), ..area });
-        }
+    /// Fills the place it is drawn in. It is only full when the hold is done. Says whether there is something to see.
+    pub(crate) fn fill(&self, canvas: &mut Canvas<'_>, x: i32, y: i32, has_label: bool) -> bool {
+        let area = self.area(x, y, has_label);
+        let full = if self.is_held() { canvas.filled(area.width, canvas.moment().ok_down_for) } else { 0 };
+        canvas.fill_to(area, full);
+        full > 0 || self.is_filling(canvas)
     }
 
     /// While a long name goes by OK does nothing yet. How much of it did is in the place of the action.
@@ -282,7 +282,30 @@ const NARROW_ARROW: i32 = 7;
 /// What the arrow of Right takes beside the mark of Back, when both keys do the same.
 const BESIDE: i32 = 7;
 
-impl Foot<'_> {
+impl<'a> Foot<'a> {
+    /// Where the words start upright. Each key has a line of its own there, and all of them are one block in the
+    /// middle: the marks in a column, and the words in the next one.
+    fn words_at(&self, width: i32) -> i32 {
+        let of = |action: Action<'a>| (action.mark_width() + 3, action.label);
+        let beside = |action: Action<'a>| (NARROW_ARROW, action.label);
+        let lines = [
+            self.back.map(|back| (self.back_marks(), back)),
+            self.more.map(|more| (ARROW, more)),
+            self.left.map(beside),
+            self.right.filter(|_| !self.shares_a_word()).map(beside),
+            self.action.map(of),
+            self.held.map(of),
+        ];
+        let marks = lines.iter().flatten().map(|(mark, _)| *mark).max().unwrap_or(0);
+        let words = lines.iter().flatten().map(|(_, words)| Weight::Regular.width(words)).max().unwrap_or(0);
+        ((width - marks - words) / 2).max(0) + marks
+    }
+
+    /// What the mark of Back takes, with that of Right when both do the same.
+    fn back_marks(&self) -> i32 {
+        Icon::BACK.width() + 3 + if self.shares_a_word() { BESIDE } else { 0 }
+    }
+
     /// Whether Right does what Back does, so that one word is enough for both.
     fn shares_a_word(&self) -> bool {
         self.right.is_some_and(|right| !right.is_guarded() && self.back == Some(right.label))
@@ -310,16 +333,16 @@ impl Foot<'_> {
         if self.has_rule {
             canvas.rule(0);
         }
+        let words_at = self.words_at(width);
         let (mut left, mut top) = (2, if portrait { 1 } else { bottom });
         // Where OK has to end.
         let mut end = width;
         if let Some(back) = self.back {
-            let arrow = if self.shares_a_word() { BESIDE } else { 0 };
-            let marks = Icon::BACK.width() + arrow + 3;
+            let marks = self.back_marks();
             let total = marks + Weight::Regular.width(back);
-            let x = if portrait { (width - total) / 2 } else { left };
+            let x = if portrait { words_at - marks } else { left };
             canvas.draw(&Icon::BACK, x, top + 2);
-            if arrow > 0 {
+            if self.shares_a_word() {
                 canvas.draw_arrow_as(&GO, Key::Right, x + Icon::BACK.width() + 3, top + 2, None);
             }
             canvas.write(back, x + marks, top + 2, Align::Left, Weight::Regular);
@@ -327,7 +350,7 @@ impl Foot<'_> {
         }
         if let Some(more) = self.more {
             let total = ARROW + Weight::Regular.width(more);
-            let x = if portrait { (width - total) / 2 } else { left };
+            let x = if portrait { words_at - ARROW } else { left };
             canvas.draw_arrow(Key::Down, x, top + 4, None);
             canvas.write(more, x + ARROW, top + 2, Align::Left, Weight::Regular);
             (left, top) = if portrait { (left, top + ROW) } else { (x + total + 6, top) };
@@ -339,7 +362,7 @@ impl Foot<'_> {
             // Three answers are where their keys are: OK is between the two.
             let is_far = !portrait && self.left.is_some() && key == Key::Right;
             let x = match (portrait, is_far) {
-                (true, _) => (width - total) / 2,
+                (true, _) => words_at - NARROW_ARROW,
                 (_, true) => width - total - 2,
                 (_, false) => left,
             };
@@ -371,7 +394,10 @@ impl Foot<'_> {
         // Side by side in landscape, and one over the other in portrait: the press is always the first.
         let held = self.held.map_or(0, |held| held.width() + 2);
         let needed = match (&self.action, portrait) {
-            (Some(action), true) => held.max(action.width() + 2) + 2,
+            (Some(action), true) => {
+                let words = [Some(action.label), self.held.map(|held| held.label)].into_iter().flatten();
+                words_at + words.map(|words| Weight::Regular.width(words)).max().unwrap_or(0) + 1
+            }
             (Some(action), false) => left + action.width() + 2 + if held > 0 { held + 4 } else { 0 },
             (None, _) => 0,
         };
@@ -379,7 +405,7 @@ impl Foot<'_> {
             canvas.worsen(Fit::Broken);
         }
         if let Some(held) = &self.held {
-            let x = if portrait { (width - held.width()) / 2 } else { width - held.width() - 2 };
+            let x = if portrait { words_at - held.mark_width() - 3 } else { width - held.width() - 2 };
             if canvas.offer_held(held) {
                 held.draw(canvas, x, bottom, true);
                 held.fill(canvas, x, bottom, true);
@@ -395,10 +421,11 @@ impl Foot<'_> {
                 (held, false) => (width - held - 4, bottom),
             };
             let x = match (portrait, self.left) {
-                (true, _) => (width - action.width()) / 2,
+                (true, _) => words_at - action.mark_width() - 3,
                 (_, Some(_)) => ((width - action.width()) / 2).clamp(left, (right - action.width() - 2).max(left)),
                 (_, None) => right - action.width() - 2,
             };
+            canvas.hold_ok(action.area(x, bottom, true));
             if canvas.offer(action) {
                 action.draw(canvas, x, bottom, true);
                 action.fill(canvas, x, bottom, true);

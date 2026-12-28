@@ -43,14 +43,7 @@ pub(super) async fn plan(files: &mut Files<'_>, path: &Line, is_numbered: bool) 
     if !is_numbered {
         return Err(Error::Exists.into());
     }
-    let stem = path.as_str().strip_suffix(file::ENDING).ok_or(Error::BadName)?;
-    for number in 2..100 {
-        let path = Line::from_format(format_args!("{stem} {number}{}", file::ENDING));
-        if !file::is_there(files, path.as_str()).await? {
-            return Ok(path);
-        }
-    }
-    Err(Error::Exists.into())
+    file::free_path(files, path.as_str()).await
 }
 
 pub(super) fn store(new: New, uid: Uid, held: &mut Held) -> Option<InHand> {

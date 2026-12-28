@@ -10,7 +10,7 @@ use oxiflipper_ports::{
 use oxiflipper_rescue::{LARGEST_UPDATER, Marked, PACKAGES, POINTER, Program, SPARE};
 use oxiflipper_storage::Error;
 use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
-use oxiflipper_updating::Reader;
+use oxiflipper_updating::{Reader, Rest};
 
 use crate::{
     OnCard, Package, Place, Ports, Walk, Word, beside, described,
@@ -243,7 +243,14 @@ pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Sta
     }
     ports.clock.sleep(LAST_PICTURE).await;
     let card = &mut OnCard::new(ports.card, None);
-    let word = Word { date: ports.clock.date(), by_program: yes.by_program, wants: None, reader: yes.reader };
+    let word = Word {
+        date: ports.clock.date(),
+        by_program: yes.by_program,
+        wants: None,
+        reader: yes.reader,
+        rest: Rest::default(),
+        speed: None,
+    };
     let stayed = match leave_word(card, &weighed.package.place, word).await {
         Err(error) => Stayed::Card(error),
         Ok(()) => match Whole::new(ports.machine).install(yes.permit).await {

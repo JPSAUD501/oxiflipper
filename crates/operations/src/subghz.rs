@@ -19,7 +19,7 @@ use oxiflipper_device::subghz::{
     SimpleKey, SubGhz, SubGhzCommands,
 };
 use oxiflipper_ports::codes::{Code, Extra, Fact, Key, Pace, Protocol};
-use oxiflipper_ports::{Antenna, Barred, Clock};
+use oxiflipper_ports::{Antenna, Barred, Clock, Copies};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
 use oxiflipper_ui::{Ending, Language, Permit};
@@ -95,6 +95,7 @@ impl<'s> SubGhzDoor<'s> {
             moves: settings.counter,
             limits: settings.limits,
             antenna,
+            copies: Copies::default(),
         }));
         loop {
             match self.station.news().await {
@@ -151,14 +152,16 @@ fn describe(code: &Code, means: &Meaning, into: &mut [u8]) -> usize {
 /// Why a file did not open, in the words of the command.
 fn trouble(ending: Ending, fault: Option<&Fault>) -> FileTrouble {
     match (fault.map(|fault| (fault.wrong, fault.field.as_str())), ending) {
-        (Some((Wrong::OtherFile, _) | (Wrong::Missing, "Filetype" | "Version")), _) => FileTrouble::NoHead,
         (Some((Wrong::Newer, _)), _) => FileTrouble::WrongKind,
+        (Some((Wrong::OtherFile, _) | (_, "Filetype" | "Version")), _) => FileTrouble::NoHead,
+        (Some((Wrong::Unknown, "Preset")), _) => FileTrouble::UnknownPreset,
         (Some((Wrong::Unknown, _)), _) => FileTrouble::NoSender,
-        (Some((Wrong::Missing, "Frequency")), _) => FileTrouble::NoFrequency,
-        (Some((Wrong::Missing, "Preset")), _) => FileTrouble::NoPreset,
-        (Some((Wrong::Missing, "Custom_preset_data")), _) => FileTrouble::BadPreset,
-        (Some((Wrong::Missing, "Protocol")), _) => FileTrouble::NoProtocol,
-        (Some((Wrong::Missing | Wrong::Value, _)), _) => FileTrouble::BadKey,
+        (Some((_, "Frequency")), _) => FileTrouble::NoFrequency,
+        (Some((_, "Preset")), _) => FileTrouble::NoPreset,
+        (Some((Wrong::Value, "Custom_preset_data")), _) => FileTrouble::BadPreset,
+        (Some((_, "Custom_preset_data")), _) => FileTrouble::PresetSize,
+        (Some((_, "Protocol")), _) => FileTrouble::NoProtocol,
+        (Some((Wrong::Missing | Wrong::Count | Wrong::Value, _)), _) => FileTrouble::BadKey,
         // It is a remote, and no recording.
         (None, Ending::Failed(ProblemCode::Invalid)) => FileTrouble::WrongKind,
         (None, _) => FileTrouble::NoFile,
@@ -219,7 +222,7 @@ impl SubGhz for SubGhzDoor<'_> {
             frequency,
             modulation: Chosen::Ours(Modulation::Am650),
             antenna: antenna(radio),
-            has_sound: false,
+            copies: Copies::default(),
         };
         let gives = match for_what {
             Listening::Decoded => Gives::Codes,

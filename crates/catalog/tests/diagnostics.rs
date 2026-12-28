@@ -133,6 +133,10 @@ impl bench::Inside for Bench {
         None
     }
 
+    fn crystal_runs(&self) -> bool {
+        true
+    }
+
     fn idle(&self) -> u16 {
         1000
     }
@@ -571,7 +575,7 @@ fn back_stops_it_and_then_leaves() {
         desktop.press(&[Key::Back]);
         assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![Did::Rest], name));
         desktop.press(&[Key::Back]);
-        assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "home.favorites"), "{name}");
+        assert_eq!((desktop.did(), desktop.device.screen().as_str()), (vec![], "home.read"), "{name}");
     }
 }
 
@@ -651,7 +655,7 @@ fn a_part_that_does_not_do_it_says_who_has_it_or_what_it_measured() {
             );
             let said = desktop.device.shell.look(0).lend(|screen| format!("{:?}", screen.content));
             assert!(said.contains(words), "{name}: {said}");
-            desktop.press(&[Key::Ok]);
+            desktop.press(&[Key::Back]);
             desktop.wait(500);
             assert_eq!(desktop.device.screen(), name, "and it is not done again");
         }

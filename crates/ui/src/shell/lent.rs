@@ -253,6 +253,12 @@ impl<A: App> Shell<A> {
         }
     }
 
+    /// When [`Self::go_on_lent`] has something to do, in milliseconds, while no key is down.
+    pub(super) fn lent_is_read_in(&self) -> Option<u32> {
+        let lent = self.lent.as_ref().filter(|lent| !lent.is_read && self.is_lent_in_front())?;
+        Some(READ.saturating_sub(self.now.wrapping_sub(lent.since)))
+    }
+
     pub(super) fn go_on_lent(&mut self) {
         let (is_in_front, now) = (self.is_lent_in_front(), self.now);
         let Some(lent) = &mut self.lent else { return };

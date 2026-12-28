@@ -7,12 +7,21 @@ use std::{error::Error, fs, io::BufWriter, path::Path};
 use oxiflipper_design::{Frame, HEIGHT, Turn, WIDTH};
 
 /// The display's own light, and its dots. The third is the paper around the screens.
-const LIT: [u8; 3] = [0xff, 0x8c, 0x29];
-const DOT: [u8; 3] = [0x1b, 0x12, 0x0c];
-const PAPER: [u8; 3] = [0xff, 0xf6, 0xec];
+pub const LIT: [u8; 3] = [0xff, 0x8c, 0x29];
+pub const DOT: [u8; 3] = [0x1b, 0x12, 0x0c];
+pub const PAPER: [u8; 3] = [0xff, 0xf6, 0xec];
 /// The dots of light around the picture, as the display has.
-const EDGE: usize = 3;
-const APART: usize = 6;
+pub const EDGE: usize = 3;
+pub const APART: usize = 6;
+
+/// Whether a dot is dark, by where the person sees it.
+pub fn is_dark(frame: &Frame, turn: Turn, x: usize, y: usize) -> bool {
+    match turn {
+        Turn::Landscape => frame.is_dark(x, y),
+        Turn::LeftHanded => frame.is_dark(WIDTH - 1 - x, HEIGHT - 1 - y),
+        Turn::Portrait => frame.is_dark(y, HEIGHT - 1 - x),
+    }
+}
 
 pub struct Sheet {
     /// Each dot becomes a square this wide.
@@ -43,11 +52,7 @@ impl Sheet {
                 for x in 0..width + 2 * EDGE {
                     let inside =
                         x.checked_sub(EDGE).zip(y.checked_sub(EDGE)).filter(|(x, y)| *x < width && *y < height);
-                    let dark = inside.is_some_and(|(x, y)| match self.turn {
-                        Turn::Landscape => frame.is_dark(x, y),
-                        Turn::LeftHanded => frame.is_dark(WIDTH - 1 - x, HEIGHT - 1 - y),
-                        Turn::Portrait => frame.is_dark(y, HEIGHT - 1 - x),
-                    });
+                    let dark = inside.is_some_and(|(x, y)| is_dark(frame, self.turn, x, y));
                     dots[(top + y) * sheet_width + left + x] = u8::from(dark);
                 }
             }

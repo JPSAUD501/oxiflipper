@@ -5,37 +5,19 @@
 use oxiflipper_design::Text;
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Both, Language,
+    Language,
     settings::{Alarm, Alarms, Clock, DateOrder, Days, Hours, Midnight, Units},
 };
+
+use crate::words::*;
 
 /// Where nothing is known.
 pub(crate) const NOTHING: &str = "−";
 
-const MONTHS: [Both; 12] = [
-    Both("January", "Janeiro"),
-    Both("February", "Fevereiro"),
-    Both("March", "Março"),
-    Both("April", "Abril"),
-    Both("May", "Maio"),
-    Both("June", "Junho"),
-    Both("July", "Julho"),
-    Both("August", "Agosto"),
-    Both("September", "Setembro"),
-    Both("October", "Outubro"),
-    Both("November", "Novembro"),
-    Both("December", "Dezembro"),
-];
+const MONTHS: [Word; 12] =
+    [JANUARY, FEBRUARY, MARCH, APRIL, MAY, JUNE, JULY, AUGUST, SEPTEMBER, OCTOBER, NOVEMBER, DECEMBER];
 
-pub(crate) const DAYS: [Both; 7] = [
-    Both("Monday", "Segunda"),
-    Both("Tuesday", "Terça"),
-    Both("Wednesday", "Quarta"),
-    Both("Thursday", "Quinta"),
-    Both("Friday", "Sexta"),
-    Both("Saturday", "Sábado"),
-    Both("Sunday", "Domingo"),
-];
+pub(crate) const DAYS: [Word; 7] = [MONDAY, TUESDAY, WEDNESDAY, THURSDAY, FRIDAY, SATURDAY, SUNDAY];
 
 pub(crate) type Short = Text<32>;
 
@@ -43,6 +25,10 @@ macro_rules! short {
     ($($text:tt)*) => { $crate::say::Short::from_format(format_args!($($text)*)) };
 }
 pub(crate) use short;
+
+pub(crate) fn percent(number: i32) -> Short {
+    short!("{number}%")
+}
 
 /// A number that is counted in tenths or in hundredths.
 fn decimal(number: i32, places: u32, language: Language) -> Short {
@@ -130,8 +116,17 @@ pub(crate) fn date(on: Stamp, order: DateOrder) -> Short {
     }
 }
 
+/// The same, where the year has no room.
+pub(crate) fn day_and_month(on: Stamp, order: DateOrder) -> Short {
+    let Stamp { month, day, .. } = on;
+    match order {
+        DateOrder::DayFirst => short!("{day:02}/{month:02}"),
+        DateOrder::MonthFirst | DateOrder::YearFirst => short!("{month:02}/{day:02}"),
+    }
+}
+
 /// From 1.
-pub(crate) fn month(month: u8) -> Both {
+pub(crate) fn month(month: u8) -> Word {
     MONTHS[usize::from(month.clamp(1, 12) - 1)]
 }
 
@@ -155,13 +150,24 @@ pub(crate) fn weekday(on: Stamp) -> usize {
 }
 
 /// On which days an alarm rings: at the end of a row, and after the time in a question.
-pub(crate) const fn repeats(days: Days) -> (Both, Both) {
+pub(crate) const fn repeats(days: Days) -> (Word, Word) {
     match days {
-        Days::NONE => (Both("Once", "Uma vez"), Both("once", "uma vez")),
-        Days::EVERY => (Both("Every day", "Todo dia"), Both("every day", "todo dia")),
-        Days::WEEK => (Both("Mon to Fri", "Seg a sex"), Both("Mon to Fri", "seg a sex")),
-        Days::WEEKEND => (Both("Weekend", "Sáb e dom"), Both("weekend", "sáb e dom")),
-        _ => (Both("Some days", "Alguns dias"), Both("some days", "alguns dias")),
+        Days::NONE => (ONCE, JUST_ONCE),
+        Days::EVERY => (EVERY_DAY, ON_EVERY_DAY),
+        Days::WEEK => (MON_TO_FRI, ON_MON_TO_FRI),
+        Days::WEEKEND => (WEEKEND, ON_WEEKENDS),
+        _ => (SOME_DAYS, ON_SOME_DAYS),
+    }
+}
+
+/// The same beside the hour of an alarm where a row has no room for more.
+pub(crate) const fn repeats_shortly(days: Days) -> Word {
+    match days {
+        Days::NONE => ONCE_SHORT,
+        Days::EVERY => DAILY,
+        Days::WEEK => WEEK_SHORT,
+        Days::WEEKEND => WEEKEND_SHORT,
+        _ => SOME,
     }
 }
 

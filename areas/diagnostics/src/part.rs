@@ -9,12 +9,12 @@ use oxiflipper_design::{Icon, Key, Signal, Text, Touch, View};
 use oxiflipper_ports::bench::{Refused, Wrong};
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Request};
 use oxiflipper_ui::{
-    Around, At, Both, CardTrouble, Change, Door, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step, To, Told,
-    words::common,
+    Around, At, Both, CardTrouble, Change, Door, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step,
+    To, Told, words::common,
 };
 
 use crate::{
-    Diagnostics, GOT_IT, Options, Place, Problem, Screen, TITLE, Work,
+    Diagnostics, Options, Place, Problem, Screen, Work,
     page::{Page, STAY, at_work, fill, icon},
     work::Found,
 };
@@ -55,39 +55,46 @@ pub(crate) const fn door(part: u8) -> &'static dyn Door<Diagnostics> {
 }
 
 const FAILED: Both = Both("It did not work", "Não funcionou");
-const NOT_HERE: Both = Both("Not on this Flipper yet", "Este Flipper ainda não tem isso");
-const IN_USE: Both = Both("Something else uses it", "Outra coisa está usando");
-const CANNOT: Both = Both("This device cannot do it", "Este aparelho não faz isso");
-const NO_ANSWER: Both = Both("It does not answer", "Não responde");
 const NO_FIVE_VOLTS: Both = Both("The pins have no 5 V", "Os pinos estão sem 5 V");
 const STUCK: Both = Both("It answers, but does not obey", "Responde, mas não obedece");
 const WRONG: Both = Both("{} is {}, not {}", "{} é {}, e não {}");
 const USED_BY: Both = Both("{} is using it", "{} está usando");
 
-fn why(problem: &Problem, language: Language) -> Text<64> {
-    let words = match &problem.refused {
-        Some(Refused::Busy(who)) if !who.as_str().is_empty() => {
-            return fill(USED_BY.of(language), &[&who.as_str()]);
-        }
+/// What happened, and what the part itself said, or what to do about it.
+fn why(problem: &Problem, language: Language) -> (Both, Text<64>) {
+    let said = match &problem.refused {
+        Some(Refused::Busy(who)) if !who.as_str().is_empty() => fill(USED_BY.of(language), &[&who.as_str()]),
         Some(Refused::Wrong(Wrong { what, measured, expected })) => {
             let number = |number: &u32| Text::<12>::from_format(format_args!("{number:02X}"));
             let (measured, expected) = (number(measured), number(expected));
-            return fill(WRONG.of(language), &[&what.as_str(), &measured.as_str(), &expected.as_str()]);
+            fill(WRONG.of(language), &[&what.as_str(), &measured.as_str(), &expected.as_str()])
         }
-        Some(Refused::NoFiveVolts) => NO_FIVE_VOLTS,
-        Some(Refused::Stuck) => STUCK,
-        _ => said(problem.code),
+        Some(Refused::NoFiveVolts) => Text::of(NO_FIVE_VOLTS.of(language)),
+        Some(Refused::Stuck) => Text::of(STUCK.of(language)),
+        _ => {
+            let (heading, body) = advice(problem.code);
+            return (heading, Text::of(body.of(language)));
+        }
     };
-    Text::of(words.of(language))
+    (FAILED, said)
 }
 
-fn said(code: ProblemCode) -> Both {
+/// What happened, and what to do about it.
+const fn advice(code: ProblemCode) -> (Both, Both) {
     match code {
-        ProblemCode::NotFound => NOT_HERE,
-        ProblemCode::Busy => IN_USE,
-        ProblemCode::TooManyOpen => common::TOO_MANY,
-        ProblemCode::Unsupported => CANNOT,
-        _ => NO_ANSWER,
+        ProblemCode::NotFound => {
+            (Both("Not in this version", "Não nesta versão"), Both("It comes in a later one", "Vem em uma próxima"))
+        }
+        ProblemCode::Busy => (
+            Both("Something else uses it", "Outra coisa está usando"),
+            Both("Close it and try again", "Feche e tente de novo"),
+        ),
+        ProblemCode::TooManyOpen => (Both("It does not open", "Não abre"), common::TOO_MANY),
+        ProblemCode::Unsupported => (Both("This device cannot do it", "Este aparelho não faz isso"), Both("", "")),
+        _ => (
+            Both("It does not answer", "Não responde"),
+            Both("Turn the Flipper off and on", "Desligue e ligue o Flipper"),
+        ),
     }
 }
 
@@ -118,11 +125,11 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
             }
             return;
         };
-        let why = why(problem, sight.language());
-        let said = icon(Icon::Warning, sight.say(FAILED), why.as_str());
-        let action = Some(oxiflipper_design::Action::press(sight.say(GOT_IT)));
+        let (heading, body) = why(problem, sight.language());
+        let said = icon(Icon::Warning, sight.say(heading), body.as_str());
+        let action = area.can_try_again().then(|| oxiflipper_design::Action::press(sight.say(common::TRY_AGAIN)));
         let content = oxiflipper_design::Content::Message(said);
-        to.view("problem", &View { action, ..View::new(sight.say(TITLE), content) });
+        to.view("problem", &View { action, ..View::new(sight.say(area.place.title()), content) });
     }
 
     fn touch(&self, area: &mut Diagnostics, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
@@ -132,6 +139,10 @@ impl<S: Scenes> Door<Diagnostics> for Part<S> {
                 return Change::Stay.into();
             }
             area.problem = None;
+            if is_ok {
+                (area.is_over, area.limit) = (false, None);
+                return Change::Returned.into();
+            }
             // There is nothing to see on a screen that only shows what could not be read.
             return if area.is_over { area.back(around) } else { Change::Returned.into() };
         }

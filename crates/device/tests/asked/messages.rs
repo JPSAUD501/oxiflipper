@@ -576,4 +576,18 @@ fn an_archive_is_unpacked_with_one_answer_and_closed_whatever_happens() {
         assert_eq!(desk.ask(id, asked.clone()), answer, "{asked:?}");
         assert!(!desk.files.is_unpacking(), "{asked:?}");
     }
+    assert_eq!(desk.files.unpacked_into(), Some("/out".into()));
+}
+
+#[test]
+fn a_card_unpacks_one_archive_at_a_time() {
+    let mut desk = Desk::new(empty_card());
+    desk.files.save("good.tar", b"folder/\nfolder/file.txt\n");
+    let programs = [desk.connect(), desk.connect()];
+    let main = Main { command_id: 9, content: Some(unpack("/ext/good.tar", "/ext/out")), ..Default::default() };
+    for id in programs {
+        desk.link.get_mut().feed(id, &main.encode_length_delimited_to_vec());
+    }
+    let answers = programs.map(|id| desk.received(id)[0].command_status());
+    assert_eq!(answers, [Status::Ok, Status::ErrorStorageAlreadyOpen]);
 }

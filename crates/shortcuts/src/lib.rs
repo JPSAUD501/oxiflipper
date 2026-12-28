@@ -84,17 +84,20 @@ pub const TECHNICAL: [Place; 6] = [
 ];
 
 /// The pages of Settings. Each has its icon wherever it is put, so that "Sub-GHz" the page is not taken for the radio.
-pub const PAGES: [Place; 17] = [
+pub const PAGES: [Place; 20] = [
     place("settings.display", Both("Display", "Tela"), Icon::Settings),
     place("settings.sound", Both("Sound", "Som"), Icon::Settings),
     place("settings.lock", Both("Lock", "Bloqueio"), Icon::Settings),
     place("settings.home", Both("Home", "Início"), Icon::Settings),
-    place("settings.line", Both("Status line", "Linha de estado"), Icon::Settings),
+    place("settings.line", Both("Top bar", "Barra do topo"), Icon::Settings),
     place("settings.dolphin", Both("Dolphin", "Golfinho"), Icon::Settings),
     place("look", Both("Look", "Visual"), Icon::Settings),
     place("look.animations", Both("Animations", "Animações"), Icon::Settings),
     place("look.light", Both("Color light", "Cor da luz"), Icon::Settings),
     place("settings.card", Both("SD card", "Cartão SD"), Icon::Settings),
+    place("settings.card.details", Both("Free space", "Espaço livre"), Icon::SdCard),
+    place("settings.card.speed", Both("SD card speed", "Velocidade SD"), Icon::SdCard),
+    place("settings.card.format", Both("Format the card", "Formatar cartão"), Icon::SdCard),
     place("settings.clock", Both("Clock", "Relógio"), Icon::Settings),
     place("settings.battery", Both("Battery", "Bateria"), Icon::Settings),
     place("connection", Both("Connection", "Conexão"), Icon::Settings),
@@ -121,8 +124,8 @@ pub const REMOTES: [Place; 11] = [
 
 /// What ends the lists of remotes and of cards: more to do with them, without one that is saved.
 pub const TOOLS: [Place; 2] = [
-    place("infrared.universal", Both("Universal", "Universal"), Icon::Remote),
-    place("rfid.tools", Both("Card tools", "Mais usos"), Icon::Tools),
+    place("infrared.universal", Both("Universal remote", "Controle universal"), Icon::Remote),
+    place("rfid.tools", Both("Card tools", "Ferramentas"), Icon::Tools),
 ];
 
 /// All of them, in the order in which a person looks for them.

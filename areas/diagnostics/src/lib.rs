@@ -13,6 +13,7 @@ mod body;
 pub mod card;
 mod display;
 mod fields;
+mod health;
 mod infrared;
 mod inside;
 pub mod job;
@@ -37,6 +38,7 @@ use oxiflipper_ui::{
 use page::{Page, Then};
 use part::{Own, Reach, Scenes};
 
+pub use health::Health;
 pub use infrared::Held;
 pub use work::{Bytes, Exchange, Found, Heard, Lamp, Melody, What, Work};
 
@@ -116,6 +118,14 @@ macro_rules! places {
                 }
             }
 
+            /// What its screen is about.
+            const fn title(self) -> Both {
+                match self {
+                    Self::Start => TITLE,
+                    $($(Self::$place => $words,)*)*
+                }
+            }
+
             /// As others know it.
             const fn whole_name(self) -> &'static str {
                 match self {
@@ -179,6 +189,7 @@ macro_rules! places {
 use body::{Battery, Keys, Light, Sound, Vibration};
 use display::{Display, Speed};
 use fields::{Nfc, Rfid};
+use health::Problems;
 use infrared::{Pin, Signals};
 use inside::{Live, Log, Memory, Registers, Tasks};
 use radios::{Bluetooth, Subghz};
@@ -194,16 +205,17 @@ places! {
         Sleep = "sleep" Both("Light sleep", "Sono leve"), from Start 1, Warning = |_, _, _: &_| Warning::sleep();
         Needed = "needed" Both("Only in debug mode", "Só no modo de depuração"), from Start 0,
             Warning = |_, about: &str, _: &_| Warning::needed(about);
-        Log = "log" inside::LOG, from Start 2, Log = |row, _, _: &_| Log::new(row);
+        Problems = "problems" health::PROBLEMS, from Start 2, Problems = |_, _, _: &_| Problems::new();
+        Log = "log" inside::LOG, from Start 3, Log = |row, _, _: &_| Log::new(row);
         Live = "log.live" inside::SEE_IT, from Log 5, Live = |_, _, _: &_| Live::new();
-        Memory = "memory" inside::MEMORY, from Start 3, Memory = |row, _, _: &_| Memory::new(row);
+        Memory = "memory" inside::MEMORY, from Start 4, Memory = |row, _, _: &_| Memory::new(row);
         Track = "memory.track" inside::TRACK, from Memory 5, Warning = |_, _, _: &_| Warning::track();
-        Registers = "registers" inside::REGISTERS, from Start 3, Registers = |_, _, _: &_| Registers::new();
-        Tasks = "tasks" inside::TASKS, from Start 4, Tasks = |row, _, _: &_| Tasks::new(row);
-        Samples = "samples" samples::SAMPLES, from Start 5, Links = |row, _, _: &_| Links::new(Lists::Samples, row);
+        Registers = "registers" inside::REGISTERS, from Start 4, Registers = |_, _, _: &_| Registers::new();
+        Tasks = "tasks" inside::TASKS, from Start 5, Tasks = |row, _, _: &_| Tasks::new(row);
+        Samples = "samples" samples::SAMPLES, from Start 6, Links = |row, _, _: &_| Links::new(Lists::Samples, row);
         Texts = "samples.box" samples::TEXTS, from Samples 0, Texts = |_, _, _: &_| Texts::new();
         Pages = "samples.page" samples::PAGES, from Samples 1, Pages = |_, _, _: &_| Pages::new();
-        Device = "device" body::DEVICE, from Start 6, Links = |row, _, _: &_| Links::new(Lists::Device, row);
+        Device = "device" body::DEVICE, from Start 7, Links = |row, _, _: &_| Links::new(Lists::Device, row);
         Keys = "keys" body::KEYS, from Device 0, Keys = |_, _, _: &_| Keys::new();
         Display = "display" display::DISPLAY, from Device 1,
             Display = |_, _, around: &Around<'_, '_, Options>| Display::new(around.options);
@@ -214,15 +226,15 @@ places! {
         Battery = "battery" body::BATTERY, from Device 6, Battery = |_, _, _: &_| Battery::new();
     }
     Reach asks ask::reach [RadioListen, RadioSend, InfraredTest, FieldSet, UsbLook, UsbSet, CardFollow] {
-        Radios = "radios" radios::RADIOS, from Start 7, Links = |row, _, _: &_| Links::new(Lists::Radios, row);
+        Radios = "radios" radios::RADIOS, from Start 8, Links = |row, _, _: &_| Links::new(Lists::Radios, row);
         Subghz = "subghz" radios::SUBGHZ, from Radios 0, Subghz = |row, _, _: &_| Subghz::new(row);
         Bluetooth = "bluetooth" radios::BLUETOOTH, from Radios 1, Bluetooth = |_, _, _: &_| Bluetooth::new();
         Pin = "infrared.pin" infrared::ON_PIN, from Radios 2, Pin = |_, _, _: &_| Pin::new();
         Rfid = "rfid" fields::RFID, from Radios 3, Rfid = |_, _, _: &_| Rfid::new();
         Nfc = "nfc" fields::NFC, from Radios 4, Nfc = |_, _, _: &_| Nfc::new();
         Infrared = "infrared" infrared::SIGNALS, from Radios 5, Signals = |_, _, _: &_| Signals::new();
-        Usb = "usb" usb::USB, from Start 8, Usb = |row, _, _: &_| Usb::new(row);
-        Card = "usb.card" usb::CARD, from Usb 8, SmartCard = |_, _, _: &_| SmartCard::new(Slot::Empty);
+        Usb = "usb" usb::USB, from Start 9, Usb = |row, _, _: &_| Usb::new(row);
+        Card = "usb.card" usb::CARD, from Usb 9, SmartCard = |_, _, _: &_| SmartCard::new(Slot::Empty);
     }
 }
 
@@ -304,6 +316,12 @@ impl Diagnostics {
         S::page(&self.screen)?.what()
     }
 
+    /// Whether OK on a problem looks once more. What a person started is off by then, and only its own key starts it.
+    fn can_try_again(&self) -> bool {
+        let code = self.problem.as_ref().map(|problem| problem.code);
+        self.is_over && !matches!(code, None | Some(ProblemCode::NotFound | ProblemCode::Unsupported))
+    }
+
     /// Lets the page do something, and begins what it wants after that, when that is another thing. A page of the other part
     /// does nothing.
     fn act<S: Scenes, T>(&mut self, nothing: T, act: impl FnOnce(&mut dyn Page) -> T) -> T {
@@ -378,23 +396,26 @@ impl Area for Diagnostics {
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
-        let mut give = |words, place, screen, problem| {
-            give(words, Self { place, root: place, screen, limit: None, is_over: false, refused: None, problem });
+        let mut give = |words, place, screen, problem: Option<Problem>| {
+            let is_over = problem.is_some();
+            give(words, Self { place, root: place, screen, limit: None, is_over, refused: None, problem });
         };
         let wrong = Wrong { what: Text::of("CC1101 SYNC1"), measured: 0xFF, expected: 0xD3 };
         let problems = [
             ("", ProblemCode::Failed, None),
+            ("in-use", ProblemCode::Busy, None),
+            ("in-use-by", ProblemCode::Busy, Some(Refused::Busy(Text::of("Infrared")))),
             ("not-here", ProblemCode::NotFound, None),
-            ("in-use", ProblemCode::Busy, Some(Refused::Busy(Text::of("Infrared")))),
+            ("cannot", ProblemCode::Unsupported, None),
             ("wrong", ProblemCode::Failed, Some(Refused::Wrong(wrong))),
             ("stuck", ProblemCode::Failed, Some(Refused::Stuck)),
         ];
         for (words, code, refused) in problems {
-            let start = Screen::Start(start::Start::new(0));
-            give(words, Place::Start, start, Some(Problem { code, refused }));
+            give(words, Place::Battery, Screen::Battery(Battery::new()), Some(Problem { code, refused }));
         }
         let mut give = |words, place, screen| give(words, place, screen, None);
         start::scenes(&mut give);
+        health::scenes(&mut give);
         inside::scenes(&mut give);
         samples::scenes(&mut give);
         body::scenes(&mut give);

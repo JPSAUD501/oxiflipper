@@ -37,7 +37,10 @@ async fn run(choices: &'static Choices, keeper: &'static Keeper, mut desk: OwnDe
         news = if let Seen::Ready { serial } = news {
             // A card that goes ends what was read of it, and the next one is read from the start.
             match select(listener.next(), read(serial, choices, &mut desk, country)).await {
-                Either::First(news) => news,
+                Either::First(news) => {
+                    choices.card_is_gone();
+                    news
+                }
                 Either::Second(never) => never,
             }
         } else {

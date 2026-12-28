@@ -4,8 +4,9 @@
 //!
 //! - [`Play`] says what is to play, as a value that the work of an area has in it.
 //! - [`play`] does it: it picks an animation, reads its pictures ahead and knows when each is due.
-//! - [`Act`] is what the screen has of it: the picture that shows, the next one, and what the dolphin says. It hears of
-//!   both in a [`Piece`] at a time.
+//! - [`Act`] is what the screen has of it: the picture that shows, and what the dolphin says. It hears of both in a
+//!   [`Piece`] at a time, and of the next [`Picture`], which is only there while something plays.
+//! - [`Ours`] is the dolphin of the firmware, for when nothing plays.
 //!
 //! What the files say and which animation may play is in `oxiflipper-packs`.
 
@@ -13,13 +14,16 @@
 #![forbid(unsafe_code)]
 
 mod act;
+mod camera;
+mod ours;
 mod play;
 
 use oxiflipper_design::Text;
-use oxiflipper_packs::{Bubble, Conditions, Entry, LONGEST_PACK_NAME, Pace, Size, Stood};
+use oxiflipper_packs::{Bubble, Conditions, Entry, Form, LONGEST_PACK_NAME, Pace, Size, Stood};
 use oxiflipper_stays::Stays;
 
-pub use act::{Act, balloon, balloon_size};
+pub use act::{Act, Picture, balloon, balloon_size};
+pub use ours::{Does, Hour, Ours, Says, Thing, World};
 pub use play::{Bench, Tools, play};
 
 /// The name of an animation, which is its folder.
@@ -30,6 +34,8 @@ pub type Name = Text<{ Entry::LONGEST_NAME }>;
 pub struct Play {
     /// The folder of the theme, and empty for the original.
     pub theme: Text<{ LONGEST_PACK_NAME }>,
+    /// How the display is held. An animation without pictures for that plays with those that it has.
+    pub form: Form,
     pub pace: Pace,
     pub conditions: Conditions,
     /// It goes up with each key, because each one plays the active part.
@@ -42,9 +48,9 @@ pub struct Play {
 
 impl PartialEq for Play {
     fn eq(&self, other: &Self) -> bool {
-        let Self { theme, pace, conditions, pressed, others, goes_on: _ } = self;
+        let Self { theme, form, pace, conditions, pressed, others, goes_on: _ } = self;
         let numbers = (*pressed, *others) == (other.pressed, other.others);
-        (theme, pace, conditions) == (&other.theme, &other.pace, &other.conditions) && numbers
+        (theme, form, pace, conditions) == (&other.theme, &other.form, &other.pace, &other.conditions) && numbers
     }
 }
 
@@ -64,8 +70,9 @@ pub enum Piece {
     Begins(Name),
     /// None can be read, so the dolphin of the firmware shows.
     Stands,
-    /// How large the next picture is. Its dots come after this.
-    Size(Size),
+    /// How large the next picture is, how one holds the display for it, and whether it stays as it is on a dark display.
+    /// Its dots come after this.
+    Size { size: Size, form: Form, stays: bool },
     /// A part of the next picture, as a [`Drawing`](oxiflipper_design::Drawing) has it. `at` is counted in parts.
     Dots { at: u8, dots: [u8; Self::DOTS] },
     /// What the dolphin says next.

@@ -4,19 +4,16 @@
 
 use core::task::{Context, Poll, ready};
 
-use oxiflipper_cc1101::{Direct, Frequency, Law, Limits as Bounds, Path as Route, Preset as Settings, Refusal, Station, Trouble};
+use oxiflipper_cc1101::{Direct, Frequency, Law, Path as Route, Preset as Settings, Refusal, Station, Trouble};
 use oxiflipper_design::Text;
 use oxiflipper_ports::{
-    Heard, Late, Limits, Permit, Piece,
+    Copies, Heard, Late, Limits, Permit, Piece,
     bench::{Air, Path, Refused, Sample, Says, Subghz, Wave, Wrong},
 };
 use oxiflipper_signal::{Carrier, Pulse};
 use oxiflipper_subghz::{SILENCE, TrialCounter, TrialSignal};
 
-use crate::{
-    ports::radio::half::Side,
-    radios::outside::Problem,
-};
+use crate::{ports::radio::half::Side, radios::outside::Problem};
 
 /// In microseconds. It is longer than any test, and a carrier has to be one pulse: a pin that is high goes on only when
 /// what comes after it is known.
@@ -89,7 +86,7 @@ impl<'r> Radio<'r> {
         self.rest();
         let Wave::Subghz { kilohertz, radio, says } = *wave else { return Err(Refused::Unsupported) };
         let frequency = Frequency::new(kilohertz.saturating_mul(1000)).ok_or(Refused::Unsupported)?;
-        let to = Station { preset: Settings::AM650, frequency };
+        let to = Station::new(Settings::AM650, frequency);
         if let Subghz::Inside(path) = radio {
             self.side.through(Some(match path {
                 Path::Isolated => Route::Isolated,
@@ -98,13 +95,13 @@ impl<'r> Radio<'r> {
                 Path::Mhz868 => Route::High,
             }));
         }
-        self.side.tune(&to, false).map_err(refused)?;
+        self.side.tune(&to, Copies::default()).map_err(refused)?;
         Ok((to, says))
     }
 
     /// Why a test that went on does not any more. The chip says so when it has to go there once more.
     fn broken(&mut self, to: &Station<Direct>) -> Refused {
-        match self.side.tune(to, false) {
+        match self.side.tune(to, Copies::default()) {
             Ok(()) => Refused::Stuck,
             Err(trouble) => refused(trouble),
         }
@@ -136,7 +133,7 @@ impl Air for Radio<'_> {
             }
             Says::Code { key } => Signal::Packets(TrialSignal::endless(key).map_err(|_| Refused::Unsupported)?),
         };
-        self.law.allows(to.frequency, Bounds::Region).map_err(|refusal| refused(Trouble::Refused(refusal)))?;
+        self.law.allows(to.frequency, Limits::Region).map_err(|refusal| refused(Trouble::Refused(refusal)))?;
         self.side.emitter(Limits::Region).start(Carrier { frequency: hertz, duty: 1_000_000 });
         let pulses = [Pulse::low(0); AT_ONCE];
         self.does = Does::Sends(Sends { to, signal, pulses, waiting: 0..0, is_whole: false });

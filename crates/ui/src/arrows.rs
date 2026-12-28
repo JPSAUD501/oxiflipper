@@ -3,9 +3,10 @@
 //! What the arrows open from the screen of the dolphin, and what else the person has at home.
 
 use oxiflipper_design::{Key, Text};
+use oxiflipper_stays::Stays;
 
 use crate::{
-    dolphin::Dolphin,
+    dolphin::{Dolphin, Group},
     favorites::{Favorites, Target},
     look::Digest,
 };
@@ -45,7 +46,7 @@ impl Arrow {
     }
 }
 
-#[derive(Clone)]
+#[derive(Clone, Stays)]
 pub struct Arrows {
     targets: [Option<Target>; Arrow::ALL.len()],
     is_new: bool,
@@ -77,6 +78,15 @@ impl Arrows {
         }
     }
 
+    /// What was at `from` is at `to` now, with all that is in it.
+    pub fn moved(&mut self, from: &str, to: &str) {
+        for target in self.targets.iter_mut().flatten() {
+            if let Some(there) = target.moved(from, to) {
+                (*target, self.is_new) = (there, true);
+            }
+        }
+    }
+
     pub fn reset(&mut self) {
         for (target, arrow) in self.targets.iter_mut().zip(Arrow::ALL) {
             *target = arrow.first();
@@ -98,10 +108,12 @@ impl Arrows {
 }
 
 /// What the person has at home, beside the favorites.
-#[derive(Default)]
+#[derive(Default, Stays)]
 pub struct AtHome {
     /// The rows of the main menu. Until its file is read, the menu is as it comes.
     pub menu: Favorites,
     pub arrows: Arrows,
     pub dolphin: Dolphin,
+    /// Something of this group was saved, and nobody looked yet whether it is the first one.
+    pub saved: Option<Group>,
 }

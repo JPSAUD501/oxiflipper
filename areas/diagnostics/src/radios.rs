@@ -356,6 +356,7 @@ impl Page for Subghz {
         let packets = self.air.count();
         let code = Text::<12>::from_format(format_args!("{:08X}", self.code));
         let frequency = Text::<12>::from_format(format_args!("{}", decimal(self.kilohertz, 3, sight.language())));
+        let misfit: Text<32> = fill(sight.say(Both("for {} MHz", "para {} MHz")), &[&(self.kilohertz / 1000)]);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let choice = |name: Both, now: &str, show: &mut dyn FnMut(Row<'_>)| {
                 show(Row::new(sight.say(name), change).detail(Detail::Choice(now.into())));
@@ -397,9 +398,9 @@ impl Page for Subghz {
                         Some(bench::Path::Mhz433) => Both("433 MHz", "433 MHz"),
                         Some(bench::Path::Mhz868) => Both("868 MHz", "868 MHz"),
                     };
-                    choice(Both("Path", "Antena"), sight.say(now), show);
+                    choice(Both("Antenna", "Antena"), sight.say(now), show);
                 }
-                SubghzRow::Misfit => show(Row::fact(sight.say(Both("Does not fit", "Não combina")), "")),
+                SubghzRow::Misfit => show(Row::fact(sight.say(Both("Not made", "Não serve")), misfit.as_str())),
                 SubghzRow::Radio => {
                     let now = if self.is_outside { Both("Outside", "Externo") } else { Both("Inside", "Interno") };
                     choice(Both("Radio", "Rádio"), sight.say(now), show);
@@ -686,7 +687,7 @@ impl Page for Bluetooth {
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         match (&self.stack, &self.user) {
             (None, _) => {
-                let looking = sight.say(Both("Looking", "Olhando"));
+                let looking = sight.say(Both("Checking the radio", "Conferindo o rádio"));
                 return to.view("bluetooth", &View::new(sight.say(CANNOT_TEST), Content::Loading(looking)));
             }
             (Some(Stack { is_full: false, version: [major, minor, patch] }), _) => {

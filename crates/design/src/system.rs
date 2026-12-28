@@ -5,31 +5,36 @@
 //! Back, and a permission is given by the firmware itself.
 
 use crate::{
-    Drawing, Icon,
-    action::{Action, Foot, ROW, filled},
-    brand::MARK,
-    canvas::{Area, Canvas},
+    Drawing, Icon, Key,
+    action::{Action, Foot, ROW},
+    canvas::{Area, Canvas, Motion},
+    cover, drawing,
     frame::{Fit, Ink},
+    glide::{Part, SLIDES},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
-    motion::{self, STEP},
-    numerals::{NUMERAL_HEIGHT, numerals_width},
-    signal::{Color, Light, Pattern},
+    message::{AIR, Scale, above},
+    motion::STEP,
+    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
+    opening,
+    signal::{Color, LONG, Light, Pattern, SHORT},
     status::Status,
+    tone::{HOME, LOW, Tone},
 };
 
 /// What a [`Prompt`] looks and feels like when it comes up. It is not one of the signals a mod can give.
 pub const ASKING: Pattern = Pattern {
     color: Color::White,
     light: Light::Steady,
-    vibration: &[80, 80, 280],
-    tones: &[(1319, 150)],
+    vibration: &[SHORT, 80, LONG],
+    // It goes up and stays there, as a question does.
+    tones: &[Tone::new(LOW, 60), Tone::rest(80), Tone::new(LOW, 80).slides(HOME), Tone::new(HOME, 200).fades(20)],
     insists: false,
 };
 
 /// A key of a remote gave one command. The finger felt it already, so there is only a light, and it stays on while the
 /// key repeats.
 pub const COMMAND: Pattern =
-    Pattern { color: Color::Purple, light: Light::Once(&[150]), vibration: &[], tones: &[], insists: false };
+    Pattern { color: Color::Purple, light: Light::Once(&[300]), vibration: &[], tones: &[], insists: false };
 
 /// Who asks. The firmware knows it, and each has its own picture, so that a mod called "github.com" is still a mod.
 #[derive(Clone, Copy)]
@@ -77,11 +82,6 @@ impl Prompt<'_> {
             Who::Cable(words) => (Icon::Usb, words, "", ""),
         };
         let has_name = !matches!(self.who, Who::Cable(_));
-        let edge = (BAND - Icon::SIZE) / 2;
-        canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
-        canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
-        canvas.fill(band, Ink::Flip);
-
         let action = Some(self.yes.commits());
         let foot = Foot {
             action,
@@ -101,23 +101,47 @@ impl Prompt<'_> {
         if [named, self.what].iter().any(|text| text.split(char::is_whitespace).any(str::is_empty)) {
             canvas.worsen(Fit::Broken);
         }
-        let mut room = area.inset(3, 2);
+        let portrait = canvas.is_portrait();
+        let mut room = area.inset(if portrait { 2 } else { 3 }, 2);
+        let (align, weight) =
+            (if portrait { Align::Center } else { Align::Left }, if has_name { Weight::Regular } else { Weight::Bold });
+        let label = Label { text: who, rule: Rule::Identity };
+        let least = if digits.is_empty() { 0 } else { NUMERAL_HEIGHT + 3 };
+        let above_name = count_lines(words, room.width, weight);
+        let what = count_lines(self.what, room.width, Weight::Regular);
+        // Who asks has the lines that what they get leaves.
+        let most = ((room.height - least) / LINE - above_name - what).max(1);
+        let name_weight = label.weight(room.width, most);
+        let name = label.lines_up_to(most, room.width, name_weight);
         if !digits.is_empty() {
             // At arm's length, to be compared with another display.
-            let place = room.take_bottom(NUMERAL_HEIGHT + 3).center(numerals_width(digits), NUMERAL_HEIGHT);
-            canvas.write_numerals(digits, place.x, place.y);
+            let left = room.height - (above_name + name + what) * LINE - 3;
+            let size = if portrait { Size::for_room(digits, room.width, left) } else { Size::Plain };
+            let (wide, tall) = size.of(digits);
+            let place = room.take_bottom(tall + 3).center(wide, tall);
+            canvas.write_number(digits, size, canvas.width(), place.y);
             canvas.aim(digits);
         }
-        let weight = if has_name { Weight::Regular } else { Weight::Bold };
-        let taken = canvas.write_lines(words, room, Align::Left, weight);
+        // Upright there is room to see from afar who asks.
+        let left = room.height - (above_name + name + what) * LINE;
+        let large = if portrait { Scale::over(left, Scale::icon) } else { None };
+        let edge = (BAND - Icon::SIZE) / 2;
+        if let Some((scale, left)) = large {
+            canvas.draw(Icon::Shield.drawing(), (band.width - Icon::SIZE) / 2, band.y + edge);
+            let top = room.y + above(left);
+            scale.draw(canvas, icon.drawing(), (canvas.width() - scale.icon()) / 2, top);
+            room.take_top(above(left) + scale.icon() + AIR);
+        } else {
+            canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
+            canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
+        }
+        canvas.fill(band, Ink::Flip);
+
+        let taken = canvas.write_lines(words, room, align, weight);
         room.take_top(taken * LINE);
-        // Who asks has the lines that what they get leaves.
-        let what = count_lines(self.what, room.width, Weight::Regular);
-        let name = Area { height: (room.height / LINE - what).max(1) * LINE, ..room };
-        let label = Label { text: who, rule: Rule::Identity };
-        let taken = canvas.write_lines(label, name, Align::Left, label.weight(name.width, name.height / LINE));
+        let taken = canvas.write_lines(label, Area { height: most * LINE, ..room }, align, name_weight);
         room.take_top(taken * LINE);
-        canvas.write_lines(self.what, room, Align::Left, Weight::Regular);
+        canvas.write_lines(self.what, room, align, Weight::Regular);
         canvas.aim(words);
         canvas.aim_at_name(named);
         canvas.aim(self.what);
@@ -125,22 +149,26 @@ impl Prompt<'_> {
     }
 }
 
-pub use crate::motion::{CLOSING, START};
+pub use crate::{
+    cover::Moon,
+    opening::{CLOSING, CROSSING, HELLO, START, cross, say_hello},
+};
 
 /// What the display shows while the device starts, for [`START`].
 pub fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
-    motion::draw_start(canvas, age);
+    opening::draw_start(canvas, age);
 }
 
 /// Closes the picture that is there, as the device goes off. After [`CLOSING`] there is nothing left of it.
 pub fn close(canvas: &mut Canvas<'_>, age: u32) {
-    motion::close(canvas, age);
+    opening::close(canvas, age);
 }
 
 /// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
 /// They are left out where they would touch something of the picture, so no letter and no icon is harder to read.
 pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
     let (right, bottom) = (canvas.width() - 1, canvas.height() - 1);
+    canvas.moves(STEP - now % STEP);
     for (x, y) in dashes(canvas.width(), canvas.height(), now) {
         let touches = (y - 1..=y + 1)
             .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
@@ -165,7 +193,9 @@ pub fn draw_lent(canvas: &mut Canvas<'_>, picture: &Drawing<'_>) {
     ] {
         canvas.fill(edge, Ink::Clear);
     }
-    for (x, y) in dashes(width, height, canvas.moment().now) {
+    let now = canvas.moment().now;
+    canvas.moves(STEP - now % STEP);
+    for (x, y) in dashes(width, height, now) {
         canvas.dot(x, y, Ink::Dark);
     }
 }
@@ -194,48 +224,71 @@ pub struct Lock<'a> {
     pub date: &'a str,
     /// What the person should know before opening it, without what it is about: anyone can read it. Empty for nothing.
     pub note: &'a str,
-    /// How to open it. Empty where nothing opens it from here, and where the person knows.
+    /// What Back does, which is the only key that does something. Empty where nothing opens it from here, and where the
+    /// person knows.
     pub hint: &'a str,
+    /// Back has to stay down for that.
+    pub is_held: bool,
     pub status: Option<Status<'a>>,
-    /// What goes on behind the words: over the whole display, and upright over all that is above them. Our mark is there
-    /// without it.
+    /// What goes on behind the words: over the whole display, and upright over all that is above them. Without
+    /// it our dolphin is there, asleep.
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
+    pub moon: cover::Moon,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
+    /// How long ago a key was tried that does nothing here. The hint is dark and
+    /// nods, because it says which one does.
+    pub tried_for: Option<u32>,
 }
+
+/// Beside the mark of Back, for one that has to stay down: the track of a held OK.
+const TRACK: Drawing = drawing!("#####" "#...#" "#####");
 
 impl Lock<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
+        // Between the time and the words. Over a picture there is less, or the line around them leaves no room for the date,
+        // and upright, or the dolphin lies on the time.
+        let air = if self.behind.is_some() || portrait { 3 } else { 5 };
         let whole = canvas.area();
         let mut area = whole;
         if self.status.is_some() {
             area.take_top(LINE);
         }
+        let foot = (!self.hint.is_empty()).then(|| area.take_bottom(1 + ROW));
         // Upright there is no room beside the seconds for the sign of a clock that is only about right.
         let clock = Some(self.time).filter(|time| numerals_width(time) <= whole.width - 2);
         let numerals = clock.unwrap_or(self.time.trim_start_matches('~'));
-        // "AM" is after the time, or under it when there is no room for that.
-        let (time, half) = (numerals_width(numerals), Weight::Bold.width(self.half));
-        let is_beside = time + 3 + half <= whole.width - 2;
-        let time = if is_beside && !self.half.is_empty() { time + 3 + half } else { time };
-        let clock = if self.time.is_empty() { 0 } else { NUMERAL_HEIGHT + 5 + if is_beside { 0 } else { LINE } };
+        let (plain, half) = (numerals_width(numerals), Weight::Bold.width(self.half));
         if !portrait {
             // A time with its seconds needs more room than the dolphin does.
-            area.take_left(56.min(whole.width - time - 2));
+            let is_beside = plain + 3 + half <= whole.width - 2 && !self.half.is_empty();
+            let time = if is_beside { plain + 3 + half } else { plain };
+            area.take_left(56.min(whole.width - time - 2).max(0));
         }
-        let words = [(self.date, Weight::Regular), (self.note, Weight::Bold), (self.hint, Weight::Regular)];
+        let words = [(self.date, Weight::Regular), (self.note, Weight::Bold)];
         // Over a picture they have a line around them.
         let edge = if self.behind.is_some() { 4 } else { 0 };
-        let heights = words.map(|(words, weight)| count_lines(words, area.width - 2, weight) * LINE);
-        // What the person should know, and how to open it, come before the date.
-        let heights = match heights {
-            [date, note, hint] if clock + date + note + hint > area.height - edge => [0, note, hint],
-            heights => heights,
+        let [date, note] = words.map(|(words, weight)| count_lines(words, area.width - 2, weight) * LINE);
+        // Upright, the time is as large as it can be, because it is what is read from afar. A picture behind it needs
+        // that room to be seen.
+        let size = if portrait && self.behind.is_none() {
+            let under = if self.half.is_empty() { 0 } else { LINE };
+            Size::for_room(numerals, area.width - 2, area.height - air - under - note)
+        } else {
+            Size::Plain
         };
-        let tall = clock + heights.iter().sum::<i32>();
+        let (_, digits) = size.of(numerals);
+        // "AM" is after the time, or under it when there is no room for that.
+        let is_beside = size == Size::Plain && plain + 3 + half <= whole.width - 2;
+        let time = if is_beside && !self.half.is_empty() { plain + 3 + half } else { plain };
+        let under = if is_beside || self.half.is_empty() { 0 } else { LINE };
+        let clock = if self.time.is_empty() { 0 } else { digits + under + air };
+        // What the person should know comes before the date.
+        let date = if clock + date + note > area.height - edge { 0 } else { date };
+        let tall = clock + date + note;
         let y = if portrait {
-            76.min(whole.height - tall - edge.min(1))
+            76.min(area.bottom() - tall - 1 - edge.min(1))
         } else {
             area.y + edge.min(3) + (area.height - edge - tall) / 2
         };
@@ -247,37 +300,84 @@ impl Lock<'_> {
             canvas.fill(ground, Ink::Clear);
             canvas.outline(ground);
         } else {
-            let picture = if portrait { Area { height: y, ..whole } } else { Area { width: 56, ..whole } };
-            let mark = picture.center(MARK.width(), MARK.height());
-            canvas.draw(&MARK, if portrait { mark.x } else { mark.x.min(area.x - MARK.width()) }, mark.y);
+            // The line at the top is over it when the display is upright, and beside it when it is not.
+            let picture = if portrait {
+                Area { height: y, ..whole }
+            } else {
+                Area { width: area.x, height: area.bottom(), ..whole }
+            };
+            cover::draw(&mut canvas.part(picture), if portrait { area.y } else { 0 }, self.moon);
         }
         if let Some(status) = &self.status {
             status.draw_over(canvas);
         }
-        let left = place.x + (place.width - time) / 2;
-        canvas.write_numerals_within(numerals, left, y, if is_beside { time } else { place.width });
-        if !self.time.is_empty() && is_beside {
-            canvas.write(self.half, left + time, y + NUMERAL_HEIGHT - 7, Align::Right, Weight::Bold);
-        } else if !self.time.is_empty() {
-            canvas.write(self.half, whole.width / 2, y + NUMERAL_HEIGHT + 3, Align::Center, Weight::Bold);
+        if size == Size::Plain {
+            let left = place.x + (place.width - time) / 2;
+            canvas.write_numerals_within(numerals, left, y, if is_beside { time } else { place.width });
+            if !self.time.is_empty() && is_beside {
+                canvas.write(self.half, left + time, y + digits - 7, Align::Right, Weight::Bold);
+            }
+        } else {
+            canvas.write_number(numerals, size, whole.width, y);
+        }
+        if !self.time.is_empty() && !is_beside {
+            canvas.write(self.half, whole.width / 2, y + digits + 3, Align::Center, Weight::Bold);
         }
         place.take_top(clock);
-        for ((words, weight), height) in words.into_iter().zip(heights).filter(|(_, height)| *height > 0) {
+        for ((words, weight), height) in words.into_iter().zip([date, note]).filter(|(_, height)| *height > 0) {
             canvas.write_lines(words, place.take_top(height).inset(1, 0), Align::Center, weight);
         }
-        let width = Weight::Regular.width(self.hint) + 4;
-        let hint = Area::new(area.x + (area.width - width) / 2, y + tall - LINE - 1, width, ROW);
-        canvas.select(Area { width: filled(width, self.down_for), ..hint });
+        if let Some(foot) = foot {
+            self.draw_foot(&mut canvas.part(foot));
+        }
+    }
+
+    /// How to open it, where every other screen says what its keys do.
+    fn draw_foot(&self, canvas: &mut Canvas<'_>) {
+        let whole = canvas.area();
+        canvas.fill(whole, Ink::Clear);
+        canvas.rule(0);
+        let track = if self.is_held { 2 + TRACK.width() } else { 0 };
+        let marks = Icon::BACK.width() + track + 3;
+        let width = marks + Weight::Regular.width_or_more(self.hint);
+        let x = if canvas.is_portrait() { (whole.width - width) / 2 } else { 2 };
+        let nods = shaken(canvas, self.tried_for, [-1, 0, -1, 0]);
+        canvas.draw(&Icon::BACK, x, 3 + nods);
+        if self.is_held {
+            canvas.draw(&TRACK, x + Icon::BACK.width() + 2, 5 + nods);
+        }
+        canvas.write(self.hint, x + marks, 3 + nods, Align::Left, Weight::Regular);
+        // Holding Back again fills the hint, and that is seen.
+        if self.tried_for.is_some() && self.down_for == 0 {
+            canvas.select(Area::new(0, 1, whole.width, ROW));
+        } else {
+            let full = canvas.filled(width + 4, self.down_for);
+            canvas.fill_to(Area::new(x - 2, 1, width + 4, ROW), full);
+        }
     }
 }
 
-/// How many of the steps of the passcode were given. Which ones is never shown.
+/// How far from its place something is that shakes because of what was done so long ago, one step after the other.
+fn shaken(canvas: &mut Canvas<'_>, age: Option<u32>, steps: [i32; 4]) -> i32 {
+    let step = age.filter(|_| canvas.moment().motion == Motion::Full).map(|age| (age / STEP) as usize);
+    let Some(aside) = step.and_then(|step| steps.get(step)) else { return 0 };
+    canvas.moves(STEP);
+    *aside
+}
+
+/// How many of the steps of the passcode were given. Which ones is not shown, but for `last`.
+#[derive(Clone, Copy)]
 pub struct Passcode<'a> {
     pub heading: &'a str,
     pub length: usize,
     pub given: usize,
+    /// The last step and when it was given, as [`Moment::now`](crate::Moment) counts, where a person makes up a new one
+    /// and has to know that the key was the right one. It is there for a second. Never where a passcode is asked for.
+    pub last: Option<(Key, u32)>,
     /// How long ago a wrong one was given, in milliseconds. It shakes for a moment.
     pub refused_for: Option<u32>,
+    /// For how long none is taken yet, in milliseconds. The hint counts that in seconds.
+    pub waits: u32,
     pub hint: &'a str,
 }
 
@@ -285,22 +385,44 @@ impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         let whole = canvas.area();
+        canvas.feels().typed = Some(self.given);
         let x = whole.width / 2;
-        const SLOT: i32 = 10;
+        /// From one place to the next, with 2 dots between them.
+        const LEAST: i32 = 10;
+        const MOST: i32 = 15;
+        const GROWN: i32 = 16;
         let length = self.length as i32;
         // A long one takes two rows.
-        let in_row = if length * SLOT > whole.width { (length + 1) / 2 } else { length };
-        let slots = whole.center(in_row * SLOT - 2, if in_row < length { 2 * SLOT - 2 } else { SLOT - 2 });
-        let step = self.refused_for.map_or(usize::MAX, |age| (age / STEP) as usize);
-        let aside = [3, -3, 2, -1].get(step).copied().unwrap_or(0);
+        let in_row = if length * LEAST > whole.width { (length + 1) / 2 } else { length };
+        let slot = ((whole.width - 2) / in_row.max(1)).clamp(LEAST, MOST);
+        let slots = whole.center(in_row * slot - 2, if in_row < length { 2 * slot - 2 } else { slot - 2 });
+        let last = self.last.filter(|(_, at)| canvas.moment().now.wrapping_sub(*at) < SEEN_FOR);
+        let aside = shaken(canvas, self.refused_for, [3, -3, 2, -1]);
+        if self.waits > 0 {
+            canvas.moves((self.waits - 1) % 1000 + 1);
+        }
         canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
         canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
-        for slot in 0..length {
-            let place =
-                Area::new(slots.x + aside + slot % in_row * SLOT, slots.y + slot / in_row * SLOT, SLOT - 2, SLOT - 2);
+        // The one that came last grows into its place, and one that is taken back goes the same way.
+        let given = canvas.glide(Part::Dots, self.given as i32 * GROWN, SLIDES);
+        for at in 0..length {
+            let (left, top) = (slots.x + aside + at % in_row * slot, slots.y + at / in_row * slot);
+            let place = Area::new(left, top, slot - 2, slot - 2);
+            let edge = place.width / 4;
             canvas.outline(place);
-            if slot < self.given as i32 {
-                canvas.fill(place.inset(2, 2), Ink::Dark);
+            if let Some((key, _)) = last.filter(|_| at + 1 == self.given as i32) {
+                let step = step_of(key);
+                let middle = place.center(step.width(), step.height());
+                canvas.draw(&step, middle.x, middle.y);
+                continue;
+            }
+            let size = (given - at * GROWN).clamp(0, GROWN);
+            if size == GROWN {
+                canvas.fill(place.inset(edge, edge), Ink::Dark);
+            } else if size > 0 {
+                // It is larger than it will be right before it gets there.
+                let less = if size < GROWN / 2 { edge + 1 } else { edge - 1 };
+                canvas.fill(place.inset(less, less), Ink::Dark);
             }
         }
         let mut below = whole.inset(2, 0);
@@ -309,10 +431,24 @@ impl Passcode<'_> {
     }
 }
 
+/// For how long the last step of a new passcode is there to be read, in milliseconds.
+const SEEN_FOR: u32 = 1000;
+
+/// A key as a step of a passcode.
+const fn step_of(key: Key) -> Drawing<'static> {
+    match key {
+        Key::Up => drawing!("..#.." ".###." "#####" "..#.." "..#.."),
+        Key::Down => drawing!("..#.." "..#.." "#####" ".###." "..#.."),
+        Key::Left => drawing!("..#.." ".##.." "#####" ".##.." "..#.."),
+        Key::Right => drawing!("..#.." "..##." "#####" "..##." "..#.."),
+        Key::Ok | Key::Back => drawing!(".###." "#...#" "#.#.#" "#...#" ".###."),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Who::*, *};
-    use crate::{Frame, Key, Moment, Touch, Turn};
+    use crate::{Frame, Moment, Touch, Turn};
 
     #[test]
     fn a_question_that_cannot_be_read_whole_has_no_yes() {

@@ -666,7 +666,7 @@ async fn interface(
     loop {
         people.round();
         let shell = &mut *people.shell;
-        let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
+        let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
             wish = new;
             light::wish(wish);

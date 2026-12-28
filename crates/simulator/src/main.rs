@@ -16,8 +16,11 @@ use oxiflipper_updating::Reader;
 mod app_icons;
 mod apps;
 mod brand;
+mod film;
 mod gallery;
+mod glides;
 mod sheet;
+mod sounds;
 
 use sheet::Sheet;
 
@@ -33,10 +36,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         Some("gallery") => {
             let folder = root.join("docs/design/gallery");
             gallery::write(&folder)?;
+            glides::write(&folder)?;
             app_icons::write(&folder)
         }
         Some("brand") => brand::write(&root.join("assets/brand")),
-        _ => Err("say what to draw: screens, gallery or brand".into()),
+        Some("film") => film::make(env::args().skip(2)),
+        Some("sounds") => sounds::write(&root.join("target/sounds")),
+        _ => Err("say what to make: screens, gallery, brand, sounds or a film".into()),
     }
 }
 
@@ -123,7 +129,9 @@ fn updater(folder: &Path, language: Language, suffix: &str, turn: Turn, held: &s
 /// get to it.
 type Pose = (&'static str, bool, fn(&mut Hand));
 
-const POSES: [Pose; 31] = [
+const POSES: [Pose; 41] = [
+    ("at-rest", false, |hand| hand.leaves_dolphin(18_000)),
+    ("asleep", false, |hand| hand.leaves_dolphin(31_000)),
     ("", true, |hand| {
         hand.shell.has = Has { volume: true, light: true, bluetooth: true, turn_off: true };
         hand.shell.settings.sound = Some(true);
@@ -145,6 +153,11 @@ const POSES: [Pose; 31] = [
         });
         hand.shell.condition = Some(condition());
         hand.shell.settings.lock_shows.dolphin = true;
+        hand.shell.lock();
+    }),
+    ("with-a-passcode", true, |hand| hand.lock_with_code()),
+    ("without-the-time", true, |hand| {
+        hand.shell.settings.lock_shows.time = false;
         hand.shell.lock();
     }),
     ("", true, |hand| {
@@ -212,15 +225,10 @@ const POSES: [Pose; 31] = [
         hand.wait(1000);
         hand.press(Key::Down, TAP);
     }),
-    ("a-new-level", false, |hand| {
-        let dolphin = &mut hand.shell.home.dolphin;
-        dolphin.set_level(7);
-        // The last one of this level.
-        let left = dolphin.progress().map_or(0, |(now, all)| all - now);
-        dolphin.set_points(dolphin.points() + left);
-        _ = hand.shell.open("home.passport", None);
-        // Until nothing says that a program opened it.
-        hand.wait(5000);
+    ("a-new-level", false, |hand| hand.fills_level(7)),
+    ("grown-up", false, |hand| {
+        hand.fills_level(10);
+        hand.press(Key::Ok, TAP);
     }),
     ("", true, |hand| {
         hand.shell.has.turn_off = true;
@@ -250,6 +258,25 @@ const POSES: [Pose; 31] = [
             hand.press(key, TAP);
             hand.wait(1000);
         }
+    }),
+    ("at-rest-dark", false, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.leaves_dolphin(18_000);
+    }),
+    ("dark", false, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.press(Key::Left, TAP);
+        hand.wait(1000);
+    }),
+    ("dark", true, |hand| hand.is_dark_on("settings.display")),
+    ("dark", true, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.press(Key::Back, HOLD);
+    }),
+    ("dark", true, |hand| {
+        hand.shell.settings.display.dark = true;
+        hand.lock_with_code();
+        hand.press(Key::Back, TAP);
     }),
 ];
 
@@ -283,6 +310,13 @@ struct Hand {
 }
 
 impl Hand {
+    fn is_dark_on(&mut self, screen: &str) {
+        self.shell.settings.display.dark = true;
+        _ = self.shell.open(screen, None);
+        // Until nothing says that a program opened it.
+        self.wait(5000);
+    }
+
     /// As the person sees the key.
     fn press(&mut self, key: Key, milliseconds: u32) {
         let key = self.shell.settings.turn.pressed(key);
@@ -325,6 +359,23 @@ impl Hand {
         self.wakes_after(9);
         self.shell.settings.lock.erase_after_ten = true;
         self.give_wrong();
+    }
+
+    /// Nobody touches a key while the dolphin is there.
+    fn leaves_dolphin(&mut self, milliseconds: u32) {
+        _ = self.shell.open("home.dolphin", None);
+        self.wait(milliseconds);
+    }
+
+    /// Its passport, with the last point that this level takes.
+    fn fills_level(&mut self, level: u8) {
+        let dolphin = &mut self.shell.home.dolphin;
+        dolphin.set_level(level);
+        let left = dolphin.progress().map_or(0, |(now, all)| all - now);
+        dolphin.set_points(dolphin.points() + left);
+        _ = self.shell.open("home.passport", None);
+        // Until nothing says that a program opened it.
+        self.wait(5000);
     }
 
     /// The beacon goes on, and there is no card.

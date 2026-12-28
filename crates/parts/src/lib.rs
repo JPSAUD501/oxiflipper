@@ -7,6 +7,7 @@
 #![forbid(unsafe_code)]
 
 pub mod charger;
+pub mod engine;
 pub mod gauge;
 pub mod glass;
 pub mod identity;

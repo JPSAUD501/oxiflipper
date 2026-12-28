@@ -8,8 +8,10 @@ pub use oxiflipper_ports::{
     Unread, Use,
 };
 use oxiflipper_protocol::oxi::Effect;
-use oxiflipper_ui::options::{Rgb, Value};
-use oxiflipper_ui::{Needs, Stays};
+use oxiflipper_ui::{
+    Needs, NewNames, Stays,
+    options::{Rgb, Value},
+};
 
 use crate::{door::Code, options::TvColor, sfp::Module};
 
@@ -88,6 +90,8 @@ pub enum Does {
     /// Finds the name that is free, from the one that is wanted.
     FreeName {
         wanted: Line,
+        /// It is only what the thing is, and the name is made of it in this way.
+        names: Option<NewNames>,
     },
     /// Writes a new file. One that is there already stays, and the work ends with `Exists`.
     Save {

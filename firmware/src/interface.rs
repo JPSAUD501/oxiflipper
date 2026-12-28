@@ -99,7 +99,7 @@ pub async fn run(wires: Wires, around: Around) {
         foreman.round(shell);
         presence.look(shell);
 
-        let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
+        let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
             wish = new;
             light::wish(wish);

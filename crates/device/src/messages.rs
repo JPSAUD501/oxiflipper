@@ -55,6 +55,17 @@ struct Slot {
     unpacks: bool,
 }
 
+impl Slot {
+    /// Stops it when its job is over, or when nobody waits for it any more.
+    async fn stop_unpacking<C: Card>(&mut self, card: &mut C) {
+        if self.unpacks && !matches!(self.job, Some((_, Job::Unpack))) {
+            card.stop_unpacking().await;
+            card.changed();
+            self.unpacks = false;
+        }
+    }
+}
+
 #[allow(clippy::large_enum_variant, reason = "each program has room for the largest one, and there is no heap")]
 enum Job {
     Say(Answer),
@@ -202,8 +213,12 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         card: &mut C,
     ) -> Round {
         let mut round = Round::default();
-        for (index, slot) in self.slots.iter_mut().enumerate() {
+        for slot in &mut self.slots {
             slot.job.take_if(|(ticket, _)| !link.borrow().waits_for(*ticket));
+            slot.stop_unpacking(card).await;
+        }
+        let mut is_unpacking = self.slots.iter().any(|slot| slot.unpacks);
+        for (index, slot) in self.slots.iter_mut().enumerate() {
             if slot.has_hidden && !matches!(slot.job, Some((_, Job::Write { .. }))) {
                 // Otherwise it goes with the next thing that this program asks for.
                 if let Ok(mut storage) = card.storage().await {
@@ -211,12 +226,9 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                     slot.has_hidden = false;
                 }
             }
-            if slot.unpacks && !matches!(slot.job, Some((_, Job::Unpack))) {
-                card.stop_unpacking().await;
-                slot.unpacks = false;
-            }
             round.has_moved |= link.borrow().kept(index).is_some();
-            hear(index, slot, &mut self.other, &mut self.room, link, device, card).await;
+            hear(index, slot, &mut self.other, &mut self.room, link, device, card, is_unpacking).await;
+            is_unpacking |= slot.unpacks;
             let Some((ticket, job)) = &mut slot.job else { continue };
             let mut way = Way { link, ticket: *ticket, is_full: false, has_moved: false };
             let is_over = match step(job, &mut slot.path, &mut self.room, &mut way, device, card).await {
@@ -236,7 +248,9 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
     }
 }
 
-/// Takes over what the program in this place asked for, or the next part of it.
+/// Takes over what the program in this place asked for, or the next part of it. `is_unpacking` is whether the card has an
+/// archive open already, and it can only have one.
+#[allow(clippy::too_many_arguments, reason = "the parts of `Messages` that this place may use, and the ways out")]
 async fn hear<const LINKED: usize, D: Device, C: Card>(
     index: usize,
     slot: &mut Slot,
@@ -245,18 +259,17 @@ async fn hear<const LINKED: usize, D: Device, C: Card>(
     link: &RefCell<Link<'_, LINKED>>,
     device: &mut D,
     card: &mut C,
+    is_unpacking: bool,
 ) {
     let Slot { path, job: place, has_hidden, unpacks } = slot;
     let Some((ticket, later, has_more)) = begin(index, path, place, other, link, device) else { return };
     let result = match later {
         Later::Write => write(card, path, place, (index, has_hidden), room, link, has_more).await,
         Later::File(what) => carry_out(card, path, other, what).await.map(Some),
+        Later::Unpack if is_unpacking => Ok(Some(Job::Say(Answer::Status(CommandStatus::ErrorStorageAlreadyOpen)))),
         Later::Unpack => {
             *unpacks = true;
-            Ok(Some(match card.unpack(path.on_card(), other.on_card()).await {
-                true => Job::Unpack,
-                false => Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter)),
-            }))
+            unpack(card, path, other).await.map(Some)
         }
         Later::Power(asked) => Ok(Some(Job::Facts { about: About::Power(device.power().await), at: Some(0), asked })),
         Later::PowerDebug(asked) => {
@@ -703,6 +716,15 @@ async fn write<const LINKED: usize, C: Card>(
     drop(guard);
     card.changed();
     Ok(Some(Job::Say(Answer::Status(CommandStatus::Ok))))
+}
+
+async fn unpack<C: Card>(card: &mut C, archive: &Path, folder: &Path) -> Result<Job, Failure> {
+    folder.prepare(&mut *card.storage().await?).await?;
+    Ok(if card.unpack(archive.on_card(), folder.on_card()).await {
+        Job::Unpack
+    } else {
+        Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter))
+    })
 }
 
 /// Takes the paths of an archive, whose files come out with [`Job::Unpack`] once it is open.

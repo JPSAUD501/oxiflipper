@@ -8,30 +8,14 @@ use oxiflipper_ports::codes::{BinRaw, Cipher, Code, Codes, Player, Radio as Tune
 use oxiflipper_ports::{Clock, Files, Radio};
 use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::Stamp;
+use oxiflipper_transmit::OnCard;
 
-use super::air::{News, OnCard, There, tune};
+use super::air::{News, There, listening};
 use super::{Trouble, card, place, read, secret};
-use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting, Stream};
+use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting};
 
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
-pub async fn follow(
-    from: &Stream,
-    gives: Gives,
-    files: &mut Files<'_>,
-    clock: &dyn Clock,
-    radio: &mut dyn Radio,
-    cipher: &mut dyn Cipher,
-    codes: &mut dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    match from {
-        Stream::Air(setting) => air(setting, gives, files, clock, radio, cipher, codes, tell).await,
-        Stream::File(path) => file(path.as_str(), gives, files, cipher, codes, tell).await,
-    }
-}
-
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
-async fn air(
+pub async fn air(
     setting: &Setting,
     gives: Gives,
     files: &mut Files<'_>,
@@ -43,7 +27,7 @@ async fn air(
 ) -> Result<(), Trouble> {
     let frequency = setting.frequency;
     let preset = card::preset_of(&setting.modulation, files).await?;
-    let used = tune(radio, setting, &preset, frequency)?;
+    let used = radio.tune(&listening(setting, &preset, frequency))?;
     let tuned = Tuned { frequency, preset, position: None };
     let mut hearing = Hearing::new(codes, Selection::ALL);
     let mut there = There::new(radio, clock, used);
@@ -76,7 +60,7 @@ async fn air(
 }
 
 /// A recording as if it came now. First it says that there is one, of which nobody knows yet how long it is.
-async fn file(
+pub async fn file(
     path: &str,
     gives: Gives,
     files: &mut Files<'_>,
@@ -89,7 +73,8 @@ async fn file(
     tell.fact(Found::Opened(Opened::new(&tuned, Kind::Recording { milliseconds: 0, pulses: 0 }, when))).await;
 
     let mut hearing = Hearing::new(codes, Selection::ALL);
-    let mut player = Player::new(OnCard { files, file: &mut file, at: from.offset.into(), tell }, from);
+    let progress = |done, total| tell.progress(done, total);
+    let mut player = Player::new(OnCard { files, file: &mut file, at: from.offset.into(), progress: &progress }, from);
     let mut pulses = [Pulse::low(0); 32];
     // In microseconds.
     let mut at = 0;

@@ -10,7 +10,7 @@ use oxiflipper_design::{
 use oxiflipper_ports::mods::Right;
 use oxiflipper_ui::{Arrival, Both, Guest, Language, Rank, Shown};
 
-use crate::words::{ALLOW, NO, WRITE};
+use crate::words::{ALLOW, NO, WRITE_TO_IT};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Wants {
@@ -88,7 +88,8 @@ impl Question {
             Wants::Right(Right::Identity) => {
                 ("ask.identity", Both("Let it know which Flipper this is?", "Deixar saber qual Flipper é este?"))
             }
-            Wants::WritesCard => ("ask.write-card", Both("Let it write to the card?", "Deixar gravar no cartão?")),
+            // "Card" alone is the SD card on every other screen, and a yes here can end a badge.
+            Wants::WritesCard => ("ask.write-card", Both("Write to the tag held here?", "Gravar na tag encostada?")),
         }
     }
 }
@@ -106,7 +107,7 @@ impl Guest for Question {
         let (name, words) = self.words();
         let yes = match self.0 {
             Wants::Right(_) => Action::hold(ALLOW.of(language)),
-            Wants::WritesCard => Action::press(WRITE.of(language)).sends(),
+            Wants::WritesCard => Action::press(WRITE_TO_IT.of(language)).sends(),
         };
         let who = Who::Mod(arrival.who.as_str());
         to.prompt(name, &Prompt { who, what: words.of(language), no: NO.of(language), yes });

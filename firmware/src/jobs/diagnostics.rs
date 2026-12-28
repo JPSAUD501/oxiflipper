@@ -40,7 +40,7 @@ use crate::{
         emitter::{InfraredLight, Lamp},
         radio::{
             half::{Half, Side},
-            wire::DataWire,
+            wire::{DataWire, Outlets},
         },
     },
     power,
@@ -155,6 +155,7 @@ impl Test<'_> {
         match &self.work.what {
             What::Memory
             | What::Tasks
+            | What::Health
             | What::Log { .. }
             | What::LogPins
             | What::Stack
@@ -282,7 +283,8 @@ impl Test<'_> {
             second: bench.dma2_channel_2.reborrow(),
             rings: rings.reborrow(),
         });
-        let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, None);
+        let outlets = Outlets::default();
+        let wire = DataWire::new(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), &lane, &outlets);
         let mut half = Half::new("inside", radio, wire, law);
         self.go(Ports { air: &mut Radio::new(&mut half, law), ..idle.ports(self) }, held, pending()).await
     }
@@ -318,8 +320,9 @@ impl Test<'_> {
             second: bench.dma2_channel_2.reborrow(),
             rings: rings.reborrow(),
         });
-        let outside = (pins.data.pin(), &comparator);
-        let (_, wire) = DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, None);
+        let (outside, outlets) = ((pins.data.pin(), &comparator), Outlets::default());
+        let (timer, inside) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
+        let (_, wire) = DataWire::both(timer, inside, outside, &lane, &outlets);
         let mut half = Half::new("outside", radio, wire, law);
         let half: &mut dyn Side = &mut half;
         self.go_on_pins(Ports { air: &mut Radio::new(half, law), ..idle.ports(self) }, held, &loan, select.pins()).await
@@ -346,18 +349,21 @@ impl Test<'_> {
             };
             return self.go(ports, held, switch.rfid(parts)).await;
         }
-        let chip = nfc::nfc(nfc::Parts {
-            wires: Wires {
-                spi: bench.spi.reborrow(),
-                clock: bench.spi_clock.reborrow(),
-                input: bench.spi_in.reborrow(),
-                output: bench.spi_out.reborrow(),
+        let chip = nfc::nfc(
+            nfc::Parts {
+                wires: Wires {
+                    spi: bench.spi.reborrow(),
+                    clock: bench.spi_clock.reborrow(),
+                    input: bench.spi_in.reborrow(),
+                    output: bench.spi_out.reborrow(),
+                },
+                select: &mut bench.nfc_select,
+                interrupt: bench.nfc_or_rfid.reborrow(),
+                line: bench.line_2.reborrow(),
+                line_interrupt: &mut bench.line_2_interrupt,
             },
-            select: &mut bench.nfc_select,
-            interrupt: bench.nfc_or_rfid.reborrow(),
-            line: bench.line_2.reborrow(),
-            line_interrupt: &mut bench.line_2_interrupt,
-        }, nfc::Clock::new());
+            nfc::Clock::new(),
+        );
         self.go(ports, held, switch.nfc(chip)).await
     }
 }

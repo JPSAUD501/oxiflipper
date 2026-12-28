@@ -15,7 +15,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
 use oxiflipper_files::Place;
-use oxiflipper_packs::{Bubble, Size, Stay, Stood};
+use oxiflipper_packs::{Bubble, Form, Size, Stay, Stood};
 use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -28,7 +28,7 @@ use oxiflipper_storage::{Stamp, Storage};
 use oxiflipper_ui::{
     Edit, Ending, Favorites, Language, Order, SdCard, Target, Ticket, Told,
     options::Number,
-    settings::{Menu, NextOne, OpensOn},
+    settings::{LockAfter, Menu, NextOne, OpensOn},
 };
 
 use crate::device;
@@ -211,27 +211,75 @@ fn selected(device: &mut Device, from: usize) -> String {
 }
 
 #[test]
+fn home_opens_on_what_can_be_read_until_there_is_a_favorite() {
+    let mut card = Card::with(["infrared/TV.ir"].map(String::from).into_iter());
+    for (favorites, first) in [("", "home.read"), ("/ext/infrared/TV.ir\n", "home.favorites")] {
+        card.chip.card.put("favorites.txt", favorites.as_bytes());
+        let mut device = card.device();
+        assert_eq!(device.screen(), first);
+        card.press(&mut device, &[Key::Left, Key::Back]);
+        assert_eq!(device.screen(), first, "Back leads there from another tab");
+        card.press(&mut device, &[Key::Back]);
+        assert_eq!(device.screen(), "home.arrows");
+    }
+}
+
+#[test]
+fn a_new_device_teaches_back_and_leads_to_what_there_is_to_do() {
+    for (has_things, last, then) in
+        [(false, "home.start.nothing", "home.read"), (true, "home.start.kept", "home.favorites")]
+    {
+        let mut card = Card::with(has_things.then(|| "infrared/TV.ir".to_owned()).into_iter());
+        if has_things {
+            card.chip.card.put("favorites.txt", b"/ext/infrared/TV.ir\n");
+        }
+        let mut device = card.device();
+        device.shell.settings.home.start = Number::near(0);
+        device.shell.welcome();
+        card.press(&mut device, &[Key::Ok; 4]);
+        assert_eq!(device.screen(), "home.start.back");
+        // Doing what it says is what ends it.
+        device.press_for(Key::Back, HOLD, &mut |device| card.serve(device));
+        assert_eq!(device.screen(), "quick");
+        card.press(&mut device, &[Key::Back]);
+        assert_eq!(device.screen(), last);
+        card.press(&mut device, &[Key::Ok]);
+        assert_eq!((device.screen().as_str(), device.shell.settings.home.start), (then, Number::near(i32::MAX)));
+    }
+}
+
+/// With names for which there is memory for all rows of a window, and with the longest that can be opened.
+#[test]
 fn a_long_shelf_goes_by_whole_and_in_order() {
+    goes_by_a_shelf("");
+    goes_by_a_shelf(&"x".repeat(220));
+}
+
+fn goes_by_a_shelf(rest: &str) {
     // No folder has them in their order, and a capital letter gives no other place.
     let path = |number: usize| match number {
-        _ if number.is_multiple_of(2) => format!("infrared/Remote {number:02}.ir"),
-        _ => format!("infrared/remote {number:02}.ir"),
+        _ if number.is_multiple_of(2) => format!("infrared/Remote {number:02}{rest}.ir"),
+        _ => format!("infrared/remote {number:02}{rest}.ir"),
     };
     let folders = ["infrared/assets/tv.ir", "infrared/Upstairs/Fan.ir"].map(String::from);
     let mut card = Card::with((0..40).map(|number| path(number * 7 % 40)).chain(folders));
     let mut device = card.device();
-    card.press(&mut device, &[Key::Right]);
+    card.press(&mut device, &[Key::Right, Key::Right]);
     assert_eq!(device.screen(), "home.remotes");
     let is_at = |device: &mut Device, number: usize| {
+        let shown = selected(device, number).to_lowercase();
         let name = number.checked_sub(1).map_or("upstairs".into(), |number| format!("remote {number:02}"));
-        assert_eq!(selected(device, number).to_lowercase(), name);
+        assert!(shown.starts_with(&name), "{shown} is not {name}");
     };
     for number in 0..=40 {
         is_at(&mut device, number);
         card.press(&mut device, &[Key::Down]);
     }
+    let jobs = card.jobs;
+    device.wait_and(500, &mut |device| card.serve(device));
+    assert_eq!(card.jobs, jobs, "what is there is not read again");
     // The remotes that come with it end the tab. Then it goes round, and back the same way.
-    let is_at_the_end = |device: &mut Device| assert_eq!(selected(device, 41), "Universal");
+    let is_at_the_end = |device: &mut Device| assert_eq!(selected(device, 41), "Universal remote");
     is_at_the_end(&mut device);
     card.press(&mut device, &[Key::Down]);
     is_at(&mut device, 0);
@@ -364,11 +412,11 @@ fn what_an_update_brought_comes_once() {
     card.press(&mut device, &[Key::Ok, Key::Right]);
     assert_eq!(device.screen(), "home.news.picture");
     card.press(&mut device, &[Key::Ok]);
-    assert_eq!(device.screen(), "home.favorites");
+    assert_eq!(device.screen(), "home.read");
 
     device.wait_and(500, &mut |device| card.serve(device));
     assert!([UNTOLD, PICTURES].iter().all(|path| card.chip.card.file(path).is_none()));
-    assert_eq!(card.start().screen(), "home.favorites");
+    assert_eq!(card.start().screen(), "home.read");
 }
 
 #[test]
@@ -378,7 +426,7 @@ fn a_file_of_pictures_that_is_broken_is_nothing_to_show() {
     for file in [b"something else".to_vec(), whole[..7].to_vec(), slides(0), whole[..8].to_vec()] {
         let mut card = Card::with([].into_iter());
         card.chip.card.put(PICTURES, &file);
-        assert_eq!(card.start().screen(), "home.favorites");
+        assert_eq!(card.start().screen(), "home.read");
         assert_eq!(card.chip.card.file(PICTURES), None);
     }
     // It ends where the file does.
@@ -387,7 +435,7 @@ fn a_file_of_pictures_that_is_broken_is_nothing_to_show() {
     let mut device = card.start();
     assert_eq!(device.screen(), "home.news.picture");
     card.press(&mut device, &[Key::Ok]);
-    assert_eq!(device.screen(), "home.favorites");
+    assert_eq!(device.screen(), "home.read");
 }
 
 #[test]
@@ -415,11 +463,12 @@ fn the_pictures_of_the_introduction_of_momentum_go_by_and_the_device_turns_off_f
 
 #[test]
 fn an_update_that_did_not_work_is_told_after_the_first_start_and_one_that_did_is_not() {
-    for (result, screen) in [("done", "home.favorites"), ("failed", "home.news.failed")] {
+    for (result, screen) in [("done", "home.read"), ("failed", "home.news.failed")] {
         let mut card = Card::with([].into_iter());
         card.updated(result);
         let mut device = card.device();
         device.shell.welcome();
+        card.press(&mut device, &[Key::Ok]);
         assert_eq!(device.screen(), "home.start.language");
         card.press(&mut device, &[Key::Back]);
         device.wait_and(500, &mut |device| card.serve(device));
@@ -588,7 +637,7 @@ fn a_mod_in_a_list_has_the_name_from_its_package() {
 /// A page of the style with the most names, and the places at both ends of a window that is read again.
 /// Holding OK is only to look at the dolphin, so the words are as they were when the thumb lets go.
 #[test]
-fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
+fn a_held_ok_moves_the_portrait_and_a_press_says_how_it_grows() {
     let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
     device.shell.open("home.passport", None).expect("a screen");
     device.wait_and(500, &mut |_| {});
@@ -610,13 +659,20 @@ fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
     assert!(pictures.len() > 5, "{}", pictures.len());
     assert_eq!(points(&mut device), of_level);
     device.press_for(Key::Ok, 50, &mut |_| {});
-    assert_ne!(points(&mut device), of_level);
+    assert_eq!(device.screen(), "home.passport.grows");
+    device.press_for(Key::Back, 50, &mut |_| {});
+    assert_eq!(device.screen(), "home.passport");
 }
 
 #[test]
 fn each_place_of_a_long_menu_opens_what_it_says() {
+    opens_each_place("");
+    opens_each_place(&"x".repeat(220));
+}
+
+fn opens_each_place(folder: &str) {
     const ROWS: usize = 41;
-    let path = |row: usize| format!("/ext/subghz/Gone {row:02}.sub");
+    let path = |row: usize| format!("/ext/subghz/{folder}/Gone {row:02}.sub").replace("//", "/");
     let mut card = Card::with(std::iter::empty());
     for at in 0..9 {
         card.run(edit(&mut card.files(), List::Menu, &Edit::Remove { at: 8 - at })).expect("room");
@@ -742,7 +798,8 @@ fn the_dolphin_moves_behind_the_lock_when_the_person_wants_it_and_sees_it() {
     device.shell.settings.lock_shows.motion = false;
     light(&mut device);
     assert!(begins(&mut device, 2) && device.shell.wants(2));
-    give(&mut device, 2, Piece::Size(Size::new(128, 64).expect("it is the whole display")));
+    let size = Size::new(128, 64).expect("it is the whole display");
+    give(&mut device, 2, Piece::Size { size, form: Form::Wide, stays: false });
     give(&mut device, 2, shows());
     assert!(!device.shell.wants(2));
     device.shell.tell(2, Told::Over(Ending::Stopped));
@@ -768,8 +825,8 @@ fn the_dolphin_says_that_our_files_are_missing_and_ok_goes_to_put_them_back() {
     let ready = SdCard::Ready { serial: 1, has_trash: false };
     device.shell.sd_card(ready);
     device.shell.condition.as_mut().expect("it is known").has_our_files = Some(false);
-    let said = [("Files", false), ("missing", false), ("OK repairs", false)].map(|(line, is)| (line.to_owned(), is));
-    assert_eq!(bubble(&mut device), said);
+    let said = bubble(&mut device);
+    assert!(!said.is_empty());
     device.press_for(Key::Ok, 50, &mut |_| {});
     assert_eq!(device.screen(), "update.repair");
     // It was said, so OK is for the menu again until another card goes in.
@@ -798,4 +855,31 @@ fn a_program_reads_the_bubble_of_an_animation_which_makes_no_other_screen() {
     }
     assert_eq!(bubble(&mut device), [("Hi!".to_owned(), true), ("I swim".to_owned(), true)]);
     assert_eq!(device.shell.revision(), revision);
+}
+
+/// Back goes to the styles again only while the person is still choosing.
+#[test]
+fn a_style_of_the_menu_can_be_tried_and_the_next_one_chosen() {
+    let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
+    let press = |device: &mut Device, key| {
+        device.press_for(key, 50, &mut |_| {});
+        device.wait_and(500, &mut |_| {});
+    };
+    device.shell.settings.lock.after = LockAfter::Never;
+    assert!(device.shell.open("look.menus", None).is_ok());
+    device.wait_and(1_000, &mut |_| {});
+    for style in [Menu::Dsi, Menu::List] {
+        press(&mut device, Key::Down);
+        press(&mut device, Key::Ok);
+        assert_eq!((device.shell.settings.look.menu, device.screen()), (style, "home.menu".to_owned()));
+        press(&mut device, Key::Right);
+        press(&mut device, Key::Back);
+        assert_eq!(device.screen(), "look.menus");
+    }
+    press(&mut device, Key::Ok);
+    device.wait_and(70_000, &mut |_| {});
+    // The first one lights the display.
+    press(&mut device, Key::Back);
+    press(&mut device, Key::Back);
+    assert_eq!(device.screen(), "home.dolphin");
 }

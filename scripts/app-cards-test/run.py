@@ -23,7 +23,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
-from signals import SPEEDS, Pulses, Reader, Turn, golden, played, whole_round, without_ends  # noqa: E402
+from pulses import Pulses, golden, without_ends  # noqa: E402
+from signals import SPEEDS, Reader, Turn, played, whole_round  # noqa: E402
 from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
 MARK = b"oxi cards test1\0"

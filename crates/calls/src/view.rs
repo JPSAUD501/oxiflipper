@@ -3,10 +3,10 @@
 use core::ops::Range;
 
 use oxiflipper_design::{
-    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
-    Graph, Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
-    Progress, Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View,
-    WIDTH, within,
+    Act, Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Ending, Face, Fact,
+    Found, Frame, Graph, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture,
+    Portrait, Progress, Question, ROW, Reached, Reading, Row, Scene, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn,
+    Value, View, WIDTH, within,
 };
 
 use crate::VERSION;
@@ -26,7 +26,7 @@ const MOST_ROWS: usize = WIDTH / ROW as usize;
 const PICTURE: usize = WIDTH * HEIGHT / 8;
 
 /// The place of an icon here is its number, so a new one goes to the end.
-pub(crate) const ICONS: [Icon; 57] = [
+pub(crate) const ICONS: [Icon; 58] = [
     Icon::Star,
     Icon::Read,
     Icon::All,
@@ -84,10 +84,11 @@ pub(crate) const ICONS: [Icon; 57] = [
     Icon::File,
     Icon::Disk,
     Icon::App,
+    Icon::Battery,
 ];
 /// How many of them each version has, from the first on. An older firmware does not know an icon that came later, so it has
 /// to know that the app is too new for it.
-pub(crate) const ICONS_OF: [usize; VERSION as usize] = [57];
+pub(crate) const ICONS_OF: [usize; VERSION as usize] = [58];
 const _: () = {
     assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
     assert!(ICONS.len() == ICONS_OF[ICONS_OF.len() - 1], "a new icon is a new version of the calls");
@@ -105,11 +106,39 @@ crosses_as!(Detail<'a> {
     6 => More,
     7 => Carried,
     8 => Strength(level),
+    9 => Level(percent),
 });
 crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown, 3 => Left(percent) });
-crosses_as!(Grown { 0 => Calf, 1 => Adult, 2 => Old });
+crosses_as!(Act { 0 => Cheers, 1 => Misses, 2 => Balances(icon), 3 => Celebrates, 4 => Floats });
 crosses_as!(Face { 0 => Happy, 1 => Calm, 2 => Angry });
-crosses_whole!(Portrait { grown, face });
+crosses_whole!(Portrait { level, face });
+crosses_as!(Scene {
+    0 => SendsLight,
+    1 => SeesLight,
+    2 => Sends(icon),
+    3 => Listens(icon, strength),
+    4 => Searches,
+    5 => Nears(icon),
+    6 => Reads(icon),
+    7 => Shows(icon),
+    8 => Touches,
+    9 => Opens,
+    10 => Types,
+    11 => Points,
+    12 => Plugs,
+    13 => Computer,
+    14 => Looks,
+    15 => Links(icon),
+    16 => Copies,
+    17 => Saves,
+    18 => Deletes,
+    19 => Unpacks,
+    20 => CardIn,
+    21 => CardOut,
+    22 => Charges(percent),
+    23 => Rings,
+});
+crosses_as!(Ending { 0 => Done, 1 => Failed, 2 => Stopped, 3 => Half });
 crosses_whole!(Journey<'a> { heading, body, percent });
 crosses_whole!(Fact<'a> { name, value, sideways });
 crosses_whole!(Graph<'a> { number, unit, samples, threshold, marks });
@@ -317,6 +346,23 @@ fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
             to.put::<u8>(8);
             to.put(portrait);
         }
+        Picture::Goes(scene) => {
+            to.put::<u8>(9);
+            to.put(scene);
+        }
+        Picture::Ended(ending, scene) => {
+            to.put::<u8>(10);
+            to.put(ending);
+            to.put(scene);
+        }
+        Picture::Rings(time) => {
+            to.put::<u8>(11);
+            to.put(time);
+        }
+        Picture::Act(act) => {
+            to.put::<u8>(12);
+            to.put(act);
+        }
     }
     to.put(message.heading);
     to.put(message.body);
@@ -345,6 +391,10 @@ enum Shown<'a> {
     Pins(usize),
     Moving(Animation<'a>),
     Portrait(Portrait),
+    Goes(Scene),
+    Ended(Ending, Scene),
+    Rings(&'a str),
+    Act(Act),
 }
 
 impl<'a> Told<'a> {
@@ -360,6 +410,10 @@ impl<'a> Told<'a> {
             6 => Shown::Pins(from.many(&mut pins)?.len()),
             7 => Shown::Moving(from.take()?),
             8 => Shown::Portrait(from.take()?),
+            9 => Shown::Goes(from.take()?),
+            10 => Shown::Ended(from.take()?, from.take()?),
+            11 => Shown::Rings(from.take()?),
+            12 => Shown::Act(from.take()?),
             _ => return Err(Bad),
         };
         Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
@@ -376,6 +430,10 @@ impl<'a> Told<'a> {
             Shown::Pins(count) => Picture::Pins(&self.pins[..*count]),
             Shown::Moving(animation) => Picture::Moving(*animation),
             Shown::Portrait(portrait) => Picture::Portrait(*portrait),
+            Shown::Goes(scene) => Picture::Goes(*scene),
+            Shown::Ended(ending, scene) => Picture::Ended(*ending, *scene),
+            Shown::Rings(time) => Picture::Rings(time),
+            Shown::Act(act) => Picture::Act(*act),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }
     }
@@ -526,9 +584,9 @@ pub(crate) const fn scroll_of<'a>(view: &View<'a>) -> Option<&'a Scroll> {
 }
 
 /// Writes a screen as it is now. The bar with the time and the keyboards are the firmware's, so a view with one of them does
-/// not cross.
+/// not cross. Nor does one with a note, which these bytes have no place for.
 pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u32) {
-    if view.status.is_some() {
+    if view.status.is_some() || view.note.is_some() {
         to.refuse();
     }
     to.put(view.title);
@@ -624,6 +682,7 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             let mut frame = Frame::new();
             draw(&mut Canvas::new(&mut frame, turn, Moment { now, ..Moment::default() }));
             frame.strips().for_each(|strip| to.raw(strip));
+            to.raw(&frame.kept());
         }
         Content::Keyboard { .. } | Content::Typewriter { .. } => {}
     }
@@ -655,7 +714,7 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
     let (right, left, held) = (from.take()?, from.take()?, from.take()?);
     let mut show = |from: &Reader<'_>, content: Content<'_>| {
         from.clone().finish()?;
-        show(&View { title, tabs, status: None, content, action, back, more, right, left, held });
+        show(&View { tabs, action, back, more, right, left, held, ..View::new(title, content) });
         Ok(())
     };
     match from.take::<u8>()? {
@@ -743,7 +802,8 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
         }
         14 => {
             let dots: &[u8; PICTURE] = from.raw(PICTURE)?.try_into().map_err(|_| Bad)?;
-            show(from, Content::Drawing(&|canvas| canvas.copy(dots)))
+            let kept = from.raw(4)?.try_into().map_err(|_| Bad)?;
+            show(from, Content::Drawing(&|canvas| canvas.copy(dots, kept)))
         }
         _ => Err(Bad),
     }

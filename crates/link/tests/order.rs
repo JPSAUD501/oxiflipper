@@ -1033,7 +1033,7 @@ fn a_job_that_only_listens_leaves_room_for_another() {
     assert_eq!(device.replies(id)[0].1["job"], json!(job));
     // Each is stopped by its own number, and Back stops all that a program has.
     assert_eq!(device.ask(id, 13, "job.stop", json!({ "job": 7 })), [Did::Stop(7)]);
-    assert!(device.link.stop(device.now));
+    assert!(device.back());
     assert_eq!(device.settle(), [Did::Stop(1)]);
 }
 

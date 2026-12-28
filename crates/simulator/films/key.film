@@ -1,0 +1,32 @@
+# A contact key is read, saved, and used at the reader of a door.
+wait 600
+press left up ok
+screen ibutton.read
+wait 1000
+key 01A2B3C4D5E6F73D
+wait 900
+screen ibutton.found
+key away
+wait 600
+press ok
+screen ibutton.name
+wait 1000
+press ok
+wait 300
+screen ibutton.saved
+wait 1700
+screen home.read
+press right x3
+screen home.cards
+wait 500
+press down ok
+wait 200
+screen ibutton.ready
+wait 900
+press ok
+screen ibutton.use
+wait 1000
+reader
+wait 1500
+press back
+wait 1000

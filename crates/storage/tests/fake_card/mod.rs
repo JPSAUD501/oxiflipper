@@ -62,6 +62,8 @@ pub struct Faults {
     pub is_mute: bool,
     /// The wires are too long for the higher speed.
     pub is_bad_at_high: bool,
+    /// It says of itself that it is only for reading.
+    pub is_locked: bool,
 }
 
 pub struct Fake {
@@ -336,6 +338,7 @@ impl Fake {
                     layout[9] = 7 >> 1;
                     layout[10] = 7 << 7;
                 }
+                layout[14] = u8::from(self.faults.is_locked) << 4;
                 self.answer.push_back(state);
                 self.offer_bytes(&layout);
                 return;

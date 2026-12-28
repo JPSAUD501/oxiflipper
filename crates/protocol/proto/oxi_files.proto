@@ -155,3 +155,55 @@ message FilePack {
 message FilePackResult {
   uint32 files = 1;
 }
+
+// Gives a disk image to the computer at the USB cable, as a disk of its own. The computer can change everything on it, unless
+// `read_only`. It has it until the person ejects it there, the cable comes out, or somebody stops the job, and until then
+// nobody else can use the file: they hear FILE_IN_USE.
+//
+// The cable can be one thing at a time. When something uses it, such as this program itself, the answer is BUSY and nothing
+// changes: ask by Bluetooth, or ask the person to do it on the Flipper.
+message DiskLend {
+  option (operation) = {effect: REPLACES, is_job: true, longest_ms: 43200000, tool: FILES_REPLACE, is_planned: true};
+  // A file whose name ends in ".img".
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  bool read_only = 2;
+}
+
+message DiskLendResult {
+  enum State {
+    // The cable is not in.
+    NO_CABLE = 0;
+    // The computer has not asked for it yet.
+    WAITS = 1;
+    // The computer has it.
+    LENT = 2;
+    // It was ejected at the computer, and all is saved.
+    EJECTED = 3;
+    // The cable came out. What the computer wanted to write last may be missing.
+    UNPLUGGED = 4;
+    // Something else uses the cable: `user`.
+    TAKEN = 5;
+    // There is no disk in the file.
+    EMPTY = 6;
+    // It was stopped here.
+    STOPPED = 7;
+  }
+  State state = 1;
+  uint32 read_kilobytes = 2;
+  uint32 written_kilobytes = 3;
+  // Who has the cable, by the name that the person knows it by. Empty when it has none.
+  string user = 4 [(size) = {bytes: 48}];
+}
+
+// Makes a disk image with nothing on it, for "disk.lend".
+message DiskMake {
+  option (operation) = {effect: CHANGES, is_job: true, longest_ms: 600000, tool: FILES_WRITE, is_planned: true};
+  // The whole path that it gets. Its name ends in ".img", and nothing has it yet.
+  string path = 1 [(size) = {bytes: 255, is_target: true}];
+  uint32 megabytes = 2 [(size) = {is_required: true}];
+}
+
+message DiskMakeResult {
+  // Where it is.
+  string path = 1 [(size) = {bytes: 255}];
+}

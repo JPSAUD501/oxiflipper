@@ -10,6 +10,14 @@ use crate::{
 pub struct Station<M> {
     pub preset: Preset<M>,
     pub frequency: Frequency,
+    /// As [`Tuned::isolate`].
+    pub isolated: bool,
+}
+
+impl<M> Station<M> {
+    pub const fn new(preset: Preset<M>, frequency: Frequency) -> Self {
+        Self { preset, frequency, isolated: false }
+    }
 }
 
 /// The chip for whoever is asked for one thing after another, in any order. Each call goes there from whatever the chip
@@ -77,9 +85,14 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         self.path = path;
     }
 
+    /// The one that this station is heard over. None is the one of its frequency.
+    fn path_to(&self, to: &Station<M>) -> Option<Path> {
+        if to.isolated { Some(Path::Isolated) } else { self.path }
+    }
+
     /// Goes there and is silent. The chip is asked whether it got there, also when it was there already.
     pub fn tune(&mut self, to: &Station<M>) -> Result<(), Trouble> {
-        let path = self.path;
+        let path = self.path_to(to);
         let has_preset = self.preset.replace(to.preset) == Some(to.preset);
         self.step(|doing| {
             let radio = match doing.silent() {
@@ -100,6 +113,7 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         if let Some(Doing::Listening(receiving)) = &self.doing
             && self.preset == Some(to.preset)
             && receiving.frequency() == to.frequency
+            && receiving.path() == self.path_to(to)
         {
             return Ok(());
         }
@@ -130,7 +144,8 @@ impl<'a, B: Board, M: Copy + PartialEq> Tuner<'a, B, M> {
         if !is_there || self.preset != Some(to.preset) {
             self.tune(to)?;
         }
-        self.step(|doing| start(doing.silent()?))
+        let path = self.path_to(to);
+        self.step(|doing| start(doing.silent()?.through(path)))
     }
 
     fn step(

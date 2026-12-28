@@ -20,9 +20,9 @@ use super::{
     ear::InfraredEar,
     emitter::{InfraredLight, Lamp},
     radio::{
-        self, SubGhz,
+        SubGhz,
         half::{Half, Side},
-        wire::DataWire,
+        wire::{DataWire, Outlets},
     },
 };
 use crate::{
@@ -80,11 +80,11 @@ impl Rules for Asked<'_> {
     }
 
     fn may_send(&self, hertz: u32) -> Result<(), Barred> {
-        radio::may_send(self.law, hertz, self.limits())
+        self.law.may_send(hertz, self.limits())
     }
 
     fn region(&self) -> Option<Region> {
-        radio::region(self.law)
+        self.law.region().map(Into::into)
     }
 }
 
@@ -158,10 +158,11 @@ impl<'a> ForApps<'a> {
             rings: self.rings.reborrow(),
         });
         let (timer, data) = (bench.timer_2.reborrow(), bench.subghz_data.reborrow());
+        let outlets = Outlets::default();
         let (chip, antenna) = (&mut bench.subghz_select, &mut bench.subghz_antenna);
 
         let Some((loan, supply)) = header else {
-            let wire = DataWire::new(timer, data, &lane, None);
+            let wire = DataWire::new(timer, data, &lane, &outlets);
             let mut inside = Half::new("inside", inside(wires.for_subghz(), chip, antenna), wire, law);
             work(&mut SubGhz::new(&mut inside, None, law)).await;
             return Ok(());
@@ -172,7 +173,7 @@ impl<'a> ForApps<'a> {
         let (module, answer) = open(other_bus, &mut pins.select, pins.data.pin(), supply).await;
         let module = answer.is_ok().then_some(module);
         let comparator = Comparator::on_header(bench.rfid_comparator.reborrow()).await;
-        let (wire, other_wire) = DataWire::both(timer, data, (pins.data.pin(), &comparator), &lane, None);
+        let (wire, other_wire) = DataWire::both(timer, data, (pins.data.pin(), &comparator), &lane, &outlets);
         let mut inside = Half::new("inside", inside(bus, chip, antenna), wire, law);
         let mut outside = module.map(|module| Half::new("outside", module, other_wire, law));
         let outside = outside.as_mut().map(|half| half as &mut dyn Side);

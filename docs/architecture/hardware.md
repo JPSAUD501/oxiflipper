@@ -148,8 +148,8 @@ There are fewer timers than radios, so the bench has what more than one of them 
 | iButton | TIM1, TIM2 | DMA2 1, 2 | Line 14. The pin and the comparator of RFID, for the keys that talk by themselves |
 | NFC | | | SPI1, line 2 |
 | NFC as a card | TIM2 | DMA2 1, 2 | The same, and for ISO 15693 the data pin of SPI1 as a plain output |
-| Sub-GHz | TIM2 | DMA2 1, 2 | SPI1. The speaker, while the person hears the signal |
-| Sub-GHz with a CC1101 on the header | TIM2 | DMA2 1, 2 | SPI1, pins 2 to 7 of the header, and the comparator of RFID to listen |
+| Sub-GHz | TIM2 | DMA2 1, 2, and 3, 4 while pin 17 has the signal too | SPI1. The speaker, while the person hears the signal |
+| Sub-GHz with a CC1101 on the header | TIM2 | The same | SPI1, pins 2 to 7 of the header, and the comparator of RFID to listen |
 | Pulses on the header | TIM1 on A7, LPTIM2 on A4 | | |
 | Rows of pulses and of bits on the header | TIM2 | DMA2 1, 2 | Any pin that drives, or two of one port that are never the same |
 | Samples of voltages on the header | TIM1 | DMA2 3 | ADC1 |
@@ -312,6 +312,9 @@ The port tells a byte with a wrong parity, stop bit or noise as `Wrong`, in the 
 
 - **Speed:** 400 kHz, and 100 kHz for boards up to version 10.
 - **LP5562, the lights.** It may not say that it heard its own reset, so an error there means nothing (**Assumed**). It needs 488 µs after it is turned on. The amber in [`light.rs`](../../crates/parts/src/light.rs) is **Assumed** until someone sees it.
+  - Each color has an engine that runs a small program, so a light breathes and fades without the processor: [`engine.rs`](../../crates/parts/src/engine.rs). A program can only be written while its engine is held, and a color whose engine does not run is dark. So a new pattern begins after a gap of about 2 ms.
+  - Its clock is only right to 7 % (**Read** in its data sheet), the same one for all three. So a light that lasts drifts from the picture, and nothing may need the two together for long.
+  - The display is the fourth channel. It has no engine left, so the processor takes its steps, one each 10 ms, and only while it changes.
 - **BQ25896, the charger.** Its watchdog puts every register back unless it is turned off. Reading its faults clears them, so only `power.rs` reads them, and the log has each one.
 - **BQ27220, the gauge.** It stays on with the device off and remembers the battery. We teach it only when what it has is not what we would write, and it takes all the values or none. Its datasheet is wrong about how to write to it, so [`gauge.rs`](../../firmware/src/gauge.rs) keeps upstream's order and waits. A gauge that does not know the battery says any number, so then we show none.
 - **When the battery is empty.** The gauge says so with `SYSDWN` once the battery is at 3.15 V or less for two seconds, and takes it back at 3.25 V. These are its values from the factory (**Read** in its [technical reference](https://www.ti.com/lit/ug/sluubd4a/sluubd4a.pdf), SLUUBD4A), and neither upstream nor we write others. Under load a cell shows less than it has, and a lithium cell ages for good below about 3.0 V (**Assumed**, because the maker of the battery gives no sheet). So the 90 seconds that a person has begin before that, and at their end the device turns itself off.

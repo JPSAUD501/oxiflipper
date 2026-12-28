@@ -114,25 +114,27 @@ async fn decode<'f>(
     let mut file = files.open(path_of(from)?).await?;
     let kind = kind(files, &mut file).await?;
     tell.fact(Found::Opened).await;
-    let mut place = Some(Place::START);
+    let (mut place, mut number) = (Some(Place::START), 0);
     let Some(to) = to else {
         tell.fact(Found::Ready).await;
         while let Some(at) = place {
             let Some(entry) = next(files, &mut file, at, held.room()).await? else { break };
             place = entry.next;
-            say_what_it_is(entry, held, None, tell).await?;
+            number += 1;
+            say_what_it_is(entry, number, held, None, tell).await?;
         }
         return Ok((None, Ok(())));
     };
     let mut saving = files.save(path_of(to)?).await?;
-    saving.write_text(header(KINDS[usize::from(kind == Kind::Library)].name, 1)).await?;
     tell.fact(Found::Ready).await;
+    saving.write_text(header(KINDS[usize::from(kind == Kind::Library)].name, 1)).await?;
     while let Some(at) = place {
         let mut reading = Reading::new(held.room());
         let after = saving.read_text(&mut file, at, |part| reading.see(&part)).await?.break_value();
         let Some(entry) = reading.finish(after) else { break };
         place = entry.next;
-        match say_what_it_is(entry, held, Some(&mut saving), tell).await {
+        number += 1;
+        match say_what_it_is(entry, number, held, Some(&mut saving), tell).await {
             Ok(()) => {}
             Err(broken @ Failure::Trouble(_)) => return Ok((Some(saving), Err(broken))),
             Err(other) => return Err(other),
@@ -143,6 +145,7 @@ async fn decode<'f>(
 
 async fn say_what_it_is(
     entry: Entry,
+    number: u32,
     held: &Held,
     mut to: Option<&mut Saving<'_>>,
     tell: &Tell<'_, Found>,
@@ -152,16 +155,21 @@ async fn say_what_it_is(
         let Some(to) = &mut to else { return Ok(()) };
         let written = to.write_text(signal.lines(name.as_str())).await;
         if written.is_err() {
-            tell.fact(Found::Unsaved(name.clone())).await;
+            tell.fact(Found::Unsaved { name: name.clone(), number }).await;
         }
         written.map_err(Failure::from)
     };
-    let raw = match kept?.signal(held).ok_or(Reason::Damaged)? {
-        Signal::Raw(raw) => raw,
-        known @ Signal::Known(_) => {
+    let read = kept.map_err(Failure::from).and_then(|kept| kept.signal(held).ok_or(Reason::Damaged.into()));
+    let raw = match read {
+        Ok(Signal::Raw(raw)) => raw,
+        Ok(known @ Signal::Known(_)) => {
             keep(known).await?;
             tell.fact(Found::Known).await;
             return Ok(());
+        }
+        Err(broken) => {
+            tell.fact(Found::Broken { name, number }).await;
+            return Err(broken);
         }
     };
     tell.fact(Found::Recording { name: name.clone(), lengths: raw.lengths().len() as u16 }).await;

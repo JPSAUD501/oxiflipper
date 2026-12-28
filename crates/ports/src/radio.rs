@@ -41,8 +41,19 @@ pub struct Tuning<'a> {
     /// Registers of the CC1101 and their values, as a `.sub` file has them: pairs, two zeros, and the power table.
     pub registers: &'a [u8],
     pub from: Antenna,
-    /// The person hears on the speaker what the radio hears.
-    pub has_sound: bool,
+    /// It listens without its antenna, so only what is right beside the device is loud. A module outside has no such
+    /// switch, and listens as always.
+    pub is_isolated: bool,
+    pub copies: Copies,
+}
+
+/// Where the signal goes as well, the one that the radio hears and the one that it sends.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
+pub struct Copies {
+    /// Unless somebody else has the speaker.
+    pub on_speaker: bool,
+    /// Pin 17 of the header, for an instrument.
+    pub on_pin: bool,
 }
 
 /// Which radio to use.
@@ -71,6 +82,8 @@ pub enum Untuned {
     NoRadio,
     /// No radio of this kind reaches it.
     OutOfReach,
+    /// The chip cannot listen or send with these registers.
+    BadRegisters,
 }
 
 /// How far the person let the device send.

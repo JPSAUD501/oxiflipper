@@ -14,18 +14,11 @@ use oxiflipper_ports::{Clock, Files, Radio};
 
 use super::air::{Catcher, Caught, There, Tuner};
 use super::card::each;
-use super::{SIGNALS, Trouble, log, owner, read, secret, without};
+use super::{SIGNALS, Trouble, owner, read, secret, without};
 use crate::{FOLDER, Found, Held, Learning, Meaning, Moment, Of, Repeats, Wants, WhenFull, report::Senses};
 
 /// What a remote of KeeLoq has as its button while it says its seed.
 const TEACHING: u8 = 0xF;
-
-/// The same remote for a receiver whose remotes have this seed.
-pub fn with_seed(codes: &dyn Codes, code: &Code, seed: NonZeroU32, secret: &Secret) -> Result<Code, Refused> {
-    // Its counter goes on from where it is, and only its own seed says where that is.
-    let remote = codes.remote(code, secret).filter(|remote| remote.counter.is_some()).ok_or(Refused::NoSeed)?;
-    codes.with_remote(&code.with(Extra::Seed(Some(seed.get()))), &remote, secret)
-}
 
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn learn(
@@ -45,6 +38,7 @@ pub async fn learn(
             None => return Err(without(files, Refused::NoMaker).await),
         },
     };
+    held.forget(Of::Beside);
     let frequency = how.setting.frequency;
     let mut catcher = Catcher::new(codes, frequency, Selection::ALL, Senses::default(), false, &mut []);
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
@@ -52,7 +46,7 @@ pub async fn learn(
         let used = tuner.go(radio, frequency).await?;
         let mut there = There::new(radio, clock, used);
         loop {
-            let code = match catcher.next(codes, &mut there).await {
+            let code = match catcher.next(codes, &mut there).await? {
                 Caught::Code(code) => code,
                 Caught::Elsewhere => break,
                 Caught::Nothing | Caught::Bits | Caught::Report(_) => continue,
@@ -73,20 +67,15 @@ pub async fn learn(
                         strength: there.loudness(),
                         when: clock.date(),
                         place: None,
-                        of: Of::Air,
+                        of: Of::Beside,
                     };
                     let mut news = [None, None];
                     let mut places = news.iter_mut();
-                    let at = held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
+                    held.keep(codes, &code, &moment, Repeats::OneRow, WhenFull::RemoveOld, &mut |found| {
                         if let Some(place) = places.next() {
                             *place = Some(found);
                         }
                     });
-                    // The screen goes on once it knows, and nobody waits for the card after that.
-                    if let Some(at) = at {
-                        held.note(at, moment.strength, false);
-                        let _ = log::keep(files, held, at, None).await;
-                    }
                     for found in news.into_iter().flatten() {
                         tell.fact(found).await;
                     }

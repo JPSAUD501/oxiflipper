@@ -30,7 +30,7 @@ use oxiflipper_design::Key;
 use oxiflipper_header::Why;
 use oxiflipper_parts::{identity, keys::Contacts};
 use oxiflipper_ports::{
-    Antenna, Barred, Heard, Limits, Listening, Permit, Radio, Sender, Stop, Tuning, Unsent, Untuned, Used,
+    Antenna, Barred, Copies, Heard, Limits, Listening, Permit, Radio, Sender, Stop, Tuning, Unsent, Untuned, Used,
 };
 use oxiflipper_signal::{Carrier, Level, Pulse};
 use oxiflipper_subghz::{Preset, SILENCE};
@@ -121,7 +121,11 @@ use board::Board;
 use header::owner::Ask;
 use keys::Keys;
 use platform::region;
-use ports::radio::{SubGhz, half::Half, wire::DataWire};
+use ports::radio::{
+    SubGhz,
+    half::Half,
+    wire::{DataWire, Outlets},
+};
 use radios::{
     outside::{Problem, Select, Socket, open},
     spi::Wires,
@@ -163,7 +167,7 @@ fn main() -> ! {
 
 fn at(hertz: u32, from: Antenna) -> Tuning<'static> {
     static AM650: Preset = Preset::Am650;
-    Tuning { hertz, registers: AM650.registers().bytes(), from, has_sound: false }
+    Tuning { hertz, registers: AM650.registers().bytes(), from, is_isolated: false, copies: Copies::default() }
 }
 
 const MODULE: Antenna = Antenna::Outside;
@@ -201,8 +205,9 @@ impl Jobs<'_> {
             rings: rings.reborrow(),
         });
         let outside = (pins.data.pin(), &comparator);
+        let outlets = Outlets::default();
         let (wire, other_wire) =
-            DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, None);
+            DataWire::both(bench.timer_2.reborrow(), bench.subghz_data.reborrow(), outside, &lane, &outlets);
         let mut inside =
             Half::new("inside", inside(bus, &mut bench.subghz_select, &mut bench.subghz_antenna), wire, law);
         let mut outside = Half::new("outside", module, other_wire, law);
@@ -245,7 +250,10 @@ async fn try_all(shared: &'static Shared, factory: Option<identity::Region>, wir
     found.is("no pin is left driven", is_at_rest());
 
     jobs.run(async |radio, problem| {
-        found.is("it does not count", matches!(problem, Err(Problem::Chip(Trouble::Stranger { .. }))) && !radio.has_module());
+        found.is(
+            "it does not count",
+            matches!(problem, Err(Problem::Chip(Trouble::Stranger { .. }))) && !radio.has_module(),
+        );
         found.is("it waits with the module", true);
         press(&mut keys, &[Key::Right]).await;
         found.is("one that is plugged in later is found", radio.has_module());

@@ -15,9 +15,10 @@ Start with [AGENTS.md](../AGENTS.md), which has the rules, the checks and what t
 - [Emulator](architecture/emulator.md): running the firmware without a device, and what that proves.
 - [Agents](architecture/agents.md): how agents, phones and computers talk to the device, and what they may do.
 - [External apps](architecture/apps.md): how one is built, tested and licensed, and how to begin another.
-- [The `.sub` file](formats/sub.md): what the description of upstream leaves out.
+- [The `.sub` file](formats/sub.md): every field of a remote, a recording, a sensor and a page, for who writes such a file with another program.
+- [A BadUSB script](formats/badusb.md): every command, its limits, and what differs from upstream.
 - [Interface](design/interface.md): how a screen looks, behaves and speaks.
 - [App icons](design/app-icons.md): how the picture of an app is drawn.
 - [Brand](design/brand.md): the name, the mark, the colors.
 
-`screens/` is drawn by `cargo screens`, `design/gallery/` by `cargo gallery`, and `../assets/brand/` by `cargo brand`. Change the code, not the files.
+`screens/` is drawn by `cargo screens`, `design/gallery/` by `cargo gallery`, `../assets/brand/` by `cargo brand`, and `../themes/Oxi` by `cargo dolphin`. Change the code, not the files.

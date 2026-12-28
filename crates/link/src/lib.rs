@@ -650,7 +650,7 @@ impl<'a, const SESSIONS: usize> Link<'a, SESSIONS> {
             return Err(ProblemCode::Stopped);
         }
         let state = &mut self.state;
-        if state.jobs.running().next().is_some() {
+        if state.jobs.in_the_way(operation.effect(), false).is_some() {
             return Err(ProblemCode::Busy);
         }
         let by = state.actor(start.session.index);
@@ -1564,6 +1564,10 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
         if let Some(code) = self.cuts_off(index, &request) {
             return self.refuse(index, command_id, code);
         }
+        // What the person has to say yes to waits for them, and so does the lock.
+        if self.is_locked && (operation.needs_yes() || request == Request::LockOpen) {
+            return self.refuse(index, command_id, ProblemCode::Locked);
+        }
         if operation.longest_ms().is_some() {
             if let Some(job) = self.jobs.in_the_way(operation.effect(), false) {
                 let in_the_way = Problem { job: job.number, ..problem(ProblemCode::Busy) };
@@ -1759,6 +1763,8 @@ impl<const SESSIONS: usize> State<'_, SESSIONS> {
             | Request::TrashRestore(_)
             | Request::TrashEmpty(_)
             | Request::FilePack(_)
+            | Request::DiskLend(_)
+            | Request::DiskMake(_)
             | Request::LookThemes(_)
             | Request::LookCheck(_)
             | Request::LookUse(_)
@@ -2060,6 +2066,7 @@ pub const fn problem(code: ProblemCode) -> Problem {
         | ProblemCode::Full
         | ProblemCode::FolderFull
         | ProblemCode::Protected
+        | ProblemCode::FileInUse
         | ProblemCode::CardLocked
         | ProblemCode::InTheWay
         | ProblemCode::Damaged

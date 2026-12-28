@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_cc1101::Region;
 use oxiflipper_operations::Settings;
-use oxiflipper_ports::Barred;
+use oxiflipper_ports::Untuned;
 use oxiflipper_pretend::Play;
 use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_subghz::{Cipher, Code, Codes, Engine, Extra, Pace, Protocol, SILENCE, Saying, Secret};
@@ -39,8 +40,9 @@ pub fn remote() -> Vec<Pulse> {
 pub fn is_near(bench: &mut Bench, line: &str) {
     let radio = &bench.room.device.radio;
     radio.set_module(line.ends_with(" 1\r"));
-    radio.bar(line.contains("868350000").then_some(Barred::Region));
+    radio.set_region(Some(if line.contains("868350000") { Region::AMERICA } else { Region::UNMARKED }));
     radio.set_strength(-635);
+    radio.fail((line == "subghz chat 434420000 0\r").then_some(Untuned::NoRadio));
     if line == "sysctl debug 1\r" {
         bench.room.station.know(Settings { is_debug: true, ..Settings::default() });
     }
@@ -61,8 +63,14 @@ pub fn others_do(bench: &mut Bench, line: &str) {
     if !radio.ear.is_listening() {
         return;
     }
+    if line == "subghz rx 434420000 0\r" {
+        radio.ear.give([Pulse::high(50), Pulse::low(50)].into_iter().cycle().take(1_100));
+        bench.wait(100);
+    }
     if line.starts_with("subghz rx_raw") {
         radio.ear.give([Pulse::high(400), Pulse::low(800), Pulse::high(1_234)]);
+        // A pulse ends with the next one, or with a silence.
+        radio.ear.give_silence();
     } else {
         radio.ear.give(remote());
         radio.ear.give([Pulse::low(SILENCE + 1)]);

@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{Signal, Text};
 use oxiflipper_ports::codes::{Group, Hidden, Name, Preset, Selection, Settings, Step, Strength, is_frequency};
-use oxiflipper_ports::{Limits, SerialPins};
+use oxiflipper_ports::{Copies, Limits, SerialPins};
 use oxiflipper_ui::{
     Both, Choice, Stays, options,
     options::{Kind, Number, Value},
@@ -38,7 +38,7 @@ options! {
         pub begin_with_last: bool = true => Both("Begin with the last one", "Começar na última"),
         pub begin_with: Hertz = Hertz(433_920_000) => words::BEGIN_WITH,
         /// In dBm. From here on something counts when its frequency is looked for.
-        pub find_above: FindAbove = Number::near(-93) => Both("Find above", "Procurar acima"),
+        pub find_above: FindAbove = Number::near(-93) => Both("Find at least", "Mínimo ao procurar"),
         pub tell_by: TellBy = TellBy::All => words::TELL_BY,
         pub repeat_each: Each = Each::Normal => words::EACH_FOR,
         pub module: Module = Module::Automatic => words::MODULE,
@@ -69,6 +69,10 @@ impl Options {
             (true, false) => Limits::Beyond,
             (false, false) => Limits::Region,
         }
+    }
+
+    pub(crate) const fn copies(&self) -> Copies {
+        Copies { on_speaker: self.sound, on_pin: self.data_pin }
     }
 
     /// Where and how fast the GPS speaks. None while it is off.

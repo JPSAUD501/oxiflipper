@@ -16,11 +16,23 @@ impl Files {
         (self.chosen, self.screen) = (chosen, Screen::Menu);
     }
 
+    /// OK, held in a list.
+    pub(crate) fn look_at_folder(&mut self) -> Step {
+        self.open_folder_menu(Do::Find);
+        Change::Opened.into()
+    }
+
     pub(crate) fn menu(&self, opens: Opens, is_favorite: bool) -> Menu {
         let of = match self.source {
             Source::Trash { .. } => Of::InTrash,
-            _ if self.is_folder => Of::Folder { is_root: self.path.as_str() == CARD },
-            _ => Of::File { opens, is_archive: archive_end(self.path.as_str()).is_some() },
+            _ if self.is_folder => Of::Folder {
+                is_root: self.path.as_str() == CARD,
+                is_in_disk: split_image(self.path.as_str()).is_some(),
+            },
+            _ => {
+                let is_archive = archive_end(self.path.as_str()).is_some();
+                Of::File { opens, is_archive, is_disk: is_image(self.path.as_str()) }
+            }
         };
         // The other areas know nothing of what is in an image.
         Menu::new(of, image_of(self.path.as_str()).is_none().then_some(is_favorite))
@@ -114,11 +126,11 @@ impl Files {
             return Change::Stay.into();
         };
         match kind {
-            Kind::Trash if total > 0 => {
+            Kind::Trash if total == 0 => return self.back_from_list(kind),
+            Kind::Trash => {
                 self.take(Line::of(CARD), true, Source::Trash { id: 0, row: selected });
                 self.screen = Screen::Question { ask: Ask::Empty { things: total, bytes }, selected: 0 };
             }
-            Kind::Trash => return Change::Stay.into(),
             Kind::Results if failed.is_some() => self.open_list(Kind::Results, Seek::Start),
             Kind::Results => {
                 self.folder = self.root.clone();
@@ -170,7 +182,7 @@ impl Files {
             Do::OpenWith => {
                 return Step::Go(Route::Spot(Spot::new("mods.with").about(self.path.clone())));
             }
-            Do::Move => {
+            Do::Reorder => {
                 let spot = Spot::new("home.edit.favorites").on_row(favorite.unwrap_or(0));
                 return Step::Go(Route::Spot(spot));
             }
@@ -182,11 +194,12 @@ impl Files {
                     Do::Copy => Act::Copy,
                     _ => Act::Move,
                 };
-                self.folder = Line::of(CARD);
-                self.open_list(Kind::Place(act), Seek::Start);
+                self.begin_place(act);
             }
             Do::Find => self.type_name(Naming::Find, ""),
             Do::NewFolder => self.type_name(Naming::NewFolder(None), ""),
+            Do::NewDisk => self.screen = Screen::Sizes { selected: disks::FIRST },
+            Do::ToComputer => self.lend(around),
             Do::Trash => self.open_list(Kind::Trash, Seek::Start),
             Do::Options => self.screen = Screen::Options { selected: 0 },
             Do::Rename => self.type_name(Naming::Rename, name.as_str()),
@@ -197,6 +210,8 @@ impl Files {
                         return self.begin_job(Task::Restore(id), Line::default(), around);
                     }
                     self.screen = Screen::Question { ask: Ask::ForGood, selected: 0 };
+                } else if is_mod(self.path.as_str()) && !self.is_folder {
+                    return Step::Go(Route::Errand(Errand::DeleteMod(self.path.clone())));
                 } else {
                     self.screen = Screen::Weighing;
                 }

@@ -184,6 +184,7 @@ impl Viewer for Image {
                 canvas.dot(place.x + column as i32, place.y + row as i32, Ink::Dark);
             }
         }
+        canvas.keep();
     }
 
     fn touch(

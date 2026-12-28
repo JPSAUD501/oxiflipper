@@ -84,6 +84,11 @@ impl<A: App, D: Door> App for Beside<A, D> {
     type Work = A::Work;
     type Found = A::Found;
     type Picture = A::Picture;
+    type Home = A::Home;
+
+    fn at_home(&mut self) -> A::Home {
+        self.system.at_home()
+    }
 
     fn nature(&self) -> Nature {
         self.front(|visit| visit.nature()).unwrap_or_else(|| self.system.nature())
@@ -174,6 +179,10 @@ impl<A: App, D: Door> App for Beside<A, D> {
 
     fn begins_beside(&mut self, beside: Lasting, place: Place, is_new: bool) {
         self.system.begins_beside(beside, place, is_new);
+    }
+
+    fn lasted(&mut self, beside: Lasting, told: &Told<A::Found>, device: &mut Device<'_>) -> Option<Arrival> {
+        self.system.lasted(beside, told, device)
     }
 
     fn heard_beside(
@@ -269,10 +278,6 @@ impl<A: App, D: Door> App for Beside<A, D> {
 
     fn options_mut(&mut self) -> Option<&mut dyn Groups> {
         self.system.options_mut()
-    }
-
-    fn unheard(&self, work: &A::Work, found: &A::Found) -> Option<Arrival> {
-        self.system.unheard(work, found)
     }
 
     fn is_unsaved(&self) -> bool {

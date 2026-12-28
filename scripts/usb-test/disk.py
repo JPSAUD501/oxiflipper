@@ -92,7 +92,8 @@ class Device(boot.Flipper):
 class Disk:
     """What the computer knows that is on it."""
 
-    def __init__(self) -> None:
+    def __init__(self, blocks: int = BLOCKS) -> None:
+        self.blocks = blocks
         self.known = dict[int, bytes]()
 
     def write(self, computer: Computer, first: int) -> None:
@@ -107,16 +108,19 @@ class Disk:
     def write_until_it_ends(self, computer: Computer) -> int:
         for at in range(10_000):
             try:
-                self.write(computer, random.randrange(100, BLOCKS - PIECE))
+                self.write(computer, random.randrange(100, self.blocks - PIECE))
             except (OSError, Refused, AssertionError):
                 print(f"     after {at} writes", flush=True)
                 return at
         raise AssertionError("it never ended")
 
+    def is_there(self, computer: Computer) -> None:
+        for at, data in self.known.items():
+            assert command(computer, move(False, at, 1), wants=BLOCK) == data, f"block {at} is another one"
+
     def is_whole(self, device: Device) -> None:
         with device.become(b"d") as computer:
-            for at, data in self.known.items():
-                assert command(computer, move(False, at, 1), wants=BLOCK) == data, f"block {at} is another one"
+            self.is_there(computer)
             eject(computer)
         device.ends("Ejected", is_bothered=False)
 

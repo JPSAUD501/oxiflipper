@@ -8,7 +8,7 @@ use oxiflipper_infrared::Message;
 use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Carrier;
-use oxiflipper_ui::{Both, Choice, Needs, Stays};
+use oxiflipper_ui::{Both, Choice, Needs, NewNames, Stays};
 
 use crate::{
     Heard,
@@ -62,9 +62,9 @@ pub enum Work {
     /// Sends each signal of a library with this name once, from this number on, and to the other one when there is one. The
     /// first one is 1.
     Try { path: Line, name: Line, number: u32, to: Option<u32>, from: Through },
-    /// Gives each remote that is saved as [`Found::Remote`].
-    Remotes,
-    /// The same for the libraries that come with the firmware.
+    /// Makes a name for a new remote, which is [`Found::Made`], and gives each one that is saved as [`Found::Remote`].
+    Names { word: Line, names: NewNames },
+    /// Gives each of the libraries that come with the firmware as [`Found::Remote`].
     Packs,
     /// For a program that reads along: each code as it comes, also those of a button that is held, as [`Found::Again`].
     /// What no protocol knows comes whole, as [`Found::Lengths`]. Nothing of it is kept.
@@ -306,7 +306,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Look { .. }
             | Self::List { .. }
             | Self::Libraries { .. }
-            | Self::Remotes
+            | Self::Names { .. }
             | Self::Packs
             | Self::Decode { to: None, .. }
             | Self::Waits
@@ -327,7 +327,7 @@ impl oxiflipper_ui::Work for Work {
             | Self::Look { .. }
             | Self::List { .. }
             | Self::Libraries { .. }
-            | Self::Remotes
+            | Self::Names { .. }
             | Self::Waits
             // Whoever has pin 2 gives it, or not.
             | Self::Module
@@ -348,7 +348,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Look { .. } => "infrared.look",
             Self::List { .. } => "infrared.facts",
             Self::Libraries { .. } => "infrared.libraries",
-            Self::Remotes => "infrared.remotes",
+            Self::Names { .. } => "infrared.remotes",
             Self::Packs => "infrared.packs",
             Self::Follow { .. } => "infrared.follow",
             Self::Decode { .. } => "infrared.decode",
@@ -392,6 +392,8 @@ pub enum Found {
         name: Line,
         position: u32,
     },
+    /// The name for a new remote, which no other one has.
+    Made(Line),
     /// The name of a remote that is saved, without its folder and its type.
     Remote(Line),
     /// The name that was wanted has another remote. This one is free.
@@ -403,7 +405,7 @@ pub enum Found {
     Lengths(Piece),
     /// The file is one with signals.
     Opened,
-    /// What is to be written has a place on the card, or nothing is.
+    /// There is a new file on the card for what is to be written, or nothing is.
     Ready,
     /// A signal of a file that is only lengths.
     Recording {
@@ -412,8 +414,16 @@ pub enum Found {
     },
     /// The next one says already what it is.
     Known,
+    /// The signal of the file with this number, from 1, is none, and the work ends here.
+    Broken {
+        name: Line,
+        number: u32,
+    },
     /// This one could not be written, and that is why the work is about to fail.
-    Unsaved(Line),
+    Unsaved {
+        name: Line,
+        number: u32,
+    },
     /// What a library calls it.
     Name(Line),
     /// The device that the signals from here on are of, as a library says it. Empty when it does not.

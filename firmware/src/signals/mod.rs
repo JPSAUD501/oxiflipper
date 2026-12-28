@@ -31,6 +31,7 @@ mod carrier;
 mod comparator;
 pub mod ibutton;
 pub mod infrared;
+mod mirror;
 mod player;
 mod recorder;
 pub mod rfid;
@@ -38,6 +39,7 @@ pub mod subghz;
 mod wave;
 
 pub use comparator::{Comparator, Ear, Listener};
+pub use mirror::Pin17;
 pub use player::Stopped;
 pub(crate) use player::now;
 pub use recorder::Recorder;

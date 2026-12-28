@@ -2015,7 +2015,7 @@ fn an_area_gets_the_file_that_the_person_picks_in_another_one() {
     // A folder with nothing in it, back to the one before, and the file.
     port.press(&[Key::Ok]);
     port.wait(1000);
-    assert!(port.read().contains("None here"), "{}", port.read());
+    assert!(port.read().contains("No .ir file here"), "{}", port.read());
     port.press(&[Key::Back, Key::Down, Key::Ok]);
     port.wait(1000);
     assert!(port.device.screen() == "infrared.remote" && port.read().contains("\"TV\""), "{}", port.read());

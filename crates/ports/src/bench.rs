@@ -24,6 +24,10 @@ pub trait Inside {
     /// The tasks in the order in which they started, and none after the last. The one that is idle is not here.
     fn task(&self, at: usize) -> Option<Task>;
 
+    /// Whether the time comes from its crystal. When that stops, the chip goes on with a clock of its own, which is some
+    /// percent off, and there is no Bluetooth. Without the crystal of the core and of the radios nothing goes on at all.
+    fn crystal_runs(&self) -> bool;
+
     /// For how much of the last second nothing ran, in tenths of a percent.
     fn idle(&self) -> u16;
 

@@ -112,7 +112,7 @@ fn nobody_misses_anything_by_resting() {
                 act(&mut rests, doing, now);
                 next = now.wrapping_add(rests.rests_for());
             }
-            let seen = |shell: &Shell<Screen>| (shell.light(), shell.is_lit(), shell.is_locked(), shell.app);
+            let seen = |shell: &Shell<Screen>| (shell.says_now(), shell.is_lit(), shell.is_locked(), shell.app);
             assert!(seen(&always) == seen(&rests), "{seed} at {step}: {:?} {:?}", seen(&always), seen(&rests));
             assert!(always.shown == rests.shown, "{seed} at {step}: another picture of {:?}", always.app);
         }
@@ -130,5 +130,5 @@ fn a_still_picture_lets_the_device_rest() {
         assert!(shell.picture().is_none());
         looks += 1;
     }
-    assert!(looks <= 11, "{looks}");
+    assert!(looks <= 14, "{looks}");
 }

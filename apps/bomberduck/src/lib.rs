@@ -270,7 +270,7 @@ impl App for Bomberduck {
                 let act = match touch {
                     Touch::Press(Key::Ok) => Some(Act::Plant),
                     Touch::Press(key) | Touch::Repeat(key) => way(key, with.turn).map(Act::Go),
-                    Touch::Hold(_) | Touch::Release(_) | Touch::Letter(_) => None,
+                    _ => None,
                 };
                 return if act.is_some() { self.step(act, with) } else { Change::Stay };
             }

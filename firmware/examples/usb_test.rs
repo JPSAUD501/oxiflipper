@@ -36,6 +36,7 @@ mod bus;
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[path = "../src/held.rs"]
+#[expect(dead_code, reason = "nothing here is timed")]
 mod held;
 #[path = "../src/placed.rs"]
 mod placed;

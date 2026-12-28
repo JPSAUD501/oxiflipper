@@ -39,12 +39,14 @@ pub trait Card {
     /// Does the next piece of it. True after the last one.
     async fn go_on_formatting(&mut self, format: &mut Self::Format) -> Result<bool, Error>;
 
-    /// Starts to take the files out of an archive and put them into a folder. Both are paths on the card. Says false when
-    /// it is no archive.
+    /// Starts to take the files out of an archive and put them into a folder. Both are paths on the card. How it is packed
+    /// is in the name of the archive. Says false when it is no archive, and while another one is unpacked. Nothing began
+    /// when it says that, or when it is dropped.
     ///
     /// The one who opens this door does it, because what is packed takes more memory than a session has.
     async fn unpack(&mut self, archive: &str, folder: &str) -> bool;
-    /// Does a short piece of that, and says what comes out next, before it is on the card. Its name goes into `name`.
+    /// Does a short piece of that, and says what comes out next, before it is on the card. Its name goes into `name`. An
+    /// archive with a name that leads out of the folder fails there.
     async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
     /// What is out stays. It can also come when there is nothing to stop.
     async fn stop_unpacking(&mut self);

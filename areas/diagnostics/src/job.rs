@@ -21,6 +21,7 @@ use oxiflipper_ui::{Permit, Work as _, card_code};
 use crate::{
     What, Work,
     body::TURNS,
+    health::Health,
     tune::{self, Tune},
     work::{Found, Lamp, Melody, Strokes},
 };
@@ -231,6 +232,10 @@ async fn look(
                 return Ok(());
             }
         },
+        What::Health => {
+            tell.fact(Found::Health(Health::of(inside))).await;
+            Ok(())
+        }
         What::Log { after, level } => {
             let mut after = *after;
             loop {
@@ -323,7 +328,8 @@ async fn write_down(
                 Touch::Repeat(key) => (key, "again"),
                 Touch::Hold(key) => (key, "down"),
                 Touch::Release(key) => (key, "up"),
-                Touch::Letter(_) => continue,
+                // No key of the device.
+                Touch::Letter(_) | Touch::Edit(_) => continue,
             };
             inside.note(format_args!("keys: {key:?} {does}"));
         }

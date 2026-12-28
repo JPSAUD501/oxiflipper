@@ -357,6 +357,10 @@ impl Doing<'_> {
             let state = self.remote.state(known).await;
             (self.tell)(Told::Found(Found::State(state)));
             match state.link {
+                Link::Asleep => {
+                    self.tools.computer.wake();
+                    known = Some(state);
+                }
                 Link::Here(_) => return Ok(()),
                 Link::InUse => return Err(Cut::Problem(ProblemCode::Busy)),
                 Link::NoRadio => return Err(Cut::Problem(ProblemCode::Failed)),

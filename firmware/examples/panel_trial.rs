@@ -296,7 +296,7 @@ struct Pictures {
 async fn run(bus: &'static Turns<DisplayAndCard>, panel: Panel, wires: keys::Wires) {
     let mut trial = Trial::new(panel);
     let (keys, mut contacts) = (Keys::new(wires), Contacts::default());
-    light::wish(light::Wish { color: None, is_display_lit: true });
+    light::wish(light::Wish { is_display_lit: true, ..light::Wish::default() });
     let mut ok_down = None::<Instant>;
     let start = Instant::now();
     let (mut look, mut due, mut last) = (start, start, start);

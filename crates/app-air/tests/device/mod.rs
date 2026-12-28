@@ -15,7 +15,7 @@ use oxiflipper_kit::{By, Lasts, Refusal, Tuning};
 use oxiflipper_ports::codes::Preset;
 use oxiflipper_ports::{
     self as ports, Antenna, Barred, Clock, Desk, Ear, Emitter, Files, LONGEST_PACKET, Limits, Meter, Packet, Packets,
-    Radio, Region, Slot, Unheard, Untuned, Used, WakerSlot, packets::Gone, serve,
+    Radio, RadioGone, Region, Slot, Unheard, Untuned, Used, WakerSlot, serve,
 };
 use oxiflipper_pretend::{Device, Play, Tasks};
 use oxiflipper_sandbox::Drivers as _;
@@ -153,7 +153,7 @@ impl Packets for Chip {
         Ok(Used::Inside)
     }
 
-    fn poll_hear(&mut self, _: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>> {
+    fn poll_hear(&mut self, _: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>> {
         let Some(packet) = self.bench.packets.borrow_mut().pop_front() else { return Poll::Pending };
         into[..packet.len()].copy_from_slice(&packet);
         Poll::Ready(Ok(Packet { length: packet.len(), strength: -600, quality: 3 }))
@@ -167,7 +167,7 @@ impl Packets for Chip {
         Ok(())
     }
 
-    fn poll_gone(&mut self, _: &mut Context<'_>) -> Poll<Result<(), Gone>> {
+    fn poll_gone(&mut self, _: &mut Context<'_>) -> Poll<Result<(), RadioGone>> {
         Poll::Ready(Ok(()))
     }
 

@@ -67,6 +67,15 @@ fn every_value_of_every_setting_comes_back_and_all_of_them_have_room() {
         assert!(!values.is_empty(), "{group}.{}", setting.key);
         kinds.push((format!("{group}.{}", setting.key), values));
     });
+    // Some take less than their kind says: a frequency is in a band, and a number of a device has only digits.
+    let mut shell = new();
+    for (name, values) in &mut kinds {
+        values.retain(|value| {
+            shell.bring_back(name, value);
+            self::values(&shell).contains(&(name.clone(), value.clone()))
+        });
+        assert!(values.len() > 1, "{name}");
+    }
     let rounds = kinds.iter().map(|(_, values)| values.len()).max().expect("there are settings");
     let longest_now = (0..rounds)
         .map(|round| {

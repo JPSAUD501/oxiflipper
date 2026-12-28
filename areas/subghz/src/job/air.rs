@@ -1,35 +1,32 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::Cell;
 use core::ops::{ControlFlow, Range};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
 use oxiflipper_files::{Place, Writer};
 use oxiflipper_ports::codes::{
-    BinRaw, BinRawFinder, Cipher, Code, Codes, Gate, Hopper, Key, Player, Preset, Press, Radio as Tuned, Recorder,
-    Recording as Tape, SILENCE, Saying, Selection, Settings, SettingsReader, Signal, Strength,
+    BinRaw, BinRawFinder, Cipher, Code, Codes, Gate, Hopper, Player, Preset, Radio as Tuned, Recorder, SILENCE,
+    Selection, Settings, SettingsReader, Signal, Strength,
 };
 use oxiflipper_ports::{
-    Antenna, Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Sender, Stop, Tuning, Unsent,
-    Untuned, Used, ears,
+    Clock, Files, Gps, Heard, Listening as Ears, Meter, Permit, Radio, Saving, Stop, Tuning, Untuned, Used, ears,
 };
-use oxiflipper_signal::{Carrier, Encoder, Level, Pulse, Repeat, Source};
+use oxiflipper_signal::{Level, Pulse, Source as _};
 use oxiflipper_storage::{Error, File};
+use oxiflipper_transmit::{Ended, OnCard, Out, Tools, Turns, What as Signals, play, press, ready, send};
+use oxiflipper_ui::NewNames;
 
-use super::settle::{Then, Under};
+use super::settle::{Called, Then, Under};
 use super::sky::Watcher;
-use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, report, secret, teach, update};
-use crate::edit::can_count;
+use super::{AUTOSAVE, Trouble, card, log, path_of, place, read, report};
 use crate::{
-    Found, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report, Reports, Sending,
-    Setting, What, WhenFull, Where, Which, Work, report::Senses,
+    Found, Goes, Hearing, Held, How, Kept, Listening, Modulation, Moment, Of, Recording, Repeats, Report, Reports,
+    Sending, Setting, What, WhenFull, Where, Work, report::Senses, words,
 };
 
 /// How often the radio is asked how loud it is, in milliseconds.
 pub const TENTH: u64 = 100;
-/// The most that one press sends the same.
-const LONGEST_PRESS: u32 = 200;
 /// How many frequencies it goes through when it goes from one to the next.
 pub const HOPS: usize = 32;
 /// How many pulses of a signal that nobody knows are looked at.
@@ -103,11 +100,6 @@ impl<'r> There<'r> {
     }
 }
 
-pub fn tune(radio: &mut dyn Radio, setting: &Setting, preset: &Preset, hertz: u32) -> Result<Used, Untuned> {
-    let registers = preset.registers().bytes();
-    radio.tune(&Tuning { hertz, registers, from: setting.antenna, has_sound: setting.has_sound })
-}
-
 /// The radio of one work, and which one the person was told that it is.
 pub struct Tuner<'a> {
     setting: &'a Setting,
@@ -130,8 +122,12 @@ impl<'a> Tuner<'a> {
         Ok(Self { setting, preset, modulation, tell, is_outside: false })
     }
 
+    pub fn tuning(&self, hertz: u32) -> Tuning<'_> {
+        listening(self.setting, &self.preset, hertz)
+    }
+
     pub async fn go(&mut self, radio: &mut dyn Radio, hertz: u32) -> Result<Used, Untuned> {
-        let used = tune(radio, self.setting, &self.preset, hertz)?;
+        let used = radio.tune(&self.tuning(hertz))?;
         let is_outside = used == Used::Outside;
         if is_outside != self.is_outside {
             self.is_outside = is_outside;
@@ -139,6 +135,12 @@ impl<'a> Tuner<'a> {
         }
         Ok(used)
     }
+}
+
+/// How the radio is set to listen there.
+pub fn listening<'t>(setting: &Setting, preset: &'t Preset, hertz: u32) -> Tuning<'t> {
+    let Setting { antenna: from, copies, .. } = *setting;
+    Tuning { hertz, registers: preset.registers().bytes(), from, is_isolated: false, copies }
 }
 
 /// The modulation of what is heard with this from now on, for a [`Moment`].
@@ -160,6 +162,8 @@ pub struct Catcher<'p> {
     finds_unknown: bool,
     hops: [u32; HOPS],
     hopper: Option<Hopper>,
+    /// Whether the radio did not answer the last time.
+    is_gone: bool,
 }
 
 /// What came.
@@ -169,7 +173,7 @@ pub enum Caught {
     Report(Report),
     /// They are in [`Catcher::bits`].
     Bits,
-    /// The radio has to be tuned once more, because it is another frequency now or the one outside is gone.
+    /// The radio has to be tuned once more, because it is another frequency now or it did not answer.
     Elsewhere,
     /// Said ten times each second.
     Nothing,
@@ -193,6 +197,7 @@ impl<'p> Catcher<'p> {
             finds_unknown,
             hops: [0; HOPS],
             hopper: None,
+            is_gone: false,
         }
     }
 
@@ -214,14 +219,14 @@ impl<'p> Catcher<'p> {
         self.finder.reset();
     }
 
-    pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Caught {
+    pub async fn next(&mut self, codes: &mut dyn Codes, there: &mut There<'_>) -> Result<Caught, Untuned> {
         loop {
             for at in there.left.by_ref() {
                 let (pulse, now) = (there.pulses[at], there.clock.now());
                 self.finder.feed(pulse);
                 let (code, report) = (self.hearing.hear(codes, pulse, now), self.senses.hear(pulse, now));
                 if let Some(caught) = self.know(code, report) {
-                    return caught;
+                    return Ok(caught);
                 }
             }
             match there.news().await {
@@ -230,23 +235,29 @@ impl<'p> Catcher<'p> {
                     let now = there.clock.now();
                     let (code, report) = (self.hearing.silence(codes, now), self.senses.silence(now));
                     if let Some(caught) = self.know(code, report) {
-                        return caught;
+                        return Ok(caught);
                     }
                 }
                 News::Lost => self.reset(codes),
                 News::Gone => {
+                    // Tuning it says when no radio is there. This one can be tuned, and does not listen.
+                    if self.is_gone {
+                        return Err(Untuned::NoRadio);
+                    }
+                    self.is_gone = true;
                     there.clock.sleep(TENTH).await;
-                    return Caught::Elsewhere;
+                    return Ok(Caught::Elsewhere);
                 }
                 News::Loud(strength) => {
+                    self.is_gone = false;
                     if self.finds_unknown && self.finder.hear(strength, &mut self.bits) {
-                        return Caught::Bits;
+                        return Ok(Caught::Bits);
                     }
                     let Some(at) = self.hopper.as_mut().and_then(|hopper| hopper.next(strength)) else {
-                        return Caught::Nothing;
+                        return Ok(Caught::Nothing);
                     };
                     self.frequency = self.hops[at];
-                    return Caught::Elsewhere;
+                    return Ok(Caught::Elsewhere);
                 }
             }
         }
@@ -289,10 +300,20 @@ pub async fn keep(
     Some((at?, is_again))
 }
 
+/// Says what the next signal may take away, whenever that is something else than before.
+async fn warn(how: &Listening, held: &Held, said: &mut Option<Goes>, tell: &Tell<'_, Found>) {
+    let goes = held.goes_next(how);
+    if goes != *said {
+        *said = goes;
+        tell.fact(Found::GoesNext(goes)).await;
+    }
+}
+
 /// Gives the place of the first one when it is over with it.
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub(super) async fn listen<T: Then>(
     how: &Listening,
+    names: NewNames,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -303,7 +324,8 @@ pub(super) async fn listen<T: Then>(
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<Option<u8>, Trouble> {
-    T::begin(how, files, cipher, codes, held, tell).await?;
+    let called = Called { names, clock };
+    T::begin(how, called, files, cipher, codes, held, tell).await?;
     let mut tuner = Tuner::new(&how.setting, files, held, tell).await?;
     let mut pulses = [Pulse::low(0); LONGEST_UNKNOWN];
     let senses = Senses::new(ears, &tuner.preset, how.reports);
@@ -312,11 +334,13 @@ pub(super) async fn listen<T: Then>(
         catcher.hop(over, files, |_| true).await;
     }
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, clock.now()));
+    let mut goes_next = None;
     loop {
+        warn(how, held, &mut goes_next, tell).await;
         let used = tuner.go(radio, catcher.frequency).await?;
         let mut there = There::new(radio, clock, used);
         loop {
-            let caught = catcher.next(codes, &mut there).await;
+            let caught = catcher.next(codes, &mut there).await?;
             let now = clock.now();
             if let Some(watcher) = &mut watcher
                 && let Some(sky) = watcher.look(now)
@@ -363,7 +387,8 @@ pub(super) async fn listen<T: Then>(
                 return Ok(Some(at));
             }
             held.note(at, moment.strength, is_again);
-            T::settle(how.saves_all, files, cipher, codes, held, tell).await?;
+            T::settle(how.saves_all, called, files, cipher, codes, held, tell).await?;
+            warn(how, held, &mut goes_next, tell).await;
         }
         drop(there);
         catcher.reset(codes);
@@ -450,7 +475,14 @@ impl<'p> Draft<'p> {
         }))
     }
 
-    async fn begin(path: &'p str, seconds: Option<u32>, radio: &Tuned, files: &mut Files<'_>) -> Result<Self, Trouble> {
+    async fn begin(
+        path: &'p str,
+        seconds: Option<u32>,
+        radio: &Tuned,
+        names: NewNames,
+        files: &mut Files<'_>,
+        clock: &dyn Clock,
+    ) -> Result<Self, Trouble> {
         // One that nobody gave a name is not lost.
         if path == crate::DRAFT
             && let Ok(old) = files.stat(place(path)?).await
@@ -459,7 +491,8 @@ impl<'p> Draft<'p> {
                 Error::Exists => Ok(()),
                 error => Err(error),
             })?;
-            let name = card::free(files, AUTOSAVE, card::moment(old.modified).as_str()).await?;
+            let name = names.name(words::RECORDING.of(names.language()), old.modified, clock.now());
+            let name = card::free(files, AUTOSAVE, name.as_str()).await?;
             files.rename(place(path)?, AUTOSAVE.path(card::file_of(name.as_str()).as_str())?).await?;
         }
         let new = card::is_free(path, files).await?;
@@ -486,7 +519,8 @@ impl<'p> Draft<'p> {
 
     async fn feed(&mut self, pulse: Pulse, files: &mut Files<'_>) -> Result<(), Error> {
         if self.length > 0 || pulse.level() == Level::High {
-            self.length += u64::from(pulse.length());
+            // As long as it is in the file.
+            self.length += u64::from(pulse.length().min(Recorder::LONGEST));
         }
         let text = self.recorder.feed(pulse);
         self.write(&text, files).await
@@ -530,6 +564,7 @@ pub async fn record(
     how: &Recording,
     path: &str,
     seconds: Option<u32>,
+    names: NewNames,
     files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -542,6 +577,9 @@ pub async fn record(
     let mut tuner = tuner?;
     let used = tuner.go(radio, how.setting.frequency).await?;
     let (preset, modulation) = (tuner.preset, tuner.modulation);
+    if how.after.is_none() {
+        held.forget(Of::Beside);
+    }
     let begin = async || {
         if let Some(tenths) = how.after
             && let Some(draft) = Draft::go_on(path, tenths, files).await?
@@ -549,7 +587,7 @@ pub async fn record(
             return Ok(draft);
         }
         let radio = Tuned { frequency: how.setting.frequency, preset, position: None };
-        Draft::begin(path, seconds, &radio, files).await
+        Draft::begin(path, seconds, &radio, names, files, clock).await
     };
     let Ok(draft) = stop.race(begin).await else { return Ok(()) };
     let mut draft: Draft<'_> = draft?;
@@ -621,52 +659,10 @@ async fn fill(
         if let Some(code) = code {
             let frequency = how.setting.frequency;
             let (strength, when) = (there.loudness(), clock.date());
-            let moment = Moment { frequency, modulation, strength, when, place: None, of: Of::Air };
+            let moment = Moment { frequency, modulation, strength, when, place: None, of: Of::Beside };
             // The recording goes on without a place for what is in it.
             keep(codes, &code, &moment, Repeats::OneRow, WhenFull::Stop, held, tell).await;
         }
-    }
-}
-
-/// A recording on the card, which says how far it was read.
-pub(super) struct OnCard<'f, 'p> {
-    pub files: &'f mut Files<'p>,
-    pub file: &'f mut File,
-    pub at: u64,
-    pub tell: &'f Tell<'f, Found>,
-}
-
-impl Tape for OnCard<'_, '_> {
-    type Error = Trouble;
-
-    async fn read(&mut self, out: &mut [u8]) -> Result<usize, Trouble> {
-        self.tell.progress(self.at as u32, self.file.size() as u32);
-        let count = self.files.read(self.file, self.at, out).await?;
-        self.at += count as u64;
-        Ok(count)
-    }
-}
-
-/// The carrier with nothing in it, until it is stopped.
-struct Wave;
-
-impl Source for Wave {
-    type Error = Trouble;
-
-    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, Trouble> {
-        out.fill(Pulse::high(1_000_000));
-        Ok(out.len())
-    }
-}
-
-/// What nobody wants any more ends where it is.
-struct WhileWanted<'s, S>(S, &'s Stop);
-
-impl<S: Source> Source for WhileWanted<'_, S> {
-    type Error = S::Error;
-
-    async fn fill(&mut self, out: &mut [Pulse]) -> Result<usize, S::Error> {
-        if self.1.is_wanted() { self.0.fill(out).await } else { Ok(0) }
     }
 }
 
@@ -678,7 +674,8 @@ pub async fn go_through(
     tell: &Tell<'_, Found>,
     mut each: impl AsyncFnMut(Pulse, u64) -> ControlFlow<()>,
 ) -> Result<u64, Trouble> {
-    let tape = OnCard { files, file, at: from.offset.into(), tell };
+    let progress = |done, total| tell.progress(done, total);
+    let tape = OnCard { files, file, at: from.offset.into(), progress: &progress };
     let mut player = Player::new(tape, from);
     let mut pulses = [Pulse::low(0); 32];
     let mut at = 0;
@@ -701,6 +698,7 @@ pub async fn go_through(
 pub async fn catch_to<'f>(
     path: &str,
     how: &Listening,
+    names: NewNames,
     files: &'f mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
@@ -713,14 +711,15 @@ pub async fn catch_to<'f>(
 ) -> Result<Saving<'f>, Trouble> {
     // Nobody presses a key again because of a name.
     let to = card::is_free(path, files).await?;
-    let at =
-        listen::<Under>(how, files, clock, radio, gps, cipher, codes, ears, held, tell).await?.ok_or(Trouble::Gone)?;
+    let at = listen::<Under>(how, names, files, clock, radio, gps, cipher, codes, ears, held, tell)
+        .await?
+        .ok_or(Trouble::Gone)?;
     card::open_heard(at, files, cipher, codes, held, tell).await?;
     let (kept, tuned, _) = held.get(at).ok_or(Trouble::Gone)?;
     Ok(card::write(files, to, &kept, &tuned).await?)
 }
 
-/// The same for one of the remotes that are in a recording.
+/// The same for one of those that are in a recording.
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn keep_from<'f>(
     path: &str,
@@ -735,8 +734,8 @@ pub async fn keep_from<'f>(
 ) -> Result<Saving<'f>, Trouble> {
     let to = card::is_free(path, files).await?;
     let what = What::File(Line::whole(from).ok_or(Error::BadName)?);
-    let at = decode_and_open(&what, Some(which), files, cipher, codes, ears, held, tell).await?.ok_or(Trouble::Gone)?;
-    let (kept, tuned, _) = held.get(at).ok_or(Trouble::Gone)?;
+    let at = decode_and_open(&what, Some(which), files, cipher, codes, ears, held, tell).await?;
+    let (kept, tuned, _) = at.and_then(|at| held.get(at)).ok_or(Trouble::Gone)?;
     Ok(card::write(files, to, &kept, &tuned).await?)
 }
 
@@ -833,58 +832,12 @@ impl Numbered {
     }
 }
 
-enum Out {
-    /// The codes are ready to say it.
-    Code,
-    /// They are beside it.
-    Bits,
-    Recording(File, Place),
-    Wave,
-}
-
-/// How often it goes out, for as long as somebody holds the key or so many times.
-struct Turns<'a> {
-    sent: Cell<u32>,
-    how: Cell<How>,
-    change: &'a dyn Fn() -> Option<Work>,
-    stop: &'a Stop,
-}
-
-impl<'a> Turns<'a> {
-    const fn new(how: &Sending, change: &'a dyn Fn() -> Option<Work>, stop: &'a Stop) -> Self {
-        Self { sent: Cell::new(0), how: Cell::new(how.how), change, stop }
+/// The key goes up and down while it is sent.
+fn manner(change: &dyn Fn() -> Option<Work>) -> Option<How> {
+    match change()? {
+        Work::Send(next) => Some(next.how),
+        _ => None,
     }
-
-    /// Asked when a whole one went out.
-    fn goes_on(&self) -> bool {
-        self.sent.set(self.sent.get() + 1);
-        if let Some(Work::Send(next)) = (self.change)() {
-            self.how.set(next.how);
-        }
-        match self.how.get() {
-            How::Held => self.stop.is_wanted() && self.sent.get() < LONGEST_PRESS,
-            How::Times(times) => self.sent.get() < times,
-        }
-    }
-
-    async fn end(
-        self,
-        end: Result<(), Unsent<Trouble>>,
-        antenna: Antenna,
-        radio: &mut dyn Radio,
-        tell: &Tell<'_, Found>,
-    ) -> Result<(), Trouble> {
-        tell.fact(Found::Sent(self.sent.get())).await;
-        match end {
-            Ok(()) | Err(Unsent::Stopped) => Ok(()),
-            Err(Unsent::Late) => Err(late(antenna, radio)),
-            Err(Unsent::Source(trouble)) => Err(trouble),
-        }
-    }
-}
-
-const fn carrier(tuned: &Tuned) -> Carrier {
-    Carrier { frequency: tuned.frequency, duty: 1_000_000 }
 }
 
 #[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
@@ -901,39 +854,38 @@ pub async fn send_heard(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let permit = permit.ok_or(Trouble::Unasked)?;
-    let mut bits = BinRaw::EMPTY;
+    if permit.is_none() {
+        return Err(Trouble::Unasked);
+    }
+    let its = how.without_what();
+    // None for a code, which the codes are ready to say.
+    let mut bits = None;
     let prepare = async || {
         let (kept, tuned, _) = held.get(at).ok_or(Trouble::Gone)?;
-        ready(how, &tuned, radio)?;
-        let out = match kept {
-            Kept::Bits(heard) => {
-                bits = heard.clone();
-                Out::Bits
-            }
+        ready(&its, &tuned, radio)?;
+        match kept {
+            Kept::Bits(heard) => bits = Some(heard.clone()),
             Kept::Code(code) => {
-                if let Some(kept) = press(how, code, 0, files, cipher, codes).await? {
+                if let Some(kept) = press(&its, code, 0, files, cipher, codes).await? {
                     held.change(at, &kept);
                     let _ = log::keep(files, held, at, None).await;
                 }
-                Out::Code
             }
-            // It is no remote.
+            // None of them is ever sent.
             Kept::Report { .. } => return Err(Trouble::Gone),
-        };
-        Ok::<_, Trouble>((carrier(&tuned), out))
+        }
+        Ok::<_, Trouble>(tuned)
     };
     let Ok(prepared) = stop.race(prepare).await else { return Ok(()) };
-    let (carrier, out) = prepared?;
-    tell.progress(0, 1);
-
-    let turns = Turns::new(how, change, stop);
-    let mut sender = Sender::new(radio.emitter(), permit, stop);
-    let end = match out {
-        Out::Code => whole(&mut sender, carrier, Saying(codes), 1, || turns.goes_on()).await,
-        _ => whole(&mut sender, carrier, bits.play(), 1, || turns.goes_on()).await,
-    };
-    turns.end(end, how.antenna, radio, tell).await
+    let tuned = prepared?;
+    let out = bits.as_ref().map_or(Out::Code, Out::Bits);
+    let change = || manner(change);
+    let turns = Turns::new(how.how, 1, &change, stop);
+    let tools = Tools { files, radio, cipher, codes };
+    let Ended { times, end } =
+        play(out, &its, &tuned, &turns, tools, permit, &|done, total| tell.progress(done, total)).await?;
+    tell.fact(Found::Sent(times)).await;
+    Ok(end?)
 }
 
 /// What a file has, or a program told.
@@ -949,123 +901,17 @@ pub async fn send_file(
     stop: &Stop,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let permit = permit.ok_or(Trouble::Unasked)?;
-    let mut bits = BinRaw::EMPTY;
-    let ready = stop.race(|| prepare(how, files, radio, cipher, codes, &mut bits)).await;
-    let Ok(ready) = ready else { return Ok(()) };
-    let (carrier, out, least) = ready?;
-    // Nothing is in the way any more, for whoever waits to know that it is being sent.
-    tell.progress(0, 1);
-
-    let turns = Turns::new(how, change, stop);
-    let mut sender = Sender::new(radio.emitter(), permit, stop);
-    let least = if how.how == How::Held { least } else { 1 };
-    let end = match out {
-        Out::Code => whole(&mut sender, carrier, Saying(codes), least, || turns.goes_on()).await,
-        Out::Bits => whole(&mut sender, carrier, bits.play(), least, || turns.goes_on()).await,
-        Out::Wave => sender.play(carrier, &mut Wave).await,
-        Out::Recording(mut file, from) => loop {
-            let tape = OnCard { files, file: &mut file, at: from.offset.into(), tell };
-            if let Err(error) = sender.play(carrier, &mut WhileWanted(Player::new(tape, from), stop)).await {
-                break Err(error);
-            }
-            if !turns.goes_on() {
-                break Ok(());
-            }
-        },
+    let at = |frequency, modulation: Modulation| Tuned { frequency, preset: modulation.preset(), position: None };
+    let what = match &how.what {
+        What::Told { frequency, modulation, code } => Signals::Code(at(*frequency, *modulation), *code),
+        What::Wave(frequency) => Signals::Wave(at(*frequency, Modulation::Am650)),
+        what => Signals::File(path_of(what).ok_or(Trouble::Gone)?),
     };
-    turns.end(end, how.antenna, radio, tell).await
-}
-
-/// A radio outside that was pulled out ends a signal as a slow card does.
-pub fn late(antenna: Antenna, radio: &mut dyn Radio) -> Trouble {
-    if antenna == Antenna::Outside && !radio.has_module() { Untuned::NoModule.into() } else { Trouble::Late }
-}
-
-pub async fn whole<E: Encoder>(
-    sender: &mut Sender<'_>,
-    carrier: Carrier,
-    code: E,
-    least: u32,
-    goes_on: impl FnMut() -> bool,
-) -> Result<(), Unsent<Trouble>> {
-    let played = sender.play(carrier, &mut Repeat::new(code, least, goes_on)).await;
-    played.map_err(|error| match error {
-        Unsent::Stopped => Unsent::Stopped,
-        Unsent::Late => Unsent::Late,
-        Unsent::Source(never) => match never {},
-    })
-}
-
-/// Everything up to the first pulse, and how often one press sends it at least. The counter of a remote is in its file
-/// before that one goes out, so that no empty battery leaves the file behind the receiver.
-async fn prepare(
-    how: &Sending,
-    files: &mut Files<'_>,
-    radio: &mut dyn Radio,
-    cipher: &mut dyn Cipher,
-    codes: &mut dyn Codes,
-    bits: &mut BinRaw,
-) -> Result<(Carrier, Out, u32), Trouble> {
-    if let What::Told { frequency, modulation, code } = &how.what {
-        let tuned = Tuned { frequency: *frequency, preset: modulation.preset(), position: None };
-        ready(how, &tuned, radio)?;
-        press(how, *code, 0, files, cipher, codes).await?;
-        return Ok((carrier(&tuned), Out::Code, 1));
-    }
-    if let What::Wave(frequency) = &how.what {
-        let tuned = Tuned { frequency: *frequency, preset: Modulation::Am650.preset(), position: None };
-        ready(how, &tuned, radio)?;
-        return Ok((carrier(&tuned), Out::Wave, 1));
-    }
-    // The counter of a new one has to be on the card before it is sent.
-    let path = path_of(&how.what).ok_or(Trouble::Gone)?;
-    let (saved, file) = read(files, place(path)?, bits).await?;
-    ready(how, &saved.radio, radio)?;
-    let out = match saved.signal {
-        Signal::BinRaw => Out::Bits,
-        Signal::Raw(from) => Out::Recording(file, from),
-        Signal::Code(code) => {
-            if let Some(kept) = press(how, code, saved.mode, files, cipher, codes).await? {
-                update(files, path, kept.update()).await?.finish().await?;
-            }
-            Out::Code
-        }
-    };
-    Ok((carrier(&saved.radio), out, saved.repeats.unwrap_or(1).clamp(1, LONGEST_PRESS)))
-}
-
-fn ready(how: &Sending, tuned: &Tuned, radio: &mut dyn Radio) -> Result<(), Trouble> {
-    radio.may_send(tuned.frequency, how.limits)?;
-    let registers = tuned.preset.registers().bytes();
-    radio.tune(&Tuning { hertz: tuned.frequency, registers, from: how.antenna, has_sound: false })?;
-    Ok(())
-}
-
-/// Makes the codes ready to say it, and gives the remote as it is after that when the press changes something in it.
-async fn press(
-    how: &Sending,
-    code: Code,
-    mode: u32,
-    files: &mut Files<'_>,
-    cipher: &mut dyn Cipher,
-    codes: &mut dyn Codes,
-) -> Result<Option<Code>, Trouble> {
-    if !can_count(code.protocol(), mode) {
-        return Err(Trouble::Invalid);
-    }
-    let (saved, secret) = secret(files, cipher, codes, code).await;
-    let code = match how.seed {
-        Some(seed) => teach::with_seed(codes, &saved, seed, &secret)?,
-        None => saved,
-    };
-    let key = match how.which {
-        Which::Key(key) => key,
-        Which::Button(button) => [Key::Ok, Key::Up, Key::Down, Key::Left, Key::Right]
-            .into_iter()
-            .find(|key| codes.button(&code, *key, &secret) == Some(button))
-            .ok_or(oxiflipper_ports::codes::Refused::NoSuchButton)?,
-    };
-    let press = codes.press(&code, &Press { key, step: how.moves, mode }, &secret)?;
-    Ok((press.kept != saved).then_some(press.kept))
+    let tools = Tools { files, radio, cipher, codes };
+    let (its, change) = (how.without_what(), || manner(change));
+    let progress = |done, total| tell.progress(done, total);
+    let sent = send(&what, &its, &change, tools, permit, stop, &progress).await?;
+    let Some(Ended { times, end }) = sent else { return Ok(()) };
+    tell.fact(Found::Sent(times)).await;
+    Ok(end?)
 }

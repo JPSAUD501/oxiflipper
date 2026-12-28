@@ -55,6 +55,7 @@ use oxiflipper_ports::{
     codes::SILENCE as BETWEEN_CODES, contact::Pull,
 };
 use oxiflipper_rfid::{Card, Demodulation, Progress, Protocol, Reader, Writing};
+use oxiflipper_services::glow::Saying;
 use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
@@ -306,7 +307,8 @@ fn draw_facts(frame: &mut Frame, title: &str, [one, other]: [(&str, &str); 2]) {
 fn show(says: Says) {
     let pattern = says.pattern();
     feedback::play(pattern);
-    light::wish(light::Wish { color: Some(pattern.color), is_display_lit: true });
+    let saying = Saying::of(&pattern, Instant::now().as_millis() as u32);
+    light::wish(light::Wish { says: Some(saying), is_display_lit: true, is_calling: false });
 }
 
 /// A picture every 20 ms, and with each as long without a turn for anybody as it takes to draw, and as the display takes on
@@ -625,7 +627,7 @@ async fn hear_subghz(bench: &mut Bench, rings: &mut Rings<'static>) {
     order_the_chip(bench, &[&[0x02, 0x0d], &[0x4d, 0x10, 0xb0, 0x71], &[0x34]]);
     let pin = bench.subghz_data.reborrow();
     let mut air =
-        subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), subghz::Pin::Inside(pin), BETWEEN_CODES);
+        subghz::Air::new(bench.timer_2.reborrow(), dma!(bench, rings), subghz::Pin::Inside(pin), BETWEEN_CODES, None);
     let mut codes = Engine::default();
     codes.listen(Selection::ALL);
     let mut pulses = [Pulse::low(0); 1];
@@ -906,7 +908,7 @@ macro_rules! sender {
     ($bench:expr, $rings:expr) => {{
         order_the_chip($bench, &[&[0x36], &[0x02, 0x2e]]);
         let quiet = subghz::Quiet::new(subghz::Pin::Inside($bench.subghz_data.reborrow()));
-        subghz::Sender::new(quiet, $bench.timer_2.reborrow(), dma!($bench, $rings))
+        subghz::Sender::new(quiet, $bench.timer_2.reborrow(), dma!($bench, $rings), None, None)
     }};
 }
 
@@ -1008,7 +1010,7 @@ async fn copy_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
         BACK.reset();
         select(copy(&mut coil), BACK.wait()).await;
         HAS_READER.store(false, Relaxed);
-        light::wish(light::Wish { color: None, is_display_lit: true });
+        light::wish(light::Wish { is_display_lit: true, ..light::Wish::default() });
         say(format_args!("stopped\n"));
         say_what_is_not_at_rest();
         REPORT.done.fetch_add(1, Relaxed);

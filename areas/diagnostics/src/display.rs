@@ -3,7 +3,7 @@
 //! The test of every dot of the display, of its voltages, and of how fast it draws.
 
 use oxiflipper_design::{
-    Action, Align, Area, Canvas, Content, Detail, Icon, Ink, Key, List, Row, Text, Touch, View, Weight, step,
+    Action, Align, Area, Canvas, Content, Detail, FRAME, Icon, Ink, Key, List, Row, Text, Touch, View, Weight, step,
 };
 use oxiflipper_ports::bench::Panel;
 use oxiflipper_protocol::oxi::{DisplayTest, DisplayTestBias, DisplayTestPattern, DisplayTestResult, JobFound};
@@ -16,7 +16,10 @@ use crate::{
 };
 
 pub(crate) const DISPLAY: Both = Both("Display", "Tela");
+/// Wherever it stands alone, as in the favorites.
 pub(crate) const SPEED: Both = Both("Draw speed", "Vel. da tela");
+/// Right under the display, in the list of the parts of the device.
+pub(crate) const SPEED_OF_IT: Both = Both("Its speed", "Velocidade");
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub(crate) enum Pattern {
@@ -107,7 +110,8 @@ impl Display {
         if self.pattern == Pattern::Full {
             canvas.fill(canvas.area(), Ink::Dark);
         } else if self.pattern == Pattern::Block {
-            let step = (canvas.moment().age / 32) as i32;
+            let step = (canvas.moment().age / FRAME) as i32;
+            canvas.moves(FRAME);
             let bounce = |room: i32| {
                 let room = room.max(1);
                 (step % (2 * room) - room).abs()
@@ -274,6 +278,7 @@ impl Speed {
     fn draw(&self, words: &str, canvas: &mut Canvas<'_>) {
         let (width, height) = (canvas.width(), canvas.height());
         let age = canvas.moment().age as i32 & 0xF_FFFF;
+        canvas.moves(1);
         for (at, side) in [22, 27, 17, 31, 13].into_iter().enumerate() {
             // Each with a rhythm of its own.
             let at = at as i32;

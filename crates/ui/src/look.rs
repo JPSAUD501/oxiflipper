@@ -124,7 +124,7 @@ fn say(seen: Seen<'_>, window: Window, each: Each<'_>) {
             each(Said::Line(3, (*half).into()));
             each(Said::Line(4, (*date).into()));
             each(Said::Line(1, (*note).into()));
-            each(Said::Line(2, (*hint).into()));
+            each(Said::Back(hint));
         }
         // How much of it was given is for nobody else.
         Seen::Passcode(Passcode { heading, hint, .. }) => say_lines([(*heading).into(), (*hint).into()], each),
@@ -160,7 +160,8 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         }
         Content::Found(found) => {
             let action = |at: usize| found.actions.get(at).copied();
-            say_choice(&[found.thing.into()], found.actions.len(), found.selected, &action, window, each);
+            let about = [found.thing.into(), view.note.unwrap_or("".into())];
+            say_choice(&about, found.actions.len(), found.selected, &action, window, each);
         }
         Content::Pad(pad) => {
             say_pad(pad, window, each);
@@ -209,6 +210,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
         Content::Graph(graph) => {
             each(Said::News(graph.number.into()));
             each(Said::Line(1, graph.unit.into()));
+            view.note.into_iter().for_each(|note| each(Said::Line(2, note)));
         }
         Content::Keyboard { keyboard, words } => {
             let text = if keyboard.is_secret() { "" } else { keyboard.text() };
@@ -229,7 +231,7 @@ fn say_view(view: &View<'_>, window: Window, each: Each<'_>) {
 fn say_message(message: &Message<'_>, each: Each<'_>) {
     say_lines([message.heading.into(), message.body.into()], each);
     match message.picture {
-        Picture::Number(number) => each(Said::Line(2, number.into())),
+        Picture::Number(number) | Picture::Rings(number) => each(Said::Line(2, number.into())),
         Picture::Pins(pins) => {
             for ((pin, word), at) in pins.iter().zip(2..) {
                 each(Said::Line(at, Text::<SHORT>::from_format(format_args!("{pin} {word}")).as_str().into()));
@@ -259,7 +261,7 @@ fn say_rows(list: &List<'_>, window: Window, each: Each<'_>) {
     let selected = if count == 0 { 0 } else { within(selected, count) };
     for at in asked_for(count, selected, window) {
         row(at, &mut |row| {
-            let mut strength = Text::<SHORT>::default();
+            let mut amount = Text::<SHORT>::default();
             let (value, is_news) = match row.detail {
                 Detail::Text(text) | Detail::Choice(text) => (text, false),
                 Detail::News(text) => (text, true),
@@ -267,8 +269,12 @@ fn say_rows(list: &List<'_>, window: Window, each: Each<'_>) {
                 Detail::Chosen(true) => ("chosen".into(), false),
                 Detail::Carried => (CARRIED.into(), false),
                 Detail::Strength(bars) => {
-                    let _ = write!(strength, "{bars}/4");
-                    (strength.as_str().into(), true)
+                    let _ = write!(amount, "{bars}/4");
+                    (amount.as_str().into(), true)
+                }
+                Detail::Level(percent) => {
+                    let _ = write!(amount, "{percent}%");
+                    (amount.as_str().into(), false)
                 }
                 Detail::None | Detail::Chosen(false) | Detail::More => ("".into(), false),
             };

@@ -13,10 +13,9 @@ use oxiflipper_ports::machine::{CardIs, Facts, Power, Speeds, Start, Trouble};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
-    Area, At, Both, Card, CardProblem, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route,
-    Says, SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Wish, Words,
+    Area, At, Card, CardProblem, Change, Code, End, Ending, Entry, Language, Nature, NoOptions, Returned, Route, Says,
+    SdCard, Settings as Device, Shown, Sight, Spot, Stays, Step, To, Told, Wish, Words,
     settings::{Alarm, Alarms, DateOrder, Days, OwnName},
-    words::{LANGUAGE, card, common},
 };
 
 mod agent;
@@ -28,9 +27,10 @@ mod rows;
 mod say;
 mod show;
 mod unkept;
+mod words;
 mod work;
 
-pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, asks, not_saved, wiped};
+pub use guests::{ASKS, Asks as CardAsks, UNREADABLE, not_saved, wiped};
 
 use agent::Wanted;
 pub use agent::answer;
@@ -38,9 +38,10 @@ pub use guests::question;
 pub use news::{Changed, News};
 use passcode::{After, Asking, Given};
 pub use ringer::Ringer;
-use rows::{ABOUT, BATTERY, DELETE_ALL, FORMAT, Item, NAME, Named, Page, RESET, SPEED, Seen, TURN_OFF};
+use rows::{Item, Named, Page, Seen};
 use say::short;
 pub use unkept::UNKEPT;
+use words::*;
 pub use work::{Found, Topic, Work, run};
 
 type Around<'a, 'b> = oxiflipper_ui::Around<'a, 'b, NoOptions>;
@@ -86,7 +87,7 @@ enum Screen {
     List(Page, Item),
     Time {
         dial: Dial,
-        /// What it said at first, when that is no reason to set it.
+        /// What it said at first, when that is no reason to set it: OK only leaves.
         began: Option<Alarm>,
         what: What,
     },
@@ -94,7 +95,8 @@ enum Screen {
     Typing(Keyboard),
     Battery(Scroll),
     Card(Scroll),
-    About(Scroll),
+    /// The version, and all that is known of the device once the person goes on.
+    About(Option<Scroll>),
     /// The person may take the card out.
     Out,
     /// How far it is, once it measures.
@@ -109,8 +111,12 @@ enum Screen {
         puts_back: bool,
     },
     Trouble(Does, Trouble),
-    /// What a passcode is good for.
-    Guide(Scroll),
+    /// What comes, before the display goes dark.
+    Recovery(Scroll),
+    /// What a passcode is.
+    Guide,
+    /// What it is good for, and what it is not.
+    Rules(Scroll),
     Code(Asking),
     Saved,
     Removed,
@@ -142,7 +148,7 @@ enum Does {
     Card,
     Measure,
     Format,
-    Restart,
+    Restart(Start),
     Reset,
     Wipe,
 }
@@ -157,7 +163,7 @@ enum Lack {
 }
 
 /// Back from these goes to where the person came from. From any other page it goes up in Settings.
-const LEAVES: [&str; 10] = [
+const LEAVES: [&str; 12] = [
     "about",
     "battery.details",
     "battery.off",
@@ -166,6 +172,8 @@ const LEAVES: [&str; 10] = [
     "card.format",
     "card.speed",
     "clock.first",
+    "dolphin",
+    "line",
     "reset",
     "wipe",
 ];
@@ -173,7 +181,7 @@ const LEAVES: [&str; 10] = [
 const FROM_INSIDE: &str = "inside";
 /// Screens of other areas that keys lead to from here.
 const REPAIR: &str = "update.repair";
-const INTRO: &str = "home.start.language";
+const INTRO: &str = "home.start.greeting";
 
 /// The longest name that phones and USB take.
 const NAME_LENGTH: usize = 8;
@@ -181,7 +189,7 @@ const YEARS: core::ops::RangeInclusive<u16> = 2000..=2099;
 
 impl Default for Settings {
     fn default() -> Self {
-        Self::new(Screen::About(Scroll::default()))
+        Self::new(Screen::About(None))
     }
 }
 
@@ -223,6 +231,10 @@ impl Settings {
         Change::Opened.into()
     }
 
+    fn restart(&mut self, start: Start) -> Step {
+        self.begin(Screen::Goes(Does::Restart(start), 0), Work::Restart(start))
+    }
+
     /// Which of the places that open by name this is a part of.
     const fn place(&self) -> &'static str {
         match &self.screen {
@@ -251,10 +263,11 @@ impl Settings {
         let lock = (Page::Lock, Item::Passcode);
         Some(match &self.screen {
             Screen::List(page, _) => match page {
-                Page::Index => return None,
+                // These two are a part of how the device looks, and are opened from there.
+                Page::Index | Page::Line | Page::Dolphin => return None,
                 Page::Date => (clock, Item::Date),
                 Page::Alarms => (Page::Clock, Item::Open(Page::Alarms)),
-                Page::Alarm => (Page::Alarms, Item::Alarm(self.alarm)),
+                Page::Alarm => (Page::Alarms, Item::Alarm(self.alarm as u8)),
                 Page::Days => (Page::Alarm, Item::Repeats),
                 Page::LockShows => (Page::Lock, Item::Open(Page::LockShows)),
                 Page::Passcode => lock,
@@ -277,18 +290,19 @@ impl Settings {
             Screen::Trouble(Does::Card, _) => (Page::Card, Item::TakeOut),
             Screen::Speed(_) | Screen::Speeds(..) | Screen::Trouble(Does::Measure, _) => (Page::Card, Item::Speed),
             Screen::Asks(Asks::Format, _) | Screen::Trouble(Does::Format, _) => (Page::Card, Item::Format),
-            Screen::Trouble(Does::Restart, _) => (Page::Battery, Item::Restart),
+            Screen::Trouble(Does::Restart(Start::Again), _) => (Page::Battery, Item::Restart),
+            Screen::Trouble(Does::Restart(_), _) | Screen::Recovery(_) => (Page::Advanced, Item::Recovery),
             Screen::Asks(Asks::Reset, _) | Screen::Trouble(Does::Reset, _) => (Page::Advanced, Item::Reset),
             Screen::Asks(Asks::Wipe, _) | Screen::Trouble(Does::Wipe, _) => (Page::Advanced, Item::Wipe),
             Screen::Asks(Asks::DeleteAlarm, _) => (Page::Alarm, Item::DeleteAlarm),
             Screen::Asks(Asks::Usb, _) => (Page::Lock, Item::Person(Named::LockUsb)),
             Screen::Asks(Asks::Bluetooth, _) => (Page::Lock, Item::Person(Named::LockBluetooth)),
             Screen::Asks(Asks::EraseAfterTen, _) => (Page::Lock, Item::Person(Named::LockEraseAfterTen)),
-            Screen::Guide(_) | Screen::Saved | Screen::Removed => lock,
+            Screen::Guide | Screen::Rules(_) | Screen::Saved | Screen::Removed => lock,
             Screen::Code(asking) => match asking.after() {
                 Some(After::New) => (Page::Passcode, Item::NewPasscode),
                 Some(After::Remove) => (Page::Passcode, Item::RemovePasscode),
-                None => (Page::Length, Item::Steps(asking.length(settings))),
+                None => (Page::Length, Item::Steps(asking.length(settings) as u8)),
             },
             // No key gets here.
             Screen::Goes(..) => (Page::Index, Item::Open(Page::Advanced)),
@@ -296,6 +310,10 @@ impl Settings {
     }
 
     fn back(&mut self, settings: &Device) -> Step {
+        if let Screen::Rules(_) = self.screen {
+            self.go(Screen::Guide);
+            return Change::Returned.into();
+        }
         let Some((page, item)) = self.parent(settings) else { return Step::Leave };
         self.go(Screen::List(page, item));
         Change::Returned.into()
@@ -357,9 +375,9 @@ impl Settings {
             None => favorites.add(target, None).map(|_| ()),
         };
         self.note = done.err().map(|code| match code {
-            ProblemCode::NoCard => card::MISSING.into(),
-            ProblemCode::Full => Both("No room", "Sem lugar").into(),
-            _ => common::FAILED.into(),
+            ProblemCode::NoCard => const { CARD_MISSING.both() }.into(),
+            ProblemCode::Full => const { NO_ROOM.both() }.into(),
+            _ => const { FAILED.both() }.into(),
         });
         Change::Moved.into()
     }
@@ -434,7 +452,7 @@ impl Settings {
                     Change::Moved.into()
                 }
                 Item::AlarmOn => self.change_alarm(settings, |alarm| *alarm = alarm.turned()),
-                Item::On(day) => self.change_alarm(settings, |alarm| alarm.days = alarm.days.turned(day)),
+                Item::On(day) => self.change_alarm(settings, |alarm| alarm.days = alarm.days.turned(day.into())),
                 Item::Repeats => {
                     const ALL: [Days; 4] = [Days::NONE, Days::EVERY, Days::WEEK, Days::WEEKEND];
                     self.change_alarm(settings, |alarm| {
@@ -456,7 +474,7 @@ impl Settings {
         match item {
             Item::Open(page) => return self.open_page(page, around.settings()),
             Item::Area(area) => return Step::Go(Route::to(area.name())),
-            Item::About => return self.show_next(Screen::About(top())),
+            Item::About => return self.show_next(Screen::About(None)),
             Item::Language(language) => {
                 around.change_device().language = language;
                 return self.back(around.settings());
@@ -473,7 +491,7 @@ impl Settings {
                 return self.open_page(Page::Date, around.settings());
             }
             Item::Alarm(at) => {
-                self.alarm = at;
+                self.alarm = at.into();
                 return self.open_page(Page::Alarm, around.settings());
             }
             Item::NewAlarm | Item::AlarmTime => {
@@ -485,8 +503,8 @@ impl Settings {
             Item::Repeats => return self.open_page(Page::Days, around.settings()),
             Item::DeleteAlarm => return self.show_next(Screen::Asks(Asks::DeleteAlarm, 0)),
             Item::Charge => return self.show_next(Screen::Battery(top())),
-            Item::Restart => return self.begin(Screen::Goes(Does::Restart, 0), Work::Restart(Start::Again)),
-            Item::Recovery => return self.begin(Screen::Goes(Does::Restart, 0), Work::Restart(Start::Recovery)),
+            Item::Restart => return self.restart(Start::Again),
+            Item::Recovery => return self.show_next(Screen::Recovery(top())),
             Item::TurnOff => around.asks(Wish::TurnOff),
             Item::LockKeys => around.asks(Wish::LockKeys),
             Item::LockAndTurnOff => around.asks(Wish::LockAndTurnOff),
@@ -510,14 +528,14 @@ impl Settings {
             Item::Passcode if around.settings().code.is_some() => {
                 return self.open_page(Page::Passcode, around.settings());
             }
-            Item::Passcode => return self.show_next(Screen::Guide(top())),
+            Item::Passcode => return self.show_next(Screen::Guide),
             Item::NewPasscode => {
                 return self.show_next(Screen::Code(Asking::current(After::New)));
             }
             Item::RemovePasscode => {
                 return self.show_next(Screen::Code(Asking::current(After::Remove)));
             }
-            Item::Steps(length) => return self.show_next(Screen::Code(Asking::chosen(length))),
+            Item::Steps(length) => return self.show_next(Screen::Code(Asking::chosen(length.into()))),
             Item::Points => {
                 let dial = Dial::new(short!("{:04}", around.home().dolphin.points()).as_str());
                 return self.show_next(Screen::Points(dial));
@@ -549,7 +567,7 @@ impl Settings {
                 self.alarms.remove(self.alarm);
                 // The one that took its place, or the last one.
                 let at = self.alarm.min(self.alarms.count().saturating_sub(1));
-                self.go(Screen::List(Page::Alarms, Item::Alarm(at)));
+                self.go(Screen::List(Page::Alarms, Item::Alarm(at as u8)));
                 Change::Returned.into()
             }
             Asks::Format => {
@@ -611,7 +629,7 @@ impl Settings {
                 let old = place.and_then(|place| self.alarms.get(place)).unwrap_or(Alarm::FIRST);
                 let place = self.keep_alarm(place, old.moved_to(at), settings);
                 if let (What::Alarm(None), Some(new)) = (what, place) {
-                    self.go(Screen::List(Page::Alarms, Item::Alarm(new)));
+                    self.go(Screen::List(Page::Alarms, Item::Alarm(new as u8)));
                     return Change::Returned.into();
                 }
                 self.back(settings)
@@ -621,11 +639,15 @@ impl Settings {
 
     fn touch_screen(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Step {
         let is_step = matches!(touch, Touch::Press(_) | Touch::Repeat(_));
-        let stay = Change::Stay.into();
+        let now = around.now;
+        let (stay, top) = (Change::Stay.into(), Scroll::default());
         match &mut self.screen {
             Screen::List(..) => stay,
-            Screen::Time { dial, what, .. } => {
+            Screen::Time { dial, began, what } => {
                 if let (true, Some(at)) = (is_ok, show::read(dial)) {
+                    if *began == Some(at) {
+                        return self.back(around.settings());
+                    }
                     let what = *what;
                     return self.set_time(at, what, around.change_device());
                 }
@@ -658,14 +680,27 @@ impl Settings {
                 }
             }
             Screen::Speeds(..) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
-            Screen::About(_) if is_ok && around.has(INTRO) => Step::Go(Route::to(INTRO)),
+            Screen::About(None) if is_ok || touch == Touch::Press(Key::Down) => {
+                self.show_next(Screen::About(Some(Scroll::default())))
+            }
+            Screen::About(None) => stay,
+            Screen::About(Some(_)) if is_ok && around.has(INTRO) => Step::Go(Route::to(INTRO)),
             Screen::Ready { puts_back: true } if is_ok => Step::Go(Route::to(REPAIR)),
-            Screen::Battery(scroll) | Screen::Card(scroll) | Screen::About(scroll) | Screen::Speeds(_, scroll) => {
+            Screen::Battery(scroll)
+            | Screen::Card(scroll)
+            | Screen::About(Some(scroll))
+            | Screen::Speeds(_, scroll) => {
                 scroll.touch(touch);
                 stay
             }
-            Screen::Guide(_) if is_ok => self.open_page(Page::Length, around.settings()),
-            Screen::Guide(scroll) => {
+            Screen::Recovery(_) if is_ok => self.restart(Start::OwnRecovery),
+            Screen::Recovery(scroll) => {
+                scroll.touch(touch);
+                stay
+            }
+            Screen::Guide | Screen::Rules(_) if is_ok => self.open_page(Page::Length, around.settings()),
+            Screen::Guide if touch == Touch::Press(Key::Down) => self.show_next(Screen::Rules(top)),
+            Screen::Rules(scroll) => {
                 scroll.touch(touch);
                 stay
             }
@@ -683,10 +718,11 @@ impl Settings {
                 if is_yes { self.agree(asks, around) } else { self.back(around.settings()) }
             }
             Screen::Trouble(Does::Format, _) if is_ok => self.show_next(Screen::Asks(Asks::Format, 0)),
+            Screen::Trouble(Does::Reset, _) if is_ok => self.show_next(Screen::Asks(Asks::Reset, 0)),
             Screen::Trouble(Does::Wipe, _) if is_ok => self.show_next(Screen::Asks(Asks::Wipe, 0)),
             Screen::Trouble(Does::Measure, _) if is_ok => self.begin(Screen::Speed(Some(0)), Work::Measure),
             Screen::Saved if is_ok => self.back(around.settings()),
-            Screen::Code(asking) => match asking.touch(touch, around.change_device()) {
+            Screen::Code(asking) => match asking.touch(touch, around.change_device(), now) {
                 Given::Going => Change::Moved.into(),
                 Given::Right(After::New) => self.open_page(Page::Length, around.settings()),
                 Given::Right(After::Remove) => {
@@ -695,7 +731,8 @@ impl Settings {
                 }
                 Given::Saved => self.show_next(Screen::Saved),
             },
-            Screen::Out
+            Screen::Guide
+            | Screen::Out
             | Screen::Speed(_)
             | Screen::Goes(..)
             | Screen::Ready { .. }
@@ -715,9 +752,10 @@ impl Settings {
             | Screen::Out
             | Screen::Speed(None)
             | Screen::Asks(Asks::Format, _) => Work::Watch(Topic::Card, None),
-            Screen::List(Page::Name | Page::Advanced, _) | Screen::Asks(Asks::Reset, _) => Work::Read(Topic::Facts),
+            Screen::List(Page::Name | Page::Advanced, _) | Screen::Asks(Asks::Reset, _) | Screen::About(_) => {
+                Work::Read(Topic::Facts)
+            }
             Screen::Asks(Asks::Wipe, _) => Work::Watch(Topic::Facts, Some(Topic::Card)),
-            Screen::About(_) => Work::Watch(Topic::Facts, Some(Topic::Power)),
             _ => return None,
         })
     }
@@ -799,7 +837,7 @@ impl Settings {
                     self.show_next(Screen::Out)
                 }
                 _ => {
-                    self.note = Some(common::FAILED.into());
+                    self.note = Some(const { FAILED.both() }.into());
                     Change::Moved.into()
                 }
             },
@@ -821,7 +859,7 @@ impl Settings {
             Work::Format { .. } => self.fail(Does::Format),
             // The device is about to start again, and this is the last thing that it shows.
             Work::Restart(_) | Work::Reset | Work::Wipe if is_done => Change::Stay.into(),
-            Work::Restart(_) => self.fail(Does::Restart),
+            Work::Restart(start) => self.fail(Does::Restart(start)),
             Work::Reset => self.fail(Does::Reset),
             Work::Wipe => self.fail(Does::Wipe),
         }
@@ -831,33 +869,34 @@ impl Settings {
 impl Area for Settings {
     const CARD: Card = Card {
         name: "settings",
-        title: rows::SETTINGS,
+        title: SETTINGS.both(),
         icon: Icon::Settings,
         is_in_menu: true,
         entries: &[
-            Entry { name: "lock", words: Page::Lock.title() },
-            Entry { name: "lock.shows", words: Page::LockShows.title() },
-            Entry { name: "home", words: Page::Home.title() },
-            Entry { name: "card", words: card::TITLE },
-            Entry { name: "card.details", words: Both("Free space", "Espaço livre") },
-            Entry { name: "card.speed", words: SPEED },
-            Entry { name: "card.format", words: FORMAT },
-            Entry { name: "clock", words: Page::Clock.title() },
-            Entry { name: "clock.first", words: Page::FirstClock.title() },
-            Entry { name: "alarms", words: Page::Alarms.title() },
-            Entry { name: "display", words: Page::Display.title() },
-            Entry { name: "battery", words: BATTERY },
-            Entry { name: "battery.details", words: rows::CHARGE },
-            Entry { name: "battery.off", words: TURN_OFF },
-            Entry { name: "line", words: Page::Line.title() },
-            Entry { name: "dolphin", words: Page::Dolphin.title() },
-            Entry { name: "sound", words: Page::Sound.title() },
-            Entry { name: "advanced", words: Page::Advanced.title() },
-            Entry { name: "name", words: NAME },
-            Entry { name: "reset", words: RESET },
-            Entry { name: "wipe", words: DELETE_ALL },
-            Entry { name: "language", words: LANGUAGE },
-            Entry { name: "about", words: ABOUT },
+            Entry { name: "lock", words: Page::Lock.title().both() },
+            Entry { name: "lock.shows", words: Page::LockShows.title().both() },
+            Entry { name: "home", words: Page::Home.title().both() },
+            Entry { name: "card", words: CARD.both() },
+            Entry { name: "card.details", words: FREE_SPACE.both() },
+            Entry { name: "card.speed", words: SPEED.both() },
+            Entry { name: "card.format", words: FORMAT.both() },
+            Entry { name: "clock", words: Page::Clock.title().both() },
+            Entry { name: "clock.first", words: Page::FirstClock.title().both() },
+            Entry { name: "alarms", words: Page::Alarms.title().both() },
+            Entry { name: "display", words: Page::Display.title().both() },
+            Entry { name: "battery", words: BATTERY.both() },
+            Entry { name: "battery.details", words: CHARGE.both() },
+            Entry { name: "battery.off", words: TURN_OFF.both() },
+            Entry { name: "line", words: Page::Line.title().both() },
+            Entry { name: "dolphin", words: Page::Dolphin.title().both() },
+            Entry { name: "sound", words: Page::Sound.title().both() },
+            Entry { name: "signals", words: Page::Signals.title().both() },
+            Entry { name: "advanced", words: Page::Advanced.title().both() },
+            Entry { name: "name", words: NAME.both() },
+            Entry { name: "reset", words: RESET.both() },
+            Entry { name: "wipe", words: DELETE_ALL.both() },
+            Entry { name: "language", words: LANGUAGE.both() },
+            Entry { name: "about", words: ABOUT.both() },
         ],
         files: &[],
         operations: &[
@@ -898,7 +937,7 @@ impl Area for Settings {
             "card.format" => Screen::Asks(Asks::Format, 0),
             "reset" => Screen::Asks(Asks::Reset, 0),
             "wipe" => Screen::Asks(Asks::Wipe, 0),
-            "about" => Screen::About(Scroll::default()),
+            "about" => Screen::About(Some(Scroll::default())),
             entry => {
                 let page = Page::of(entry)?;
                 let item = row.and_then(|row| page.items(settings.clock.date).get(row).copied());
@@ -916,7 +955,7 @@ impl Area for Settings {
             _ if self.lack().is_some() => Says::Nothing,
             Screen::Speed(Some(_)) => Says::Signal(Signal::Working),
             Screen::Goes(..) => Says::Critical,
-            Screen::Ready { .. } | Screen::Saved | Screen::Removed => Says::Signal(Signal::Done),
+            Screen::Ready { .. } | Screen::Out | Screen::Saved | Screen::Removed => Says::Signal(Signal::Done),
             Screen::Trouble(..) => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
@@ -933,7 +972,7 @@ impl Area for Settings {
                 Item::Person(_) | Item::Passcode | Item::NewPasscode | Item::RemovePasscode | Item::Steps(_)
             ),
             Screen::Asks(asks, _) => *asks != Asks::DeleteAlarm,
-            Screen::Guide(_) | Screen::Code(_) | Screen::Saved => true,
+            Screen::Guide | Screen::Rules(_) | Screen::Code(_) | Screen::Saved => true,
             _ => false,
         };
         Nature { says, end, is_awaited, is_only_for_person, ..Nature::STILL }
@@ -949,10 +988,7 @@ impl Area for Settings {
         }
         if let Some(lack) = self.lack() {
             return match lack {
-                Lack::NotRead if is_ok => {
-                    self.entered = None;
-                    self.open_page(Page::Card, around.settings())
-                }
+                Lack::NotRead if is_ok => self.show_next(Screen::Asks(Asks::Format, 0)),
                 Lack::Released { .. } if is_ok => {
                     self.doing = Some(Work::TakeBack);
                     Change::Moved.into()
@@ -1026,8 +1062,8 @@ impl Area for Settings {
         }
         (self.rests, self.alarms) = (false, around.settings().alarms);
         self.note = match with {
-            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(common::TOO_MANY.into()),
-            Returned::NotOpened(_) => Some(common::FAILED.into()),
+            Returned::NotOpened(ProblemCode::TooManyOpen) => Some(const { GO_BACK_FIRST.both() }.into()),
+            Returned::NotOpened(_) => Some(const { FAILED.both() }.into()),
             Returned::Left | Returned::Answer(_) => None,
         };
         Change::Returned.into()
@@ -1077,6 +1113,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", list(Page::Display));
     give("light", on(Page::Display, Item::Set(Named::DisplayLight)));
     give("grip", on(Page::Display, Item::Set(Named::DeviceGrip)));
+    give("motion", on(Page::Display, Item::Set(Named::DisplayMotion)));
     give("", list(Page::Sound));
     give("volume", on(Page::Sound, Item::Set(Named::SpeakerVolume)));
 
@@ -1159,9 +1196,11 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
         give(words, Settings::new(Screen::Trouble(Does::Format, trouble)));
     }
 
+    give("", list(Page::Signals));
     give("", known(list(Page::Advanced)));
     give("mods", known(on(Page::Advanced, Item::Person(Named::ModsSend))));
     give("recovery", known(on(Page::Advanced, Item::Recovery)));
+    give("", Settings::new(Screen::Recovery(top())));
     give("last", known(on(Page::Advanced, Item::Favorite)));
     give("", known(list(Page::Name)));
     let typed = Keyboard::new(Alphabet::Plain, NAME_LENGTH);
@@ -1172,7 +1211,7 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("no-card", with_card(CardIs::None, Settings::new(Screen::Asks(Asks::Wipe, 0))));
     give("", Settings::new(Screen::Trouble(Does::Wipe, Trouble::InUse)));
     give("", Settings::new(Screen::Trouble(Does::Reset, Trouble::Failed)));
-    give("", Settings::new(Screen::Trouble(Does::Restart, Trouble::Failed)));
+    give("", Settings::new(Screen::Trouble(Does::Restart(Start::Again), Trouble::Failed)));
 
     give("", list(Page::Home));
     give("", list(Page::Lock));
@@ -1182,12 +1221,17 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", asks(Asks::EraseAfterTen));
     give("", list(Page::LockShows));
     give("seconds", on(Page::LockShows, Item::Set(Named::LockShowsSeconds)));
-    give("", Settings::new(Screen::Guide(top())));
+    give("cover", on(Page::LockShows, Item::Set(Named::LockShowsSlides)));
+    give("", Settings::new(Screen::Guide));
+    give("", Settings::new(Screen::Rules(top())));
     give("", list(Page::Length));
-    give("weak", on(Page::Length, Item::Steps(Code::SHORTEST)));
+    give("weak", on(Page::Length, Item::Steps(Code::SHORTEST as u8)));
     give("", list(Page::Passcode));
     give("", Settings::new(Screen::Code(Asking::current(After::New))));
     give("", Settings::new(Screen::Code(Asking::chosen(6))));
+    let begun = |length| Asking::chosen(length).with(&[Key::Up, Key::Ok, Key::Left]);
+    give("four", Settings::new(Screen::Code(begun(4))));
+    give("ten", Settings::new(Screen::Code(begun(10))));
     give("", Settings::new(Screen::Saved));
     give("", Settings::new(Screen::Removed));
 
@@ -1197,9 +1241,11 @@ fn scenes(give: &mut dyn FnMut(&'static str, Settings)) {
     give("", Settings::new(Screen::Points(Dial::new("0120"))));
 
     give("", on(Page::Language, Item::Language(Language::English)));
-    give("", known(Settings::new(Screen::About(top()))));
-    give("rest", known(Settings::new(Screen::About(Scroll::down(24)))));
-    give("unknown", Settings::new(Screen::About(top())));
+    give("", Settings::new(Screen::About(None)));
+    give("", known(Settings::new(Screen::About(Some(top())))));
+    give("rest", known(Settings::new(Screen::About(Some(Scroll::down(24))))));
+    give("marks", known(Settings::new(Screen::About(Some(Scroll::down(29))))));
+    give("unknown", Settings::new(Screen::About(Some(top()))));
 }
 
 fn made_up_power() -> Power {

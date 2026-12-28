@@ -7,7 +7,7 @@ use core::fmt;
 
 use oxiflipper_design::{Icon, Key, Message, Picture, Signal, Text, Touch};
 use oxiflipper_protocol::oxi::JobFound;
-use oxiflipper_ui::{Around, Both, Change, Choice, Ending, Language, Nature, Route, Says, Shown, Sight};
+use oxiflipper_ui::{Around, Change, Choice, Decimal, Ending, Language, Nature, Route, Says, Shown, Sight};
 
 use crate::{Options, Place, What, work::Found};
 
@@ -142,33 +142,16 @@ pub(crate) fn fill<const BYTES: usize>(words: &str, things: &[&dyn fmt::Display]
     text
 }
 
-/// A number with digits after the point, which is a comma in Portuguese: 12.4.
-pub(crate) struct Decimal {
-    /// In the last of the digits.
-    pub number: u32,
-    pub digits: u32,
-    pub language: Language,
-}
-
-impl fmt::Display for Decimal {
-    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let one = 10_u32.pow(self.digits);
-        let point = Both(".", ",").of(self.language);
-        let width = self.digits as usize;
-        write!(formatter, "{}{point}{:0width$}", self.number / one, self.number % one)
-    }
-}
-
-pub(crate) fn decimal(number: u32, digits: u32, language: Language) -> Decimal {
-    Decimal { number, digits, language }
+pub(crate) const fn decimal(number: u32, digits: u32, language: Language) -> Decimal {
+    Decimal::new(number, digits, language)
 }
 
 /// "12.4 KB", and "192 KB".
 pub(crate) fn size(bytes: u32, language: Language) -> Text<16> {
     match bytes {
-        0..1024 => Text::from_format(format_args!("{bytes} B")),
-        102_400.. => Text::from_format(format_args!("{} KB", bytes / 1024)),
-        _ => Text::from_format(format_args!("{} KB", decimal(bytes.saturating_mul(10) / 1024, 1, language))),
+        0..1024 => Text::from_format(format_args!("{bytes}\u{a0}B")),
+        102_400.. => Text::from_format(format_args!("{}\u{a0}KB", bytes / 1024)),
+        _ => Text::from_format(format_args!("{}\u{a0}KB", decimal(bytes.saturating_mul(10) / 1024, 1, language))),
     }
 }
 

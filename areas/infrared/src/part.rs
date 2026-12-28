@@ -5,14 +5,14 @@
 
 use core::marker::PhantomData;
 
-use oxiflipper_design::{Key, Signal, Text, Touch};
+use oxiflipper_design::{Key, Line, Signal, Text, Touch};
 use oxiflipper_protocol::oxi::{
     InfraredLibrariesResult, InfraredSaveResult, InfraredSendResult, InfraredSignals, InfraredTryResult, JobFound,
     Operation, ProblemCode, Request, SignalSendResult,
 };
 use oxiflipper_ui::{
-    Answer, Around, At, Change, Door, End, Ending, Language, Nature, Returned, Says, Shown, Sight, Spot, Step,
-    To as Opens, Told, words::common,
+    Answer, Around, At, Change, Door, End, Ending, Language, Nature, NewNames, Returned, Says, Shown, Sight, Spot,
+    Step, To as Opens, Told, words::common,
 };
 
 use crate::{
@@ -226,6 +226,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
 
     fn touch(&self, area: &mut Infrared, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         Self::is_on(area);
+        area.names = NewNames::of(around.settings());
         area.gave.operation = None;
         let was_sending = area.is_sending();
         let step = if let Some(step) = S::types(area, touch, is_ok, around) {
@@ -312,7 +313,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
         match (work, &mut area.screen) {
             (Work::Open { .. }, _) => area.keys = Keys::Saved(Names::default()),
             (Work::Draft { .. }, _) => area.keys = Keys::Learned(Learned::new(Kind::Any)),
-            (Work::Remotes, Screen::Names { taken, .. }) => *taken = 0,
+            (Work::Names { .. }, Screen::Names { made, taken, .. }) => (*made, *taken) = (Line::default(), 0),
             // What was learned before stays, and so does the remote that sends.
             _ => {}
         }

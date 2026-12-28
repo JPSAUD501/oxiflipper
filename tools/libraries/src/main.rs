@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Lays out what the firmware brings for the card, where both firmwares look for it: the universal remotes, with an index
-//! beside each one, a remote as an example, and the samples of the files that a person may write for Sub-GHz.
+//! beside each one, a remote as an example, the samples of the files that a person may write for Sub-GHz, and the
+//! recordings that open the charging port of a car.
 //!
 //!     cargo libraries                  in `target/card`
 //!     cargo libraries FOLDER           in this folder
@@ -22,7 +23,9 @@ use oxiflipper_libraries::Repeat;
 /// Where Momentum has them too.
 const ON_CARD: &str = "infrared/assets";
 const EXAMPLE: &str = "Samsung.ir";
-const FOR_SUBGHZ: &str = "subghz/assets";
+/// Folders of the protocols, and where their files go.
+const FOR_SUBGHZ: [(&str, &str); 2] = [("samples", "subghz/assets"), ("tesla", "subghz/Tesla")];
+const NOTICE: &str = "NOTICE";
 
 fn main() -> Result<(), Box<dyn Error>> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2).ok_or("it is not in tools/libraries")?;
@@ -66,11 +69,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     }
     fs::copy(from.join("remotes").join(EXAMPLE), card.join("infrared").join(EXAMPLE))?;
 
-    let to = card.join(FOR_SUBGHZ);
-    fs::create_dir_all(&to)?;
-    for sample in fs::read_dir(root.join("protocols/subghz/samples"))? {
-        let sample = sample?;
-        fs::copy(sample.path(), to.join(sample.file_name()))?;
+    for (folder, to) in FOR_SUBGHZ {
+        let to = card.join(to);
+        fs::create_dir_all(&to)?;
+        for file in fs::read_dir(root.join("protocols/subghz").join(folder))? {
+            let file = file?;
+            if file.file_name() != NOTICE {
+                fs::copy(file.path(), to.join(file.file_name()))?;
+            }
+        }
     }
     println!("{}", card.display());
     Ok(())

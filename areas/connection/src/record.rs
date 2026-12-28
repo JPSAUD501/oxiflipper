@@ -3,28 +3,18 @@
 //! What programs did, the last thing first.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Label, List, Message, Name, Picture, Row, Scroll, Text, Touch, View, leap,
-    within,
+    Action, Content, Detail, Details, Fact, Label, Line, List, Message, Name, Picture, Row, Scroll, Text, Touch, View,
+    leap, within,
 };
 use oxiflipper_ports::{DeedState, PEER_NAME};
-use oxiflipper_ui::{Both, Change, Language, Shown, Stays, Window, words::common};
+use oxiflipper_ui::{Change, Language, Shown, Stays, Window};
 
 use crate::{
     Did, Found, Next, Work,
-    deeds::{name_of, sentence},
+    deeds::{icon, name_of, verb},
     links::{Links, Origin},
-    words::{COMPUTER, NONE_YET, OPENING, STOPPED, THEY_DID, name_or},
+    words::*,
 };
-
-const LISTED_HERE: Both = Both("What a program does is listed here", "O que um programa fizer aparece aqui");
-const WHO: Both = Both("Who", "Quem");
-const WHEN: Both = Both("When", "Quando");
-const WHAT: Both = Both("What", "O quê");
-const PLACE: Both = Both("Place", "Local");
-const TIMES: Both = Both("Times", "Vezes");
-const RESULT: Both = Both("Result", "Resultado");
-const DONE: Both = Both("Done", "Feito");
-const GOES_ON: Both = Both("Going on", "Em curso");
 
 /// Those that are at hand.
 pub(crate) type Rows = Window<Did, 24>;
@@ -109,9 +99,9 @@ impl Record {
     }
 
     pub fn show(&self, to: &mut Shown<'_>, language: Language) {
-        let say = |words: Both| words.of(language);
+        let say = |words: Word| words.of(language);
         let title: Label<'_> = match self.of.as_str() {
-            "" => say(THEY_DID).into(),
+            "" => say(HISTORY).into(),
             name => Name(name).into(),
         };
         if self.rows.count().is_none() {
@@ -123,14 +113,21 @@ impl Record {
         }
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let Some(did) = self.rows.get(at) else { return show(Row::coming()) };
-            let (sentence, when) = (sentence(did, language), did.when.short(language));
-            let value = match did.state {
-                DeedState::Done | DeedState::GoesOn => when.as_str(),
-                DeedState::Stopped => say(STOPPED),
-                DeedState::Failed => say(common::FAILED),
+            let (operation, thing) = (did.operation.as_str(), name_of(did.thing.as_str()));
+            let (verb, when) = (verb(operation, language), did.when.short(language));
+            // What was done is the name of what was done to nothing in particular.
+            let (name, what) = if thing.is_empty() { (verb, None) } else { (thing, Some(verb)) };
+            let what = match did.state {
+                DeedState::Done | DeedState::GoesOn => what,
+                DeedState::Stopped => Some(say(STOPPED)),
+                DeedState::Failed => Some(say(FAILED)),
             };
-            let row = Row::new(Name(sentence.as_str()), Action::press(say(common::OPEN)));
-            show(row.detail(Detail::Text(value.into())));
+            let value = match what {
+                Some(what) => Line::from_format(format_args!("{what}, {}", when.as_str())),
+                None => Line::of(when.as_str()),
+            };
+            let row = Row::new(Name(name), Action::press(say(OPEN))).icon(icon(operation));
+            show(row.detail(Detail::Text(value.as_str().into())));
         };
         let (heading, body) = (say(NONE_YET), say(LISTED_HERE));
         let empty = Some(Message { picture: Picture::Dolphin, heading, body, progress: None });
@@ -174,7 +171,7 @@ impl Record {
 }
 
 fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language) {
-    let say = |words: Both| words.of(language);
+    let say = |words: Word| words.of(language);
     let who = name_or(did.who.as_str(), COMPUTER, language);
     let (thing, name) = (did.thing.as_str(), name_of(did.thing.as_str()));
     let title = if thing.is_empty() { who } else { name };
@@ -182,14 +179,15 @@ fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language)
         DeedState::Done => DONE,
         DeedState::GoesOn => GOES_ON,
         DeedState::Stopped => STOPPED,
-        DeedState::Failed => common::FAILED,
+        DeedState::Failed => FAILED,
     };
     let (when, times) = (did.when.long(language), Text::<12>::from_format(format_args!("{}", did.times)));
     let mut facts = [
         Fact::new(say(WHO), who),
         Fact::new(say(WHEN), when.as_str()),
-        Fact::new(say(WHAT), did.operation.as_str()),
+        Fact::new(say(WHAT), verb(did.operation.as_str(), language)),
         Fact::new(say(RESULT), say(result)),
+        Fact::new("", ""),
         Fact::new("", ""),
         Fact::new("", ""),
     ];
@@ -197,6 +195,8 @@ fn show_item(did: &Did, scroll: &Scroll, to: &mut Shown<'_>, language: Language)
     let more = [
         (did.times > 1).then(|| Fact::new(say(TIMES), times.as_str())),
         (name != thing).then(|| Fact::new(say(PLACE), thing)),
+        // For who looks it up, and not for who reads what happened.
+        Some(Fact::new(say(COMMAND), did.operation.as_str())),
     ];
     let mut count = 4;
     for fact in more.into_iter().flatten() {

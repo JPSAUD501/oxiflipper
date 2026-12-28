@@ -13,7 +13,7 @@ pub trait Packets {
     fn listen(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned>;
 
     /// Gives the next one whose checksum is right, or wakes the one who asked when there may be one.
-    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>>;
+    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>>;
 
     /// Whether one is on its way in, or came and was not given yet. To send now would cut it.
     fn is_hearing(&mut self) -> bool;
@@ -22,7 +22,7 @@ pub trait Packets {
     fn send(&mut self, bytes: &[u8], limits: Limits) -> Result<(), Unheard>;
 
     /// Ready when all of it is out. The radio is silent then.
-    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Gone>>;
+    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), RadioGone>>;
 
     /// Stops at once, also in the middle of a packet, and leaves the radio off.
     fn rest(&mut self);
@@ -43,7 +43,7 @@ pub struct Packet {
 
 /// The radio does not answer any more, or does not do what it was told.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub struct Gone;
+pub struct RadioGone;
 
 /// Why a packet did not go out whole.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -68,7 +68,7 @@ impl<'p> Exchange<'p> {
     }
 
     /// The next packet. Dropped halfway, it loses nothing.
-    pub async fn hear(&mut self, into: &mut [u8; LONGEST_PACKET]) -> Result<Packet, Gone> {
+    pub async fn hear(&mut self, into: &mut [u8; LONGEST_PACKET]) -> Result<Packet, RadioGone> {
         poll_fn(|cx| self.radio.poll_hear(cx, into)).await
     }
 
@@ -88,7 +88,7 @@ impl<'p> Exchange<'p> {
         let sending = async || {
             let sending = Sending { radio: self.radio, to: &self.to };
             sending.radio.send(bytes, limits)?;
-            poll_fn(|cx| sending.radio.poll_gone(cx)).await.map_err(|Gone| Unheard::Gone)
+            poll_fn(|cx| sending.radio.poll_gone(cx)).await.map_err(|RadioGone| Unheard::Gone)
         };
         stop.race(sending).await.unwrap_or(Err(Unheard::Stopped))
     }

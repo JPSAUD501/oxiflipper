@@ -146,14 +146,19 @@ impl Infrared {
         &self,
         source: Source,
         selected: usize,
+        made: Option<&Line>,
         taken: u8,
-        is_ready: bool,
         to: &mut Shown<'_>,
         sight: &See<'_>,
     ) {
-        let offers = self.offers(source, sight.language());
+        let title = sight.say(words::SAVE_AS);
+        let Some(made) = made else {
+            return to.view("name", &View::new(title, Content::Loading(sight.say(common::OPENING))));
+        };
+        let offers = || self.free_offers(source, made, taken, sight.language());
         let row = |at: usize, show: Give<'_>| {
-            show(match Self::free_offer(taken, at).and_then(|at| offers.get(at)) {
+            let name = offers().nth(at);
+            show(match &name {
                 Some(name) => {
                     Row::new(Name(name.as_str()), Action::press(sight.say(words::SAVE)).commits()).icon(Icon::Remote)
                 }
@@ -162,12 +167,7 @@ impl Infrared {
                 }
             });
         };
-        let free = offers.len() - taken.count_ones() as usize;
-        let content = match is_ready {
-            true => Content::List(list(free + 1, selected, &row)),
-            false => Content::Loading(sight.say(common::OPENING)),
-        };
-        to.view("name", &View::new(sight.say(words::SAVE_AS), content));
+        to.view("name", &View::new(title, Content::List(list(offers().count() + 1, selected, &row))));
     }
 
     fn see_problem(&self, heading: &Heading, trouble: Trouble, is_again: bool, to: &mut Shown<'_>, sight: &See<'_>) {

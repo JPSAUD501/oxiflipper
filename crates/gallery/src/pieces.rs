@@ -5,9 +5,9 @@
 
 use oxiflipper_design::{
     About, Action, Alphabet, Area, Axis, Battery, Button, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing,
-    Face, Fixture, Gauge, Graph, Ground, Grown, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, List, Mark, Marks,
-    Message, Moment, Name, Pad, Page, Panel, Picture, Portrait, Progress, Question, Reading, Row, Scroll, Side, Status,
-    Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
+    Face, Fixture, Gauge, Graph, Ground, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, Line, List, Mark, Marks,
+    Message, Moment, Motion, Name, Pad, Page, Panel, Past, Picture, Portrait, Progress, Question, Reading, Row, Scroll,
+    Side, Status, Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
     brand::MARK,
     system::{Lock, Prompt, Who},
 };
@@ -26,6 +26,8 @@ const START: Moment = Moment {
     hides_hold: false,
     too_early: [false; 6],
     armed: None,
+    motion: Motion::Less,
+    past: Past::NOTHING,
 };
 /// OK is on its way to what a held one does.
 const HOLDING: Moment = Moment { ok_down_for: 300, ..START };
@@ -248,9 +250,9 @@ pub const PIECES: &[Extreme] = &[
         Lock {
             time: "~07:32:40",
             half: "PM",
-            date: say(language, "Friday, 25 December", "Sexta, 25 de dezembro"),
+            date: say(language, "Friday, 25 December", "Sexta, 25 de\u{a0}dezembro"),
             note: say(language, "Something is waiting", "Algo espera você"),
-            hint: say(language, "Press Back", "Aperte Voltar"),
+            hint: say(language, "Passcode", "Código"),
             status: Some(status),
             ..Lock::default()
         }
@@ -259,8 +261,20 @@ pub const PIECES: &[Extreme] = &[
     ("lock-with-a-date-alone", START, |canvas, language| {
         Lock {
             date: say(language, "Wednesday, 25 December", "Quarta-feira, 25 de dezembro"),
-            hint: say(language, "Hold Back", "Segure Voltar"),
+            hint: say(language, "Open", "Abrir"),
+            is_held: true,
             down_for: 200,
+            ..Lock::default()
+        }
+        .draw(canvas);
+    }),
+    ("lock-after-another-key", START, |canvas, language| {
+        Lock {
+            time: "07:32",
+            date: say(language, "Friday, 25 December", "Sexta, 25 de\u{a0}dezembro"),
+            hint: say(language, "Open", "Abrir"),
+            is_held: true,
+            tried_for: Some(400),
             ..Lock::default()
         }
         .draw(canvas);
@@ -269,7 +283,8 @@ pub const PIECES: &[Extreme] = &[
         let status = Status { battery: charge(40, Gauge::Bar), ..Status::default() };
         Lock {
             time: "07:32",
-            hint: say(language, "Hold Back", "Segure Voltar"),
+            hint: say(language, "Open", "Abrir"),
+            is_held: true,
             status: Some(status),
             behind: Some(&|canvas| {
                 let (width, height) = (canvas.width(), canvas.height());
@@ -284,16 +299,16 @@ pub const PIECES: &[Extreme] = &[
         }
         .draw(canvas);
     }),
-    ("dolphin-young-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Happy)),
-    ("dolphin-young-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Calm)),
-    ("dolphin-young-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Calf, Face::Angry)),
-    ("dolphin-grown-up-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Happy)),
-    ("dolphin-grown-up-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Calm)),
-    ("dolphin-grown-up-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Angry)),
-    ("dolphin-old-and-happy", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Happy)),
-    ("dolphin-old-and-calm", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Calm)),
-    ("dolphin-old-and-angry", START, |canvas, language| portrait(canvas, language, Grown::Old, Face::Angry)),
-    ("dolphin-under-a-held-ok", HELD, |canvas, language| portrait(canvas, language, Grown::Adult, Face::Happy)),
+    ("dolphin-young-and-happy", START, |canvas, language| portrait(canvas, language, 1, Face::Happy)),
+    ("dolphin-young-and-calm", START, |canvas, language| portrait(canvas, language, 7, Face::Calm)),
+    ("dolphin-young-and-angry", START, |canvas, language| portrait(canvas, language, 10, Face::Angry)),
+    ("dolphin-grown-up-and-happy", START, |canvas, language| portrait(canvas, language, 11, Face::Happy)),
+    ("dolphin-grown-up-and-calm", START, |canvas, language| portrait(canvas, language, 14, Face::Calm)),
+    ("dolphin-grown-up-and-angry", START, |canvas, language| portrait(canvas, language, 20, Face::Angry)),
+    ("dolphin-old-and-happy", START, |canvas, language| portrait(canvas, language, 21, Face::Happy)),
+    ("dolphin-old-and-calm", START, |canvas, language| portrait(canvas, language, 26, Face::Calm)),
+    ("dolphin-old-and-angry", START, |canvas, language| portrait(canvas, language, 30, Face::Angry)),
+    ("dolphin-under-a-held-ok", HELD, |canvas, language| portrait(canvas, language, 14, Face::Happy)),
     ("two-uses-of-ok", START, |canvas, language| things(canvas, language, 0)),
     ("two-uses-of-ok-held", HOLDING, |canvas, language| things(canvas, language, 0)),
     ("two-uses-of-a-long-name", START, |canvas, language| things(canvas, language, 1)),
@@ -350,10 +365,11 @@ pub const PIECES: &[Extreme] = &[
     ("panel-with-a-button-that-is-down", START, |canvas, language| panel(canvas, language, true)),
 ];
 
-fn portrait(canvas: &mut Canvas<'_>, language: Language, grown: Grown, face: Face) {
+fn portrait(canvas: &mut Canvas<'_>, language: Language, level: u8, face: Face) {
+    let heading = Line::from_format(format_args!("{} {level}", say(language, "Level", "Nível")));
     let message = Message {
-        picture: Picture::Portrait(Portrait { grown, face }),
-        heading: say(language, "Level 14", "Nível 14"),
+        picture: Picture::Portrait(Portrait { level, face }),
+        heading: heading.as_str(),
         body: say(language, "120 of 300 points", "120 de 300 pontos"),
         progress: Some(Progress::Known(40)),
     };

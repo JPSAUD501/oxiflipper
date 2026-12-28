@@ -7,14 +7,14 @@ use std::convert::Infallible;
 
 use oxiflipper_area_look::{Found, Why};
 use oxiflipper_files::{Error, Fault, Part, parts};
-use oxiflipper_packs::{Animation, AnimationReader, Font, ManifestReader, Size};
+use oxiflipper_packs::{Animation, AnimationReader, Font, Form, ManifestReader, Size, TOGETHER, UPRIGHT};
 
 use crate::Packed;
 
 /// The file of the person, and what to say about it. `path` is as the device has it, without its start when it is long.
 pub fn explain(packed: &Packed, path: &str, why: Why) -> (String, String) {
     let is_it = |own: &str| own == path || path.len() >= Found::PATH && own.ends_with(path);
-    let Some((own, file)) = packed.files.iter().find(|(own, _)| is_it(own)) else {
+    let Some((own, file)) = packed.files.iter().chain(&packed.inside).find(|(own, _)| is_it(own)) else {
         return (path.to_owned(), missing(packed, path, why));
     };
     let is_text = own.ends_with(".txt");
@@ -42,8 +42,9 @@ fn missing(packed: &Packed, path: &str, why: Why) -> String {
             "manifest.txt names it, and there is no such folder with a meta.txt in it. Take {animation} out of the list, or \
              put it there"
         ),
+        (_, TOGETHER) => "there are no pictures beside its meta.txt".into(),
         (_, "meta.txt") if has(format!("{folder}/")) => {
-            "it is missing. An animation is a folder of Anims itself, and no folder deeper than that is looked at"
+            "it is missing. An animation is a folder of Anims itself, and the only one looked at in there is upright"
                 .into()
         }
         (_, "meta.txt") => "it is missing. It says how the animation plays".into(),
@@ -100,7 +101,8 @@ fn text(path: &str, bytes: &[u8]) -> String {
         each(&mut |part| reader.read(part).map(|_| ()));
         reader.finish()
     } else {
-        let mut reader = AnimationReader::new();
+        let is_upright = path.rsplit('/').nth(1) == Some(UPRIGHT);
+        let mut reader = AnimationReader::of(if is_upright { Form::Upright } else { Form::Wide });
         each(&mut |part| reader.read(part));
         reader.unfinished().or(reader.finish().err())
     };

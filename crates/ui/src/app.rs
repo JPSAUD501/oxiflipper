@@ -5,7 +5,7 @@
 use core::ops::DerefMut;
 
 use oxiflipper_app::Needs;
-use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
+use oxiflipper_design::{Cue, Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 
 use crate::{
@@ -72,6 +72,11 @@ pub trait App {
     type Found;
     /// The place of a program's picture, which is free again when this is dropped.
     type Picture: DerefMut<Target = LentPicture>;
+    /// The place of what the person has at home, which would take a third of the room that the shell has.
+    type Home: DerefMut<Target = AtHome>;
+
+    /// It is asked for once, as the shell is made, and is as it comes.
+    fn at_home(&mut self) -> Self::Home;
 
     /// What the screen that is on is like. It is asked again whenever something changes.
     fn nature(&self) -> Nature;
@@ -144,6 +149,11 @@ pub trait App {
 
     /// What this does while it is on, with the settings as they are now. There is none when no area has it.
     fn lasting(&self, _: Beside) -> Option<Self::Work> {
+        None
+    }
+
+    /// What one that lasts says, before [`App::heard_beside`]. See [`Area::lasted`](crate::Area::lasted).
+    fn lasted(&mut self, _: Beside, _: &Told<Self::Found>, _: &mut Device<'_>) -> Option<Arrival> {
         None
     }
 
@@ -251,11 +261,6 @@ pub trait App {
         None
     }
 
-    /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when no area that knows it is open.
-    fn unheard(&self, _: &Self::Work, _: &Self::Found) -> Option<Arrival> {
-        None
-    }
-
     /// The settings that are of its areas and not of the device.
     fn options(&self) -> &dyn Groups {
         &NoOptions
@@ -313,6 +318,14 @@ pub struct Nature {
     pub keeps: Option<Signal>,
     /// The screen shows what a notice would say, or has to be seen without a break. Those wait until it is gone.
     pub keeps_notices: bool,
+    /// It waits for a computer or a phone, and sends nothing before that is there. So the code that pairs one comes over it,
+    /// also while it says that it sends, and it goes on waiting behind that: see [`Guest::pairs`](crate::Guest::pairs).
+    pub is_meeting: bool,
+    /// What it hears comes when nobody looks, so it goes on behind the lock when the person locks the device from here. It
+    /// only listens: what sends, reads a card or saves stops there all the same.
+    pub listens_locked: bool,
+    /// How it is said, where that is more than the signal is for: somebody was paired, and not only "done".
+    pub cue: Option<Cue>,
 }
 
 impl Nature {
@@ -326,9 +339,15 @@ impl Nature {
         off_after: None,
         keeps: None,
         keeps_notices: false,
+        is_meeting: false,
+        listens_locked: false,
+        cue: None,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
+        if let Some(cue) = self.cue {
+            return Some(cue.pattern());
+        }
         match self.says {
             Says::Nothing => self.keeps.map(Signal::pattern),
             Says::Critical => Some(Signal::Working.pattern()),

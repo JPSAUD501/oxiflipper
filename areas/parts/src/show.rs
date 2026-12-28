@@ -3,7 +3,7 @@
 //! What each screen looks like.
 
 use oxiflipper_design::{
-    Action, Content, Icon, Journey, Line, Message, Name, Page as Reading, Picture, Question, Text, View,
+    Action, Canvas, Content, Icon, Journey, Line, Message, Name, Page as Reading, Picture, Question, Text, View,
 };
 use oxiflipper_packages::words::{
     BATTERY, COPY_AGAIN, COPY_ALL, DAMAGED as BAD_PACKAGE, DID_NOT_START, INSTALL, NOT_OFF, NOT_WHOLE, NOTHING_CHANGED,
@@ -11,14 +11,13 @@ use oxiflipper_packages::words::{
 };
 use oxiflipper_ui::{Both, NoOptions, Shown, Sight, words::common};
 use oxiflipper_update::Reason;
+use oxiflipper_updating::{INSTALLING, draw_on, time_left};
 
 use crate::{
     Offer, Page, Parts, Why, title_of,
     words::{self, *},
+    work::ON_THE_WAY,
 };
-
-/// So much of the way is done when the device restarts, in percent. The updater goes on from there.
-const ON_THE_WAY: u8 = 10;
 
 impl Parts {
     /// What the person wanted. Without that, the one thing that is damaged, or the card.
@@ -96,8 +95,11 @@ impl Parts {
                 to.view("ask", &View::new(say(TRUST), Content::Question(question)));
             }
             Page::PutBack { .. } => {
-                let journey = Journey { heading: say(RESTARTING), body: say(NOT_OFF), percent: ON_THE_WAY };
-                to.view("restart", &View::new(title, Content::Journey(journey)));
+                // The same picture as that of the updater, which goes on with it.
+                let (heading, left) = (say(INSTALLING), time_left(ON_THE_WAY, language));
+                let draw = |canvas: &mut Canvas<'_>| draw_on(canvas, heading, left.as_str(), ON_THE_WAY.bar, language);
+                let content = Content::Journey(Journey { heading, body: say(NOT_OFF), percent: ON_THE_WAY.bar });
+                to.view("restart", &View { drawn: Some(&draw), ..View::new("", content) });
             }
             Page::Battery => show("battery", Icon::Power, say(BATTERY), say(PLUG_IT), common::TRY_AGAIN, true),
             Page::InUse => show("in-use", Icon::SdCard, say(IN_USE), say(LET_GO), common::TRY_AGAIN, false),

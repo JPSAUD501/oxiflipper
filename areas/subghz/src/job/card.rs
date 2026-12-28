@@ -1,28 +1,24 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::Cell;
 use core::ops::{ControlFlow, Range};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, free_name};
+use oxiflipper_design::Line;
 use oxiflipper_files::{Change, Data, Header, Kind as FileKind, Line as Written, Place, Update, header};
 use oxiflipper_ports::codes::{
     BinRaw, Cipher, Code, Codes, Edit, Extra, Maker, Name, Preset, Radio, Refused, Registers, Remote, Saved, Secret,
     Settings, SettingsReader, Signal, lines,
 };
-use oxiflipper_ports::{Files, Folder, Path, Random, Saving, Stopped};
+use oxiflipper_ports::{Clock, Files, Folder, Path, Random, Saving, Stopped};
 use oxiflipper_storage::{Error, File, Place as From, Stamp};
-use oxiflipper_ui::{Language, options::Value as _};
+use oxiflipper_transmit::has_mode;
+use oxiflipper_ui::{NewNames, Words, first_free, options::Value as _};
 
 use super::air::{HOPS, go_through};
 use super::{SIGNALS, Trouble, owner, place, read, report, secret, secret_of_new, update};
 use crate::{
     Changes, Chosen, ENDING, Found, Given, Held, Kept, Kind, List, ListEdit, Lists, Meaning, Model, Modulation,
-    Numbers, Opened,
-    edit::{fits_counter, has_mode},
-    held::is_same_remote,
-    name::{PROPOSED, moment as named},
-    name_of,
+    Numbers, Opened, edit::fits_counter, held::is_same_remote, name::PROPOSED, name_of,
 };
 
 /// The frequencies and presets of the person, here and in Momentum.
@@ -31,25 +27,9 @@ const LISTS_KINDS: &[FileKind<()>] = &[FileKind { name: "Flipper SubGhz Setting 
 const HAS_OURS: &str = "Add_standard_frequencies";
 const FIRST: &str = "Default_frequency";
 
-pub fn moment(when: Stamp) -> Line {
-    named(when)
-}
-
 /// The name of a file, from the one that the person knows.
 pub fn file_of(name: &str) -> Line {
     Line::from_format(format_args!("{name}{ENDING}"))
-}
-
-/// This name, or the next one with a number that nothing has.
-async fn first_free(wanted: &str, mut is_taken: impl AsyncFnMut(&str) -> Result<bool, Error>) -> Result<Line, Trouble> {
-    for number in 0..=99 {
-        let asked = Cell::new(0);
-        let name = free_name(wanted, |_| asked.replace(asked.get() + 1) < number).ok_or(Error::BadName)?;
-        if !is_taken(name.as_str()).await? {
-            return Ok(name);
-        }
-    }
-    Err(Error::Exists.into())
 }
 
 async fn is_there(files: &mut Files<'_>, path: Path<'_>) -> Result<bool, Error> {
@@ -60,10 +40,10 @@ async fn is_there(files: &mut Files<'_>, path: Path<'_>) -> Result<bool, Error> 
     }
 }
 
-/// The same for a signal in this folder.
+/// This name for a signal in this folder, or the next one with a number that nothing has.
 pub async fn free(files: &mut Files<'_>, folder: Folder, wanted: &str) -> Result<Line, Trouble> {
     let is_taken = async |name: &str| is_there(files, folder.path(file_of(name).as_str())?).await;
-    first_free(wanted, is_taken).await
+    Ok(first_free(wanted, is_taken).await?.ok_or(Error::Exists)?)
 }
 
 /// Puts a free path in the place of one that is taken, and says which. Without `is_numbered` that is all.
@@ -73,7 +53,8 @@ pub async fn number(
     files: &mut Files<'_>,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    let free = first_free(path.as_str(), async |path| is_there(files, place(path)?).await).await?;
+    let free =
+        first_free(path.as_str(), async |path| is_there(files, place(path)?).await).await?.ok_or(Error::Exists)?;
     if free == *path {
         return Ok(());
     }
@@ -223,15 +204,35 @@ pub async fn open_heard(
     let (kept, radio, when) = held.get(at).ok_or(Trouble::Gone)?;
     let kind = match kept {
         Kept::Bits(bits) => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
+        Kept::Report { report, .. } => Kind::Report(report),
         Kept::Code(code) => {
             let (code, kind) = code_kind(code, 0, files, cipher, codes).await;
             held.change(at, &code);
             kind
         }
-        Kept::Report { report, .. } => Kind::Report(report),
     };
     tell.fact(Found::Opened(Opened::new(&radio, kind, when))).await;
     Ok(())
+}
+
+/// A file that may also be one of a sensor or of a page. Only a part that such a file can come to has this, because it is
+/// two more readers.
+pub async fn open_any(
+    path: &str,
+    files: &mut Files<'_>,
+    cipher: &mut dyn Cipher,
+    codes: &dyn Codes,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    match open_file(path, files, cipher, codes, tell).await {
+        Err(Trouble::File(fault)) if report::may_be(&fault) => {
+            let when = files.stat(place(path)?).await?.modified;
+            let opened = report::open(path, files, fault, when).await?;
+            tell.fact(Found::Opened(opened)).await;
+            Ok(())
+        }
+        done => done,
+    }
 }
 
 pub async fn open_file(
@@ -243,14 +244,7 @@ pub async fn open_file(
 ) -> Result<(), Trouble> {
     let mut bits = BinRaw::EMPTY;
     let when = files.stat(place(path)?).await?.modified;
-    let (saved, mut file) = match read(files, place(path)?, &mut bits).await {
-        Err(Trouble::File(error)) if report::may_be(&error) => {
-            let opened = report::open(path, files, error, when).await?;
-            tell.fact(Found::Opened(opened)).await;
-            return Ok(());
-        }
-        read => read?,
-    };
+    let (saved, mut file) = read(files, place(path)?, &mut bits).await?;
     let kind = match saved.signal {
         Signal::Code(code) => code_kind(code, saved.mode, files, cipher, codes).await.1,
         Signal::BinRaw => Kind::Bits { bits: bits.bits(), pulse: bits.pulse() },
@@ -279,7 +273,17 @@ async fn code_kind(
     (code, Kind::Code { code, means: Meaning::read(codes, &code, &secret), mode })
 }
 
-pub async fn look_for_names(files: &mut Files<'_>, language: Language, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+pub async fn look_for_names(
+    word: &Words,
+    when: Option<Stamp>,
+    names: NewNames,
+    files: &mut Files<'_>,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let language = names.language();
+    let made = names.name(word.of(language), when.unwrap_or_else(|| clock.date()), clock.now());
+    let made = free(files, SIGNALS, made.as_str()).await?;
     let mut taken = 0;
     for (at, (name, _)) in PROPOSED.iter().enumerate() {
         match files.stat(SIGNALS.path(file_of(name.of(language)).as_str())?).await {
@@ -288,7 +292,7 @@ pub async fn look_for_names(files: &mut Files<'_>, language: Language, tell: &Te
             Err(error) => return Err(error.into()),
         }
     }
-    tell.fact(Found::Taken(taken)).await;
+    tell.fact(Found::Names { made, taken }).await;
     Ok(())
 }
 
@@ -312,7 +316,7 @@ pub async fn change<'f>(
         _ => None,
     };
     let edit = Edit { code: code.as_ref(), mode: to.mode, frequency: to.frequency };
-    update(files, path, edit.update()).await
+    Ok(update(files, path, edit.update()).await?)
 }
 
 /// The remote as somebody wants it.

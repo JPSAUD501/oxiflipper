@@ -11,6 +11,7 @@ use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, WIDTH, digest},
     line::{Line, Text, cut},
+    motion::STEP,
     theme::{Face, Room},
 };
 
@@ -162,11 +163,10 @@ impl Weight {
 
     /// The same for whoever only asks whether there is room for it. One that is wider than any display may be wider still.
     pub(crate) fn width_or_more(self, text: &str) -> i32 {
-        const MORE: i32 = 2 * WIDTH as i32;
         let mut width = -1;
         for character in text.chars() {
             width += self.width_of(character) + 1;
-            if width > MORE {
+            if width > WIDER {
                 break;
             }
         }
@@ -193,6 +193,9 @@ impl Weight {
 const fn is_only_ours(character: char) -> bool {
     matches!(character, JOINED | '•' | '…' | '−' | '␣' | '¬')
 }
+
+/// Nobody asks how much wider than this a text is.
+const WIDER: i32 = 2 * WIDTH as i32;
 
 /// What a person, a file or a radio calls a thing. It can be of any length and in any alphabet. When there is no room
 /// for all of it, its middle is left out, because names that are alike tend to differ at the end.
@@ -245,6 +248,9 @@ impl<'a> Label<'a> {
 
     /// On one line, as in [`Weight::width_or_more`].
     pub(crate) fn width(self, weight: Weight) -> i32 {
+        if self.rule == Rule::Name && is_told_in_more(self.text, WIDER, 1, weight) {
+            return WIDER + 1;
+        }
         let told = self.told(weight);
         weight.width_or_more(told.as_ref().map_or(self.text, Text::as_str))
     }
@@ -261,6 +267,9 @@ impl<'a> Label<'a> {
 
     /// The same for whoever has room for this many. It lays out no more of them.
     pub(crate) fn lines_up_to(self, most: i32, room: i32, weight: Weight) -> i32 {
+        if self.rule == Rule::Name && is_told_in_more(self.text, room, most - 1, weight) {
+            return most.max(0);
+        }
         let told = self.told(weight);
         let pieces = self.pieces(told.as_ref(), room, weight);
         (pieces.take(most.max(0) as usize).count() as i32).min(most)
@@ -289,10 +298,16 @@ impl<'a> Label<'a> {
         splits_word(self.text, room, Weight::Regular)
     }
 
-    /// Bold, unless that is what keeps a name from fitting in this many lines.
+    /// Bold, unless that is what keeps a name from fitting in this many lines, or a word of it from being whole.
     pub(crate) fn weight(self, room: i32, lines: i32) -> Weight {
         let is_long = self.rule != Rule::Ours && self.lines_up_to(lines + 1, room, Weight::Bold) > lines;
-        if is_long { Weight::Regular } else { Weight::Bold }
+        if is_long { Weight::Regular } else { whole_weight(self.text, room) }
+    }
+
+    /// A name with its middle cut, when it is longer than this.
+    pub(crate) fn shortened_to(self, room: i32) -> Option<Line> {
+        let is_long = self.is_from_outside() && Weight::Regular.width_within(self.text, room).is_none();
+        is_long.then(|| shortened(self.text, room, Weight::Regular))
     }
 }
 
@@ -300,10 +315,62 @@ impl<'a> Label<'a> {
 /// wider than all of it. For words that are ours: where every letter of a name counts it is a sign like any other.
 pub(crate) const JOINED: char = '\u{a0}';
 /// Where a line may end. A file often has a name without spaces.
-pub(crate) const BREAKS: [char; 4] = [' ', '_', '-', '/'];
+const BREAKS: [char; 4] = [' ', '_', '-', '/'];
 
 const fn is_break(letter: char) -> bool {
     matches!(letter, ' ' | '_' | '-' | '/')
+}
+
+/// What a word is made of. It knows no letter that the display does not have: the table with all that there are would take
+/// 3 KB, and the updater has no room for it.
+const fn is_in_word(letter: char) -> bool {
+    matches!(letter, '0'..='9' | 'A'..='Z' | 'a'..='z' | '%' | '°' | '\u{c0}'..='\u{24f}')
+}
+
+/// Those that have none, one, two, and so on up to five letters, each without anything between them.
+static UNITS_AND_MONTHS: [&[u8]; 6] = [
+    b"",
+    b"%ABVghms\xB0",
+    b"GBHzKBMBcmdBkBmAmmmsmVus\xB0C\xB0F",
+    b"GHzMHzbpmdBmkHzminJanFebMarAprMayJunJulAugSepOctNovDecjanfevmarabrmaijunjulagosetoutnovdez",
+    b"baudbits",
+    b"bytes",
+];
+
+/// Whether a unit or a month in either language comes next, which are one thing with the number before them.
+fn is_unit_or_month(after: impl Iterator<Item = char>) -> bool {
+    let (mut word, mut count) = ([0; 5], 0);
+    for letter in after.take_while(|letter| is_in_word(*letter)) {
+        let (Some(place), Ok(letter)) = (word.get_mut(count), u8::try_from(letter)) else { return false };
+        *place = letter;
+        count += 1;
+    }
+    let mut alike = UNITS_AND_MONTHS[count];
+    while let Some((one, others)) = alike.split_at_checked(count.max(1)) {
+        if one == &word[..count] {
+            return true;
+        }
+        alike = others;
+    }
+    false
+}
+
+/// Whether this place is inside of something that is read as one: a date, "25/12/2026" or "25 Dec 2026", or a number and
+/// its unit, "433.92 MHz". It takes the letter before the place, a space where there is none, and those after it.
+#[inline(always)]
+pub(crate) fn is_between<I: Iterator<Item = char>>(before: char, at: char, after: impl Fn() -> I) -> bool {
+    match at {
+        '-' | '/' => before.is_ascii_digit() && after().next().is_some_and(|next| next.is_ascii_digit()),
+        ' ' if before.is_ascii_digit() => is_unit_or_month(after()),
+        // The year after its month.
+        ' ' if before.is_ascii_alphabetic() => {
+            let mut after = after();
+            after.next() == Some('2')
+                && after.next() == Some('0')
+                && after.take_while(char::is_ascii_digit).count() == 2
+        }
+        _ => false,
+    }
 }
 
 /// How long each line of a name that goes by stays, in milliseconds.
@@ -316,6 +383,8 @@ enum Break {
     Words,
     /// The same, and a line has a sign when nobody could tell how it goes on: see [`Piece::sign`].
     Names,
+    /// The same, and also between a number and its unit.
+    Units,
     /// Wherever it is full, with the same signs.
     Letters,
 }
@@ -457,7 +526,9 @@ impl Exactly {
             if with_sign.is_none() {
                 if at > 0 && width > room - SIGN_WIDTH {
                     with_sign = Some(at);
-                } else if is_break(letter) {
+                } else if is_break(letter)
+                    && (letter == ' ' || !is_between(last, letter, || cut(text, at + 1..).chars()))
+                {
                     after_break = Some(at + 1);
                 }
             }
@@ -477,9 +548,14 @@ pub(crate) fn exact_width_within(text: &str, room: i32, weight: Weight) -> Optio
 
 /// `width_of` says how wide a letter is with the gap after it, and after the last one there is none.
 fn width_within(text: &str, room: i32, width_of: impl Fn(char) -> i32) -> Option<i32> {
-    let width =
-        text.chars().try_fold(0, |width, letter| Some(width + width_of(letter)).filter(|width| *width <= room + 1));
-    width.map(|width| width.max(1) - 1).filter(|width| *width <= room)
+    let mut width = 0;
+    for letter in text.chars() {
+        width += width_of(letter);
+        if width > room + 1 {
+            return None;
+        }
+    }
+    Some(width.max(1) - 1).filter(|width| *width <= room)
 }
 
 /// What each letter takes in a text whose letters are all as wide: the widest one and its gap.
@@ -584,8 +660,14 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
         let (line, after) = (cut(rest, ..end), cut(rest, end..));
         rest = after_spaces(after);
-        Some(Piece { from, line: line.trim_ascii_end().trim_end_matches(JOINED), sign })
+        Some(Piece { from, line: without_end(line), sign })
     })
+}
+
+/// The line without the space that it ends at.
+fn without_end(line: &str) -> &str {
+    let line = line.trim_ascii_end();
+    line.strip_suffix("\u{a0}").unwrap_or(line)
 }
 
 /// The text without the spaces at its start. It is asked of each line, and a text can have thousands of them.
@@ -616,23 +698,35 @@ fn sign_at(text: &str, end: usize) -> &'static str {
         return "";
     }
     let has_space = line.len() + after.len() < text.len();
-    match (has_space, matches!(line.as_bytes().last(), Some(b'_' | b'-' | b'/' | b'.'))) {
+    let joins =
+        matches!(line.as_bytes().last(), Some(b'_' | b'-' | b'/' | b'.')) || after.as_bytes().first() == Some(&b'.');
+    match (has_space, joins) {
         (true, true) => SEEN_SPACE,
         (false, false) => SPLIT,
         _ => "",
     }
 }
 
+/// Whether the space or the sign at this place joins what is around it: see [`is_between`].
+#[inline(always)]
+fn is_joined(text: &str, at: usize) -> bool {
+    let bytes = text.as_bytes();
+    let Some(before) = at.checked_sub(1).and_then(|before| bytes.get(before)) else { return false };
+    // Only a digit before it can join anything, or the 2 of a year after it, so most of them are known at once.
+    (before.is_ascii_digit() || bytes.get(at + 1) == Some(&b'2')) && joins(text, at, *before)
+}
+
+#[inline(never)]
+fn joins(text: &str, at: usize, before: u8) -> bool {
+    is_between(before.into(), text.as_bytes()[at].into(), || cut(text, at + 1..).chars())
+}
+
 /// Where the first line of a text ends when it is this wide.
-fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
-    let (mut width, mut after_word, mut after_joined, mut after_dot, mut last) = (-1, None, None, None, ' ');
-    let mut past = None;
+fn line_end(text: &str, room: i32, weight: Weight, way: Break) -> usize {
+    let bytes = text.as_bytes();
+    let is_joined = |at: usize| is_joined(text, at);
+    let (mut width, mut after_word, mut within_word, mut past) = (-1, None, None, None);
     for (at, letter) in text.char_indices() {
-        // An address also breaks after a dot, and a number does not.
-        if last == '.' && at > 1 && letter.is_ascii_alphabetic() {
-            after_dot = Some(at);
-        }
-        last = letter;
         if letter != '\n' {
             width += weight.width_of(letter) + 1;
         }
@@ -641,17 +735,34 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
             break;
         }
         // A sign alone on a line would belong to nothing.
-        if at > 0 && is_break(letter) {
-            after_word = Some(at + 1);
-        } else if at > 0 && letter == JOINED {
-            after_joined = Some(at + JOINED.len_utf8());
+        if at == 0 {
+            continue;
+        }
+        match letter {
+            ' ' if way == Break::Units || !is_joined(at) => after_word = Some(at + 1),
+            ' ' => within_word = Some(at + 1),
+            // Half a date is another one.
+            '-' | '/' if is_joined(at) => {}
+            // In our words it is a part of one: "Sub-GHz".
+            '-' | '/' | '_' if way == Break::Words => within_word = Some(at + 1),
+            '-' | '/' | '_' => after_word = Some(at + 1),
+            // An address or a file also breaks before a dot, and a number does not.
+            '.' if bytes.get(at + 1).is_some_and(u8::is_ascii_alphabetic) => within_word = Some(at),
+            JOINED if way == Break::Units => after_word = Some(at + JOINED.len_utf8()),
+            JOINED => within_word = Some(at + JOINED.len_utf8()),
+            _ => {}
         }
     }
     let mut end = past.unwrap_or(text.len());
-    if at != Break::Letters && past.is_some() && !matches!(last, ' ' | '\n') {
-        end = after_word.or(after_joined).or(after_dot).unwrap_or(end);
+    let ends_word = |at: usize| match bytes[at] {
+        b'\n' => true,
+        b' ' => way == Break::Units || !is_joined(at),
+        _ => false,
+    };
+    if way != Break::Letters && past.is_some_and(|past| !ends_word(past)) {
+        end = after_word.or(within_word).unwrap_or(end);
     }
-    if at != Break::Words {
+    if way != Break::Words {
         let sign = sign_at(text, end);
         if !sign.is_empty() && weight.width(cut(text, ..end).trim_ascii_end()) + 1 + weight.width(sign) > room {
             // Whatever it needs there has the same width.
@@ -676,18 +787,48 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
     lines_of(label.text, room, weight, Break::Letters).nth(lines.max(0) as usize).is_none()
 }
 
+/// Whether its letters alone would have room there. When they do not, no way to break its lines helps, and that is known
+/// sooner than from laying them out.
+fn has_room(text: &str, room: i32, lines: i32, weight: Weight) -> bool {
+    let mut left = lines.max(0) * (room + 1);
+    text.chars().all(|letter| {
+        // At the end of a line a space takes nothing, and a letter that is wider than the line is a line of its own.
+        left -= if matches!(letter, ' ' | JOINED | '\t'..='\r') { 0 } else { weight.width_of(letter).min(room) + 1 };
+        left >= 0
+    })
+}
+
+/// Bold, unless only regular letters keep every word, date and number with its unit whole on lines this wide.
+pub(crate) fn whole_weight(text: &str, room: i32) -> Weight {
+    // In a text so long nobody looks for one thing, and to go through it takes time.
+    const LONG: usize = 48;
+    let splits = |weight| splits(text, room, weight, true);
+    if text.len() <= LONG && splits(Weight::Bold) && !splits(Weight::Regular) { Weight::Regular } else { Weight::Bold }
+}
+
 /// Whether a line this wide ends in the middle of a word.
 pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
+    splits(text, room, weight, false)
+}
+
+/// The same, and when it is asked also in the middle of a number with its unit, or of a date in words.
+fn splits(text: &str, room: i32, weight: Weight, has_units: bool) -> bool {
     let (mut width, mut spaces) = (-1, 0);
-    text.chars().any(|letter| {
-        if letter.is_ascii_whitespace() || letter == JOINED {
+    text.char_indices().any(|(at, letter)| {
+        let is_end = match letter {
+            '\n' => true,
+            JOINED => !has_units,
+            ' ' if !has_units => true,
+            _ => is_break(letter) && !is_joined(text, at),
+        };
+        if matches!(letter, ' ' | JOINED | '\t'..='\r') {
             // At the end of a word nobody sees them.
             spaces += weight.width_of(letter) + 1;
         } else {
             width += core::mem::take(&mut spaces) + weight.width_of(letter) + 1;
         }
         let is_wide = width > room;
-        if matches!(letter, '\n' | JOINED) || is_break(letter) {
+        if is_end {
             (width, spaces) = (-1, 0);
         }
         is_wide
@@ -703,7 +844,7 @@ fn longest_end(text: &str, room: i32, lines: i32, weight: Weight) -> &str {
     });
     let from = longest.last().unwrap_or(text.len());
     let mut ends = cut(text, from..).char_indices().map(|(at, _)| cut(text, from + at..));
-    ends.find(|end| count_lines(end, room, weight) <= lines).unwrap_or_default()
+    ends.find(|end| wrap(end, room, weight).nth(lines as usize).is_none()).unwrap_or_default()
 }
 
 pub(crate) const MORE: &str = "…";
@@ -721,7 +862,6 @@ const MOST_BYTES: usize = 160;
 /// one, is made visible. When it has a letter that is not here, or is longer than anyone reads, a number made from all
 /// of it comes last: its [`digest`].
 fn tell_apart(name: &str, weight: Weight, number: u32) -> Option<Text<MOST_BYTES>> {
-    const NUMBER: usize = " #0000".len();
     let is_known = |letter| letter == ' ' || weight.has_in_names(letter);
     let mut before = ' ';
     let mut is_plain = |letter| is_known(letter) && (core::mem::replace(&mut before, letter) != ' ' || letter != ' ');
@@ -731,8 +871,26 @@ fn tell_apart(name: &str, weight: Weight, number: u32) -> Option<Text<MOST_BYTES
     let mut told = Text::default();
     let mut is_whole = true;
     let mut before = ' ';
-    for (at, letter) in name.char_indices() {
-        let is_lone = || before != ' ' && !matches!(name.as_bytes().get(at + 1), None | Some(b' '));
+    let mut rest = name;
+    loop {
+        // Most of a name is letters that stay as they are.
+        let room = told.room() - NUMBER;
+        let mut plain = 0;
+        for letter in rest.chars() {
+            let end = plain + letter.len_utf8();
+            if end > room || letter == ' ' || !weight.has_in_names(letter) {
+                break;
+            }
+            plain = end;
+        }
+        let (own, after) = rest.split_at(plain);
+        told.push_all(own);
+        let Some(letter) = after.chars().next() else { break };
+        rest = cut(after, letter.len_utf8()..);
+        if plain > 0 {
+            before = '.';
+        }
+        let is_lone = || before != ' ' && !matches!(rest.as_bytes().first(), None | Some(b' '));
         let shown = match letter {
             ' ' if !is_lone() => '␣',
             letter if is_known(letter) => letter,
@@ -751,6 +909,30 @@ fn tell_apart(name: &str, weight: Weight, number: u32) -> Option<Text<MOST_BYTES
         let _ = write!(told, " #{:04X}", short_of(number));
     }
     Some(told)
+}
+
+/// What that number takes.
+const NUMBER: usize = " #0000".len();
+
+/// Whether that takes more lines than this for sure, by its letters alone. Whoever only measures a long name mostly needs
+/// to know no more, and to tell it apart first takes longer.
+fn is_told_in_more(name: &str, room: i32, lines: i32, weight: Weight) -> bool {
+    let (mut kept, mut left) = (MOST_BYTES - NUMBER, lines.max(0) * (room + 1));
+    for letter in name.chars() {
+        let shown = match letter {
+            ' ' => '␣',
+            letter if weight.has_in_names(letter) => letter,
+            _ => char::REPLACEMENT_CHARACTER,
+        };
+        let Some(rest) = kept.checked_sub(shown.len_utf8()) else { return false };
+        kept = rest;
+        // Most spaces stay one, and at the end of a line that takes nothing.
+        left -= if letter == ' ' { 0 } else { weight.width_of(shown).min(room) + 1 };
+        if left < 0 {
+            return true;
+        }
+    }
+    false
 }
 
 /// Tells a name from another one that would look the same.
@@ -888,6 +1070,12 @@ impl Canvas<'_> {
         if age / LINE_TIME >= over as u32 {
             self.finish_name(name);
         }
+        // The mark of what waits for it fills meanwhile.
+        if age / LINE_TIME < over as u32 {
+            self.moves(STEP);
+        } else if most == 1 && age / LINE_TIME == over as u32 {
+            self.moves(LINE_TIME - age % LINE_TIME);
+        }
         // On one line, the end alone would not say which one it is.
         if most == 1 && age / LINE_TIME > over as u32 {
             return self.write_label(label, area, align, weight);
@@ -923,10 +1111,17 @@ impl Canvas<'_> {
             pieces[..=most.max(0) as usize].iter_mut().zip(lines).map(|(place, piece)| *place = piece).count() as i32
         };
         let mut count = lay_out(rule.breaks());
-        if rule == Rule::Name && count > most {
-            count = lay_out(Break::Letters);
+        if rule == Rule::Name && count > most && has_room(text, area.width, most, weight) {
+            count = lay_out(Break::Units);
+            if count > most {
+                count = lay_out(Break::Letters);
+            }
+            if count > most {
+                lay_out(rule.breaks());
+            }
         }
         let is_whole = match rule {
+            _ if !cfg!(feature = "said") => true,
             Rule::Name => true,
             Rule::Identity => count <= most && text.chars().all(|letter| letter == ' ' || weight.has_in_names(letter)),
             Rule::Ours => {
@@ -962,8 +1157,8 @@ impl Canvas<'_> {
         }
         self.worsen(Fit::Shortened);
         let room = area.width - more(weight);
-        // The lines before the one with the dots, and after it. Our own words lose their end.
-        let (before, after) = match (rule, most) {
+        // The lines before the one with the dots, which is the last one. Our own words lose their end.
+        let before = match (rule, most) {
             (_, ..=0) => return 0,
             (Rule::Name, 1) => {
                 let end = end_of(text, room, weight);
@@ -975,21 +1170,27 @@ impl Canvas<'_> {
                 write(self, [word.map_or(start, |at| cut(start, ..at)), MORE, end]);
                 return 1;
             }
-            (Rule::Name, _) => (most - most / 2 - 1, most / 2),
-            _ => (most - 1, 0),
+            (Rule::Name, _) => {
+                // Its first words whole, and then as much of its end as there is room for.
+                let mut from = 0;
+                for piece in &pieces[..(most - most / 2) as usize] {
+                    write(self, [piece.line, piece.sign, ""]);
+                    from = piece.from + piece.line.len();
+                }
+                let end = longest_end(cut(text, from..), room, most / 2, weight);
+                let dots = |at| if at == 0 { MORE } else { "" };
+                wrap(end, room, weight).zip(0..).for_each(|(line, at)| write(self, [dots(at), line, ""]));
+                return most;
+            }
+            _ => most - 1,
         };
-        let mut rest = text;
         for (Piece { from, line, .. }, at) in lines_of(text, area.width, weight, Break::Words).zip(0..=before) {
             if at < before {
                 write(self, ["", line, ""]);
             } else {
-                let line = start_of(cut(text, from..), room, weight);
-                write(self, [line, MORE, ""]);
-                rest = cut(text, from + line.len()..);
+                write(self, [start_of(cut(text, from..), room, weight), MORE, ""]);
             }
         }
-        let end = longest_end(rest, area.width, after, weight);
-        wrap(end, area.width, weight).for_each(|line| write(self, ["", line, ""]));
         most
     }
 

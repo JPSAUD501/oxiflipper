@@ -117,7 +117,7 @@ impl Known {
         }
         let mut may = Line::default();
         for (at, (right, _)) in about.rights.asked().filter(|(_, is_allowed)| *is_allowed).enumerate() {
-            // All seven words fit.
+            // All of the words fit.
             let _ = write!(may, "{}{}", if at > 0 { ", " } else { "" }, crate::words::right(right).of(language));
         }
         let may = match may.as_str() {

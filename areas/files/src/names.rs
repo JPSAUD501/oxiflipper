@@ -28,6 +28,11 @@ pub fn is_in(path: &str, folder: &str) -> bool {
     path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+/// A folder as a person says it: without the name that the whole card has. Empty for the card itself.
+pub fn on_card(folder: &str) -> &str {
+    folder.strip_prefix("/ext").map_or(folder, |rest| rest.trim_start_matches('/'))
+}
+
 /// The disk image that a path goes to, or into, and the rest of the path. There is none in another one.
 pub fn split_image(path: &str) -> Option<(&str, &str)> {
     let mut at = 0;
@@ -48,6 +53,11 @@ pub fn image_of(path: &str) -> Option<&str> {
 /// Whether it is a disk image that can be opened.
 pub fn is_image(path: &str) -> bool {
     split_image(path).is_some_and(|(_, rest)| rest.is_empty())
+}
+
+/// Whether it is the file of a mod where the device looks for them, so that it may have files of its own.
+pub fn is_mod(path: &str) -> bool {
+    is_in(path, "/ext/apps") && ends_with(path, ".oxi") && image_of(path).is_none()
 }
 
 /// Which of two names comes first. Upper and lower case are the same, and a number counts as a number: "gate 2" is before

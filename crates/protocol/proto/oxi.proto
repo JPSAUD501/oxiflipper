@@ -87,6 +87,8 @@ message Request {
     TrashRestore trash_restore = 27;
     TrashEmpty trash_empty = 28;
     FilePack file_pack = 29;
+    DiskLend disk_lend = 30;
+    DiskMake disk_make = 31;
     LookThemes look_themes = 40;
     LookCheck look_check = 41;
     LookUse look_use = 42;
@@ -381,6 +383,8 @@ message Problem {
     PROTECTED = 27;
     // A setting of the person keeps the device silent. Only they change it.
     SILENT = 28;
+    // Something else has the file, such as a computer that has it as a disk. It can be used again after that.
+    FILE_IN_USE = 29;
   }
   enum Retry {
     // Asking again brings the same answer.
@@ -499,6 +503,8 @@ message Job {
       TrashRestoreResult trash_restore = 27;
       TrashEmptyResult trash_empty = 28;
       FilePackResult file_pack = 29;
+      DiskLendResult disk_lend = 30;
+      DiskMakeResult disk_make = 31;
       LookThemesResult look_themes = 40;
       LookCheckResult look_check = 41;
       LookUseResult look_use = 42;

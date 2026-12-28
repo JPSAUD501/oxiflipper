@@ -7,6 +7,16 @@ use oxiflipper_stays::Stays;
 
 use crate::Flaw;
 
+/// How one holds the display for a picture that fills it. It is as wide when it lies as it is tall when it stands.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
+pub enum Form {
+    /// Up to 128 by 64. All that comes from Momentum has this one.
+    #[default]
+    Wide,
+    /// Up to 64 by 128.
+    Upright,
+}
+
 /// How many dots a picture has. It is never empty, and never larger than the display.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub struct Size {
@@ -31,6 +41,13 @@ pub struct Slides {
     /// At least one.
     pub pictures: u8,
 }
+
+/// The pictures of an animation for the display held upright, all in one file.
+///
+/// It starts with the place of each of the 256 that there can be, in four bytes, or 0. What is at that place is the same as
+/// in a file of its own.
+#[derive(Clone, Copy, Debug)]
+pub struct Together;
 
 /// One bit per dot, dark when it is 1. Each row starts on a byte, and its first dot is the highest bit. In the files it is
 /// the lowest.
@@ -66,6 +83,15 @@ enum State {
     },
 }
 
+impl Form {
+    /// The most dots that a picture has, across and down.
+    pub const fn most(self) -> (u8, u8) {
+        match self {
+            Self::Wide => (128, 64),
+            Self::Upright => (64, 128),
+        }
+    }
+}
 impl Size {
     /// What a picture of the whole display takes.
     pub const MOST_BYTES: usize = 128 * 64 / 8;
@@ -74,10 +100,15 @@ impl Size {
     pub const OF_ICON: usize = 8;
 
     pub fn new(width: u32, height: u32) -> Result<Self, Flaw> {
+        Self::of(Form::Wide, width, height)
+    }
+
+    pub fn of(form: Form, width: u32, height: u32) -> Result<Self, Flaw> {
+        let (widest, tallest) = form.most();
         match (width, height) {
             (0, _) | (_, 0) => Err(Flaw::Empty),
-            (1..=128, 1..=64) => Ok(Self { width: width as u8, height: height as u8 }),
-            _ => Err(Flaw::TooLarge),
+            _ if width > widest.into() || height > tallest.into() => Err(Flaw::TooLarge),
+            _ => Ok(Self { width: width as u8, height: height as u8 }),
         }
     }
 
@@ -93,6 +124,10 @@ impl Size {
 
     pub const fn height(self) -> u8 {
         self.height
+    }
+
+    pub(crate) const fn dots(self) -> u32 {
+        self.width as u32 * self.height as u32
     }
 
     const fn stride(self) -> usize {
@@ -132,6 +167,24 @@ impl Slides {
         };
         let size = Size::new(width.into(), height.into())?;
         if pictures == 0 { Err(Flaw::Empty) } else { Ok(Self { size, pictures }) }
+    }
+}
+
+impl Together {
+    /// How long a place is.
+    pub const PLACE: usize = 4;
+    /// How long the places are, and so where the first picture can be.
+    pub const PLACES: usize = 256 * Self::PLACE;
+
+    /// Where the place of this picture is.
+    pub const fn at(number: u8) -> u64 {
+        number as u64 * Self::PLACE as u64
+    }
+
+    /// Where the picture itself is, when there is one.
+    pub fn place(bytes: &[u8]) -> Option<u64> {
+        let place = u32::from_le_bytes(*bytes.first_chunk()?);
+        (place as usize >= Self::PLACES).then_some(place.into())
     }
 }
 

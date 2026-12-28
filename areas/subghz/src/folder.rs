@@ -3,7 +3,13 @@
 use core::cmp::Ordering;
 use oxiflipper_ui::Stays;
 
-/// What is in one folder: the folders first, then the files by their names.
+/// Where everything goes that is saved without a key, by its name on the card.
+pub(crate) const AUTOSAVE: &str = "Autosave";
+/// The folders that come with the device, or that it makes.
+const OURS: [&str; 2] = [AUTOSAVE, "Tesla"];
+
+/// What is in one folder: the folders first, then the files by their names, and what the person did not save after all of
+/// it.
 #[derive(Stays)]
 pub(crate) struct Folder {
     names: [u8; Folder::BYTES],
@@ -69,7 +75,10 @@ impl Folder {
 }
 
 fn before(one: Entry<'_>, other: Entry<'_>) -> Ordering {
-    other.is_folder.cmp(&one.is_folder).then_with(|| small_letters(one.name).cmp(small_letters(other.name)))
+    let is_ours = |entry: Entry<'_>| entry.is_folder && OURS.contains(&entry.name);
+    let folders_first = || other.is_folder.cmp(&one.is_folder);
+    let by_name = || small_letters(one.name).cmp(small_letters(other.name));
+    is_ours(one).cmp(&is_ours(other)).then_with(folders_first).then_with(by_name)
 }
 
 fn small_letters(name: &str) -> impl Iterator<Item = char> {

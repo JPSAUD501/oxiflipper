@@ -12,7 +12,8 @@ pub enum Side {
     Listening,
     /// The signal by which others find this Flipper.
     Beacon,
-    /// What a program asked for and has no screen.
+    /// What a program asked for and has no screen, and a file of the card that the computer has as a disk. A program that
+    /// asks meanwhile hears that the device is busy.
     Asked,
 }
 
@@ -39,6 +40,7 @@ impl Side {
             // Nothing listens under a screen that is locked.
             Beside::Lock => (Self::Listening, Taken::Waits),
             Beside::Beacon => (Self::Beacon, Taken::Waits),
+            Beside::Disk => (Self::Asked, Taken::Waits),
             Beside::Asked => (Self::Asked, Taken::IsRefused),
         }
     }

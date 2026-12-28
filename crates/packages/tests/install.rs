@@ -120,7 +120,7 @@ impl Room {
     fn start(&self) -> Option<Last> {
         self.run(async |ports| {
             let card = &mut OnCard::new(ports.card, None);
-            let last = untold(card).await.expect("a card that is read");
+            let last = untold(card, ports.machine.chip()).await.expect("a card that is read");
             told(card).await.expect("a card that is written");
             last
         })

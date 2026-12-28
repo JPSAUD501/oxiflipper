@@ -4,15 +4,14 @@
 
 use core::{future::poll_fn, mem, task::Poll};
 
-use oxiflipper_design::Text;
 use oxiflipper_files::Fault;
 use oxiflipper_old_settings::{File as OldFile, Reading as OldReading, Unusable};
 use oxiflipper_ports::{Files, Folder, Path};
 use oxiflipper_storage::Error;
 
 use crate::{
-    Choices, Desk, Offer, Shared, Which,
-    kept::Short,
+    Choices, Desk, Offer, Shared, Which, aside,
+    kept::{Asks, Short},
     shared::{self, ROOM},
 };
 
@@ -75,22 +74,20 @@ impl Choices {
         .await
     }
 
+    /// The card is not there any more, so what it asks the person goes with it. Another one begins anew, and so does this one
+    /// when it comes back.
+    pub fn card_is_gone(&self) {
+        self.is_gone.set(true);
+        self.shell.wake();
+    }
+
     /// Reads all settings that a card has, gives them to the shell, and writes what the card needs. It can be dropped at
     /// any moment, and the next one does what was left.
     ///
     /// Errors that are of the whole card end it. One that is of a file is said, and the others are read.
     pub async fn read(&self, files: &mut Files<'_>, why: Why, says: Says<'_>) -> Result<(), Error> {
-        struct Reading<'c>(&'c Choices);
-        impl Drop for Reading<'_> {
-            fn drop(&mut self) {
-                self.0.is_reading.set(false);
-                // Whoever has the shell can now ask the person for what is only theirs.
-                self.0.shell.wake();
-            }
-        }
-
-        self.is_reading.set(true);
-        let _reading = Reading(self);
+        // Whoever asked for no more than this gets it here.
+        self.why.set(self.why.get().filter(|asked| *asked > why));
         if why != Why::Changed {
             region(files, says).await?;
             move_old_names(files, says).await?;
@@ -102,10 +99,11 @@ impl Choices {
         Ok(())
     }
 
+    /// Goes through the files of old settings when that was never done, and again for as long as they have something to ask.
     async fn read_old(&self, files: &mut Files<'_>, why: Why, says: Says<'_>) -> Result<(), Error> {
-        let taken = self.kept.borrow().old;
+        let (taken, asks) = (self.kept.borrow().old, self.kept.borrow().asks);
         let is_restored = why == Why::Restored;
-        if taken.is_some() && !is_restored {
+        if taken.is_some() && asks.is_none() && !is_restored {
             return Ok(());
         }
         let (mut short, mut is_there) = (Short::new(), false);
@@ -116,9 +114,16 @@ impl Choices {
                 (short, is_there) = (with, true);
             }
         }
-        if !is_there || taken == Some(short.sum()) {
+        let is_the_same = taken == Some(short.sum());
+        if !is_there || is_the_same && asks.is_none() {
             return Ok(());
         }
+        let rest = asks.filter(|_| is_the_same);
+        self.offer(Offer::Begins {
+            asks: rest.unwrap_or(Asks { answered: 0, wins: is_restored }),
+            is_rest: rest.is_some(),
+        })
+        .await;
         // What stays on the card, because a file that is put aside is no longer one of them.
         let mut short = Short::new();
         for file in OldFile::ALL {
@@ -136,14 +141,14 @@ impl Choices {
             match reading.finish(&mut say) {
                 Ok(old) => {
                     short = with;
-                    self.offer(Offer::Old { old, wins: is_restored }).await;
+                    self.offer(Offer::Old(old)).await;
                 }
                 // Another firmware reads it there.
                 Err(why @ (Unusable::OtherKind | Unusable::OtherVersion(_))) => {
                     short = with;
                     says(Said::Unusable { path, why: Some(why), aside: None });
                 }
-                Err(why) => self.put_aside(files, path, Some(why), says).await?,
+                Err(why) => self.put_aside(files, path, file as usize, Some(why), says).await?,
             }
         }
         // It counts from here on. One that ends before is done again, and what it took already is then the same.
@@ -176,7 +181,7 @@ impl Choices {
                 Some(theirs)
             }
             Some(None) => {
-                self.put_aside(files, path, None, says).await?;
+                self.put_aside(files, path, OldFile::ALL.len() + which as usize, None, says).await?;
                 None
             }
         };
@@ -222,16 +227,18 @@ impl Choices {
         &self,
         files: &mut Files<'_>,
         path: &'static str,
+        place: usize,
         why: Option<Unusable>,
         says: Says<'_>,
     ) -> Result<(), Error> {
         for number in 1..=9 {
-            let aside = Text::<64>::from_format(format_args!("{path}.old{number}"));
-            match files.rename(on_card(path)?, on_card(aside.as_str())?).await {
+            let aside = aside(path, number);
+            let aside = aside.as_str().trim_start_matches("/ext/");
+            match files.rename(on_card(path)?, on_card(aside)?).await {
                 Err(Error::Exists) => {}
                 Ok(()) => {
-                    says(Said::Unusable { path, why, aside: Some(aside.as_str()) });
-                    self.unreadable.set(Some(path));
+                    says(Said::Unusable { path, why, aside: Some(aside) });
+                    self.unreadable.borrow_mut()[place] = number;
                     return Ok(());
                 }
                 Err(error) => return failed(path, error, says),

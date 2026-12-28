@@ -7,7 +7,7 @@ use core::task::Poll;
 use oxiflipper_infrared::{self as infrared, Message, Raw};
 use oxiflipper_kit::{Missing, Part, Refusal, Sent, Tuning};
 use oxiflipper_ports::codes::{Code, Codes, Preset, Quality, SILENCE, Selection, Strength};
-use oxiflipper_ports::{Antenna, Ear, Exchange, Heard, LONGEST_PACKET, Meter, Radio, packets};
+use oxiflipper_ports::{Antenna, Ear, Exchange, Heard, LONGEST_PACKET, Meter, Radio, RadioGone};
 use oxiflipper_signal::{Debounce, Decoder as _, Level, Pulse};
 
 use crate::{
@@ -303,7 +303,7 @@ impl AppAir<'_> {
                 .await
             };
             let Some(heard) = heard else { return Ok(()) };
-            let packet = heard.map_err(|packets::Gone| Refusal::Missing(Missing::Radio))?;
+            let packet = heard.map_err(|RadioGone| Refusal::Missing(Missing::Radio))?;
             let count = packet.length;
             let mut short = [0; Sent::LONGEST_PACKET];
             let whole = short.get_mut(..count).zip(bytes.get(..count));

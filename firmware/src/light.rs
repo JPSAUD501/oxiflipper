@@ -11,13 +11,16 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Color, Pattern, Text};
-use oxiflipper_parts::light::{self, ADDRESS};
+use oxiflipper_design::{FULL, Pattern, Text};
+use oxiflipper_parts::{
+    engine::{self, Program},
+    light::{self, ADDRESS, Way},
+};
 use oxiflipper_ports::bench::{Refused, Wrong};
 use oxiflipper_services::{
     battery::Use,
     colors::{LIGHTS, Look, Rgb, Told},
-    glow::{Comfort, Guest, Layers, Seen, Shown},
+    glow::{Comfort, Glow, Guest, Layers, Saying, Seen, Shown},
     log::Level,
 };
 
@@ -26,8 +29,20 @@ use crate::{bus::Bus, calendar, log, shared::Motor, strip, turns::Turns};
 /// How the screen wants both to be.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
 pub struct Wish {
-    pub color: Option<Color>,
+    pub says: Option<Saying>,
     pub is_display_lit: bool,
+    pub is_calling: bool,
+}
+
+impl Wish {
+    /// From what the shell says now, and since when.
+    pub fn of(says: Option<(Pattern, u32)>, is_display_lit: bool) -> Self {
+        Self {
+            says: says.map(|(pattern, since)| Saying::of(&pattern, since)),
+            is_display_lit,
+            is_calling: says.is_some_and(|(pattern, _)| pattern.insists),
+        }
+    }
 }
 
 struct State {
@@ -46,7 +61,15 @@ struct State {
 }
 
 static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
-    layers: Layers { screen: None, is_display_lit: false, guest: NO_GUEST, battery: None, alarm: None, is_dark: false },
+    layers: Layers {
+        screen: None,
+        is_display_lit: false,
+        is_calling: false,
+        guest: NO_GUEST,
+        battery: None,
+        alarm: None,
+        is_dark: false,
+    },
     said: None,
     seen: Seen::NOTHING,
     comfort: Comfort::MOST,
@@ -78,8 +101,9 @@ fn change(act: impl FnOnce(&mut State)) {
 
 pub fn wish(wish: Wish) {
     change(|state| {
-        state.layers.screen = wish.color;
+        state.layers.screen = wish.says;
         state.layers.is_display_lit = wish.is_display_lit;
+        state.layers.is_calling = wish.is_calling;
     });
 }
 
@@ -179,47 +203,102 @@ pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
     }
 }
 
-/// What is said now. A pattern that is over is forgotten.
-fn has_more_to_say(now: Instant) -> bool {
+/// When what is said now is over, if it ends by itself. A pattern that is over is forgotten.
+fn end_of_said(now: Instant) -> Option<Instant> {
+    let end = |(pattern, since): &(Pattern, Instant)| {
+        (!pattern.lasts()).then(|| *since + Duration::from_millis(pattern.length().into()))
+    };
     STATE.lock(|state| {
-        state.said = state.said.filter(|(pattern, since)| pattern.lasts() || age(now, *since) < pattern.length());
-        state.said.is_some()
+        state.said = state.said.filter(|said| end(said).is_none_or(|end| now < end));
+        state.said.as_ref().and_then(end)
     })
 }
 
 /// What all of them show, and when to look again for a color that has to stay until then.
 fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
-    let said = state.said.filter(|(pattern, since)| pattern.is_lit(age(now, *since)));
-    let wanted = said.map(|(pattern, _)| pattern.color).or(state.layers.screen);
-    let (screen, again) = state.seen.next(wanted, now.as_millis());
+    let said = state.said.map(|(pattern, since)| Saying::of(&pattern, since.as_millis() as u32));
+    let (screen, again) = state.seen.next(said.or(state.layers.screen), now.as_millis());
     (Layers { screen, ..state.layers }.shown(), again.map(Instant::from_millis))
 }
 
-fn age(now: Instant, since: Instant) -> u32 {
-    now.saturating_duration_since(since).as_millis() as u32
+/// The light of three colors, as the part was told to have it.
+struct Lamp {
+    glow: Glow,
+    /// How bright the person wants it, from 0 to 100.
+    strength: u8,
+    since: Instant,
+    /// What the registers were told: red, green and blue, and which of them an engine has.
+    told: ([u8; 3], u8),
 }
 
-/// The part begins or ends to blink by itself.
-async fn set_blinking(bus: &Bus, color: Option<Rgb>) -> Result<(), Error> {
-    let writes = match color {
-        Some(color) => {
-            let (lets_in, program, runs) = light::blink(color.into());
-            bus.write(ADDRESS, &lets_in).await?;
-            Timer::after_millis(light::READY_AFTER).await;
-            bus.write(ADDRESS, &program).await?;
-            runs
+impl Lamp {
+    const OFF: Self = Self { glow: Glow::Dark, strength: 0, since: Instant::MIN, told: ([0; 3], 0) };
+
+    /// How much red, green and blue there is now.
+    fn level(&self, now: Instant) -> [u8; 3] {
+        let part = |part: u8, most: u8| (u16::from(part) * u16::from(most) / u16::from(FULL)) as u8;
+        let strength = (u16::from(self.strength.min(100)) * u16::from(FULL) / 100) as u8;
+        match self.glow {
+            // Between two flashes, where it is for most of the time.
+            Glow::Dark | Glow::Blinks(_) => [0; 3],
+            Glow::Still(color) => <[u8; 3]>::from(color).map(|color| part(color, strength)),
+            Glow::Says(Saying { color, light, .. }) => {
+                let level = light.level(now.saturating_duration_since(self.since).as_millis() as u32);
+                light::mix(color).map(|color| part(part(color, strength), level))
+            }
         }
-        None => light::STEADY,
-    };
-    for write in writes {
-        bus.write(ADDRESS, &write).await?;
     }
-    Ok(())
+
+    /// After this the part goes on by itself.
+    async fn show(&mut self, bus: &Bus, glow: Glow, strength: u8) -> Result<(), Error> {
+        /// No light goes out faster than the eye follows.
+        const GOES_OUT: u32 = 160;
+        if (self.glow, self.strength) == (glow, strength) {
+            return Ok(());
+        }
+        let from = self.level(Instant::now());
+        let peaks = |color: [u8; 3]| color.map(|part| (u16::from(part) * u16::from(strength.min(100)) / 100) as u8);
+        let programs = match glow {
+            Glow::Still(_) => None,
+            Glow::Dark => (from != [0; 3]).then(|| from.map(|level| Program::fade(level, GOES_OUT))),
+            Glow::Blinks(color) => Some(peaks(color.into()).map(Program::blink)),
+            Glow::Says(Saying { color, light, .. }) => {
+                let [red, green, blue] = peaks(light::mix(color)).map(|peak| Program::of(light, peak));
+                red.zip(green).zip(blue).map(|((red, green), blue)| [red, green, blue])
+            }
+        };
+        *self = Self { glow, strength, since: Instant::now(), ..*self };
+        let still = if programs.is_some() { from } else { self.level(Instant::now()) };
+        let [_, map] = if programs.is_some() { engine::BY_ENGINE } else { engine::BY_REGISTER };
+        self.told = (still, map);
+        // An engine without a program is dark, so the registers have the light meanwhile.
+        for write in light::mixed(still, 100) {
+            bus.write(ADDRESS, &write).await?;
+        }
+        for write in [engine::BY_REGISTER, engine::HOLD, engine::IDLE] {
+            bus.write(ADDRESS, &write).await?;
+        }
+        let Some(programs) = programs else { return Ok(()) };
+        Timer::after_millis(engine::SETTLES).await;
+        bus.write(ADDRESS, &engine::LOAD).await?;
+        Timer::after_millis(engine::SETTLES).await;
+        for (engine, program) in (0..).zip(&programs) {
+            let (bytes, length) = program.bytes(engine);
+            bus.write(ADDRESS, bytes.get(..length).unwrap_or_default()).await?;
+        }
+        bus.write(ADDRESS, &engine::READY).await?;
+        Timer::after_millis(engine::SETTLES).await;
+        self.since = Instant::now();
+        for write in [engine::RUN, engine::BY_ENGINE] {
+            bus.write(ADDRESS, &write).await?;
+        }
+        Ok(())
+    }
 }
 
 /// What the part has, when that is not what it was told.
-async fn differs(bus: &Bus, shown: &Shown, white: u8) -> Result<Option<Wrong>, Error> {
-    let Rgb { red, green, blue } = shown.color;
+async fn differs(bus: &Bus, lamp: &Lamp, white: u8) -> Result<Option<Wrong>, Error> {
+    let ([red, green, blue], wanted) = lamp.told;
     let is = |what, measured: u8, expected: u8| {
         let wrong = || Wrong { what: Text::of(what), measured: measured.into(), expected: expected.into() };
         (measured != expected).then(wrong)
@@ -227,7 +306,6 @@ async fn differs(bus: &Bus, shown: &Shown, white: u8) -> Result<Option<Wrong>, E
     let has: [u8; 3] = bus.read(ADDRESS, light::COLOR).await?;
     let [display] = bus.read(ADDRESS, light::DISPLAY).await?;
     let [map] = bus.read(ADDRESS, light::MAP).await?;
-    let wanted = if shown.blinks { light::blinking(shown.color.into()) } else { 0 };
     // By their names in its data sheet.
     Ok(is("LP5562 R_PWM", has[2], red)
         .or(is("LP5562 G_PWM", has[1], green))
@@ -243,40 +321,27 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
     }
     Timer::after_millis(light::READY_AFTER).await;
 
-    const STEP: Duration = Duration::from_millis(10);
+    const STEP: Duration = Duration::from_millis(Way::STEP);
     const MINUTE: Duration = Duration::from_secs(60);
-    let (mut colors, mut level, mut white) = (light::color(None, 0), 0, 0);
-    let mut blinks = None;
+    let (mut lamp, mut level, mut white) = (Lamp::OFF, 0, 0);
     // What was last looked at, for who is alone with them.
     let mut looked = None;
     let (mut hue, mut moved) = (0, Instant::now());
     loop {
         let now = Instant::now();
-        let is_saying = has_more_to_say(now);
+        let is_said_until = end_of_said(now);
         let (shown, stays, comfort, look, goes_out) = STATE.lock(|state| {
             let (shown, stays) = look(state, now);
             let look = state.colors.map(|look| state.trial.map_or(look, Look::Still));
             let comfort = if shown.is_forced { Comfort::MOST } else { state.comfort };
             (shown, stays, comfort, look, state.layers.is_dark)
         });
-        let newer = light::mixed(shown.color.into(), comfort.status);
-        if colors != newer {
-            for write in newer {
-                bus.write(ADDRESS, &write).await?;
-            }
-            colors = newer;
-        }
-
-        let newer = shown.blinks.then_some(shown.color);
-        if blinks != newer {
-            set_blinking(bus, newer).await?;
-            blinks = newer;
-        }
+        lamp.show(bus, shown.glow, comfort.status).await?;
 
         let has_night = comfort.night.is_some() && shown.display != 0;
         let minute = has_night.then(calendar::now).map(|now| u16::from(now.hour) * 60 + u16::from(now.minute));
         let end = (u16::from(comfort.display(minute)) * u16::from(shown.display) / 255) as u8;
-        level = light::towards(level, end);
+        level = shown.way.towards(level, end);
         let newer = if look.is_some() { 0 } else { level };
         if white != newer {
             bus.write(ADDRESS, &light::display(newer)).await?;
@@ -310,17 +375,18 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
         if level == end && looked != alone {
             looked = alone;
             if alone.is_some() {
-                let wrong = differs(bus, &shown, white).await?;
+                let wrong = differs(bus, &lamp, white).await?;
                 TROUBLE.lock(|trouble| *trouble = wrong.map(Trouble::Wrong));
             }
         }
 
-        let is_done = level == end && is_told && !is_saying;
+        let is_done = level == end && is_told;
         if goes_out && level == 0 && is_told {
             WENT_OUT.signal(());
         }
         // The night may begin or end meanwhile.
-        let look_again = [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, stays];
+        let look_again =
+            [(!is_done).then_some(now + STEP), has_night.then_some(now + MINUTE), next, is_said_until, stays];
         match look_again.into_iter().flatten().min() {
             Some(moment) => _ = select(CHANGED.wait(), Timer::at(moment)).await,
             None => CHANGED.wait().await,

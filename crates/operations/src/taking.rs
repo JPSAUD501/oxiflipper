@@ -83,7 +83,7 @@ impl<C: Takes> Commands for Taking<'_, C> {
                 next
             }
             // It waits only for the person, while its job goes on.
-            Next::Listen => {
+            Next::Listen if needs.is_some() => {
                 self.station.pass_over();
                 Next::At(now + LOOK_EVERY)
             }
@@ -98,6 +98,10 @@ impl<C: Takes> Commands for Taking<'_, C> {
 
     async fn release(&mut self) {
         self.commands.release().await;
+    }
+
+    async fn leave(&mut self) {
+        self.commands.leave().await;
     }
 }
 
@@ -117,7 +121,9 @@ fn say_failed(code: ProblemCode, page: &mut Page<'_>) {
         ProblemCode::NotFound => "it is not there",
         ProblemCode::NoCard => "there is no SD card",
         ProblemCode::Full => "the card is full",
-        ProblemCode::CardLocked => "the card takes nothing",
+        ProblemCode::FolderFull => "the folder is full",
+        ProblemCode::CardUnreadable => "the card cannot be read",
+        ProblemCode::CardLocked | ProblemCode::Protected => "the card takes nothing",
         ProblemCode::Damaged => "the file is damaged",
         ProblemCode::Busy => "something else has what it needs",
         ProblemCode::Region => "nobody may send there where the device is",

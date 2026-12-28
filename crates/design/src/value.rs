@@ -8,14 +8,15 @@ use crate::{
     action::{Aside, ROW},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
+    glide::{Part as Moves, SLIDES},
     keys::{Key, Touch},
     letters::{
-        Align, Cut, ExactLine, Exactly, LINE, Weight, after_spaces, count_lines, cut_words, exact_width_within,
-        shortened, splits_word,
+        Align, Cut, ExactLine, Exactly, LINE, Label, Weight, after_spaces, count_lines, cut_words, exact_width_within,
+        shortened, splits_word, whole_weight,
     },
     line::{Line, cut},
     list::scroll_bar,
-    numerals::{NUMERAL_HEIGHT, numerals_width},
+    numerals::{NUMERAL_HEIGHT, Size, numerals_width},
 };
 
 /// A name and what is known about it.
@@ -55,8 +56,10 @@ fn aim_with_facts(canvas: &mut Canvas<'_>, facts: &[Fact<'_>]) {
     }
 }
 
-/// How tall a number is with its arrows.
-const LEAST: i32 = NUMERAL_HEIGHT + 14;
+/// What the arrows over and under a number take, with their air.
+const ARROWS: i32 = 14;
+/// How tall a number is with them.
+const LEAST: i32 = NUMERAL_HEIGHT + ARROWS;
 
 impl Value<'_> {
     /// What it needs in portrait, when it is this wide. In landscape the title has one line.
@@ -108,16 +111,19 @@ impl Value<'_> {
         let portrait = canvas.is_portrait();
         let state_height = if portrait { self.state_height(area.width) } else { 0 };
         let height_in = |width| self.facts_height(width);
-        let place = if portrait {
+        let (place, size) = if portrait {
             // The facts need their place more than the number needs air.
-            area.take_top((area.height - state_height - height_in(area.width - 4)).clamp(LEAST, 36))
+            let room = area.height - state_height - height_in(area.width - 4);
+            let size = Size::on_a_line(self.number, area.width - 4, room - ARROWS);
+            (area.take_top(room.clamp(LEAST, size.of(self.number).1 + ARROWS + 4)), size)
         } else {
-            area.take_left(48)
+            (area.take_left(48), Size::Plain)
         };
-        let place = place.center(number, NUMERAL_HEIGHT);
-        canvas.write_numerals_within(self.number, place.x, place.y, if portrait { area.width } else { 48 });
+        let (width, times) = (place.width, size.times());
+        let place = place.center(times * number, times * NUMERAL_HEIGHT);
+        canvas.roll_number(self.number, size, Area { x: 0, width, ..place });
         // The arrows go over the digits and leave out the unit.
-        let middle = place.x + numerals_width(self.number.trim_end_matches('°')) / 2;
+        let middle = place.x + times * numerals_width(self.number.trim_end_matches('°')) / 2;
         let (more, less) = (self.step("+"), self.step("−"));
         let [more, less] = [&more, &less].map(|step| Aside::sends(step.as_str(), true));
         canvas.draw_arrow(Key::Up, middle - 2, place.y - 6, self.sends.then_some(more));
@@ -216,6 +222,12 @@ impl Fact<'_> {
         let room = room - if self.sideways { 6 } else { 0 };
         let width = if let Some(width) = weight.width_within(self.value, room) {
             canvas.write(self.value, right, y, Align::Right, weight);
+            if self.sideways {
+                let window = Area::new(right - width - 2, y - 1, width + 3, LINE);
+                canvas.slide_choice(self.value, window, &|canvas, text, aside| {
+                    canvas.write(text, right + aside, y, Align::Right, weight);
+                });
+            }
             width
         } else {
             let short = shortened(self.value, room, weight);
@@ -362,11 +374,13 @@ impl Dial {
         // The words keep their place as they change.
         let wide =
             self.words.iter().flatten().map(|word| weight.width(word.as_str())).max().unwrap_or(weight.width(unit));
-        let digits = Digits::for_room(text, area.width - 2);
+        let digits = Digits::for_room(text, area.width - 2, canvas.is_portrait());
         let (place, beside) = if canvas.is_portrait() {
-            let place = area.take_top(60).center(digits.width(text), digits.height());
+            let place = area.take_top(64).center(digits.width(text), digits.height());
+            let beside = Area { y: place.bottom() + 12, ..canvas.area().center(wide, LINE) };
+            area.take_top(if unit.is_empty() { 0 } else { (beside.bottom() + 4 - area.y).max(0) });
             canvas.write_lines(note, area.inset(2, 0), Align::Center, Weight::Regular);
-            (place, Area { y: place.bottom() + 12, ..canvas.area().center(wide, LINE) })
+            (place, beside)
         } else {
             // The note is at the foot, where the action would be, so the number stays where it is.
             let whole = area.center(digits.width(text) + wide + 5, digits.height());
@@ -375,7 +389,7 @@ impl Dial {
         };
         canvas.write(unit, beside.x + (wide - weight.width(unit)) / 2, beside.y, Align::Left, weight);
         // The arrows go over one of them.
-        digits.write(&mut canvas.plain(), text, place.x, place.y);
+        digits.write(&mut canvas.plain(), text, place);
         let (middle, top, bottom) = if self.at == text.len() {
             (beside.x + wide / 2, beside.y, beside.y + 7)
         } else {
@@ -383,6 +397,8 @@ impl Dial {
             let part = |from| digits.width(text.get(from..=self.at).unwrap_or(""));
             (place.x + part(0) - part(self.at) + part(self.at) / 2, place.y, place.bottom())
         };
+        // They go from digit to digit.
+        let middle = canvas.glide(Moves::Left, middle, SLIDES);
         canvas.draw_arrow(Key::Up, middle - 2, top - 6, None);
         canvas.draw_arrow(Key::Down, middle - 2, bottom + 3, None);
     }
@@ -391,31 +407,42 @@ impl Dial {
 /// How the digits of a [`Dial`] are written: large, unless there are more of them than fit.
 #[derive(Clone, Copy)]
 enum Digits {
+    /// Upright a short number has as much of the display as it can.
+    Huge,
     Large,
     Small(Weight),
 }
 
 impl Digits {
-    fn for_room(text: &str, room: i32) -> Self {
-        let all = [Self::Large, Self::Small(Weight::Bold)];
-        all.into_iter().find(|digits| digits.width(text) <= room).unwrap_or(Self::Small(Weight::Regular))
+    fn for_room(text: &str, room: i32, portrait: bool) -> Self {
+        let all = [Self::Huge, Self::Large, Self::Small(Weight::Bold)];
+        all.into_iter()
+            .skip(usize::from(!portrait))
+            .find(|digits| digits.width(text) <= room)
+            .unwrap_or(Self::Small(Weight::Regular))
     }
 
     fn width(self, text: &str) -> i32 {
         match self {
+            Self::Huge => 2 * numerals_width(text),
             Self::Large => numerals_width(text),
             Self::Small(weight) => weight.width(text),
         }
     }
 
     const fn height(self) -> i32 {
-        if let Self::Large = self { NUMERAL_HEIGHT } else { 7 }
+        match self {
+            Self::Huge => 2 * NUMERAL_HEIGHT,
+            Self::Large => NUMERAL_HEIGHT,
+            Self::Small(_) => 7,
+        }
     }
 
-    fn write(self, canvas: &mut Canvas<'_>, text: &str, x: i32, y: i32) {
+    fn write(self, canvas: &mut Canvas<'_>, text: &str, place: Area) {
         match self {
-            Self::Large => canvas.write_numerals(text, x, y),
-            Self::Small(weight) => canvas.write(text, x, y, Align::Left, weight),
+            Self::Huge => canvas.roll_number(text, Size::Double, place),
+            Self::Large => canvas.roll_number(text, Size::Plain, place),
+            Self::Small(weight) => canvas.write(text, place.x, place.y, Align::Left, weight),
         }
     }
 }
@@ -541,9 +568,10 @@ impl Scroll {
         count.set(count.get().saturating_add(by));
     }
 
-    /// Which lines are in sight in this height. Only the person changes the place: what one way to hold the device cannot
-    /// show is there again in the other. `has_end` says whether the last of these lines is the last of all.
-    pub(crate) fn sight(&self, lines: &impl Lines, height: i32, has_end: bool) -> Sight {
+    /// Which lines are in sight on all of the canvas. Only the person changes the place: what one way to hold the device
+    /// cannot show is there again in the other. `has_end` says whether the last of these lines is the last of all.
+    pub(crate) fn sight(&self, lines: &impl Lines, canvas: &mut Canvas<'_>, has_end: bool) -> Sight {
+        let height = canvas.height();
         let (laid, line) = Laid::out(lines, self.at.get());
         let end = laid.end;
         // The first one from which on all fit.
@@ -564,7 +592,13 @@ impl Scroll {
             self.at.set(if is_end { END } else { first.start });
         }
         let from = (end.index > 0).then_some(first.start);
-        Sight { first: first.index, from, furthest: furthest.index, count: end.index }
+        let top_of = |place| Some(laid.around(|spot| spot.start >= place).1).filter(|spot| spot.start == place);
+        let passes = from.and_then(|from| {
+            let left = canvas.scroll_text(from, &|place| top_of(place).map(|spot| spot.top));
+            let upper = laid.around(|spot| spot.bottom() > first.top - left).1;
+            (left != 0).then_some(Passes { from: upper.start, y: upper.top - first.top + left, left })
+        });
+        Sight { first: first.index, from, furthest: furthest.index, count: end.index, passes }
     }
 
     /// The same for lines of this many bytes each, of which there may be more than anyone can count one by one.
@@ -599,6 +633,27 @@ pub(crate) struct Sight {
     /// The first line when the last one is in sight.
     pub furthest: usize,
     pub count: usize,
+    pub passes: Option<Passes>,
+}
+
+/// Lines that are still on their way to where they are at rest.
+pub(crate) struct Passes {
+    /// The upper one in sight, and where it is.
+    from: Place,
+    y: i32,
+    /// How far all of them still have to go up.
+    pub left: i32,
+}
+
+impl Passes {
+    /// Every line that is in sight in this height, and where it is.
+    pub fn lines(self, lines: &impl Lines, height: i32) -> impl Iterator<Item = (Place, i32)> {
+        let start = Some((self.from, self.y)).filter(|(_, y)| *y < height);
+        core::iter::successors(start, move |(at, y)| {
+            let (tall, next) = lines.after(*at);
+            Some((next?, y + tall)).filter(|(_, y)| *y < height)
+        })
+    }
 }
 
 impl Spot {
@@ -696,6 +751,9 @@ struct Known<'a> {
     facts: &'a [Fact<'a>],
     width: i32,
     is_exact: bool,
+    portrait: bool,
+    /// Of the value that was asked for last, because its lines come one after the other.
+    weight: Cell<Option<(usize, Weight)>>,
 }
 
 impl Lines for Known<'_> {
@@ -709,24 +767,49 @@ impl Lines for Known<'_> {
         let following = || (next < self.facts.len()).then_some((2 * next, 0));
         let Some(fact) = self.facts.get(of / 2) else { return (LINE, None) };
         if of.is_multiple_of(2) {
-            if Details::beside(fact, self.width, self.is_exact).is_some() {
-                return (ROW, following());
+            let tall = ROW + self.air(start);
+            // One that goes on has no room for a value.
+            if start == 0 && Details::beside(fact, self.width, self.is_exact).is_some() {
+                return (tall, following());
             }
             if let Some(next) = self.cut_name(fact, start).next {
-                return (ROW, Some((of, start + next)));
+                return (tall, Some((of, start + next)));
             }
             let first = if self.is_exact { 0 } else { fact.value.len() - after_spaces(fact.value).len() };
             let has_lines = self.is_exact || first < fact.value.len();
-            return (ROW, if has_lines { Some((of + 1, first)) } else { following() });
+            return (tall, if has_lines { Some((of + 1, first)) } else { following() });
         }
-        (LINE, self.cut(fact, start).next.map(|next| (of, start + next)).or_else(following))
+        (LINE, self.cut(of / 2, fact, start).next.map(|next| (of, start + next)).or_else(following))
     }
 }
 
 impl Known<'_> {
+    /// What says that a value belongs to the name over it. The width is what is short upright, and there it is the air
+    /// over the first line of the name. In landscape it is where the value starts.
+    const fn air(&self, start: usize) -> i32 {
+        if self.portrait && start == 0 { 2 } else { 0 }
+    }
+
+    const fn start(&self) -> i32 {
+        if self.portrait { 2 } else { 6 }
+    }
+
+    const fn room(&self) -> i32 {
+        self.width - self.start() - 2
+    }
+
     /// How the value is written under its name. No line of it starts further in, because each has a mark of its own.
-    const fn exactly(&self) -> Exactly {
-        Exactly { room: self.width - 8, further: 0, weight: Weight::Bold, has_ends: false }
+    const fn exactly(&self, weight: Weight) -> Exactly {
+        Exactly { room: self.room(), further: 0, weight, has_ends: false }
+    }
+
+    fn weight(&self, index: usize, fact: &Fact<'_>) -> Weight {
+        if let Some((_, weight)) = self.weight.get().filter(|(of, _)| *of == index) {
+            return weight;
+        }
+        let weight = whole_weight(fact.value, self.room());
+        self.weight.set(Some((index, weight)));
+        weight
     }
 
     /// A line of a name that has its value under it.
@@ -736,27 +819,28 @@ impl Known<'_> {
     }
 
     #[inline]
-    fn cut(&self, fact: &Fact<'_>, start: usize) -> Cut {
-        let rest = cut(fact.value, start..);
-        if self.is_exact { self.exactly().cut(rest, start > 0) } else { cut_words(rest, self.width - 8, Weight::Bold) }
+    fn cut(&self, index: usize, fact: &Fact<'_>, start: usize) -> Cut {
+        let (rest, weight) = (cut(fact.value, start..), self.weight(index, fact));
+        if self.is_exact { self.exactly(weight).cut(rest, start > 0) } else { cut_words(rest, self.room(), weight) }
     }
 
     fn draw(&self, canvas: &mut Canvas<'_>, (of, start): Place, y: i32) {
         let Some(fact) = self.facts.get(of / 2) else { return };
         if of.is_multiple_of(2) {
-            return self.draw_name(canvas, fact, start, y);
+            return self.draw_name(canvas, fact, start, y + self.air(start));
         }
-        let (rest, end) = (cut(fact.value, start..), self.cut(fact, start));
+        let (rest, end) = (cut(fact.value, start..), self.cut(of / 2, fact, start));
+        let weight = self.weight(of / 2, fact);
         if self.is_exact {
-            canvas.write_exactly(&ExactLine::cut(rest, end, start > 0), 6, y + 1, Weight::Bold);
+            canvas.write_exactly(&ExactLine::cut(rest, end, start > 0), self.start(), y + 1, weight);
         } else {
             // Its lines are one text.
-            canvas.write_ours(cut(rest, ..end.end).trim_ascii_end(), 6, y + 1, Align::Left, Weight::Bold);
+            canvas.write_ours(cut(rest, ..end.end).trim_ascii_end(), self.start(), y + 1, Align::Left, weight);
         }
     }
 
     fn draw_name(&self, canvas: &mut Canvas<'_>, fact: &Fact<'_>, start: usize, y: i32) {
-        let value = Details::beside(fact, self.width, self.is_exact);
+        let value = if start == 0 { Details::beside(fact, self.width, self.is_exact) } else { None };
         let name =
             if value.is_some() { fact.name } else { cut(cut(fact.name, start..), ..self.cut_name(fact, start).end) };
         let line = Area::new(2, y + 1, self.width - 4 - value.map_or(0, |value| value + 4), LINE);
@@ -784,8 +868,9 @@ impl<'a> Details<'a> {
     #[inline(never)]
     pub(crate) fn draw(&self, canvas: &mut Canvas<'_>, is_exact: bool) {
         let (width, height) = (canvas.width() - 3, canvas.height());
-        let lines = Known { facts: self.facts, width, is_exact };
-        let Sight { first, from, furthest, count } = self.scroll.sight(&lines, height, true);
+        let lines =
+            Known { facts: self.facts, width, is_exact, portrait: canvas.is_portrait(), weight: Cell::new(None) };
+        let Sight { first, from, furthest, count, passes } = self.scroll.sight(&lines, canvas, true);
         // OK is about all of it, and not only what is in sight.
         aim_with_facts(canvas, self.facts);
         for fact in self.facts {
@@ -806,6 +891,11 @@ impl<'a> Details<'a> {
             }
             lines.draw(canvas, at, y);
             (y, next) = (y + tall, after);
+        }
+        if let Some(passes) = passes {
+            canvas.again(Area { width, ..canvas.area() }, |canvas| {
+                passes.lines(&lines, height).for_each(|(at, y)| lines.draw(canvas, at, y));
+            });
         }
         if furthest > 0 {
             let bar = canvas.area().take_right(3);
@@ -837,25 +927,49 @@ pub struct Marks {
 }
 
 impl Graph<'_> {
+    /// `note` is the news about what is recorded. Its place stays when there is none, so nothing jumps.
     #[inline(never)]
-    pub(crate) fn draw(&self, canvas: &mut Canvas<'_>) {
+    pub(crate) fn draw(&self, note: Option<Label<'_>>, canvas: &mut Canvas<'_>) {
         let mut area = canvas.area();
-        let number = if canvas.is_portrait() { area.take_top(36) } else { area.take_left(62) };
-        let place = number.center(numerals_width(self.number), NUMERAL_HEIGHT + 3 + LINE);
-        canvas.write_numerals_within(self.number, place.x, place.y, number.width);
+        let portrait = canvas.is_portrait();
+        // Upright there is room for two lines of it over the plot.
+        let mut news = note.filter(|_| !portrait).map(|_| area.take_bottom(LINE).inset(2, 0));
+        let number = if portrait { area.take_top(50) } else { area.take_left(62) };
+        // A large one keeps clear of the title.
+        let air = if portrait { 0 } else { 4 };
+        let size = Size::on_a_line(self.number, number.width - 2, number.height - 2 - LINE - air);
+        let tall = size.of(self.number).1;
+        let place = number.center(number.width, tall + 2 + LINE);
+        // Under a small one the plot is taller.
+        let place = if portrait { Area { y: number.y + 5, ..place } } else { place };
+        if portrait {
+            area = Area { y: place.bottom() + 2, height: area.bottom() - place.bottom() - 2, ..area };
+            news = note.map(|_| area.take_top(2 * LINE));
+        }
+        if let (Some(note), Some(news)) = (note, news) {
+            let align = if portrait { Align::Center } else { Align::Left };
+            canvas.write_lines(note, news, align, Weight::Regular);
+        }
+        canvas.part(place).write_number(self.number, size, number.width, 0);
         canvas.write(self.unit, place.x + place.width / 2, place.bottom() - LINE + 1, Align::Center, Weight::Regular);
 
         let mut plot = area.inset(3, 3);
-        if let Some(Marks { every, since }) = self.marks.filter(|marks| marks.every > 0) {
+        let marks = self.marks.filter(|marks| marks.every > 0);
+        // What came goes in from the right, and takes all of it along, with one more at the far end.
+        let aside = canvas.move_graph(self.samples, marks.map(|marks| (marks.since, marks.every)));
+        let columns = plot.width / 3 + (aside + 2) / 3;
+        let canvas = &mut canvas.part(plot);
+        plot = canvas.area();
+        if let Some(Marks { every, since }) = marks {
             let under = plot.take_bottom(3);
-            for column in (since as i32..plot.width / 3).step_by(every) {
-                canvas.fill(Area::new(plot.right() - 2 - 3 * column, under.bottom() - 2, 2, 2), Ink::Dark);
+            for column in (since as i32..columns).step_by(every) {
+                canvas.fill(Area::new(plot.right() - 2 - 3 * column + aside, under.bottom() - 2, 2, 2), Ink::Dark);
             }
         }
         let height = |sample: u8| plot.height * i32::from(sample.min(100)) / 100;
-        for (sample, column) in self.samples.iter().rev().zip(0..plot.width / 3) {
+        for (sample, column) in self.samples.iter().rev().zip(0..columns) {
             let tall = height(*sample).max(1);
-            canvas.fill(Area::new(plot.right() - 2 - 3 * column, plot.bottom() - tall, 2, tall), Ink::Dark);
+            canvas.fill(Area::new(plot.right() - 2 - 3 * column + aside, plot.bottom() - tall, 2, tall), Ink::Dark);
         }
         for x in (plot.x..plot.right()).step_by(2) {
             canvas.dot(x, plot.bottom() - height(self.threshold), Ink::Flip);

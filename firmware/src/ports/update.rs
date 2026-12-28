@@ -56,7 +56,7 @@ impl Updates {
 
     /// How the last update ended, when nobody told the person yet.
     pub async fn untold(&self, card: &dyn Card) -> Result<Option<Last>, Error> {
-        untold(&mut OnCard::new(card, None)).await
+        untold(&mut OnCard::new(card, None), self.ports(card).machine.chip()).await
     }
 
     /// The person knows it now.

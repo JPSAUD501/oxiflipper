@@ -6,8 +6,8 @@ use crate::{Drawing, canvas::Canvas};
 /// itself, with [`animation!`](crate::animation!).
 ///
 /// It has no clock and nothing to start or stop. The time says which drawing is there, and the shell has it, so an app
-/// does nothing for a picture to move. The display shows a new picture every 80 ms, and a drawing that stays for less
-/// than that may never be seen.
+/// does nothing for a picture to move. The display shows a new picture every 33 ms at most, and a drawing that stays for
+/// less than that may never be seen.
 #[derive(Clone, Copy)]
 pub struct Animation<'a> {
     first: Drawing<'a>,
@@ -79,6 +79,11 @@ impl<'a> Animation<'a> {
         if age < self.length() { self.at(age) } else { self.first }
     }
 
+    /// For how long the drawing that is there stays yet, in milliseconds.
+    pub(crate) const fn left(&self, age: u32) -> u32 {
+        self.every as u32 - age % self.every as u32
+    }
+
     /// Whether the last drawing is there, so many milliseconds after it began.
     pub const fn is_last(&self, age: u32) -> bool {
         self.place(age) + 1 == self.count
@@ -89,7 +94,15 @@ impl Canvas<'_> {
     /// Draws it as it is now. It goes on for as long as it is drawn. What moves only for a while is
     /// [`Animation::at`] with an age that the app counts.
     pub fn play(&mut self, animation: &Animation<'_>, x: i32, y: i32) {
-        self.draw(&animation.at(self.moment().now), x, y);
+        self.play_since(animation, self.moment().now, x, y);
+    }
+
+    /// The same for one that began so many milliseconds ago.
+    pub(crate) fn play_since(&mut self, animation: &Animation<'_>, age: u32, x: i32, y: i32) {
+        if animation.count > 1 {
+            self.moves(animation.left(age));
+        }
+        self.draw(&animation.at(age), x, y);
     }
 }
 

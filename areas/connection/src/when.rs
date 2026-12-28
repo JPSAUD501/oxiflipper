@@ -2,7 +2,9 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_storage::Stamp;
-use oxiflipper_ui::{Both, Language, Stays};
+use oxiflipper_ui::{Language, Stays};
+
+use crate::words::*;
 
 /// When something was, as a person says it on the day that they ask.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
@@ -20,21 +22,7 @@ enum Day {
     Before { month: u8, year: u16 },
 }
 
-const YESTERDAY: Both = Both("Yesterday", "Ontem");
-const MONTHS: [Both; 12] = [
-    Both("Jan", "jan"),
-    Both("Feb", "fev"),
-    Both("Mar", "mar"),
-    Both("Apr", "abr"),
-    Both("May", "mai"),
-    Both("Jun", "jun"),
-    Both("Jul", "jul"),
-    Both("Aug", "ago"),
-    Both("Sep", "set"),
-    Both("Oct", "out"),
-    Both("Nov", "nov"),
-    Both("Dec", "dez"),
-];
+const MONTHS: [Word; 12] = [JAN, FEB, MAR, APR, MAY, JUN, JUL, AUG, SEP, OCT, NOV, DEC];
 
 /// The days since a day long ago. The year begins in March, so the day that not every year has is its last one.
 fn days(stamp: Stamp) -> u32 {

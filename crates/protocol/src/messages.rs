@@ -2567,6 +2567,8 @@ pub mod oxi {
         /// Something else in the device has the cable or the radio.
         InUse = 3,
         NoBluetooth = 4,
+        /// It is on the cable, and sleeps. "computer.connect" asks it to wake up, which not every computer lets a keyboard do.
+        Asleep = 5,
     }
 
     impl TryFrom<Value<'_>> for ComputerReadResultState {
@@ -2579,6 +2581,7 @@ pub mod oxi {
                 2 => Self::Connected,
                 3 => Self::InUse,
                 4 => Self::NoBluetooth,
+                5 => Self::Asleep,
                 _ => return Err(Broken::Value),
             })
         }
@@ -4266,6 +4269,115 @@ pub mod oxi {
     impl Write for FilePackResult {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.files));
+        }
+    }
+
+    /// Gives a disk image to the computer at the USB cable, as a disk of its own. The computer can change everything on it, unless `read_only`. It has it until the person ejects it there, the cable comes out, or somebody stops the job, and until then nobody else can use the file: they hear FILE_IN_USE.
+    ///
+    /// The cable can be one thing at a time. When something uses it, such as this program itself, the answer is BUSY and nothing changes: ask by Bluetooth, or ask the person to do it on the Flipper.
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DiskLend<'a> {
+        /// A file whose name ends in ".img".
+        pub path: &'a str,
+        pub read_only: bool,
+    }
+
+    impl<'a> Read<'a> for DiskLend<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.read_only = value.number()? != 0,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DiskLendResult<'a> {
+        pub state: DiskLendResultState,
+        pub read_kilobytes: u32,
+        pub written_kilobytes: u32,
+        /// Who has the cable, by the name that the person knows it by. Empty when it has none.
+        pub user: &'a str,
+    }
+
+    impl Write for DiskLendResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.number(1, self.state as u64);
+            to.number(2, u64::from(self.read_kilobytes));
+            to.number(3, u64::from(self.written_kilobytes));
+            to.text(4, self.user, 48);
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Stays)]
+    pub enum DiskLendResultState {
+        /// The cable is not in.
+        #[default]
+        NoCable = 0,
+        /// The computer has not asked for it yet.
+        Waits = 1,
+        /// The computer has it.
+        Lent = 2,
+        /// It was ejected at the computer, and all is saved.
+        Ejected = 3,
+        /// The cable came out. What the computer wanted to write last may be missing.
+        Unplugged = 4,
+        /// Something else uses the cable: `user`.
+        Taken = 5,
+        /// There is no disk in the file.
+        Empty = 6,
+        /// It was stopped here.
+        Stopped = 7,
+    }
+
+    impl TryFrom<Value<'_>> for DiskLendResultState {
+        type Error = Broken;
+
+        fn try_from(value: Value<'_>) -> Result<Self, Broken> {
+            Ok(match value.number()? {
+                0 => Self::NoCable,
+                1 => Self::Waits,
+                2 => Self::Lent,
+                3 => Self::Ejected,
+                4 => Self::Unplugged,
+                5 => Self::Taken,
+                6 => Self::Empty,
+                7 => Self::Stopped,
+                _ => return Err(Broken::Value),
+            })
+        }
+    }
+
+    /// Makes a disk image with nothing on it, for "disk.lend".
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DiskMake<'a> {
+        /// The whole path that it gets. Its name ends in ".img", and nothing has it yet.
+        pub path: &'a str,
+        pub megabytes: u32,
+    }
+
+    impl<'a> Read<'a> for DiskMake<'a> {
+        fn field(&mut self, number: u32, value: Value<'a>) -> Result<(), Broken> {
+            match number {
+                1 => self.path = value.text(255)?,
+                2 => self.megabytes = value.uint32()?,
+                _ => {}
+            }
+            Ok(())
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+    pub struct DiskMakeResult<'a> {
+        /// Where it is.
+        pub path: &'a str,
+    }
+
+    impl Write for DiskMakeResult<'_> {
+        fn write(&self, to: &mut Writer<'_>) {
+            to.text(1, self.path, 255);
         }
     }
 
@@ -10169,6 +10281,8 @@ pub mod oxi {
         TrashRestore(TrashRestore),
         TrashEmpty(TrashEmpty),
         FilePack(FilePack<'a>),
+        DiskLend(DiskLend<'a>),
+        DiskMake(DiskMake<'a>),
         LookThemes(LookThemes<'a>),
         LookCheck(LookCheck<'a>),
         LookUse(LookUse<'a>),
@@ -10369,6 +10483,8 @@ pub mod oxi {
                 27 => Self::TrashRestore(value.message()?),
                 28 => Self::TrashEmpty(value.message()?),
                 29 => Self::FilePack(value.message()?),
+                30 => Self::DiskLend(value.message()?),
+                31 => Self::DiskMake(value.message()?),
                 40 => Self::LookThemes(value.message()?),
                 41 => Self::LookCheck(value.message()?),
                 42 => Self::LookUse(value.message()?),
@@ -10884,6 +11000,8 @@ pub mod oxi {
         Protected = 27,
         /// A setting of the person keeps the device silent. Only they change it.
         Silent = 28,
+        /// Something else has the file, such as a computer that has it as a disk. It can be used again after that.
+        FileInUse = 29,
     }
 
     impl TryFrom<Value<'_>> for ProblemCode {
@@ -10920,6 +11038,7 @@ pub mod oxi {
                 26 => Self::Damaged,
                 27 => Self::Protected,
                 28 => Self::Silent,
+                29 => Self::FileInUse,
                 _ => return Err(Broken::Value),
             })
         }
@@ -11328,6 +11447,8 @@ pub mod oxi {
         TrashRestore(TrashRestoreResult<'a>),
         TrashEmpty(TrashEmptyResult),
         FilePack(FilePackResult),
+        DiskLend(DiskLendResult<'a>),
+        DiskMake(DiskMakeResult<'a>),
         LookThemes(LookThemesResult<'a>),
         LookCheck(LookCheckResult<'a>),
         LookUse(LookUseResult<'a>),
@@ -11461,6 +11582,8 @@ pub mod oxi {
                 Self::TrashRestore(message) => (27, message),
                 Self::TrashEmpty(message) => (28, message),
                 Self::FilePack(message) => (29, message),
+                Self::DiskLend(message) => (30, message),
+                Self::DiskMake(message) => (31, message),
                 Self::LookThemes(message) => (40, message),
                 Self::LookCheck(message) => (41, message),
                 Self::LookUse(message) => (42, message),
@@ -11824,6 +11947,8 @@ pub mod oxi {
         TrashRestore,
         TrashEmpty,
         FilePack,
+        DiskLend,
+        DiskMake,
         LookThemes,
         LookCheck,
         LookUse,
@@ -12016,6 +12141,8 @@ pub mod oxi {
                 Self::TrashRestore => "trash.restore",
                 Self::TrashEmpty => "trash.empty",
                 Self::FilePack => "file.pack",
+                Self::DiskLend => "disk.lend",
+                Self::DiskMake => "disk.make",
                 Self::LookThemes => "look.themes",
                 Self::LookCheck => "look.check",
                 Self::LookUse => "look.use",
@@ -12263,6 +12390,7 @@ pub mod oxi {
                 | Self::FileUnpack
                 | Self::TrashRestore
                 | Self::FilePack
+                | Self::DiskMake
                 | Self::LookUse
                 | Self::AppInstall
                 | Self::ConnectionLeave
@@ -12308,6 +12436,7 @@ pub mod oxi {
                 Self::CardFormat
                 | Self::FileDelete
                 | Self::TrashEmpty
+                | Self::DiskLend
                 | Self::AppDelete
                 | Self::ConnectionForget
                 | Self::UpdateRepair
@@ -12377,6 +12506,8 @@ pub mod oxi {
                 Self::TrashRestore => Some(60000),
                 Self::TrashEmpty => Some(1800000),
                 Self::FilePack => Some(1800000),
+                Self::DiskLend => Some(43200000),
+                Self::DiskMake => Some(600000),
                 Self::LookThemes => Some(60000),
                 Self::LookCheck => Some(600000),
                 Self::LookUse => Some(600000),
@@ -12531,6 +12662,8 @@ pub mod oxi {
                 Self::TrashRestore(_) => Operation::TrashRestore,
                 Self::TrashEmpty(_) => Operation::TrashEmpty,
                 Self::FilePack(_) => Operation::FilePack,
+                Self::DiskLend(_) => Operation::DiskLend,
+                Self::DiskMake(_) => Operation::DiskMake,
                 Self::LookThemes(_) => Operation::LookThemes,
                 Self::LookCheck(_) => Operation::LookCheck,
                 Self::LookUse(_) => Operation::LookUse,
@@ -12704,6 +12837,8 @@ pub mod oxi {
                 Self::FileUnpack(request) => request.path,
                 Self::FileDelete(request) => request.path,
                 Self::FilePack(request) => request.path,
+                Self::DiskLend(request) => request.path,
+                Self::DiskMake(request) => request.path,
                 Self::LookCheck(request) => request.name,
                 Self::LookUse(request) => request.name,
                 Self::UpdateCheck(request) => request.path,

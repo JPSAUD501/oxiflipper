@@ -300,7 +300,7 @@ impl<B: Blocks> Storage<B> {
     ///
     /// When this is dropped, or the power goes, the card is either ready or has no file system at all. After any error
     /// no card is mounted, except after [`Error::InUse`], which says that somebody [holds](Storage::hold) a file. With
-    /// [`Error::BadName`], which is about the label, nothing on it has changed.
+    /// [`Error::BadName`], which is about the label, and with [`Error::Locked`], nothing on it has changed.
     pub async fn format(&mut self, label: &str, serial: u32, progress: Progress<'_>) -> Result<System, Error> {
         let mut format = self.start_format(label, serial).await?;
         loop {
@@ -321,6 +321,9 @@ impl<B: Blocks> Storage<B> {
         }
         self.forget_card();
         self.card.start().await?;
+        if self.card.is_locked() {
+            return Err(Error::Locked);
+        }
         let layout = Layout::new(self.card.count()).ok_or(Error::Unknown)?;
         let label = label.trim_end();
         // Before anything is lost.

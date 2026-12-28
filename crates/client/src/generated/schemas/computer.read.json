@@ -20,9 +20,10 @@
           "WAITS",
           "CONNECTED",
           "IN_USE",
-          "NO_BLUETOOTH"
+          "NO_BLUETOOTH",
+          "ASLEEP"
         ],
-        "description": "NOTHING: The device is no keyboard right now. WAITS: It waits for somebody who chooses it, or for the cable. IN_USE: Something else in the device has the cable or the radio."
+        "description": "NOTHING: The device is no keyboard right now. WAITS: It waits for somebody who chooses it, or for the cable. IN_USE: Something else in the device has the cable or the radio. ASLEEP: It is on the cable, and sleeps. \"computer.connect\" asks it to wake up, which not every computer lets a keyboard do."
       },
       "way": {
         "type": "string",

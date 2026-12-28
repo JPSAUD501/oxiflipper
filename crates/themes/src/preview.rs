@@ -1,8 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! How a theme looks, as one picture. The animations are the home screen of the device itself, which plays them from a card
-//! in memory with a clock that is moved by hand. The icons are those that the device draws with once it keeps the theme. The
-//! letters are all that its files have, also the ones that no text of the device needs, so here they stand alone.
+//! in memory with a clock that is moved by hand. The letters are those of the files, and the icons are as they go to the
+//! screens.
 
 use std::{
     collections::BTreeSet,
@@ -17,7 +17,7 @@ use oxiflipper_design::{Canvas, Frame, HEIGHT, Icon, Ink, Key, Moment, Turn, WID
 use oxiflipper_files::parts;
 use oxiflipper_packs::{Entry, Font, Letters, ManifestReader};
 use oxiflipper_ports::Files;
-use oxiflipper_pretend::run;
+use oxiflipper_pretend::{ThemePages, run};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Order, Told};
@@ -27,7 +27,6 @@ use crate::{
     device::{Room, THEMES, settle},
     problem::Problems,
     system::{Found, Work},
-    worn::Worn,
 };
 
 /// The light of the display, its dots, and the paper around, as `docs/screens` has them.
@@ -37,7 +36,7 @@ const EDGE: usize = 3;
 const APART: usize = 6;
 /// Each dot becomes a square this wide.
 const SCALE: usize = 2;
-/// How many pictures of each part of an animation there are, side by side.
+/// How many pictures of each part of an animation there are, side by side, for each way to hold the display.
 const EACH: usize = 3;
 /// How long each part is watched, in milliseconds, and how often.
 const WATCHED: u32 = 8_000;
@@ -65,7 +64,8 @@ impl Packed {
                 left += 1;
                 continue;
             }
-            let frames = room.watch(&name);
+            let mut frames = room.watch(&name, Turn::Landscape);
+            frames.extend(room.watch(&name, Turn::Portrait));
             if !frames.is_empty() {
                 rows.push((name, frames));
             }
@@ -76,11 +76,14 @@ impl Packed {
                 rows.push((format!("letters of {}", letters.file()), written(&font, letters)));
             }
         }
-        let worn = room.worn();
-        let theme = worn.as_ref().and_then(Worn::theme);
-        let icons: Vec<_> = Icon::ALL.iter().filter_map(|icon| theme.as_ref()?.icon(*icon)).collect();
+        let mut pages = ThemePages::new();
+        let (theme, mut frame) = (room.worn(&mut pages), Frame::new());
+        let canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default()).in_theme(theme.as_ref());
+        let icons = Icon::ALL.iter().map(|icon| (canvas.icon(*icon), icon.drawing()));
+        let icons: Vec<_> =
+            icons.filter(|(theirs, ours)| theirs.bits() != ours.bits()).map(|(theirs, _)| theirs).collect();
         if !icons.is_empty() {
-            const SIDE: i32 = 16;
+            const SIDE: i32 = 12;
             let mut frames = Vec::new();
             for icons in icons.chunks(WIDTH / SIDE as usize * (HEIGHT / SIDE as usize)) {
                 frames.push(drawn(|canvas| {
@@ -119,14 +122,39 @@ fn cells(side: i32) -> impl Iterator<Item = (i32, i32)> {
     (0..down).flat_map(move |y| (0..across).map(move |x| (x * side, y * side)))
 }
 
-fn drawn(draw: impl FnOnce(&mut Canvas<'_>)) -> Frame {
+/// What the display shows, and how a person holds it to see that.
+struct Shot {
+    frame: Frame,
+    turn: Turn,
+}
+
+impl Shot {
+    /// How many dots it has across and down.
+    const fn size(&self) -> (usize, usize) {
+        match self.turn {
+            Turn::Landscape | Turn::LeftHanded => (WIDTH, HEIGHT),
+            Turn::Portrait => (HEIGHT, WIDTH),
+        }
+    }
+
+    fn is_dark(&self, x: usize, y: usize) -> bool {
+        match self.turn {
+            Turn::Landscape => self.frame.is_dark(x, y),
+            Turn::LeftHanded => self.frame.is_dark(WIDTH - 1 - x, HEIGHT - 1 - y),
+            Turn::Portrait => self.frame.is_dark(y, HEIGHT - 1 - x),
+        }
+    }
+}
+
+fn drawn(draw: impl FnOnce(&mut Canvas<'_>)) -> Shot {
     let mut frame = Frame::new();
-    draw(&mut Canvas::new(&mut frame, Turn::Landscape, Moment::default()));
-    frame
+    let turn = Turn::Landscape;
+    draw(&mut Canvas::new(&mut frame, turn, Moment::default()));
+    Shot { frame, turn }
 }
 
 /// All that a text needs, over as many pictures of the display as it takes. A letter that is not there is a box.
-fn written(font: &Font<'_>, letters: Letters) -> Vec<Frame> {
+fn written(font: &Font<'_>, letters: Letters) -> Vec<Shot> {
     let text = match letters {
         Letters::Numerals => "0123456789",
         Letters::Percent => "0123456789%",
@@ -184,7 +212,7 @@ fn written(font: &Font<'_>, letters: Letters) -> Vec<Frame> {
 impl Room {
     /// The home screen as this animation plays: some pictures of the part that goes round, and some of the one that a key
     /// starts. There are none when it does not play.
-    fn watch(&self, name: &str) -> Vec<Frame> {
+    fn watch(&self, name: &str, turn: Turn) -> Vec<Shot> {
         // It is the only one of the list, and plays for a dolphin of any level.
         let list = format!(
             "Filetype: Flipper Animation Manifest\nVersion: 1\n\nName: {name}\nMin butthurt: 0\nMax butthurt: 14\n\
@@ -209,7 +237,7 @@ impl Room {
             }
         });
 
-        let mut shell = self.shell();
+        let mut shell = self.shell(turn);
         let (mut now, mut plays, mut all) = (0, false, Vec::new());
         for part in 0..2 {
             let mut seen: Vec<Frame> = Vec::new();
@@ -280,8 +308,8 @@ impl Room {
             let chosen: BTreeSet<_> = (0..EACH.min(count)).map(|at| at * count / EACH.min(count)).collect();
             let chosen = seen.into_iter().enumerate().filter(|(at, _)| chosen.contains(at)).map(|(_, frame)| frame);
             for frame in chosen {
-                if !all.iter().any(|other| is_same(other, &frame)) {
-                    all.push(frame);
+                if !all.iter().any(|other: &Shot| is_same(&other.frame, &frame)) {
+                    all.push(Shot { frame, turn });
                 }
             }
         }
@@ -304,24 +332,29 @@ fn is_same(one: &Frame, other: &Frame) -> bool {
 }
 
 /// The pictures of the display, a row of them for each thing.
-fn sheet(rows: &[&[Frame]]) -> Result<Vec<u8>, png::EncodingError> {
+fn sheet(rows: &[&[Shot]]) -> Result<Vec<u8>, png::EncodingError> {
     const PAPER: u8 = 2;
-    let (across, down) = (WIDTH + 2 * EDGE + APART, HEIGHT + 2 * EDGE + APART);
-    let columns = rows.iter().map(|frames| frames.len()).max().unwrap_or_default();
-    let (width, height) = (columns * across + APART, rows.len() * down + APART);
+    const AROUND: usize = 2 * EDGE + APART;
+    let wide = |shots: &&[Shot]| shots.iter().map(|shot| shot.size().0 + AROUND).sum::<usize>();
+    let tall = |shots: &&[Shot]| shots.iter().map(|shot| shot.size().1 + AROUND).max().unwrap_or_default();
+    let width = rows.iter().map(wide).max().unwrap_or_default() + APART;
+    let height = rows.iter().map(tall).sum::<usize>() + APART;
     let mut dots = vec![PAPER; width * height];
-    for (row, frames) in rows.iter().enumerate() {
-        for (column, frame) in frames.iter().enumerate() {
-            let (left, top) = (APART + column * across, APART + row * down);
-            for y in 0..HEIGHT + 2 * EDGE {
-                for x in 0..WIDTH + 2 * EDGE {
-                    let inside =
-                        x.checked_sub(EDGE).zip(y.checked_sub(EDGE)).filter(|(x, y)| *x < WIDTH && *y < HEIGHT);
-                    let is_dark = inside.is_some_and(|(x, y)| frame.is_dark(x, y));
+    let mut top = APART;
+    for shots in rows {
+        let mut left = APART;
+        for shot in *shots {
+            let (across, down) = shot.size();
+            for y in 0..down + 2 * EDGE {
+                for x in 0..across + 2 * EDGE {
+                    let inside = x.checked_sub(EDGE).zip(y.checked_sub(EDGE)).filter(|(x, y)| *x < across && *y < down);
+                    let is_dark = inside.is_some_and(|(x, y)| shot.is_dark(x, y));
                     dots[(top + y) * width + left + x] = u8::from(is_dark);
                 }
             }
+            left += across + AROUND;
         }
+        top += tall(shots);
     }
     let mut pixels = Vec::with_capacity(dots.len() * SCALE * SCALE);
     for line in dots.chunks(width) {

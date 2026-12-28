@@ -93,7 +93,7 @@ impl From<Untuned> for Trouble {
     fn from(untuned: Untuned) -> Self {
         Self(match untuned {
             Untuned::NoModule => Refusal::Missing(Missing::Radio),
-            Untuned::NoRadio | Untuned::OutOfReach => Refusal::NotPossible,
+            Untuned::NoRadio | Untuned::OutOfReach | Untuned::BadRegisters => Refusal::NotPossible,
         })
     }
 }

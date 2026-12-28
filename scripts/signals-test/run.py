@@ -22,14 +22,13 @@ import subprocess
 import sys
 import tempfile
 import time
-from collections.abc import Callable, Iterator
+from collections.abc import Callable
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
-from signals import (  # noqa: E402
-    SPEEDS, Pulses, Reader, Turn, golden, joined, off_round, played, unpack, whole_round, without_ends
-)
+from pulses import Pulses, golden, joined, unpack, without_ends  # noqa: E402
+from signals import SPEEDS, Reader, Turn, off_round, played, whole_round  # noqa: E402
 from trial import PATIENCE, NoEmulator, Trial  # noqa: E402
 
 MARK = b"oxi signal test2"

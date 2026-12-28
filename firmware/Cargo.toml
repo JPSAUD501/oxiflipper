@@ -99,12 +99,14 @@ oxiflipper-whole.workspace = true
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embedded-hal = "1.0.0"
 heapless = "0.9.4"
+oxiflipper-app.workspace = true
 oxiflipper-area-badusb = { path = "../areas/badusb" }
 oxiflipper-area-connection = { path = "../areas/connection" }
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-home = { path = "../areas/home" }
 oxiflipper-area-ibutton = { path = "../areas/ibutton" }
 oxiflipper-area-pins = { path = "../areas/pins" }
+oxiflipper-area-subghz = { path = "../areas/subghz" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-chat.workspace = true
@@ -112,8 +114,8 @@ oxiflipper-calls.workspace = true
 oxiflipper-console.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
 oxiflipper-desfire = { path = "../protocols/desfire" }
-oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-ears.workspace = true
+oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }

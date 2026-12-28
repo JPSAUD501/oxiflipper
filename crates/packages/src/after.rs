@@ -3,6 +3,7 @@
 //! What became of an update, for whoever tells the person, and told once.
 
 use oxiflipper_design::Text;
+use oxiflipper_ports::machine::Chip;
 use oxiflipper_rescue::{POINTER, on_card};
 use oxiflipper_storage::Error;
 use oxiflipper_update::{Files as _, LAST, Reason, Step, UNTOLD};
@@ -20,9 +21,9 @@ use crate::{
 ///
 /// An update that was asked for and never began is told too, as one that failed before it read anything. The updater
 /// could not say that, because it did not run.
-pub async fn untold(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, Error> {
+pub async fn untold(card: &mut OnCard<'_, '_>, chip: Chip) -> Result<Option<Last>, Error> {
     if is_file(card, UNTOLD).await? {
-        return last(card).await;
+        return last(card, chip).await;
     }
     let Some(place) = waiting(card).await? else { return Ok(None) };
     let name = read(card, &place).await.ok().and_then(Result::ok).map(|(package, _)| package.info);
@@ -35,7 +36,7 @@ pub async fn untold(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, Error> {
     ));
     save(card, LAST, text.as_str()).await?;
     save(card, UNTOLD, "").await?;
-    last(card).await
+    last(card, chip).await
 }
 
 /// The person knows how the last update ended. No update waits after this.

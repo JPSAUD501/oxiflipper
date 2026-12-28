@@ -373,7 +373,13 @@ impl AppAir<'_> {
 
 pub(crate) fn tuning(on: &Tuning, chosen: Antenna) -> ports::Tuning<'_> {
     let from = antenna(on.radio, chosen);
-    ports::Tuning { hertz: on.frequency, registers: on.preset.registers().bytes(), from, has_sound: false }
+    ports::Tuning {
+        hertz: on.frequency,
+        registers: on.preset.registers().bytes(),
+        from,
+        is_isolated: false,
+        copies: ports::Copies::default(),
+    }
 }
 
 /// Whether the radio can listen there. It does so once it was told to the app.

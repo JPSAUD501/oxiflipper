@@ -2,7 +2,7 @@
 
 //! What whoever does the works and whoever loads the code take from the shell, and give back to it.
 
-use oxiflipper_design::Key;
+use oxiflipper_design::{Key, Touch};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::{Does, Says, Shell};
@@ -136,7 +136,9 @@ impl<A: App> Shell<A> {
 
     /// A touch may have asked for code that is not there yet. `was_opening` is whether something waited before it, which
     /// it gives nothing.
-    pub(super) fn awaits(&mut self, by: By, does: Does, key: Key, was_opening: bool) {
+    pub(super) fn awaits(&mut self, by: By, does: Does, touch: Touch, was_opening: bool) {
+        // Enter on a computer is an OK.
+        let key = touch.key().unwrap_or(Key::Ok);
         let Some(loading) = self.app.loading() else { return self.awaited = None };
         let (part, waits) = (loading.part, loading.waits());
         if was_opening && self.awaited.is_some() && waits {
@@ -199,11 +201,16 @@ impl<A: App> Shell<A> {
 
     /// Nobody asked again for what came.
     pub(super) fn forget_what_came(&mut self) {
-        let is_late = |loading: &Loading| self.now.wrapping_sub(loading.since) >= COUNTS_FOR;
-        let is_there = self.asked_for.as_ref().is_some_and(|asked| asked.how == Waited::There);
-        if is_there && self.app.loading().is_some_and(|loading| loading.is_asked() && is_late(loading)) {
+        if self.gives_up_in() == Some(0) {
             self.gives_up(ProblemCode::NotAnswered);
         }
+    }
+
+    /// When that has something to do, in milliseconds.
+    pub(super) fn gives_up_in(&self) -> Option<u32> {
+        self.asked_for.as_ref().filter(|asked| asked.how == Waited::There)?;
+        let loading = self.app.loading().filter(|loading| loading.is_asked())?;
+        Some(COUNTS_FOR.saturating_sub(self.now.wrapping_sub(loading.since)))
     }
 
     /// How it is with what a program asked for with [`Shell::ask`] or [`Shell::open`], when that was

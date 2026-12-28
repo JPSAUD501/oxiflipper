@@ -7,12 +7,15 @@ use oxiflipper_ui::{Both, Stays, words::common};
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 pub enum Do {
     Open,
+    /// A disk image, to the computer at the cable.
+    ToComputer,
     View,
     /// With a mod, for what an area opens too.
     OpenWith,
     Unpack,
     Find,
     NewFolder,
+    NewDisk,
     Trash,
     SdCard,
     Copy,
@@ -20,7 +23,7 @@ pub enum Do {
     Rename,
     Favorite,
     /// To another place among the favorites.
-    Move,
+    Reorder,
     /// To another folder.
     MoveTo,
     Restore,
@@ -32,19 +35,21 @@ impl Do {
     pub const fn words(self) -> Both {
         match self {
             Self::Open => common::OPEN,
+            Self::ToComputer => Both("To the PC", "Usar no PC"),
             Self::View => Both("View", "Ver"),
             Self::OpenWith => Both("Open with", "Abrir com"),
             Self::Unpack => Both("Unpack", "Extrair"),
             Self::Find => Both("Find", "Procurar"),
             Self::NewFolder => Both("New folder", "Nova pasta"),
+            Self::NewDisk => Both("New disk", "Novo disco"),
             Self::Trash => Both("Trash", "Lixeira"),
             Self::SdCard => Both("SD card", "Cartão SD"),
             Self::Copy => Both("Copy", "Copiar"),
             Self::Options => Both("Options", "Opções"),
             Self::Rename => Both("Rename", "Renomear"),
             Self::Favorite => Both("Favorite", "Favorito"),
-            Self::Move => Both("Move", "Mover"),
-            Self::MoveTo => Both("Move to", "Levar para"),
+            Self::Reorder => Both("Reorder", "Ordenar"),
+            Self::MoveTo => Both("Move to", "Mover para"),
             Self::Restore => Both("Restore", "Devolver"),
             Self::Details => Both("Details", "Detalhes"),
             Self::Delete => Both("Delete", "Apagar"),
@@ -67,8 +72,8 @@ pub enum Opens {
 /// What a menu is of.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Of {
-    File { opens: Opens, is_archive: bool },
-    Folder { is_root: bool },
+    File { opens: Opens, is_archive: bool, is_disk: bool },
+    Folder { is_root: bool, is_in_disk: bool },
     InTrash,
 }
 
@@ -91,25 +96,32 @@ impl Menu {
                 add(&[Do::Restore, Do::Details, Do::Delete]);
                 return Self(all);
             }
-            Of::Folder { is_root: true } => {
-                add(&[Do::Find, Do::NewFolder, Do::Trash, Do::SdCard, Do::Options]);
+            Of::Folder { is_root: true, .. } => {
+                add(&[Do::Find, Do::NewFolder, Do::NewDisk, Do::Trash, Do::SdCard, Do::Options]);
                 return Self(all);
             }
-            Of::Folder { is_root: false } => add(&[Do::Find, Do::NewFolder, Do::Copy, Do::Options]),
-            Of::File { opens, is_archive } => {
-                add(match opens {
-                    Opens::Area => &[Do::Open, Do::View, Do::OpenWith],
-                    Opens::Known => &[Do::Open, Do::View],
-                    Opens::Unknown => &[Do::View, Do::Open],
-                    Opens::Nobody => &[Do::View],
-                });
+            Of::Folder { is_in_disk, .. } => {
+                add(&[Do::Find, Do::NewFolder]);
+                add(if is_in_disk { &[] } else { &[Do::NewDisk] });
+                add(&[Do::Copy, Do::Options]);
+            }
+            Of::File { opens, is_archive, is_disk } => {
+                let (first, then): (&[Do], &[Do]) = match opens {
+                    Opens::Area => (&[Do::Open], &[Do::View, Do::OpenWith]),
+                    Opens::Known => (&[Do::Open], &[Do::View]),
+                    Opens::Unknown => (&[], &[Do::View, Do::Open]),
+                    Opens::Nobody => (&[], &[Do::View]),
+                };
+                add(first);
+                add(if is_disk { &[Do::ToComputer] } else { &[] });
+                add(then);
                 add(if is_archive { &[Do::Unpack] } else { &[] });
                 add(&[Do::Copy]);
             }
         }
         add(&[Do::Rename]);
         add(match is_favorite {
-            Some(true) => &[Do::Favorite, Do::Move],
+            Some(true) => &[Do::Favorite, Do::Reorder],
             Some(false) => &[Do::Favorite],
             None => &[],
         });

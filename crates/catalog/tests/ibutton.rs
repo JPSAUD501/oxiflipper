@@ -11,11 +11,12 @@ use std::rc::Rc;
 
 use oxiflipper_app::{Job as Errand, Needs, News as Heard, Runner};
 use oxiflipper_area_files::{self as files, Worker};
+use oxiflipper_area_home as home;
 use oxiflipper_area_ibutton::{Bench, Shelf};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key as Button, Turn};
 use oxiflipper_ibutton::{Cyfral, Decoder, Key, Rom};
-use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, Stop, serve};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, Stop, mods::Mods, serve};
 use oxiflipper_pretend::{HeldKey, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, IbuttonSearch, JobFound, ProblemCode, Request, ScreenContent, TagContents, TagCopy, TagCopyPart,
@@ -23,11 +24,12 @@ use oxiflipper_protocol::oxi::{
 };
 use oxiflipper_signal::{Decoder as _, Encoder as _};
 use oxiflipper_storage::Storage;
-use oxiflipper_ui::{Language, Order, Place, Ticket, Told};
+use oxiflipper_ui::{Ending, Language, Order, Place, Ticket, Told};
 
-use crate::device;
+use crate::{device, shelf};
 
 use device::{Device, Held as Kept, System};
+use shelf::Pretend as Installed;
 
 const GATE: Rom = Rom([0x01, 0x2F, 0x3A, 0x4B, 0x5C, 0x00, 0x00, 0x22]);
 const FILE: &str = "Filetype: Flipper iButton key
@@ -42,6 +44,7 @@ type News = RefCell<VecDeque<(u32, Told<Found>)>>;
 struct Room {
     device: oxiflipper_pretend::Device,
     desks: [Desk; 2],
+    mods: Installed,
     shelf: Cell<Option<Box<Shelf>>>,
     /// What a work has of its area, on the way back.
     kept: Cell<Option<(Place, Kept)>>,
@@ -53,6 +56,7 @@ impl Room {
         Self {
             device: oxiflipper_pretend::Device::new(),
             desks: [Desk::new(), Desk::new()],
+            mods: Installed::new(),
             shelf: Cell::new(Some(Box::default())),
             kept: Cell::new(None),
             news: News::default(),
@@ -96,6 +100,15 @@ impl Room {
                 }
                 self.kept.set(Some((place, Kept::Files(std::mem::take(held)))));
                 return tell(Told::Over(ending.take().expect("it is over")));
+            }
+            // It is of the tabs, where a key goes that was saved.
+            Work::Home(work) => {
+                let (mut files, mut mods) = (Files::new(&self.desks[0]), Mods::new(&self.mods));
+                let done = home::run(&mut files, &mut mods, &work, &System::has_screen, &mut |found| {
+                    tell(Told::Found(Found::Home(found)));
+                })
+                .await;
+                return tell(Told::Over(done.map_or_else(Ending::Failed, |()| Ending::Done)));
             }
             _ => panic!("nothing else has any work"),
         };
@@ -145,7 +158,7 @@ impl World<'_> {
                 self.jobs += 1;
                 Some(self.jobs)
             };
-            let Some(order) = device.order(begin) else { return };
+            let Some(order) = device.next(begin) else { return };
             self.begin(device, order);
         }
     }
@@ -282,11 +295,12 @@ fn a_key_is_read_saved_and_used_at_a_reader() {
     assert_eq!(port.screen(), "ibutton.found");
 
     // There is a gate already, so this is the second one.
-    port.press(&[Ok, Down, Down, Down, Ok]);
+    port.press(&[Ok, Down, Down, Down, Down, Ok]);
     assert_eq!(port.screen(), "ibutton.saved");
     assert_eq!(port.file("ibutton/Gate 2.ibtn"), FILE);
     port.wait(1500);
-    assert_ne!(port.screen(), "ibutton.saved", "it goes away by itself");
+    let where_it_is = ("home.cards".to_owned(), "Gate 2".to_owned());
+    assert_eq!((port.screen(), port.device.selected()), where_it_is, "it goes to where the key is now");
 
     port.open("", Some("/ext/ibutton/Gate 2.ibtn"));
     assert_eq!(port.screen(), "ibutton.ready");
@@ -324,7 +338,7 @@ fn a_key_that_nobody_saved_is_still_there_later() {
 
     port.open("", Some(DRAFT));
     assert_eq!(port.screen(), "ibutton.found");
-    port.press(&[Ok, Down, Down, Down, Ok]);
+    port.press(&[Ok, Down, Down, Down, Down, Ok]);
     assert_eq!((port.file(ON_CARD), is_there()), (large_file(&large), false));
 
     // One that is typed is no less work.
@@ -378,7 +392,7 @@ fn a_key_with_a_wrong_check_is_only_kept_when_the_person_wants_it() {
     port.wait(800);
     assert_eq!(port.screen(), "ibutton.unsure");
     port.press(&[Button::Down, Button::Ok, Button::Ok]);
-    assert_eq!(port.file("ibutton/Office.ibtn"), FILE.replace("22\n", "23\n"));
+    assert_eq!(port.file("ibutton/DS1990 25-12-2026 12.30.ibtn"), FILE.replace("22\n", "23\n"));
 }
 
 #[test]

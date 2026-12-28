@@ -8,7 +8,7 @@ use core::{cell::Cell, ops::Deref};
 use oxiflipper_firmware_modules::Listed;
 use oxiflipper_modules::{self as modules, Bytes, Files};
 use oxiflipper_storage::Error;
-use oxiflipper_ui::{Area, Door, Memory, NotHere, PartId, Stays};
+use oxiflipper_ui::{Area, Door, Memory, NotHere, Own, PartId, Stays};
 
 use crate::{
     Stored,
@@ -91,6 +91,7 @@ impl Memory for Lent {
     type Place<T: Stays> = Room<T>;
     type Away<T: Stays> = Room<T>;
     type Code<A: Area> = Code<A>;
+    type Extra<T: Stays + Default> = Own<T>;
 
     fn place<T: Stays + Default>(&mut self) -> Result<Room<T>, NotHere> {
         Rooms(&self.0.shelves).place()

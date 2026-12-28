@@ -20,6 +20,7 @@ pub struct Check<'a> {
     text: TextCheck,
     delays: Delays,
     length: Length,
+    awaits_person: bool,
     /// How long the command takes that `REPEAT` repeats.
     last_length: Length,
 }
@@ -75,6 +76,8 @@ pub struct Summary {
     /// Whether there is no [`Trouble::Fault`].
     pub can_finish: bool,
     pub length: Length,
+    /// Whether it waits for a key of the person somewhere, so that nobody knows how long it takes.
+    pub awaits_person: bool,
 }
 
 impl<'a> Check<'a> {
@@ -90,6 +93,7 @@ impl<'a> Check<'a> {
             text: TextCheck::new(Place { line: 1, offset: 0 }, Way::Keys),
             delays: Delays::default(),
             length: Length::default(),
+            awaits_person: false,
             last_length: Length::default(),
         }
     }
@@ -109,7 +113,8 @@ impl<'a> Check<'a> {
         if let Some(piece) = self.reader.finish(self.layout) {
             self.take(piece, &mut found);
         }
-        Summary { lines, identity: self.identity, can_finish: self.can_finish, length: self.length }
+        let Self { identity, can_finish, length, awaits_person, .. } = self;
+        Summary { lines, identity, can_finish, length, awaits_person }
     }
 
     fn take(&mut self, piece: Piece, found: &mut impl FnMut(Problem)) {
@@ -200,8 +205,9 @@ impl<'a> Check<'a> {
             Command::DefaultDelay(time) => self.delays.command = time,
             Command::TextDelay(time) => self.delays.next_text = Some(time),
             Command::DefaultTextDelay(time) => self.delays.text = time,
-            // Its letters come next, and nobody knows how long the person takes.
-            Command::Text(_) | Command::WaitForButton => {}
+            // Its letters come next.
+            Command::Text(_) => {}
+            Command::WaitForButton => self.awaits_person = true,
             _ => self.takes(Length { waits_ms: 0, strokes: 1 }),
         }
     }

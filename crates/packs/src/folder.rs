@@ -3,7 +3,9 @@
 use core::cmp::Ordering;
 use core::fmt;
 
-use crate::Letters;
+#[cfg(doc)]
+use crate::Together;
+use crate::{Form, Letters};
 
 /// Each folder in here is a pack, and its name is the name of the pack.
 pub const PACKS: &str = "/ext/asset_packs";
@@ -17,6 +19,15 @@ pub const OLD_FOLDER: &str = "/ext/dolphin_custom";
 
 /// In bytes. In Momentum it is 31, and a longer one is in its list and cannot be found when it is chosen.
 pub const LONGEST_PACK_NAME: usize = 64;
+
+/// The folder inside that of an animation with a `meta.txt` and [pictures](Together) for the display held upright.
+///
+/// That is ours. Momentum opens what the `meta.txt` beside it names and nothing else, and its packer passes over folders, so
+/// there the animation plays as if this one was not there.
+pub const UPRIGHT: &str = "upright";
+
+/// The name of the file [`Together`].
+pub const TOGETHER: &str = "frames.bms";
 
 /// Where the animations come from. They are those of the pack when it has a [`Path::Manifest`], and else the ones that come
 /// with the firmware, all of them.
@@ -50,14 +61,22 @@ pub enum Path<'a> {
     },
     /// The list of the animations.
     Manifest(Home<'a>),
+    /// What an animation says about its pictures of this form.
     Animation {
         home: Home<'a>,
         name: &'a str,
+        form: Form,
     },
+    /// One for the display held across.
     AnimationPicture {
         home: Home<'a>,
         name: &'a str,
         frame: Frame,
+    },
+    /// All of them for the display held upright.
+    Together {
+        home: Home<'a>,
+        name: &'a str,
     },
 }
 
@@ -108,8 +127,10 @@ impl fmt::Display for Path<'_> {
             Self::MovingIconPicture { pack, name, frame } => write!(f, "{PACKS}/{pack}/Icons/{name}/{frame}"),
             Self::Letters { pack, letters } => write!(f, "{PACKS}/{pack}/Fonts/{}.u8f", letters.file()),
             Self::Manifest(home) => write!(f, "{home}/manifest.txt"),
-            Self::Animation { home, name } => write!(f, "{home}/{name}/meta.txt"),
+            Self::Animation { home, name, form: Form::Wide } => write!(f, "{home}/{name}/meta.txt"),
+            Self::Animation { home, name, form: Form::Upright } => write!(f, "{home}/{name}/{UPRIGHT}/meta.txt"),
             Self::AnimationPicture { home, name, frame } => write!(f, "{home}/{name}/{frame}"),
+            Self::Together { home, name } => write!(f, "{home}/{name}/{UPRIGHT}/{TOGETHER}"),
         }
     }
 }

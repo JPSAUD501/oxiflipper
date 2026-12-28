@@ -491,6 +491,7 @@ void lfrfid_worker_emulate_raw_start(
     UNUSED(worker);
     note("send pulses %s", path);
     if(strstr(path, "bad")) callback(LFRFIDWorkerEmulateRawFileError, context);
+    if(strstr(path, "slow")) callback(LFRFIDWorkerEmulateRawOverrun, context);
 }
 
 // One pulse is enough to know a tag.
@@ -602,6 +603,8 @@ void infrared_signal_transmit(const InfraredSignal* signal) {
 #define LOWER          43
 #define STRENGTH       -63.5f
 #define TIME_TO_SEND   500
+// Here somebody else sends without an end, and no chat starts.
+#define NOISY          434420000
 
 static const char* const radios[] = {SUBGHZ_DEVICE_CC1101_INT_NAME, SUBGHZ_DEVICE_CC1101_EXT_NAME};
 static uint32_t frequency_set;
@@ -702,6 +705,15 @@ static FuriHalSubGhzCaptureCallback captured;
 
 static int32_t hear_remote(void* context) {
     if(host_wait(work_ends, NULL, 100)) return 0;
+    if(frequency_set == NOISY) {
+        // More than a command has room for, and none of them says anything.
+        for(size_t i = 0; i < 1100; i++) {
+            captured(i % 2 == 0, 50, context);
+        }
+        if(host_wait(work_ends, NULL, 100)) return 0;
+        // What comes after what was lost only says that there was more.
+        captured(false, 50, context);
+    }
     for(size_t i = 0; i < COUNT_OF(pressed); i++) {
         captured(pressed[i].level, pressed[i].duration, context);
     }
@@ -816,7 +828,7 @@ SubGhzProtocolStatus subghz_transmitter_deserialize(SubGhzTransmitter* transmitt
     bool is_whole = flipper_format_read_hex(format, "Key", key, sizeof(key)) &&
                     flipper_format_read_uint32(format, "TE", &te, 1) &&
                     flipper_format_read_uint32(format, "Repeat", &repeat, 1);
-    furi_check(is_whole);
+    if(!is_whole) return SubGhzProtocolStatusErrorParserOthers;
     snprintf(loaded, sizeof(loaded), "%02x%02x%02x %u %u", key[5], key[6], key[7], te, repeat);
     return SubGhzProtocolStatusOk;
 }
@@ -944,7 +956,7 @@ static int32_t talk(void* context) {
 
 bool subghz_tx_rx_worker_start(SubGhzTxRxWorker* worker, const SubGhzDevice* device, uint32_t frequency) {
     UNUSED(device);
-    UNUSED(frequency);
+    if(frequency == NOISY) return false;
     worker->is_running = true;
     worker->next = strlen(answer);
     start_work(talk, worker);

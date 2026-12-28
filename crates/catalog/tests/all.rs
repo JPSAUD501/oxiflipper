@@ -17,11 +17,13 @@ mod diagnostics;
 mod files;
 mod find;
 mod home;
+mod home_card;
 mod ibutton;
 mod infrared;
 mod kept;
 mod late;
 mod lent;
+mod lent_disk;
 mod lock;
 mod login;
 mod look;
@@ -34,6 +36,7 @@ mod rfid;
 mod screens;
 mod settings;
 mod subghz;
+mod taken;
 mod update;
 
 /// Cargo looks for no other file, so one that is missing above would never run.

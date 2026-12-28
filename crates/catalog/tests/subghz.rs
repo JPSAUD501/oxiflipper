@@ -62,6 +62,10 @@ struct Air {
     code: Option<(Code, Meaning)>,
     /// How often the card was brought to what was heard.
     settled: u32,
+    /// How often the person began another list.
+    begun: u32,
+    /// How many of the list were taken off the card.
+    removed: u32,
     /// How what goes on goes on, whenever the screen makes another one of it.
     changed: Vec<How>,
 }
@@ -147,6 +151,8 @@ impl Air {
                 self.made.push((*model, *numbers, name.as_str().to_owned()));
             }
             Work::Settle { .. } => self.settled += 1,
+            Work::StartOver => (self.begun, self.on_card) = (self.begun + 1, 0),
+            Work::Remove(_) => self.removed += 1,
             Work::ReadOwn => {
                 for name in &self.own {
                     let name = Name::new(name).expect("it is short");
@@ -176,13 +182,24 @@ impl Port {
     }
 
     fn open(name: &str, file: Option<&str>) -> Self {
+        Self::open_with(0, name, file)
+    }
+
+    /// With so many signals of a time before.
+    fn open_with(on_card: u8, name: &str, file: Option<&str>) -> Self {
         let mut port = Self::new();
+        port.air.on_card = on_card;
         port.device.shell.open(name, file).expect("it opens");
         port.air.run(&mut port.device);
         port.wait(3_000);
         // The person takes over, or the first Back would only stop the program that opened it.
         port.press_for(Key::Up, 50);
         port
+    }
+
+    fn listens(&self) -> bool {
+        let work = self.air.going.as_ref().map(|order| &order.work);
+        matches!(work, Some(catalog::Work::Subghz(Work::Listen(_))))
     }
 
     fn wait(&mut self, milliseconds: u32) {
@@ -328,7 +345,7 @@ fn what_was_heard_stays_until_the_person_leaves() {
     port.press_for(Key::Back, 50);
     assert!(port.air.going.is_none() && port.rows() > 1);
     port.press_for(Key::Back, 50);
-    assert_eq!(port.device.screen(), "home.favorites");
+    assert_eq!(port.device.screen(), "home.read");
 
     // The first screen offers what the last time left.
     let mut port = Port::new();
@@ -347,6 +364,53 @@ fn what_was_heard_stays_until_the_person_leaves() {
     port.press_for(Key::Ok, 50);
     assert_eq!(port.device.screen(), "subghz.listen");
     assert!(port.rows() > 2 && port.air.going.is_none(), "both are there, and nothing listens");
+}
+
+#[test]
+fn a_new_listening_goes_on_with_the_list_and_only_the_person_begins_another_one() {
+    let mut port = Port::open_with(2, "subghz.listen", None);
+    assert_eq!((port.rows(), port.listens()), (2, true));
+    port.press_for(Key::Down, 50);
+    port.find(heard(2, 0x77AA));
+    assert_eq!(port.rows(), 3);
+    port.press_for(Key::Back, 50);
+    let with_choices = port.rows();
+    let new_list = |port: &mut Port| {
+        // It is the last one.
+        port.press_for(Key::Down, 5_000);
+        port.press_for(Key::Ok, 50);
+    };
+    new_list(&mut port);
+    assert_eq!(port.device.screen(), "subghz.new-list", "nobody saved them");
+    port.wait(1_000);
+    port.press_for(Key::Back, 50);
+    assert_eq!((port.rows(), port.air.begun), (with_choices, 0));
+    new_list(&mut port);
+    port.wait(1_000);
+    port.press_for(Key::Down, 50);
+    port.press_for(Key::Ok, 50);
+    port.wait(3_000);
+    assert_eq!((port.rows(), port.air.begun, port.listens()), (0, 1, true));
+}
+
+/// It stays in its place for as long as the person can take that back, and no key asks for it any more when it goes.
+#[test]
+fn one_that_the_person_removed_goes_later_and_then_it_listens_again() {
+    let mut port = Port::open("subghz.listen", None);
+    port.find(heard(0, 0x3F01));
+    port.find(heard(1, 0x0B52));
+    port.press_for(Key::Down, 50);
+    for screen in ["subghz.listen", "subghz.found", "subghz.details"] {
+        port.wait(1_000);
+        assert_eq!(port.device.screen(), screen);
+        if screen == "subghz.found" {
+            port.press_for(Key::Up, 50);
+        }
+        port.press_for(Key::Ok, 50);
+    }
+    assert_eq!((port.device.screen().as_str(), port.air.removed), ("subghz.removed", 0));
+    port.wait(5_000);
+    assert_eq!((port.rows(), port.air.removed, port.listens()), (1, 1, true));
 }
 
 /// There is room for the code of one part, and the list, one of its rows and its name are in three. While the next one is
@@ -509,7 +573,7 @@ fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() 
     };
 
     // The person takes over with the first key.
-    press(&mut port, &[Key::Up, Key::Down, Key::Down, Key::Ok]);
+    press(&mut port, &[Key::Up, Key::Down, Key::Ok, Key::Ok]);
     assert_eq!(port.device.screen(), "subghz.teach.how");
     press(&mut port, &[Key::Down, Key::Ok, Key::Ok]);
     assert!(is_learning(&port));
@@ -521,17 +585,45 @@ fn a_receiver_is_taught_one_step_after_the_other_and_only_a_key_sends_in_them() 
     port.wait(1_500);
     assert_eq!((port.air.going.is_none(), port.air.sent.len()), (true, 0), "to be at a step sends nothing");
 
-    // Right only goes on from what was sent.
+    // Right only goes on from what was sent, and what was let go of too early does not count.
     press(&mut port, &[Key::Right, Key::Up]);
-    port.press_for(Key::Ok, 1_500);
+    for held in [1_000, 2_200, 2_200, 2_200] {
+        port.press_for(Key::Ok, held);
+        port.wait(500);
+    }
+    assert_eq!(port.air.sent, [(How::Held, By::Person); 4]);
+    // After the last one it goes on by itself, to the seconds that the receiver needs. OK sends nothing in them.
+    press(&mut port, &[Key::Right, Key::Ok]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach", 4));
+    port.press_for(Key::Ok, 2_200);
+    press(&mut port, &[Key::Right]);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach.worked", 5));
+    // Yes is over by itself.
+    press(&mut port, &[Key::Ok]);
+    port.wait(2_000);
+    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 5));
+}
+
+#[test]
+fn a_lesson_counts_the_seconds_and_goes_on_when_they_are_over() {
+    let mut port = Port::new();
+    port.air.code = Some(rolling());
+    port.device.shell.open("", Some(GATE)).expect("it opens");
+    port.air.run(&mut port.device);
     port.wait(3_000);
-    port.press_for(Key::Ok, 1_500);
-    assert_eq!(port.air.sent, [(How::Held, By::Person); 2]);
-    press(&mut port, &[Key::Right]);
-    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.teach", 2));
-    port.press_for(Key::Ok, 1_500);
-    press(&mut port, &[Key::Right]);
-    assert_eq!((port.device.screen().as_str(), port.air.sent.len()), ("subghz.gate", 3));
+    [Key::Up, Key::Down, Key::Ok, Key::Ok, Key::Down, Key::Ok, Key::Ok].iter().for_each(|key| port.press_for(*key, 50));
+    port.find(Found::Seed(NonZeroU32::MIN));
+    port.wait(1_500);
+    for _ in 0..3 {
+        port.press_for(Key::Ok, 2_200);
+        port.wait(500);
+    }
+    // Before the five seconds are over there is nothing that sends.
+    port.wait(3_000);
+    assert_eq!(port.air.sent.len(), 3);
+    port.wait(4_000);
+    port.press_for(Key::Ok, 2_200);
+    assert_eq!(port.air.sent.len(), 4);
 }
 
 #[test]

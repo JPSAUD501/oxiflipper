@@ -22,6 +22,8 @@ pub struct Condition {
     pub date: Option<Date>,
     /// From 0 to 100. There is none when the battery does not answer.
     pub battery: Option<u8>,
+    /// How much it still holds of what it held when it was new, from 0 to 100.
+    pub battery_health: Option<u8>,
     pub charging: bool,
     /// It holds much less than when it was new, by the limit of the gauge.
     pub is_battery_tired: bool,
@@ -102,14 +104,14 @@ const MONTHS: [Both; 12] = [
 ];
 
 impl Date {
-    /// "Friday, 25 December".
+    /// "Friday, 25 December". Where it takes two lines, the month is whole on the second one.
     pub fn say(&self, language: Language) -> Line {
         let (weekday, month) = (usize::from(self.weekday), usize::from(self.month).wrapping_sub(1));
         let (Some(weekday), Some(month)) = (DAYS.get(weekday), MONTHS.get(month)) else { return Line::default() };
         let (weekday, month, day) = (weekday.of(language), month.of(language), self.day);
         match language {
             Language::English => Line::from_format(format_args!("{weekday}, {day} {month}")),
-            Language::Portuguese => Line::from_format(format_args!("{weekday}, {day} de {month}")),
+            Language::Portuguese => Line::from_format(format_args!("{weekday}, {day} de\u{a0}{month}")),
         }
     }
 }

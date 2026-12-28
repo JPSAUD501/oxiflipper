@@ -41,7 +41,8 @@ pub use worn::Worn;
 /// The name of the folder of a theme. It is empty for the original.
 pub type ThemeName = Text<LONGEST_PACK_NAME>;
 
-const THEMES: Folder = Folder::new("asset_packs");
+/// Where the folders of all themes are.
+pub const THEMES: Folder = Folder::new("asset_packs");
 
 /// Why the theme from the card is not used.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]

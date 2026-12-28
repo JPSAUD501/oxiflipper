@@ -27,6 +27,7 @@ use super::{
     recorder::{Filter, Input, Recorder},
     wake_after,
 };
+use crate::held::{Held, keep_still};
 
 /// What it takes to hear the antenna.
 pub struct Ear<'b> {
@@ -68,6 +69,7 @@ impl<'b> Ear<'b> {
             recorder: Recorder::new(timer, dma, Flex::new(pin), input, silence),
             ready: Some(Instant::now() + SETTLES),
             _comparator: comparator,
+            _still: keep_still(),
         }
     }
 }
@@ -77,6 +79,7 @@ pub struct Listener<'b> {
     /// When what it hears is worth something, until then.
     ready: Option<Instant>,
     _comparator: Comparator<'b>,
+    _still: Held,
 }
 
 impl Listener<'_> {

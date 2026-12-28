@@ -456,7 +456,7 @@ pub fn trouble(error: Error) -> Trouble {
         Error::Full | Error::FolderFull | Error::TooLarge | Error::NoLog => Trouble::Full,
         Error::Exists => Trouble::Taken,
         Error::NotFound | Error::Changed => Trouble::Gone,
-        Error::Protected | Error::NotEmpty => Trouble::Protected,
+        Error::Protected | Error::Locked | Error::NotEmpty => Trouble::Protected,
         Error::BadName | Error::NotAFolder | Error::IsAFolder | Error::Inside => Trouble::BadName,
         Error::Damaged | Error::Corrupt => Trouble::Damaged,
         Error::InUse | Error::Unfinished => Trouble::InUse,
