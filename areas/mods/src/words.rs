@@ -59,7 +59,7 @@ pub const UPDATE: Both = Both("Update", "Atualizar");
 
 pub const NOT_DONE: Both = Both("It did not work", "Não deu certo");
 pub const NOT_HERE: Both = Both("It is not here yet", "Ainda não existe aqui");
-pub const TOO_MANY_FAVORITES: Both = Both("There are 100 already", "Já há 100");
+pub const TOO_MANY_FAVORITES: Both = Both("Take one out first", "Tire um antes");
 pub const ONE_IS_OPEN: Both = Both("Another mod is open", "Outro mod está aberto");
 pub const INSTALLING: Both = Both("Installing", "Instalando");
 pub const INSTALLED: Both = Both("Installed", "Instalado");
