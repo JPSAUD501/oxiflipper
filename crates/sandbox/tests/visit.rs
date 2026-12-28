@@ -204,6 +204,33 @@ fn an_app_that_answers_late_gets_the_keys_in_their_order_and_a_second_back_close
 }
 
 #[test]
+fn back_reaches_an_app_that_has_no_room_for_more_keys_and_a_later_one_does_not_close_it() {
+    let act = |event: &Event<'_>| match event {
+        Event::Open { .. } => Does::Wakes(1_000),
+        Event::Wake => Does::Works(1_900, Did::Moved),
+        _ => says(Did::Moved),
+    };
+    with_app(
+        |_| (),
+        act,
+        |play, heard| {
+            play.wait(400);
+            play.down(Key::Down);
+            play.wait(DELAY + 10 * REPEAT);
+            play.up(Key::Down);
+            play.down(Key::Back);
+            play.up(Key::Back);
+            assert_eq!(heard.take(), ["Wake"]);
+            play.wait(2_000);
+            assert_eq!(heard.take().last().map(String::as_str), Some("Back"));
+            play.wait(5_000);
+            play.press(Key::Back);
+            assert_eq!((heard.take(), play.end.get()), (vec!["Back".to_owned()], None));
+        },
+    );
+}
+
+#[test]
 fn an_app_that_hangs_ends_alone() {
     let act = |event: &Event<'_>| match event {
         Event::Touch { .. } => Does::Hangs,
@@ -408,6 +435,20 @@ fn a_name_that_is_taken_is_not_saved_over() {
         assert!(heard.borrow().is_empty(), "the person sees the other name first");
         play.press(Key::Ok);
         assert_eq!(heard.take()[..1], [format!("Answered({:?})", Answer::Name("gate 3"))]);
+    });
+    // Back while the card is asked leaves the question, and the next one is for the app.
+    with_app(fill, act, |play, heard| {
+        play.press(Key::Right);
+        [Key::Up, Key::Up, Key::Left].into_iter().for_each(|key| play.press(key));
+        heard.take();
+        for key in [Key::Ok, Key::Back] {
+            play.down(key);
+            play.up(key);
+        }
+        play.wait(700);
+        assert_eq!(heard.take(), [format!("Answered({:?})", Answer::Nothing)]);
+        play.press(Key::Back);
+        assert_eq!((heard.take(), play.end.get()), (vec!["Back".to_owned()], None));
     });
 }
 

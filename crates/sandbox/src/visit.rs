@@ -53,7 +53,7 @@ struct State {
     /// Something of the shell is over the screen. The shell says when it comes, and shows this when it is gone.
     is_covered: bool,
     closing: Option<Closing>,
-    /// Since when the app did not answer to Back.
+    /// Since when the app did not answer to a Back that waits for it here, or to the answer that one gave.
     back: Option<u32>,
     must_pause: bool,
     must_look: bool,
@@ -258,11 +258,13 @@ impl<'w> Visit<'w> {
                     return asking.touch(folder, touch, is_ok, *turn, now);
                 }
                 if is_back {
+                    asking.leave();
                     state.back.get_or_insert(now);
                 }
             } else if is_back {
-                state.back.get_or_insert(now);
-                state.keys.push(Pressed::Back);
+                if state.keys.push_back() {
+                    state.back.get_or_insert(now);
+                }
             } else if !self.screen.is_playing() {
                 state.keys.push(Pressed::Touch { touch, is_ok, is_game: false });
             }
@@ -498,14 +500,14 @@ impl<'w> Visit<'w> {
         Some((Line::of(keyboard.text()), Line::of(naming.ends.as_str()), naming.own.clone()))
     }
 
-    /// Whether that one can be had, or which one and why.
+    /// Whether that one can be had, or which one and why. It is nothing to a person who went back meanwhile.
     pub(crate) fn named(&self, other: Option<(&str, Refused)>) {
         let state = &mut *self.state.borrow_mut();
         let Some(asking) = &mut state.asking else { return };
+        let Some((keyboard, naming)) = asking.naming() else { return };
         match other {
             None => asking.given = Some(Given::Typed),
             Some((other, why)) => {
-                let Some((keyboard, naming)) = asking.naming() else { return };
                 naming.offer(keyboard, other, why);
                 state.news.add(Change::Corrected, true, false);
                 self.shell.ring();
@@ -560,6 +562,22 @@ impl Keys {
             *place = Some(pressed);
         }
         has_room
+    }
+
+    /// Back takes the place of the oldest key that went down when there is no room, because what that was for is what the
+    /// person leaves. It has none only among as many others like it.
+    fn push_back(&mut self) -> bool {
+        if self.push(Pressed::Back) {
+            return true;
+        }
+        let is_down =
+            |pressed: &Pressed| matches!(pressed, Pressed::Touch { touch, .. } if !matches!(touch, Touch::Release(_)));
+        let Some(at) = self.all.iter().position(|place| place.as_ref().is_some_and(is_down)) else { return false };
+        self.all[at..].rotate_left(1);
+        self.all[KEYS - 1] = None;
+        let end = self.all.iter().position(Option::is_none).unwrap_or(KEYS - 1);
+        self.all[end] = Some(Pressed::Back);
+        true
     }
 
     fn pop(&mut self) -> Option<Pressed> {
