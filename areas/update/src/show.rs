@@ -152,50 +152,6 @@ impl Update {
                 let list = List { count: self.rows(), selected: *selected, row: &row, empty: Some(empty) };
                 to.view("versions", &View::new(say(VERSIONS), Content::List(list)));
             }
-            Screen::Backups { is_there: false, .. } => {
-                let content = Content::Loading(say(common::OPENING));
-                to.view("backup", &View { back: stop, ..View::new(say(BACKUP), content) });
-            }
-            Screen::Backups { backups, selected, .. } => {
-                let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
-                    let Some(at) = at.checked_sub(1) else {
-                        return give(Row::of(Action::press(say(SAVE_NOW)).commits()));
-                    };
-                    let Some(name) = backups.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
-                    let (name, number) = (copy(name, language), number_of(name));
-                    let name = name.as_str().strip_suffix(number).map_or(name.as_str(), str::trim_end);
-                    let row = Row::new(Name(name), Action::press(say(RESTORE)));
-                    // What tells two copies of one day apart is never what a narrow display leaves out.
-                    let digits = number.trim_matches(['(', ')']);
-                    give(if number.is_empty() { row } else { row.detail(Detail::Text(Name(digits).into())) });
-                };
-                let list = List { count: self.rows(), selected: *selected, row: &row, empty: None };
-                to.view("backup", &View::new(say(BACKUP), Content::List(list)));
-            }
-            Screen::Save { .. } => {
-                to.view("backup.saving", &View { back: stop, ..View::new(say(BACKUP), Content::Loading(say(SAVING))) });
-            }
-            Screen::Saved => {
-                let content = message(Picture::Icon(Icon::Check), say(SAVED), say(IN_BACKUP));
-                to.view("backup.saved", &View { action: close, ..View::new(say(BACKUP), content) });
-            }
-            Screen::Unsaved => {
-                let content = message(Picture::Icon(Icon::Warning), say(NOT_SAVED), say(CHECK_CARD));
-                to.view("backup.not-saved", &View { action: close, ..View::new(say(BACKUP), content) });
-            }
-            Screen::AskRestore { name, selected } => {
-                let answers = [Action::press(say(common::KEEP)), Action::press(say(RESTORE)).commits()];
-                let copy = copy(name.as_str(), language);
-                let question = Question {
-                    icon: Icon::Settings,
-                    thing: Name(copy.as_str()),
-                    words: say(SAVED_FIRST),
-                    by: "",
-                    answers: &answers,
-                    selected: *selected,
-                };
-                to.view("backup.restore", &View::new(say(CHANGE_ALL), Content::Question(question)));
-            }
             Screen::Help { scroll } => {
                 to.view("help", &View::new(say(HELP), Content::Page(Page::new(say(HELP_TEXT), scroll))));
             }
@@ -316,11 +272,55 @@ impl Update {
         }
     }
 
-    /// The screens of [`Restore`](crate::Group::Restore).
-    pub(crate) fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let say = |words: Both| sight.say(words);
-        let close = Some(Action::press(say(CLOSE)));
+    /// The screens of [`Backup`](crate::Group::Backup).
+    pub(crate) fn draw_backup(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+        let (say, language) = (|words: Both| sight.say(words), sight.language());
+        let (stop, close) = (Some(say(common::STOP)), Some(Action::press(say(CLOSE))));
         match &self.screen {
+            Screen::Backups { is_there: false, .. } => {
+                let content = Content::Loading(say(common::OPENING));
+                to.view("backup", &View { back: stop, ..View::new(say(BACKUP), content) });
+            }
+            Screen::Backups { backups, selected, .. } => {
+                let row = |at: usize, give: &mut dyn FnMut(Row<'_>)| {
+                    let Some(at) = at.checked_sub(1) else {
+                        return give(Row::of(Action::press(say(SAVE_NOW)).commits()));
+                    };
+                    let Some(name) = backups.get(at) else { return give(Row::fact(say(common::NOT_ALL), "")) };
+                    let (name, number) = (copy(name, language), number_of(name));
+                    let name = name.as_str().strip_suffix(number).map_or(name.as_str(), str::trim_end);
+                    let row = Row::new(Name(name), Action::press(say(RESTORE)));
+                    // What tells two copies of one day apart is never what a narrow display leaves out.
+                    let digits = number.trim_matches(['(', ')']);
+                    give(if number.is_empty() { row } else { row.detail(Detail::Text(Name(digits).into())) });
+                };
+                let list = List { count: self.rows(), selected: *selected, row: &row, empty: None };
+                to.view("backup", &View::new(say(BACKUP), Content::List(list)));
+            }
+            Screen::Save { .. } => {
+                to.view("backup.saving", &View { back: stop, ..View::new(say(BACKUP), Content::Loading(say(SAVING))) });
+            }
+            Screen::Saved => {
+                let content = message(Picture::Icon(Icon::Check), say(SAVED), say(IN_BACKUP));
+                to.view("backup.saved", &View { action: close, ..View::new(say(BACKUP), content) });
+            }
+            Screen::Unsaved => {
+                let content = message(Picture::Icon(Icon::Warning), say(NOT_SAVED), say(CHECK_CARD));
+                to.view("backup.not-saved", &View { action: close, ..View::new(say(BACKUP), content) });
+            }
+            Screen::AskRestore { name, selected } => {
+                let answers = [Action::press(say(common::KEEP)), Action::press(say(RESTORE)).commits()];
+                let copy = copy(name.as_str(), language);
+                let question = Question {
+                    icon: Icon::Settings,
+                    thing: Name(copy.as_str()),
+                    words: say(SAVED_FIRST),
+                    by: "",
+                    answers: &answers,
+                    selected: *selected,
+                };
+                to.view("backup.restore", &View::new(say(CHANGE_ALL), Content::Question(question)));
+            }
             Screen::Restore { .. } => {
                 let progress = Some(Progress::Unknown);
                 let (picture, heading) = (Picture::Icon(Icon::Settings), say(RESTORING));

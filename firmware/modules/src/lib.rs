@@ -129,9 +129,12 @@ parts! {
         1, "pins-wired.mod", |job| pins::perform_wired(job.work, job.ports.wired(job.change), job.held, job.permit.map(|permit| permit as &dyn Permit), job.stop, &job.tell);
     }
     Rfid, for<'p> RfidPorts<'p> {
-        0, "rfid.mod", |job| rfid::work(job.work, job.ports.with(job.permit), job.stop, &job.tell);
-        1, "rfid-copy.mod", |job| rfid::work_copying(job.work, job.ports.with(job.permit), job.stop, &job.tell);
-        2, "rfid-tools.mod", |job| rfid::work_tools(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        0, "rfid.mod", |job| rfid::read(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        1, "rfid-keep.mod", |job| rfid::keep(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        2, "rfid-copy.mod", |job| rfid::copy(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        3, "rfid-unlock.mod", |job| rfid::unlock(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        4, "rfid-type.mod", |job| rfid::type_in(job.work, job.ports.with(job.permit), job.stop, &job.tell);
+        5, "rfid-record.mod", |job| rfid::record(job.work, job.ports.with(job.permit), job.stop, &job.tell);
     }
     Subghz, for<'p> SubghzPorts<'p> {
         0, "subghz.mod", |job| subghz::begins(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
@@ -169,7 +172,7 @@ parts! {
     Update, for<'p> UpdatePorts<'p> {
         0, "update.mod", |job| ports::update::look(job);
         1, "update-install.mod", |job| ports::update::install(job);
-        2, "update-restore.mod", |job| ports::update::restore(job);
+        2, "update-backup.mod", |job| ports::update::backup(job);
         3, "update-repair.mod", |job| ports::update::repair(job);
     }
 }

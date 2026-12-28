@@ -11,7 +11,7 @@ use crate::Job;
 
 pub struct UpdatePorts<'p> {
     pub device: packages::Ports<'p>,
-    /// For all parts but the first one, which only looks. It takes as much memory as half of a part.
+    /// For the works that read a whole package or put something back. It takes as much memory as half of a part.
     pub space: Option<&'p mut Workspace>,
     /// The name of the program that asked. There is none when the person did it.
     pub program: Option<&'p str>,
@@ -39,9 +39,16 @@ pub(crate) async fn install(job: Job<'_, Update>) -> Ending {
     }
 }
 
-pub(crate) async fn restore(job: Job<'_, Update>) -> Ending {
-    let UpdatePorts { device, space: Some(space), program } = job.ports else { return NO_SPACE };
-    area::restore(job.work, device, asker(job.permit, program), space, job.stop, &job.tell).await
+pub(crate) async fn backup(job: Job<'_, Update>) -> Ending {
+    let UpdatePorts { device, space, program } = job.ports;
+    let asker = asker(job.permit, program);
+    match (job.work, space) {
+        (work @ Work::Restore { .. }, Some(space)) => {
+            area::restore(work, device, asker, space, job.stop, &job.tell).await
+        }
+        (Work::Restore { .. }, None) => NO_SPACE,
+        (work, _) => area::keep(work, device, asker, job.stop, &job.tell).await,
+    }
 }
 
 pub(crate) async fn repair(job: Job<'_, Update>) -> Ending {

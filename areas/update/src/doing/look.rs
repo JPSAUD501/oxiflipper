@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What only looks at the card, and the copy of the settings. It goes without a [`Workspace`](oxiflipper_update::Workspace).
+//! What only looks at the card. It goes without a [`Workspace`](oxiflipper_update::Workspace).
 
 use core::ops::ControlFlow;
 
@@ -13,11 +13,11 @@ use oxiflipper_packages::{
 use oxiflipper_packs::{PictureReader, Size, Slides};
 use oxiflipper_ports::{Stop, machine::Chip};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_storage::{Error, Info, Place as InFolder};
+use oxiflipper_storage::Error;
 use oxiflipper_ui::{Ending, Language, card_code};
 use oxiflipper_update::{Files as _, LAST};
 
-use super::{save, until};
+use super::until;
 use crate::work::{Found, ROWS, Work};
 
 pub async fn look(work: &Work, ports: Ports<'_>, asker: Asker<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
@@ -40,11 +40,6 @@ async fn begin(work: &Work, ports: Ports<'_>, tell: &Tell<'_, Found>) -> Result<
         }
         Work::Page { place, is_first, at, language } => {
             page(card, place, (*is_first, *at, *language), ports.machine.chip(), tell).await?;
-        }
-        Work::Backups => backups(card, tell).await?,
-        Work::Save { to } => {
-            let (place, bytes) = save(card, to.as_ref(), ports).await?;
-            tell.fact(Found::Saved { place, bytes }).await;
         }
         _ => return Err(ProblemCode::Unsupported),
     }
@@ -174,26 +169,4 @@ async fn picture(card: &mut OnCard<'_, '_>, path: &str, number: u8, tell: &Tell<
         tell.fact(Found::Rows(piece)).await;
     }
     Ok(slides.pictures)
-}
-
-async fn backups(card: &mut OnCard<'_, '_>, tell: &Tell<'_, Found>) -> Result<(), ProblemCode> {
-    let mut next = Some(InFolder::START);
-    while let Some(place) = next {
-        let mut found = None;
-        let mut each = |name: &str, info: Info| {
-            if found.is_some() {
-                return ControlFlow::Break(());
-            }
-            found = name.strip_suffix(".tar").filter(|_| !info.is_folder).and_then(Text::whole);
-            ControlFlow::Continue(())
-        };
-        next = match card.list("backup", place, &mut each).await {
-            Err(Error::NotFound) => None,
-            next => next.map_err(card_code)?,
-        };
-        if let Some(name) = found {
-            tell.fact(Found::Backup(name)).await;
-        }
-    }
-    Ok(())
 }

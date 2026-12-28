@@ -93,7 +93,10 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("pins-wired", Kind::Any),
     ("rfid", Kind::Hears125),
     ("rfid-copy", Kind::Hears125),
-    ("rfid-tools", Kind::Hears125),
+    ("rfid-keep", Kind::Any),
+    ("rfid-record", Kind::Hears125),
+    ("rfid-type", Kind::Any),
+    ("rfid-unlock", Kind::Hears125),
     ("scripts", Kind::Any),
     ("scripts-running", Kind::BesideScript),
     ("subghz", Kind::Any),
@@ -128,9 +131,9 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("subghz-teach", Kind::Any),
     ("subghz-trouble", Kind::Any),
     ("update", Kind::Any),
+    ("update-backup", Kind::Any),
     ("update-install", Kind::Any),
     ("update-repair", Kind::Any),
-    ("update-restore", Kind::Any),
 ];
 
 pub fn kind_of(name: &str) -> Kind {
@@ -139,7 +142,7 @@ pub fn kind_of(name: &str) -> Kind {
 
 /// The parts that are larger than that and still have to be cut. The loader has no room for one of them, so nobody gives
 /// a person an area that is in here. Whoever cuts one takes its name out.
-const TO_BE_CUT: &[&str] = &["files-errands", "files-jobs", "rfid", "rfid-copy", "rfid-tools"];
+const TO_BE_CUT: &[&str] = &["files-errands", "files-jobs"];
 
 pub fn is_to_be_cut(name: &str) -> bool {
     TO_BE_CUT.contains(&name)
