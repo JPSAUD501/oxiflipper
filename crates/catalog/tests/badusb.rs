@@ -27,6 +27,21 @@ use device::{Device, Held, System};
 
 const DEMO: &str = "/ext/badusb/demo.txt";
 
+/// All of it is another way than it comes.
+const SETTINGS: &[u8] = b"Filetype: Flipper BadUSB Settings File
+Version: 1
+layout: /ext/badusb/assets/layouts/pt-BR.kl
+interface: 1
+ble_bonding: false
+ble_pairing: 1
+ble_name: Teclado
+ble_mac: 11 22 33 44 55 C6
+usb_manuf: Acme
+usb_product: Board
+usb_vid: 12 34
+usb_pid: 56 78
+";
+
 /// What lives in a `static` of the firmware.
 struct Room {
     device: pretend::Device,
@@ -361,21 +376,37 @@ fn a_program_types_a_text_and_knows_what_would_stop_it() {
 
 #[test]
 fn the_settings_of_momentum_come_back_as_they_were() {
-    let file = b"Filetype: Flipper BadUSB Settings File
-Version: 1
-layout: /ext/badusb/assets/layouts/pt-BR.kl
-interface: 1
-ble_bonding: false
-ble_pairing: 1
-ble_name: Teclado
-ble_mac: 11 22 33 44 55 C6
-usb_manuf: Acme
-usb_product: Board
-usb_vid: 12 34
-usb_pid: 56 78
-";
-    let settings = InFile::read(file).expect("it is whole");
+    let settings = InFile::read(SETTINGS).expect("it is whole");
     assert_eq!(Options::of_settings(&settings).to_settings(), settings);
+}
+
+#[test]
+fn the_options_of_one_way_to_connect_go_back_to_how_they_came() {
+    let (changed, first) = (InFile::read(SETTINGS).expect("it is whole"), InFile::default());
+    let InFile { remembers, pairing, name, address, maker, product, numbers, .. } = first;
+    for (now, reset) in [
+        (InFile { is_bluetooth: false, ..changed }, InFile { is_bluetooth: false, maker, product, numbers, ..changed }),
+        (changed, InFile { remembers, pairing, name, address, ..changed }),
+    ] {
+        let room = Room::with(&[]);
+        let mut system = System::default();
+        system.options.badusb = Options::of_settings(&now);
+        let mut stage = Stage::new(&room);
+        stage.device = Device::new(system, Turn::Landscape, Language::English);
+        stage.device.shell.open("badusb.options", None).expect("it is there");
+        stage.wait(500);
+        // It is the last row, and it asks. The first answer keeps them.
+        stage.press(Key::Up);
+        for (answer, after) in [(None, now), (Some(Key::Down), reset)] {
+            stage.press(Key::Ok);
+            assert_eq!(stage.screen(), "badusb.reset");
+            stage.wait(1000);
+            answer.into_iter().chain([Key::Ok]).for_each(|key| stage.press(key));
+            stage.wait(500);
+            assert_eq!(stage.screen(), "badusb.options");
+            assert_eq!(stage.device.shell.app().options.badusb.to_settings(), after);
+        }
+    }
 }
 
 /// A script on the card, typed because a program asked for it.
