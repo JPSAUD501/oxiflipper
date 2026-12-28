@@ -3,15 +3,16 @@
 use core::{mem, ops::RangeInclusive};
 
 use oxiflipper_design::{Align, Area, Canvas, Drawing, Ink, LINE, Weight};
-use oxiflipper_packs::{Bubble, Size, Stood, Tail};
+use oxiflipper_packs::{Bubble, Form, Size, Stood, Tail};
 use oxiflipper_stays::Stays;
 
-use crate::{Paused, Piece};
+use crate::{Paused, Piece, camera::Camera};
 
 /// A picture of an animation, as it comes.
 #[derive(Clone, Stays)]
 pub struct Picture {
-    size: Option<Size>,
+    /// With how one holds the display for it, and whether it stays as it is on a dark display.
+    size: Option<(Size, Form, bool)>,
     dots: [u8; Size::MOST_BYTES],
 }
 
@@ -26,9 +27,9 @@ impl Picture {
         Self { size: None, dots: [0; Size::MOST_BYTES] }
     }
 
-    fn drawing(&self) -> Option<Drawing<'_>> {
-        let size = self.size?;
-        Drawing::of(size.width().into(), size.height().into(), &self.dots)
+    fn drawing(&self) -> Option<(Drawing<'_>, Form)> {
+        let (size, form, _) = self.size?;
+        Some((Drawing::of(size.width().into(), size.height().into(), &self.dots)?, form))
     }
 }
 
@@ -41,6 +42,9 @@ pub struct Act {
     speaks: bool,
     /// The one that plays, and where it is.
     plays: Option<Paused>,
+    /// How many times its picture changed, up to 2.
+    changes: u8,
+    camera: Camera,
 }
 
 impl Default for Act {
@@ -54,24 +58,27 @@ impl Act {
     const TAIL: i32 = 4;
 
     pub const fn new() -> Self {
-        Self { shown: Picture::new(), bubble: None, speaks: false, plays: None }
+        Self { shown: Picture::new(), bubble: None, speaks: false, plays: None, changes: 0, camera: Camera::NONE }
     }
 
     /// As a new one. The dots of its picture may stay, because without a size nobody looks at them.
     pub fn clear(&mut self) {
         self.shown.size = None;
-        (self.bubble, self.speaks, self.plays) = (None, false, None);
+        self.bubble = None;
+        (self.speaks, self.plays, self.changes, self.camera) = (false, None, 0, Camera::NONE);
     }
 
     /// Whether another picture shows now. `next` is the same one from the beginning of a [`play`](crate::play) to its end.
     pub fn hear(&mut self, piece: Piece, next: &mut Picture) -> bool {
         match piece {
-            Piece::Begins(name) => self.plays = Some(Paused { name, stood: Stood::default() }),
+            Piece::Begins(name) => {
+                (self.plays, self.changes) = (Some(Paused { name, stood: Stood::default() }), 0);
+            }
             Piece::Stands => {
                 self.clear();
                 return true;
             }
-            Piece::Size(size) => next.size = Some(size),
+            Piece::Size { size, form, stays } => next.size = Some((size, form, stays)),
             Piece::Dots { at, dots } => {
                 let from = usize::from(at) * Piece::DOTS;
                 if let Some(place) = next.dots.get_mut(from..from + Piece::DOTS) {
@@ -82,6 +89,7 @@ impl Act {
             Piece::Shows { is_other, speaks, stood } => {
                 if is_other {
                     mem::swap(&mut self.shown, next);
+                    self.aim(next);
                 }
                 self.speaks = speaks;
                 if let Some(plays) = &mut self.plays {
@@ -108,35 +116,35 @@ impl Act {
         self.bubble.as_ref().filter(|_| self.speaks).map(|bubble| bubble.text.as_str())
     }
 
-    /// The picture stands on the lower edge, where its author put it, and a bubble goes over it. Held upright there is only
-    /// room for half of it, so it is drawn at half its size, with the words below.
-    pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        let Some(picture) = self.shown.drawing() else { return };
-        if !canvas.is_portrait() {
-            canvas.draw(&picture, 0, canvas.height() - picture.height());
-            if let Some(bubble) = self.bubble.as_ref().filter(|_| self.speaks) {
-                balloon(canvas, bubble.x.into(), bubble.y.into(), bubble.text.as_str(), bubble.tail);
-            }
-            return;
-        }
-        let place = canvas.area().center(picture.width() / 2, picture.height() / 2);
-        half(canvas, &picture, place.x, place.y);
-        let top = place.bottom() + 4;
-        let below = Area { y: top, height: (canvas.height() - top).max(0), ..canvas.area() };
-        if let Some(words) = self.says() {
-            canvas.write_lines(oxiflipper_design::Name(words), below, Align::Center, Weight::Regular);
-        }
+    /// The first picture says where there is something, and the second one what moves. After that the camera stays.
+    fn aim(&mut self, had: &Picture) {
+        let Some((picture, Form::Wide)) = self.shown.drawing() else { return };
+        let before = match self.changes {
+            0 => None,
+            1 => had.drawing(),
+            _ => return,
+        };
+        self.camera = Camera::new(&picture, before.map(|(before, _)| before).as_ref());
+        self.changes += 1;
     }
-}
 
-/// A dot is dark when half of the four that it stands for are.
-fn half(canvas: &mut Canvas<'_>, picture: &Drawing<'_>, x: i32, y: i32) {
-    for row in 0..picture.height() / 2 {
-        for column in 0..picture.width() / 2 {
-            let is_dark = |(dx, dy): &(i32, i32)| picture.is_dark(2 * column + dx, 2 * row + dy);
-            if [(0, 0), (1, 0), (0, 1), (1, 1)].iter().filter(|dot| is_dark(dot)).count() >= 2 {
-                canvas.dot(x + column, y + row, Ink::Dark);
-            }
+    /// The picture stands on the lower edge, where its author put it, and a bubble goes over it.
+    pub fn draw(&self, canvas: &mut Canvas<'_>) {
+        let Some((picture, form)) = self.shown.drawing() else { return };
+        let stays = self.shown.size.is_some_and(|(_, _, stays)| stays);
+        match (form, canvas.is_portrait()) {
+            (Form::Wide, true) => return self.camera.draw(canvas, &picture, stays, self.says()),
+            // The person turned the display just now, and the other pictures are on their way.
+            (Form::Upright, false) => return,
+            (Form::Wide, false) | (Form::Upright, true) => {}
+        }
+        let top = canvas.height() - picture.height();
+        canvas.draw(&picture, 0, top);
+        if stays {
+            canvas.part(Area::new(0, top, picture.width(), picture.height())).keep();
+        }
+        if let Some(bubble) = self.bubble.as_ref().filter(|_| self.speaks) {
+            balloon(canvas, bubble.x.into(), bubble.y.into(), bubble.text.as_str(), bubble.tail);
         }
     }
 }
@@ -144,13 +152,27 @@ fn half(canvas: &mut Canvas<'_>, picture: &Drawing<'_>, x: i32, y: i32) {
 /// What the dolphin says, in a bubble with its corner at this place. One that would leave the display moves back into it,
 /// because our letters are not as wide as those that the animation was made with.
 pub fn balloon(canvas: &mut Canvas<'_>, x: i32, y: i32, text: &str, tail: Option<Tail>) {
-    let (width, height) = balloon_size(text);
+    speak(canvas, (x, y), text.lines(), tail);
+}
+
+/// How much of the display such a bubble takes, without its corner.
+pub fn balloon_size(text: &str) -> (i32, i32) {
+    size_of(text.lines())
+}
+
+pub(crate) fn speak<'a>(
+    canvas: &mut Canvas<'_>,
+    (x, y): (i32, i32),
+    lines: impl Iterator<Item = &'a str> + Clone,
+    tail: Option<Tail>,
+) {
+    let (width, height) = size_of(lines.clone());
     let x = x.min(canvas.width() - width).max(0);
     let y = y.min(canvas.height() - height).max(0);
     let frame = Area::new(x, y, width, height);
     canvas.fill(frame, Ink::Clear);
     canvas.outline(frame);
-    for (line, at) in text.lines().zip(0..) {
+    for (line, at) in lines.zip(0..) {
         canvas.write(line, x + 4, y + 4 + at * LINE, Align::Left, Weight::Regular);
     }
     if let Some(tail) = tail {
@@ -158,10 +180,9 @@ pub fn balloon(canvas: &mut Canvas<'_>, x: i32, y: i32, text: &str, tail: Option
     }
 }
 
-/// How much of the display such a bubble takes, without its corner.
-pub fn balloon_size(text: &str) -> (i32, i32) {
-    let widest = text.lines().map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
-    (widest + 8, text.lines().count() as i32 * LINE + 4)
+pub(crate) fn size_of<'a>(lines: impl Iterator<Item = &'a str> + Clone) -> (i32, i32) {
+    let widest = lines.clone().map(|line| Weight::Regular.width(line)).max().unwrap_or(0);
+    (widest + 8, lines.count() as i32 * LINE + 4)
 }
 
 /// Where the point is on its side, which way it comes out, the steps along the side, and how far each of them still does.

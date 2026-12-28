@@ -88,14 +88,14 @@ impl<const BYTES: usize> Text<BYTES> {
     /// As much of a text as there is room for.
     pub fn of(text: &str) -> Self {
         let mut line = Self::default();
-        text.chars().all(|character| line.push(character));
+        line.push_start(text);
         line
     }
 
     /// All of a text, or none of it when there is no room. Half of the name of a file is another file.
     pub fn whole(text: &str) -> Option<Self> {
         let mut line = Self::default();
-        text.chars().all(|character| line.push(character)).then_some(line)
+        line.push_all(text).then_some(line)
     }
 
     /// Whether there was room for it.
@@ -103,6 +103,20 @@ impl<const BYTES: usize> Text<BYTES> {
         let end = self.length + character.len_utf8();
         let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
         character.encode_utf8(room);
+        self.length = end;
+        true
+    }
+
+    /// As much of a text as there is room for. Says whether that is all of it.
+    fn push_start(&mut self, text: &str) -> bool {
+        self.push_all(text) || text.chars().all(|character| self.push(character))
+    }
+
+    /// All of a text, or none of it when there is no room.
+    pub(crate) fn push_all(&mut self, text: &str) -> bool {
+        let end = self.length + text.len();
+        let Some(room) = self.bytes.get_mut(self.length..end) else { return false };
+        room.copy_from_slice(text.as_bytes());
         self.length = end;
         true
     }
@@ -171,7 +185,7 @@ impl<const BYTES: usize> fmt::Debug for Text<BYTES> {
 
 impl<const BYTES: usize> fmt::Write for Text<BYTES> {
     fn write_str(&mut self, text: &str) -> fmt::Result {
-        if text.chars().all(|character| self.push(character)) { Ok(()) } else { Err(fmt::Error) }
+        if self.push_start(text) { Ok(()) } else { Err(fmt::Error) }
     }
 }
 

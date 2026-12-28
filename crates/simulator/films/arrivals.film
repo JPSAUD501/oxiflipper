@@ -1,0 +1,20 @@
+# What comes by itself: the alarm, a battery that is almost empty, and the cable.
+time 07:00
+wait 100
+film
+wait 600
+comes alarm
+screen home.alarm
+wait 3000
+press ok
+screen home.favorites
+wait 900
+battery 9
+comes battery-low
+wait 2000
+press ok
+wait 900
+cable in
+wait 2000
+cable out
+wait 1200

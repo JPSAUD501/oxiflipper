@@ -4,14 +4,18 @@
 
 use std::{error::Error, path::Path};
 
-use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Turn, Weight};
-use oxiflipper_gallery::{EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PIECES, Pose, SCREENS, SHAPES};
+use oxiflipper_design::{Align, Canvas, Fit, Frame, Icon, Moment, Motion, Turn, Weight};
+use oxiflipper_gallery::{
+    ACTS, EXTREMES, Extreme, Gallery, MOTIONS, MOVING, PASSAGES, PICTURES, PIECES, Pose, SCENES, SCREENS, SHAPES,
+};
 use oxiflipper_ui::Language;
 
 use oxiflipper_pictures::Sheet;
 
 /// How many pictures there are of each thing that moves.
 const MOMENTS: usize = 10;
+/// The same for what the dolphin does, after the first one.
+const OF_AN_ACT: u32 = 15;
 
 /// Draws them, and refuses a screen with words that cannot be read.
 pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
@@ -46,6 +50,43 @@ pub fn write(folder: &Path) -> Result<(), Box<dyn Error>> {
             }
         }
         Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("motion.{name}.png")))?;
+        // What is on its way is no screen to read.
+        let film = |language| PASSAGES.iter().flat_map(move |passage| passage.film(Gallery::new(turn, language)));
+        let frames = film(Language::English).collect::<Vec<_>>();
+        Sheet { scale: 2, columns: PICTURES, turn }.save(&frames, &folder.join(format!("passages.{name}.png")))?;
+        let mut frames = Vec::new();
+        for played in SCENES {
+            for language in [Language::Portuguese, Language::English] {
+                let ages = (0..MOMENTS as u32).map(|at| at * played.apart);
+                let scene = played.draw(turn, language, Motion::Full, ages);
+                for frame in &scene {
+                    check(&format!("{} in {name}, as it goes on", played.name), frame, Fit::Whole)?;
+                }
+                if language == Language::English {
+                    frames.extend(scene);
+                }
+            }
+        }
+        Sheet { scale: 2, columns: MOMENTS, turn }.save(&frames, &folder.join(format!("scenes.{name}.png")))?;
+        let mut frames = Vec::new();
+        for (act, lasts, draw) in ACTS {
+            for moment in 0..=OF_AN_ACT {
+                let age = lasts * moment / OF_AN_ACT;
+                let mut frame = Frame::new();
+                draw(
+                    &mut Canvas::new(
+                        &mut frame,
+                        turn,
+                        Moment { now: age, age, motion: Motion::Full, ..Moment::default() },
+                    ),
+                    Language::English,
+                );
+                check(&format!("{act} in {name}, after {age} ms"), &frame, Fit::Shortened)?;
+                frames.push(frame);
+            }
+        }
+        Sheet { scale: 2, columns: OF_AN_ACT as usize + 1, turn }
+            .save(&frames, &folder.join(format!("acts.{name}.png")))?;
     }
     let sketch = |draw: fn(&mut Canvas<'_>), time: u32| {
         let mut frame = Frame::new();

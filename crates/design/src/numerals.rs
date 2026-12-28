@@ -380,6 +380,17 @@ pub(crate) enum Size {
 const PARTS: [char; 2] = [':', ' '];
 
 impl Size {
+    /// For a number that stays on one line.
+    pub fn on_a_line(text: &str, width: i32, height: i32) -> Self {
+        let (wide, tall) = Self::Double.of(text);
+        if wide <= width && tall <= height { Self::Double } else { Self::Plain }
+    }
+
+    /// How many times as large as [`Self::Plain`] a digit is.
+    pub const fn times(self) -> i32 {
+        if let Self::Plain = self { 1 } else { 2 }
+    }
+
     pub fn for_room(text: &str, width: i32, height: i32) -> Self {
         let fits = |size: &Self| {
             let (wide, tall) = size.of(text);

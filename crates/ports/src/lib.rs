@@ -41,7 +41,7 @@ pub mod log;
 pub mod machine;
 pub mod mods;
 mod near;
-pub mod packets;
+mod packets;
 pub mod parts;
 mod person;
 mod radio;
@@ -78,9 +78,9 @@ pub use links::{
 };
 pub use log::Log;
 pub use near::{Guise, Near, NearFault};
-pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, Unheard};
+pub use packets::{Exchange, LONGEST_PACKET, Packet, Packets, RadioGone, Unheard};
 pub use person::{Battery, Charge, Person, Sign};
-pub use radio::{Antenna, Band, Barred, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
+pub use radio::{Antenna, Band, Barred, Copies, Limits, Meter, Radio, Region, Tuning, Untuned, Used};
 pub use random::{NoneLeft, Pool, Random};
 pub use reader::{AtDoor, DoorCode, DoorNews, DoorReader, Unread};
 pub use serial::{

@@ -3,7 +3,7 @@
 //! What the lock gives to whoever has the memory and the link: what is to be kept, what is to be erased, and whether it
 //! is locked. What the person sees of it is in [`lock`](crate::lock).
 
-use oxiflipper_design::Signal;
+use oxiflipper_design::{Cue, Signal};
 
 use super::Shell;
 use crate::{
@@ -83,7 +83,7 @@ impl<A: App> Shell<A> {
         self.is_stale = true;
         if self.settings.tries.is_checking() {
             self.settings.tries.was_counted(is_kept);
-            self.say_once(Some(Signal::Failed.pattern()));
+            self.cue(Cue::Wrong);
             if let Some(locked) = &mut self.locked {
                 locked.refuses();
             }

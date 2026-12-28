@@ -66,6 +66,14 @@ impl Waves {
     }
 }
 
+/// The low and the high part of an entry of [`Waves`] that count microseconds on a pin that is low at rest, for whoever
+/// wants to hear what went out.
+pub fn low_and_high(entry: Entry) -> [Pulse; 2] {
+    let length = entry.time.saturating_add(1);
+    let low = entry.pin.min(length);
+    [Pulse::low(low), Pulse::high(length - low)]
+}
+
 impl Plan for Waves {
     fn ahead(&self) -> u32 {
         0

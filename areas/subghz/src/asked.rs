@@ -37,6 +37,7 @@ const LISTENING: Both = Both("Listening", "Ouvindo");
 const RECORDING: Both = Both("Recording", "Gravando");
 const RECORDED: Both = Both("Recorded", "Gravado");
 const READ: Both = Both("Read", "Lido");
+const NOTHING_HEARD: Both = Both("Nothing heard", "Nada ouvido");
 
 pub(crate) const OPERATIONS: &[Operation] = &[
     Operation::SignalSend,
@@ -126,7 +127,7 @@ impl Subghz {
         self.radio = Radio::of(options);
         let (asked, path) = match request {
             Request::SignalSend(request) if const { has::<C>(Group::ToSend) } => {
-                self.which = Which::named(request.button).ok_or(ProblemCode::NotFound)?;
+                self.which = crate::work::button(request.button).ok_or(ProblemCode::NotFound)?;
                 let times = (!request.is_held).then(|| NonZeroU32::new(request.times).unwrap_or(NonZeroU32::MIN));
                 (Asked::Send { times }, request.path)
             }
@@ -398,19 +399,19 @@ impl Subghz {
                 return self.did_not_open(&What::File(self.path.clone()), code);
             }
             Asked::Send { .. } | Asked::Tell { .. } => Problem::sending(why, code),
-            Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why),
+            Asked::Listen | Asked::Find | Asked::Repeat | Asked::Status => Problem::radio(why, code),
             Asked::Record { .. } | Asked::Keep { .. } if why.is_some_and(|why| !matches!(why, Why::Fault(_))) => {
-                Problem::radio(why)
+                Problem::radio(why, code)
             }
             Asked::Record { .. } | Asked::Keep { .. } | Asked::Save | Asked::Encrypt { .. } => {
                 Problem::file(words::NOT_SAVED, code)
             }
             Asked::Create { .. } => Problem::making(words::NOT_SAVED, why, code),
-            Asked::Edit => Problem::making(words::NOTHING_CHANGED, why, code),
-            Asked::Frequencies(_) => Problem::file(words::NOTHING_CHANGED, code),
+            Asked::Edit => Problem::making(words::NOT_SAVED, why, code),
+            Asked::Frequencies(_) => Problem::file(words::NOT_SAVED, code),
             Asked::Kinds(_) | Asked::Region => Problem::file(words::DOES_NOT_OPEN, code),
         };
-        self.fail_instead(problem)
+        self.fail_instead(problem.told())
     }
 
     /// Puts what the screen does not have in one piece together, as the program gets it.
@@ -726,7 +727,7 @@ impl Subghz {
                 let said = match asked {
                     Asked::Send { .. } | Asked::Tell { .. } | Asked::Repeat => sight.say(words::SENT),
                     Asked::Listen => self.signal().map_or(sight.say(READ), |signal| signal.protocol),
-                    Asked::Find => found.as_ref().map_or(sight.say(finder::NOTHING_YET), Line::as_str),
+                    Asked::Find => found.as_ref().map_or(sight.say(NOTHING_HEARD), Line::as_str),
                     Asked::Facts
                     | Asked::Decode { .. }
                     | Asked::Frequencies(None)
@@ -742,7 +743,8 @@ impl Subghz {
                     | Asked::Create { .. }
                     | Asked::Encrypt { .. } => sight.say(words::SAVED),
                 };
-                message(Picture::Icon(Icon::Check), said, None)
+                let is_nothing = asked == Asked::Find && found.is_none();
+                message(Picture::Icon(if is_nothing { Icon::Info } else { Icon::Check }), said, None)
             }
             _ => return,
         };

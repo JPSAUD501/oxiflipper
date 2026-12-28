@@ -4,7 +4,8 @@
 
 use oxiflipper_design::{
     Action, Alphabet, Axis, Canvas, Commands, Content, Detail, Details, Fact, Icon, Journey, Key, Keyboard, Line, List,
-    Message, Moment, Name, NamesRead, Pad, Picture, Progress, Question, Row, Scroll, Side, Touch, Turn, Value, View,
+    Message, Moment, Motion, Name, NamesRead, Pad, Past, Picture, Progress, Question, Row, Scroll, Side, Touch, Turn,
+    Value, View,
     system::{Passcode, Prompt, Who},
 };
 use oxiflipper_ui::{Change, Language, settings::LockAfter};
@@ -239,14 +240,12 @@ pub const SCREENS: &[Pose] = &[
 ];
 
 /// How it begins, and how long there is from one picture of it to the next, in milliseconds.
-type Motion = (&'static str, fn(Gallery) -> Gallery, u32);
+type Moves = (&'static str, fn(Gallery) -> Gallery, u32);
 
 /// Everything that moves.
-pub const MOTIONS: &[Motion] = &[
+pub const MOTIONS: &[Moves] = &[
     ("start", started, 160),
     ("off", |gallery| gallery.hold(Key::Back).press(&[Key::Up]).hold(Key::Ok), 80),
-    ("cover-down", |gallery| gallery.after(100).locked(), 80),
-    ("cover-up", |gallery| gallery.locked().press(&[Key::Back]).press(&PASSCODE), 80),
     ("dolphin", |gallery| gallery.show(Screen::Welcome), 80),
     ("done", |gallery| gallery.show(Screen::Saved { about: About::Thing(BADGE), is_new: true }), 80),
     ("failed", |gallery| gallery.show(Screen::Moved), 80),
@@ -281,6 +280,8 @@ const fn after(age: u32) -> Moment {
         hides_hold: false,
         too_early: [false; 6],
         armed: None,
+        motion: Motion::Less,
+        past: Past::NOTHING,
     }
 }
 
@@ -609,7 +610,7 @@ pub const EXTREMES: &[Extreme] = &[
     ("passcode-ten", START, |canvas, language| {
         let hint = say(language, "Wrong. Wait 240 s", "Errado. Espere 240 s");
         let heading = say(language, "Passcode", "Código");
-        Passcode { heading, length: 10, given: 7, last: None, refused_for: None, hint }.draw(canvas);
+        Passcode { heading, length: 10, given: 7, last: None, refused_for: None, waits: 0, hint }.draw(canvas);
     }),
 ];
 

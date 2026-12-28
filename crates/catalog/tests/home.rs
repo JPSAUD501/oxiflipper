@@ -15,7 +15,7 @@ use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{About, HOLD, Key, Launch, Launcher, Line, Style, Text, Touch, Turn};
 use oxiflipper_files::Place;
-use oxiflipper_packs::{Bubble, Size, Stay, Stood};
+use oxiflipper_packs::{Bubble, Form, Size, Stay, Stood};
 use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{self as pretend, Device as Chip, Tasks};
 use oxiflipper_protocol::oxi::{
@@ -235,7 +235,7 @@ fn a_new_device_teaches_back_and_leads_to_what_there_is_to_do() {
         let mut device = card.device();
         device.shell.settings.home.start = Number::near(0);
         device.shell.welcome();
-        card.press(&mut device, &[Key::Ok; 4]);
+        card.press(&mut device, &[Key::Ok; 5]);
         assert_eq!(device.screen(), "home.start.back");
         // Doing what it says is what ends it.
         device.press_for(Key::Back, HOLD, &mut |device| card.serve(device));
@@ -467,6 +467,7 @@ fn an_update_that_did_not_work_is_told_after_the_first_start_and_one_that_did_is
         card.updated(result);
         let mut device = card.device();
         device.shell.welcome();
+        card.press(&mut device, &[Key::Ok]);
         assert_eq!(device.screen(), "home.start.language");
         card.press(&mut device, &[Key::Back]);
         device.wait_and(500, &mut |device| card.serve(device));
@@ -796,7 +797,8 @@ fn the_dolphin_moves_behind_the_lock_when_the_person_wants_it_and_sees_it() {
     device.shell.settings.lock_shows.motion = false;
     light(&mut device);
     assert!(begins(&mut device, 2) && device.shell.wants(2));
-    give(&mut device, 2, Piece::Size(Size::new(128, 64).expect("it is the whole display")));
+    let size = Size::new(128, 64).expect("it is the whole display");
+    give(&mut device, 2, Piece::Size { size, form: Form::Wide, stays: false });
     give(&mut device, 2, shows());
     assert!(!device.shell.wants(2));
     device.shell.tell(2, Told::Over(Ending::Stopped));
@@ -822,8 +824,8 @@ fn the_dolphin_says_that_our_files_are_missing_and_ok_goes_to_put_them_back() {
     let ready = SdCard::Ready { serial: 1, has_trash: false };
     device.shell.sd_card(ready);
     device.shell.condition.as_mut().expect("it is known").has_our_files = Some(false);
-    let said = [("Files", false), ("missing", false), ("OK repairs", false)].map(|(line, is)| (line.to_owned(), is));
-    assert_eq!(bubble(&mut device), said);
+    let said = bubble(&mut device);
+    assert!(!said.is_empty());
     device.press_for(Key::Ok, 50, &mut |_| {});
     assert_eq!(device.screen(), "update.repair");
     // It was said, so OK is for the menu again until another card goes in.

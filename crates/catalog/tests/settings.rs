@@ -9,7 +9,7 @@ use std::rc::Rc;
 use oxiflipper_area_home as home;
 use oxiflipper_area_settings as settings;
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Color, Fit, HOLD, Key, Turn};
+use oxiflipper_design::{Color, Cue, Fit, HOLD, Key, Turn};
 use oxiflipper_ports::{
     Clock as _, Desk, Files, Slot, Stop,
     machine::{CardIs, Deed, Erase, Start, Trouble},
@@ -356,7 +356,7 @@ fn what_is_heard_or_felt_shows_itself_as_the_person_changes_it() {
         port.press(&[key]);
         port.device.shell.started().map(|pattern| (pattern.vibration, pattern.tones))
     };
-    assert_eq!(shows(&mut port, "Volume", Key::Left), Some((&[][..], &[(523, 80)][..])));
+    assert_eq!(shows(&mut port, "Volume", Key::Left), Some((&[][..], Cue::Loud.pattern().tones)));
     assert_eq!(shows(&mut port, "Keys vibrate", Key::Right), Some((&[13][..], &[][..])));
     assert_eq!(shows(&mut port, "Keys vibrate", Key::Right), Some((&[16][..], &[][..])));
     assert_eq!(shows(&mut port, "Vibration", Key::Ok), None, "it is off now");

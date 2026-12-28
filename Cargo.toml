@@ -5,14 +5,15 @@ resolver = "3"
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
     "firmware/program", "firmware/rescue", "firmware/script",
-    "tools/budget", "tools/bundle", "tools/crash", "tools/libraries", "tools/modules", "tools/oracle/compare",
-    "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/release", "tools/starter",
+    "tools/budget", "tools/bundle", "tools/crash", "tools/dolphin", "tools/libraries", "tools/modules",
+    "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/release",
+    "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
-    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/libraries",
-    "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi",
-    "tools/release", "tools/starter",
+    "apps/*", "areas/*", "crates/*", "protocols/*", "tools/budget", "tools/bundle", "tools/crash", "tools/dolphin",
+    "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder",
+    "tools/oxi", "tools/release", "tools/starter",
 ]
 
 [workspace.package]
@@ -84,10 +85,11 @@ oxiflipper-synth = { path = "crates/synth" }
 oxiflipper-table = { path = "crates/table" }
 oxiflipper-tags = { path = "crates/tags" }
 oxiflipper-terminal = { path = "crates/terminal" }
-oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-theme = { path = "crates/theme" }
+oxiflipper-themes = { path = "crates/themes" }
 oxiflipper-timepiece = { path = "crates/timepiece" }
 oxiflipper-tones = { path = "crates/tones" }
+oxiflipper-transmit = { path = "crates/transmit" }
 oxiflipper-trash = { path = "crates/trash" }
 oxiflipper-tunes = { path = "crates/tunes" }
 oxiflipper-turns = { path = "crates/turns" }
@@ -142,79 +144,31 @@ opt-level = 0
 [profile.dev.package.oxiflipper-oxi]
 opt-level = 0
 
-# Size decides what fits beside the radio stack.
+# Size decides what fits beside the radio stack. Nearly everything waits for a person, a card or a radio, whose moments the
+# hardware keeps. What is drawn does not wait, so its innermost loops are written for it (scripts/pictures-test).
 [profile.release]
-opt-level = "s"
+opt-level = "z"
 lto = "fat"
 codegen-units = 1
 debug = 2
 
-# Scripts wait for people and for radios, and the engine is one of the largest pieces.
-[profile.release.package.oxiflipper-script]
-opt-level = "z"
-
-# Only scripts have it, for the curves of `Math`.
-[profile.release.package.libm]
-opt-level = "z"
-
-# It hears a pulse every few hundred microseconds, and there are more than fifty protocols to come.
-[profile.release.package.oxiflipper-subghz]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-codes]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-weather]
-opt-level = "z"
-
-# It has milliseconds for each decision.
-[profile.release.package.oxiflipper-second-core]
-opt-level = "z"
-
-# It is asked once at the start, and then a few times in an hour.
-[profile.release.package.oxiflipper-kept]
-opt-level = "z"
-
-# It goes through a theme when the person chooses one, and once at the start.
-[profile.release.package.oxiflipper-theme]
-opt-level = "z"
-
-# Its sums are done in pieces, so they may take longer. The library of the curve is smaller and faster this way.
-[profile.release.package.oxiflipper-flipbip]
-opt-level = "z"
-
-[profile.release.package.k256]
-opt-level = "z"
-
-# For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
-# code takes a sixth less. What is only for a debugger would make the library ten times as large.
+# For the library that `cargo apps` links every package from. All of an app is in memory while it is open. What is only for a
+# debugger would make the library ten times as large.
 [profile.apps]
 inherits = "release"
 debug = false
-opt-level = "z"
 
-# They wait for the card or for a person, whatever they do.
-[profile.release.package.oxiflipper-sandbox]
-opt-level = "z"
-
-[profile.release.package.oxiflipper-trash]
-opt-level = "z"
 # The program for a computer, as a person downloads it.
 [profile.oxi]
 inherits = "release"
+opt-level = "s"
 debug = false
 strip = true
 
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]
 inherits = "release"
-opt-level = "z"
 
-# For the parts that are loaded from the card. They share the RAM with all that is open, and wait for a person.
+# For the parts that are loaded from the card. They share the RAM with all that is open.
 [profile.parts]
 inherits = "release"
-opt-level = "z"
-
-# The reader of scripts is there once for each language, so it is compiled where it is used, and that is here.
-[profile.release.package.oxiflipper-firmware-script]
-opt-level = "z"

@@ -205,8 +205,10 @@ fn flipper() -> (Flipper, Pretend) {
 }
 
 fn newer() -> BTreeMap<String, Vec<u8>> {
+    // Two pictures of eight dots.
+    let pictures = Some(b"hdgr\x01\x08\x01\x02\x02\0\0\xff\x02\0\0\x0f".to_vec());
     let news = [Some("A new snake.\n".to_owned()), None];
-    Parts { news, ..package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]) }.files()
+    Parts { news, pictures, ..package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]) }.files()
 }
 
 #[test]
@@ -217,15 +219,14 @@ fn a_person_installs_a_new_version_and_is_told_how_it_went() {
     let mut stage = Stage::new(&room);
     assert_eq!(stage.open("update"), "update.ready");
 
-    // Install, and that it may be of somebody that nobody knows.
     pretend.battery.set(Charge { percent: Some(10), is_charging: false });
-    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    stage.press(&[Key::Ok]);
     assert_eq!(stage.device.screen(), "update.battery");
     pretend.battery.set(Charge { percent: Some(10), is_charging: true });
     stage.wait(1_000);
     assert_eq!(stage.device.screen(), "update.ready");
     assert_eq!(pretend.machine.deeds(), []);
-    stage.press(&[Key::Ok, Key::Down, Key::Ok]);
+    stage.press(&[Key::Ok]);
     assert_eq!(stage.device.screen(), "update.install");
     assert_eq!(pretend.machine.deeds(), [Deed::Install]);
     assert_eq!(pretend.card.file(".fupdate").as_deref(), Some(NEW.as_bytes()));
@@ -237,7 +238,8 @@ fn a_person_installs_a_new_version_and_is_told_how_it_went() {
     let room = Room::new(&pretend);
     let mut stage = Stage::new(&room);
     assert_eq!(stage.open("update.done"), "update.done");
-    stage.press(&[Key::Down]);
+    // A sentence with a picture, and a picture alone. Neither key leaves before the last one was seen.
+    stage.press(&[Key::Ok, Key::Right, Key::Right, Key::Left, Key::Ok]);
     assert_eq!(stage.device.screen(), "update.news");
     assert_eq!(stage.ask(&Request::UpdateLast), Ending::Done);
     let JobFound::UpdateLast(last) = stage.found() else { panic!("it is about the last update") };

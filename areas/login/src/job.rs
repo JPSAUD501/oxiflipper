@@ -2,6 +2,8 @@
 
 //! Does what the screens want done, over the ports. Whoever has the drivers runs it, and it knows none of them.
 
+mod old_key;
+
 use core::future::poll_fn;
 use core::task::{Context, Poll};
 
@@ -65,7 +67,11 @@ pub async fn make(
         return tell.fact(Found::Broken(Broken::Chip)).await;
     }
     let start = if instead { Start::NewKey } else { Start::AsItIs };
-    if let Err(trouble) = Token::open(&mut OnCard(files), chip, start, seconds(clock.date()), room).await {
+    let mut card = OnCard(files);
+    if let Err(error) = card.bring_old_key().await {
+        return tell.fact(of(Trouble::Card(error))).await;
+    }
+    if let Err(trouble) = Token::open(&mut card, chip, start, seconds(clock.date()), room).await {
         tell.fact(of(trouble)).await;
     }
 }
@@ -110,6 +116,7 @@ async fn open(
     clock: &dyn Clock,
     room: &mut [u8],
 ) -> Result<(Token, Certificate), Found> {
+    card.bring_old_key().await.map_err(|error| of(Trouble::Card(error)))?;
     match u2f::Card::read(card, File::Key, &mut []).await {
         Err(error) => return Err(of(Trouble::Card(error))),
         Ok(None) => return Err(Found::NoKey),

@@ -6,7 +6,9 @@
 use crate::{
     action::{Action, ROW, draw_wait},
     canvas::{Area, Canvas},
+    feel::{self, Feel},
     frame::Ink,
+    glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
     letters::{ABOVE, Align, LINE, MORE, Name, Weight, more, number_of, started},
     line::{LONGEST, Line, Number, Text},
@@ -677,6 +679,13 @@ impl Keyboard {
         let mut area = canvas.area();
         let field = area.take_top(12).inset(1, 0);
         canvas.answer();
+        let at = match self.place {
+            Place::Letter { row, column } => 1 + row * 16 + column,
+            Place::Command(at) => 256 + at,
+            Place::Field => 512 + self.cursor,
+        };
+        *canvas.feels() =
+            Feel { at: Some(feel::Place { at, of: 0 }), typed: Some(self.text.count()), ..Feel::default() };
         let mut hint = self.held(words.all);
         if let Some(Held::Clear(all)) = &hint {
             canvas.aim(self.text());
@@ -710,6 +719,8 @@ impl Keyboard {
             self.action(words).iter().for_each(|save| _ = canvas.offer(save));
         }
         self.command_keys(&mut canvas.part(commands), words);
+        // Between two letters, or from them to a word beside them.
+        canvas.move_cursor();
     }
 
     /// The letters and, on Save, all of a text that the field has no room for: nobody keeps what they could not read. A
@@ -745,9 +756,15 @@ impl Keyboard {
             line.write_lines(name, place, Align::Left, Weight::Bold);
         }
 
+        /// How long the letter of a password that was just written is seen, in milliseconds.
+        const SEEN: u32 = 1000;
         let now = line.moment().now;
+        let left = self.new_letter.and_then(|then| SEEN.checked_sub(now.wrapping_sub(then))).filter(|left| *left > 0);
+        if let Some(left) = left.filter(|_| self.alphabet == Alphabet::Password) {
+            line.moves(left);
+        }
         let shown = |at: usize, letter: char| {
-            let is_new = at + 1 == self.cursor && self.new_letter.is_some_and(|then| now.wrapping_sub(then) <= 1000);
+            let is_new = at + 1 == self.cursor && left.is_some();
             match self.alphabet {
                 Alphabet::Password if !is_new => '•',
                 Alphabet::Exact if letter == ' ' && self.is_unseen(at) => '␣',
@@ -787,19 +804,32 @@ impl Keyboard {
                 break;
             }
             line.write(shown(at, letter).encode_utf8(&mut [0; 4]), x, 1, Align::Left, Weight::Regular);
+            if at + 1 == self.cursor
+                && let Some(then) = self.new_letter
+            {
+                // It comes up from the keys.
+                let under = line.lands(now.wrapping_sub(then)) * LINE / 256;
+                if under > 0 {
+                    line.again(Area::new(x, 0, width, LINE), |line| {
+                        let letter = shown(at, letter);
+                        line.write(letter.encode_utf8(&mut [0; 4]), x, 1 + under, Align::Left, Weight::Regular);
+                    });
+                }
+            }
             x += width;
         }
         if is_cut {
             line.write(MORE, x, 1, Align::Left, Weight::Regular);
         }
+        let caret = line.glide(Moves::Caret, dots + before, LANDS);
         if self.is_suggested {
             line.select(Area::new(0, 0, x, LINE));
         } else {
-            line.fill(Area::new(dots + before, 1, 1, 8), Ink::Dark);
+            line.fill(Area::new(caret, 1, 1, 8), Ink::Dark);
         }
         if self.place == Place::Field {
             // Arrows on both sides of the cursor would cover the letters, so the whole field is selected.
-            canvas.select(canvas.area().inset(1, 1));
+            canvas.select_cursor(canvas.area().inset(1, 1));
         }
         first == 0 && !is_cut
     }
@@ -949,7 +979,7 @@ impl Keyboard {
                 {
                     canvas.outline(key);
                 } else if canvas.moment().armed != Some(Key::Ok) {
-                    canvas.select(key);
+                    canvas.select_cursor(key);
                 }
             }
         }
@@ -969,7 +999,7 @@ fn key_cap(canvas: &mut Canvas<'_>, area: Area, letter: char, selected: bool) {
     let left = area.x + (area.width - own) / 2;
     write_key(canvas, letter.encode_utf8(&mut [0; 4]), own, left, area.y + 2, area.width - 2);
     if selected {
-        canvas.select(area);
+        canvas.select_cursor(area);
     }
 }
 

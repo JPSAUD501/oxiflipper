@@ -2,7 +2,8 @@
 
 //! One law, that changes while the device is on.
 
-use oxiflipper_cc1101::{Airtime, Damaged, Frequency, Law, Limits, Preset, Refusal, Region, Switches, Trouble};
+use oxiflipper_cc1101::{Airtime, Damaged, Frequency, Law, Preset, Refusal, Region, Switches, Trouble};
+use oxiflipper_ports::Limits;
 
 use crate::pretend::Bench;
 

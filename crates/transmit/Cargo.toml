@@ -1,0 +1,19 @@
+[package]
+name = "oxiflipper-transmit"
+description = "Sends a saved signal under 1 GHz, for whoever was asked to"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+publish.workspace = true
+
+[dependencies]
+oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
+oxiflipper-ports.workspace = true
+oxiflipper-signal.workspace = true
+oxiflipper-stays.workspace = true
+oxiflipper-storage.workspace = true
+
+[lints]
+workspace = true

@@ -1,0 +1,21 @@
+# Settings are changed, one of each kind.
+wait 600
+hold back 700
+press up ok
+screen settings
+wait 600
+press down x2 ok
+screen settings.lock
+wait 600
+press down right x2
+wait 600
+press down ok
+wait 600
+press back
+screen settings
+wait 300
+hold down 1200
+wait 600
+press back
+screen home.favorites
+wait 900

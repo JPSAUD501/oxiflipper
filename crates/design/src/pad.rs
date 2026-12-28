@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use crate::{
-    action::{Action, Aside, draw_wait, filled},
+    action::{Action, Aside, draw_wait},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
     keys::Key,
@@ -268,10 +268,9 @@ impl Pad<'_> {
             let words = Area { x: place.x + mark, width: widest, ..place };
             canvas.write_lines(held.label, words, Align::Left, Weight::Regular);
             held.draw(canvas, place.x, place.y - 2, false);
-            if held.is_filling(canvas) {
-                let width = filled(place.width + 4, canvas.moment().ok_down_for);
-                canvas.select(Area { x: place.x - 2, width, ..place });
-            }
+            let place = Area { x: place.x - 2, width: place.width + 4, ..place };
+            let full = canvas.filled(place.width, canvas.moment().ok_down_for);
+            canvas.fill_to(place, full);
         } else {
             draw_wait(canvas, Area { height: 7, ..place });
         }

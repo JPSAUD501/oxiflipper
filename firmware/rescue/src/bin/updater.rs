@@ -20,7 +20,7 @@ use oxiflipper_firmware_rescue::{
 use oxiflipper_rescue::{Flash, Mode, Notes, finish};
 use oxiflipper_storage::{Storage, sd::Card};
 use oxiflipper_update::{Device, End, Step, Workspace, has_firmware, run};
-use oxiflipper_updating::{ASKED, COPIED, Reader, Shows, further};
+use oxiflipper_updating::{ASKED, Reader, Rest, Shows};
 
 // Upstream keeps programs out of some addresses, and starts this one like that. This turns it off, before `cortex-m-rt`
 // fills the memory.
@@ -62,9 +62,14 @@ fn main() -> ! {
     let files = new_files(FILES);
     let mut chip = Chip::take();
     let device = Device { target: 7, end: chip.end(), options: options(), radio: None };
-    let mut face = Face::new(FRAME, if is_from_another { 0 } else { COPIED });
+    let mut face = Face::new(FRAME);
     loop {
-        face.reader = read_asked(files);
+        let (reader, begin) = read_asked(files);
+        face.reader = reader;
+        // Another firmware can leave the word of an older update there.
+        if !is_from_another {
+            face.begin = begin;
+        }
         face.go_on(Step::Package, 0);
         let mut tell = |step, done| face.go_on(step, done);
         match run(files, &mut chip, &device, folder, jump::myself(), WORK, &mut tell) {
@@ -106,9 +111,9 @@ struct Face {
     display: Display,
     frame: &'static mut Frame,
     reader: Reader,
-    /// Where the bar was when this began, and how far it came, in percent. It stays there while the same is done again
-    /// after a card was gone.
-    begin: u8,
+    /// Where the update was when this began, and how much of the rest is done, in percent. It stays there while the same
+    /// is done again after a card was gone.
+    begin: Rest,
     done: u8,
     /// What the last picture is about, and when it was drawn.
     shown: Option<(Step, u8)>,
@@ -124,10 +129,11 @@ impl Face {
     const STEP: u32 = 80;
 
     #[inline(never)]
-    fn new(frame: &'static mut MaybeUninit<Frame>, begin: u8) -> Self {
+    fn new(frame: &'static mut MaybeUninit<Frame>) -> Self {
         let frame = frame.write(Frame::new());
         let (light, display) = (Light::start(), Display::start());
-        Self { light, display, frame, reader: Reader::default(), begin, done: begin, shown: None, drawn: 0, age: 0 }
+        let (reader, begin) = (Reader::default(), Rest::default());
+        Self { light, display, frame, reader, begin, done: 0, shown: None, drawn: 0, age: 0 }
     }
 
     /// White while a loss of power would matter most, and purple for the rest.
@@ -136,10 +142,10 @@ impl Face {
         if self.shown.is_none_or(|(before, _)| color(before) != color(step)) {
             self.light.show(Some(color(step)));
         }
-        self.done = self.done.max(further(self.begin, done));
+        self.done = self.done.max(done);
         let is_due = clock::beats().wrapping_sub(self.drawn) > clock::beats_of(Self::PACE);
         if is_due || self.shown != Some((step, self.done)) {
-            self.draw(Shows::Going(step, self.done));
+            self.draw(Shows::Going(self.begin.further(self.done)));
             self.shown = Some((step, self.done));
         }
     }
@@ -162,13 +168,13 @@ impl Face {
 
 /// How the person reads, when the firmware of before left word of it.
 #[inline(never)]
-fn read_asked(files: &mut Files) -> Reader {
+fn read_asked(files: &mut Files) -> (Reader, Rest) {
     let mut text = [0; 512];
     let mut read = || {
         finish(files.mount()).ok()?;
         let mut file = finish(files.open(ASKED)).ok()?;
         let count = finish(files.read(&mut file, 0, &mut text)).ok()?;
-        Some(Reader::read(&text[..count]))
+        Some((Reader::read(&text[..count]), Rest::read(&text[..count])))
     };
     read().unwrap_or_default()
 }

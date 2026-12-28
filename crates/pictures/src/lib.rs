@@ -13,7 +13,7 @@ use oxiflipper_stage::Stage;
 
 mod sheet;
 
-pub use sheet::Sheet;
+pub use sheet::{APART, DOT, EDGE, LIT, PAPER, Sheet, is_dark};
 
 /// Draws every scene of an app, in both languages and in both ways to hold the device, with one picture for each. When
 /// words of a scene cannot be read whole, the error says which, and the pictures are there to see it.

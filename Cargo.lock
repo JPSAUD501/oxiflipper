@@ -2283,6 +2283,7 @@ dependencies = [
  "oxiflipper-protocol",
  "oxiflipper-signal",
  "oxiflipper-storage",
+ "oxiflipper-transmit",
  "oxiflipper-ui",
 ]
 
@@ -2295,6 +2296,7 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-modules",
  "oxiflipper-packages",
+ "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-protocol",
  "oxiflipper-storage",
@@ -2439,6 +2441,7 @@ dependencies = [
  "oxiflipper-modules",
  "oxiflipper-pack",
  "oxiflipper-rescue",
+ "oxiflipper-themes",
  "oxiflipper-update",
 ]
 
@@ -2576,6 +2579,7 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-theme",
  "oxiflipper-trash",
  "oxiflipper-type4",
  "oxiflipper-u2f",
@@ -2593,6 +2597,7 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "oxiflipper-golden",
+ "oxiflipper-ports",
  "oxiflipper-protocol",
 ]
 
@@ -2759,6 +2764,7 @@ dependencies = [
 name = "oxiflipper-design"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-design",
  "oxiflipper-golden",
  "oxiflipper-stays",
 ]
@@ -2784,6 +2790,17 @@ version = "0.1.0"
 dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
+]
+
+[[package]]
+name = "oxiflipper-dolphin"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-animations",
+ "oxiflipper-design",
+ "oxiflipper-gallery",
+ "oxiflipper-ui",
+ "png",
 ]
 
 [[package]]
@@ -2939,6 +2956,7 @@ dependencies = [
  "oxiflipper-area-home",
  "oxiflipper-area-nfc",
  "oxiflipper-area-pins",
+ "oxiflipper-area-subghz",
  "oxiflipper-badusb",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
@@ -3943,6 +3961,7 @@ dependencies = [
  "oxiflipper-area-login",
  "oxiflipper-area-subghz",
  "oxiflipper-bluetooth",
+ "oxiflipper-cc1101",
  "oxiflipper-client",
  "oxiflipper-design",
  "oxiflipper-ears",
@@ -3951,6 +3970,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-kept",
  "oxiflipper-link",
  "oxiflipper-nfc",
  "oxiflipper-ports",
@@ -4263,17 +4283,46 @@ dependencies = [
 name = "oxiflipper-simulator"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-animations",
+ "oxiflipper-app",
  "oxiflipper-apps",
+ "oxiflipper-area-badusb",
+ "oxiflipper-area-files",
+ "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
+ "oxiflipper-area-infrared",
+ "oxiflipper-area-look",
+ "oxiflipper-area-rfid",
+ "oxiflipper-area-settings",
+ "oxiflipper-area-subghz",
+ "oxiflipper-area-update",
+ "oxiflipper-bundle",
  "oxiflipper-catalog",
+ "oxiflipper-codes",
  "oxiflipper-design",
+ "oxiflipper-ears",
  "oxiflipper-gallery",
+ "oxiflipper-ibutton",
+ "oxiflipper-infrared",
  "oxiflipper-kit",
+ "oxiflipper-packages",
+ "oxiflipper-parts",
  "oxiflipper-pictures",
+ "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
+ "oxiflipper-rescue",
+ "oxiflipper-rfid",
+ "oxiflipper-services",
+ "oxiflipper-shortcuts",
+ "oxiflipper-signal",
  "oxiflipper-stage",
+ "oxiflipper-storage",
+ "oxiflipper-subghz",
  "oxiflipper-ui",
+ "oxiflipper-update",
  "oxiflipper-updating",
+ "png",
 ]
 
 [[package]]
@@ -4580,7 +4629,6 @@ dependencies = [
  "oxiflipper-files",
  "oxiflipper-golden",
  "oxiflipper-hash",
- "oxiflipper-kept",
  "oxiflipper-packs",
  "oxiflipper-ports",
  "oxiflipper-pretend",
@@ -4647,6 +4695,18 @@ dependencies = [
  "sha1",
  "sha2",
  "zeroize",
+]
+
+[[package]]
+name = "oxiflipper-transmit"
+version = "0.1.0"
+dependencies = [
+ "oxiflipper-design",
+ "oxiflipper-files",
+ "oxiflipper-ports",
+ "oxiflipper-signal",
+ "oxiflipper-stays",
+ "oxiflipper-storage",
 ]
 
 [[package]]

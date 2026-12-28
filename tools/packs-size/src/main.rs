@@ -50,7 +50,7 @@ mod all {
 
     use oxiflipper_design::Icon;
     use oxiflipper_packs::{
-        Animation, AnimationReader, BUILT_IN, Bubble, BubbleReader, Card, Conditions, Draw, Font, Frame, Home, Letters,
+        Animation, AnimationReader, BUILT_IN, Bubble, BubbleReader, Card, Conditions, Draw, Font, Form, Frame, Home, Letters,
         ManifestReader, Moving, Notices, Pace, Path, PictureReader, Playing, Size, Slides, Spelling, Stay, Tally,
         icon_names, is_name, order, slide_length,
     };
@@ -105,8 +105,9 @@ mod all {
             Path::MovingIconPicture { pack: name, name, frame },
             Path::Letters { pack: name, letters: black_box(Letters::Bold) },
             Path::Manifest(home),
-            Path::Animation { home, name },
+            Path::Animation { home, name, form: Form::Upright },
             Path::AnimationPicture { home, name, frame },
+            Path::Together { home, name },
         ];
         let _ = paths.iter().try_for_each(|path| write!(Nowhere, "{}", black_box(path)));
         black_box((order(name, black_box("b")), icon_names(black_box(Icon::Radio))));

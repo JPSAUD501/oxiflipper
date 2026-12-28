@@ -1,0 +1,20 @@
+# A new version, from the question to the first look at home: what it brings, how long it takes, the updater, and the news.
+package Oxiflipper 0.2.0
+open update
+wait 2100
+film
+wait 1500
+screen update.ready
+press down
+wait 900
+press up
+wait 700
+press ok
+wait 1000
+screen update.going
+wait 21000
+screen home.news
+wait 1500
+press ok
+wait 1200
+screen home.favorites

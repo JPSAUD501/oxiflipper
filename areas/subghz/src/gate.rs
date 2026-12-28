@@ -15,6 +15,8 @@ const HOLD_TO_REPEAT: Both = Both("Hold to repeat", "Segure e repete");
 const ONCE: Both = Both("It sends it all once", "Envia tudo uma vez");
 const FROM_OUTSIDE: Both = Both("From the outside radio", "Pelo rádio externo");
 const MOVES: Both = Both("The counter moves", "O contador anda");
+/// The others, of a remote that has more than one.
+const BUTTONS: Both = Both("Buttons", "Botões");
 /// A whole word has no room beside an arrow of a display that lies down.
 const BUTTON: Both = Both("Btn", "Botão");
 
@@ -57,9 +59,14 @@ impl Subghz {
         Change::Moved.into()
     }
 
-    pub(crate) fn open_details(&mut self) -> Option<Step> {
-        self.facts()?;
-        let screen = if self.has_buttons() { Screen::Edit(About::File) } else { Screen::Details(About::File) };
+    /// An arrow in front of a gate. None while it sends.
+    pub(crate) fn turn_gate(&mut self, key: Key) -> Option<Step> {
+        self.facts().filter(|_| !self.way.top().sent.is_going())?;
+        let screen = match key {
+            Key::Down => Screen::Details(About::File),
+            Key::Right if self.has_buttons() => Screen::Buttons,
+            _ => return None,
+        };
         Some(self.go(screen))
     }
 
@@ -117,10 +124,11 @@ impl Subghz {
         let progress = (is_sending && is_recording).then_some(Progress::Known(self.samples.percent));
         let message = Message { picture, heading: sight.say(heading), body, progress };
         let action = Action::at_once(sight.say(common::SEND)).sends();
-        let more = if self.has_buttons() { words::MORE } else { common::DETAILS };
+        let rests = !is_sending && self.facts().is_some();
         let view = View {
             action: Some(action),
-            more: (!is_sending && self.facts().is_some()).then(|| sight.say(more)),
+            more: rests.then(|| sight.say(words::MORE)),
+            right: (rests && self.has_buttons()).then(|| Action::press(sight.say(BUTTONS))),
             back: (is_sending && is_recording).then(|| sight.say(common::STOP)),
             ..View::new(name, Content::Invite(message))
         };

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! What is done with the themes on the card: to list them, to look at all the files of one, and to write the
-//! [prepared file](crate::Header) beside it. Each of these can be dropped at any time, and then nothing has changed.
+//! [prepared file](Header) beside it. Each of these can be dropped at any time, and then nothing has changed.
 
 use core::{array, ops::ControlFlow};
 
@@ -9,22 +9,17 @@ use oxiflipper_app::Tell;
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_files::Place as TextPlace;
 use oxiflipper_packs::{
-    AnimationReader, BUILT_IN, Entry, Font, Frame, Letters, ManifestReader, Moving, Picture, PictureReader, Size,
-    Spelling, icon_names, is_name,
+    AnimationReader, BUILT_IN, Entry, Font, Form, Frame, Letters, ManifestReader, Moving, Picture, PictureReader, Size,
+    Spelling, TOGETHER, Together, UPRIGHT, icon_names, is_name,
 };
-use oxiflipper_ports::{Files, Folder, Path};
+use oxiflipper_ports::{Files, Path};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, File, Info, Place, Stamp};
+use oxiflipper_theme::{Block, Header, Kind, PREPARED, Summary, THEMES, ThemeName};
 use oxiflipper_trash::{Seen, Walk, join};
 use oxiflipper_ui::{Permit, card_code};
 
-use crate::{
-    Found, ThemeName,
-    theme::{Block, Header, Kind, PREPARED, Summary, Why},
-};
-
-pub(crate) const THEMES: Folder = Folder::new("asset_packs");
-const OLD_THEMES: Folder = Folder::new("dolphin_custom");
+use crate::{Found, theme::Why};
 
 /// How tall letters may be, in dots: a line of a screen has 10, and the large digits stand alone (Assumed, until a screen
 /// draws with them).
@@ -58,7 +53,7 @@ impl Default for Bench {
 struct Icons([Option<Kept>; Icon::ALL.len()]);
 
 #[derive(Clone, Copy)]
-pub(crate) struct Kept {
+struct Kept {
     /// One of [`icon_names`].
     name: &'static str,
     width: u8,
@@ -68,7 +63,7 @@ pub(crate) struct Kept {
 
 impl Kept {
     /// How much of a picture is kept, in dots each way. What is around that is cut, since our icons have 9.
-    pub(crate) const SIDE: u8 = 16;
+    const SIDE: u8 = 16;
     const BYTES: usize = Self::SIDE as usize * Self::SIDE as usize / 8;
 
     /// The middle of the picture.
@@ -134,7 +129,9 @@ enum Thing<'a> {
     /// The list of the animations.
     Manifest,
     Animation,
-    /// A file of one of the two before.
+    /// Its pictures for the display held upright. Without them, or when they are wrong, the others show.
+    Upright,
+    /// A file of one of the three before.
     Part,
     /// It is not of a theme, so nobody looks at it.
     Else,
@@ -163,7 +160,9 @@ impl<'a> Thing<'a> {
             ([Some(top @ "Icons"), Some(_), Some(_), None, _], true) => Self::Moving(&path[top.len() + 1..]),
             ([Some("Anims"), Some("manifest.txt"), None, ..], false) => Self::Manifest,
             ([Some("Anims"), Some(_), None, ..], true) => Self::Animation,
+            ([Some("Anims"), Some(_), Some(UPRIGHT), None, _], true) => Self::Upright,
             ([Some("Anims"), Some(_), Some(_), None, _], false)
+            | ([Some("Anims"), Some(_), Some(UPRIGHT), Some(_), None], false)
             | ([Some("Icons"), Some(_), Some(_), Some(_), None], false) => Self::Part,
             _ => Self::Else,
         }
@@ -390,9 +389,12 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
                 Thing::Icon(name) => self.icon(name, path).await?,
                 Thing::Moving(name) => self.moving(name, path).await?,
                 Thing::Animation => {
-                    if self.animation(path).await? {
+                    if self.animation(path, Form::Wide).await? {
                         self.summary.animations = self.summary.animations.saturating_add(1);
                     }
+                }
+                Thing::Upright => {
+                    self.animation(path, Form::Upright).await?;
                 }
                 Thing::Manifest => {
                     has_manifest = true;
@@ -574,15 +576,30 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         }
     }
 
+    /// One picture out of [`Together`]. When it is wrong the person hears of it by the name that it would have alone.
+    async fn frame_of(&mut self, file: &mut File, folder: &str, number: u8, size: Size) -> Result<bool, Error> {
+        let mut place = [0; Together::PLACE];
+        let count = self.files.read(file, Together::at(number), &mut place).await?;
+        let read = match Together::place(&place[..count]) {
+            Some(at) => self.picture(file, at, size, None).await?,
+            None => Err(Why::Missing),
+        };
+        if let Err(why) = read {
+            let name = Line::from_format(format_args!("{folder}/{}", Frame { number, spelling: Spelling::Short }));
+            self.is_wrong(name.as_str(), why).await;
+        }
+        Ok(read.is_ok())
+    }
+
     /// Says whether it can play. Without some of its bubbles it still can.
-    async fn animation(&mut self, folder: &str) -> Result<bool, Error> {
+    async fn animation(&mut self, folder: &str, form: Form) -> Result<bool, Error> {
         let Some(path) = join(folder, "meta.txt") else { return Ok(false) };
         let path = path.as_str();
         let Some(mut file) = self.open(path).await? else {
             self.is_wrong(path, Why::Missing).await;
             return Ok(false);
         };
-        let mut reader = AnimationReader::new();
+        let mut reader = AnimationReader::of(form);
         let mut is_damaged = false;
         let reading = self.files.read_text(&mut file, TextPlace::START, |part| {
             is_damaged |= reader.read(&part).is_err();
@@ -595,10 +612,22 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
             self.is_wrong(path, Why::Damaged).await;
         }
         let Some(animation) = animation else { return Ok(false) };
+        let mut together = None;
+        if form == Form::Upright {
+            let Some(path) = join(folder, TOGETHER) else { return Ok(false) };
+            together = self.open(path.as_str()).await?;
+            if together.is_none() {
+                self.is_wrong(path.as_str(), Why::Missing).await;
+                return Ok(false);
+            }
+        }
         let steps = usize::from(animation.passive()) + usize::from(animation.active());
         let mut is_whole = true;
         for number in (0..=u8::MAX).filter(|number| (0..steps).any(|step| animation.picture(step) == *number)) {
-            is_whole &= self.frame(folder, number, Spelling::Short, animation.size, None).await?.is_some();
+            is_whole &= match &mut together {
+                Some(file) => self.frame_of(file, folder, number, animation.size).await?,
+                None => self.frame(folder, number, Spelling::Short, animation.size, None).await?.is_some(),
+            };
         }
         Ok(is_whole)
     }
@@ -636,38 +665,4 @@ impl<'a, 'p, 't> Looking<'a, 'p, 't> {
         }
         Ok(())
     }
-}
-
-/// Themes were in another folder in the first versions of Momentum. Each comes to where they are now, unless there is one
-/// with that name. Whoever starts the card calls this, and the card has nothing half done if it is dropped.
-pub async fn move_old(files: &mut Files<'_>) -> Result<(), ProblemCode> {
-    let mut from = Some(Place::START);
-    while let Some(place) = from {
-        let mut name: Option<ThemeName> = None;
-        let listing = files.list(OLD_THEMES.itself(), place, |listed| {
-            if name.is_some() {
-                return ControlFlow::Break(());
-            }
-            if listed.info.is_folder && !listed.is_cut && is_name(listed.name) {
-                name = Text::whole(listed.name);
-            }
-            ControlFlow::Continue(())
-        });
-        from = match listing.await {
-            Ok(next) => next,
-            Err(Error::NotFound) => return Ok(()),
-            Err(error) => return Err(card_code(error)),
-        };
-        let Some(name) = name else { continue };
-        match files.make_folder(THEMES.itself()).await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(card_code(error)),
-        }
-        let moving = async { files.rename(OLD_THEMES.path(name.as_str())?, THEMES.path(name.as_str())?).await };
-        match moving.await {
-            Ok(()) | Err(Error::Exists) => {}
-            Err(error) => return Err(card_code(error)),
-        }
-    }
-    Ok(())
 }

@@ -1,0 +1,11 @@
+# It is held another way, and back.
+wait 600
+hold back 700
+screen quick
+wait 400
+press down x3 ok
+wait 1200
+hold back 700
+wait 400
+press down x3 ok
+wait 1200

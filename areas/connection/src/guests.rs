@@ -5,7 +5,7 @@
 //! screen.
 
 use oxiflipper_design::{
-    Action, Content, Icon, Label, Message, Name, Picture, Progress, Question, Signal, Text, View,
+    Action, Content, Cue, Icon, Label, Message, Name, Picture, Progress, Question, Signal, Text, View,
     system::{Prompt, Who},
 };
 use oxiflipper_ports::LinkWay;
@@ -185,6 +185,10 @@ impl Guest for Visit {
 
     fn counts_down(&self) -> bool {
         matches!(self, Self::Stopped)
+    }
+
+    fn cue(&self) -> Option<Cue> {
+        matches!(self, Self::Paired).then_some(Cue::Paired)
     }
 
     fn count(&self) -> usize {

@@ -101,6 +101,9 @@ pub(crate) enum Seen<'a> {
 /// Whoever looks at it.
 pub(crate) trait Eye {
     fn see(&mut self, area: &'static str, name: &'static str, seen: Seen<'_>);
+
+    /// Only who looks at the picture sees this.
+    fn draw_over(&mut self, _: &dyn Fn(&mut Canvas<'_>)) {}
 }
 
 /// Where a screen shows itself, with the name that programs, scripts and the pictures of the documentation know it by.
@@ -129,6 +132,12 @@ impl<'a> Shown<'a> {
 
     pub fn view(&mut self, name: &'static str, view: &View<'_>) {
         self.eye.see(self.area, name, Seen::View(view));
+    }
+
+    /// Draws over the screen that was just shown, for as long as it comes in. It is no part of what the screen says, so a
+    /// program is told nothing of it, and its keys do what they do from the start.
+    pub fn over(&mut self, draw: &dyn Fn(&mut Canvas<'_>)) {
+        self.eye.draw_over(draw);
     }
 
     /// The main menu in the style of the person, who holds the device this way. A program reads it as a list, whatever
@@ -209,5 +218,9 @@ impl Eye for Painter<'_, '_> {
                 self.view(&View::new(title, Content::Drawing(&|canvas| launcher.draw(canvas))));
             }
         }
+    }
+
+    fn draw_over(&mut self, draw: &dyn Fn(&mut Canvas<'_>)) {
+        draw(self.canvas);
     }
 }

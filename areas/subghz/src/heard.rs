@@ -17,6 +17,8 @@ pub enum Of {
     Recording,
     /// What the repeater sent again.
     Repeated,
+    /// What another work knew while it was about something else: the remote in a recording, and the old one of a lesson.
+    Beside,
 }
 
 /// One row, which is one remote however often it was pressed.
@@ -191,6 +193,11 @@ impl Rows {
         while let Some(at) = self.rows.iter().flatten().find(|row| row.marks.is_in(of)).map(|row| row.at) {
             self.forget(at);
         }
+    }
+
+    /// One that the person removed, and that is still in its place.
+    pub fn removed(&self) -> Option<u8> {
+        self.rows.iter().flatten().find(|row| row.marks.has(Marks::REMOVED)).map(|row| row.at)
     }
 
     pub fn remove(&mut self, at: u8, is_removed: bool) {

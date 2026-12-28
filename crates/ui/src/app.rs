@@ -5,7 +5,7 @@
 use core::ops::DerefMut;
 
 use oxiflipper_app::Needs;
-use oxiflipper_design::{Pattern, Signal, Touch, system::ASKING};
+use oxiflipper_design::{Cue, Pattern, Signal, Touch, system::ASKING};
 use oxiflipper_protocol::{
     Detail, KeptDetail,
     oxi::{JobFound, Operation, ProblemCode, Reply, Request},
@@ -348,6 +348,8 @@ pub struct Nature {
     /// What it hears comes when nobody looks, so it goes on behind the lock when the person locks the device from here. It
     /// only listens: what sends, reads a card or saves stops there all the same.
     pub listens_locked: bool,
+    /// How it is said, where that is more than the signal is for: somebody was paired, and not only "done".
+    pub cue: Option<Cue>,
 }
 
 impl Nature {
@@ -364,9 +366,13 @@ impl Nature {
         keeps_notices: false,
         is_meeting: false,
         listens_locked: false,
+        cue: None,
     };
 
     pub(crate) fn pattern(self) -> Option<Pattern> {
+        if let Some(cue) = self.cue {
+            return Some(cue.pattern());
+        }
         match self.says {
             Says::Nothing => self.keeps.map(Signal::pattern),
             Says::Critical => Some(Signal::Working.pattern()),

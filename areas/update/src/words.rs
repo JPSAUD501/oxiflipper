@@ -9,47 +9,45 @@ pub use oxiflipper_updating::{reason, step};
 
 pub const UPDATE: Both = Both("Update", "Atualização");
 pub const LOOKING: Both = Both("Looking for a new version", "Procurando uma versão nova");
-pub const CHECKING: Both = Both("Checking the package", "Conferindo o pacote");
 pub const INSTALL: Both = Both("Install", "Instalar");
 pub const INSTALL_THIS: Both = Both("Install this?", "Instalar esta?");
+pub const A_MINUTE: Both = Both("It takes a minute", "Leva um minuto");
 pub const MORE: Both = Both("More", "Mais");
 pub const CLOSE: Both = Both("Close", "Fechar");
 
-pub const A_MINUTE: Both = Both("It takes a minute", "Leva um minuto");
+/// What whoever is a little afraid wants to know first.
+pub const NOTHING_LOST: Both = Both("Nothing of yours is lost", "Nada seu se perde");
 pub const SAME: Both = Both("You have this one already", "Você já tem esta");
 pub const OLDER: Both = Both("It is older than yours", "É mais antiga que a sua");
+
 pub const OTHER: Both =
-    Both("It takes the place of Oxiflipper. Your files stay", "Fica no lugar do Oxiflipper. Seus arquivos ficam");
+    Both("It takes the place of Oxiflipper\nYour files stay", "Fica no lugar do Oxiflipper\nSeus arquivos ficam");
+/// It brings another radio stack, or expects other option bytes, and neither is ever written.
+pub const BLUETOOTH: Both = Both("Bluetooth stays as it is", "O Bluetooth fica como está");
+pub const CHIP_STAYS: Both = Both("Chip settings stay as they are", "Os ajustes do chip ficam como estão");
+/// Nobody signs a package yet.
+pub const UNSIGNED: Both =
+    Both("Not signed: install it only if you trust who made it", "Sem assinatura: instale só se confia em quem fez");
 
 pub const UP_TO_DATE: Both = Both("Up to date", "Tudo em dia");
 pub const NOTHING_NEW: Both = Both("No new version here", "Nenhuma versão nova");
 pub const COME_ON_IT: Both = Both("Updates come on it", "As atualizações vêm nele");
 
-pub const BLUETOOTH: Both = Both("Bluetooth stays", "O Bluetooth fica");
-pub const OTHER_BLUETOOTH: Both =
-    Both("This brings another one. Changing it is not ready yet", "Este traz outro. Trocar ainda não está pronto");
-
-pub const CHIP_STAYS: Both = Both("Chip settings stay", "Ajustes do chip ficam");
-pub const OTHER_OPTIONS: Both =
-    Both("This one expects others. Nothing here changes them", "Este espera outros. Nada aqui muda os seus");
 pub const OTHER_FLIPPER: Both = Both("Not for this Flipper", "Não serve neste Flipper");
 pub const OTHER_MODEL: Both = Both("It was made for another model", "Foi feito para outro modelo");
 pub const TOO_OLD: Both = Both("Too old to install", "Antigo demais");
 pub const GET_NEWER: Both = Both("Get a newer package", "Pegue um pacote mais novo");
 pub const MAKE_ROOM: Both = Both("Delete something from it", "Apague algo dele");
 
-pub const COPYING: Both = Both("Copying", "Copiando");
-pub const CAN_STOP: Both = Both("It can still be stopped", "Ainda dá para parar");
-pub const COPY_STOPPED: Both = Both("Copy stopped", "Cópia parada");
-pub const COPY_FAILED: Both = Both("The copy failed", "A cópia falhou");
-pub const SEE_CARD: Both = Both("Check the SD card. Nothing has changed", "Veja o cartão SD. Nada mudou");
-
-pub const INSTALLING: Both = Both("Installing", "Instalando");
+/// While a program has a package checked, and nothing more.
+pub const CHANGES_NOTHING: Both = Both("only looking", "só olhando");
+pub const YOU_STOPPED: Both = Both("You stopped it", "Você parou");
+pub const AS_IT_WAS: Both = Both("Nothing was lost", "Nada se perdeu");
 pub const NOT_INSTALLED: Both = Both("Not installed", "Não instalou");
-pub const STILL_HERE: Both = Both("The version of before is still here", "A versão de antes continua aqui");
 
 pub const UPDATED: Both = Both("Updated", "Atualizado");
-pub const AS_BEFORE: Both = Both("Everything is as it was", "Está tudo como antes");
+pub const AS_BEFORE: Both = Both("It is here! Everything is as you left it", "Chegou! Tudo seu está como antes");
+pub const NEXT: Both = Both("Next", "Próxima");
 pub const NO_FILES: Both = Both("Files for the SD card are missing", "Faltam arquivos no cartão SD");
 pub const NEWS: Both = Both("What is new", "Novidades");
 
@@ -73,6 +71,7 @@ pub const SAVED_FIRST: Both = Both("Those of now are saved first", "Os de agora 
 pub const RESTORE: Both = Both("Restore", "Devolver");
 pub const RESTORING: Both = Both("Restoring", "Devolvendo");
 pub const RESTORED: Both = Both("Restored", "Devolvido");
+pub const SETTINGS_BACK: Both = Both("Your settings are as they were", "Seus ajustes estão como eram");
 pub const NOT_RESTORED: Both = Both("Not restored", "Não devolveu");
 pub const COPY_DAMAGED: Both = Both("The copy is damaged. Nothing has changed", "A cópia tem defeito. Nada mudou");
 
@@ -191,6 +190,15 @@ pub fn is_newest(version: &str, language: Language) -> Line {
     }
 }
 
+/// That nothing is lost, and what to do now, when there is something.
+pub fn still_here(version: &str, then: &str, language: Language) -> Line {
+    let between = if then.is_empty() { "" } else { ". " };
+    match language {
+        Language::English => Line::from_format(format_args!("{version} is still here{between}{then}")),
+        Language::Portuguese => Line::from_format(format_args!("A {version} continua aqui{between}{then}")),
+    }
+}
+
 /// "3 files that you changed are in the trash".
 pub fn in_trash(count: u32, language: Language) -> Line {
     match (language, count) {
@@ -239,18 +247,35 @@ pub fn no_package(version: &str, language: Language) -> Line {
     }
 }
 
-/// A date as it is in the name of a copy, "2026-12-25", as the person writes it.
+const MONTHS: [Both; 12] = [
+    Both("Jan", "jan"),
+    Both("Feb", "fev"),
+    Both("Mar", "mar"),
+    Both("Apr", "abr"),
+    Both("May", "mai"),
+    Both("Jun", "jun"),
+    Both("Jul", "jul"),
+    Both("Aug", "ago"),
+    Both("Sep", "set"),
+    Both("Oct", "out"),
+    Both("Nov", "nov"),
+    Both("Dec", "dez"),
+];
+
+/// A date as it is in the name of a copy, "2026-12-25", as the person says it: "25 dez 26". It fits on a line of
+/// portrait. What comes after it stays.
 pub fn date(date: &str, language: Language) -> Text<40> {
     let part = |range| date.get(range).unwrap_or_default();
-    match language {
-        Language::Portuguese if part(4..5) == "-" && part(7..8) == "-" => Text::from_format(format_args!(
-            "{}/{}/{}{}",
-            part(8..10),
-            part(5..7),
-            part(0..4),
-            date.get(10..).unwrap_or("")
+    let month = part(5..7).parse::<usize>().ok().and_then(|month| MONTHS.get(month.checked_sub(1)?));
+    match month.filter(|_| part(4..5) == "-" && part(7..8) == "-") {
+        Some(month) => Text::from_format(format_args!(
+            "{} {} {}{}",
+            part(8..10).trim_start_matches('0'),
+            month.of(language),
+            part(2..4),
+            date.get(10..).unwrap_or_default()
         )),
-        _ => Text::of(date),
+        None => Text::of(date),
     }
 }
 

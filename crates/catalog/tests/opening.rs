@@ -337,7 +337,7 @@ fn an_errand_comes_back_to_who_asked() {
     port.world.memory.takes(200);
     port.press(Key::Ok);
     assert_eq!(port.device.screen(), "subghz.gate");
-    port.press(Key::Down);
+    [Key::Down, Key::Ok].into_iter().for_each(|key| port.press(key));
     port.choose("Rename");
     assert_eq!(port.device.screen(), "files.name");
     // One more letter, and then the last of the commands beside the keyboard.

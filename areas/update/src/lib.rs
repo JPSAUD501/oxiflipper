@@ -9,7 +9,7 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
+use oxiflipper_design::{Drawing, Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
 use oxiflipper_packages::{self as packages, Last, Outcome, Package, Packages, Place, VERSION, Version};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
@@ -20,9 +20,10 @@ use oxiflipper_ui::{
     NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step as Stage};
-use oxiflipper_updating::{COPIED, Reader};
+use oxiflipper_updating::{Reader, Rest, Speed};
 
 mod doing;
+mod draw;
 mod guests;
 mod scenes;
 mod show;
@@ -57,6 +58,9 @@ pub struct Update {
     newest: Option<Version>,
     /// For a picture, which shows the same version whatever this one is.
     is_made_up: bool,
+    language: Language,
+    /// How fast this card was the last time.
+    speed: Speed,
     /// What a program asked for, for the answer.
     asked: Option<Operation>,
     /// The text of that answer.
@@ -72,7 +76,12 @@ enum Screen {
         for_versions: bool,
     },
     Describe,
-    Ready,
+    /// The page of a package: what it is, how long it takes, and what is new in it.
+    Ready {
+        text: Text<STORY>,
+        is_there: bool,
+        scroll: Scroll,
+    },
     Nothing,
     /// The first screen without a card, or with one that cannot be read. What needs none is under it.
     NoCard {
@@ -82,20 +91,22 @@ enum Screen {
         selected: usize,
     },
     Battery,
-    /// Before the update: what it brings and this one leaves as it is.
-    Bluetooth,
-    Options,
     Refused(Trouble),
+    /// For a program that only wants to know.
     Check {
         percent: u8,
     },
-    Copy {
-        percent: u8,
+    /// The person wants it installed, and nothing has changed yet.
+    Going {
+        rest: Rest,
+        /// When the first of it was read, and how many KB that was.
+        began: Option<(u32, u32)>,
         may_be_unsigned: bool,
         reader: Reader,
     },
     Stopped(Option<Trouble>),
     Install {
+        rest: Rest,
         may_be_unsigned: bool,
         reader: Reader,
     },
@@ -112,13 +123,6 @@ enum Screen {
     Done,
     Last {
         scroll: Scroll,
-    },
-    News {
-        text: Text<NEWS>,
-        is_there: bool,
-        scroll: Scroll,
-        language: Language,
-        before: BeforeNews,
     },
     More {
         selected: usize,
@@ -178,6 +182,36 @@ enum Screen {
     /// The device starts again for a computer. The picture stays, because the chip draws nothing.
     Recovery(Recovery),
     NotRestarted(Recovery),
+    /// What is new in a version that is installed, one thing at a time.
+    Pages(Slide),
+}
+
+/// One thing that is new, in a sentence, a picture or both.
+#[derive(Stays)]
+struct Slide {
+    before: BeforePages,
+    /// Counted from 0.
+    at: u8,
+    /// How many there are. Nobody knows before the first of them.
+    count: u8,
+    text: Text<192>,
+    width: u8,
+    height: u8,
+    /// So many bytes of `rows` came.
+    filled: u16,
+    is_there: bool,
+    rows: [u8; 1024],
+}
+
+impl Slide {
+    fn first(before: BeforePages) -> Self {
+        let text = Text::default();
+        Self { before, at: 0, count: 0, text, width: 0, height: 0, filled: 0, is_there: false, rows: [0; 1024] }
+    }
+
+    fn picture(&self) -> Option<Drawing<'_>> {
+        Drawing::of(self.width.into(), self.height.into(), &self.rows)
+    }
 }
 
 /// What a work found, as far as nothing else keeps it.
@@ -199,11 +233,10 @@ enum Before {
     Done,
 }
 
-/// The screen that a [`Screen::News`] was opened from.
+/// The screen that [`Screen::Pages`] was opened from.
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
-enum BeforeNews {
+enum BeforePages {
     More,
-    Package,
     Done,
 }
 
@@ -212,6 +245,13 @@ enum BeforeNews {
 struct Trouble {
     problem: Problem,
     code: Text<8>,
+}
+
+impl Trouble {
+    /// Whether the same package can never be installed here, whatever the person does with it.
+    const fn is_final(&self) -> bool {
+        matches!(self.problem.reason, Reason::OtherModel(_) | Reason::TooOld(_))
+    }
 }
 
 impl From<Problem> for Trouble {
@@ -237,8 +277,8 @@ fn for_program<'a>(problem: &Problem, code: &'a str) -> UpdateProblem<'a> {
 /// Where a file waits that an update or a repair took the place of.
 const TRASH: &str = "files.trash";
 
-/// The longest text of what is new, in bytes.
-const NEWS: usize = 1024;
+/// The longest text of what is new, in bytes, with the marks before its lines and what is said under them.
+const STORY: usize = 1024 + 128;
 
 type Names = [Option<Place>; MOST_CHANGED];
 
@@ -317,13 +357,12 @@ impl Update {
         match &self.screen {
             Screen::Look { .. }
             | Screen::Describe
-            | Screen::Ready
+            | Screen::Ready { .. }
             | Screen::Nothing
             | Screen::NoCard { .. }
             | Screen::Ending { .. }
             | Screen::Done
             | Screen::Last { .. }
-            | Screen::News { .. }
             | Screen::More { .. }
             | Screen::Versions { .. }
             | Screen::Backups { .. }
@@ -331,14 +370,13 @@ impl Update {
             | Screen::Saved
             | Screen::Unsaved
             | Screen::AskRestore { .. }
+            | Screen::Pages(_)
             | Screen::Help { .. } => Group::Look,
             Screen::Unknown { .. }
             | Screen::Battery
-            | Screen::Bluetooth
-            | Screen::Options
             | Screen::Refused(_)
             | Screen::Check { .. }
-            | Screen::Copy { .. }
+            | Screen::Going { .. }
             | Screen::Stopped(_)
             | Screen::Install { .. }
             | Screen::Failed(_)
@@ -371,6 +409,8 @@ impl Update {
             end: None,
             newest: None,
             is_made_up: false,
+            language: Language::English,
+            speed: Speed::default(),
             asked: None,
             said: Text::default(),
             not_opened: None,
@@ -384,13 +424,11 @@ impl Update {
 
     /// For a package that is not read yet.
     fn is_about(&mut self, place: Place) {
-        let package =
-            Package { place, name: Text::default(), news: None, radios: None, has_other_options: false, wrong: None };
-        self.chosen = Some(package);
+        self.chosen = Some(Package::at(place));
     }
 
     fn items(&self) -> impl Iterator<Item = Item> {
-        let (has_news, has_last) = (self.with_news(BeforeNews::More).is_some(), self.has_last);
+        let (has_news, has_last) = (self.story(BeforePages::More).is_some(), self.has_last);
         let all = [Item::News, Item::Versions, Item::Backup, Item::Repair, Item::Last, Item::Help];
         all.into_iter().filter(move |item| match item {
             Item::News => has_news,
@@ -399,14 +437,18 @@ impl Update {
         })
     }
 
-    /// The package whose text of what is new there is to read: the one that is offered, or that of the version in use.
-    fn with_news(&self, before: BeforeNews) -> Option<&Place> {
-        if before == BeforeNews::Done {
-            return self.last.as_ref()?.news.as_ref();
+    /// The package of the version in use, when it says what was new in it, and whether it is for who had another firmware.
+    fn story(&self, before: BeforePages) -> Option<(&Place, bool)> {
+        match before {
+            BeforePages::Done => {
+                let last = self.last.as_ref()?;
+                Some((last.story.as_ref()?, last.asked.is_none()))
+            }
+            BeforePages::More => {
+                let package = self.packages.of(packages::version(self.here())?)?;
+                package.news.map(|_| (&package.place, false))
+            }
         }
-        let here = || packages::version(self.here()).and_then(|version| self.packages.of(version));
-        let package = self.chosen.as_ref().or_else(|| here().filter(|_| before == BeforeNews::More))?;
-        package.news.map(|_| &package.place)
     }
 
     /// Whether this is the first screen, with all the others under it.
@@ -417,10 +459,29 @@ impl Update {
     /// The first screen, once the device looked.
     fn home(&self) -> Screen {
         match &self.chosen {
-            Some(_) => Screen::Ready,
+            Some(_) => self.ready(),
             None if self.has_looked => Screen::Nothing,
             None => Screen::Look { for_versions: false },
         }
+    }
+
+    /// The page of the package that was chosen. What is new in it comes a moment later.
+    fn ready(&self) -> Screen {
+        let is_there = self.chosen.as_ref().is_none_or(|package| package.news.is_none());
+        let mut text = Text::default();
+        if is_there {
+            self.say_unsigned(&mut text);
+        }
+        Screen::Ready { text, is_there, scroll: Scroll::default() }
+    }
+
+    /// Nobody signs a package yet. It is the last thing on the page, because it is the same for all of them.
+    fn say_unsigned(&self, text: &mut Text<STORY>) {
+        let _ = words::UNSIGNED.of(self.language).chars().all(|letter| text.push(letter));
+    }
+
+    fn going(may_be_unsigned: bool, reader: Reader) -> Screen {
+        Screen::Going { rest: Rest::default(), began: None, may_be_unsigned, reader }
     }
 
     fn to(&mut self, screen: Screen) -> Step {
@@ -445,7 +506,10 @@ impl Update {
     /// From one of the screens that come after the package. One that cannot be installed has no screen that offers it.
     fn back_to_package(&mut self) -> Step {
         match &self.chosen {
-            Some(Package { wrong: None, name, .. }) if !name.as_str().is_empty() => self.back_to(Screen::Ready),
+            Some(Package { wrong: None, name, .. }) if !name.as_str().is_empty() => {
+                let screen = self.ready();
+                self.back_to(screen)
+            }
             _ => self.back_from_package(),
         }
     }
@@ -463,14 +527,10 @@ impl Update {
 
     fn back(&mut self) -> Step {
         match &self.screen {
-            Screen::Ready => self.back_from_package(),
-            Screen::Unknown { .. }
-            | Screen::Battery
-            | Screen::Bluetooth
-            | Screen::Options
-            | Screen::Refused(_)
-            | Screen::Stopped(_)
-            | Screen::Failed(_) => self.back_to_package(),
+            Screen::Ready { .. } => self.back_from_package(),
+            Screen::Unknown { .. } | Screen::Battery | Screen::Refused(_) | Screen::Stopped(_) | Screen::Failed(_) => {
+                self.back_to_package()
+            }
             Screen::Problem { before, trouble, .. } => {
                 let trouble = trouble.clone();
                 let screen = match before {
@@ -481,11 +541,8 @@ impl Update {
                 };
                 self.back_to(screen)
             }
-            Screen::News { before, .. } => match before {
-                BeforeNews::More => self.back_to_more(Item::News),
-                BeforeNews::Package => self.back_to(Screen::Ready),
-                BeforeNews::Done => self.back_to(Screen::Done),
-            },
+            Screen::Pages(Slide { before: BeforePages::More, .. }) => self.back_to_more(Item::News),
+            Screen::Pages(_) => self.back_to(Screen::Done),
             Screen::More { .. } => {
                 let home = self.home();
                 self.back_to(home)
@@ -521,22 +578,29 @@ impl Update {
     }
 
     fn ok(&mut self, reader: Reader) -> Step {
-        let language = reader.language;
-        let has_other_options = self.chosen.as_ref().is_some_and(|package| package.has_other_options);
         match &self.screen {
-            Screen::Ready => self.to(Screen::Unknown { selected: 0 }),
-            Screen::Unknown { selected: 0 } | Screen::Failed(_) => self.back_to_package(),
-            Screen::Unknown { .. } if self.chosen.as_ref().is_some_and(|package| package.radios.is_some()) => {
-                self.to(Screen::Bluetooth)
+            // Another firmware takes the place of all of this, so that one is a question.
+            Screen::Ready { .. } if self.chosen.as_ref().is_some_and(|package| package.version().is_none()) => {
+                self.to(Screen::Unknown { selected: 0 })
             }
-            Screen::Unknown { .. } | Screen::Bluetooth if has_other_options => self.to(Screen::Options),
-            Screen::Unknown { .. } | Screen::Battery | Screen::Bluetooth | Screen::Options | Screen::Stopped(_) => {
-                self.to(Screen::Copy { percent: 0, may_be_unsigned: true, reader })
+            Screen::Unknown { selected: 0 } => self.back_to_package(),
+            Screen::Ready { .. } | Screen::Unknown { .. } | Screen::Battery | Screen::Stopped(_) => {
+                self.to(Self::going(true, reader))
+            }
+            Screen::Refused(trouble) if trouble.is_final() => self.back(),
+            Screen::Refused(_) => self.to(Screen::Describe),
+            // The one that did not work may still be on the card, and then its page offers it again.
+            Screen::Failed(_) => {
+                if self.chosen.is_none() {
+                    let Some(place) = self.last.as_ref().and_then(Last::package) else { return Step::Leave };
+                    self.chosen = Some(Package::at(place));
+                }
+                self.to(Screen::Describe)
             }
             Screen::More { selected } => {
                 let Some(item) = self.items().nth(*selected) else { return Change::Stay.into() };
                 let screen = match item {
-                    Item::News => Screen::news(BeforeNews::More, language),
+                    Item::News => Screen::Pages(Slide::first(BeforePages::More)),
                     Item::Versions if self.has_looked => Screen::Versions { selected: 0 },
                     Item::Versions => Screen::Look { for_versions: true },
                     Item::Backup => Screen::backups(),
@@ -570,6 +634,9 @@ impl Update {
             }
             Screen::AskChanged { .. } => self.to(Screen::repairing(true)),
             Screen::Done if self.is_without_files() => self.to(Screen::repairing(false)),
+            Screen::Done if self.story(BeforePages::Done).is_some() => {
+                self.to(Screen::Pages(Slide::first(BeforePages::Done)))
+            }
             Screen::Done
             | Screen::Saved
             | Screen::Unsaved
@@ -615,33 +682,50 @@ impl Update {
     fn open_package(&mut self, package: Package) -> Step {
         let screen = match package.wrong {
             Some(reason) => Screen::Refused(description(reason).into()),
-            None => Screen::Ready,
+            None => {
+                self.chosen = Some(package);
+                let screen = self.ready();
+                return self.to(screen);
+            }
         };
         self.chosen = Some(package);
         self.to(screen)
     }
 
     /// What Down opens, where the picture says that it does.
-    fn below(&self, language: Language) -> Option<Screen> {
+    fn below(&self) -> Option<Screen> {
         let (trouble, before) = match &self.screen {
-            Screen::Ready | Screen::Nothing | Screen::NoCard { .. } if self.is_home() => {
-                return Some(Screen::More { selected: 0 });
-            }
-            Screen::Ready => {
-                self.with_news(BeforeNews::Package)?;
-                return Some(Screen::news(BeforeNews::Package, language));
-            }
-            Screen::Done => match self.last.as_ref()? {
-                Last { problem: Some(problem), .. } => ((*problem).into(), Before::Done),
-                Last { news: Some(_), .. } => return Some(Screen::news(BeforeNews::Done, language)),
-                _ => return None,
-            },
+            Screen::Done => (self.last.as_ref()?.problem?.into(), Before::Done),
             Screen::Refused(trouble) => (trouble.clone(), Before::Refused),
             Screen::Stopped(Some(trouble)) => (trouble.clone(), Before::Stopped),
             Screen::Failed(trouble) => (trouble.clone(), Before::Failed),
             _ => return None,
         };
         Some(Screen::Problem { trouble, scroll: Scroll::default(), before })
+    }
+
+    /// Whether Right leads to [`Screen::More`] from here.
+    fn has_more(&self) -> bool {
+        self.is_home() && matches!(self.screen, Screen::Ready { .. } | Screen::Nothing | Screen::NoCard { .. })
+    }
+
+    /// A key on one of the pages of what is new. OK goes on to the next one, and leaves at the last.
+    fn turn_page(&mut self, touch: Touch, is_ok: bool) -> Step {
+        let Screen::Pages(slide) = &mut self.screen else { return Change::Stay.into() };
+        let goes_on = is_ok || matches!(touch, Touch::Press(Key::Ok | Key::Right));
+        slide.at = match touch {
+            Touch::Press(Key::Back) => return self.back(),
+            Touch::Press(Key::Left) if slide.at > 0 => slide.at - 1,
+            _ if goes_on && slide.at + 1 < slide.count => slide.at + 1,
+            // Right is not a way out, and before the first page is there nobody knows whether it is the last.
+            _ if goes_on && slide.is_there && touch != Touch::Press(Key::Right) => {
+                return if slide.before == BeforePages::Done { Step::Leave } else { self.back() };
+            }
+            _ => return Change::Stay.into(),
+        };
+        (slide.is_there, slide.width, slide.height) = (false, 0, 0);
+        slide.text = Text::default();
+        Change::Moved.into()
     }
 
     /// A key that only moves something.
@@ -659,7 +743,7 @@ impl Update {
             }
             Screen::Problem { scroll, .. }
             | Screen::Last { scroll }
-            | Screen::News { scroll, .. }
+            | Screen::Ready { scroll, .. }
             | Screen::Help { scroll } => {
                 scroll.touch(touch);
                 return Change::Stay.into();
@@ -709,7 +793,7 @@ impl Update {
             }
             (Work::Describe { .. }, _) => match self.chosen.as_ref().and_then(|package| package.wrong) {
                 Some(reason) => Screen::Refused(description(reason).into()),
-                None => Screen::Ready,
+                None => self.ready(),
             },
             (Work::Install { .. }, Some(End::Refused(problem)))
                 if matches!(problem.reason, Reason::CardRead | Reason::CardWrite) =>
@@ -725,13 +809,17 @@ impl Update {
                     let between = if folder.is_empty() { "" } else { "/" };
                     Text::from_format(format_args!("/ext/{folder}{between}{name}"))
                 });
-                Screen::Ready
+                self.ready()
             }
             (Work::News { .. }, _) => {
-                if let Screen::News { is_there, .. } = &mut self.screen {
-                    *is_there = true;
+                self.end_story();
+                return Change::Progress.into();
+            }
+            (Work::Page { .. }, _) => {
+                if let Screen::Pages(slide) = &mut self.screen {
+                    slide.is_there = true;
                 }
-                return Change::Opened.into();
+                return Change::Progress.into();
             }
             (Work::Backups, _) => {
                 if let Screen::Backups { is_there, .. } = &mut self.screen {
@@ -792,17 +880,37 @@ impl Update {
             (Work::Install { .. }, _) if matches!(self.screen, Screen::Install { .. }) => {
                 Screen::Failed(nobody_knows().into())
             }
-            (Work::Install { .. }, ProblemCode::Refused) => Screen::Ready,
+            (Work::Install { .. }, ProblemCode::Refused) => self.ready(),
             (Work::Install { .. }, _) => Screen::Stopped(Some(Stage::Check.problem(Reason::CardRead).into())),
             (Work::Save { .. }, _) => Screen::Unsaved,
             (Work::Restore { .. }, _) => Screen::NotRestored(code),
             (Work::Repair { .. }, _) => Screen::NotRepaired(code),
             (Work::Recovery(which), _) => Screen::NotRestarted(*which),
-            (Work::WaitForCable, _) => Screen::Ready,
-            (Work::News { .. }, _) => return self.back(),
+            (Work::WaitForCable, _) => self.ready(),
+            // The page says enough without it.
+            (Work::News { .. }, _) => {
+                self.end_story();
+                return Change::Progress.into();
+            }
+            // It is only something nice to see.
+            (Work::Page { .. }, _) => return self.back(),
             _ => return self.not_read(code),
         };
         self.to(screen)
+    }
+
+    /// All that is new in the package was read.
+    fn end_story(&mut self) {
+        let Screen::Ready { text, is_there, .. } = &mut self.screen else { return };
+        *is_there = true;
+        if !text.as_str().is_empty() && !text.as_str().ends_with('\n') {
+            text.push('\n');
+        }
+        let mut whole = core::mem::take(text);
+        self.say_unsigned(&mut whole);
+        if let Screen::Ready { text, .. } = &mut self.screen {
+            *text = whole;
+        }
     }
 
     fn found_one(&mut self, work: &Work, found: Found) -> Step {
@@ -813,12 +921,39 @@ impl Update {
             (_, Found::Package(package)) => self.chosen = Some(package),
             (_, Found::Fits { kilobytes }) => self.fits = Some(kilobytes),
             // It is the same work, and nothing stops it from here on.
-            (Work::Install { may_be_unsigned, reader, .. }, Found::Installing) => {
-                return self.to(Screen::Install { may_be_unsigned: *may_be_unsigned, reader: *reader });
+            (Work::Install { may_be_unsigned, reader, .. }, Found::Installing(rest)) => {
+                self.screen = Screen::Install { rest, may_be_unsigned: *may_be_unsigned, reader: *reader };
+                // The same scene goes on, so nothing in it begins again.
+                return Change::Progress.into();
             }
-            (_, Found::Text(piece)) => {
-                if let Screen::News { text, .. } = &mut self.screen {
-                    let _ = piece.as_str().chars().all(|letter| text.push(letter));
+            (_, Found::Speed(speed)) => self.speed = speed,
+            (_, Found::Text(piece)) => match &mut self.screen {
+                Screen::Ready { text, .. } => {
+                    let is_start = text.as_str().is_empty() || text.as_str().ends_with('\n');
+                    let mark = if is_start { "• " } else { "" };
+                    let _ = mark.chars().chain(piece.as_str().chars()).all(|letter| text.push(letter));
+                }
+                Screen::Pages(slide) => {
+                    let _ = piece.as_str().trim_end().chars().all(|letter| slide.text.push(letter));
+                }
+                _ => {}
+            },
+            (_, Found::Pages(count)) => {
+                if let Screen::Pages(slide) = &mut self.screen {
+                    slide.count = count;
+                }
+            }
+            (_, Found::Picture { width, height }) => {
+                if let Screen::Pages(slide) = &mut self.screen {
+                    (slide.width, slide.height) = (width, height);
+                }
+            }
+            (_, Found::Rows(rows)) => {
+                if let Screen::Pages(slide) = &mut self.screen
+                    && let Some(to) = slide.rows[slide.filled.into()..].first_chunk_mut()
+                {
+                    *to = rows;
+                    slide.filled += rows.len() as u16;
                 }
             }
             (_, Found::Last(last)) => self.last = Some(last),
@@ -842,7 +977,7 @@ impl Update {
             (_, Found::BatteryIsLow) => self.end = Some(End::BatteryIsLow),
             (_, Found::Restored { files }) => self.end = Some(End::Restored { files }),
             (_, Found::Repaired(done)) => self.end = Some(End::Repaired(done)),
-            (_, Found::Installing | Found::Unnamed | Found::HasLast) => {}
+            (_, Found::Installing(_) | Found::Unnamed | Found::HasLast) => {}
         }
         Change::Stay.into()
     }
@@ -877,10 +1012,6 @@ const fn description(reason: Reason) -> Problem {
 }
 
 impl Screen {
-    fn news(before: BeforeNews, language: Language) -> Self {
-        Self::News { text: Text::default(), is_there: false, scroll: Scroll::default(), language, before }
-    }
-
     fn backups() -> Self {
         Self::Backups { backups: Backups::default(), is_there: false, selected: 0 }
     }
@@ -936,8 +1067,9 @@ impl Area for Update {
     type Found = Found;
     type Held = ();
 
-    fn open(&mut self, to: To<'_>, _: &mut Around<'_, '_, NoOptions>) -> Option<()> {
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         self.is_whole = false;
+        self.language = around.settings().language;
         self.screen = match to {
             To::Screen(At { entry, .. }) => match entry {
                 "" => {
@@ -969,11 +1101,10 @@ impl Area for Update {
             Screen::Look { .. }
             | Screen::Describe
             | Screen::Check { .. }
-            | Screen::Copy { .. }
+            | Screen::Going { .. }
             | Screen::Ending { .. }
             | Screen::Save { .. }
             | Screen::Repairing { .. }
-            | Screen::News { is_there: false, .. }
             | Screen::Backups { is_there: false, .. } => (Says::Signal(Signal::Working), true),
             // Half of the settings of one time and half of another are no settings.
             Screen::Install { .. } | Screen::Restore { .. } | Screen::Recovery(_) => (Says::Critical, true),
@@ -1003,6 +1134,7 @@ impl Area for Update {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         let reader = Reader::of(around.settings());
+        self.language = reader.language;
         if self.not_opened.is_some() {
             if is_ok || touch == Touch::Press(Key::Back) {
                 self.not_opened = None;
@@ -1017,10 +1149,15 @@ impl Area for Update {
         if is_ok && let Some(file) = self.changed_file().filter(|_| around.has("files")) {
             return Step::Go(Route::Errand(Errand::Details(file)));
         }
+        // A picture that fills the display has no words that say what a key does, so OK comes as any other.
+        if let Screen::Pages(_) = &self.screen {
+            return self.turn_page(touch, is_ok);
+        }
         match touch {
             Touch::Press(Key::Back) => self.back(),
             _ if is_ok => self.ok(reader),
-            Touch::Press(Key::Down) => match self.below(reader.language) {
+            Touch::Press(Key::Right) if self.has_more() => self.to(Screen::More { selected: 0 }),
+            Touch::Press(Key::Down) => match self.below() {
                 Some(screen) => self.to(screen),
                 None => self.move_by(touch),
             },
@@ -1030,10 +1167,10 @@ impl Area for Update {
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &self.screen {
-            Screen::Copy { .. } => self.to(Screen::Stopped(None)),
+            Screen::Going { .. } => self.to(Screen::Stopped(None)),
             Screen::Check { .. } | Screen::Battery => self.back_to_package(),
             Screen::Look { for_versions: true } => self.back_to_more(Item::Versions),
-            Screen::News { .. } | Screen::Backups { .. } => self.back(),
+            Screen::Ready { .. } | Screen::Pages(_) | Screen::Backups { .. } => self.back(),
             Screen::Ending { is_new: false } => self.back_to_more(Item::Last),
             Screen::Save { .. } => self.back_to(Screen::backups()),
             Screen::Repairing { .. } => self.to(Screen::RepairStopped),
@@ -1051,13 +1188,15 @@ impl Area for Update {
             Screen::Battery => Work::WaitForCable,
             Screen::Describe => Work::Describe { place: chosen()? },
             Screen::Check { .. } => Work::Check { place: chosen()? },
-            Screen::Copy { may_be_unsigned, reader, .. } | Screen::Install { may_be_unsigned, reader } => {
+            Screen::Going { may_be_unsigned, reader, .. } | Screen::Install { may_be_unsigned, reader, .. } => {
                 Work::Install { place: chosen()?, may_be_unsigned: *may_be_unsigned, reader: *reader }
             }
-            Screen::News { is_there: false, language, before, .. } => {
-                Work::News { place: self.with_news(*before)?.clone(), language: *language }
-            }
+            Screen::Ready { is_there: false, .. } => Work::News { place: chosen()?, language: self.language },
             Screen::Ending { .. } => Work::Last,
+            Screen::Pages(Slide { is_there: false, at, before, .. }) => {
+                let (place, is_first) = self.story(*before)?;
+                Work::Page { place: place.clone(), is_first, at: *at, language: self.language }
+            }
             Screen::Backups { is_there: false, .. } => Work::Backups,
             Screen::Save { to } => Work::Save { to: to.clone() },
             Screen::Restore { from } => Work::Restore { from: from.clone() },
@@ -1090,21 +1229,25 @@ impl Area for Update {
         match (work, &mut self.screen) {
             (Work::Look, _) => (self.packages, self.chosen) = (Packages::default(), None),
             (Work::Check { .. } | Work::Install { .. }, _) => self.fits = None,
-            (_, Screen::News { text, .. }) => *text = Text::default(),
+            (Work::News { .. }, Screen::Ready { text, .. }) => *text = Text::default(),
             (_, Screen::Backups { backups, .. }) => *backups = Backups::default(),
+            (_, Screen::Pages(slide)) => (slide.filled, slide.text) = (0, Text::default()),
             (_, Screen::Repairing { names, .. }) => *names = Names::default(),
             _ => {}
         }
     }
 
-    fn heard(&mut self, work: &Work, told: Told<Found>, _: &mut Around<'_, '_, NoOptions>) -> Step {
+    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match told {
             Told::Progress { done, total } => {
                 let now = percent(done, total);
+                let (load, known) = (self.chosen.as_ref().map(|package| package.load), self.speed);
                 match &mut self.screen {
                     Screen::Check { percent } => *percent = now.unwrap_or(0),
-                    Screen::Copy { percent, .. } => {
-                        *percent = (u16::from(now.unwrap_or(0)) * u16::from(COPIED) / 100) as u8;
+                    Screen::Going { rest, began, .. } => {
+                        let (first, before) = *began.get_or_insert((around.now, done));
+                        let speed = Speed::of(done.saturating_sub(before), around.now.wrapping_sub(first));
+                        *rest = load.unwrap_or_default().at(done, known, speed.unwrap_or(known));
                     }
                     Screen::Repairing { percent, .. } => *percent = now,
                     _ => return Change::Stay.into(),
@@ -1120,7 +1263,7 @@ impl Area for Update {
 
     fn fold(&self) -> Option<Spot> {
         let spot = match &self.screen {
-            Screen::Ready | Screen::Nothing | Screen::More { .. } if self.is_home() => "update",
+            Screen::Ready { .. } | Screen::Nothing | Screen::More { .. } if self.is_home() => "update",
             Screen::Versions { .. } => "update.versions",
             Screen::Backups { .. } => "update.backup",
             Screen::Last { .. } => "update.last",
@@ -1151,11 +1294,7 @@ impl Area for Update {
             }
             Request::UpdateInstall(asked) => {
                 self.is_about(place(asked.path, around)?);
-                Screen::Copy {
-                    percent: 0,
-                    may_be_unsigned: asked.may_be_unsigned,
-                    reader: Reader::of(around.settings()),
-                }
+                Self::going(asked.may_be_unsigned, Reader::of(around.settings()))
             }
             Request::UpdateRepair(asked) => Screen::repairing(asked.replaces_changed),
             Request::UpdateLast => Screen::Ending { is_new: false },
@@ -1169,6 +1308,7 @@ impl Area for Update {
             _ => return Err(ProblemCode::Unsupported),
         };
         self.asked = request.operation();
+        self.language = around.settings().language;
         Ok(())
     }
 

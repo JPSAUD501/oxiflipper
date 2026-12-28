@@ -3,9 +3,10 @@
 use std::collections::VecDeque;
 use std::task::{Context, Poll};
 
+use oxiflipper_cc1101::{self as cc1101, Station};
 use oxiflipper_ports::{
-    self as ports, Clock as _, LONGEST_PACKET, Limits, Packet, Radio as _, Tuning, Unheard, Untuned, Used, WakerSlot,
-    packets::Gone,
+    self as ports, Clock as _, LONGEST_PACKET, Limits, Packet, Radio as _, RadioGone, Tuning, Unheard, Untuned, Used,
+    WakerSlot,
 };
 
 use crate::Radio;
@@ -45,12 +46,12 @@ impl Radio {
 impl ports::Packets for Radio {
     fn listen(&mut self, to: &Tuning<'_>) -> Result<Used, Untuned> {
         ports::Packets::rest(self);
-        let used = self.tune(to)?;
+        let used = self.go_to(Station::<cc1101::Packets>::of(to), to.from)?;
         self.air.borrow_mut().is_listening = true;
         Ok(used)
     }
 
-    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, Gone>> {
+    fn poll_hear(&mut self, cx: &mut Context<'_>, into: &mut [u8; LONGEST_PACKET]) -> Poll<Result<Packet, RadioGone>> {
         let mut air = self.air.borrow_mut();
         assert!(air.is_listening, "nobody told it to listen");
         let Some(bytes) = air.waiting.pop_front() else {
@@ -79,7 +80,7 @@ impl ports::Packets for Radio {
         Ok(())
     }
 
-    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), Gone>> {
+    fn poll_gone(&mut self, cx: &mut Context<'_>) -> Poll<Result<(), RadioGone>> {
         let ends_at = self.air.borrow().ends_at.unwrap_or_default();
         self.clock.poll_until(cx, ends_at).map(|()| {
             self.air.borrow_mut().ends_at = None;

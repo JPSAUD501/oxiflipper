@@ -7,6 +7,7 @@ use crate::{
     action::{Action, Foot, Needs},
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
+    glide::{Part, SLIDES},
     keyboard::{Commands, Keyboard},
     letters::{Align, LINE, Label, Rule, Weight, count_lines, fits},
     line::Number,
@@ -30,6 +31,11 @@ pub struct View<'a> {
     pub tabs: Option<Tabs<'a>>,
     pub status: Option<Status<'a>>,
     pub content: Content<'a>,
+    /// What is good to know about the content and is no part of what OK does, in light letters. Under the thing of a
+    /// [`Content::Found`] it has one fact on each line, the most important first: a display that lies down has room for
+    /// one line of them. With an empty one the thing is all there is to say. Under the number of a [`Content::Graph`]
+    /// it is the last news, and an empty one keeps its place.
+    pub note: Option<Label<'a>>,
     /// What OK does. In a list each row says it, and this one is for while the list is empty.
     pub action: Option<Action<'a>>,
     /// What Back does, when it does more than go back: "Stops sending".
@@ -38,8 +44,8 @@ pub struct View<'a> {
     /// it. Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Down does nothing else.
     pub more: Option<&'a str>,
     /// What Right does, beside what OK does: a script that is paused goes on with it, and OK ends it. It is a press,
-    /// and counts as OK would. Only on a [`Content::Message`] or a [`Content::Graph`], where Right does nothing else.
-    /// On a text it goes on reading.
+    /// and counts as OK would. Only on a [`Content::Message`], a [`Content::Invite`] or a [`Content::Graph`], where Right
+    /// does nothing else. On a text it goes on reading.
     pub right: Option<Action<'a>>,
     /// The same for Left, on a [`Content::Message`] alone: the first of the three answers that a script gives.
     pub left: Option<Action<'a>>,
@@ -54,6 +60,10 @@ pub struct View<'a> {
     /// The pins at the top of the device that this is about, by their numbers, so that a person finds the hole for a
     /// wire. They are over the content, or beside the title of a pad that lies down. A mod cannot give them.
     pub pins: &'a [u8],
+    /// Draws the content in a way of its own, in the place that it has. `content` says the same in words, for a program
+    /// that reads the screen. The title and the foot stay as on any other screen, so what a key does is still said, and
+    /// OK waits as long as it does anywhere. Down and Right can lead on from it.
+    pub drawn: Option<&'a dyn Fn(&mut Canvas<'_>)>,
 }
 
 #[derive(Clone, Copy)]
@@ -107,6 +117,7 @@ impl<'a> View<'a> {
             tabs: None,
             status: None,
             content,
+            note: None,
             action: None,
             back: None,
             more: None,
@@ -115,6 +126,7 @@ impl<'a> View<'a> {
             held: None,
             now: None,
             pins: &[],
+            drawn: None,
         }
     }
 
@@ -134,15 +146,14 @@ impl<'a> View<'a> {
         let canvas = &mut canvas.plain_if(self.is_plain());
         let portrait = canvas.is_portrait();
         let [mut area, foot] = self.places(content, canvas);
+        let is_drawn = self.drawn.is_some();
         // Not among the places: an app that draws its own picture would carry it too.
         if !self.pins.is_empty() && (portrait || !matches!(content, Content::Pad(_))) {
             let place = area.take_top(pins::holes_height(area.width));
             pins::draw_holes(&mut canvas.part(place), &|pin| self.pins.contains(&pin));
         }
-        if self.more.is_some() && !matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_)) {
-            canvas.worsen(Fit::Broken);
-        }
-        if self.right.is_some() && !matches!(content, Content::Message(_) | Content::Graph(_)) {
+        let is_free = is_drawn || matches!(content, Content::Message(_) | Content::Invite(_) | Content::Graph(_));
+        if (self.more.is_some() || self.right.is_some()) && !is_free {
             canvas.worsen(Fit::Broken);
         }
         if self.left.is_some() && !matches!(content, Content::Message(_))
@@ -151,9 +162,24 @@ impl<'a> View<'a> {
             canvas.worsen(Fit::Broken);
         }
 
+        if self.note.is_some() && !matches!(content, Content::Found(_) | Content::Graph(_)) {
+            canvas.worsen(Fit::Broken);
+        }
+
+        canvas.hold_body(area);
+        if let Some(tabs) = &self.tabs {
+            canvas.hold_tab(tabs.selected, tabs.icons.len());
+        }
+        if matches!(content, Content::Question(_) | Content::Keyboard { .. } | Content::Typewriter { .. }) {
+            canvas.be_sheet();
+        }
+        if self.more.is_some() {
+            canvas.have_more();
+        }
         let part = &mut canvas.part(area);
         let is_target = self.is_guarded();
         match content {
+            _ if is_drawn => self.drawn.into_iter().for_each(|draw| draw(part)),
             Content::List(list) | Content::Menu(list) => apart(|| list.draw(part)),
             Content::Invite(message) if is_target && !part.can_offer_hold() => {
                 Message { heading: "", body: "", ..*message }.draw(part);
@@ -162,7 +188,7 @@ impl<'a> View<'a> {
             Content::Journey(journey) => apart(|| journey.draw(part)),
             Content::Loading(words) => apart(|| load(part, words)),
             Content::Question(question) => apart(|| question.draw(part)),
-            Content::Found(found) => apart(|| found.draw(part)),
+            Content::Found(found) => apart(|| found.draw(self.note.map(Label::text), part)),
             Content::Pad(pad) => {
                 apart(|| pad.draw(part, self.now));
                 if let (Some(held), None, false) = (&self.held, self.now, portrait) {
@@ -173,7 +199,7 @@ impl<'a> View<'a> {
             Content::Dial(dialing) => apart(|| dialing.draw(part)),
             Content::Details(details) => apart(|| details.draw(part, is_target)),
             Content::Page(page) => apart(|| page.draw(part, is_target)),
-            Content::Graph(graph) => apart(|| graph.draw(part)),
+            Content::Graph(graph) => apart(|| graph.draw(self.note, part)),
             Content::Keyboard { keyboard, words } => {
                 keyboard.draw(part, self.title.text, words);
             }
@@ -391,7 +417,8 @@ const PATIENCE: u32 = 4 * STEP;
 
 #[inline(never)]
 fn load(canvas: &mut Canvas<'_>, words: &str) {
-    let Some(age) = canvas.moment().age.checked_sub(PATIENCE) else { return };
+    let age = canvas.moment().age;
+    let Some(age) = age.checked_sub(PATIENCE) else { return canvas.moves(PATIENCE - age) };
     let mut area = canvas.area().inset(2, 0);
     let height = count_lines(words, area.width, Weight::Regular) * LINE;
     area.take_top((area.height - height - 16) / 2);
@@ -413,7 +440,12 @@ impl Tabs<'_> {
     fn draw(&self, canvas: &mut Canvas<'_>) {
         let portrait = canvas.is_portrait();
         let (width, height) = (canvas.width(), canvas.height());
+        const LIFT: i32 = 8;
         let count = self.icons.len() as i32;
+        // Its icon comes up over its place, and then down on it.
+        let lifted = canvas.glide(Part::Icon, self.selected as i32 * LIFT, SLIDES);
+        let lift = i32::from(lifted != self.selected as i32 * LIFT);
+        let mut chosen = Area::new(0, 0, 0, 0);
         for (icon, at) in self.icons.iter().zip(0..) {
             // The places share the length so that no dot is left at the end.
             let place = if portrait {
@@ -422,11 +454,19 @@ impl Tabs<'_> {
                 Area::new(0, at * height / count, width - 1, (at + 1) * height / count - at * height / count)
             };
             let middle = place.center(Icon::SIZE, Icon::SIZE);
-            canvas.draw(&canvas.icon(*icon), middle.x, middle.y);
-            if at as usize == self.selected {
-                canvas.fill(place, Ink::Flip);
-            }
+            let is_chosen = at as usize == self.selected;
+            canvas.draw(&canvas.icon(*icon), middle.x, middle.y - if is_chosen { lift } else { 0 });
+            chosen = if is_chosen { place } else { chosen };
         }
+        let (start, end) = if portrait { (chosen.x, chosen.right()) } else { (chosen.y, chosen.bottom()) };
+        let start = canvas.glide(Part::TabStart, start, SLIDES);
+        let length = canvas.glide(Part::TabEnd, end, SLIDES) - start;
+        let place = if portrait {
+            Area { x: start, width: length, ..chosen }
+        } else {
+            Area { y: start, height: length, ..chosen }
+        };
+        canvas.fill(place, Ink::Flip);
         let line = if portrait { Area::new(0, height - 1, width, 1) } else { Area::new(width - 1, 0, 1, height) };
         canvas.fill(line, Ink::Dark);
     }
@@ -481,7 +521,8 @@ mod tests {
                         body: "",
                         progress: Some(progress),
                     };
-                    let moment = Moment { age: 10_000 + step * STEP, ..Moment::default() };
+                    let age = 10_000 + step * STEP;
+                    let moment = Moment { now: age, age, ..Moment::default() };
                     View::new("Card", Content::Message(message)).draw(&mut Canvas::new(&mut frame, turn, moment));
                     frame
                 };

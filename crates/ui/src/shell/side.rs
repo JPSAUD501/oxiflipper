@@ -4,7 +4,7 @@
 //! that the person does not see and that Back or a row of the quick panel does not end.
 
 use oxiflipper_app::Needs;
-use oxiflipper_design::Signal;
+use oxiflipper_design::{Cue, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request};
 
 use super::{App, Does, Scene, Shell};
@@ -14,13 +14,6 @@ use crate::{
     sdcard::SdCard,
     work::{By, Order, Permit, Place, Told, Work, is_same, needs_permit},
 };
-
-/// What a hand did with the card.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum Moved {
-    In,
-    Out,
-}
 
 /// The place of one of them.
 pub(super) struct Side<W> {
@@ -38,6 +31,13 @@ struct Runs<W> {
     is_wanted: bool,
     /// The person stopped the program that wanted it, so it does not begin again for the screen that is left.
     is_stopped: bool,
+}
+
+/// What a person did with the card, until the device has said that it saw it.
+#[derive(Clone, Copy)]
+pub(super) enum Moved {
+    In,
+    Out,
 }
 
 /// What is wanted of one of them now.
@@ -396,22 +396,19 @@ impl<A: App> Shell<A> {
             change = app.sd_card(card, device);
             change
         });
+        let moved = self.card_moved.take();
         if self.is_locked() || self.scene.is_some() {
-            self.card_moved = None;
+            return;
         }
-        let signal = match (self.card_moved.take(), card) {
-            (Some(Moved::In), SdCard::Ready { .. }) => Some(Signal::Done),
+        match (moved, card) {
+            (Some(Moved::In), SdCard::Ready { .. }) => self.cue(Cue::CardIn),
             // The screen that came says so already.
-            (Some(Moved::In), SdCard::Bad(_)) if change == Change::Stay => Some(Signal::Failed),
-            (moved @ Some(Moved::In), SdCard::Reading) => {
-                self.card_moved = moved;
-                None
+            (Some(Moved::In), SdCard::Bad(_)) if change == Change::Stay => {
+                self.say_once(Some(Signal::Failed.pattern()))
             }
-            (Some(Moved::Out), SdCard::Missing) if !self.says_of_card() => Some(Signal::Attention),
-            _ => None,
-        };
-        if signal.is_some() {
-            self.say_once(signal.map(Signal::pattern));
+            (Some(Moved::In), SdCard::Reading) => self.card_moved = moved,
+            (Some(Moved::Out), SdCard::Missing) if !self.says_of_card() => self.cue(Cue::CardOut),
+            _ => {}
         }
     }
 

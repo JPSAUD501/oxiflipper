@@ -305,8 +305,9 @@ impl Grid<'_> {
         let x =
             |at: i32| area.x + 1 + at * SIGN + [3, 4, 5].iter().filter(|start| at >= **start).count() as i32 * APART;
         for (sign, at) in signs.iter().zip(0..) {
-            let sign = Line::from_format(format_args!("{}", char::from(*sign)));
-            canvas.write(sign.as_str(), x(at) + 3, area.y + 1, Align::Center, Weight::Regular);
+            let mut letter = Line::default();
+            letter.push(char::from(*sign));
+            canvas.write(letter.as_str(), x(at) + 3, area.y + 1, Align::Center, Weight::Regular);
         }
         if self.player.plays != Plays::Song {
             let (start, length) = self.cursor.field().signs();

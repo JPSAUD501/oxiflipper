@@ -3,8 +3,8 @@
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, Turn, View,
-    step, within,
+    Act, Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, Turn,
+    View, step, within,
 };
 use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
@@ -389,7 +389,7 @@ impl Home {
                 (Content::List(list), fill.filter(|_| count == 0).and_then(press))
             }
             Instead::NoCard => {
-                (Content::Message(message(Picture::Icon(Icon::SdCard), CARD_MISSING, CARD_PUT_ONE_IN)), None)
+                (Content::Message(message(Picture::Act(Act::Misses), CARD_MISSING, CARD_PUT_ONE_IN)), None)
             }
             Instead::NotRead => {
                 let message = message(Picture::Icon(Icon::SdCard), CARD_NOT_READ, CARD_TRY_ANOTHER);

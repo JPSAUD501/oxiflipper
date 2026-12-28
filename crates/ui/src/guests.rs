@@ -7,7 +7,9 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Action, Content, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
+use oxiflipper_design::{
+    Action, Content, Cue, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step,
+};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 
 use crate::{
@@ -83,6 +85,11 @@ pub trait Guest: Sync {
     /// Whether the number that belongs to it is how many seconds it still stands. It is brought up to date by itself.
     fn counts_down(&self) -> bool {
         false
+    }
+
+    /// How it is said, where that is more than the signal is for. See [`Nature::cue`].
+    fn cue(&self) -> Option<Cue> {
+        None
     }
 
     /// How many rows there are to choose from. The last one is the yes. With one there is only OK, for the yes.
@@ -593,6 +600,15 @@ impl Guests {
         }
     }
 
+    /// How long after `now` the number of one that counts down is another one.
+    pub fn next_count(&self, now: u32) -> Option<u32> {
+        let (on, arrival) = self.here()?;
+        let counts = matches!(on.stage, Stage::Asks { .. }) && arrival.guest.counts_down();
+        let lasts = arrival.guest.lasts().filter(|_| counts)?;
+        let left = lasts.checked_sub(now.wrapping_sub(on.since)).filter(|left| *left > 0)?;
+        Some((left - 1) % 1000 + 1)
+    }
+
     /// Its time is over. `is_touched` is whether a key is down, for what is there.
     pub fn tick(&mut self, now: u32, is_touched: bool) -> Next {
         self.count_down(now);
@@ -625,5 +641,5 @@ impl Guests {
 
 fn nature(guest: &dyn Guest) -> Nature {
     let says = if guest.rank() == Rank::Question { Says::Asking } else { Says::Signal(guest.signal()) };
-    Nature { says, ..Nature::STILL }
+    Nature { says, cue: guest.cue(), ..Nature::STILL }
 }

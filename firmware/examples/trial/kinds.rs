@@ -7,7 +7,7 @@ use oxiflipper_design::{
     Found, Gauge, Graph, Icon, Ink, Journey, Keyboard, Launch, Launcher, List, Mark, Marks, Message, Name, Pad, Page,
     Picture, Progress, Question, Reading, Row, Scroll, Side, Span, Status, Style, Tabs, Toward, Typewriter,
     TypewriterWords, Value, View, Weight,
-    system::{Lock, Passcode, Prompt, Who, close, draw_acting, draw_start},
+    system::{Lock, Moon, Passcode, Prompt, Who, close, draw_acting, draw_start},
 };
 
 /// What a screen says. No kind has more than four places for a text of any length.
@@ -178,12 +178,24 @@ pub const KINDS: &[Kind] = &[
     ("lock", |canvas, given| {
         let [date, note, hint, time] = given.words;
         let status = Some(Status { battery: battery(), marks: &[Mark::Connected], ..Status::default() });
-        let (is_held, is_refusing, behind) = (true, false, None);
-        Lock { time, half: "PM", date, note, hint, is_held, is_refusing, status, behind, down_for: 200 }.draw(canvas);
+        let lock = Lock {
+            time,
+            half: "PM",
+            date,
+            note,
+            hint,
+            is_held: true,
+            status,
+            behind: None,
+            down_for: 200,
+            tried_for: None,
+            moon: Moon::default(),
+        };
+        lock.draw(canvas);
     }),
     ("passcode", |canvas, given| {
         let [heading, hint, ..] = given.words;
-        Passcode { heading, length: 8, given: 5, last: None, refused_for: None, hint }.draw(canvas);
+        Passcode { heading, length: 8, given: 5, last: None, refused_for: None, waits: 0, hint }.draw(canvas);
     }),
     ("prompt", |canvas, given| {
         let [name, what, no, digits] = given.words;
