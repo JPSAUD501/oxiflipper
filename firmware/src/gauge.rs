@@ -3,7 +3,6 @@
 //! The gauge of the battery. The datasheet is wrong about how to write to it, so the order and the waits are upstream's,
 //! from `lib/drivers/bq27220.c`.
 
-use embassy_stm32::i2c::Error;
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_parts::{
     charger::State,
@@ -15,7 +14,10 @@ use oxiflipper_parts::{
 };
 use oxiflipper_services::{battery::Reading, log::Level};
 
-use crate::{bus::Bus, log};
+use crate::{
+    bus::{Bus, Error},
+    log,
+};
 
 /// How long it takes to have an answer ready. Upstream gives it 1 ms, and `after_millis(1)` can be a little less.
 const ANSWER: Duration = Duration::from_millis(2);

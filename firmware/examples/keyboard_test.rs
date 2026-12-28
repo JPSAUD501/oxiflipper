@@ -26,10 +26,8 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::{Either, select};
 use embassy_stm32::{
     gpio::{Input, Pull},
-    i2c::Error,
     interrupt,
     interrupt::{InterruptExt, Priority},
-    time::Hertz,
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Ticker, Timer};
@@ -99,7 +97,7 @@ mod usb;
 
 use arena::Arena;
 use bluetooth::{Bluetooth, Order, State};
-use bus::Bus;
+use bus::{Bus, Error};
 use placed::Placed;
 use platform::{
     cable::{Guest, Role, Stage, Users},
@@ -269,7 +267,7 @@ async fn begin(bench: &'static Bench, keys: Keys, wires: Wires, bus: bus::Wires)
     let place = defmt::unwrap!(singleton!(: Option<Keyboard> = None));
     let keyboard = keyboard::new(place, &local.users, roles, &me);
     let wires: &Cable = defmt::unwrap!(singleton!(: Cable = Cable::new(wires)));
-    let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, Hertz::khz(400))));
+    let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, bus::Speed::K400)));
     tasks.spawn(defmt::unwrap!(platform::cable::run(&local.users, wires, &local.arena, &Usual)));
     tasks.spawn(defmt::unwrap!(charger(&local.users, bus)));
     tasks.spawn(defmt::unwrap!(own(&bench.bluetooth, roles)));

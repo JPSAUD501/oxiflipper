@@ -5,7 +5,6 @@
 use core::convert::Infallible;
 
 use embassy_futures::select::select;
-use embassy_stm32::i2c::Error;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
@@ -21,7 +20,13 @@ use oxiflipper_services::{
     log::Level,
 };
 
-use crate::{bus::Bus, calendar, log, shared::Motor, strip, turns::Turns};
+use crate::{
+    bus::{Bus, Error},
+    calendar, log,
+    shared::Motor,
+    strip,
+    turns::Turns,
+};
 
 /// How the screen wants both to be.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -211,10 +216,7 @@ async fn set_blinking(bus: &Bus, color: Option<Rgb>) -> Result<(), Error> {
         }
         None => light::STEADY,
     };
-    for write in writes {
-        bus.write(ADDRESS, &write).await?;
-    }
-    Ok(())
+    bus.set(ADDRESS, &writes).await
 }
 
 /// What the part has, when that is not what it was told.
@@ -238,9 +240,7 @@ async fn differs(bus: &Bus, shown: &Shown, white: u8) -> Result<Option<Wrong>, E
 
 async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infallible, Error> {
     let _ = bus.write(ADDRESS, &light::RESET).await;
-    for write in light::START {
-        bus.write(ADDRESS, &write).await?;
-    }
+    bus.set(ADDRESS, &light::START).await?;
     Timer::after_millis(light::READY_AFTER).await;
 
     const STEP: Duration = Duration::from_millis(10);
@@ -261,9 +261,7 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
         });
         let newer = light::mixed(shown.color.into(), comfort.status);
         if colors != newer {
-            for write in newer {
-                bus.write(ADDRESS, &write).await?;
-            }
+            bus.set(ADDRESS, &newer).await?;
             colors = newer;
         }
 
