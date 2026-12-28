@@ -1175,6 +1175,24 @@ fn what_was_learned_and_not_saved_waits() {
     }
 }
 
+/// Only one can wait, so the one from before becomes a remote.
+#[test]
+fn what_waits_is_kept_when_another_remote_is_learned() {
+    let mut port = Port::learning();
+    port.press(&[Key::Back, Key::Back]);
+    port.wait(500);
+    assert_eq!(port.device.screen(), "infrared");
+    port.choose("Learn");
+    port.press(&[Key::Ok]);
+    port.wait(500);
+    assert_eq!(port.device.screen(), "infrared.learn", "{}", port.read());
+    port.hear("test_kaseikyo decoder_input3");
+    port.wait(1000);
+    let count = |port: &Port, path| port.world.file(path).map(|file| file.matches("\nname: ").count());
+    assert_eq!(count(&port, "infrared/Not saved.ir"), Some(2));
+    assert_eq!(count(&port, "infrared/.draft.ir"), Some(1));
+}
+
 /// New buttons for a remote wait too, and still know which one they are for.
 #[test]
 fn new_buttons_that_wait_go_to_their_remote() {

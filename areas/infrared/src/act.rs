@@ -1028,7 +1028,8 @@ impl Infrared {
                 let learned = learned.filter(|learned| !matches!(learned.purpose(), Purpose::Replace(_)));
                 let is_added = learned.is_some_and(|learned| learned.purpose() == Purpose::Add);
                 let path = if is_added { path() } else { Line::default() };
-                Some(Work::Learn { hear_as, session, most, learned: learned.cloned(), path })
+                let language = self.names.language();
+                Some(Work::Learn { hear_as, session, most, learned: learned.cloned(), path, language })
             }
             Screen::Naming { what, is_looked_up: false, .. } => {
                 self.unnamed(*what).map(|(kind, message)| Work::Name { kind, message })

@@ -14,7 +14,7 @@ use oxiflipper_infrared::{
 use oxiflipper_ports::{Clock, Ear, Files, Folder, Heard as Came, Listening, Path, Pins, Saving, Sender, Stop, Unsent};
 use oxiflipper_signal::{Carrier, Pulse, Repeat};
 use oxiflipper_storage::{Error, File, Place as Entries, Stamp};
-use oxiflipper_ui::{Choice, Ending, card_code, first_free};
+use oxiflipper_ui::{Choice, Ending, Language, card_code, first_free};
 
 use crate::{
     ASSETS, FOLDER, Found, HearAs, Hearing, Held, Looks, REMOTE, Reason, Trouble,
@@ -102,10 +102,10 @@ pub async fn run(work: &Work, ports: Ports<'_>, held: &mut Held, stop: &Stop, te
         }),
         Work::Name { kind, message } => stop.race(|| name_of(&mut files, *kind, message, tell)).await,
         Work::Draft { session } => stop.race(|| draft(&mut files, *session, held, tell)).await,
-        Work::Learn { hear_as, session, most, learned, path } => {
+        Work::Learn { hear_as, session, most, learned, path, language } => {
             held.begin(*session);
             let is_new = match learned {
-                Some(learned) => keep(&mut files, learned, path.as_str(), held, stop).await,
+                Some(learned) => keep(&mut files, learned, path.as_str(), *language, held, stop).await,
                 None => false,
             };
             stop.race(|| learn(ear, *hear_as, *most, is_new.then_some(clock), held, tell)).await
@@ -695,7 +695,14 @@ async fn draft(files: &mut Files<'_>, session: u8, held: &mut Held, tell: &Tell<
 }
 
 /// Puts what was learned so far on the card, and says whether that took any time. Without a card it is only in memory.
-async fn keep(files: &mut Files<'_>, learned: &Learned, path: &str, held: &mut Held, stop: &Stop) -> bool {
+async fn keep(
+    files: &mut Files<'_>,
+    learned: &Learned,
+    path: &str,
+    language: Language,
+    held: &mut Held,
+    stop: &Stop,
+) -> bool {
     let digest = learned.all().fold(digest(FNV, path.as_bytes()), |all, (slot, heard)| {
         let all = digest(all, learned.name(slot).as_str().as_bytes());
         match heard {
@@ -709,6 +716,9 @@ async fn keep(files: &mut Files<'_>, learned: &Learned, path: &str, held: &mut H
     if held.on_card().is_there && held.on_card().digest == digest {
         return false;
     }
+    if !held.on_card().is_there && !matches!(stop.race(|| make_way(files, language)).await, Ok(Ok(()))) {
+        return true;
+    }
     let mut there = OnCard { is_there: true, size: 0, digest, places: OnCard::NOTHING.places };
     let written = stop.race(|| write_draft(files, learned, path, held, &mut there)).await;
     if let Ok(Ok(saving)) = written {
@@ -718,6 +728,20 @@ async fn keep(files: &mut Files<'_>, learned: &Learned, path: &str, held: &mut H
         }
     }
     true
+}
+
+/// What was learned before and still waits becomes a remote of its own, because only one can wait.
+async fn make_way(files: &mut Files<'_>, language: Language) -> Result<()> {
+    let draft = path_of(DRAFT)?;
+    match files.stat(draft).await {
+        Ok(_) => {}
+        Err(Error::NotFound) => return Ok(()),
+        Err(error) => return Err(error.into()),
+    }
+    let wanted = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", crate::words::NEVER_SAVED.of(language)));
+    let free = free_like(files, wanted.as_str()).await?;
+    let path = Line::from_format(format_args!("{FOLDER}/{}{REMOTE}", free.as_str()));
+    Ok(files.rename(draft, path_of(path.as_str())?).await?)
 }
 
 async fn write_draft<'f>(
