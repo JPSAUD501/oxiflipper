@@ -8,7 +8,7 @@ cable: a person who types commands, and a program that sends every old message i
 
 CARD is an image with a FAT file system and nothing on it, and stays as it is. Without steps it does all.
 --package is what `cargo bundle` made. Then `updates` also has it installed, until the device starts again for the updater.
-That needs mtools, and it does not hold yet: the example stops after the yes, and nobody knows why.
+That needs mtools.
 It ends with 0 when every answer was right, 1 when one was not, and with the other codes of scripts/emulator/boot.py,
 which it uses. OXIFLIPPER_EMULATOR says which emulator.
 """

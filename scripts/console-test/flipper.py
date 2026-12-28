@@ -84,6 +84,16 @@ class Device(boot.Flipper):
             time.sleep(0.05)
         return report
 
+    def press(self, key: str, milliseconds: int) -> None:
+        """The emulator lets go of the key by its own clock, which also goes on while the chip has nothing to do. On a busy
+        computer all of a short press can pass before the chip has its turn, and then nobody pressed anything."""
+        while True:
+            before = self.report()
+            super().press(key, milliseconds)
+            end = before.now + milliseconds + 200
+            if self.until(lambda now: now.presses != before.presses or now.now >= end).presses != before.presses:
+                return
+
     def rests(self, milliseconds: int) -> None:
         """By its own clock, which is slower than ours when the computer is busy."""
         end = self.report().now + milliseconds
