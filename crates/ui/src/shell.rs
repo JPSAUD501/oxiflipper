@@ -303,7 +303,8 @@ impl<A: App> Shell<A> {
     /// The same, by a clock that did not begin with the shell.
     pub fn begun(mut app: A, settings: Settings, now: u32) -> Self {
         let home = app.at_home();
-        let mut shell = Self::closed(app, home, settings, now);
+        let mut shell = Self::closed(app, home, settings.turn, now);
+        shell.settings = settings;
         shell.first_look();
         shell
     }
@@ -328,8 +329,7 @@ impl<A: App> Shell<A> {
     /// are in there twice on their way: 2.5 KB, as `cargo budget` counts it.
     #[inline(never)]
     fn put_in(place: &mut MaybeUninit<Self>, app: A, home: A::Home, settings: Settings) -> &mut Self {
-        let turn = settings.turn;
-        let shell = place.write(Self::closed(app, home, Settings { turn, ..Settings::default() }, 0));
+        let shell = place.write(Self::closed(app, home, settings.turn, 0));
         shell.settings = settings;
         shell
     }
@@ -338,19 +338,21 @@ impl<A: App> Shell<A> {
     /// something that sends. The person said yes to that, and nothing begins, because no key did it.
     pub fn of_scene(mut app: A, settings: Settings) -> Self {
         let home = app.at_home();
-        let mut shell = Self::closed(app, home, settings, 0);
+        let mut shell = Self::closed(app, home, settings.turn, 0);
+        shell.settings = settings;
         shell.is_of_scene = true;
         shell.kept = shell.settings_in_short();
         shell.follow_touch(Change::Opened, true);
         shell
     }
 
+    /// Whoever asks puts the settings in after this.
     #[inline]
-    fn closed(app: A, home: A::Home, settings: Settings, now: u32) -> Self {
+    fn closed(app: A, home: A::Home, turn: Turn, now: u32) -> Self {
         Self {
             app,
-            passing: Passing::new(settings.turn),
-            settings,
+            passing: Passing::new(turn),
+            settings: Settings::default(),
             theme: None,
             favorites: Favorites::default(),
             home,
