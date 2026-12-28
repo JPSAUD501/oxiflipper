@@ -11,8 +11,10 @@ use crate::{arena::Arena, placed::Placed, usb::Cable};
 
 /// Who has the cable, and for which role.
 pub type Users = oxiflipper_usb::Users<&'static dyn Role>;
+#[allow(dead_code, reason = "no job wants the cable yet, but the example has one of each")]
 pub type Claim<'u> = oxiflipper_usb::Claim<'u, &'static dyn Role>;
 /// A program on the command line.
+#[allow(dead_code, reason = "as above")]
 pub type Guest<'u> = oxiflipper_usb::Guest<'u, &'static dyn Role>;
 pub type Stage<'s> = crate::usb::Stage<'s, &'static dyn Role>;
 

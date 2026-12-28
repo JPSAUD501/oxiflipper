@@ -619,7 +619,6 @@ impl Settings {
     }
 
     fn touch_screen(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_>) -> Step {
-        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
         let is_step = matches!(touch, Touch::Press(_) | Touch::Repeat(_));
         let stay = Change::Stay.into();
         match &mut self.screen {
@@ -629,9 +628,7 @@ impl Settings {
                     let what = *what;
                     return self.set_time(at, what, around.change_device());
                 }
-                if !is_step {
-                    return stay;
-                }
+                let Some(key) = touch.key().filter(|_| is_step) else { return stay };
                 dial.press(key);
                 Change::Moved.into()
             }
@@ -641,9 +638,7 @@ impl Settings {
                     around.home().dolphin.set_points(points);
                     return self.back(around.settings());
                 }
-                if !is_step {
-                    return stay;
-                }
+                let Some(key) = touch.key().filter(|_| is_step) else { return stay };
                 dial.press(key);
                 Change::Moved.into()
             }

@@ -2,6 +2,9 @@
 
 //! The `.sub` file, which keeps the code of a remote, the bits of an unknown one, or a recording.
 
+use core::array::IntoIter;
+use core::iter::Flatten;
+
 use oxiflipper_files::{
     Change, Data, Decimal, Error, Fault, Field, Header, Kind, Line, Part, Place, Update, Value, header,
 };
@@ -356,31 +359,46 @@ pub(crate) fn collect(part: &Part<'_>, value: Value<'_>, bytes: &mut [u8], count
     Ok(())
 }
 
+/// The lines of one piece of a file, of which some may not be there. All pieces have the same type, because whatever writes
+/// a file is there again for each one.
+pub type Lines<'a> = Flatten<IntoIter<Option<Line<'a>>, 8>>;
+
+/// The first ones of these. No piece has more than eight.
+pub fn lines<'a>(all: &[Option<Line<'a>>]) -> Lines<'a> {
+    let mut lines = [None; 8];
+    lines.iter_mut().zip(all).for_each(|(place, line)| *place = *line);
+    lines.into_iter().flatten()
+}
+
 impl Radio {
     /// The start of a file with this code, to which [`Code::lines`] or [`BinRaw::lines`] add the rest.
-    pub fn lines(&self) -> impl Iterator<Item = Line<'_>> {
-        self.settings(KEY_FILE).chain(self.position_lines())
+    pub fn lines(&self) -> Lines<'_> {
+        let [latitude, longitude] = self.position_lines();
+        self.settings_and(KEY_FILE, [Some(latitude), Some(longitude)])
     }
 
     /// All of a recording that comes before its first length.
     pub fn recording_lines(&self) -> impl Iterator<Item = Line<'_>> {
-        self.settings(RAW_FILE).chain([Line::Field("Protocol", Data::Text("RAW"))])
+        self.settings_and(RAW_FILE, [Some(Line::Field("Protocol", Data::Text("RAW"))), None])
     }
 
     /// The start of a file of any kind, in its first version. It has no place for the position.
-    pub fn settings(&self, kind: &'static str) -> impl Iterator<Item = Line<'_>> {
-        let custom = match &self.preset {
+    pub fn settings(&self, kind: &'static str) -> Lines<'_> {
+        self.settings_and(kind, [None, None])
+    }
+
+    fn settings_and<'a>(&'a self, kind: &'static str, [one, other]: [Option<Line<'a>>; 2]) -> Lines<'a> {
+        let [module, data] = match &self.preset {
             Preset::Custom(registers) => [
                 Some(Line::Field("Custom_preset_module", Data::Text("CC1101"))),
                 Some(Line::Field("Custom_preset_data", Data::Bytes(registers.bytes()))),
             ],
             _ => [None, None],
         };
-        let first = [
-            Line::Field("Frequency", Data::Number(self.frequency)),
-            Line::Field("Preset", Data::Text(self.preset.name())),
-        ];
-        header(kind, 1).into_iter().chain(first).chain(custom.into_iter().flatten())
+        let [kind, version] = header(kind, 1);
+        let frequency = Line::Field("Frequency", Data::Number(self.frequency));
+        let preset = Line::Field("Preset", Data::Text(self.preset.name()));
+        lines(&[Some(kind), Some(version), Some(frequency), Some(preset), module, data, one, other])
     }
 
     fn position_lines(&self) -> [Line<'_>; 2] {

@@ -27,7 +27,7 @@ pub fn with_seed(codes: &dyn Codes, code: &Code, seed: NonZeroU32, secret: &Secr
     codes.with_remote(&code.with(Extra::Seed(Some(seed.get()))), &remote, secret)
 }
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn learn(
     how: &Learning,
     files: &mut Files<'_>,
@@ -84,7 +84,8 @@ pub async fn learn(
                     });
                     // The screen goes on once it knows, and nobody waits for the card after that.
                     if let Some(at) = at {
-                        let _ = log::keep(files, held, at, Some(moment.strength), None).await;
+                        held.note(at, moment.strength, false);
+                        let _ = log::keep(files, held, at, None).await;
                     }
                     for found in news.into_iter().flatten() {
                         tell.fact(found).await;
@@ -137,7 +138,7 @@ pub async fn others(
         each(SIGNALS.itself(), files, async |_, name, is_folder| {
             match (is_folder, left) {
                 (true, 0) => {
-                    folder = Some(name);
+                    folder = Line::whole(name);
                     return ControlFlow::Break(());
                 }
                 (true, _) => left -= 1,
@@ -165,12 +166,13 @@ async fn of_folder(
     let slash = if folder.is_empty() { "" } else { "/" };
     let mut bits = BinRaw::EMPTY;
     each(SIGNALS.path(folder)?, files, async |files, name, is_folder| {
-        let name = Line::from_format(format_args!("{folder}{slash}{}", name.as_str()));
+        let name = Line::from_format(format_args!("{folder}{slash}{name}"));
         let other = Line::from_format(format_args!("{FOLDER}/{}", name.as_str()));
         if is_folder || other.as_str() == path {
             return ControlFlow::Continue(());
         }
-        let Ok((saved, _)) = read(files, other.as_str(), &mut bits).await else { return ControlFlow::Continue(()) };
+        let Ok(other) = SIGNALS.path(name.as_str()) else { return ControlFlow::Continue(()) };
+        let Ok((saved, _)) = read(files, other, &mut bits).await else { return ControlFlow::Continue(()) };
         let Signal::Code(code) = saved.signal else { return ControlFlow::Continue(()) };
         // Only a file without a name has to be opened with the keys.
         let code = match code.maker().name {

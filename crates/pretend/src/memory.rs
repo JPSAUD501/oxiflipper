@@ -98,6 +98,12 @@ impl Small {
         self.0.takes.set(milliseconds);
     }
 
+    /// From now on there is room for one part, and the next one is on its way until it [ends](Small::ends).
+    pub fn waits(&self) {
+        self.most_codes(1);
+        self.takes(u32::MAX);
+    }
+
     /// From now on code that comes from the card ends like this.
     pub fn breaks(&self, with: Option<ProblemCode>) {
         self.0.breaks.set(with);
@@ -117,16 +123,22 @@ impl Small {
     pub fn news(&self, now: u32) -> Option<Result<(), ProblemCode>> {
         let inside = &self.0;
         inside.now.set(now);
-        let (part, _) = inside.comes.get().filter(|(_, since)| now.wrapping_sub(*since) >= inside.takes.get())?;
-        inside.comes.set(None);
-        let trouble = inside.is_out.get().then_some(ProblemCode::NoCard).or(inside.breaks.get());
-        Some(trouble.map_or_else(
-            || {
-                inside.codes.borrow_mut().push((part, Rc::default()));
-                Ok(())
-            },
-            Err,
-        ))
+        inside.comes.get().filter(|(_, since)| now.wrapping_sub(*since) >= inside.takes.get())?;
+        Some(self.ends())
+    }
+
+    /// The same for the code that is on its way, however long it takes.
+    pub fn ends(&self) -> Result<(), ProblemCode> {
+        let inside = &self.0;
+        let (part, _) = inside.comes.take().expect("something is on its way");
+        if inside.is_out.get() {
+            return Err(ProblemCode::NoCard);
+        }
+        if let Some(code) = inside.breaks.get() {
+            return Err(code);
+        }
+        inside.codes.borrow_mut().push((part, Rc::default()));
+        Ok(())
     }
 
     fn has_room(&self) -> bool {

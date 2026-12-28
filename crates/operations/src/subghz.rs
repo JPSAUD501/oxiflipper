@@ -9,7 +9,7 @@ use core::task::Poll;
 use oxiflipper_app::Needs;
 use oxiflipper_area_subghz::{
     Burst, Chosen, Fault, Found as Its, Gives, Held, How, Kind, Meaning, Modulation, Opened, Sending, Setting, Stream,
-    Tools, Watching, What, Which, Work, Wrong, facts, work,
+    Tools, Watching, What, Which, Work, Wrong, facts, work_commands,
 };
 use oxiflipper_cc1101::Frequency;
 use oxiflipper_chat::Trouble;
@@ -453,7 +453,7 @@ impl Doing<'_, Work> {
     pub async fn run(&self, tools: Tools<'_, Permit>, held: &mut Held) {
         let clock: &dyn Clock = tools.clock;
         self.go(clock, || async {
-            match work(&self.work, tools, held, self.stop(), &self.tell()).await {
+            match work_commands(&self.work, tools, held, self.stop(), &self.tell()).await {
                 Ok(()) => Ending::Done,
                 Err(code) => Ending::Failed(code),
             }

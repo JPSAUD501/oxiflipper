@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Needs;
-use oxiflipper_area_rfid::{Found as Its, Listen, Ports, What, Work, work};
+use oxiflipper_area_rfid::{Found as Its, Listen, Ports, What, Work, work_commands};
 use oxiflipper_design::{Line, Text};
 use oxiflipper_device::rfid::{
     LONGEST_TAG, NotRaw, Pulse, RawHead, Rfid, RfidCommands, Run, Tag, TagKind, Trouble, Wave, Written,
@@ -252,7 +252,7 @@ impl<R: Rfid> Takes for RfidCommands<R> {
 impl Doing<'_, Work> {
     pub async fn run(&self, ports: Ports<'_>, clock: &dyn Clock) {
         self.go(clock, || async {
-            match work(&self.work, ports, self.stop(), &self.tell()).await {
+            match work_commands(&self.work, ports, self.stop(), &self.tell()).await {
                 Ok(()) => Ending::Done,
                 Err(code) => Ending::Failed(code),
             }

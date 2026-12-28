@@ -102,9 +102,38 @@ impl<const SIZE: usize> Log<SIZE> {
         Self { ring: [0; SIZE], oldest: start, next: start }
     }
 
+    /// For memory that a restart leaves as it was: the lines from before it go on here. When any bits are there instead,
+    /// this is a log without lines. Gives where the next line goes.
+    pub fn take_up(&mut self) -> Reader {
+        if !self.is_whole() {
+            (self.oldest, self.next) = (Reader { offset: 0, number: 0 }, Reader { offset: 0, number: 0 });
+        }
+        self.next
+    }
+
+    fn is_whole(&self) -> bool {
+        let used = |from: Reader| self.next.offset.wrapping_sub(from.offset) as usize;
+        let mut at = self.oldest;
+        while used(at) != 0 {
+            let mut head = [0; HEAD];
+            self.copy(at.offset, &mut head);
+            let (length, tag) = (usize::from(head[0]), usize::from(head[HEAD - 1]));
+            if used(at) > SIZE || HEAD + length > used(at) || length > LONGEST || tag > length {
+                return false;
+            }
+            at = self.after(at);
+        }
+        at == self.next
+    }
+
     /// For one that reads from the oldest line on.
     pub const fn reader(&self) -> Reader {
         self.oldest
+    }
+
+    /// For one that reads from here on, or from the oldest line when this one is gone.
+    pub const fn reader_from(&self, place: Reader) -> Reader {
+        if self.oldest.number.wrapping_sub(place.number) as i32 > 0 { self.oldest } else { place }
     }
 
     pub fn push(&mut self, line: Line<'_>) {
@@ -175,5 +204,42 @@ impl<const SIZE: usize> Log<SIZE> {
 impl<const SIZE: usize> Default for Log<SIZE> {
     fn default() -> Self {
         Self::new()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use proptest::prelude::*;
+
+    use super::*;
+
+    fn lines<const SIZE: usize>(log: &Log<SIZE>) -> usize {
+        let (mut reader, mut room) = (log.reader(), [0; LONGEST]);
+        core::iter::from_fn(|| log.read(&mut reader, &mut room).map(drop)).take(SIZE).count()
+    }
+
+    proptest! {
+        /// A restart keeps all lines. Memory that lost its power has any bits, and nobody may trip over them.
+        #[test]
+        fn what_is_there_after_a_restart_can_be_read(
+            texts in prop::collection::vec(".{0,60}", 0..40),
+            damage in prop::collection::vec((0..520usize, any::<u8>()), 0..4),
+        ) {
+            let mut log = Log::<512>::new();
+            for text in &texts {
+                log.push(Line { level: Level::Info, time: 0, tag: "test", text });
+            }
+            let (before, next) = (lines(&log), log.next);
+            for &(at, bits) in &damage {
+                match at.checked_sub(512) {
+                    None => log.ring[at] ^= bits,
+                    Some(at) => log.next.offset ^= u32::from(bits) << at,
+                }
+            }
+            log.take_up();
+            let after = lines(&log);
+            let is_right = if damage.is_empty() { after == before && log.next == next } else { after < 512 };
+            prop_assert!(is_right);
+        }
     }
 }

@@ -20,7 +20,8 @@ use crate::{
 ///
 /// Each method is for what the one of the same name in [`Area`] is for. An area that is not cut writes none of this:
 /// [`Whole`] is its door. One that is cut writes a type for each part, whose methods lead only to the scenes of that part.
-/// Whatever two parts both lead to is in both.
+/// Whatever two parts both lead to is in both. Only [`is_unsaved`](Door::is_unsaved) is asked about a scene of another
+/// part, too: the one that this part led to.
 ///
 /// What does the works is not in here. A job borrows what it holds while it waits, and a safe crate cannot keep such a
 /// job in the room that it borrows from.
@@ -83,6 +84,10 @@ pub trait Door<A: Area> {
 
     fn returned(&self, _: &mut A, _: Returned<'_>, _: &mut Around<'_, '_, A::Options>) -> Step {
         Change::Returned.into()
+    }
+
+    fn takes(&self, _: &mut A, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        None
     }
 
     fn fold(&self, _: &A) -> Option<Spot> {
@@ -181,6 +186,10 @@ impl<A: Area> Door<A> for Whole {
 
     fn returned(&self, area: &mut A, with: Returned<'_>, around: &mut Around<'_, '_, A::Options>) -> Step {
         area.returned(with, around)
+    }
+
+    fn takes(&self, area: &mut A, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        area.takes(request)
     }
 
     fn fold(&self, area: &A) -> Option<Spot> {

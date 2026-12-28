@@ -266,7 +266,7 @@ impl Home {
         self.screen = if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows };
     }
 
-    /// As if the device had just started, on this screen.
+    /// As if the device had just started, on this screen. Only the dolphin goes on where it stood.
     fn begin_on(&mut self, screen: Screen) {
         (self.screen, self.tab, self.selected) = (screen, Tab::Favorites, [0; Tab::ALL.len()]);
         self.rows.clear();
@@ -274,6 +274,7 @@ impl Home {
         self.waits = Waits::default();
         self.editor = Editor::FIRST;
         (self.led, self.on_menu, self.tabs_from, self.sweeps) = (None, 0, None, false);
+        self.stage.try_again();
     }
 
     /// The first screen, once it is known which one that is, and what goes by the settings on any of them.
@@ -392,7 +393,7 @@ impl Home {
             }
             Touch::Press(key) => (key, false),
             Touch::Hold(key) => (key, true),
-            Touch::Repeat(_) | Touch::Release(_) => return Change::Stay.into(),
+            Touch::Repeat(_) | Touch::Release(_) | Touch::Letter(_) => return Change::Stay.into(),
         };
         self.stage.press();
         // The dolphin says so on the screen.

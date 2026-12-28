@@ -11,7 +11,7 @@ use oxiflipper_tags::{Broken, Chip, Copied, Copying, Doors, Flaw, Hearing, Namin
 use crate::{
     Done, Half, Hand, InHand, Kind, Place, Recording, Rfid, Unlocked, What, Work, Written,
     card::{with_number, wrong},
-    screen::{Purpose, Recordings, Screen, Then},
+    screen::{Part, Purpose, Recordings, Screen, Then},
 };
 
 const OFFICE: &str = "/ext/lfrfid/Trabalho.rfid";
@@ -191,9 +191,9 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
         ("gone", Broken::Outside(ProblemCode::NotFound)),
         ("not-yet", Broken::Elsewhere(ProblemCode::Unsupported)),
     ] {
-        give(words, file(Screen::Broken { broken, details: None }));
+        give(words, file(Screen::Broken { broken, details: None, part: Part::Reading }));
     }
     let broken = error(3, Flaw::Missing(Text::of("Data")));
-    give("", file(Screen::Broken { broken, details: Some(Scroll::default()) }));
+    give("", file(Screen::Broken { broken, details: Some(Scroll::default()), part: Part::Reading }));
     Some(())
 }

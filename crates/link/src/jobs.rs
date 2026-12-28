@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Work that goes on after its answer. One runs at a time, as the radios and the memory have one owner. What the person
-//! starts with the keys is here too, so that a number means the same job everywhere.
+//! Work that goes on after its answer. One that sends or changes something runs alone, but for those that only listen or
+//! read: they leave room for others, and whoever does the work knows whether two need the same part of the device. What
+//! the person starts with the keys is here too, so that a number means the same job everywhere.
 
 use core::mem::MaybeUninit;
 
@@ -20,8 +21,11 @@ use crate::{
     words::Words,
 };
 
-/// How many are kept, with the one that runs. An agent asks for the result after the job ended.
+/// How many are kept, with those that run. An agent asks for the result after the job ended.
 pub(crate) const MOST: usize = 4;
+/// How many can run at once for programs. The person can start one more, so that programs that listen never keep them from
+/// it.
+const MOST_OF_PROGRAMS: usize = 2;
 
 /// How a job ended, as who did the work says it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -85,6 +89,17 @@ impl Job {
         self.by.as_ref().is_some_and(|by| by.session == session)
     }
 
+    /// It leaves room for another one.
+    fn is_quiet(&self) -> bool {
+        self.effect <= Effect::Listens
+    }
+
+    /// Whether it sends for a program that has to be there. What reads may finish and waits for the program to come back,
+    /// and what writes a tag must not leave half of it.
+    pub fn sends_for(&self, session: SessionId) -> bool {
+        self.is_by(session) && self.effect == Effect::Sends
+    }
+
     pub fn runs(&self) -> bool {
         matches!(self.state, JobState::Running | JobState::Stopping)
     }
@@ -146,8 +161,8 @@ impl<'a> Jobs<'a> {
         self.kept.iter().filter_map(|job| job.as_ref())
     }
 
-    pub fn running(&self) -> Option<&Job> {
-        self.iter().find(|job| job.runs())
+    pub fn running(&self) -> impl Iterator<Item = &Job> {
+        self.iter().filter(|job| job.runs())
     }
 
     /// The programs that they are of.
@@ -155,8 +170,20 @@ impl<'a> Jobs<'a> {
         self.iter_mut().filter_map(|job| job.by.as_mut())
     }
 
-    /// Starts one for a program, when none runs. It takes the place of the oldest that is kept, whose last event is given
-    /// back.
+    /// The one that does most, for who asks what goes on.
+    pub fn first(&self) -> Option<&Job> {
+        self.running().max_by_key(|job| (job.effect, core::cmp::Reverse(job.number)))
+    }
+
+    /// The one that has to end before another with this effect can start.
+    pub fn in_the_way(&self, effect: Effect, is_of_person: bool) -> Option<&Job> {
+        let most = MOST_OF_PROGRAMS + usize::from(is_of_person);
+        let loud = self.running().find(|job| !job.is_quiet() && effect > Effect::Listens);
+        loud.or_else(|| self.first().filter(|_| self.running().count() >= most))
+    }
+
+    /// Starts one for a program, when none is [in the way](Self::in_the_way). It takes the place of the oldest that is
+    /// kept and over, whose last event is given back.
     pub fn start(
         &mut self,
         operation: Operation,
@@ -180,7 +207,9 @@ impl<'a> Jobs<'a> {
 
     fn put(&mut self, job: Job) -> (u32, u32) {
         self.last += 1;
-        let place = &mut self.kept[self.last as usize % MOST];
+        let oldest = |job: &Option<Job>| job.as_ref().map_or((false, 0), |job| (job.runs(), job.number));
+        let at = (0..MOST).min_by_key(|at| oldest(self.kept[*at])).unwrap_or(0);
+        let place = &mut self.kept[at];
         let lost = place.as_ref().map_or(0, |job| job.event);
         **place = Some(Job { number: self.last, ..job });
         (self.last, lost)
@@ -193,12 +222,11 @@ impl<'a> Jobs<'a> {
         }
     }
 
-    /// Tells the one that runs to stop, and gives its number. The first reason is the one that counts.
-    pub fn stop(&mut self, code: ProblemCode) -> Option<u32> {
-        let job = self.iter_mut().find(|job| job.can_stop())?;
-        job.state = JobState::Stopping;
-        job.code = code;
-        Some(job.number)
+    /// Tells this one to stop, and says whether that is news. The first reason is the one that counts.
+    pub fn stop(&mut self, number: u32, code: ProblemCode) -> bool {
+        let Some(job) = self.get_mut(number).filter(|job| job.can_stop()) else { return false };
+        (job.state, job.code) = (JobState::Stopping, code);
+        true
     }
 
     /// The job that has to stop and does not know it yet, and why.
@@ -209,18 +237,13 @@ impl<'a> Jobs<'a> {
     }
 
     pub fn stop_when_too_long(&mut self, now: u64) -> Option<u32> {
-        let ends_at = self.ends_at()?;
-        if now < ends_at { None } else { self.stop(ProblemCode::TooLong) }
+        let is_late = |job: &&Job| job.can_stop() && job.ends_at.is_some_and(|ends_at| now >= ends_at);
+        let number = self.iter().find(is_late)?.number;
+        self.stop(number, ProblemCode::TooLong).then_some(number)
     }
 
     pub fn ends_at(&self) -> Option<u64> {
-        self.iter().find(|job| job.can_stop())?.ends_at
-    }
-
-    /// Whether it sends for a program that has to be there. What reads may finish and waits for the program to come back,
-    /// and what writes a tag must not leave half of it.
-    pub fn sends(&self, session: SessionId) -> bool {
-        self.running().is_some_and(|job| job.is_by(session) && job.effect == Effect::Sends)
+        self.iter().filter(|job| job.can_stop()).filter_map(|job| job.ends_at).min()
     }
 
     pub fn progress(&mut self, number: u32, done: u32, total: u32) -> bool {
@@ -236,7 +259,7 @@ impl<'a> Jobs<'a> {
         }
     }
 
-    /// Ends the one that runs, with what it found until then.
+    /// Ends one that runs, with what it found until then.
     pub fn end(&mut self, number: u32, end: End, found: JobFound<'_>) -> bool {
         let Some(job) = self.get_mut(number).filter(|job| job.runs()) else { return false };
         (job.state, job.code) = match end {

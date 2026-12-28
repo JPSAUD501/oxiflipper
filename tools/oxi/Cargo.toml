@@ -19,13 +19,17 @@ oxiflipper-area-settings = { path = "../../areas/settings" }
 getrandom = "0.4.4"
 gethostname = "1.1.0"
 md-5 = "0.11.0"
+oxiflipper-app.workspace = true
 oxiflipper-area-connection = { path = "../../areas/connection" }
+oxiflipper-area-look = { path = "../../areas/look" }
 # The simulated device also shows what is only begun.
 oxiflipper-catalog = { workspace = true, features = ["begun"] }
 oxiflipper-client.workspace = true
 oxiflipper-design.workspace = true
+oxiflipper-files.workspace = true
 oxiflipper-findmy = { path = "../../protocols/findmy" }
 oxiflipper-link.workspace = true
+oxiflipper-packs = { path = "../../crates/packs" }
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../../crates/pretend" }
 oxiflipper-protocol.workspace = true
@@ -42,6 +46,7 @@ tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "sync", "
 
 [dev-dependencies]
 axum = { version = "0.8.9", default-features = false, features = ["http1", "tokio"] }
+oxiflipper-golden.workspace = true
 rmcp = { version = "3.17.0", default-features = false, features = ["client", "transport-streamable-http-server"] }
 tokio = { version = "1.55.0", features = ["net", "process"] }
 

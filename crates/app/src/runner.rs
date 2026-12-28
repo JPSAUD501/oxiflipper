@@ -216,8 +216,16 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
     /// The end of the job is told when the [`Running`] is dropped. So who works borrows the drivers after it took this,
     /// because what is made last is dropped first.
     pub async fn next(&self) -> (Running<'_, W, F, FACTS>, W) {
+        self.next_when(|_| true).await
+    }
+
+    /// The same for a job that begins only when what it needs is there. Whoever makes that true lets it
+    /// [look again](Self::look_again).
+    pub(crate) async fn next_when(&self, is_there: impl Fn(Needs) -> bool) -> (Running<'_, W, F, FACTS>, W) {
         let work = poll_fn(|cx| {
-            if let Some(front) = &mut *self.front.borrow_mut() {
+            if let Some(front) = &mut *self.front.borrow_mut()
+                && is_there(front.needs)
+            {
                 match mem::replace(&mut front.state, State::Runs) {
                     State::Waits(work) => return Poll::Ready(work),
                     state => front.state = state,
@@ -228,6 +236,10 @@ impl<W, F, const FACTS: usize> Runner<W, F, FACTS> {
         })
         .await;
         (Running { runner: self, stop: Stop::new(), is_whole: Cell::new(false) }, work)
+    }
+
+    pub(crate) fn look_again(&self) {
+        self.worker.wake();
     }
 }
 

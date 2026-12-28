@@ -495,12 +495,28 @@ impl Channels {
 
 /// Whether what is installed leaves us the memory that we talk through. The chip stops us when we touch what it does not.
 fn has_room() -> bool {
-    const KILOBYTE: u32 = 1024;
     // Where the second core looks for the first words. The factory leaves it at the start of this memory.
     let is_at_the_start = FLASH.ipccbr().read().ipccdba() == 0;
+    is_at_the_start && leaves((&raw const SHARED).addr() as u32 + size_of::<Shared>() as u32)
+}
+
+/// Whether the memory that both see is ours up to this address, from where its half starts. What is installed on the second
+/// core says that, and it only changes when something else is installed, which starts the device again.
+pub fn leaves(end: u32) -> bool {
+    const FIRST: u32 = 0x2003_0000;
+    const SECOND: u32 = 0x2003_8000;
+    const KILOBYTE: u32 = 1024;
+    /// The most that a radio stack leaves of the second half. Some versions say 13 and take two of them (**Read** in
+    /// upstream's `furi_hal_memory.c`).
+    const MOST: u8 = 11;
     let secure = FLASH.srrvr().read();
-    let ours = if secure.brsd() { 32 * KILOBYTE } else { u32::from(secure.sbrsa()) * KILOBYTE };
-    is_at_the_start && size_of::<Shared>() as u32 <= ours
+    let (start, is_all_ours, ours) = if end <= SECOND {
+        (FIRST, secure.brsd(), secure.sbrsa())
+    } else {
+        let said = secure.snbrsa();
+        (SECOND, secure.nbrsd(), if said > MOST { said - 2 } else { said })
+    };
+    is_all_ours || end <= start + u32::from(ours) * KILOBYTE
 }
 
 /// It looks at a switch when the chip was off, and waits for an event when it was told to start over. So it gets both.

@@ -28,11 +28,11 @@ const RECORD_AGAIN: Both = Both("Record again", "Gravar outra");
 const PUT_ONE_IN: Both = Both("Put one in to record", "Coloque um para gravar");
 
 /// How many rows the options of a recording have.
-pub(crate) const OPTIONS: usize = 4;
+const OPTIONS: usize = 4;
 
 /// The rows of what else can be done with what was just recorded.
 #[derive(Clone, Copy)]
-pub(crate) enum More {
+enum More {
     /// Or to save only the remote, when it was recognized.
     WhatIsIt,
     Again,
@@ -40,7 +40,7 @@ pub(crate) enum More {
 }
 
 impl More {
-    pub const ALL: [Self; 3] = [Self::WhatIsIt, Self::Again, Self::Delete];
+    const ALL: [Self; 3] = [Self::WhatIsIt, Self::Again, Self::Delete];
 }
 
 /// How loud it was, the newest last, and how much of it is recorded.
@@ -186,6 +186,15 @@ impl Subghz {
         self.opened_of = None;
         self.way.replace(Screen::Recorded);
         self.card_trouble(code).unwrap_or_else(|| self.fail(problem))
+    }
+
+    pub(crate) fn record_rows(&self) -> usize {
+        match self.screen() {
+            Screen::Recorded => 3,
+            Screen::More => More::ALL.len(),
+            Screen::RecordOptions => OPTIONS,
+            _ => 0,
+        }
     }
 
     pub(crate) fn press_record(&mut self, around: &mut Around<'_, '_, Options>) -> Step {

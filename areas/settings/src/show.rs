@@ -39,10 +39,10 @@ const VERSION: &str = env!("CARGO_PKG_VERSION");
 
 const GUIDE: Both = Both(
     "It is made of the arrows and OK. It protects this Flipper, not the SD card: who takes the card out can read it.\n\n\
-     With USB or Bluetooth while locked on, a paired program can use and unlock it without the passcode.\n\n\
+     With USB or Bluetooth while locked on, a paired program works without the passcode. It cannot unlock it.\n\n\
      Forgot it? Hold Up while it starts. That removes the passcode, for you and for anyone who knows this.",
     "Ele é feito das setas e do OK. Protege este Flipper, mas não o cartão SD: quem tirar o cartão pode ler.\n\n\
-     Com USB ou Bluetooth ligado no bloqueio, um programa pareado usa e desbloqueia sem o código.\n\n\
+     Com USB ou Bluetooth ligado no bloqueio, um programa pareado trabalha sem o código. Desbloquear ele não pode.\n\n\
      Esqueceu? Segure Cima ao ligar. Isso tira o código, para você e para quem mais souber.",
 );
 
@@ -599,7 +599,7 @@ impl Settings {
             }
             Asks::Usb | Asks::Bluetooth => {
                 let question = Asked {
-                    title: Both("Skip the passcode?", "Dispensar o código?"),
+                    title: Both("Use while locked?", "Usar bloqueado?"),
                     icon: if matches!(asks, Asks::Usb) { Icon::Usb } else { Icon::Bluetooth },
                     thing: if matches!(asks, Asks::Usb) { "USB" } else { "Bluetooth" },
                     words: "",
