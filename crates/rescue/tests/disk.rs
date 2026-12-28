@@ -4,7 +4,6 @@
 
 use std::collections::BTreeMap;
 
-use oxiflipper_pretend::run;
 use oxiflipper_rescue::{Disk, Trouble};
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault};
 use proptest::prelude::*;
@@ -36,7 +35,7 @@ impl Image {
 }
 
 impl Blocks for Image {
-    async fn start(&mut self) -> Result<(), Fault> {
+    fn start(&mut self) -> Result<(), Fault> {
         Ok(())
     }
 
@@ -44,7 +43,7 @@ impl Blocks for Image {
         self.count
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         for (number, block) in (first..).zip(into) {
             if number >= self.count {
                 return Err(Fault::Damaged);
@@ -54,24 +53,22 @@ impl Blocks for Image {
         Ok(())
     }
 
-    async fn write(&mut self, _: u32, _: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, _: u32, _: &[Block]) -> Result<(), Fault> {
         unreachable!("it only reads")
     }
 
-    async fn zero(&mut self, _: u32, _: u32) -> Result<(), Fault> {
+    fn zero(&mut self, _: u32, _: u32) -> Result<(), Fault> {
         unreachable!("it only reads")
     }
 }
 
 fn read(card: &Image, path: &str) -> Result<Vec<u8>, Trouble> {
-    run(async {
-        let mut disk = Disk::mount(card.clone()).await?;
-        let node = disk.find(path).await?;
-        let mut bytes = vec![0; 20_000];
-        let count = disk.read(&node, &mut bytes).await?;
-        bytes.truncate(count);
-        Ok(bytes)
-    })
+    let mut disk = Disk::mount(card.clone())?;
+    let node = disk.find(path)?;
+    let mut bytes = vec![0; 20_000];
+    let count = disk.read(&node, &mut bytes)?;
+    bytes.truncate(count);
+    Ok(bytes)
 }
 
 /// What the lab wrote.
@@ -107,14 +104,11 @@ fn every_file_that_others_wrote_is_found_and_read() {
 #[test]
 fn a_folder_can_be_gone_through() {
     for (name, bytes) in CARDS {
-        let folders = run(async {
-            let mut disk = Disk::mount(Image::load(bytes)).await.expect("a card");
-            let (mut root, mut folders) = (disk.root(), 0);
-            while let Some(node) = disk.next(&mut root, None).await.expect("a folder") {
-                folders += usize::from(node.is_folder);
-            }
-            folders
-        });
+        let mut disk = Disk::mount(Image::load(bytes)).expect("a card");
+        let (mut root, mut folders) = (disk.root(), 0);
+        while let Some(node) = disk.next(&mut root, None).expect("a folder") {
+            folders += usize::from(node.is_folder);
+        }
         assert!(folders >= 2, "{folders} on {name}");
     }
 }

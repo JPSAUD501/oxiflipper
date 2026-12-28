@@ -2,11 +2,13 @@
 
 //! The parts of the device that `oxiflipper-pretend` has in another way, or not at all.
 
+use std::cell::Cell;
+
 use oxiflipper_codes::Cipher;
 use oxiflipper_ports as ports;
 use oxiflipper_pretend as pretend;
 use oxiflipper_rescue::{Flash, NotWritten, PAGE, Page, Piece, Torn};
-use oxiflipper_storage::{Block, Blocks, Fault};
+use oxiflipper_storage::{Block, Blocks, Error, Fault};
 
 /// How long a card takes to begin with something, and then for each block, in microseconds. Assumed: a card that is
 /// neither good nor bad, on a bus of 16 MHz.
@@ -16,53 +18,62 @@ const READS: u32 = 300;
 const BEGINS_TO_WRITE: u32 = 3_000;
 const WRITES: u32 = 400;
 
-/// The card of the device, at the speed of a real one.
+/// The card of the device, at the speed of a real one. A call is done at once, and what it took is waited for before the
+/// next one.
 pub struct Slow {
     card: pretend::Card,
     clock: pretend::Clock,
-    /// The clock counts milliseconds, and most of what a card does takes less.
-    owed: u32,
+    /// In microseconds.
+    owed: Cell<u32>,
 }
 
 impl Slow {
     pub const fn new(card: pretend::Card, clock: pretend::Clock) -> Self {
-        Self { card, clock, owed: 0 }
+        Self { card, clock, owed: Cell::new(0) }
     }
 
-    async fn take(&mut self, microseconds: u32) {
-        self.owed += microseconds;
-        let whole = u64::from(self.owed / 1_000);
-        self.owed %= 1_000;
-        if whole > 0 {
-            let clock: &dyn ports::Clock = &self.clock;
-            clock.sleep(whole).await;
-        }
+    fn take(&self, microseconds: u32) {
+        self.owed.set(self.owed.get() + microseconds);
     }
 }
 
 impl Blocks for Slow {
-    async fn start(&mut self) -> Result<(), Fault> {
-        self.take(BEGINS).await;
-        self.card.start().await
+    fn lend(&self) -> impl Future<Output = Result<impl Sized + use<>, Error>> + use<> {
+        // The clock counts milliseconds, and most of what a card does takes less.
+        let owed = self.owed.get();
+        self.owed.set(owed % 1_000);
+        let clock = self.clock.clone();
+        async move {
+            if owed >= 1_000 {
+                let clock: &dyn ports::Clock = &clock;
+                clock.sleep(u64::from(owed / 1_000)).await;
+            }
+            Ok(())
+        }
+    }
+
+    fn start(&mut self) -> Result<(), Fault> {
+        self.take(BEGINS);
+        self.card.start()
     }
 
     fn count(&self) -> u32 {
         self.card.count()
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
-        self.take(BEGINS + READS * into.len() as u32).await;
-        self.card.read(first, into).await
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+        self.take(BEGINS + READS * into.len() as u32);
+        self.card.read(first, into)
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
-        self.take(BEGINS_TO_WRITE + WRITES * from.len() as u32).await;
-        self.card.write(first, from).await
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+        self.take(BEGINS_TO_WRITE + WRITES * from.len() as u32);
+        self.card.write(first, from)
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        self.take(BEGINS_TO_WRITE + WRITES * count).await;
-        self.card.zero(first, count).await
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        self.take(BEGINS_TO_WRITE + WRITES * count);
+        self.card.zero(first, count)
     }
 }
 

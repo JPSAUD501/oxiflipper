@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -184,6 +184,16 @@ impl Card {
     }
 }
 
+thread_local! {
+    /// How often the call that goes on would have waited for a real card. The others have their turns for that when it is
+    /// done, before whoever asked hears of it.
+    static WAITS: Cell<usize> = const { Cell::new(0) };
+}
+
+fn wait() {
+    WAITS.set(WAITS.get() + 1);
+}
+
 impl Inside {
     fn check(&self, number: u32) -> Result<(), Fault> {
         assert!(number < self.count, "block {number} is past the end");
@@ -211,8 +221,17 @@ impl Inside {
 }
 
 impl Blocks for Card {
-    async fn start(&mut self) -> Result<(), Fault> {
-        Pause::default().await;
+    async fn run<T>(work: impl FnOnce() -> T) -> T {
+        WAITS.set(0);
+        let value = work();
+        for _ in 0..WAITS.take() {
+            Pause::default().await;
+        }
+        value
+    }
+
+    fn start(&mut self) -> Result<(), Fault> {
+        wait();
         if self.0.borrow().is_out { Err(Fault::Gone) } else { Ok(()) }
     }
 
@@ -220,9 +239,9 @@ impl Blocks for Card {
         self.0.borrow().count
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         for (number, block) in (first..).zip(into) {
-            Pause::default().await;
+            wait();
             let inside = self.0.borrow();
             inside.check(number)?;
             *block = inside.blocks.get(&number).copied().unwrap_or([0; BLOCK]);
@@ -230,16 +249,16 @@ impl Blocks for Card {
         Ok(())
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         for (number, block) in (first..).zip(from) {
-            Pause::default().await;
+            wait();
             self.0.borrow_mut().put(number, block)?;
         }
         Ok(())
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
-        Pause::default().await;
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+        wait();
         (first..first + count).try_for_each(|number| self.0.borrow_mut().put(number, &[0; BLOCK]))
     }
 }

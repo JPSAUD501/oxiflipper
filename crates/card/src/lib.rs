@@ -298,7 +298,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
     pub async fn measure(&self, piece: &mut Piece, each: &mut dyn FnMut(Speed)) -> Result<(), Error> {
         let files = &mut self.files_after_a_format().await;
         let Part { storage, has_test_file, .. } = &mut *files.part;
-        speed::measure(storage, has_test_file, piece, &|| self.outside.now(), each).await
+        storage.run(|storage| speed::measure(storage, has_test_file, piece, &|| self.outside.now(), each)).await
     }
 
     /// Notices the cards that go in and out, and looks after the one that is there. Nothing works without it.
@@ -385,7 +385,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
                         && !self.outside.has_open_app() =>
                 {
                     part.storage.in_pieces(true);
-                    match drafts::clear_app(&mut part.storage, place).await {
+                    match part.storage.run(|storage| drafts::clear_app(storage, place)).await {
                         Ok(next) => part.apps = next,
                         Err(Error::Unfinished) => {}
                         Err(_) => part.apps = None,
@@ -426,7 +426,7 @@ impl<M: RawMutex, S: Slot, O: Outside> Keeper<M, S, O> {
         }
         if result.is_ok() {
             // A card that no longer takes a write is still good to read from.
-            _ = drafts::clear(&mut part.storage, "").await;
+            _ = part.storage.run(|storage| drafts::clear(storage, "")).await;
             part.apps = Some(Place::START);
         }
         self.conclude(self.outcome(&mut part.storage, result));

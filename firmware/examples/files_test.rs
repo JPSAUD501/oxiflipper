@@ -22,11 +22,9 @@ use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Instant, Timer};
 use oxiflipper_card::Seen;
-use oxiflipper_choices::Choices;
 use oxiflipper_parts::identity::Identity;
 use oxiflipper_ports::{Card, Files, Folder, Path};
 use oxiflipper_storage::{Error, Place};
-use oxiflipper_ui::Shell;
 
 #[path = "../src/areas.rs"]
 mod areas;
@@ -58,6 +56,8 @@ mod curve;
 mod display;
 #[path = "../src/feedback.rs"]
 mod feedback;
+#[path = "trial/first.rs"]
+mod first;
 #[path = "../src/flash.rs"]
 mod flash;
 #[path = "../src/gauge.rs"]
@@ -138,14 +138,8 @@ mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
-use areas::App;
-use arena::Arena;
-use beside::beside;
 use board::Board;
-use interface::Around;
-use platform::{chosen::Keepers, jobs::Foreman, presence, region::Country};
-use ports::store::Store;
-use rooms::{Rooms, Shelves};
+use first::First;
 use shared::Shared;
 
 const HEARD: usize = 128;
@@ -199,29 +193,6 @@ static REPORT: Report = Report {
     heard: [const { Heard { count: AtomicU32::new(0), seen: [const { AtomicU32::new(0) }; HEARD] } }; 2],
 };
 
-/// Whom the interface tells what the person does. Nobody does a job here, and nothing is written.
-#[inline(never)]
-fn around(shared: &'static Shared, keeper: &'static card::Keeper, identity: &Identity) -> Around {
-    let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
-    let settings = Keepers {
-        store,
-        choices: defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store))),
-        country: defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(identity.region))),
-    };
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    let shelves = Shelves::start(arena, &made::MANIFEST);
-    let place = defmt::unwrap!(beside!(Shell<App>, arena));
-    Around {
-        shell: interface::shell(place, App::begin(Rooms(shelves)), store),
-        foreman: defmt::unwrap!(cortex_m::singleton!(: Foreman = Foreman::new())),
-        settings,
-        keeper,
-        roles: presence::roles(shared, identity, arena),
-        shelves,
-        slot: platform::rooms::Slot::new(keeper),
-    }
-}
-
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
 #[interrupt]
@@ -241,7 +212,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    card: board::Card,
+    first: First,
     display: display::Wires,
     identity: Identity,
     keys: keys::Wires,
@@ -250,19 +221,15 @@ struct Parts {
 /// What this takes of the stack is free again after it, as in the firmware.
 #[inline(never)]
 fn start() -> (SendSpawner, Parts) {
-    let board = Board::take();
+    let mut board = Board::take();
+    crash::protect(&mut board.memory_protection);
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     let (card, display, keys) = (board.card, board.display, board.keys);
-    let parts = Parts { shared, card, display, identity: board.identity, keys };
+    let first = first::make(card, shared);
+    let parts = Parts { shared, first, display, identity: board.identity, keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
     (EXECUTOR.start(interrupt::LCD), parts)
-}
-
-/// Apart from the first task, as in the firmware.
-#[inline(never)]
-fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
-    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -270,15 +237,15 @@ fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, card, display, identity, keys } = parts;
-    let keeper = keeper(card, shared);
+    let Parts { shared, first, display, identity, keys } = parts;
+    let keeper = first.keeper;
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { front, listening, asked, beacon, settings, guest, device, .. } =
         platform::card::start(tasks, keeper, &ports::clock::Ticking);
-    let around = around(shared, keeper, &identity);
+    let around = first::around(first, shared, &identity);
     tasks.spawn(defmt::unwrap!(platform::rooms::run(around.shelves, keeper)));
     let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
     tasks.spawn(defmt::unwrap!(interface::run(wires, around)));

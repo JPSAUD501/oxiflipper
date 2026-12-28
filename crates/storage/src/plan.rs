@@ -4,8 +4,8 @@
 //!
 //! A call prepares all that it can where nobody looks: data in free clusters, entries that are not in use. What
 //! makes it count is then a few bytes in a few blocks, and those are the plan. The moment it is decided, the call
-//! is made. From there [`Storage::settle`] carries it out, and what keeps it is the storage, not the call. So a call
-//! that is dropped leaves either nothing that anyone can see, or a plan that the next call completes.
+//! is made. From there [`Volume::settle`] carries it out, and what keeps it is the storage, not the call. So a call
+//! that is stopped leaves either nothing that anyone can see, or a plan that the next call completes.
 //!
 //! When the power goes, most plans can stop after any of their blocks, because the one that makes the others count
 //! goes last, and the one that they count by goes first. The card then has what it had or what it was to get, and at
@@ -22,12 +22,13 @@
 use oxiflipper_hash::Crc32;
 
 use crate::{
-    Error, Storage,
+    Error,
     blocks::{BLOCK, Block, Blocks, Fault},
     entry::ENTRY,
     numbers::{long, put_long, put_word, word},
     shape::{Chain, Shape},
     table::{Freeing, Loose},
+    volume::Volume,
 };
 
 const MARK: &[u8; 4] = b"OXI1";
@@ -223,7 +224,7 @@ pub(crate) fn crc32<'a>(bytes: impl IntoIterator<Item = &'a u8>) -> u32 {
     sum.sum()
 }
 
-impl<B: Blocks> Storage<B> {
+impl<B: Blocks> Volume<B> {
     /// The change is made. What it built now belongs to the card, and what it no longer needs is freed. When it needs
     /// the hidden file and there is none, it is not made, and the error is why there is none.
     pub(crate) fn decide(&mut self, no_longer_needed: Chain) -> Result<(), Error> {
@@ -239,26 +240,26 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Finishes what the last call decided, and gives back what it did not get to use. In pieces, some of what is to be
-    /// given back can be left, and then [`Storage::has_more`].
-    pub(crate) async fn settle(&mut self) -> Result<(), Error> {
-        let shape = self.finish_plan().await?;
-        self.free_all(&shape).await?;
+    /// given back can be left, and then [`Volume::has_more`].
+    pub(crate) fn settle(&mut self) -> Result<(), Error> {
+        let shape = self.finish_plan()?;
+        self.free_all(&shape)?;
         if self.freeing.is_empty() && !self.loose.is_empty() {
             self.freeing = core::mem::replace(&mut self.loose, Loose::NOTHING).given_up();
-            self.free_all(&shape).await?;
+            self.free_all(&shape)?;
         }
         Ok(())
     }
 
     /// Finishes what the last call decided, as far as anybody can see it.
-    pub(crate) async fn finish_plan(&mut self) -> Result<Shape, Error> {
+    pub(crate) fn finish_plan(&mut self) -> Result<Shape, Error> {
         let shape = self.mounted()?;
         if self.plan.stage == Stage::Decided {
             if self.plan.needs_note() {
-                self.sum_up(shape.serial).await?;
+                self.sum_up(shape.serial)?;
             }
             if let Some(note) = self.note.ok().filter(|_| self.plan.needs_note())
-                && let Err(fault) = self.card.write(note, core::slice::from_ref(&self.plan.block)).await
+                && let Err(fault) = self.card.write(note, core::slice::from_ref(&self.plan.block))
             {
                 if fault == Fault::Damaged {
                     // Nothing of the change is on the card yet, so it is as if it was never made.
@@ -272,7 +273,7 @@ impl<B: Blocks> Storage<B> {
             self.plan.stage = Stage::Safe;
         }
         if self.plan.stage == Stage::Safe {
-            self.carry_out().await?;
+            self.carry_out()?;
             self.plan.stage = Stage::Done;
             self.changes = self.changes.wrapping_add(1);
         }
@@ -280,7 +281,7 @@ impl<B: Blocks> Storage<B> {
             && let Some(note) = self.note.ok().filter(|_| self.plan.needs_note())
         {
             self.cache.forget_blocks(note, 1);
-            match self.card.zero(note, 1).await {
+            match self.card.zero(note, 1) {
                 // What it says is done, and a mount that reads it again has nothing to do.
                 Err(Fault::Damaged) => self.note = Err(Error::NoLog),
                 result => result?,
@@ -292,10 +293,10 @@ impl<B: Blocks> Storage<B> {
 
     /// Notes what each block has now and what it will have, so that a mount can tell whether the plan still fits. This
     /// is also when it shows which block is the turn.
-    async fn sum_up(&mut self, serial: u32) -> Result<(), Error> {
+    fn sum_up(&mut self, serial: u32) -> Result<(), Error> {
         let (mut next, mut number) = (HEAD, 0);
         while let Some(write) = self.plan.at(next) {
-            let slot = self.cache.load(&mut self.card, write.block).await?;
+            let slot = self.cache.load(&mut self.card, write.block)?;
             let here = self.cache.change(slot);
             // It may have been written before the turn already.
             self.plan.change(HEAD, next, write.block, here);
@@ -316,14 +317,14 @@ impl<B: Blocks> Storage<B> {
         Ok(())
     }
 
-    async fn carry_out(&mut self) -> Result<(), Error> {
+    fn carry_out(&mut self) -> Result<(), Error> {
         let mut next = HEAD;
         while let Some(write) = self.plan.at(next) {
-            let slot = self.cache.load(&mut self.card, write.block).await?;
+            let slot = self.cache.load(&mut self.card, write.block)?;
             let end = self.plan.end_of(next);
             self.plan.change(next, end, write.block, self.cache.change(slot));
             next = end;
-            self.cache.store(&mut self.card, slot, write.block).await?;
+            self.cache.store(&mut self.card, slot, write.block)?;
         }
         Ok(())
     }
@@ -331,8 +332,8 @@ impl<B: Blocks> Storage<B> {
     /// Takes a block as the one of the hidden file, if that is what it is. A change that the power cut short after its
     /// turn is then taken up. If it did not get there, or if someone else changed the same files since, only the note is
     /// left to clear.
-    pub(crate) async fn recall(&mut self, shape: &Shape, note: u32) -> Result<(), Error> {
-        let slot = self.cache.load(&mut self.card, note).await?;
+    pub(crate) fn recall(&mut self, shape: &Shape, note: u32) -> Result<(), Error> {
+        let slot = self.cache.load(&mut self.card, note)?;
         let here = self.cache.get(slot);
         if !here.starts_with(MARK) && here.iter().any(|byte| *byte != 0) {
             return Ok(());
@@ -344,7 +345,7 @@ impl<B: Blocks> Storage<B> {
         let turn = self.plan.turn.unwrap_or(0);
         let (mut next, mut number, mut fits) = (HEAD, 0, true);
         while let Some(write) = self.plan.at(next).filter(|_| fits && number < self.plan.blocks) {
-            let slot = self.cache.load(&mut self.card, write.block).await?;
+            let slot = self.cache.load(&mut self.card, write.block)?;
             let end = self.plan.end_of(next);
             let sum = self.plan.sum(next, end, self.cache.get(slot));
             let sums = self.plan.sums(number);

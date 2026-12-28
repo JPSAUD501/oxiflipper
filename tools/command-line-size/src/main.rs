@@ -60,7 +60,7 @@ fn some<T: Copy>(value: T) -> T {
 }
 
 impl Blocks for Chip {
-    async fn start(&mut self) -> Result<(), Fault> {
+    fn start(&mut self) -> Result<(), Fault> {
         some(Ok(()))
     }
 
@@ -68,17 +68,17 @@ impl Blocks for Chip {
         some(1)
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         black_box((first, into));
         some(Ok(()))
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         black_box((first, from));
         some(Ok(()))
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
         black_box((first, count));
         some(Ok(()))
     }

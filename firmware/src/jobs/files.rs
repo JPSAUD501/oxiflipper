@@ -1,30 +1,35 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::{alloc::Layout, cell::RefCell, pin::pin};
+use core::{alloc::Layout, pin::pin};
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::Tell;
 use oxiflipper_archive::WINDOW;
 use oxiflipper_area_files::{Found, Held, Work, Worker};
-use oxiflipper_ports::{Card, Disk, ImageSlot, Images, Sheet, Stop, serve};
-use oxiflipper_storage::{Storage, sd};
+use oxiflipper_ports::{Card, ImageSlot, Images, Sheet, Stop, serve_image};
+use oxiflipper_storage::sd;
 use oxiflipper_ui::{Ending, Permit, oxi::ProblemCode};
 
-use crate::{arena::Arena, card::Socket, placed::Placed, ports::clock::Ticking};
+use crate::{
+    arena::Arena,
+    card::{Keeper, Socket},
+    placed::Placed,
+    ports::{clock::Ticking, files::turn},
+};
 
 /// Does one work of the area, until it is done, or until `stop` says so. The card and the arena have nothing of it when
 /// this is over, also when it is dropped halfway.
 ///
 /// `part` is the one of the ticket, and each does its own works and refuses any other. `permit` is the one of the order,
 /// `held` is the room of its area, and `stop` and `tell` are of the job. `card` is the desk of the one who asked, and
-/// `image` is [the one for this alone](crate::ports::files::Desks::image).
+/// a disk image has the card itself for each of its calls, from `keeper`.
 #[expect(clippy::too_many_arguments, reason = "each is lent by somebody else")]
 pub async fn work(
     part: u8,
     work: &Work,
     permit: Option<&Permit>,
     card: &dyn Card,
-    image: &dyn Card,
+    keeper: &'static Keeper,
     arena: &Arena,
     held: &mut Held,
     stop: &Stop,
@@ -41,7 +46,7 @@ pub async fn work(
     }
     let sheet = Sheet::new();
     let slot = ImageSlot::new();
-    let disk = if work.may_open_image(held) { Placed::new(arena, || open(&slot, &sheet, image)) } else { None };
+    let disk = if work.may_open_image(held) { Placed::new(arena, || open(&slot, &sheet, keeper)) } else { None };
     let images = disk.is_some().then_some(&slot as &dyn Images);
     let worker = Worker { card, images, clock: &Ticking, stop, tell };
     let works = async {
@@ -62,8 +67,6 @@ pub async fn work(
 }
 
 /// Answers what is asked of the disk image in the slot, with the code that is there for the card.
-async fn open<'s>(slot: &ImageSlot<'s>, sheet: &'s Sheet, card: &dyn Card) {
-    let storage: RefCell<Storage<Disk<'_, sd::Card<Socket>>>> =
-        RefCell::new(Storage::new(Disk::Image(slot.blocks(card))));
-    serve(async || storage.borrow_mut(), &[slot.desk()], sheet, &Ticking).await
+async fn open<'s>(slot: &ImageSlot<'s>, sheet: &'s Sheet, keeper: &'static Keeper) {
+    serve_image::<sd::Card<Socket>, _, _>(slot, async || turn(keeper).await, sheet, &Ticking).await
 }

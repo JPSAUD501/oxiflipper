@@ -34,9 +34,8 @@ use oxiflipper_ports::{
     self as ports, Charge, Clock as _, Desk, Files, ImageSlot, Permit as Lets, Slot,
     machine::Deed,
     mods::{self, Mods},
-    serve,
 };
-use oxiflipper_pretend::{self as pretend, HeldKey, Tasks, ThemePages, ThemeShop};
+use oxiflipper_pretend::{self as pretend, HeldKey, Tasks, ThemePages, ThemeShop, serve_with_images};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_rescue::{PAGE, Page};
 use oxiflipper_rfid::Card;
@@ -124,7 +123,6 @@ pub struct Room {
     wardrobe: Wardrobe<ThemePages>,
     /// The disk image that is open, and what its files are read through.
     images: ImageSlot<'static>,
-    of_image: Desk,
     jobs: Runner<Todo, Fact, 4>,
     /// From the works that do not wait for somebody to look.
     told: RefCell<VecDeque<Told<Found>>>,
@@ -149,7 +147,6 @@ impl Room {
             device,
             desks: [const { Desk::new() }; 4],
             images: ImageSlot::new(),
-            of_image: Desk::new(),
             jobs: Runner::new(),
             told: RefCell::default(),
             back: RefCell::default(),
@@ -422,15 +419,9 @@ impl<'r> World<'r> {
         self.writing = None;
         self.tasks.add(async move {
             let pretend::Device { card, clock, .. } = &room.device;
-            let storage = RefCell::new(Storage::new(Slow::new(card.clone(), clock.clone())));
             let [works, shell, favorites, theme] = &room.desks;
-            let desks = [works, shell, favorites, theme, &room.of_image];
-            serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), clock).await
-        });
-        self.tasks.add(async move {
-            let storage = RefCell::new(Storage::new(room.images.blocks(&room.of_image)));
-            let desks = [room.images.desk()];
-            serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &room.device.clock).await
+            let card = Slow::new(card.clone(), clock.clone());
+            serve_with_images(card, &[works, shell, favorites, theme], &room.images, clock).await
         });
         self.tasks.add(room.work());
         self.tasks.add(async move {

@@ -1,15 +1,19 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! A disk image, which is a card of its own in a file of the card. Its files need the same code as those of the card, so
-//! whoever has the card has the images too, and no job brings a second copy along.
+//! no job brings a second copy along. Whoever answers for an image has the card for each call of it, and not in between,
+//! because the one who asked can want files of the card too before the next one.
 
-use core::cell::Cell;
+use core::cell::{Cell, RefCell};
+use core::future::{Future, poll_fn};
+use core::ops::DerefMut;
+use core::pin::pin;
 use core::str;
 use core::task::{Context, Poll};
 
-use oxiflipper_storage::{BLOCK, Block, Blocks, Error, Fault, File};
+use oxiflipper_storage::{BLOCK, Block, Blocks, Error, Fault, File, Storage};
 
-use crate::{Answer, Ask, Card, DeskOf, Files, Folder, Path, Slot};
+use crate::{Answer, Ask, Card, Clock, DeskOf, Path, Sheet, Slot, WakerSlot, serve};
 
 /// The slot for one disk image. What is asked of it as a [`Card`] is about the files of the image that is in it, where each
 /// path begins as on the card. A job uses it through [`open_image`].
@@ -32,8 +36,7 @@ pub async fn close_image(images: &dyn Images) -> Result<(), Error> {
     Slot::new(images).unmount().await
 }
 
-/// The slot itself. Its [`desk`](Self::desk) is served like that of the card, over a storage of [`Disk::Image`], with a
-/// sheet of its own: the card answers the image while the image answers whoever asked.
+/// The slot itself. It is answered by [`serve_image`].
 #[derive(Default)]
 pub struct ImageSlot<'s> {
     desk: DeskOf<'s>,
@@ -66,16 +69,32 @@ impl<'s> ImageSlot<'s> {
         let path = Cell::new(Name { bytes: [0; Path::LONGEST], length: 0 });
         Self { desk: DeskOf::new(), inside: Inside { path, refusal: Cell::new(None) } }
     }
+}
 
-    pub const fn desk(&self) -> &DeskOf<'s> {
-        &self.desk
-    }
-
-    /// The blocks of the image that is put in. `card` is a desk that nobody else has, because the image is tidied up on
-    /// its own when it was not used for a while.
-    pub const fn blocks<'a>(&'a self, card: &'a dyn Card) -> Image<'a> {
-        Image { slot: &self.inside, files: Files::new(card), file: None }
-    }
+/// Answers what is asked of the image in a slot, as [`serve`] does for the card, for as long as it is polled. `lend` waits
+/// for a turn with the card, or says why there is none. The code of the storage is the one of a card `B`.
+pub async fn serve_image<'s, B, C, L>(
+    slot: &ImageSlot<'s>,
+    lend: impl AsyncFn() -> Result<L, Error>,
+    sheet: &'s Sheet,
+    clock: &dyn Clock,
+) -> !
+where
+    B: Blocks,
+    C: Blocks,
+    L: DerefMut<Target = Storage<C>>,
+{
+    let loan = Loan::new();
+    let storage = RefCell::new(Storage::new(Disk::<B>::Image(Image { slot: &slot.inside, card: &loan, file: None })));
+    let desks = [&slot.desk];
+    let mut answers = pin!(serve(async || storage.borrow_mut(), &desks, sheet, clock));
+    let mut loans = pin!(loan.bring(lend));
+    poll_fn(|cx| {
+        let polled = answers.as_mut().poll(cx);
+        _ = loans.as_mut().poll(cx);
+        polled
+    })
+    .await
 }
 
 impl Card for ImageSlot<'_> {
@@ -99,10 +118,116 @@ impl Images for ImageSlot<'_> {
     }
 }
 
+/// The card, for one call of an image at a time.
+trait Lender {
+    fn poll_lend(&self, cx: &mut Context<'_>) -> Poll<Result<(), Error>>;
+    fn take_back(&self);
+    /// These wait for the card where they are, and it is lent.
+    fn open(&self, path: &str) -> Result<File, Error>;
+    fn read(&self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error>;
+    fn write(&self, file: &mut File, at: u64, bytes: &[u8]) -> Result<(), Error>;
+}
+
+/// Between a call of the image and who waits for a turn with the card for it.
+struct Loan<L> {
+    is_wanted: Cell<bool>,
+    card: RefCell<Option<Result<L, Error>>>,
+    /// Who wants it.
+    asker: WakerSlot,
+    lender: WakerSlot,
+}
+
+impl<L> Loan<L> {
+    const fn new() -> Self {
+        Self {
+            is_wanted: Cell::new(false),
+            card: RefCell::new(None),
+            asker: WakerSlot::new(),
+            lender: WakerSlot::new(),
+        }
+    }
+
+    async fn bring(&self, lend: impl AsyncFn() -> Result<L, Error>) -> ! {
+        loop {
+            poll_fn(|cx| {
+                self.lender.register(cx.waker());
+                if self.is_wanted.get() && self.card.borrow().is_none() { Poll::Ready(()) } else { Poll::Pending }
+            })
+            .await;
+            let card = lend().await;
+            if self.is_wanted.get() {
+                *self.card.borrow_mut() = Some(card);
+                self.asker.wake();
+            }
+        }
+    }
+}
+
+impl<B: Blocks, L: DerefMut<Target = Storage<B>>> Loan<L> {
+    fn with<T>(&self, work: impl FnOnce(&mut Storage<B>) -> Result<T, Error>) -> Result<T, Error> {
+        match &mut *self.card.borrow_mut() {
+            Some(Ok(card)) => {
+                // A part of an answer is of no use to an image.
+                card.in_pieces(false);
+                work(card)
+            }
+            Some(Err(error)) => Err(*error),
+            None => Err(Error::InUse),
+        }
+    }
+}
+
+impl<B: Blocks, L: DerefMut<Target = Storage<B>>> Lender for Loan<L> {
+    fn poll_lend(&self, cx: &mut Context<'_>) -> Poll<Result<(), Error>> {
+        self.asker.register(cx.waker());
+        if !self.is_wanted.replace(true) {
+            self.lender.wake();
+        }
+        match &*self.card.borrow() {
+            Some(card) => Poll::Ready(card.as_ref().map(|_| ()).map_err(|error| *error)),
+            None => Poll::Pending,
+        }
+    }
+
+    fn take_back(&self) {
+        self.is_wanted.set(false);
+        self.card.borrow_mut().take();
+    }
+
+    fn open(&self, path: &str) -> Result<File, Error> {
+        self.with(|card| card.plain().open(path))
+    }
+
+    fn read(&self, file: &mut File, at: u64, into: &mut [u8]) -> Result<usize, Error> {
+        self.with(|card| card.plain().read(file, at, into))
+    }
+
+    fn write(&self, file: &mut File, at: u64, bytes: &[u8]) -> Result<(), Error> {
+        let (mut at, mut bytes) = (at, bytes);
+        self.with(|card| {
+            while !bytes.is_empty() {
+                let count = card.plain().write(file, at, bytes)?;
+                at += count as u64;
+                bytes = &bytes[count..];
+            }
+            Ok(())
+        })
+    }
+}
+
+/// The card is lent until this is dropped.
+struct Lent<'a>(&'a dyn Lender);
+
+impl Drop for Lent<'_> {
+    fn drop(&mut self) {
+        self.0.take_back();
+    }
+}
+
 /// The blocks of a disk image. It never gets longer or shorter.
 pub struct Image<'a> {
     slot: &'a Inside,
-    files: Files<'a>,
+    card: &'a dyn Lender,
     file: Option<File>,
 }
 
@@ -112,6 +237,8 @@ impl Inside {
     fn fault(&self, error: Error) -> Fault {
         match error {
             Error::Gone | Error::Changed => Fault::Gone,
+            // The card does not work in pieces for this.
+            Error::Unfinished => Fault::Stopped,
             error => {
                 self.refusal.set(Some(error));
                 Fault::Damaged
@@ -120,13 +247,21 @@ impl Inside {
     }
 }
 
-impl Blocks for Image<'_> {
-    async fn start(&mut self) -> Result<(), Fault> {
+impl<'a> Blocks for Image<'a> {
+    fn lend(&self) -> impl Future<Output = Result<impl Sized + use<'a>, Error>> + use<'a> {
+        let card = self.card;
+        async move {
+            let lent = Lent(card);
+            poll_fn(|cx| card.poll_lend(cx)).await?;
+            Ok(lent)
+        }
+    }
+
+    fn start(&mut self) -> Result<(), Fault> {
         self.file = None;
         let Name { bytes, length } = self.slot.path.get();
         let path = str::from_utf8(&bytes[..length]).map_err(|_| Fault::Damaged)?;
-        let path = Folder::CARD.path(path).map_err(|error| self.slot.fault(error))?;
-        self.file = Some(self.files.open(path).await.map_err(|error| self.slot.fault(error))?);
+        self.file = Some(self.card.open(path).map_err(|error| self.slot.fault(error))?);
         Ok(())
     }
 
@@ -134,29 +269,25 @@ impl Blocks for Image<'_> {
         self.file.as_ref().map_or(0, |file| (file.size() / SIZE).min(u32::MAX.into()) as u32)
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         let file = self.file.as_mut().ok_or(Fault::Gone)?;
         let into = into.as_flattened_mut();
-        let count =
-            self.files.read(file, u64::from(first) * SIZE, into).await.map_err(|error| self.slot.fault(error))?;
+        let count = self.card.read(file, u64::from(first) * SIZE, into).map_err(|error| self.slot.fault(error))?;
         if count < into.len() { Err(Fault::Damaged) } else { Ok(()) }
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         let count = self.count();
         let file = self.file.as_mut().ok_or(Fault::Gone)?;
         if u64::from(first) + from.len() as u64 > count.into() {
             return Err(Fault::Damaged);
         }
-        self.files
-            .write(file, u64::from(first) * SIZE, from.as_flattened())
-            .await
-            .map_err(|error| self.slot.fault(error))
+        self.card.write(file, u64::from(first) * SIZE, from.as_flattened()).map_err(|error| self.slot.fault(error))
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
         for block in first..first.saturating_add(count) {
-            self.write(block, &[[0; BLOCK]]).await?;
+            self.write(block, &[[0; BLOCK]])?;
         }
         Ok(())
     }
@@ -178,11 +309,29 @@ impl<B> Disk<'_, B> {
     }
 }
 
-impl<B: Blocks> Blocks for Disk<'_, B> {
-    async fn start(&mut self) -> Result<(), Fault> {
+impl<'a, B: Blocks> Blocks for Disk<'a, B> {
+    fn run<T>(work: impl FnOnce() -> T) -> impl Future<Output = T> {
+        B::run(work)
+    }
+
+    fn lend(&self) -> impl Future<Output = Result<impl Sized + use<'a, B>, Error>> + use<'a, B> {
+        let (card, image) = match self {
+            Self::Card(card) => (Some(card.lend()), None),
+            Self::Image(image) => (None, Some(image.lend())),
+        };
+        async {
+            Ok(match (card, image) {
+                (Some(card), _) => (Some(card.await?), None),
+                (_, Some(image)) => (None, Some(image.await?)),
+                (None, None) => (None, None),
+            })
+        }
+    }
+
+    fn start(&mut self) -> Result<(), Fault> {
         match self {
-            Self::Card(card) => card.start().await,
-            Self::Image(image) => image.start().await,
+            Self::Card(card) => card.start(),
+            Self::Image(image) => image.start(),
         }
     }
 
@@ -193,24 +342,24 @@ impl<B: Blocks> Blocks for Disk<'_, B> {
         }
     }
 
-    async fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, first: u32, into: &mut [Block]) -> Result<(), Fault> {
         match self {
-            Self::Card(card) => card.read(first, into).await,
-            Self::Image(image) => image.read(first, into).await,
+            Self::Card(card) => card.read(first, into),
+            Self::Image(image) => image.read(first, into),
         }
     }
 
-    async fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, first: u32, from: &[Block]) -> Result<(), Fault> {
         match self {
-            Self::Card(card) => card.write(first, from).await,
-            Self::Image(image) => image.write(first, from).await,
+            Self::Card(card) => card.write(first, from),
+            Self::Image(image) => image.write(first, from),
         }
     }
 
-    async fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
+    fn zero(&mut self, first: u32, count: u32) -> Result<(), Fault> {
         match self {
-            Self::Card(card) => card.zero(first, count).await,
-            Self::Image(image) => image.zero(first, count).await,
+            Self::Card(card) => card.zero(first, count),
+            Self::Image(image) => image.zero(first, count),
         }
     }
 }

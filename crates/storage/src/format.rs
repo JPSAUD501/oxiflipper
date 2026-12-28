@@ -6,14 +6,15 @@
 use core::ops::Range;
 
 use crate::{
-    Error, Storage,
+    Error,
     blocks::{BLOCK, Block, Blocks},
     entry::{BITMAP, CASES, ENTRY},
     names::Table,
     numbers::{put, put_long, put_wide, put_word},
     shape::System,
-    storage::{COUNT_MARKS, label_entry},
     table::PIECE,
+    volume::Volume,
+    volume::{COUNT_MARKS, label_entry},
 };
 
 /// From here on a card is SDXC, and those have exFAT: 32 GB.
@@ -249,7 +250,7 @@ struct Lay {
 /// Takes how much is done, in percent.
 type Progress<'a> = &'a mut dyn FnMut(u8);
 
-/// A card that is being made ready, from [`Storage::start_format`] on.
+/// A card that is being made ready, from [`Volume::start_format`] on.
 pub struct Format {
     layout: Layout,
     serial: u32,
@@ -291,17 +292,17 @@ impl Format {
     }
 }
 
-impl<B: Blocks> Storage<B> {
+impl<B: Blocks> Volume<B> {
     /// Deletes everything on the card, and makes it ready for files. The serial is any number that another card is
     /// not likely to have.
     ///
-    /// When this is dropped, or the power goes, the card is either ready or has no file system at all. After any error
-    /// no card is mounted, except after [`Error::InUse`], which says that somebody [holds](Storage::hold) a file. With
+    /// When this is stopped, or the power goes, the card is either ready or has no file system at all. After any error
+    /// no card is mounted, except after [`Error::InUse`], which says that somebody [holds](Volume::hold) a file. With
     /// [`Error::BadName`], which is about the label, and with [`Error::Locked`], nothing on it has changed.
-    pub async fn format(&mut self, label: &str, serial: u32, progress: Progress<'_>) -> Result<System, Error> {
-        let mut format = self.start_format(label, serial).await?;
+    pub fn format(&mut self, label: &str, serial: u32, progress: Progress<'_>) -> Result<System, Error> {
+        let mut format = self.start_format(label, serial)?;
         loop {
-            let (percent, system) = self.go_on_formatting(&mut format).await?;
+            let (percent, system) = self.go_on_formatting(&mut format)?;
             progress(percent);
             if let Some(system) = system {
                 return Ok(system);
@@ -309,15 +310,15 @@ impl<B: Blocks> Storage<B> {
         }
     }
 
-    /// The same as [`Storage::format`] one step at a time, for who has something else to do between them. The steps are
-    /// short [in pieces](Storage::in_pieces). Nothing on the card changes yet, but it is no longer mounted. From here to the
+    /// The same as [`Volume::format`] one step at a time, for who has something else to do between them. The steps are
+    /// short [in pieces](Volume::in_pieces). Nothing on the card changes yet, but it is no longer mounted. From here to the
     /// last step, calls about files give [`Error::InUse`] and hurt nothing. Whoever gives it up mounts the card again.
-    pub async fn start_format(&mut self, label: &str, serial: u32) -> Result<Format, Error> {
+    pub fn start_format(&mut self, label: &str, serial: u32) -> Result<Format, Error> {
         if self.held.is_some() {
             return Err(Error::InUse);
         }
         self.forget_card();
-        self.card.start().await?;
+        self.card.start()?;
         if self.card.is_locked() {
             return Err(Error::Locked);
         }
@@ -331,57 +332,57 @@ impl<B: Blocks> Storage<B> {
     }
 
     /// Does the next piece, and says how much is done, in percent. With the last one the card is mounted. A piece that was
-    /// dropped is done again by the next call. After someone else mounted a card, let go of it or began to format it, it is
+    /// stopped is done again by the next call. After someone else mounted a card, let go of it or began to format it, it is
     /// [`Error::Changed`], because it can be another one.
-    pub async fn go_on_formatting(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
+    pub fn go_on_formatting(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
         if format.changes != self.changes {
             return Err(Error::Changed);
         }
-        let result = self.format_step(format).await;
-        if !matches!(result, Ok((_, None))) {
+        let result = self.format_step(format);
+        if !matches!(result, Ok((_, None)) | Err(Error::Unfinished)) {
             self.is_formatting = false;
         }
         result
     }
 
-    async fn format_step(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
+    fn format_step(&mut self, format: &mut Format) -> Result<(u8, Option<System>), Error> {
         let Format { layout, serial, label, laid, .. } = *format;
         if let Some((from, count)) = format.next(if self.is_in_pieces() { PIECE } else { STRIDE }) {
             if format.done == 0 {
                 // From here on nobody finds what was there before, and what makes the new one count comes last.
-                self.card.zero(0, 1).await?;
+                self.card.zero(0, 1)?;
             }
-            self.card.zero(from, count).await?;
+            self.card.zero(from, count)?;
             format.done += count;
             let all: u32 = format.parts().iter().map(|(from, to)| to - from).sum();
             return Ok(((u64::from(format.done) * 99 / u64::from(all)) as u8, None));
         }
         let mut lay = Lay { number: 0, now: laid..laid + LAID };
         if layout.system == System::ExFat {
-            self.lay_exfat(&mut lay, &layout, serial, label).await?;
+            self.lay_exfat(&mut lay, &layout, serial, label)?;
         } else {
-            self.lay_fat(&mut lay, &layout, serial, label).await?;
+            self.lay_fat(&mut lay, &layout, serial, label)?;
         }
         if laid < lay.number {
             format.laid = lay.now.end;
             return Ok((99, None));
         }
         self.cache.forget();
-        Ok((100, Some(self.find_system().await?)))
+        Ok((100, Some(self.find_system()?)))
     }
 
-    async fn put_block(&mut self, lay: &mut Lay, at: u32, make: impl FnOnce(&mut Block)) -> Result<(), Error> {
+    fn put_block(&mut self, lay: &mut Lay, at: u32, make: impl FnOnce(&mut Block)) -> Result<(), Error> {
         let slot = self.cache.blank();
         make(self.cache.change(slot));
         if lay.now.contains(&lay.number) {
-            self.cache.store(&mut self.card, slot, at).await?;
+            self.cache.store(&mut self.card, slot, at)?;
         }
         lay.number += 1;
         self.cache.forget();
         Ok(())
     }
 
-    async fn lay_fat(
+    fn lay_fat(
         &mut self,
         lay: &mut Lay,
         layout: &Layout,
@@ -389,12 +390,12 @@ impl<B: Blocks> Storage<B> {
         label: Option<[u8; ENTRY]>,
     ) -> Result<(), Error> {
         for number in layout.fat_blocks(label.is_some()) {
-            self.put_block(lay, number, |block| *block = layout.fat_block(number, serial, label.as_ref())).await?;
+            self.put_block(lay, number, |block| *block = layout.fat_block(number, serial, label.as_ref()))?;
         }
         Ok(())
     }
 
-    async fn lay_exfat(
+    fn lay_exfat(
         &mut self,
         lay: &mut Lay,
         layout: &Layout,
@@ -412,24 +413,21 @@ impl<B: Blocks> Storage<B> {
                 for (place, cell) in block.as_chunks_mut().0.iter_mut().zip(&mut cells) {
                     *place = cell.to_le_bytes();
                 }
-            })
-            .await?;
+            })?;
         }
         // The bitmap has a few clusters even on the largest card, so what is in use fits in its first block.
         self.put_block(lay, layout.block_of(2), |block| {
             for cluster in 0..bitmap + 2 {
                 block[(cluster / 8) as usize] |= 1 << (cluster % 8);
             }
-        })
-        .await?;
+        })?;
         let mut letters = Table::new().peekable();
         for block in 0..Table::LENGTH.div_ceil(BLOCK as u32) {
             self.put_block(lay, layout.block_of(2 + bitmap) + block, |block| {
                 for (place, letter) in block.as_chunks_mut().0.iter_mut().zip(&mut letters) {
                     *place = letter.to_le_bytes();
                 }
-            })
-            .await?;
+            })?;
         }
         self.put_block(lay, layout.block_of(3 + bitmap), |block| {
             let mut entries = block.as_chunks_mut::<ENTRY>().0.iter_mut();
@@ -450,8 +448,7 @@ impl<B: Blocks> Storage<B> {
                 put_long(entry, 20, 2 + bitmap);
                 put_wide(entry, 24, Table::LENGTH.into());
             }
-        })
-        .await?;
+        })?;
 
         // Twelve blocks, twice. The last of them is the sum of the others, over and over.
         let boot = layout.exfat_boot(serial);
@@ -465,16 +462,15 @@ impl<B: Blocks> Storage<B> {
                 sum = boot_sum(sum, &block, number == 0);
                 // The block that makes it count is the first one, and it comes when all the others are there.
                 if number > 0 || copy > 0 {
-                    self.put_block(lay, at + copy + number, |place| *place = block).await?;
+                    self.put_block(lay, at + copy + number, |place| *place = block)?;
                 }
             }
             self.put_block(lay, at + copy + 11, |block| {
                 block.as_chunks_mut().0.fill(sum.to_le_bytes());
-            })
-            .await?;
+            })?;
         }
-        self.put_block(lay, at, |block| *block = boot).await?;
-        self.put_block(lay, 0, |block| *block = layout.partitions()).await
+        self.put_block(lay, at, |block| *block = boot)?;
+        self.put_block(lay, 0, |block| *block = layout.partitions())
     }
 }
 
@@ -490,7 +486,7 @@ impl Blank {
     /// The smallest disk there is, in blocks.
     pub const LEAST: u32 = SMALL_UNIT + 256;
 
-    /// `label` and `serial` are those of [`Storage::format`]. A size that no such disk has is [`Error::Unknown`].
+    /// `label` and `serial` are those of [`Volume::format`]. A size that no such disk has is [`Error::Unknown`].
     pub fn new(count: u32, label: &str, serial: u32) -> Result<Self, Error> {
         let layout = Layout::new(count).filter(|layout| layout.system != System::ExFat).ok_or(Error::Unknown)?;
         let label = label.trim_end();

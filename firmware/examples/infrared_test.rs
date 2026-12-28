@@ -352,12 +352,12 @@ async fn begin(parts: Parts) {
     let keeper = card_keeper(card, shared);
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
-    let ports::files::Desks { front, image, .. } = platform::card::start(tasks, keeper, &Ticking);
+    let ports::files::Desks { front, .. } = platform::card::start(tasks, keeper, &Ticking);
     let arena = the_arena();
     arena.share();
     let jobs: &Jobs =
         defmt::unwrap!(cortex_m::singleton!(: Jobs = Jobs { runner: Runner::new(), back: RefCell::new(None) }));
-    tasks.spawn(defmt::unwrap!(work(jobs, shared, front, image, arena)));
+    tasks.spawn(defmt::unwrap!(work(jobs, shared, front, keeper, arena)));
     tasks.spawn(defmt::unwrap!(another()));
     tasks.spawn(defmt::unwrap!(outside()));
     tasks.spawn(defmt::unwrap!(interface(jobs, arena, keeper, shared, display, panel, keys)));
@@ -365,8 +365,13 @@ async fn begin(parts: Parts) {
 
 /// The task that has the drivers.
 #[embassy_executor::task]
-async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image: OwnDesk, arena: &'static Arena) {
-    let (mut desk, mut image) = (desk, image);
+async fn work(
+    jobs: &'static Jobs,
+    shared: &'static Shared,
+    mut desk: OwnDesk,
+    keeper: &'static card::Keeper,
+    arena: &'static Arena,
+) {
     let memory = cortex_m::singleton!(
         : [[AtomicU32; jobs::infrared::PLACES]; 2] = [const { [const { AtomicU32::new(0) }; jobs::infrared::PLACES] }; 2]
     );
@@ -387,10 +392,10 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image
             }
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
-                let (card, image) = (desk.card(), image.card());
+                let card = desk.card();
                 running
                     .run(clock, || {
-                        jobs::files::work(part, work, permit.as_ref(), card, image, arena, held, stop, &tell)
+                        jobs::files::work(part, work, permit.as_ref(), card, keeper, arena, held, stop, &tell)
                     })
                     .await
             }

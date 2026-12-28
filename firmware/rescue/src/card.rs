@@ -89,19 +89,20 @@ impl sd::Slot for Slot {
     /// There is no log here, and no room for one.
     type Reason = sd::What;
 
-    async fn turn(&mut self) -> Bus {
-        Bus
+    fn turn(&mut self) -> Result<Bus, Fault> {
+        Ok(Bus)
     }
 
-    async fn wake(&mut self) {
+    fn wake(&mut self) -> Result<(), Fault> {
         set_pace(Pace::Slow);
         for _ in 0..10 {
             swap(0xff);
         }
+        Ok(())
     }
 
     /// The card has no power only when none comes through its wires either.
-    async fn power_cycle(&mut self) {
+    fn power_cycle(&mut self) -> Result<(), Fault> {
         for pin in [CARD_SELECT, SPI_CLOCK, SPI_IN, SPI_OUT] {
             pin.drive(false);
         }
@@ -112,9 +113,10 @@ impl sd::Slot for Slot {
         CARD_CONTACT.listen(Pupdr::PullUp);
         connect();
         wait(100_000);
+        Ok(())
     }
 
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
         wait_for_card(micros)
     }
 
@@ -150,21 +152,21 @@ impl Drop for Selected {
 }
 
 impl sd::Line for Selected {
-    async fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
+    fn write(&mut self, bytes: &[u8]) -> Result<(), Fault> {
         for byte in bytes {
             swap(*byte);
         }
         Ok(())
     }
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
+    fn read(&mut self, into: &mut [u8]) -> Result<(), Fault> {
         for byte in into {
             *byte = swap(0xff);
         }
         Ok(())
     }
 
-    async fn wait(&mut self, micros: u32) -> Result<(), Fault> {
+    fn wait(&mut self, micros: u32) -> Result<(), Fault> {
         wait_for_card(micros)
     }
 }

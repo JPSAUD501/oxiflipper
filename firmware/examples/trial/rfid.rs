@@ -41,7 +41,7 @@ oxiflipper_ui::areas! {
 struct Empty;
 
 impl Blocks for Empty {
-    async fn start(&mut self) -> Result<(), Fault> {
+    fn start(&mut self) -> Result<(), Fault> {
         Err(Fault::Gone)
     }
 
@@ -49,15 +49,15 @@ impl Blocks for Empty {
         0
     }
 
-    async fn read(&mut self, _: u32, _: &mut [Block]) -> Result<(), Fault> {
+    fn read(&mut self, _: u32, _: &mut [Block]) -> Result<(), Fault> {
         Err(Fault::Gone)
     }
 
-    async fn write(&mut self, _: u32, _: &[Block]) -> Result<(), Fault> {
+    fn write(&mut self, _: u32, _: &[Block]) -> Result<(), Fault> {
         Err(Fault::Gone)
     }
 
-    async fn zero(&mut self, _: u32, _: u32) -> Result<(), Fault> {
+    fn zero(&mut self, _: u32, _: u32) -> Result<(), Fault> {
         Err(Fault::Gone)
     }
 }

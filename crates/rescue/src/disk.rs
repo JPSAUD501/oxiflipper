@@ -22,7 +22,8 @@ pub enum Trouble {
 impl From<Fault> for Trouble {
     fn from(fault: Fault) -> Self {
         match fault {
-            Fault::Gone => Self::Gone,
+            // Nothing here goes away before its end.
+            Fault::Gone | Fault::Stopped => Self::Gone,
             Fault::Damaged => Self::Damaged,
         }
     }
@@ -152,17 +153,17 @@ impl Shape {
 
 impl<B: Blocks> Disk<B> {
     /// Starts the card that is in the slot, and looks for its files.
-    pub async fn mount(mut card: B) -> Result<Self, Trouble> {
-        card.start().await?;
+    pub fn mount(mut card: B) -> Result<Self, Trouble> {
+        card.start()?;
         // Nothing on a card is read by this one before the next lines replace it.
         let shape = Shape { system: System::Fat32, table: 0, heap: 0, clusters: 0, shift: 0, root: Place::Fixed(0, 0) };
         let mut disk = Self { card, shape, block: [[0; BLOCK]], held: u32::MAX };
-        let first = *disk.load(0).await?;
+        let first = *disk.load(0)?;
         let mut found = Shape::new(&first, 0);
         for entry in first[446..510].as_chunks::<16>().0 {
             if found.is_none() && word(&first, 510) == 0xaa55 && entry[4] != 0 {
                 let at = long(entry, 8);
-                found = Shape::new(disk.load(at).await?, at);
+                found = Shape::new(disk.load(at)?, at);
             }
         }
         disk.shape = found.ok_or(Trouble::Unknown)?;
@@ -174,14 +175,14 @@ impl<B: Blocks> Disk<B> {
     }
 
     /// The file or the folder at a path from the root of the card.
-    pub async fn find(&mut self, path: &str) -> Result<Node, Trouble> {
-        self.find_in(self.root(), path).await
+    pub fn find(&mut self, path: &str) -> Result<Node, Trouble> {
+        self.find_in(self.root(), path)
     }
 
-    pub async fn find_in(&mut self, mut folder: Folder, path: &str) -> Result<Node, Trouble> {
+    pub fn find_in(&mut self, mut folder: Folder, path: &str) -> Result<Node, Trouble> {
         let mut names = path.split('/').filter(|name| !name.is_empty()).peekable();
         while let Some(name) = names.next() {
-            let node = self.next(&mut folder, Some(name)).await?.ok_or(Trouble::NotFound)?;
+            let node = self.next(&mut folder, Some(name))?.ok_or(Trouble::NotFound)?;
             if names.peek().is_none() {
                 return Ok(node);
             }
@@ -191,8 +192,8 @@ impl<B: Blocks> Disk<B> {
     }
 
     /// The next thing in a folder, or the next one with this name.
-    pub async fn next(&mut self, folder: &mut Folder, wanted: Option<&str>) -> Result<Option<Node>, Trouble> {
-        while let Some(entry) = self.entry(folder).await? {
+    pub fn next(&mut self, folder: &mut Folder, wanted: Option<&str>) -> Result<Option<Node>, Trouble> {
+        while let Some(entry) = self.entry(folder)? {
             let node = match self.shape.system {
                 System::ExFat => folder.name.exfat(&entry, wanted),
                 system => folder.name.fat(&entry, wanted, system == System::Fat32),
@@ -205,7 +206,7 @@ impl<B: Blocks> Disk<B> {
     }
 
     /// Reads a file from its start, as much as there is room for. Gives how much that was.
-    pub async fn read(&mut self, file: &Node, into: &mut [u8]) -> Result<usize, Trouble> {
+    pub fn read(&mut self, file: &Node, into: &mut [u8]) -> Result<usize, Trouble> {
         let length = usize::try_from(file.size).unwrap_or(usize::MAX).min(into.len());
         let (Place::Clusters(mut cluster, solid), true) = (file.place, length > 0) else { return Ok(0) };
         let per_cluster = BLOCK << self.shape.shift;
@@ -215,21 +216,21 @@ impl<B: Blocks> Disk<B> {
             let block = self.shape.block_of(cluster)?;
             let (whole, end) = here.as_chunks_mut();
             if !whole.is_empty() {
-                self.card.read(block, whole).await?;
+                self.card.read(block, whole)?;
             }
             if !end.is_empty() {
-                let last = self.load(block + whole.len() as u32).await?;
+                let last = self.load(block + whole.len() as u32)?;
                 end.copy_from_slice(&last[..end.len()]);
             }
             if later.is_empty() {
                 return Ok(length);
             }
             rest = later;
-            cluster = self.after(cluster, solid).await?.ok_or(Trouble::Damaged)?;
+            cluster = self.after(cluster, solid)?.ok_or(Trouble::Damaged)?;
         }
     }
 
-    async fn entry(&mut self, folder: &mut Folder) -> Result<Option<[u8; ENTRY]>, Trouble> {
+    fn entry(&mut self, folder: &mut Folder) -> Result<Option<[u8; ENTRY]>, Trouble> {
         const PER_BLOCK: u32 = (BLOCK / ENTRY) as u32;
         let Some(left) = folder.left.checked_sub(1) else { return Ok(None) };
         folder.left = left;
@@ -238,7 +239,7 @@ impl<B: Blocks> Disk<B> {
             Place::Fixed(first, _) => first + folder.entry / PER_BLOCK,
             Place::Clusters(mut cluster, solid) => {
                 if folder.entry == PER_BLOCK << self.shape.shift {
-                    let Some(next) = self.after(cluster, solid).await? else { return Ok(None) };
+                    let Some(next) = self.after(cluster, solid)? else { return Ok(None) };
                     (cluster, folder.entry) = (next, 0);
                     folder.place = Place::Clusters(next, solid);
                 }
@@ -246,13 +247,13 @@ impl<B: Blocks> Disk<B> {
             }
         };
         let at = folder.entry % PER_BLOCK;
-        let entry = self.load(block).await?.as_chunks().0[at as usize];
+        let entry = self.load(block)?.as_chunks().0[at as usize];
         folder.entry += 1;
         Ok((entry[0] != 0).then_some(entry))
     }
 
     /// The cluster that comes after one.
-    async fn after(&mut self, cluster: u32, solid: bool) -> Result<Option<u32>, Trouble> {
+    fn after(&mut self, cluster: u32, solid: bool) -> Result<Option<u32>, Trouble> {
         if solid {
             return Ok(Some(cluster + 1));
         }
@@ -260,12 +261,12 @@ impl<B: Blocks> Disk<B> {
         let next = match system {
             System::Fat12 => {
                 let at = cluster + cluster / 2;
-                let low = self.load(table + at / BLOCK as u32).await?[at as usize % BLOCK];
-                let high = self.load(table + (at + 1) / BLOCK as u32).await?[(at as usize + 1) % BLOCK];
+                let low = self.load(table + at / BLOCK as u32)?[at as usize % BLOCK];
+                let high = self.load(table + (at + 1) / BLOCK as u32)?[(at as usize + 1) % BLOCK];
                 (u32::from(low) | u32::from(high) << 8) >> (cluster % 2 * 4) & 0xfff
             }
-            System::Fat16 => word(self.load(table + cluster / 256).await?, cluster as usize % 256 * 2),
-            System::Fat32 | System::ExFat => long(self.load(table + cluster / 128).await?, cluster as usize % 128 * 4),
+            System::Fat16 => word(self.load(table + cluster / 256)?, cluster as usize % 256 * 2),
+            System::Fat32 | System::ExFat => long(self.load(table + cluster / 128)?, cluster as usize % 128 * 4),
         };
         let (next, end) = match system {
             System::Fat12 => (next, 0xff7),
@@ -276,13 +277,13 @@ impl<B: Blocks> Disk<B> {
         Ok((next < end).then_some(next))
     }
 
-    async fn load(&mut self, number: u32) -> Result<&Block, Trouble> {
+    fn load(&mut self, number: u32) -> Result<&Block, Trouble> {
         if self.held != number {
             if number >= self.card.count() {
                 return Err(Trouble::Damaged);
             }
             self.held = u32::MAX;
-            self.card.read(number, &mut self.block).await?;
+            self.card.read(number, &mut self.block)?;
             self.held = number;
         }
         Ok(&self.block[0])
