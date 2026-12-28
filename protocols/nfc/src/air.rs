@@ -39,12 +39,15 @@ pub fn meet(
         let mut heard = Air::default();
         if let Some(question) = carry(send.frame, harm(send.frame)) {
             for (technology, card) in cards.iter_mut() {
-                if *technology == send.technology
-                    && let Reply::Send { frame, after, .. } = card.heard(&question)
+                if *technology != send.technology {
+                    continue;
+                }
+                if let Reply::Send { frame, after, .. } = card.heard(&question)
                     && after <= send.listen.within
                 {
                     heard.add(frame, harm(frame), after);
                 }
+                card.answered(&question);
             }
         }
         let receive = send.listen.receive;
@@ -156,6 +159,10 @@ impl<C: Card> Card for Habits<C> {
             }
             reply => reply,
         }
+    }
+
+    fn answered(&mut self, question: &Frame) {
+        self.card.answered(question);
     }
 
     fn chosen(&mut self) {

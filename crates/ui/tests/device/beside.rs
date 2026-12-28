@@ -339,7 +339,7 @@ fn a_card_that_nothing_waits_for_is_said_once() {
     assert_eq!(says(READY), Some(put_in));
     assert_eq!(says(SdCard::Reading), None, "it is read again, and stayed where it was");
     assert_eq!(says(READY), None);
-    says(SdCard::Missing);
+    assert_eq!(says(SdCard::Missing), Some(taken_out));
     assert_eq!(says(SdCard::Reading), None);
     assert_eq!(says(SdCard::Bad(BadCard::FileSystem)), Some(Signal::Failed.pattern()));
 

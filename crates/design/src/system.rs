@@ -11,7 +11,7 @@ use crate::{
     cover, drawing,
     frame::{Fit, Ink},
     glide::{Part, SLIDES},
-    letters::{Align, LINE, Label, Rule, Weight, count_lines},
+    letters::{Align, LINE, Label, Rule, Weight, count_lines, only_letters},
     message::{AIR, Scale, above},
     motion::STEP,
     numerals::{NUMERAL_HEIGHT, Size, numerals_width},
@@ -98,7 +98,7 @@ impl Prompt<'_> {
 
         // A name with nothing in it, or with spaces that nobody sees, could be taken for another.
         let named = if has_name { who } else { words };
-        if [named, self.what].iter().any(|text| text.split(char::is_whitespace).any(str::is_empty)) {
+        if has_lost_space(named) || has_lost_space(self.what) {
             canvas.worsen(Fit::Broken);
         }
         let portrait = canvas.is_portrait();
@@ -448,6 +448,13 @@ const fn step_of(key: Key) -> Drawing<'static> {
         Key::Right => drawing!("..#.." "..##." "#####" "..##." "..#.."),
         Key::Ok | Key::Back => drawing!(".###." "#...#" "#.#.#" "#...#" ".###."),
     }
+}
+
+/// Whether there is nothing in it, or a space at one of its ends or beside another one.
+fn has_lost_space(text: &str) -> bool {
+    let mut was_space = true;
+    let is_lost = |letter: char| core::mem::replace(&mut was_space, letter.is_whitespace()) && letter.is_whitespace();
+    only_letters(text).any(is_lost) || was_space
 }
 
 #[cfg(test)]

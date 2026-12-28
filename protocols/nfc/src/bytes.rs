@@ -41,6 +41,27 @@ impl<const ROOM: usize> Bytes<ROOM> {
         }
     }
 
+    /// The same for a number of bytes that is known when this is built, so they are moved by words. `extend` calls the copy of
+    /// any length, which took 141 instructions for 16 bytes, and a card has about 5,000 for all of an answer.
+    pub fn put<const COUNT: usize>(&mut self, bytes: &[u8; COUNT]) {
+        let start = usize::from(self.length);
+        match self.bytes.get_mut(start..).and_then(|rest| rest.first_chunk_mut()) {
+            Some(room) if !self.is_cut => {
+                *room = *bytes;
+                self.length += COUNT as u16;
+            }
+            _ => self.is_cut = true,
+        }
+    }
+
+    pub const fn len(&self) -> usize {
+        self.length as usize
+    }
+
+    pub const fn is_empty(&self) -> bool {
+        self.length == 0
+    }
+
     /// Whether more was put in than there is room for.
     pub const fn is_cut(&self) -> bool {
         self.is_cut

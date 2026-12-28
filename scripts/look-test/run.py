@@ -23,7 +23,7 @@ from pathlib import Path
 
 import card as cards
 from card import POND, SHOWER, THEMES
-from device import BUSY, DONE, FAILED, GOES_ON, KEYS, READY, STOPPED, Device, Job, Report, Wrong
+from device import DONE, FAILED, GOES_ON, IN_USE, KEYS, READY, STOPPED, Device, Job, Report, Wrong
 from trial import NoEmulator
 
 ROWS = ["", *sorted(THEMES)]
@@ -111,7 +111,8 @@ def try_animations(person: Person, name: str, animation: cards.Animation) -> Non
     report = device.until("ten pictures", lambda now: now.shows > since + 10)
     steps = [later - one for one, later in zip(report.shown_at[-9:], report.shown_at[-8:])]
     wanted = 1000 // animation.per_second
-    check(f"a picture each {wanted} ms, and not {steps}", all(abs(step - wanted) <= 5 for step in steps), report)
+    # The shell goes round each 10 ms, and a picture comes with the round after its time.
+    check(f"a picture each {wanted} ms, and not {steps}", all(abs(step - wanted) <= 10 for step in steps), report)
     seen = set[int]()
     calm = set(animation.order[: animation.passive])
     device.until("each of its pictures", lambda now: seen.add(now.bar) or seen >= calm)
@@ -198,9 +199,13 @@ def try_what_goes_wrong(person: Person) -> None:
     before = person.reads_themes()
     say("a theme with a damaged icon is used without it, and that is said")
 
-    for theme, code in (("Card held", BUSY), ("Flash held", FAILED)):
+    # The shell itself says what is wrong with a card.
+    for theme, code, screen in (
+        ("Card held", IN_USE, "sdcard.in-use"),
+        ("Flash held", FAILED, "look.theme.failed"),
+    ):
         report, job, _ = person.use(theme)
-        check("it does not work", job.ending == code and report.screen == "look.theme.failed", report)
+        check("it does not work", job.ending == code and report.screen == screen, report)
         check("the theme of before stays", report.theme == "Broken" and report.is_themed, report)
         check("without a moment in ours", report.lost == before.lost, report)
         say(f"{theme}: after {job.ended_at - job.began_at} ms it says so, and nothing else changed")
@@ -214,7 +219,7 @@ def try_what_goes_wrong(person: Person) -> None:
 def try_light(person: Person) -> None:
     device = person.device
     # The color of the first LED, after the switch and the one for all three.
-    device.type("Up", "Down", "Down", "Down", "OK", "Down", "Down")
+    device.type("Up", *["Down"] * 5, "OK", "Down", "Down")
     before = device.type("OK")
     check("the colors", before.screen == "look.light.color", before)
     report = device.type("Down", "Down")

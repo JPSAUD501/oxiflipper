@@ -14,6 +14,12 @@ pub fn cut(text: &str, part: impl SliceIndex<str, Output = str>) -> &str {
     text.get(part).unwrap_or_default()
 }
 
+/// How many letters there are, which is how many bytes begin one. What `core` has for this is made for long texts, and brings
+/// 300 bytes into every app.
+pub(crate) fn count_letters(text: &str) -> usize {
+    text.bytes().filter(|byte| byte & 0xc0 != 0x80).count()
+}
+
 /// The longest text a person can type, in characters.
 pub const LONGEST: usize = 64;
 
@@ -56,7 +62,7 @@ pub fn free_name(wanted: &str, is_taken: impl Fn(&str) -> bool) -> Option<Line> 
         Some((stem, end)) if !stem.is_empty() && is_type(end) => (stem, cut(wanted, stem.len()..)),
         _ => (wanted, ""),
     };
-    let longest = wanted.chars().count().max(LONGEST);
+    let longest = count_letters(wanted).max(LONGEST);
     (2u32..).find_map(|number| {
         let end = Text::<24>::from_format(format_args!(" {number}{kind}"));
         let ends = stem.char_indices().map(|(at, letter)| at + letter.len_utf8()).take(longest - end.count());
@@ -155,7 +161,7 @@ impl<const BYTES: usize> Text<BYTES> {
     }
 
     pub fn count(&self) -> usize {
-        self.as_str().chars().count()
+        count_letters(self.as_str())
     }
 
     pub fn as_str(&self) -> &str {

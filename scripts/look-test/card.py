@@ -1,10 +1,12 @@
 # SPDX-License-Identifier: GPL-3.0-only
 """The card of run.py: a few small themes, and animations that are easy to tell apart."""
 
+import os
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 from pathlib import Path
 from typing import NamedTuple
 
@@ -118,11 +120,17 @@ THEMES: dict[str, dict[str, bytes]] = {
 
 
 def put(image: Path, name: str, inside: bytes) -> None:
-    """Another file in the place of the one that is there. Nobody may have the card in the meantime."""
+    """Another file in the place of the one that is there. Nobody may have the card in the meantime.
+
+    The device knows it by its size and its date, and a date on a card counts in steps of two seconds. A quick computer
+    gets here sooner than that, so this file is a minute younger.
+    """
     with tempfile.NamedTemporaryFile() as file:
         file.write(inside)
         file.flush()
-        call("mcopy", "-o", "-i", str(image), file.name, f"::{name}")
+        later = time.time() + 60
+        os.utime(file.name, (later, later))
+        call("mcopy", "-o", "-m", "-i", str(image), file.name, f"::{name}")
 
 
 def call(*them: str) -> None:

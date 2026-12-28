@@ -4268,6 +4268,7 @@ dependencies = [
  "oxiflipper-hash",
  "oxiflipper-oxi",
  "oxiflipper-rescue",
+ "oxiflipper-themes",
  "serde_json",
 ]
 

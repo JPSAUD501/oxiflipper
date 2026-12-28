@@ -211,7 +211,7 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `updater.bin`, which any firmware for the Flipper can start.
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
-- `resources.tar.gz`, the files for the card: the [parts of the firmware](modules.md) that are not in its flash, and what is in [`assets/card`](../../assets/card), such as the examples of scripts. With `--files FOLDER` also what is in there. `cargo libraries` puts the rest in `target/card`, so `cargo bundle --files target/card` has it: the universal remotes, the lists of names that NFC and 125 kHz read, and examples of a remote, a tag, recordings and settings. `oxiflipper/origins.txt` goes with them and says whose work they are.
+- `resources.tar.gz`, the files for the card: the [parts of the firmware](modules.md) that are not in its flash, what is in [`assets/card`](../../assets/card), such as the examples of scripts, [our theme](packs.md#the-one-that-is-ours), and with `--files FOLDER` also what is in there. `cargo libraries` puts the rest in `target/card`, so `cargo bundle --files target/card` has it: the universal remotes, the lists of names that NFC and 125 kHz read, and examples of a remote, a tag, recordings and settings. `oxiflipper/origins.txt` goes with them and says whose work they are.
 - `news.en.txt` and `news.pt.txt`, from `assets/news`, and `splash.bin` with `--pictures FILE`.
 
 With `--example NAME` it has one of the examples in the place of the firmware, for a trial.
@@ -230,6 +230,7 @@ Beside it is a folder with the same name and `-programs`: the firmware, the resi
 | `.tar` | The same without compression. The web updater of upstream gets one like it from each release (**Read** in upstream) |
 | `.dfu` | The flash alone, for a device with nothing in it |
 | `.elf` | `cargo crash` |
+| `-theme.tgz` | The folder `asset_packs` with [our theme](packs.md#the-one-that-is-ours), for the card of a Flipper with Momentum. The one in the package plays only here |
 | `LICENSES.txt` | What every crate that is linked into a program asks to be passed on. It is on the card too, in `oxiflipper/licenses.txt` |
 | `NOTES.md` | What the page of the release says: the titles of the pull requests, and [what does not work yet](../install.md#what-does-not-work-yet) |
 | `SIZES.md` | How much each piece takes, and how much it may |

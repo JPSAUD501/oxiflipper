@@ -190,21 +190,21 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     fn receive(&mut self, happened: Interrupts, question: &Question<'_>, receive: Receive) -> Result<Outcome, Fault> {
         let waiting = self.bus.waiting()?;
         let checks_parity = receive != Receive::Kept;
-        if waiting.is_broken
+        if waiting.is_broken()
             || happened.has(Interrupts::FRAMING)
             || happened.has(Interrupts::PARITY) && checks_parity && !happened.has(Interrupts::COLLISION)
         {
             return Ok(Outcome::Broken);
         }
-        let Some(room) = self.room.get_mut(..waiting.bytes) else { return Ok(Outcome::Broken) };
+        let Some(room) = self.room.get_mut(..waiting.bytes()) else { return Ok(Outcome::Broken) };
         self.bus.read_fifo(room)?;
         if !checks_parity {
-            self.frame = Frame::from_stream(room, waiting.bits);
+            self.frame = Frame::from_stream(room, waiting.bits());
             return Ok(if self.frame.bits() == 0 { Outcome::Broken } else { Outcome::Frame });
         }
         // After a question that ends in the middle of a byte, the answer starts there.
         let first = question.bits % 8;
-        let bits = waiting.bits.saturating_sub(first);
+        let bits = waiting.bits().saturating_sub(first);
         let collision = match happened.has(Interrupts::COLLISION) {
             true if receive == Receive::Collisions => {
                 let [place] = self.bus.read(Register::Collision)?;
@@ -234,14 +234,14 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     /// missing.
     fn drain(&mut self, answer: &mut v::Answer) -> Result<bool, Fault> {
         let waiting = self.bus.waiting()?;
-        let mut left = waiting.bytes;
+        let mut left = waiting.bytes();
         while left > 0 {
             let room = &mut self.room[..left.min(LONGEST_READ)];
             left -= room.len();
             self.bus.read_fifo(room)?;
             room.iter().for_each(|byte| answer.push(*byte, &mut self.frame));
         }
-        Ok(!waiting.is_broken)
+        Ok(!waiting.is_broken())
     }
 }
 

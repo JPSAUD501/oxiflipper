@@ -440,6 +440,19 @@ fn has_screen(name: &str) -> bool {
     System::has_screen(name)
 }
 
+/// Nobody sets anything here, so the store always has all of it.
+struct NothingChosen;
+
+impl Chosen for NothingChosen {
+    fn keep_now(&self) {}
+
+    fn poll_kept(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn restored(&self) {}
+}
+
 /// There are no apps on this card.
 struct NoMods;
 

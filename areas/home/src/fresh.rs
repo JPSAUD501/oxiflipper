@@ -253,7 +253,7 @@ impl Fresh {
                 let (name, title, heading, body) = match outcome {
                     Outcome::Done => ("news.updated", updated, ALL_SET, AS_IT_WAS),
                     Outcome::WithoutFiles => ("news.files", title, FILES_MISSING, NEW_BUT),
-                    Outcome::WithoutSettings => ("news.settings", updated, ALL_SET, SETTINGS_LOST),
+                    Outcome::WithoutSettings => ("news.settings", updated, CHECK_SETTINGS, SETTINGS_LOST),
                     Outcome::Failed => ("news.failed", title, NOT_UPDATED, SAME_AS_BEFORE),
                 };
                 let is_good = *outcome == Outcome::Done;

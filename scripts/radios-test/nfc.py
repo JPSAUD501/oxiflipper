@@ -85,8 +85,9 @@ FREE = range(4, 130)
 WRITTEN = 20
 """After how many of them it is pulled away."""
 COMES_AND_GOES = ["field on", "wait 6000", "a 7 26", f"a {bits(bytes([0x93, 0x20]))}", "field off"]
-IN_TIME = 86
-"""In microseconds, the first moment that ISO 14443-3 has for an answer."""
+IN_TIME = 78
+"""In microseconds. The first moment that ISO 14443-3 has for an answer is after 86. The rest is for what the emulator does
+not count, such as a core that waits for its flash, and for the next change, which has to be seen before a reader sees it."""
 
 Known = Iterator[tuple[str, object, object] | None]
 

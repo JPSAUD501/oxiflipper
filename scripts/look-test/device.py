@@ -16,7 +16,7 @@ SHOWS, SCREENS, JOBS, LIGHTS, FUTURES = 32, 16, 8, 3, 3
 NUMBERS = struct.Struct(f"<11I{3 * JOBS}I{1 + SCREENS}I{1 + SHOWS}I{LIGHTS}I{1 + FUTURES}I")
 TEXTS = struct.Struct("<" + "32s" * (2 + SCREENS + JOBS) + "1024s")
 GOES_ON, DONE, STOPPED = 1000, 1001, 1002
-BUSY, FAILED = 6, 17
+FAILED, IN_USE = 17, 29
 """Codes of a problem."""
 OUT, READY = 0, 2
 KEYS = {"OK": "ret", "Back": "backspace", "Up": "up", "Down": "down", "Left": "left", "Right": "right"}

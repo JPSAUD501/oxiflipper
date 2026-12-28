@@ -180,12 +180,23 @@ pub fn release(source: &Source, place: &Place) -> Result<Files> {
         (format!("{name}.tar"), archive),
         (format!("{name}.dfu"), dfu),
         (format!("{name}.elf"), elf),
+        (format!("{name}-theme.tgz"), gzip(&theme(place)?)),
         ("LICENSES.txt".to_owned(), licenses.into_bytes()),
         ("NOTES.md".to_owned(), notes.into_bytes()),
         ("SIZES.md".to_owned(), sizes.into_bytes()),
     ]);
     files.extend(package.into_iter().map(|(file, bytes)| (format!("{name}/{file}"), bytes)));
     Ok(files)
+}
+
+/// Our theme for the card of another firmware. The one in the package has its pictures together, which only ours reads.
+fn theme(place: &Place) -> Result<Vec<u8>> {
+    let mut entries = Vec::new();
+    for theme in oxiflipper_themes::find(&place.root.join("themes"))? {
+        let files = theme.pack()?.files.into_iter();
+        entries.extend(files.map(|(path, file)| (format!("asset_packs/{}/{path}", theme.name), Some(file.bytes))));
+    }
+    Ok(archive(&entries))
 }
 
 /// Makes every app, and puts it where the Flipper looks for it, with its notice beside it.

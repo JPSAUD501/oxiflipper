@@ -24,6 +24,15 @@ use super::{Claim, Header, Refusal, Wire, place, port, wire};
 use crate::{held::Held, interrupts::hurry, sleep, turns::close};
 
 const NUMBERS: [u8; 6] = Parts::LINES;
+/// The same, as the registers have them.
+const BITS: u32 = {
+    let (mut bits, mut at) = (0, 0);
+    while at < NUMBERS.len() {
+        bits |= 1 << NUMBERS[at];
+        at += 1;
+    }
+    bits
+};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Edges {
@@ -50,13 +59,14 @@ pub struct Told;
 
 impl<I: Interrupt> Handler<I> for Told {
     unsafe fn on_interrupt() {
-        let mut now = pac::EXTI.pr(0).read().0 & pac::EXTI.cpu(0).imr(0).read().0;
+        let mut now = pac::EXTI.pr(0).read().0 & pac::EXTI.cpu(0).imr(0).read().0 & BITS;
         if let Some((number, code)) = URGENT.lock(|urgent| urgent.get())
             && now & 1 << number != 0
         {
             code();
             now &= !(1 << number);
         }
+        // That of the NFC chip is over by now, because its handler is the first of the two, and its reader waits.
         if now == 0 {
             return;
         }

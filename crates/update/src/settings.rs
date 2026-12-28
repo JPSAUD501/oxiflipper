@@ -123,21 +123,21 @@ pub struct Restored {
 /// Puts the settings of a copy in the place of the ones that are there. The copy is read to its end first, so one that is
 /// damaged changes nothing. Settings that it does not have stay.
 pub async fn restore_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<Restored, Reason> {
-    let Restored { has_own, .. } = check_settings(files, from, work).await?;
+    let copy = check_settings(files, from, work).await?;
     // One of another time must not pass for that of this copy, also when this is cut.
     remove(files, OWN).await?;
     match files.make_folder(SETTINGS).await {
         Ok(()) | Err(Error::Exists) => {}
         Err(error) => return Err(Reason::writing(error)),
     }
-    let mut restore = Restore { writes: true, file: None, count: 0, own: None, has_own: false };
+    let mut restore = Restore::new(true);
     read_archive(files, from, work, &mut restore).await?;
-    Ok(Restored { files: restore.count, has_own })
+    Ok(copy)
 }
 
 /// Reads a copy to its end, writes nothing, and gives what would come back from it.
 pub async fn check_settings<F: Files>(files: &mut F, from: &str, work: &mut Workspace) -> Result<Restored, Reason> {
-    let mut look = Restore { writes: false, file: None, count: 0, own: None, has_own: false };
+    let mut look = Restore::new(false);
     read_archive(files, from, work, &mut look).await?;
     Ok(Restored { files: look.count, has_own: look.has_own })
 }
@@ -151,6 +151,12 @@ struct Restore {
     own: Option<OwnCheck>,
     /// It came, and is whole.
     has_own: bool,
+}
+
+impl Restore {
+    const fn new(writes: bool) -> Self {
+        Self { writes, file: None, count: 0, own: None, has_own: false }
+    }
 }
 
 /// A file is written under this name, and then takes the place of the one that is there.

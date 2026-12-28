@@ -187,6 +187,7 @@ oxiflipper_ui::words! {
         SAME_AS_BEFORE = Both("The version from before is still here", "A versão de antes continua aqui"),
         FILES_MISSING = Both("Files missing", "Faltam arquivos"),
         NEW_BUT = Both("The new version lacks some of its files", "A versão nova está sem alguns arquivos"),
+        CHECK_SETTINGS = Both("Check your settings", "Confira os ajustes"),
         SETTINGS_LOST = Both("Some settings did not come back", "Alguns ajustes não voltaram"),
         NEW_LEVEL_HERE = Both("A new level!", "Nível novo!"),
         NO_CARD_HERE = Both("No SD card", "Sem\ncartão SD"),

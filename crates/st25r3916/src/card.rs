@@ -10,7 +10,7 @@ use crate::bus::{Bus, Waiting};
 use crate::load::Coding;
 use crate::registers::{Command, Interrupts, Register, display, operation, passive_target, timers};
 use crate::settings::Settings;
-use crate::{Event, Fault, Job, Line, Load, Moment, Radio, Wires, v};
+use crate::{Event, Fault, Job, LOOK, Line, Load, Moment, Radio, Wires, v};
 
 /// Longer than any answer takes. 256 bytes of type A take 22 ms.
 const LONGEST: Cycles = Cycles::millis(30);
@@ -138,7 +138,11 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
 
         let mut since = Interrupts::NONE;
         loop {
-            let Some(Event { happened, at, waiting }) = self.attend().await? else { continue };
+            // What `attend` does, without a future between that hands the event on: from here on a reader waits.
+            let Some(Event { happened, at, waiting }) = self.next(self.line.now().plus(LOOK)).await? else {
+                self.bus.identify()?;
+                continue;
+            };
             if happened.has(Interrupts::FIELD_OFF) {
                 return Ok(());
             }
@@ -195,12 +199,13 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
     /// Takes what a reader said out of the FIFO, and says whether it is a frame.
     fn take_question(&mut self, waiting: Waiting) -> Result<bool, Fault> {
         let mut result = Ok(());
-        self.frame.receive(waiting.bits, |room| result = self.bus.read_fifo(room));
+        let bits = waiting.bits();
+        self.frame.receive(bits, |room| result = self.bus.read_fifo(room));
         result?;
-        Ok(!waiting.is_broken && !self.frame.is_cut() && waiting.bits > 0)
+        Ok(!waiting.is_broken() && !self.frame.is_cut() && bits > 0)
     }
 
-    /// Lets the card answer the question that ended at this moment.
+    /// Lets the card answer the question that ended at this moment. Whatever is not needed for that comes after it.
     async fn reply(
         &mut self,
         guise: &Guise,
@@ -217,15 +222,23 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
             Reply::Send { frame, after, is_last } if !is_split && !frame.is_cut() && frame.bits() > 0 => {
                 (frame, after, is_last)
             }
-            Reply::Send { .. } | Reply::Silence if is_wake => return Ok(Left::Unchosen),
-            Reply::Send { .. } | Reply::Silence => return Ok(Left::Listening),
-            Reply::Sleep => return Ok(Left::Asleep),
+            silent => {
+                let left = match silent {
+                    Reply::Sleep => Left::Asleep,
+                    Reply::Send { .. } | Reply::Silence if is_wake => Left::Unchosen,
+                    Reply::Send { .. } | Reply::Silence => Left::Listening,
+                };
+                card.answered(&self.frame);
+                return Ok(left);
+            }
         };
         let start = |line: &L| line.moment(end).plus(after);
         if let (Guise::A(_), true) = (guise, frame.has_own_parity()) {
             let start = start(&self.line);
             let mut open = Open::new(&mut self.bus, &mut self.line, wires)?;
             open.play(start, NEXT_ANSWER, Load::new(frame, Coding::A)).await;
+            drop(open);
+            card.answered(&self.frame);
         } else {
             let not_before = match guise {
                 // The chip waits for the first moment, or for the next of them, by itself.
@@ -233,15 +246,17 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
                 Guise::A(_) => Some(start(&self.line).minus(Cycles(NEXT_ANSWER / 2))),
                 Guise::F { .. } | Guise::V => Some(start(&self.line)),
             };
-            if !self.send(frame, not_before).await? {
+            self.send(frame, not_before).await?;
+            card.answered(&self.frame);
+            if !self.is_sent().await? {
                 return Ok(Left::NoField);
             }
         }
         Ok(if is_last { Left::Asleep } else { Left::Listening })
     }
 
-    /// Lets the chip send an answer, and says whether the field was there until the end of it.
-    async fn send(&mut self, frame: &Frame, not_before: Option<Moment>) -> Result<bool, Fault> {
+    /// Lets the chip send an answer.
+    async fn send(&mut self, frame: &Frame, not_before: Option<Moment>) -> Result<(), Fault> {
         self.bus.command(Command::ClearFifo)?;
         self.bus.set_length(frame.bits())?;
         let bytes = frame.bytes();
@@ -257,6 +272,11 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
         if !others.is_empty() {
             self.bus.load_fifo(others)?;
         }
+        Ok(())
+    }
+
+    /// Waits for the end of an answer, and says whether the field was there until then.
+    async fn is_sent(&mut self) -> Result<bool, Fault> {
         let until = self.line.now().plus(LONGEST);
         loop {
             // The reader asks again when it did not hear this one.
@@ -292,6 +312,7 @@ impl<S: SpiDevice, L: Line> Radio<S, L> {
                 // Late is late here. There are no other moments.
                 open.play(end.plus(after), 1, Load::new(frame, Coding::V { is_fast })).await;
             }
+            card.answered(&self.frame);
         }
         Ok(())
     }

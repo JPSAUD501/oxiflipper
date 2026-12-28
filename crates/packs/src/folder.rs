@@ -20,7 +20,8 @@ pub const OLD_FOLDER: &str = "/ext/dolphin_custom";
 /// In bytes. In Momentum it is 31, and a longer one is in its list and cannot be found when it is chosen.
 pub const LONGEST_PACK_NAME: usize = 64;
 
-/// The folder inside that of an animation with a `meta.txt` and [pictures](Together) for the display held upright.
+/// The folder inside that of an animation with a `meta.txt` and pictures for the display held upright. These are always
+/// [together](Together).
 ///
 /// That is ours. Momentum opens what the `meta.txt` beside it names and nothing else, and its packer passes over folders, so
 /// there the animation plays as if this one was not there.
@@ -67,16 +68,17 @@ pub enum Path<'a> {
         name: &'a str,
         form: Form,
     },
-    /// One for the display held across.
+    /// One for the display held across, where they are not [together](Self::Together).
     AnimationPicture {
         home: Home<'a>,
         name: &'a str,
         frame: Frame,
     },
-    /// All of them for the display held upright.
+    /// All of its pictures of this form, in one file.
     Together {
         home: Home<'a>,
         name: &'a str,
+        form: Form,
     },
 }
 
@@ -130,7 +132,8 @@ impl fmt::Display for Path<'_> {
             Self::Animation { home, name, form: Form::Wide } => write!(f, "{home}/{name}/meta.txt"),
             Self::Animation { home, name, form: Form::Upright } => write!(f, "{home}/{name}/{UPRIGHT}/meta.txt"),
             Self::AnimationPicture { home, name, frame } => write!(f, "{home}/{name}/{frame}"),
-            Self::Together { home, name } => write!(f, "{home}/{name}/{UPRIGHT}/{TOGETHER}"),
+            Self::Together { home, name, form: Form::Wide } => write!(f, "{home}/{name}/{TOGETHER}"),
+            Self::Together { home, name, form: Form::Upright } => write!(f, "{home}/{name}/{UPRIGHT}/{TOGETHER}"),
         }
     }
 }

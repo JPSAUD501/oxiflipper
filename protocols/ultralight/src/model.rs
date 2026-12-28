@@ -227,8 +227,13 @@ impl Model {
     }
 
     /// Which page of the file is at this place. The tag has holes.
+    #[inline]
     pub fn page_at(self, place: Place) -> Option<u16> {
         let at = u16::from(place.page);
+        if !self.has_sectors() {
+            // A reader waits for this, four times or more in one answer.
+            return (place.sector == 0 && at < self.pages()).then_some(at);
+        }
         let is_there = |run: &&Run| {
             let start = u16::from(run.page);
             run.sector == place.sector && (start..start + run.count).contains(&at)

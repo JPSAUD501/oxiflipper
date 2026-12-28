@@ -88,6 +88,10 @@ pub trait Card {
     /// no frame is not for the card, which stays silent.
     fn heard(&mut self, frame: &Frame) -> Reply<'_>;
 
+    /// Comes after each [`Card::heard`], when its answer is on its way, or when it was silent. No reader waits for what is
+    /// done here, so whatever the answer does not need belongs here, such as writing down what was said.
+    fn answered(&mut self, _question: &Frame) {}
+
     /// The radio answered the questions that choose this card by itself. That of the Flipper does it in type A and FeliCa.
     /// The other cards choose for themselves, and this changes nothing for them.
     fn chosen(&mut self) {}

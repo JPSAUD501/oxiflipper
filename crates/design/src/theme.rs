@@ -14,7 +14,7 @@ use crate::{
     drawing::Drawing,
     frame::Ink,
     icons::Icon,
-    letters::{ABOVE, Align, LINE, Weight},
+    letters::{ABOVE, Align, LINE, Weight, only_letters},
     numerals::NUMERAL_HEIGHT,
 };
 
@@ -240,9 +240,9 @@ impl<'f> Canvas<'f> {
     pub(crate) fn write_double_in_theme(&mut self, text: &str, width: i32, y: i32) -> bool {
         const TALL: usize = NUMERAL_HEIGHT as usize;
         let Some(letters) = self.alphabet(Face::Numerals) else { return false };
-        let Some(wide) = letters.width(text.chars(), width / 2) else { return false };
+        let Some(wide) = letters.width(only_letters(text), width / 2) else { return false };
         let mut left = width / 2 - wide;
-        for columns in text.chars().filter_map(|letter| letters.letter(letter)) {
+        for columns in only_letters(text).filter_map(|letter| letters.letter(letter)) {
             let mut rows = [0; 2 * TALL];
             for (column, x) in columns.iter().take(Alphabet::WIDEST).zip(0..) {
                 let dots = u16::from_le_bytes(*column);
@@ -263,10 +263,10 @@ impl<'f> Canvas<'f> {
     pub(crate) fn write_as(&mut self, text: &str, x: i32, y: i32, align: Align, weight: Weight, face: Face) {
         /// What is beside a text leaves it more air than this.
         const SPARE: i32 = 1;
-        if self.fits_in_theme(text.chars(), face, i32::MAX) {
+        if self.fits_in_theme(only_letters(text), face, i32::MAX) {
             let own = weight.width(text);
             let room = Room { x, align, top: y - ABOVE, own, most: own + SPARE };
-            if self.write_in_theme(text.chars(), face, room) {
+            if self.write_in_theme(only_letters(text), face, room) {
                 return;
             }
         }

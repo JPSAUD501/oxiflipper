@@ -107,9 +107,12 @@ enum End {
 
 /// Where the pictures of an animation are.
 enum Pictures {
-    /// In a file for each.
+    /// In a file for each, for the display held across.
     Each,
-    Together(File),
+    Together {
+        file: File,
+        form: Form,
+    },
 }
 
 /// Whose list it is from.
@@ -292,12 +295,10 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
         let Ok(animation) = reader.finish() else { return Ok(End::Unread) };
         let size = animation.size;
         let dark = if animation.dark == Dark::Turns { picked.dark } else { animation.dark };
-        let mut pictures = match form {
-            Form::Wide => Pictures::Each,
-            Form::Upright => match self.open(Path::Together { home, name }).await? {
-                Some(file) => Pictures::Together(file),
-                None => return Ok(End::Unread),
-            },
+        let mut pictures = match (self.open(Path::Together { home, name, form }).await?, form) {
+            (Some(file), _) => Pictures::Together { file, form },
+            (None, Form::Wide) => Pictures::Each,
+            (None, Form::Upright) => return Ok(End::Unread),
         };
         let mut playing = Playing::new(animation, self.play.pace, self.chance()[0], self.now());
         if let Some(stood) = stood {
@@ -415,14 +416,14 @@ impl<F: From<Piece>> Stage<'_, '_, '_, F> {
                 let Some(file) = &mut own else { return Ok(false) };
                 (file, 0, Form::Wide)
             }
-            Pictures::Together(file) => {
+            Pictures::Together { file, form } => {
                 let mut place = [0; Together::PLACE];
                 let count = match self.tools.files.read(file, Together::at(number), &mut place).await {
                     Ok(count) => count,
                     Err(error) => return none_of::<()>(error).map(|_| false),
                 };
                 let Some(at) = Together::place(&place[..count]) else { return Ok(false) };
-                (file, at, Form::Upright)
+                (file, at, *form)
             }
         };
         let Bench { picture, piece } = &mut *self.tools.bench;

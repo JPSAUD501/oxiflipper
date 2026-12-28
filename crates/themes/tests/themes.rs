@@ -207,6 +207,35 @@ fn the_pictures_for_a_display_held_upright_go_with_their_animation() {
     assert_eq!(report.animations, 1, "it still plays with the others");
 }
 
+/// Our own theme goes to the card like this. A theme that a person packs for both firmwares does not.
+#[test]
+fn a_theme_with_its_pictures_together_plays_the_same_from_fewer_files() {
+    let folder = Folder::new("together");
+    put_animation(&folder, "Rain/Anims/Wave");
+    folder.put("Rain/Anims/manifest.txt", list(&["Wave"]).as_bytes());
+    let theme = theme(&folder, "Rain");
+    let (each, together) = (theme.pack().expect("it can be read"), theme.pack_together().expect("it can be read"));
+    assert_eq!(
+        together.files.keys().collect::<Vec<_>>(),
+        ["Anims/Wave/frames.bms", "Anims/Wave/meta.txt", "Anims/manifest.txt"]
+    );
+    let drawn = |packed: &oxiflipper_themes::Packed| packed.preview(1).expect("it can be drawn").expect("one").png;
+    assert_eq!(drawn(&together), drawn(&each));
+    assert_eq!((together.look().animations, together.look().is_right()), (1, true));
+
+    // The same file is taken as it is.
+    for (path, file) in &together.files {
+        folder.put(&format!("Packed/{path}"), &file.bytes);
+    }
+    let again = self::theme(&folder, "Packed").pack().expect("it can be read");
+    assert_eq!(again.files["Anims/Wave/frames.bms"].bytes, together.files["Anims/Wave/frames.bms"].bytes);
+
+    // A picture that is not there has the name that whoever drew it knows.
+    fs::remove_file(folder.path().join("Rain/Anims/Wave/frame_1.png")).expect("it is there");
+    let report = theme.pack_together().expect("it can be read").look();
+    assert_eq!(said(&report, Kind::Wrong), ["Anims/Wave/frame_1.bm"]);
+}
+
 #[test]
 fn a_large_theme_is_looked_at_whole() {
     let folder = Folder::new("large");
