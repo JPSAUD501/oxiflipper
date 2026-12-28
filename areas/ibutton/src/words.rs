@@ -65,6 +65,10 @@ pub(crate) const THEN_HOLD: Both = Both("Then hold it to the reader", "E encoste
 pub(crate) const ON: Both = Both("On", "Ativo");
 pub(crate) const HOLD_TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
 pub(crate) const ASKED: Both = Both("A reader asked for it", "Um leitor pediu");
+pub(crate) const CROWDED: Both = Both("Another key is there", "Há outra chave");
+pub(crate) const ONE_AT_A_TIME: Both = Both("Only one at a time", "Uma de cada vez");
+pub(crate) const CUT_OFF: Both = Both("It was cut off", "Foi cortada");
+pub(crate) const NOT_WHOLE: Both = Both("The number did not go out whole", "O número não saiu inteiro");
 
 pub(crate) const MAKER: Both = Both("Maker", "Fabricante");
 pub(crate) const FAMILY: Both = Both("Family", "Família");

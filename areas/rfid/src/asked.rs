@@ -149,7 +149,7 @@ impl Rfid {
             Some(Operation::TagEdit) => self.facts_result().map_or(JobFound::Unknown, JobFound::TagEdit),
             Some(Operation::TagUse) => {
                 let felt = if let Done::Used { felt } = self.done { felt } else { 0 };
-                JobFound::TagUse(TagUseResult { asked: felt })
+                JobFound::TagUse(TagUseResult { is_crowded: false, asked: felt })
             }
             Some(Operation::TagCopy) => JobFound::TagCopy(self.copy_result()),
             Some(Operation::RfidUnlock) => JobFound::RfidUnlock(self.unlock_result()),

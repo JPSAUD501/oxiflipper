@@ -24,6 +24,7 @@ import tempfile
 import time
 from collections.abc import Callable, Iterator
 from pathlib import Path
+from typing import NamedTuple
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts/emulator"))
@@ -124,6 +125,47 @@ def made(count: int, shortest: int, span: int) -> Pulses:
         length = (shortest + (random >> 8) % span) * (100 if random % 16 == 0 else 1)
         row.append(length if at % 2 == 0 else -length)
     return row
+
+
+def write(byte: int, one: Pulses, zero: Pulses) -> Pulses:
+    return [part for bit in range(8) for part in (one if byte >> bit & 1 else zero)]
+
+
+class Reader(NamedTuple):
+    """Somebody who asks a key of 1-Wire for its number and its memory, in microseconds."""
+
+    words: str
+    before: Pulses
+    reset: int
+    rest: int
+    one: Pulses
+    zero: Pulses
+    look: int
+    """After the start of a bit."""
+    presence: int
+    """When it looks whether a key is there."""
+
+    def question(self, count: int) -> tuple[Pulses, list[int]]:
+        """What it does to the wire to read so many bytes, and where in there each bit begins that the key says."""
+        line = [*self.before, -self.reset, self.rest]
+        bits = []
+        # Its number, and then its memory from the start on.
+        for command, bytes_ in (([0x33], 8), ([0xF0, 0, 0], count - 8)):
+            for byte in command if bytes_ else []:
+                line += write(byte, self.one, self.zero)
+            for _ in range(8 * bytes_):
+                bits.append(len(line))
+                line += self.one
+        return line, bits
+
+
+# The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then one at
+# overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
+READERS = (
+    Reader("a fast reader", [100], 480, 480, [-1, 60], [-60, 1], 15, 68),
+    Reader("a slow one", [100], 960, 480, [-15, 55], [-120, 10], 15, 68),
+    Reader("one at overdrive speed", [100, -480, 480, *write(0x3C, [-6, 64], [-60, 10])], 70, 49, [-1, 8], [-8, 3], 2, 9),
+)
 
 
 class Stuck(Exception):
@@ -504,50 +546,41 @@ class Signals(Trial):
 
     def be_a_key(self) -> None:
         number = bytes.fromhex("0C 12 34 56 78 9A BC 05") + bytes(at * 7 & 0xFF for at in range(32))
-        wanted = [byte >> bit & 1 for byte in number for bit in range(8)]
-
-        def write(byte: int, one: Pulses, zero: Pulses) -> Pulses:
-            return [part for bit in range(8) for part in (one if byte >> bit & 1 else zero)]
-
         self.ok()
-        # The shortest and the longest that a reader may take: a reset, a one, a zero, and the start of a bit it reads. Then
-        # one at overdrive speed, with the times of upstream's own, which looks at a bit 2 us after it pulled the wire.
-        fast = [100, -480, 480, *write(0x3C, [-6, 64], [-60, 10])]
-        for words, before, reset, rest, one, zero, look, presence in (
-            ("a fast reader", [100], 480, 480, [-1, 60], [-60, 1], 15, 68),
-            ("a slow one", [100], 960, 480, [-15, 55], [-120, 10], 15, 68),
-            ("one at overdrive speed", fast, 70, 49, [-1, 8], [-8, 3], 2, 9),
-        ):
-            line = [*before, -reset, rest]
-            bits = []
-            # Its number, and then its memory from the start on.
-            for command, count in (([0x33], 64), ([0xF0, 0, 0], len(wanted) - 64)):
-                for byte in command:
-                    line += write(byte, one, zero)
-                for _ in range(count):
-                    bits.append(len(line))
-                    line += one
+        for reader in READERS:
             start = self.report()
-            self.give("ibutton", "line", ",".join(map(str, line)))
-            self.touch_until(lambda: self.look_at("ibutton", "line") != "busy", "the reader", "up")
-            said = self.look_at("ibutton", "line")
+            pulls = self.ask_as(reader, len(number), lambda is_over: self.touch_until(is_over, "the reader", "up"))
             self.tell_load(start, self.pass_time(400))
-            moves = [(int(at) / 1000, level == "1") for at, level in (part.split() for part in said.split(",") if part)]
-            pulls = [(moves[at][0], moves[at + 1][0]) for at in range(0, len(moves) - 1, 2)]
-            at_reset = sum(map(abs, before)) + reset
-            here = [pull for pull in pulls if at_reset <= pull[0] < at_reset + rest]
-            self.tell(f"{words} is told that it is there",
-                      len(here) == 1 and here[0][0] <= at_reset + presence < here[0][1],
-                      ", ".join(f"after {low - at_reset:.1f} us, for {high - low:.1f} us" for low, high in here))
-            read, latest, shortest = [], 0.0, 1e9
-            for first in bits:
-                at, low, high = sum(map(abs, line[:first])), line[first], line[first + 1]
-                mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
-                read.append(0 if any(pull[0] <= at + look < pull[1] for pull in mine) else 1)
-                for pull in mine:
-                    latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
-            self.tell(f"{words} reads its number and 32 bytes", read == wanted,
-                      f"it pulls {latest:.1f} us after the reader at the latest, and until {shortest:.1f} us at least")
+            self.judge_answer(reader, pulls, number)
+
+    def play_line(self, line: Pulses, wait: Callable[[Callable[[], bool]], None]) -> list[tuple[float, float]]:
+        """Does this to the wire, and gives from when to when the device pulled it, in microseconds."""
+        self.give("ibutton", "line", ",".join(map(str, line)))
+        wait(lambda: self.look_at("ibutton", "line") != "busy")
+        moves = [int(part.split()[0]) / 1000 for part in self.look_at("ibutton", "line").split(",") if part]
+        return list(zip(moves[::2], moves[1::2]))
+
+    def ask_as(self, reader: Reader, count: int, wait: Callable[[Callable[[], bool]], None]) -> list[tuple[float, float]]:
+        return self.play_line(reader.question(count)[0], wait)
+
+    def judge_answer(self, reader: Reader, pulls: list[tuple[float, float]], number: bytes) -> None:
+        words, before, reset, rest, *_, look, presence = reader
+        line, bits = reader.question(len(number))
+        at_reset = sum(map(abs, before)) + reset
+        here = [pull for pull in pulls if at_reset <= pull[0] < at_reset + rest]
+        self.tell(f"{words} is told that it is there",
+                  len(here) == 1 and here[0][0] <= at_reset + presence < here[0][1],
+                  ", ".join(f"after {low - at_reset:.1f} us, for {high - low:.1f} us" for low, high in here))
+        read, latest, shortest = [], 0.0, 1e9
+        for first in bits:
+            at, low, high = sum(map(abs, line[:first])), line[first], line[first + 1]
+            mine = [pull for pull in pulls if at <= pull[0] < at + abs(low) + high]
+            read.append(0 if any(pull[0] <= at + look < pull[1] for pull in mine) else 1)
+            for pull in mine:
+                latest, shortest = max(latest, pull[0] - at), min(shortest, pull[1] - at)
+        wanted = [byte >> bit & 1 for byte in number for bit in range(8)]
+        self.tell(f"{words} reads its number{f' and {len(number) - 8} bytes' if len(number) > 8 else ''}", read == wanted,
+                  f"it pulls {latest:.1f} us after the reader at the latest, and until {shortest:.1f} us at least")
 
     # ----------------------------------------------------------------- sending
 

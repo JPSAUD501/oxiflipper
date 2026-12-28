@@ -103,6 +103,8 @@ mod ports {
 mod power;
 #[path = "../src/random.rs"]
 mod random;
+#[path = "trial/rest.rs"]
+mod rest;
 #[path = "../src/restart.rs"]
 mod restart;
 #[path = "../src/second_core.rs"]
@@ -144,6 +146,7 @@ use ports::{
     emitter::{InfraredLight, Lamp},
     pins::{Kept, Shining},
 };
+use rest::not_at_rest;
 use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Ear, Lane, Rings, ibutton, infrared, subghz};
 use turns::Turns;
@@ -422,7 +425,7 @@ async fn try_all(bench: &'static Turns<Bench>) {
         // Whatever it is at, the next key ends it.
         select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
         LETTERS.store(0, Relaxed);
-        say_what_is_not_at_rest();
+        not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
     }
 }
 
@@ -1007,7 +1010,7 @@ async fn copy_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
         HAS_READER.store(false, Relaxed);
         light::wish(light::Wish { color: None, is_display_lit: true });
         say(format_args!("stopped\n"));
-        say_what_is_not_at_rest();
+        not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
         REPORT.done.fetch_add(1, Relaxed);
     }
 }
@@ -1237,7 +1240,7 @@ async fn stop_halfway(bench: &mut Bench, rings: &mut Rings<'static>, large: &mut
                 )
             }
         };
-        say_what_is_not_at_rest();
+        not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
         if part == 6 {
             Timer::after_millis(200).await;
             say(format_args!("5 V: {:?}\n", five_volts::state()));
@@ -1267,34 +1270,6 @@ fn note(heard: Heard) {
 fn judge(is_right: bool) {
     say(format_args!("{is_right}\n"));
     REPORT.done.fetch_add(1, Relaxed);
-}
-
-/// Pins, timers and channels, which all have to be as if nobody had used them.
-fn say_what_is_not_at_rest() {
-    let (dma, rcc) = (pac::DMA2, pac::RCC);
-    let say_if = |is_wrong: bool, what: &str| {
-        if is_wrong {
-            say(format_args!("{what} is not at rest\n"));
-        }
-    };
-    say_if((0..7).any(|channel| dma.ch(channel).cr().read().en()), "DMA");
-    say_if(rcc.apb2enr().read().tim1en() || rcc.apb1enr1().read().tim2en(), "a timer");
-    say_if(pac::COMP1.csr().read().en(), "the comparator");
-    let is_held = |port: pac::gpio::Gpio, pin: usize, is_high: bool| {
-        port.moder().read().moder(pin) == pac::gpio::vals::Moder::Output
-            && (port.odr().read().odr(pin) == pac::gpio::vals::Odr::High) == is_high
-    };
-    say_if(!is_held(pac::GPIOB, 9, false), "the infrared light");
-    say_if(!is_held(pac::GPIOB, 13, false), "the field");
-    say_if(!is_held(pac::GPIOA, 2, true), "the pull of the antenna");
-    let is_let_go = |port: pac::gpio::Gpio, pin: usize| {
-        port.moder().read().moder(pin) == pac::gpio::vals::Moder::Analog
-            || port.moder().read().moder(pin) == pac::gpio::vals::Moder::Input
-    };
-    say_if(!is_let_go(pac::GPIOB, 14), "the contact");
-    say_if(!is_let_go(pac::GPIOA, 7), "A7");
-    say_if(!is_let_go(pac::GPIOA, 1), "the data pin");
-    say_if(pac::EXTI.cpu(0).imr(0).read().line(14), "the line of the contact");
 }
 
 fn say(text: fmt::Arguments<'_>) {

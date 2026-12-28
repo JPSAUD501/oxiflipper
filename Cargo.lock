@@ -2056,6 +2056,7 @@ dependencies = [
 name = "oxiflipper-area-ibutton"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-app",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ibutton",
@@ -2865,6 +2866,7 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-area-files",
  "oxiflipper-area-home",
+ "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",

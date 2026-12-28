@@ -3,7 +3,8 @@
 //! Contact keys: what is on the pins is read, a saved one opens, and either can be used at a reader or copied onto
 //! another key. One can also be typed by hand.
 //!
-//! It is begun and not finished, so the device does not show it yet: the driver of the pins is missing.
+//! It is begun and not finished, so the device does not show it yet: its jobs run over the pins in
+//! `firmware/examples/ibutton_test.rs`, and no task of the firmware starts them.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -66,6 +67,8 @@ pub struct Ibutton {
     copied: Copied,
     /// How often a reader asked for the number, the last time that it was used.
     served: u32,
+    /// Another key is at the reader too, so nobody gets a number.
+    is_crowded: bool,
     /// The number of the last key that was read, as a program gets it.
     id: Text<16>,
     /// What a program asked for here, until the person does something.
@@ -148,6 +151,11 @@ enum Screen {
         /// 0 is until the person stops it.
         seconds: u32,
         /// It was opened for this alone.
+        is_all: bool,
+    },
+    /// The device was too late for a key that talks by itself, so a reader heard half of its number.
+    CutOff {
+        seconds: u32,
         is_all: bool,
     },
     Details {
@@ -331,6 +339,7 @@ impl Ibutton {
             is_unfed: false,
             copied: Copied::over(None),
             served: 0,
+            is_crowded: false,
             id: Text::default(),
             asked: None,
         }
@@ -539,6 +548,7 @@ impl Ibutton {
             }
             Screen::Found { selected: 0 } => Self::names(language),
             Screen::Found { selected: 1 } | Screen::Ready => Screen::Using { seconds: 0, is_all: false },
+            Screen::CutOff { seconds, is_all } => Screen::Using { seconds: *seconds, is_all: *is_all },
             Screen::Found { .. } => Screen::Menu { selected: 0 },
             Screen::Menu { selected } => {
                 let does = self.menu().nth(*selected);
@@ -693,7 +703,11 @@ impl Ibutton {
         }
         self.screen = match &self.screen {
             Screen::Kinds { .. } => Self::read(Which::Any),
-            Screen::Search { .. } if self.began != Began::Pins => Screen::Kinds { selected: 1 },
+            Screen::Search { .. } if self.began != Began::Pins => {
+                // The one that was open from the list would come back from what is under this, and lead here again.
+                (self.subject, self.is_from_list) = (None, false);
+                Screen::Kinds { selected: 1 }
+            }
             // The key that was there before is still good.
             Screen::Read { .. } if self.subject.is_some() => Screen::Found { selected: 0 },
             Screen::Read { .. } | Screen::Unsure { .. } | Screen::Found { .. } if self.is_from_list => {
@@ -713,7 +727,7 @@ impl Ibutton {
                 Keep::Edit { line: None, .. } => self.menu_on(Does::Number),
             },
             Screen::Saved { is_new: false } => self.menu_on(Does::Number),
-            Screen::Using { is_all: false, .. } => self.base(),
+            Screen::Using { is_all: false, .. } | Screen::CutOff { is_all: false, .. } => self.base(),
             Screen::Details { is_from_menu: true, .. } => self.menu_on(Does::Details),
             Screen::Details { .. } => self.base(),
             Screen::Data { .. } => self.menu_on(Does::Memory),
@@ -732,6 +746,7 @@ impl Ibutton {
             | Screen::Linked
             | Screen::Ready
             | Screen::Using { .. }
+            | Screen::CutOff { .. }
             | Screen::Broken { .. }
             // The rest is in the other part.
             | Screen::CopyReady { .. }
@@ -873,10 +888,14 @@ impl Ibutton {
                 *made = Some((key, revision));
                 Change::Stay
             }
-            (Screen::Using { .. }, Found::Asked(now)) => match mem::replace(&mut self.served, now) {
-                0 => Change::Heard(Signal::Attention),
-                _ => Change::Stay,
-            },
+            (Screen::Using { .. }, Found::Asked { times, is_crowded }) => {
+                let was = (mem::replace(&mut self.served, times), mem::replace(&mut self.is_crowded, is_crowded));
+                match (was, is_crowded) {
+                    ((_, false), true) | ((0, _), false) => Change::Heard(Signal::Attention),
+                    ((_, true), false) => Change::Progress,
+                    _ => Change::Stay,
+                }
+            }
             (_, found) => {
                 self.hear_of_file(found);
                 Change::Stay
@@ -1013,7 +1032,9 @@ impl Area for Ibutton {
             Screen::Using { .. } => Says::Signal(Signal::Sending),
             Screen::Found { .. } if matches!(self.began, Began::Add | Began::Draft) => Says::Nothing,
             Screen::Found { .. } | Screen::Saved { .. } => Says::Signal(Signal::Done),
-            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::Broken { .. } => Says::Signal(Signal::Failed),
+            Screen::Unsure { .. } | Screen::NotSaved { .. } | Screen::CutOff { .. } | Screen::Broken { .. } => {
+                Says::Signal(Signal::Failed)
+            }
             _ => Says::Nothing,
         };
         let end = match self.screen {
@@ -1111,7 +1132,7 @@ impl Area for Ibutton {
         match (work, &mut self.screen) {
             (Work::Read(_), Screen::Read { seen, .. }) => *seen = Seen::Nothing,
             (Work::Search { .. }, _) => self.devices.nobody_is_there(),
-            (Work::Use { .. }, _) => self.served = 0,
+            (Work::Use { .. }, _) => (self.served, self.is_crowded) = (0, false),
             _ => {}
         }
     }
@@ -1139,6 +1160,10 @@ impl Area for Ibutton {
             (Work::Names { .. }, Ending::Failed(why)) => match self.card_trouble(why) {
                 Some(step) => return step,
                 None => Screen::NotSaved { why, keep: None },
+            },
+            (Work::Use { .. }, Ending::Failed(ProblemCode::Failed)) => match self.screen {
+                Screen::Using { seconds, is_all } => Screen::CutOff { seconds, is_all },
+                _ => return Change::Stay.into(),
             },
             (Work::Read(_) | Work::Open { .. } | Work::Use { .. } | Work::Peek { .. }, Ending::Failed(code)) => {
                 return self.fail(code);
