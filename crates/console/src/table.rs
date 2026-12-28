@@ -121,6 +121,28 @@ pub enum Hears {
     All,
 }
 
+/// What ends a command that is not over yet. Ctrl+C, Back and a port that closes all go by this, and by nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ends {
+    /// Any of the three. For what only reads, for what sends, and for what goes on until somebody stops it.
+    WithPort,
+    /// Ctrl+C and Back. A program can send it and leave, and it is done all the same.
+    WhenTold,
+    /// Nothing, because half of it is worse than all of it.
+    ByItself,
+}
+
+impl Ends {
+    pub const fn of(effect: Effect, hears: Hears) -> Self {
+        match (effect, hears) {
+            (Effect::Critical, _) => Self::ByItself,
+            (Effect::Changes | Effect::Replaces, Hears::Stop) => Self::WhenTold,
+            (Effect::Changes | Effect::Replaces, Hears::OnlyStop | Hears::All)
+            | (Effect::Open | Effect::Reads | Effect::Listens | Effect::Sends | Effect::WritesTag, _) => Self::WithPort,
+        }
+    }
+}
+
 /// What a command has while it does a piece of its work.
 pub struct Around<'a, 'p> {
     /// In milliseconds, from any start.
@@ -148,9 +170,15 @@ pub trait Commands {
         Hears::Stop
     }
 
+    /// Only a command that still waits for a yes has another answer than this one.
+    fn ends(run: &Self::Run) -> Ends {
+        Ends::of(Self::effect(run), Self::hears(run))
+    }
+
     /// Does a short piece. It can wait for the card or for a chip, and never for time or for a person.
     ///
-    /// It can be dropped where it waits. The run is then as it was left there, and [`Commands::stop`] comes next.
+    /// It can be dropped where it waits. The run is then as it was left there, and [`Commands::stop`] comes next. For one
+    /// that ends [by itself](Ends::ByItself) this is called again instead, and has to do the same piece once more.
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next;
 
     /// It was stopped, or nobody is there to read. What it turned on goes off here, and what it opened is closed. When this
@@ -197,6 +225,13 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
         match run {
             Either::First(run) => A::hears(run),
             Either::Second(run) => B::hears(run),
+        }
+    }
+
+    fn ends(run: &Self::Run) -> Ends {
+        match run {
+            Either::First(run) => A::ends(run),
+            Either::Second(run) => B::ends(run),
         }
     }
 

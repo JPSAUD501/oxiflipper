@@ -28,7 +28,7 @@ use oxiflipper_ears::Listener;
 use oxiflipper_operations::{
     BluetoothDoor, BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, PinsDoor, RfidDoor, Station, SubGhzDoor, Taking,
 };
-use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
+use oxiflipper_ports::{Clock, Desk, Files, Sender, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
@@ -349,7 +349,10 @@ async fn cable(room: &'static Room) {
     loop {
         let now = room.device.clock.time();
         if !room.is_in.get() {
-            shell.close(&mut commands, now).await;
+            let clock: &dyn Clock = &room.device.clock;
+            while let Some(at) = shell.close(&mut commands, room.device.clock.time()).await {
+                clock.until(at).await;
+            }
             return;
         }
         let first: Vec<u8> = room.typed.borrow().iter().copied().collect();
