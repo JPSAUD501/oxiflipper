@@ -22,7 +22,10 @@ use super::{
     player::{Connect, Feed, Player, Registers},
     wave::{self, wave},
 };
-use crate::bench::{LentPin, Silent};
+use crate::{
+    bench::{LentPin, Silent},
+    held::{Held, keep_still},
+};
 
 const TIMER_1: u8 = 1;
 const TIMER_2: u8 = 1;
@@ -37,6 +40,7 @@ pub struct Field<'b> {
     /// Low while a card talks. A field that writes has to have the whole antenna.
     pull: Pull<'b>,
     _contact: Flex<'b>,
+    _still: Held,
 }
 
 impl<'b> Field<'b> {
@@ -60,7 +64,7 @@ impl<'b> Field<'b> {
         // It stays with the timer, and goes low with `out`.
         core::mem::forget(pin);
         to.timer.cr1().modify(|w| w.set_cen(true));
-        Some(Self { _out: out, beat, to, _timer: timer, pull, _contact: contact })
+        Some(Self { _out: out, beat, to, _timer: timer, pull, _contact: contact, _still: keep_still() })
     }
 
     /// Whether it is to write, or a card is to be heard in it.

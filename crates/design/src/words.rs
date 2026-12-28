@@ -3,11 +3,13 @@
 //! Text with more than one kind of letter: some of its words in another weight, or turned over, and letters that an app
 //! brings.
 
+use core::str::CharIndices;
+
 use crate::{
     Drawing,
     canvas::{Area, Canvas},
     frame::{Fit, Ink},
-    letters::{Align, BREAKS, JOINED, LINE, Name, Weight},
+    letters::{Align, JOINED, LINE, Name, Weight, is_between},
 };
 
 /// Some words of a text that are written alike. The next ones go on right after them, so a space between two words is in
@@ -48,15 +50,35 @@ struct Row {
     is_split: bool,
 }
 
-fn letters<'a>(spans: &'a [Span<'a>], from: Place) -> impl Iterator<Item = (Place, char)> {
-    spans.iter().enumerate().skip(from.0).flat_map(move |(at, span)| {
-        let start = if at == from.0 { from.1 } else { 0 };
-        let rest = span.text.get(start..).unwrap_or("");
-        rest.char_indices().map(move |(byte, letter)| ((at, start + byte), letter))
-    })
+/// The letters of all the spans from a place on, each with its own.
+struct Letters<'a> {
+    spans: &'a [Span<'a>],
+    at: usize,
+    start: usize,
+    rest: CharIndices<'a>,
 }
 
-/// The lines of a text no wider than this. A line ends where a [`Name`] can too.
+fn letters<'a>(spans: &'a [Span<'a>], (at, start): Place) -> Letters<'a> {
+    let rest = spans.get(at).and_then(|span| span.text.get(start..)).unwrap_or("");
+    Letters { spans, at, start, rest: rest.char_indices() }
+}
+
+impl Iterator for Letters<'_> {
+    type Item = (Place, char);
+
+    #[inline]
+    fn next(&mut self) -> Option<Self::Item> {
+        loop {
+            if let Some((byte, letter)) = self.rest.next() {
+                return Some(((self.at, self.start + byte), letter));
+            }
+            let span = self.spans.get(self.at + 1)?;
+            (self.at, self.start, self.rest) = (self.at + 1, 0, span.text.char_indices());
+        }
+    }
+}
+
+/// The lines of a text no wider than this. A line ends where that of our words does.
 fn rows<'a>(spans: &'a [Span<'a>], room: i32) -> impl Iterator<Item = Row> {
     let mut next = Some((0, 0));
     core::iter::from_fn(move || {
@@ -68,8 +90,9 @@ fn rows<'a>(spans: &'a [Span<'a>], room: i32) -> impl Iterator<Item = Row> {
 
 fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
     let mut row: Option<Row> = None;
-    // Where it can end before it is full.
-    let (mut last_break, mut last_joined) = (None, None);
+    // Where it can end before it is full, after a word or else within one.
+    let (mut after_word, mut within_word) = (None, None);
+    let (mut last, mut before_dot) = (' ', None);
     let (mut width, mut box_of) = (-1, None);
     for (place @ (at, byte), letter) in letters(spans, start) {
         let after = (at, byte + letter.len_utf8());
@@ -84,29 +107,41 @@ fn row(spans: &[Span<'_>], start: Place, room: i32) -> Option<Row> {
         // The box has a dot of air on each side of its words.
         let air = if span.is_inverted && box_of.replace(at) != Some(at) { 2 } else { 0 };
         width += span.weight.width_of(letter) + 1 + air;
+        let before = core::mem::replace(&mut last, letter);
+        let is_joined = || is_between(before, letter, || letters(spans, after).map(|(_, letter)| letter));
         if letter == ' ' {
-            last_break = row.as_ref().map(|row| (row.end, row.width, after));
+            let here = row.as_ref().map(|row| (row.end, row.width, after));
+            if is_joined() {
+                within_word = here
+            } else {
+                after_word = here
+            }
             continue;
         }
         if letter == JOINED
             && let Some(row) = &row
         {
-            last_joined = Some((row.end, row.width, after));
+            within_word = Some((row.end, row.width, after));
             continue;
+        }
+        if before == '.' && letter.is_ascii_alphabetic() {
+            within_word = before_dot.or(within_word);
+        }
+        if letter == '.' {
+            before_dot = row.as_ref().map(|row| (row.end, row.width, place));
         }
         if let Some(row) = &row
             && width > room
         {
-            let last = last_break.or(last_joined);
-            let (end, width, next) = last.unwrap_or((row.end, row.width, place));
-            return Some(Row { from: row.from, end, width, next, is_split: last.is_none() });
+            let (end, width, next) = after_word.or(within_word).unwrap_or((row.end, row.width, place));
+            return Some(Row { from: row.from, end, width, next, is_split: after_word.or(within_word).is_none() });
         }
         // A sign alone on a line would belong to nothing.
-        let can_end = BREAKS.contains(&letter) && row.is_some();
+        let can_end = row.is_some() && (letter == '_' || matches!(letter, '-' | '/') && !is_joined());
         let from = row.as_ref().map_or(place, |row| row.from);
         row = Some(Row { from, end: after, width, next: after, is_split: false });
         if can_end {
-            last_break = Some((after, width, after));
+            within_word = Some((after, width, after));
         }
     }
     row
@@ -242,7 +277,8 @@ mod tests {
     /// Where one span ends says nothing about where a line does.
     #[test]
     fn a_text_in_spans_has_the_lines_of_the_whole() {
-        let text = "Segure o cartão atrás do aparelho, e não o mova até o fim da leitura_de_todos-os-setores\nou pare";
+        let text = "Segure o cartão atrás do aparelho até o fim da leitura_de_todos-os-setores\n\
+                    em 25/12/2026 14:30, a 433.92 MHz, ou abra portao.sub";
         for (room, cut) in (6..120).flat_map(|room| text.char_indices().map(move |(cut, _)| (room, cut))) {
             let spans = [&text[..cut], "", &text[cut..]].map(Span::new);
             let lines = rows(&spans, room).map(|row| {

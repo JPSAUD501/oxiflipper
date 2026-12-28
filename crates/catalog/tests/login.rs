@@ -14,7 +14,7 @@ use oxiflipper_hash::sha256;
 use oxiflipper_ports::{self as ports, Asking, Desk, Files, Slot, serve};
 use oxiflipper_pretend::Tasks;
 use oxiflipper_protocol::oxi::{Effect, LoginResultState, ProblemCode, Reply, Request};
-use oxiflipper_storage::Storage;
+use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_u2f::{ChipFault, Hid, Packet};
 use oxiflipper_ui::{Ending, Language, Lets, Order, Permit, SdCard, Told, Work as _, settings::LockAfter};
 
@@ -651,4 +651,50 @@ fn a_login_that_is_cut_anywhere_leaves_a_key_that_logs_in() {
             }
         }
     }
+}
+
+/// A very old firmware kept the key somewhere else. The sites that know it go on knowing it, also when the power goes as it
+/// is taken over, and a key that is in use is never exchanged for it.
+#[test]
+fn a_key_of_a_very_old_firmware_is_taken_over() {
+    let (old_key, old_counter) = (".int/.key.u2f", ".int/.cnt.u2f");
+    let mut made = Room::new();
+    let mut stage = Stage::ready(&made);
+    let handle = stage.is_added_to(GITHUB);
+    let request = sign_in(GITHUB, &handle, true);
+    let newest = count(&stage.allows(&request));
+    drop(stage);
+    let card = &made.device.card;
+    let [key, counter] = [KEY, "u2f/cnt.u2f"].map(|path| card.file(path).expect("it is there"));
+
+    for writes in 0.. {
+        let mut room = Room::new();
+        room.chip = made.chip.clone();
+        room.device.card.put(old_key, &key);
+        room.device.card.put(old_counter, &counter);
+        room.device.cable.plug_in();
+        let before = room.device.card.written();
+        room.device.card.fail_after(writes, Fault::Gone);
+        drop(Stage::new(&room));
+        let is_over = room.device.card.written() - before < writes;
+
+        room.device.card.heal();
+        room.restarts();
+        let mut stage = Stage::new(&room);
+        assert_eq!(stage.sees(), "login", "after {writes}");
+        stage.connect();
+        assert!(count(&stage.allows(&request)) > newest, "after {writes}");
+        assert!(room.device.card.file(old_key).is_none() && room.device.card.file(old_counter).is_none());
+        if is_over {
+            assert!(writes > 2, "it was cut at {writes} places only");
+            break;
+        }
+    }
+
+    // Another key is there by now.
+    made.device.card.put(old_key, b"an old one");
+    made.restarts();
+    assert_eq!(Stage::new(&made).sees(), "login");
+    assert_eq!(made.device.card.file(KEY), Some(key));
+    assert!(made.device.card.file(old_key).is_some());
 }

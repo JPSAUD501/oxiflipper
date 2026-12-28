@@ -3,8 +3,7 @@
 //! How the device looks: the theme from the card, the menu, the animations, and the color of a light that a person put in
 //! the place of the one of the display. All of it is a setting of the device, and a theme is one that is prepared first.
 //!
-//! It is begun and not finished, so the device does not show it yet: nothing draws with a theme, and no driver has the
-//! light.
+//! It is begun and not finished, so the device does not show it yet: no driver has the light.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -16,6 +15,7 @@ use oxiflipper_design::{
     Picture, Progress, Row, Scroll, Signal, Text, Touch, Turn, Typing, View, leap, step,
 };
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultLeft, LookUseResult, Operation, ProblemCode, Request};
+use oxiflipper_theme::{Summary, ThemeName};
 use oxiflipper_ui::{
     Area, Around, At, Both, Card, CardTrouble, Change, Choice as _, Ending, Entry, Language, Nature, NoOptions,
     Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Title, To, Told, Words,
@@ -35,15 +35,15 @@ mod work;
 
 use kept::{Page as Asked, Parts, Themes};
 pub use light::light;
-pub use prepare::{Bench, move_old};
+pub use prepare::Bench;
 use rows::{Item, Page, Which};
-pub use theme::{Block, Header, Kind, PREPARED, Summary, Why};
+pub use theme::Why;
 use words::{
     ADD, CODE, COLOR, COLORS, DIFFERENT, FROM_TO, GETTING_READY, GONE, GOT_IT, HUNDRED, ICONS, IN_FOLDER, IN_USE,
     IS_IT_THERE, LETTERS, LIGHT, LOOKING, MENU, MORE_LEFT, NO_ROOM, NOT_READ, NOT_USED, NOTHING, ORIGINAL, OTHER,
     PUT_IT, READING, STRENGTH, TAKES_PIN, THEME, THEMES_ON_IT, TURN_ON, UNUSED,
 };
-pub use work::{Found, ThemeName, Tools, Work, work};
+pub use work::{Found, Tools, Work, work};
 
 #[derive(Stays)]
 pub struct Look {

@@ -55,6 +55,7 @@ use oxiflipper_ports::{
     codes::SILENCE as BETWEEN_CODES, contact::Pull,
 };
 use oxiflipper_rfid::{Card, Demodulation, Progress, Protocol, Reader, Writing};
+use oxiflipper_services::glow::Saying;
 use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
 use oxiflipper_subghz::{Codes, Engine, Selection};
 use panic_probe as _;
@@ -306,7 +307,8 @@ fn draw_facts(frame: &mut Frame, title: &str, [one, other]: [(&str, &str); 2]) {
 fn show(says: Says) {
     let pattern = says.pattern();
     feedback::play(pattern);
-    light::wish(light::Wish { color: Some(pattern.color), is_display_lit: true });
+    let saying = Saying::of(&pattern, Instant::now().as_millis() as u32);
+    light::wish(light::Wish { says: Some(saying), is_display_lit: true, is_calling: false });
 }
 
 /// A picture every 20 ms, and with each as long without a turn for anybody as it takes to draw, and as the display takes on
@@ -1008,7 +1010,7 @@ async fn copy_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
         BACK.reset();
         select(copy(&mut coil), BACK.wait()).await;
         HAS_READER.store(false, Relaxed);
-        light::wish(light::Wish { color: None, is_display_lit: true });
+        light::wish(light::Wish { is_display_lit: true, ..light::Wish::default() });
         say(format_args!("stopped\n"));
         say_what_is_not_at_rest();
         REPORT.done.fetch_add(1, Relaxed);

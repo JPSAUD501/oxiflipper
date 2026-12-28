@@ -3,15 +3,13 @@
 //! A setting of the light, the vibration or the sound shows what it is as the person changes it. The light of the
 //! display and its contrast need nothing here: the person is looking at them.
 
-use oxiflipper_design::{Color, Light, Pattern, Rhythm};
+use oxiflipper_design::{Color, Cue, Light, Pattern, Rhythm};
 
 use crate::settings::{KEYS_VIBRATE, Settings};
 
 const STILL: Pattern =
     Pattern { color: Color::White, light: Light::Once(&[]), vibration: &[], tones: &[], insists: false };
 
-/// How loud it is now.
-pub(super) const NOTE: Pattern = Pattern { tones: &[(523, 80)], ..STILL };
 const LAMP: Pattern = Pattern { light: Light::Once(&[400]), ..STILL };
 const SHAKE: Pattern = Pattern { vibration: &[100], ..STILL };
 
@@ -48,7 +46,7 @@ impl Felt {
     /// What shows this one to whoever had `before`. What is off now has nothing to show.
     pub fn shows(self, before: Self) -> Option<Pattern> {
         if self.volume != before.volume {
-            return (self.volume > 0).then_some(NOTE);
+            return (self.volume > 0).then_some(Cue::Loud.pattern());
         }
         if self.status_light != before.status_light {
             return (self.status_light > 0).then_some(LAMP);

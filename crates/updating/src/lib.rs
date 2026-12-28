@@ -9,21 +9,23 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod journey;
+mod pace;
 mod words;
 
-use oxiflipper_design::{Align, Area, Canvas, Drawing, Frame, Icon, Journey, LINE, Line, Moment, ROW, Turn, Weight};
+use oxiflipper_design::{Align, Area, Canvas, Drawing, Frame, Icon, LINE, Line, Moment, ROW, Turn, Weight};
 use oxiflipper_ui::{
     Both, Choice, Language, Settings, Stays,
     words::{TURN_OFF, card, common::TRY_AGAIN},
 };
 use oxiflipper_update::{Part, Problem, Reason, Step};
 
-pub use words::{reason, step};
+pub use journey::{draw_on, draw_scene, time_left, time_needed};
+pub use pace::{Load, Rest, Speed};
+pub use words::{CHECKING, INSTALLING, SAFE_TO_STOP, reason, step};
 
 /// Beside the end of the last update: who asked for it, from where, and how they read. The updater does not know.
 pub const ASKED: &str = "update/.asked";
-/// So much of the way to a new version is done when the device restarts, in percent. The updater goes on from there.
-pub const COPIED: u8 = 60;
 
 const LANGUAGE: &str = "Language: ";
 const HELD: &str = "Held: ";
@@ -56,8 +58,7 @@ impl Reader {
     /// From the text of [`ASKED`]. It looks at bytes, because the updater has no other use for what looks at letters.
     pub fn read(asked: &[u8]) -> Self {
         fn value<C: Choice>(asked: &[u8], key: &str) -> Option<C> {
-            let mut lines = asked.split(|byte| *byte == b'\n');
-            let value = lines.find_map(|line| line.strip_prefix(key.as_bytes()))?;
+            let value = said(asked, key);
             C::ALL.iter().copied().find(|choice| choice.key().as_bytes() == value)
         }
         let old = Self::default();
@@ -65,17 +66,16 @@ impl Reader {
     }
 }
 
-/// The place of a bar that stood at `begin` when the updater began, now that this much of its work is done. All of them
-/// are in percent.
-pub fn further(begin: u8, done: u8) -> u8 {
-    let left = 100_u16.saturating_sub(begin.into());
-    begin + (left * u16::from(done.min(100)) / 100) as u8
+/// What [`ASKED`] says after this name, and nothing when it does not have it.
+fn said<'a>(asked: &'a [u8], key: &str) -> &'a [u8] {
+    let mut lines = asked.split(|byte| *byte == b'\n');
+    lines.find_map(|line| line.strip_prefix(key.as_bytes())).unwrap_or_default()
 }
 
 #[derive(Clone, Copy)]
 pub enum Shows<'a> {
-    /// The step that runs, and where the bar is, in percent of the whole update.
-    Going(Step, u8),
+    /// Where it is, of the whole way that began before the restart.
+    Going(Rest),
     Installed,
     /// The firmware is there, and its files for the card are not.
     WithoutFiles(&'a Problem),
@@ -93,13 +93,13 @@ impl Shows<'_> {
         let Reader { language, turn } = reader;
         let canvas = &mut Canvas::new(frame, turn, Moment { age, ..Moment::default() });
         let (heading, words) = match self {
-            Self::Going(step, done) => {
-                let (heading, body) = (words::doing(step).of(language), words::LEAVE.of(language));
-                return Journey { heading, body, percent: done }.draw(canvas);
+            Self::Going(rest) => {
+                let left = time_left(rest, language);
+                return draw_on(canvas, INSTALLING.of(language), left.as_str(), rest.bar, language);
             }
             Self::Installed => {
-                let (heading, body) = (words::INSTALLED.of(language), words::STARTING.of(language));
-                return Journey { heading, body, percent: 100 }.draw(canvas);
+                let (heading, left) = (words::INSTALLED.of(language), words::STARTING.of(language));
+                return draw_on(canvas, heading, left, 100, language);
             }
             Self::WithoutFiles(problem) => (words::INSTALLED, [Some(words::cause(problem)), Some(words::NO_FILES)]),
             Self::Kept(problem) => (words::NOT_INSTALLED, [Some(words::cause(problem)), Some(words::STILL_HERE)]),
@@ -179,16 +179,14 @@ fn draw_problem(canvas: &mut Canvas<'_>, area: Area, heading: &str, words: [Opti
 
 /// Each picture with made-up things in it.
 pub fn scenes(give: &mut dyn FnMut(&'static str, Shows<'_>)) {
-    for (name, step, done) in [
-        ("package", Step::Package, 60),
-        ("check", Step::Check, 65),
-        ("save", Step::Save, 68),
-        ("write", Step::Write, 78),
-        ("compare", Step::Compare, 84),
-        ("files", Step::Files, 92),
-        ("clean", Step::Clean, 97),
+    for (name, bar, left) in [
+        ("begins", 34, Some(720)),
+        ("another-firmware", 0, None),
+        ("minute", 52, Some(58)),
+        ("goes-on", 70, Some(33)),
+        ("almost", 98, Some(2)),
     ] {
-        give(name, Shows::Going(step, done));
+        give(name, Shows::Going(Rest { bar, left }));
     }
     give("installed", Shows::Installed);
     let no_files = Step::Files.problem(Reason::Damaged).with(Part::Resources);

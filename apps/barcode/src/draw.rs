@@ -11,7 +11,12 @@ const GUARD: i32 = 5;
 
 /// `data` is as the code has it. The bars fit.
 pub fn draw(kind: Kind, data: &str, bars: &Bars, canvas: &mut Canvas<'_>) {
-    if canvas.is_portrait() { draw_along(kind, data, bars, canvas) } else { draw_across(kind, data, bars, canvas) }
+    if canvas.is_portrait() {
+        draw_along(kind, data, bars, canvas)
+    } else {
+        draw_across(kind, data, bars, canvas)
+    }
+    canvas.keep();
 }
 
 fn draw_across(kind: Kind, data: &str, bars: &Bars, canvas: &mut Canvas<'_>) {

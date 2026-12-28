@@ -7,7 +7,9 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Action, Content, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
+use oxiflipper_design::{
+    Action, Content, Cue, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step,
+};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 
 use crate::{
@@ -83,6 +85,11 @@ pub trait Guest: Sync {
     /// Whether the number that belongs to it is how many seconds it still stands. It is brought up to date by itself.
     fn counts_down(&self) -> bool {
         false
+    }
+
+    /// How it is said, where that is more than the signal is for. See [`Nature::cue`].
+    fn cue(&self) -> Option<Cue> {
+        None
     }
 
     /// How many rows there are to choose from. The last one is the yes. With one there is only OK, for the yes.
@@ -625,5 +632,5 @@ impl Guests {
 
 fn nature(guest: &dyn Guest) -> Nature {
     let says = if guest.rank() == Rank::Question { Says::Asking } else { Says::Signal(guest.signal()) };
-    Nature { says, ..Nature::STILL }
+    Nature { says, cue: guest.cue(), ..Nature::STILL }
 }

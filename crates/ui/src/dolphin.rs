@@ -32,7 +32,7 @@ pub enum Deed {
 }
 
 /// Each has its own limit for a day, so that no single thing makes a level alone.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub enum Group {
     Radio,
     Rfid,

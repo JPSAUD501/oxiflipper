@@ -4,7 +4,7 @@
 //! one definition, as those of an area are: a new setting is a line here, and then the page, a program and the file have
 //! it.
 
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Key, Motion, Turn};
 use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_stays::Stays;
 
@@ -160,6 +160,7 @@ options! {
         pub contrast: Number<-8, 8> = Number::near(0) => Both("Contrast", "Contraste"),
         /// The light that says something, in percent.
         pub status_light: Number<0, 100, 5> = Number::near(100) => Both("Status light", "Luz de aviso"),
+        pub motion: Motion = Motion::Full => Both("Motion", "Movimento"),
     }
 }
 
@@ -167,6 +168,8 @@ options! {
     pub struct Speaker on "settings.sound" {
         /// In percent.
         pub volume: Number<0, 100, 5> = Number::near(100) => words::VOLUME,
+        /// A soft one for each key. Off at first: they come hundreds of times in a day.
+        pub keys: bool = false => Both("Clicks", "Cliques"),
     }
 }
 
@@ -288,6 +291,11 @@ impl LockAfter {
 const fn same(words: &'static str) -> Both {
     Both(words, words)
 }
+
+choice!(Motion {
+    Full = "full" Both("Full", "Completo"),
+    Less = "less" Both("Less", "Pouco"),
+});
 
 choice!(LockAfter {
     Seconds10 = "10s" same("10 s"),

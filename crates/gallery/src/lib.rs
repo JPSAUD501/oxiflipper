@@ -17,17 +17,25 @@ use oxiflipper_ui::{
     Settings, Shell, Shown, Spot, Work, settings::LockAfter,
 };
 
+mod acts;
 mod child;
 mod draw;
+mod glides;
 mod guests;
+mod passages;
 mod pieces;
 mod poses;
+mod scenes;
 mod shapes;
 
+pub use acts::{ACTS, Scene};
 pub use child::Child;
 use draw::Drawing;
+pub use glides::{GLIDES, MOMENTS};
+pub use passages::{PASSAGES, PICTURES, Passage};
 pub use pieces::PIECES;
 pub use poses::{EXTREMES, Extreme, MOTIONS, Pose, SCREENS};
+pub use scenes::{Played, SCENES};
 pub use shapes::{MOVING, SHAPES};
 
 const fn say(language: Language, english: &'static str, portuguese: &'static str) -> &'static str {
@@ -428,11 +436,7 @@ impl Gallery {
 
     /// Presses keys one after the other, named as the person sees them.
     pub fn press(mut self, keys: &[Key]) -> Self {
-        for key in keys {
-            let key = self.turn().pressed(*key);
-            self.down(key);
-            self.up(key);
-        }
+        keys.iter().for_each(|key| self.tap(*key));
         self
     }
 
@@ -464,9 +468,20 @@ impl Gallery {
 
     /// One of these comes by itself, and the person has the time to see it.
     fn comes(mut self, guest: &'static guests::Made) -> Self {
+        self.arrives(guest);
+        self.after(1000)
+    }
+
+    fn arrives(&mut self, guest: &'static guests::Made) {
         let number = self.shell.come(guest.scene());
         assert!(number.is_ok(), "there is no room for it");
-        self.after(1000)
+    }
+
+    /// The key as the person sees it, before any time goes by.
+    fn tap(&mut self, key: Key) {
+        let key = self.turn().pressed(key);
+        self.down(key);
+        self.up(key);
     }
 
     /// Something happened outside, while the shell takes it.
@@ -542,8 +557,14 @@ impl Gallery {
     }
 
     pub fn tick(&mut self, now: u32) {
-        self.now = now;
-        self.shell.tick(now);
+        self.pass(now.wrapping_sub(self.now));
+        self.shell.picture();
+    }
+
+    /// The same, before the display asks for the picture.
+    fn pass(&mut self, milliseconds: u32) {
+        self.now = self.now.wrapping_add(milliseconds);
+        self.shell.tick(self.now);
         self.keep_lock();
         if self.shell.app().restarts {
             self.shell.went_on(|flows| {
@@ -553,7 +574,6 @@ impl Gallery {
             self.start_up();
         }
         self.give_late();
-        self.shell.picture();
     }
 
     pub fn draw(&self) -> Frame {

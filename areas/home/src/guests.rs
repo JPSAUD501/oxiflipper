@@ -3,10 +3,10 @@
 //! What the device itself has to say, over whatever the person sees. Whoever has the battery, the clock and the pins lets
 //! each one come, and does what was answered.
 
-use oxiflipper_design::{Action, Content, Drawing, Icon, Line, Message, Picture, Signal, View, drawing};
+use oxiflipper_design::{Act, Action, Content, Drawing, Icon, Line, Message, Picture, Signal, View, drawing};
 use oxiflipper_ui::{Arrival, Guest, Language, Rank, Shown, Spot};
 
-use crate::words::*;
+use crate::{gifts::First, words::*};
 
 /// At 10%, once until it was charged again, with the percent that is left. It is taken back when a cable is in.
 pub static BATTERY_LOW: Notice = Notice(Kind::BatteryLow);
@@ -22,6 +22,14 @@ pub static ALARM: Notice = Notice(Kind::Alarm);
 pub static OTHER_VERSION: Notice = Notice(Kind::OtherVersion);
 /// At every start of a device whose keys from the factory are gone.
 pub static NO_KEYS: Notice = Notice(Kind::NoKeys);
+
+/// The first card, remote or gate that was ever saved: see [`crate::gift`]. The number says which.
+pub static FIRST: Notice = Notice(Kind::First);
+/// Once a year, with how many of them it is.
+pub static BIRTHDAY: Notice = Notice(Kind::Birthday);
+
+/// How long the dolphin stays when it comes with something nice, in milliseconds.
+const STAYS: u32 = 6_000;
 
 pub struct Notice(Kind);
 
@@ -49,6 +57,8 @@ enum Kind {
     Alarm,
     OtherVersion,
     NoKeys,
+    First,
+    Birthday,
 }
 
 /// Why the device started again.
@@ -91,6 +101,7 @@ impl Guest for Notice {
         match self.0 {
             Kind::BatteryEmpty => Some(90_000),
             Kind::Alarm => Some(600_000),
+            Kind::First | Kind::Birthday => Some(STAYS),
             _ => None,
         }
     }
@@ -111,6 +122,7 @@ impl Guest for Notice {
         match self.0 {
             Kind::Alarm => Signal::Alarm,
             Kind::Crash => Signal::Failed,
+            Kind::First | Kind::Birthday => Signal::Done,
             _ => Signal::Attention,
         }
     }
@@ -164,6 +176,27 @@ impl Guest for Notice {
                 let content = message(Icon::Key, SOME_MISSING, WILL_NOT_WORK);
                 to.view("start.keys", &View { action: press(GOT_IT), ..View::new(say(FACTORY_KEYS), content) });
             }
+            Kind::First => {
+                let first = First::ALL[(arrival.number as usize).min(First::ALL.len() - 1)];
+                let (icon, heading, body) = first.says();
+                let (heading, body) = (say(heading), say(body));
+                let message = Message { picture: Picture::Act(Act::Balances(icon)), heading, body, progress: None };
+                let action = Some(Action::press(say(CLOSE)).harmless());
+                to.view("first", &View { action, ..View::new(say(SAVED), Content::Message(message)) });
+            }
+            Kind::Birthday => {
+                let years = arrival.number;
+                let body = match (language, years) {
+                    (Language::English, 1) => Line::of("One year with you"),
+                    (Language::Portuguese, 1) => Line::of("Um ano com você"),
+                    (Language::English, _) => Line::from_format(format_args!("{years} years with you")),
+                    (Language::Portuguese, _) => Line::from_format(format_args!("{years} anos com você")),
+                };
+                let (picture, heading) = (Picture::Act(Act::Celebrates), say(MY_BIRTHDAY));
+                let message = Message { picture, heading, body: body.as_str(), progress: None };
+                let action = Some(Action::press(say(CLOSE)).harmless());
+                to.view("birthday", &View { action, ..View::new("Oxiflipper", Content::Message(message)) });
+            }
         }
     }
 
@@ -176,6 +209,7 @@ impl Guest for Notice {
             Kind::Crash => crash(Crash::Broke, true),
             Kind::BatteryLow => Arrival::new(self).with(10),
             Kind::BatteryEmpty => Arrival::new(self).with(60),
+            Kind::Birthday => Arrival::new(self).with(1),
             Kind::Alarm => Arrival::new(self).about("07:00").unwrap_or_else(|| Arrival::new(self)),
             _ => Arrival::new(self),
         }

@@ -1,0 +1,12 @@
+# A gate is opened from the favorites.
+wait 600
+press ok
+wait 200
+screen subghz.gate
+wait 1000
+hold ok 1200
+wait 1800
+press back
+wait 100
+screen home.favorites
+wait 1000

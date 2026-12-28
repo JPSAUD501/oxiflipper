@@ -1,0 +1,18 @@
+# The dolphin through a day.
+time 07:30
+wait 100
+film
+wait 600
+press back
+wait 1200
+press ok
+wait 2000
+time 13:00
+wait 2000
+dolphin 3 7
+wait 2000
+time 23:30
+wait 3000
+screen home.dolphin
+open home.passport
+wait 3500

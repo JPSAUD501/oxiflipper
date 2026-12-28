@@ -2,7 +2,7 @@
 
 //! What goes on beside a screen, what changes while it goes on, and a card that is not as the work needs it.
 
-use oxiflipper_design::{Key, Signal};
+use oxiflipper_design::{Cue, Key, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, SignalSendResult, TagRead};
 use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
 
@@ -256,22 +256,6 @@ fn what_was_left_listening_is_heard_behind_the_lock() {
     assert_eq!(desk.screen(), "radio.sweep");
 }
 
-/// Nobody has to look at the display for it. A screen that says it has its own signal, which is the same one.
-#[test]
-fn a_card_that_comes_out_calls_the_person_once() {
-    let mut desk = Desk::new();
-    desk.device.shell.started();
-    desk.device.shell.sd_card(SdCard::Missing);
-    assert_eq!(desk.device.shell.started(), Some(Signal::Attention.pattern()));
-    desk.device.shell.sd_card(SdCard::Missing);
-    assert_eq!(desk.device.shell.started(), None);
-
-    let mut empty = Device::new();
-    empty.shell.started();
-    empty.shell.sd_card(SdCard::Missing);
-    assert_eq!(empty.shell.started(), None, "it was never there");
-}
-
 /// A program opens the same area over a trouble with the card, and has one there too.
 #[test]
 fn a_trouble_with_the_card_is_still_said_after_another_one() {
@@ -322,6 +306,28 @@ fn the_card_can_be_in_the_way_of_two_areas_at_once() {
     desk.device.press(Key::Back);
     assert_eq!(desk.screen(), "radio");
     assert!(desk.begins().iter().all(|(_, work)| *work != Does::Save));
+}
+
+/// Only what a person does with the card is said: nobody put in the one that was there when the device started.
+#[test]
+fn a_card_that_nothing_waits_for_is_said_once() {
+    let mut desk = Desk::new();
+    let mut says = |card| {
+        desk.device.shell.sd_card(card);
+        desk.device.shell.started()
+    };
+    let (put_in, taken_out) = (Cue::CardIn.pattern(), Cue::CardOut.pattern());
+    assert_eq!(says(SdCard::Missing), Some(taken_out));
+    assert_eq!(says(SdCard::Missing), None);
+    assert_eq!(says(SdCard::Reading), None);
+    assert_eq!(says(READY), Some(put_in));
+    assert_eq!(says(SdCard::Reading), None, "it is read again, and stayed where it was");
+    assert_eq!(says(READY), None);
+
+    let mut empty = Device::new();
+    empty.shell.started();
+    empty.shell.sd_card(SdCard::Missing);
+    assert_eq!(empty.shell.started(), None, "it was never there");
 }
 
 #[test]

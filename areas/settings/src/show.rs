@@ -3,7 +3,7 @@
 //! The screens that are no list: what is known, what is asked, what goes on and what went wrong.
 
 use oxiflipper_design::{
-    Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
+    Act, Action, Commands, Content, Details, Dial, Dialing, Fact, Icon, Journey, Keyboard, List, Message, Name,
     Page as Text, Picture, Progress, Question, Row, Scroll, Turn, View,
 };
 use oxiflipper_ports::machine::{CardIs, Case, Charging, Power, Speeds, Start, Trouble};
@@ -23,6 +23,10 @@ use crate::{
 /// What it needs from a card, in bytes each second for what is written in blocks of 512. **Assumed**, until cards were
 /// measured on a device.
 const FAST_ENOUGH: u32 = 80_000;
+
+/// Each version that brings something new has the name of a dolphin: see docs/design/brand.md. The boto is the one of the
+/// Amazon.
+const VERSION_NAME: &str = "Boto";
 
 /// A question, for the person here and for one that a program asked for.
 pub(crate) struct Asked {
@@ -322,8 +326,8 @@ fn show_card(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'
     details("card.details", title, &facts::<9>(&all, language), scroll, to);
 }
 
-/// What does not change, after all that somebody asks for who wants to help. The marks are those that the hardware was sold with, as Momentum shows them. One that is only a
-/// picture there is its name here, and one with an empty number there has none here either.
+/// What does not change, after all that somebody asks for who wants to help. The marks are those that the hardware was sold
+/// with, as Momentum shows them. One that is only a picture there is its name here.
 static MARKS: [(Word, Word); 15] = [
     (MODEL, FLIPPER_ZERO),
     (FCC_ID, FCC_NUMBER),
@@ -341,6 +345,14 @@ static MARKS: [(Word, Word); 15] = [
     (ADDRESS, PHILADELPHIA),
     (ON_THE_WEB, COMPLIANCE),
 ];
+
+fn show_version(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    let version = short!("{} {}", sight.say(VERSION), env!("CARGO_PKG_VERSION"));
+    let (picture, body) = (Picture::Act(Act::Floats), version.as_str());
+    let message = Message { picture, heading: VERSION_NAME, body, progress: None };
+    let more = Some(sight.say(DETAILS));
+    to.view("version", &View { more, ..View::new("Oxiflipper", Content::Message(message)) });
+}
 
 fn show_about(known: &Known, scroll: &Scroll, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
     const KNOWN: usize = 14;
@@ -452,7 +464,8 @@ impl Settings {
             Screen::Typing(keyboard) => return show_keyboard(keyboard, to, sight),
             Screen::Battery(scroll) => return show_battery(&self.known, scroll, to, sight),
             Screen::Card(scroll) => return show_card(&self.known, scroll, to, sight),
-            Screen::About(scroll) => return show_about(&self.known, scroll, to, sight),
+            Screen::About(None) => return show_version(to, sight),
+            Screen::About(Some(scroll)) => return show_about(&self.known, scroll, to, sight),
             Screen::Speeds(speeds, scroll) => return show_speeds(speeds, scroll, to, sight),
             Screen::Asks(asks, selected) => return self.show_question(asks, *selected, to, sight),
             Screen::Goes(Does::Wipe, percent) => {

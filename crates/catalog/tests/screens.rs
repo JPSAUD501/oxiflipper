@@ -9,7 +9,7 @@ use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
 use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenKind, ScreenSays};
 use oxiflipper_ui::{
-    Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
+    Both, By, Change, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
     options::{Kind, Number, Rgb, Setting, Unset},
 };
 
@@ -64,6 +64,30 @@ fn each_in((turn, language): (Turn, Language), give: &mut impl FnMut(&str, Devic
         let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
         give(&name, device);
     });
+}
+
+/// The chip sleeps on what a picture says of the next one. What moves and does not say so would stand still.
+#[test]
+fn what_moves_says_so() {
+    let (mut at, mut rested, mut moved) = (0, 0, 0);
+    each_new_scene(|name, mut device| {
+        // Each of them in some way to hold it. All of them would take minutes.
+        at += 1;
+        if at % 5 != 0 {
+            return;
+        }
+        device.shell.picture();
+        for _ in 0..40 {
+            let (is_at_rest, before) = (device.shell.next_picture().is_none(), device.shell.revision());
+            device.wait_and(110, &mut |_| {});
+            // It is looked at whether it asks for that or not.
+            _ = device.shell.happened(|_| Change::Progress);
+            let is_other = device.shell.picture().is_some() && device.shell.revision() == before;
+            assert!(!is_at_rest || !is_other, "{name} is another picture at {} ms", device.now);
+            *if is_at_rest { &mut rested } else { &mut moved } += 1;
+        }
+    });
+    assert!(moved > 0 && rested > moved, "{rested} rested and {moved} did not");
 }
 
 fn press(device: &mut Device, key: Key) {

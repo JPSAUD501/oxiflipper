@@ -15,7 +15,6 @@ oxiflipper-area-look = { path = "../../areas/look" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-hash.workspace = true
-oxiflipper-kept.workspace = true
 oxiflipper-packs.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-pretend = { path = "../pretend" }

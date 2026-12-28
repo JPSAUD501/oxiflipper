@@ -186,6 +186,28 @@ fn a_theme_is_drawn_by_the_screen_of_the_device() {
 }
 
 #[test]
+fn the_pictures_for_a_display_held_upright_go_with_their_animation() {
+    let folder = Folder::new("upright");
+    put_animation(&folder, "Rain/Anims/Wave");
+    put_animation(&folder, "Rain/Anims/Wave/upright");
+    let tall = META.replace("Width: 9\nHeight: 2", "Width: 64\nHeight: 128");
+    folder.put("Rain/Anims/Wave/upright/meta.txt", tall.as_bytes());
+    for at in 0..3 {
+        folder.put(&format!("Rain/Anims/Wave/upright/frame_{at}.png"), &png(64, 128, |x, _| x == at));
+    }
+    folder.put("Rain/Anims/manifest.txt", list(&["Wave"]).as_bytes());
+    let report = theme(&folder, "Rain").pack().expect("it can be read").look();
+    assert_eq!((report.animations, report.is_right()), (1, true), "{:?}", report.problems);
+
+    // What fits only when the display is held across does not fit here.
+    folder.put("Rain/Anims/Wave/upright/meta.txt", META.replace("Width: 9", "Width: 128").as_bytes());
+    let report = theme(&folder, "Rain").pack().expect("it can be read").look();
+    let wrong = said(&report, Kind::Wrong);
+    assert!(wrong.contains(&"Anims/Wave/upright/meta.txt"), "{wrong:?}");
+    assert_eq!(report.animations, 1, "it still plays with the others");
+}
+
+#[test]
 fn a_large_theme_is_looked_at_whole() {
     let folder = Folder::new("large");
     let icon = [&[9, 0, 0, 0, 2, 0, 0, 0, 0][..], &vec![0; 20 << 20]].concat();

@@ -11,7 +11,7 @@ use std::{
 };
 
 use oxiflipper_files::parts;
-use oxiflipper_packs::{AnimationReader, Entry, Letters, Size, is_name};
+use oxiflipper_packs::{AnimationReader, Entry, Form, Letters, Size, TOGETHER, Together, UPRIGHT, is_name};
 
 use crate::{
     Error, Kind, letters,
@@ -40,6 +40,8 @@ pub struct Packed {
     pub(crate) name: String,
     /// By their paths, from the folder of the theme on.
     pub files: BTreeMap<String, File>,
+    /// The pictures that are together in one of these files, by the paths that they would have alone.
+    pub(crate) inside: BTreeMap<String, File>,
     pub(crate) problems: Problems,
 }
 
@@ -218,7 +220,9 @@ impl Packing<'_> {
                 self.says(Kind::Wrong, LIST, format!("\"{name}\" cannot be the name of an animation"));
                 continue;
             }
-            self.animation(&format!("Anims/{name}"))?;
+            let folder = format!("Anims/{name}");
+            self.animation(&folder, Form::Wide)?;
+            self.animation(&format!("{folder}/{UPRIGHT}"), Form::Upright)?;
         }
         for folder in folders {
             if !names.iter().any(|name| name.split('/').next() == Some(&folder)) {
@@ -230,14 +234,14 @@ impl Packing<'_> {
     }
 
     /// The list can name one that is not there. That is for the device to say.
-    fn animation(&mut self, folder: &str) -> Result<(), Error> {
+    fn animation(&mut self, folder: &str, form: Form) -> Result<(), Error> {
         let files = self.list(folder)?.files;
         if !files.iter().any(|name| name == "meta.txt") {
             return Ok(());
         }
         let from = format!("{folder}/meta.txt");
         let meta = with_plain_lines(&self.read(&from)?);
-        let size = size(&meta);
+        let size = size(&meta, form);
         self.add(from.clone(), &from, meta);
         for Source { name, stem, is_png } in sources(&files, "bm") {
             let Some(number) = stem.strip_prefix(FRAME) else { continue };
@@ -247,7 +251,7 @@ impl Packing<'_> {
                 Err(_) => stem.to_owned(),
             };
             let (from, to) = (format!("{folder}/{name}"), format!("{folder}/{stem}.bm"));
-            if self.packed.files.contains_key(&to) {
+            if self.packed.files.contains_key(&to) || self.packed.inside.contains_key(&to) {
                 self.says(Kind::Wrong, &from, format!("there is another picture for {stem}. Take one of them out"));
                 continue;
             }
@@ -268,7 +272,32 @@ impl Packing<'_> {
             } else {
                 self.read(&from)?
             };
-            self.add(to, &from, bytes);
+            match form {
+                Form::Wide => self.add(to, &from, bytes),
+                Form::Upright => _ = self.packed.inside.insert(to, File { bytes, from }),
+            }
+        }
+        if form == Form::Upright {
+            self.together(folder, &files)?;
+        }
+        Ok(())
+    }
+
+    /// Puts the pictures of an animation into one file. A theme that is packed already has it.
+    fn together(&mut self, folder: &str, files: &[String]) -> Result<(), Error> {
+        let path = format!("{folder}/{TOGETHER}");
+        let (mut places, mut pictures) = (Vec::with_capacity(Together::PLACES), Vec::new());
+        for number in 0..=u8::MAX {
+            let picture = self.packed.inside.get(&format!("{folder}/{FRAME}{number}.bm"));
+            let place = picture.map_or(0, |_| Together::PLACES + pictures.len());
+            places.extend((place as u32).to_le_bytes());
+            pictures.extend(picture.iter().flat_map(|picture| &picture.bytes));
+        }
+        if !pictures.is_empty() {
+            self.add(path, folder, [places, pictures].concat());
+        } else if files.iter().any(|name| name == TOGETHER) {
+            let bytes = self.read(&path)?;
+            self.add(path.clone(), &path, bytes);
         }
         Ok(())
     }
@@ -456,8 +485,8 @@ fn names(list: &[u8]) -> BTreeSet<String> {
     names.map(|(_, name)| name.trim().replace('\\', "/")).filter(|name| name.len() <= Entry::LONGEST_NAME).collect()
 }
 
-fn size(meta: &[u8]) -> Option<Size> {
-    let mut reader = AnimationReader::new();
+fn size(meta: &[u8], form: Form) -> Option<Size> {
+    let mut reader = AnimationReader::of(form);
     let Ok(()) = parts(meta, |part| {
         // The device reads it again, and says what is wrong.
         let _ = reader.read(&part);

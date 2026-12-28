@@ -96,6 +96,7 @@ names! {
     DisplayLight "display.light"
     DisplayContrast "display.contrast"
     DisplayStatusLight "display.status_light"
+    DisplayMotion "display.motion"
     PowerOffAfter "power.off_after"
     PowerChargeUpTo "power.charge_up_to"
     LineBattery "line.battery"
@@ -109,7 +110,9 @@ names! {
     VibrationKeys "vibration.keys"
     VibrationWhen "vibration.when"
     VibrationOn "vibration.on"
+    VibrationTicks "vibration.ticks"
     SpeakerVolume "speaker.volume"
+    SpeakerKeys "speaker.keys"
     ModsSend "mods.send"
     AdvancedUnits "advanced.units"
     AdvancedLongNames "advanced.long_names"
@@ -435,6 +438,7 @@ impl Page {
                 Item::Set(Named::DisplayLight),
                 Item::Set(Named::DisplayContrast),
                 Item::Set(Named::DisplayStatusLight),
+                Item::Set(Named::DisplayMotion),
                 Item::Favorite,
             ],
             Self::Battery | Self::Off => &[
@@ -462,7 +466,9 @@ impl Page {
             Self::Sound => &[
                 Item::Set(Named::DeviceSound),
                 Item::Set(Named::SpeakerVolume),
+                Item::Set(Named::SpeakerKeys),
                 Item::Set(Named::VibrationOn),
+                Item::Set(Named::VibrationTicks),
                 Item::Set(Named::VibrationKeys),
                 Item::Set(Named::VibrationWhen),
                 Item::Favorite,
@@ -531,6 +537,7 @@ impl Seen<'_> {
             Item::Open(Page::Signals) => self.rows(Page::Signals).next().is_some(),
             Item::Set(Named::DeviceSound) => settings.sound.is_some(),
             Item::Set(Named::VibrationWhen) => settings.vibration.keys.get() > 0,
+            Item::Set(Named::VibrationTicks) => settings.vibration.on,
             Item::Set(Named::ClockMidnight) => settings.clock.hours == Hours::H12,
             Item::Set(Named::IdentityAddress) => settings.identity.name.get().is_some(),
             // Without a passcode there is nothing that it would do without.

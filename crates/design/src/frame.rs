@@ -4,7 +4,10 @@ use core::ops::Range;
 
 use crate::{
     action::{Action, Aside, Meaning, Needs, Takes},
+    feel::Feel,
     keys::{Key, Touch},
+    passage::Stage,
+    scene::Past,
 };
 
 /// The display as it is built, whichever way it is held.
@@ -46,7 +49,36 @@ pub struct Frame {
     /// OK answers or types here, and does not only open something.
     is_answered: bool,
     are_arrows_held: bool,
+    stage: Stage,
+    time: Time,
+    feel: Feel,
+    /// What stays as it was drawn on a dark display.
+    kept: Kept,
+    is_turned_over: bool,
 }
+
+/// The part of a picture that [`Frame::turn_over`] leaves as it is, as the display is built. Empty for most.
+#[derive(Clone, Copy, PartialEq, Eq, Default)]
+struct Kept {
+    /// The first one, and the one after the last. The same goes for the rows.
+    columns: [u8; 2],
+    rows: [u8; 2],
+}
+
+/// What a picture says of the time. Two that look and do the same are the same picture, whenever they were drawn.
+#[derive(Clone, Copy)]
+struct Time {
+    next_in: Option<u32>,
+    past: Past,
+}
+
+impl PartialEq for Time {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Eq for Time {}
 
 /// What OK will do, as far as it matters before the person can tell what it acts on.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -100,6 +132,24 @@ pub enum Fit {
     Broken,
 }
 
+/// All that a picture says beside its dots.
+pub(crate) struct Said {
+    fit: Fit,
+    offer: Option<Meaning>,
+    waiting: Option<Waiting>,
+    held: Held,
+    arrows: [Option<Meaning>; 4],
+    /// Its target, values, names and title.
+    digests: [u32; 4],
+    /// Whether its name is cut, its words are unclear, its target has a name, OK answers, and the arrows are held.
+    marks: [bool; 5],
+    name_passed: Option<u8>,
+    names_read: NamesRead,
+    feel: Feel,
+    stage: Stage,
+    time: Time,
+}
+
 impl Frame {
     pub const fn new() -> Self {
         Self {
@@ -120,7 +170,77 @@ impl Frame {
             title: 0,
             is_answered: false,
             are_arrows_held: false,
+            stage: Stage::NONE,
+            time: Time { next_in: None, past: Past::NOTHING },
+            feel: Feel { at: None, switch: None, typed: None, values: 0 },
+            kept: Kept { columns: [0; 2], rows: [0; 2] },
+            is_turned_over: false,
         }
+    }
+
+    /// Dark becomes clear and clear becomes dark, but for what [`Canvas::keep`](crate::Canvas::keep) said stays. It is the
+    /// last thing that is done to a picture, so nothing that is drawn on it ever knows of a dark display.
+    pub fn turn_over(&mut self) {
+        self.strips.iter_mut().for_each(|byte| *byte = !*byte);
+        let Kept { columns, rows } = self.kept;
+        let [columns, rows] = [columns, rows].map(|[start, end]| start.into()..end.into());
+        self.fill(columns, rows, Ink::Flip);
+        self.is_turned_over = !self.is_turned_over;
+    }
+
+    /// Whether it is as a dark display has it. What leads from one picture to the next has to look like both.
+    pub(crate) const fn is_turned_over(&self) -> bool {
+        self.is_turned_over
+    }
+
+    /// What stays, in four bytes, for a picture that is drawn in one place and shown in another.
+    pub const fn kept(&self) -> [u8; 4] {
+        let Kept { columns: [left, right], rows: [top, bottom] } = self.kept;
+        [left, right, top, bottom]
+    }
+
+    /// With what stays already, so that one rectangle has both. Nobody has two pictures far apart on one display.
+    pub(crate) fn keep(&mut self, columns: Range<usize>, rows: Range<usize>) {
+        let is_first = self.kept == Kept::default();
+        let more = |[start, end]: [u8; 2], more: Range<usize>, most: usize| {
+            let (from, to) = (more.start.min(most) as u8, more.end.min(most) as u8);
+            if is_first { [from, to] } else { [start.min(from), end.max(to)] }
+        };
+        self.kept = Kept { columns: more(self.kept.columns, columns, WIDTH), rows: more(self.kept.rows, rows, HEIGHT) };
+    }
+
+    /// When something on it looks different again, in milliseconds. Without one, nothing moves until something happens.
+    /// What a [`Trail`](crate::Trail) has on its way is not counted here.
+    pub const fn next_in(&self) -> Option<u32> {
+        self.time.next_in
+    }
+
+    pub(crate) fn moves(&mut self, every: u32) {
+        self.time.next_in = Some(self.time.next_in.map_or(every, |next| next.min(every)));
+    }
+
+    /// What it showed, for the next [`Moment`](crate::Moment).
+    pub const fn past(&self) -> Past {
+        self.time.past
+    }
+
+    /// How something ended is seen from its beginning once the picture is there, which takes so long: see
+    /// [`Passage`](crate::Passage).
+    pub const fn wait_with_end(&mut self, now: u32, time: u32) {
+        self.time.past.wait(now, time);
+    }
+
+    pub(crate) const fn pass_on(&mut self, past: Past) {
+        self.time.past = past;
+    }
+
+    /// Where the keys are on it.
+    pub const fn feel(&self) -> Feel {
+        Feel { values: self.values, ..self.feel }
+    }
+
+    pub(crate) const fn feels(&mut self) -> &mut Feel {
+        &mut self.feel
     }
 
     pub fn fit(&self) -> Fit {
@@ -375,6 +495,51 @@ impl Frame {
         self.fit = self.fit.max(fit);
     }
 
+    /// To be given back to [`Self::say`], when something is drawn again and says nothing new.
+    pub(crate) const fn said(&self) -> Said {
+        // Without "..", so that nothing new is forgotten here.
+        let Self {
+            strips: _,
+            fit,
+            offer,
+            waiting,
+            held,
+            arrows,
+            target,
+            values,
+            names,
+            is_name_cut,
+            are_words_unclear,
+            has_named_target,
+            name_passed,
+            names_read,
+            title,
+            is_answered,
+            are_arrows_held,
+            feel,
+            stage,
+            time,
+            // They are where it was drawn, and not what it says.
+            kept: _,
+            is_turned_over: _,
+        } = *self;
+        let marks = [is_name_cut, are_words_unclear, has_named_target, is_answered, are_arrows_held];
+        let digests = [target, values, names, title];
+        Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, feel, stage, time }
+    }
+
+    pub(crate) const fn say(&mut self, said: Said) {
+        let Said { fit, offer, waiting, held, arrows, digests, marks, name_passed, names_read, feel, stage, time } =
+            said;
+        (self.fit, self.offer, self.waiting) = (fit, offer, waiting);
+        (self.held, self.arrows) = (held, arrows);
+        [self.target, self.values, self.names, self.title] = digests;
+        [self.is_name_cut, self.are_words_unclear, self.has_named_target, self.is_answered, self.are_arrows_held] =
+            marks;
+        (self.name_passed, self.names_read) = (name_passed, names_read);
+        (self.feel, self.stage, self.time) = (feel, stage, time);
+    }
+
     /// The strips from top to bottom.
     pub fn strips(&self) -> impl Iterator<Item = &[u8; WIDTH]> {
         self.strips.as_chunks().0.iter()
@@ -382,6 +547,27 @@ impl Frame {
 
     pub(crate) const fn copy(&mut self, strips: &[u8; WIDTH * HEIGHT / STRIP_ROWS]) {
         self.strips = *strips;
+    }
+
+    /// All rows of a column, with the top one in bit 0.
+    pub(crate) fn column(&self, x: usize) -> u64 {
+        let strips = self.strips.as_chunks::<WIDTH>().0;
+        u64::from_le_bytes(core::array::from_fn(|strip| strips[strip][x]))
+    }
+
+    pub(crate) fn set_column(&mut self, x: usize, rows: u64) {
+        let strips = self.strips.as_chunks_mut::<WIDTH>().0;
+        for (strip, rows) in strips.iter_mut().zip(rows.to_le_bytes()) {
+            strip[x] = rows;
+        }
+    }
+
+    pub(crate) const fn stage(&self) -> &Stage {
+        &self.stage
+    }
+
+    pub(crate) const fn stage_mut(&mut self) -> &mut Stage {
+        &mut self.stage
     }
 
     pub fn is_dark(&self, x: usize, y: usize) -> bool {

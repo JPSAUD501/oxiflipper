@@ -6,7 +6,7 @@ use oxiflipper_design::{Key, Text};
 use oxiflipper_stays::Stays;
 
 use crate::{
-    dolphin::Dolphin,
+    dolphin::{Dolphin, Group},
     favorites::{Favorites, Target},
     look::Digest,
 };
@@ -114,4 +114,6 @@ pub struct AtHome {
     pub menu: Favorites,
     pub arrows: Arrows,
     pub dolphin: Dolphin,
+    /// Something of this group was saved, and nobody looked yet whether it is the first one.
+    pub saved: Option<Group>,
 }

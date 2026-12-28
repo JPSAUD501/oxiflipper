@@ -6,30 +6,35 @@
 
 use crate::{
     Drawing, Icon, Key,
-    action::{Action, Foot, ROW, filled},
-    canvas::{Area, Canvas},
+    action::{Action, Foot, ROW},
+    canvas::{Area, Canvas, Motion},
     cover, drawing,
     frame::{Fit, Ink},
+    glide::{Part, SLIDES},
     letters::{Align, LINE, Label, Rule, Weight, count_lines},
-    motion::{self, STEP},
+    message::{AIR, Scale, above},
+    motion::STEP,
     numerals::{NUMERAL_HEIGHT, Size, numerals_width},
-    signal::{Color, Light, Pattern},
+    opening,
+    signal::{Color, LONG, Light, Pattern, SHORT},
     status::Status,
+    tone::{HOME, LOW, Tone},
 };
 
 /// What a [`Prompt`] looks and feels like when it comes up. It is not one of the signals a mod can give.
 pub const ASKING: Pattern = Pattern {
     color: Color::White,
     light: Light::Steady,
-    vibration: &[80, 80, 280],
-    tones: &[(1319, 150)],
+    vibration: &[SHORT, 80, LONG],
+    // It goes up and stays there, as a question does.
+    tones: &[Tone::new(LOW, 60), Tone::rest(80), Tone::new(LOW, 80).slides(HOME), Tone::new(HOME, 200).fades(20)],
     insists: false,
 };
 
 /// A key of a remote gave one command. The finger felt it already, so there is only a light, and it stays on while the
 /// key repeats.
 pub const COMMAND: Pattern =
-    Pattern { color: Color::Purple, light: Light::Once(&[150]), vibration: &[], tones: &[], insists: false };
+    Pattern { color: Color::Purple, light: Light::Once(&[300]), vibration: &[], tones: &[], insists: false };
 
 /// Who asks. The firmware knows it, and each has its own picture, so that a mod called "github.com" is still a mod.
 #[derive(Clone, Copy)]
@@ -77,11 +82,6 @@ impl Prompt<'_> {
             Who::Cable(words) => (Icon::Usb, words, "", ""),
         };
         let has_name = !matches!(self.who, Who::Cable(_));
-        let edge = (BAND - Icon::SIZE) / 2;
-        canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
-        canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
-        canvas.fill(band, Ink::Flip);
-
         let action = Some(self.yes.commits());
         let foot = Foot {
             action,
@@ -101,23 +101,47 @@ impl Prompt<'_> {
         if [named, self.what].iter().any(|text| text.split(char::is_whitespace).any(str::is_empty)) {
             canvas.worsen(Fit::Broken);
         }
-        let mut room = area.inset(3, 2);
+        let portrait = canvas.is_portrait();
+        let mut room = area.inset(if portrait { 2 } else { 3 }, 2);
+        let (align, weight) =
+            (if portrait { Align::Center } else { Align::Left }, if has_name { Weight::Regular } else { Weight::Bold });
+        let label = Label { text: who, rule: Rule::Identity };
+        let least = if digits.is_empty() { 0 } else { NUMERAL_HEIGHT + 3 };
+        let above_name = count_lines(words, room.width, weight);
+        let what = count_lines(self.what, room.width, Weight::Regular);
+        // Who asks has the lines that what they get leaves.
+        let most = ((room.height - least) / LINE - above_name - what).max(1);
+        let name_weight = label.weight(room.width, most);
+        let name = label.lines_up_to(most, room.width, name_weight);
         if !digits.is_empty() {
             // At arm's length, to be compared with another display.
-            let place = room.take_bottom(NUMERAL_HEIGHT + 3).center(numerals_width(digits), NUMERAL_HEIGHT);
-            canvas.write_numerals(digits, place.x, place.y);
+            let left = room.height - (above_name + name + what) * LINE - 3;
+            let size = if portrait { Size::for_room(digits, room.width, left) } else { Size::Plain };
+            let (wide, tall) = size.of(digits);
+            let place = room.take_bottom(tall + 3).center(wide, tall);
+            canvas.write_number(digits, size, canvas.width(), place.y);
             canvas.aim(digits);
         }
-        let weight = if has_name { Weight::Regular } else { Weight::Bold };
-        let taken = canvas.write_lines(words, room, Align::Left, weight);
+        // Upright there is room to see from afar who asks.
+        let left = room.height - (above_name + name + what) * LINE;
+        let large = if portrait { Scale::over(left, Scale::icon) } else { None };
+        let edge = (BAND - Icon::SIZE) / 2;
+        if let Some((scale, left)) = large {
+            canvas.draw(Icon::Shield.drawing(), (band.width - Icon::SIZE) / 2, band.y + edge);
+            let top = room.y + above(left);
+            scale.draw(canvas, icon.drawing(), (canvas.width() - scale.icon()) / 2, top);
+            room.take_top(above(left) + scale.icon() + AIR);
+        } else {
+            canvas.draw(Icon::Shield.drawing(), band.x + edge, band.y + edge);
+            canvas.draw(icon.drawing(), band.right() - edge - Icon::SIZE, band.bottom() - edge - Icon::SIZE);
+        }
+        canvas.fill(band, Ink::Flip);
+
+        let taken = canvas.write_lines(words, room, align, weight);
         room.take_top(taken * LINE);
-        // Who asks has the lines that what they get leaves.
-        let what = count_lines(self.what, room.width, Weight::Regular);
-        let name = Area { height: (room.height / LINE - what).max(1) * LINE, ..room };
-        let label = Label { text: who, rule: Rule::Identity };
-        let taken = canvas.write_lines(label, name, Align::Left, label.weight(name.width, name.height / LINE));
+        let taken = canvas.write_lines(label, Area { height: most * LINE, ..room }, align, name_weight);
         room.take_top(taken * LINE);
-        canvas.write_lines(self.what, room, Align::Left, Weight::Regular);
+        canvas.write_lines(self.what, room, align, Weight::Regular);
         canvas.aim(words);
         canvas.aim_at_name(named);
         canvas.aim(self.what);
@@ -126,24 +150,25 @@ impl Prompt<'_> {
 }
 
 pub use crate::{
-    cover::{SLIDING, Way, slide},
-    motion::{CLOSING, START},
+    cover::Moon,
+    opening::{CLOSING, CROSSING, HELLO, START, cross, say_hello},
 };
 
 /// What the display shows while the device starts, for [`START`].
 pub fn draw_start(canvas: &mut Canvas<'_>, age: u32) {
-    motion::draw_start(canvas, age);
+    opening::draw_start(canvas, age);
 }
 
 /// Closes the picture that is there, as the device goes off. After [`CLOSING`] there is nothing left of it.
 pub fn close(canvas: &mut Canvas<'_>, age: u32) {
-    motion::close(canvas, age);
+    opening::close(canvas, age);
 }
 
 /// A program acts for the person. Dashes go round the edge of whatever picture is there for as long as the program acts.
 /// They are left out where they would touch something of the picture, so no letter and no icon is harder to read.
 pub fn draw_acting(canvas: &mut Canvas<'_>, now: u32) {
     let (right, bottom) = (canvas.width() - 1, canvas.height() - 1);
+    canvas.moves(STEP - now % STEP);
     for (x, y) in dashes(canvas.width(), canvas.height(), now) {
         let touches = (y - 1..=y + 1)
             .flat_map(|y| (x - 1..=x + 1).map(move |x| (x, y)))
@@ -168,7 +193,9 @@ pub fn draw_lent(canvas: &mut Canvas<'_>, picture: &Drawing<'_>) {
     ] {
         canvas.fill(edge, Ink::Clear);
     }
-    for (x, y) in dashes(width, height, canvas.moment().now) {
+    let now = canvas.moment().now;
+    canvas.moves(STEP - now % STEP);
+    for (x, y) in dashes(width, height, now) {
         canvas.dot(x, y, Ink::Dark);
     }
 }
@@ -202,14 +229,16 @@ pub struct Lock<'a> {
     pub hint: &'a str,
     /// Back has to stay down for that.
     pub is_held: bool,
-    /// Another key was pressed a moment ago, so the hint is dark: this is the one that opens it.
-    pub is_refusing: bool,
     pub status: Option<Status<'a>>,
     /// What goes on behind the words: over the whole display, and upright over all that is above them. Without
     /// it our dolphin is there, asleep.
     pub behind: Option<&'a dyn Fn(&mut Canvas<'_>)>,
+    pub moon: cover::Moon,
     /// For how long Back is down, in milliseconds, when that opens it. The hint fills as it gets to the end.
     pub down_for: u32,
+    /// How long ago a key was tried that does nothing here. The hint is dark and
+    /// nods, because it says which one does.
+    pub tried_for: Option<u32>,
 }
 
 /// Beside the mark of Back, for one that has to stay down: the track of a held OK.
@@ -235,7 +264,7 @@ impl Lock<'_> {
             // A time with its seconds needs more room than the dolphin does.
             let is_beside = plain + 3 + half <= whole.width - 2 && !self.half.is_empty();
             let time = if is_beside { plain + 3 + half } else { plain };
-            area.take_left(56.min(whole.width - time - 2));
+            area.take_left(56.min(whole.width - time - 2).max(0));
         }
         let words = [(self.date, Weight::Regular), (self.note, Weight::Bold)];
         // Over a picture they have a line around them.
@@ -277,7 +306,7 @@ impl Lock<'_> {
             } else {
                 Area { width: area.x, height: area.bottom(), ..whole }
             };
-            cover::draw(&mut canvas.part(picture), if portrait { area.y } else { 0 });
+            cover::draw(&mut canvas.part(picture), if portrait { area.y } else { 0 }, self.moon);
         }
         if let Some(status) = &self.status {
             status.draw_over(canvas);
@@ -310,19 +339,30 @@ impl Lock<'_> {
         canvas.rule(0);
         let track = if self.is_held { 2 + TRACK.width() } else { 0 };
         let marks = Icon::BACK.width() + track + 3;
-        let width = marks + Weight::Regular.width(self.hint);
+        let width = marks + Weight::Regular.width_or_more(self.hint);
         let x = if canvas.is_portrait() { (whole.width - width) / 2 } else { 2 };
-        canvas.draw(&Icon::BACK, x, 3);
+        let nods = shaken(canvas, self.tried_for, [-1, 0, -1, 0]);
+        canvas.draw(&Icon::BACK, x, 3 + nods);
         if self.is_held {
-            canvas.draw(&TRACK, x + Icon::BACK.width() + 2, 5);
+            canvas.draw(&TRACK, x + Icon::BACK.width() + 2, 5 + nods);
         }
-        canvas.write(self.hint, x + marks, 3, Align::Left, Weight::Regular);
-        if self.is_refusing {
+        canvas.write(self.hint, x + marks, 3 + nods, Align::Left, Weight::Regular);
+        // Holding Back again fills the hint, and that is seen.
+        if self.tried_for.is_some() && self.down_for == 0 {
             canvas.select(Area::new(0, 1, whole.width, ROW));
         } else {
-            canvas.select(Area::new(x - 2, 1, filled(width + 4, self.down_for), ROW));
+            let full = canvas.filled(width + 4, self.down_for);
+            canvas.fill_to(Area::new(x - 2, 1, width + 4, ROW), full);
         }
     }
+}
+
+/// How far from its place something is that shakes because of what was done so long ago, one step after the other.
+fn shaken(canvas: &mut Canvas<'_>, age: Option<u32>, steps: [i32; 4]) -> i32 {
+    let step = age.filter(|_| canvas.moment().motion == Motion::Full).map(|age| (age / STEP) as usize);
+    let Some(aside) = step.and_then(|step| steps.get(step)) else { return 0 };
+    canvas.moves(STEP);
+    *aside
 }
 
 /// How many of the steps of the passcode were given. Which ones is not shown, but for `last`.
@@ -336,6 +376,8 @@ pub struct Passcode<'a> {
     pub last: Option<(Key, u32)>,
     /// How long ago a wrong one was given, in milliseconds. It shakes for a moment.
     pub refused_for: Option<u32>,
+    /// For how long none is taken yet, in milliseconds. The hint counts that in seconds.
+    pub waits: u32,
     pub hint: &'a str,
 }
 
@@ -343,33 +385,44 @@ impl Passcode<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
         let canvas = &mut canvas.plain();
         let whole = canvas.area();
+        canvas.feels().typed = Some(self.given);
         let x = whole.width / 2;
         /// From one place to the next, with 2 dots between them.
         const LEAST: i32 = 10;
         const MOST: i32 = 15;
+        const GROWN: i32 = 16;
         let length = self.length as i32;
         // A long one takes two rows.
         let in_row = if length * LEAST > whole.width { (length + 1) / 2 } else { length };
         let slot = ((whole.width - 2) / in_row.max(1)).clamp(LEAST, MOST);
         let slots = whole.center(in_row * slot - 2, if in_row < length { 2 * slot - 2 } else { slot - 2 });
         let last = self.last.filter(|(_, at)| canvas.moment().now.wrapping_sub(*at) < SEEN_FOR);
-        let step = self.refused_for.map_or(usize::MAX, |age| (age / STEP) as usize);
-        let aside = [3, -3, 2, -1].get(step).copied().unwrap_or(0);
+        let aside = shaken(canvas, self.refused_for, [3, -3, 2, -1]);
+        if self.waits > 0 {
+            canvas.moves((self.waits - 1) % 1000 + 1);
+        }
         canvas.draw(Icon::Lock.drawing(), x - Icon::SIZE / 2 + aside, slots.y - 24);
         canvas.write(self.heading, x, slots.y - 11, Align::Center, Weight::Bold);
-        let given = self.given as i32;
+        // The one that came last grows into its place, and one that is taken back goes the same way.
+        let given = canvas.glide(Part::Dots, self.given as i32 * GROWN, SLIDES);
         for at in 0..length {
             let (left, top) = (slots.x + aside + at % in_row * slot, slots.y + at / in_row * slot);
             let place = Area::new(left, top, slot - 2, slot - 2);
+            let edge = place.width / 4;
             canvas.outline(place);
-            match last {
-                Some((key, _)) if at + 1 == given => {
-                    let step = step_of(key);
-                    let middle = place.center(step.width(), step.height());
-                    canvas.draw(&step, middle.x, middle.y);
-                }
-                _ if at < given => canvas.fill(place.inset(place.width / 4, place.width / 4), Ink::Dark),
-                _ => {}
+            if let Some((key, _)) = last.filter(|_| at + 1 == self.given as i32) {
+                let step = step_of(key);
+                let middle = place.center(step.width(), step.height());
+                canvas.draw(&step, middle.x, middle.y);
+                continue;
+            }
+            let size = (given - at * GROWN).clamp(0, GROWN);
+            if size == GROWN {
+                canvas.fill(place.inset(edge, edge), Ink::Dark);
+            } else if size > 0 {
+                // It is larger than it will be right before it gets there.
+                let less = if size < GROWN / 2 { edge + 1 } else { edge - 1 };
+                canvas.fill(place.inset(less, less), Ink::Dark);
             }
         }
         let mut below = whole.inset(2, 0);

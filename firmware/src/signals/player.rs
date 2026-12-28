@@ -24,7 +24,10 @@ use oxiflipper_ports::{Late, Piece};
 use oxiflipper_signal::{Pulse, Source};
 
 use super::{Dma, Rings, wake_after, write};
-use crate::interrupts::Interrupts;
+use crate::{
+    held::{Held, keep_still},
+    interrupts::Interrupts,
+};
 
 /// Why a signal ended before its last pulse. The pin is at rest by then.
 #[derive(Debug, defmt::Format)]
@@ -173,6 +176,7 @@ struct Playing<'b> {
     is_full: bool,
     stage: Stage,
     hear: Option<Hear<'b>>,
+    _still: Held,
 }
 
 type Hear<'b> = (fn(Entry) -> [Pulse; 2], &'b dyn Fn(Pulse));
@@ -222,6 +226,7 @@ impl<'b> Playing<'b> {
             is_full: false,
             stage: Stage::Filling,
             hear: None,
+            _still: keep_still(),
         }
     }
 

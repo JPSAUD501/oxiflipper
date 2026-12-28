@@ -8,8 +8,9 @@ use oxiflipper_rescue::{DESCRIPTION, PACKAGES, Package as Description, PackageRe
 use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Files as _, Reason};
+use oxiflipper_updating::Load;
 
-use crate::{OnCard, Package, Place, Radios, beside, called, is_file, news_in};
+use crate::{OnCard, Package, Place, Radios, beside, called, is_file, kilobytes, news_in};
 
 /// Finds the packages: in the folder for them, in any folder at the root, where a person may have put one as it came, and
 /// at the root itself.
@@ -73,17 +74,11 @@ pub async fn described(
         described => described?,
     };
     let folder = place.as_str().rsplit_once('/').map_or("", |(folder, _)| folder);
-    let mut package = Package {
-        place: place.clone(),
-        name: Text::default(),
-        news: None,
-        radios: None,
-        has_other_options: false,
-        wrong: None,
-    };
+    let mut package = Package::at(place.clone());
     let description = match described {
         Ok((description, has_other_options)) => {
             package.has_other_options = has_other_options;
+            package.load = load(card, place, &description).await;
             package.name = called(&description.info);
             package.wrong =
                 (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));
@@ -102,6 +97,17 @@ pub async fn described(
     }
     package.news = news_of(card, place).await?;
     Ok((package, description))
+}
+
+/// What the files of a package weigh. One that is not there has the check say so.
+async fn load(card: &mut OnCard<'_, '_>, place: &Place, description: &Description) -> Load {
+    let names = [&description.firmware, &description.resources, &description.loader, &description.radio.file];
+    let mut sizes = [0; 4];
+    for (size, name) in sizes.iter_mut().zip(names).filter(|(_, name)| !name.is_empty()) {
+        *size = card.stat(beside(place, name).as_str()).await.map_or(0, |info| kilobytes(info.size));
+    }
+    let [firmware, files, loader, radio] = sizes;
+    Load { firmware, files, others: loader.saturating_add(radio) }
 }
 
 /// The first language that a package says in what is new.

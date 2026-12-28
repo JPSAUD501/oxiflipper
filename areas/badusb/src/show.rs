@@ -4,8 +4,8 @@
 
 use oxiflipper_badusb::Length;
 use oxiflipper_design::{
-    Action, Content, Detail, Details, Fact, Icon, Label, Line, List, Message, Name, Page, Picture, Progress, Question,
-    Row, Scroll, Text, Turn, View,
+    Act, Action, Content, Detail, Details, Fact, Icon, Label, Line, List, Message, Name, Page, Picture, Progress,
+    Question, Row, Scroll, Text, Turn, View,
 };
 use oxiflipper_hid::{Name as Called, UsbIdentity};
 use oxiflipper_protocol::oxi::{BadusbTrouble, BadusbTroubleKind as Kind};
@@ -210,7 +210,7 @@ impl Badusb {
             Screen::Done => {
                 let seconds = self.going.as_ref().map_or(0, |going| going.state.seconds);
                 let body = typed(self.script.checked.lines, seconds, language);
-                let message = message(Picture::Dolphin, sight.say(FINISHED), body.as_str());
+                let message = message(Picture::Act(Act::Cheers), sight.say(FINISHED), body.as_str());
                 let action = Some(Action::press(sight.say(CLOSE)).commits());
                 to.view("done", &View { action, right: other_keyboard, ..view(message) });
             }

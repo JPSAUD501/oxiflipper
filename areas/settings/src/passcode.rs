@@ -141,10 +141,10 @@ impl Asking {
             false => Line::of(sight.say(ARROWS_AND_OK)),
         };
         let refused_for = tries.refused_for().filter(|_| is_current);
-        let (heading, hint) = (sight.say(heading), hint.as_str());
+        let (heading, hint, waits) = (sight.say(heading), hint.as_str(), tries.wait());
         // Who makes one up sees what was pressed. The one that there is stays a secret.
         let last = given.checked_sub(1).and_then(|at| self.steps.get(at)).map(|key| (*key, self.touched));
         let last = last.filter(|_| self.after().is_none());
-        to.passcode(name, &Passcode { heading, length, given, last, refused_for, hint });
+        to.passcode(name, &Passcode { heading, length, given, last, refused_for, waits, hint });
     }
 }

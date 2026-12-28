@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::ops::Range;
+
 use crate::{
     Drawing,
     canvas::{Area, Canvas},
@@ -48,6 +50,17 @@ impl Toward {
             Self::Right => (WIDTH - 1 - y, x),
             Self::Down => (WIDTH - 1 - x, HEIGHT - 1 - y),
             Self::Left => (y, HEIGHT - 1 - x),
+        }
+    }
+
+    /// The columns and the rows of the display as it is built that such a picture has here. All of it has to be in sight.
+    pub(crate) fn ranges(self, area: Area) -> (Range<usize>, Range<usize>) {
+        let [left, top, right, bottom] = [area.x, area.y, area.right(), area.bottom()].map(|edge| edge as usize);
+        match self {
+            Self::Up => (left..right, top..bottom),
+            Self::Right => (WIDTH - bottom..WIDTH - top, left..right),
+            Self::Down => (WIDTH - right..WIDTH - left, HEIGHT - bottom..HEIGHT - top),
+            Self::Left => (top..bottom, HEIGHT - right..HEIGHT - left),
         }
     }
 

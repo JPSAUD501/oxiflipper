@@ -3,9 +3,9 @@
 use std::{format, string::String, vec, vec::Vec};
 
 use oxiflipper_design::{
-    Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Edit, Face, Fact, Found,
-    Frame, Graph, Grown, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
-    Progress, Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
+    self as design, Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Edit,
+    Face, Fact, Found, Frame, Graph, Icon, Journey, Key, List, Marks, Message, Moment, Name, Pad, Page, Picture,
+    Portrait, Progress, Question, Reached, Reading, Row, Scroll, Side, Signal, Tabs, Text, Touch, Turn, Value, View,
 };
 use oxiflipper_hash::sha256;
 use oxiflipper_kit::{
@@ -106,7 +106,11 @@ fn each_screen(icons: &[Icon], each: &mut dyn FnMut(&View<'_>)) {
         Picture::Number("07:30"),
         Picture::Pins(&pins),
         Picture::Pins(&[(9, "3,3 V")]),
-        Picture::Portrait(Portrait { grown: Grown::Old, face: Face::Angry }),
+        Picture::Portrait(Portrait { level: 27, face: Face::Angry }),
+        Picture::Goes(design::Scene::Listens(Icon::Radio, 3)),
+        Picture::Ended(design::Ending::Half, design::Scene::Copies),
+        Picture::Rings("07:30"),
+        Picture::Act(design::Act::Balances(Icon::Card)),
     ] {
         say(Content::Message(message(picture)));
         say(Content::Invite(message(picture)));

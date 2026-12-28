@@ -4,7 +4,7 @@
 
 use oxiflipper_app::Tell;
 use oxiflipper_packages::{
-    Asker, OnCard, Place, Ports, Word, beside, described, is_too_low, kilobytes, leave_word, restart,
+    Asker, OnCard, Place, Ports, Word, described, is_too_low, kilobytes, known_speed, leave_word, restart,
 };
 use oxiflipper_ports::{
     Slot, Stop,
@@ -12,7 +12,8 @@ use oxiflipper_ports::{
 };
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, card_code};
-use oxiflipper_update::{Checked, Device, Files as _, Part, Problem, Reason, Step, Workspace, check, check_files};
+use oxiflipper_update::{Checked, Device, Part, Problem, Reason, Step, Workspace, check, check_files};
+use oxiflipper_updating::{Rest, Speed};
 
 use super::until;
 use crate::work::{Found, Recovery, Work};
@@ -20,7 +21,8 @@ use crate::work::{Found, Recovery, Work};
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Next {
     Nothing,
-    Restart,
+    /// The updater goes on from there.
+    Restart(Rest),
 }
 
 pub async fn install(
@@ -35,8 +37,8 @@ pub async fn install(
         Ok(next) => next,
         Err(ending) => return ending,
     };
-    let (Some(permit), Next::Restart) = (asker.permit, next) else { return Ending::Done };
-    tell.fact(Found::Installing).await;
+    let (Some(permit), Next::Restart(rest)) = (asker.permit, next) else { return Ending::Done };
+    tell.fact(Found::Installing(rest)).await;
     let whole = Whole::new(ports.machine);
     match work {
         Work::Recovery(which) => {
@@ -74,21 +76,23 @@ async fn begin(
             }
             if is_too_low(ports.battery.charge()) {
                 tell.fact(Found::BatteryIsLow).await;
-            } else if look_at(card, place, ports, space, tell).await? {
+            } else if let Some(Pace { rest, speed }) = look_at(card, place, ports, space, tell).await? {
                 let word = Word {
                     date: ports.clock.date(),
                     by_program: asker.program.is_some(),
                     wants: None,
                     reader: *reader,
+                    rest,
+                    speed: Some(speed),
                 };
                 if leave_word(card, place, word).await.is_err() {
                     tell.fact(Found::Refused(Step::Package.problem(Reason::CardWrite))).await;
                     return Ok(Next::Nothing);
                 }
-                return Ok(Next::Restart);
+                return Ok(Next::Restart(rest));
             }
         }
-        Work::Recovery(_) => return Ok(Next::Restart),
+        Work::Recovery(_) => return Ok(Next::Restart(Rest::default())),
         _ => return Err(ProblemCode::Unsupported),
     }
     Ok(Next::Nothing)
@@ -106,24 +110,27 @@ async fn read_all(
     Ok(checked)
 }
 
-/// Reads all of a package, and tells whether it can be installed.
+/// What the check of a package told about this card.
+struct Pace {
+    rest: Rest,
+    speed: Speed,
+}
+
+/// Reads all of a package, and tells whether it can be installed. It gives nothing when it cannot.
 async fn look_at(
     card: &mut OnCard<'_, '_>,
     place: &Place,
     ports: Ports<'_>,
     space: &mut Workspace,
     tell: &Tell<'_, Found>,
-) -> Result<bool, ProblemCode> {
-    let (package, description) = described(card, place, ports.machine.chip()).await.map_err(card_code)?;
+) -> Result<Option<Pace>, ProblemCode> {
+    let begun = known_speed(card).await.map_err(card_code)?.unwrap_or_default();
+    tell.fact(Found::Speed(begun)).await;
+    let (package, _) = described(card, place, ports.machine.chip()).await.map_err(card_code)?;
+    let load = package.load;
     tell.fact(Found::Package(package)).await;
-    if let Some(description) = description {
-        let mut total = 0;
-        for name in [&description.loader, &description.firmware, &description.radio.file, &description.resources] {
-            let path = beside(place, name);
-            total += card.stat(path.as_str()).await.map_or(0, |info| info.size);
-        }
-        card.count_to(total);
-    }
+    card.count_to(u64::from(load.all()) * 1024);
+    let start = ports.clock.now();
     let Chip { target, end, options, radio } = ports.machine.chip();
     let device = Device { target, end, options, radio };
     let problem = match read_all(card, place, &device, space).await {
@@ -135,11 +142,13 @@ async fn look_at(
                 Some(missing) => Step::Files.problem(Reason::NoRoom(kilobytes(missing))).with(Part::Resources),
                 None => {
                     tell.fact(Found::Fits { kilobytes: kilobytes(checked.room) }).await;
-                    return Ok(true);
+                    let took = u32::try_from(ports.clock.now() - start).unwrap_or(u32::MAX);
+                    let speed = Speed::of(load.all(), took).unwrap_or(begun);
+                    return Ok(Some(Pace { rest: load.at(load.all(), begun, speed), speed }));
                 }
             }
         }
     };
     tell.fact(Found::Refused(problem)).await;
-    Ok(false)
+    Ok(None)
 }

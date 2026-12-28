@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What is wrong with a theme. The file that is written beside it is in `oxiflipper_theme`, which reads it back.
-
 use oxiflipper_packs::Flaw;
 use oxiflipper_protocol::oxi::LookCheckResultWhy;
-pub use oxiflipper_theme::{Block, Header, Kind, PREPARED, Summary};
 use oxiflipper_ui::Stays;
 
 /// Why a file of a theme is left out.

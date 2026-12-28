@@ -1,0 +1,26 @@
+# The first time that somebody turns it on.
+start
+wait 1600
+welcome
+screen home.start.greeting
+wait 3000
+screen home.start.language
+wait 900
+press ok
+screen home.start.grip
+wait 1200
+press ok
+screen home.start.hello
+wait 1500
+press ok
+screen home.start.arrows
+wait 1500
+press ok
+screen home.start.back
+wait 1500
+press ok
+screen home.start.kept
+wait 1500
+press ok
+screen home.favorites
+wait 1200

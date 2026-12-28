@@ -26,7 +26,6 @@ pub const LOOK_AGAIN: Both = Both("Look again", "Olhar");
 pub const IN_USE: Both = Both("In use", "Em uso");
 pub const LET_GO: Both = Both("Something else is using the SD card", "Algo mais está usando o cartão SD");
 
-pub const RESTARTING: Both = Both("Putting it back", "Repondo");
 pub const ALL_HERE: Both = Both("All there", "Tudo no lugar");
 pub const CAN_OPEN: Both = Both("It opens again", "Já abre de novo");
 pub const NOT_BACK: Both = Both("Not put back", "Não repôs");

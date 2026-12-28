@@ -313,6 +313,9 @@ impl<'a, 'b, O> Around<'a, 'b, O> {
     pub fn did(&mut self, deed: Deed) {
         let clock = self.device.condition.map_or(0, |condition| condition.clock);
         self.device.home.dolphin.did(deed, clock);
+        if let Deed::Saved(group) = deed {
+            self.device.home.saved = Some(group);
+        }
     }
 
     /// Whether this device has a screen: "infrared.learn". What leads nowhere is not shown.

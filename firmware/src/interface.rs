@@ -101,7 +101,7 @@ pub async fn run(wires: Wires, around: Around) {
         foreman.round(shell);
         presence.look(shell);
 
-        let new = Wish { color: shell.light(), is_display_lit: shell.is_lit() };
+        let new = Wish::of(shell.says_now(), shell.is_lit());
         if new != wish {
             wish = new;
             light::wish(wish);
@@ -111,7 +111,8 @@ pub async fn run(wires: Wires, around: Around) {
             feedback::play(pattern);
         }
 
-        let is_busy = wish != Wish::default() || started.is_some() || !contacts.is_at_rest();
+        // The colored light goes on by itself.
+        let is_busy = wish.is_display_lit || wish.is_calling || started.is_some() || !contacts.is_at_rest();
         if !shell.is_due() {
             // A place in the line that nobody asks about any more would keep the card waiting.
             turn.set(bus.take());

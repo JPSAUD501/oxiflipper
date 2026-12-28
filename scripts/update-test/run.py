@@ -80,8 +80,10 @@ PULLS, HELD = 0x5800_0420, [0, 1 << 8, 1 << 0, 1 << 1 | 1 << 8 | 1 << 9 | 1 << 1
 SAVED, SAVED_WORDS = 4240, 4160
 """The size of what the emulator keeps while it is off, and where the words beside the clock are in it."""
 
-READER = "Language: pt-BR\nHeld: upright\n"
-"""What a firmware leaves for the updater, about whoever asked for the update."""
+ASKED = "Language: pt-BR\nHeld: upright\nBar: 52\nLeft: 58\n"
+"""What a firmware leaves for the updater: how whoever asked for the update reads, and where the bar and the time are."""
+STAGES = ("minute", "goes-on")
+"""What it says on the way from there, as docs/screens has it."""
 SCREENS = Path(__file__).resolve().parents[2] / "docs/screens/update"
 
 ORDERS = [("cc1101", "30"), ("cc1101", "022e"), ("cc1101", "39"), ("st25r3916", "c2"), ("st25r3916", "0200")]
@@ -176,7 +178,7 @@ def make_card(path: Path, megabytes: int, packages: dict[str, Path], asks_for: s
     pointer.write_text(f"/ext/update/{asks_for}/update.fuf")
     tool("mcopy", "-i", path, pointer, "::.fupdate")
     asked = path.with_suffix(".asked")
-    asked.write_text(READER)
+    asked.write_text(ASKED)
     tool("mcopy", "-i", path, asked, "::update/.asked")
 
 
@@ -466,8 +468,8 @@ class Walk:
                 raise Wrong(f"{colors}, {flipper.journal()}\n{self.last()}")
             self.keep(flipper, "update")
             seen = {words(screen) for screen in flipper.shown}
-            if missing := [step for step in ("check", "write", "compare") if words(drawn(step)) not in seen]:
-                raise Wrong(f"It did not say that it does these: {missing}")
+            if missing := [stage for stage in STAGES if words(drawn(stage)) not in seen]:
+                raise Wrong(f"It did not say these on the way: {missing}")
             rest = -(-self.end // PAGE) * PAGE
             if flipper.flash()[rest:] != self.old[rest:]:
                 raise Wrong("Something after the firmware was written.")

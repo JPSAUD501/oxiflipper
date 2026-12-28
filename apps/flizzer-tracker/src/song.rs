@@ -451,13 +451,14 @@ impl Song {
         }
     }
 
-    /// A new one, unless the last one is still as new.
-    pub fn add_instrument(&mut self) -> Option<u8> {
-        let is_new = self.instruments().last() == Some(&Instrument::NEW);
-        if is_new || self.instrument_count >= MOST_INSTRUMENTS {
-            return None;
+    /// One that is as new: the last one when nobody changed it yet, or one more, if there is room for it.
+    pub fn new_instrument(&mut self) -> Option<u8> {
+        if self.instruments().last() != Some(&Instrument::NEW) {
+            if self.instrument_count >= MOST_INSTRUMENTS {
+                return None;
+            }
+            self.push_instrument(Instrument::NEW);
         }
-        self.push_instrument(Instrument::NEW);
         Some(self.instrument_count - 1)
     }
 
