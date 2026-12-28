@@ -16,7 +16,6 @@ use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_ports::Stop;
-use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Area, Door, Ending, Permit};
 
 /// An area whose code is on the card.
@@ -44,12 +43,9 @@ pub struct Job<'j, A: Works> {
     pub tell: Tell<'j, A::Found>,
 }
 
-/// How a work ended that only says what went wrong. Whoever stopped it knows that it did.
-pub fn ended(done: Result<(), ProblemCode>) -> Ending {
-    match done {
-        Ok(()) => Ending::Done,
-        Err(code) => Ending::Failed(code),
-    }
+/// How a work ended, also one that only says what went wrong.
+pub fn ended(done: impl Into<Ending>) -> Ending {
+    done.into()
 }
 
 type Doing<'j> = dyn Future<Output = Ending> + 'j;
