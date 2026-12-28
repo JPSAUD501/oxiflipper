@@ -24,6 +24,14 @@
 - **A packet has a port of its own,** [`Packets`](../../crates/ports/src/packets.rs), on the same radio. The chip is asked every millisecond whether one came. It could say so on the data pin, but that belongs to a timer here, and a packet waits in the chip until it was read.
 - **The chat of the command line speaks as Momentum's does,** so that both understand each other: raw text in packets of up to 60 bytes, that nobody answers and nobody sends again. What [`Chat`](../../crates/chat/src/lib.rs) does better, it does alone: it does not send over a packet that is on its way in, and it says what did not go out and what was lost.
 
+## A copy for an oscilloscope
+
+In debug mode a person can have "Signals" on pins. Then [`scope`](../../firmware/src/header/scope.rs) puts what the antenna of 125 kHz hears on pin 2, and what a played NFC card answers on pin 5. The pins are taken for as long as the antenna hears or the card is played, and whoever wants one meanwhile hears that "Debug" has it. When a pin is taken already, there is no copy, and the antenna works as always.
+
+- **The chip makes both, so a copy is as exact as the signal.** The first comparator hears the antenna and reaches no pin of the header. The second one does (A7, alternate function 12), and it can look at the input of the first (`WINMODE`, **Read** in RM0434). The edges of a played card come from DMA, which writes the whole port B, and B3 is on it.
+- **Upstream shows its decoder at work on A6, and here there is nothing to show:** no edge has an interrupt.
+- **Assumed until somebody looks at the pins:** that the second comparator with the same reference changes its mind where the first one does. It has a hysteresis of its own.
+
 ## What the capture rests on
 
 **Nobody has seen this on a chip.** Upstream has an interrupt for every edge, and the [emulator](emulator.md#what-our-patches-assume) does what our own patch tells it, which rests on the same lines. If one of them is not as we understand it, no radio hears anything.
