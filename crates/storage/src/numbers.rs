@@ -1,23 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The numbers of a block, an entry or a note, lowest byte first. One body for each, not inlined: about a hundred places
-//! ask, and each would have its own checks.
+//! The numbers of a block, an entry or a note, lowest byte first. About a hundred places ask, and with its own checks in
+//! each they would take more.
 
-#[inline(never)]
 pub(crate) fn word(from: &[u8], at: usize) -> u32 {
-    (0..2).rev().fold(0, |number, n| number << 8 | u32::from(from[at + n]))
+    u16::from_le_bytes(some(from, at)).into()
 }
 
-#[inline(never)]
 pub(crate) fn long(from: &[u8], at: usize) -> u32 {
-    (0..4).rev().fold(0, |number, n| number << 8 | u32::from(from[at + n]))
+    u32::from_le_bytes(some(from, at))
 }
 
 pub(crate) fn wide(from: &[u8], at: usize) -> u64 {
-    u64::from(long(from, at)) | u64::from(long(from, at + 4)) << 32
+    u64::from_le_bytes(some(from, at))
 }
 
-#[inline(never)]
+fn some<const COUNT: usize>(from: &[u8], at: usize) -> [u8; COUNT] {
+    let mut bytes = [0; COUNT];
+    bytes.copy_from_slice(&from[at..at + COUNT]);
+    bytes
+}
+
 pub(crate) fn put(into: &mut [u8], at: usize, bytes: &[u8]) {
     into[at..at + bytes.len()].copy_from_slice(bytes);
 }
@@ -27,12 +30,10 @@ pub(crate) fn put_word(into: &mut [u8], at: usize, number: u32) {
     put(into, at, &(number as u16).to_le_bytes());
 }
 
-#[inline(never)]
 pub(crate) fn put_long(into: &mut [u8], at: usize, number: u32) {
     put(into, at, &number.to_le_bytes());
 }
 
 pub(crate) fn put_wide(into: &mut [u8], at: usize, number: u64) {
-    put_long(into, at, number as u32);
-    put_long(into, at + 4, (number >> 32) as u32);
+    put(into, at, &number.to_le_bytes());
 }
