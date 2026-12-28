@@ -79,6 +79,9 @@ impl<N: Near> Writes<'_, N> {
                 reader.identity().filter(|_| !only.is_other).map(|_| progress(only.dialog))
             });
             self.near.talk(&mut telling).await?;
+            if reader.identity().is_some() && !reader.dialog().is_other {
+                until = None;
+            }
             match reader.result() {
                 Some(Ok(())) => return Ok(Ok(())),
                 Some(Err(Trouble::OtherKind)) => return Ok(Err(Trouble::OtherKind)),
@@ -90,7 +93,6 @@ impl<N: Near> Writes<'_, N> {
                     }
                 }
                 Some(Err(trouble)) => {
-                    until = None;
                     tries += 1;
                     if tries == TRIES {
                         return Ok(Err(trouble));

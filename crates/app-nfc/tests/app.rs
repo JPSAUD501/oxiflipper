@@ -725,6 +725,10 @@ fn a_file_is_written_to_the_card_that_comes() {
     // Another one is not written, and the first one goes on where it was.
     room.radio.hold(nfc::Technology::A, chip(ntag(8)));
     room.wait(1_000);
+    // Each time that it leaves it has as long to come back.
+    left.set(10);
+    room.wait(9_000);
+    assert!(room.desk.is_sending() && left.get() == 0);
     assert_eq!(page(&room, 39), Some([0; 4]));
     room.radio.take_card();
     left.set(usize::MAX);
