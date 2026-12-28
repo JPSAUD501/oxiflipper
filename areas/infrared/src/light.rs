@@ -87,7 +87,7 @@ impl Lit<'_> {
         &mut self,
         signal: &Signal<'_>,
         is_toggled: bool,
-        mut is_wanted: impl FnMut() -> bool,
+        is_wanted: &mut dyn FnMut() -> bool,
         tell: &Tell<'_, Found>,
     ) -> Result<()> {
         let Self { sender, pin, power, .. } = self;

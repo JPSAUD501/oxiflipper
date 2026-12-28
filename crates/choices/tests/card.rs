@@ -56,6 +56,7 @@ groups! { Areas { badusb computer subghz } }
 impl App for Areas {
     type Work = NoWork;
     type Found = NoWork;
+    type Picture = &'static mut oxiflipper_ui::LentPicture;
 
     fn nature(&self) -> Nature {
         Nature::STILL
@@ -213,7 +214,13 @@ impl Room {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(self.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&self.desks[0], &self.desks[1]],
+                Box::leak(Box::default()),
+                &self.device.clock,
+            )
+            .await
         });
         tasks.add(async {
             loop {

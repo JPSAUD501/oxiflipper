@@ -17,11 +17,11 @@ mod tests;
 use oxiflipper_arcade::{Arrows, Best, Tilt, caught_up, number, time};
 use oxiflipper_design::{
     Action, Area, Canvas, Content, Drawing, Ink, Key, Line, List, Message, Picture, Row, Touch, Turn, View, drawing,
-    step,
+    step, within,
 };
 use oxiflipper_files::Kind;
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Fault, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
 };
 
 use game::{Game, Ways};
@@ -128,9 +128,7 @@ impl AirLabyrinth {
             Some(Entry::Again) => show(Row::of(Action::press(words.again))),
             Some(Entry::Time) => show(Row::fact(words.time, time(self.game.steps * PACE / 1000).as_str())),
             Some(Entry::Bumps) => show(Row::fact(words.bumps, number(self.game.bumps).as_str())),
-            Some(Entry::NotSaved(trouble)) => {
-                show(Row::fact(words.not_saved, Fault::Card(trouble).message(language).heading));
-            }
+            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -230,12 +228,16 @@ impl App for AirLabyrinth {
                 *selected = step(*selected, count, touch);
                 return Change::Moved;
             }
-            State::Paused { selected } | State::Out { selected } => *selected,
+            State::Paused { selected } | State::Out { selected } => within(*selected, count),
         };
         let number = match self.entries().nth(at) {
             Some(Entry::GoOn) => return self.go_on(with),
             Some(Entry::Next) => self.game.number + 1,
             Some(Entry::Again) => self.game.number,
+            Some(Entry::NotSaved(_)) => {
+                self.keep(with);
+                return NotSaved::tried_again(self.trouble.is_none());
+            }
             _ => return Change::Stay,
         };
         self.game = Game::new(number);

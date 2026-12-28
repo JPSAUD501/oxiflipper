@@ -28,6 +28,8 @@ fn a_game_that_is_not_over_is_there_the_next_time() {
 fn a_game_that_is_over_is_not() {
     let scene = RootsOfLife::SCENES.last().expect("a scene");
     let mut stage = Stage::<RootsOfLife>::play(scene, Language::English, Turn::Landscape);
+    // From the list to the end, and then out.
+    stage.press(Key::Back);
     stage.press(Key::Back);
     assert!(stage.has_left());
     assert_eq!(stage.slot().names().collect::<Vec<_>>(), ["best.txt"]);

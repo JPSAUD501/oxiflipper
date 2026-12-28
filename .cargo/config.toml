@@ -10,7 +10,14 @@ device-lint = [
     "--package=oxiflipper-arcade",
     "--package=oxiflipper-archive",
     "--package=oxiflipper-area-badusb",
+    "--package=oxiflipper-area-connection",
     "--package=oxiflipper-area-files",
+    "--package=oxiflipper-area-find",
+    "--package=oxiflipper-area-home",
+    "--package=oxiflipper-area-ibutton",
+    "--package=oxiflipper-area-login",
+    "--package=oxiflipper-area-look",
+    "--package=oxiflipper-area-mods",
     "--package=oxiflipper-avr",
     "--package=oxiflipper-badusb",
     "--package=oxiflipper-bluetooth",
@@ -41,6 +48,7 @@ device-lint = [
     "--package=oxiflipper-findmy",
     "--package=oxiflipper-flash-chips",
     "--package=oxiflipper-flipper-http",
+    "--package=oxiflipper-foreman",
     "--package=oxiflipper-gps",
     "--package=oxiflipper-hash",
     "--package=oxiflipper-header",
@@ -127,3 +135,7 @@ rustflags = [
     # SHA-512 in 0.9 kB of flash and not in 27. It takes 1.3 times as many instructions.
     "--cfg", "sha2_backend=\"soft\"", "--cfg", "sha2_backend_soft=\"compact\"",
 ]
+
+[env]
+# How much a probe can fall behind. Nobody has one, and the memory is taken all the same, so it is not the usual 1,024.
+DEFMT_RTT_BUFFER_SIZE = "512"

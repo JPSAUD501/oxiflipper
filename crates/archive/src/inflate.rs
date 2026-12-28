@@ -145,10 +145,24 @@ impl Inflate {
         matches!(self.now, Now::Over)
     }
 
-    /// Whether what stopped it is a copy from before the window, and not one from before the first byte.
-    pub(crate) fn looks_past(&self, window: &[u8]) -> bool {
-        matches!(self.now, Now::Copy { back, count: 1.. } if usize::from(back) > window.len())
-            && self.filled == window.len()
+    /// How far back the copy is from, and how long, when what stopped it is one from before the window, and not one from
+    /// before the first byte.
+    pub(crate) fn past(&self, window: &[u8]) -> Option<(usize, usize)> {
+        match self.now {
+            Now::Copy { back, count: count @ 1.. }
+                if usize::from(back) > window.len() && self.filled == window.len() =>
+            {
+                Some((back.into(), count.into()))
+            }
+            _ => None,
+        }
+    }
+
+    /// So much of that copy is in the window now.
+    pub(crate) fn came(&mut self, bytes: usize) {
+        if let Now::Copy { count, .. } = &mut self.now {
+            *count = count.saturating_sub(bytes as u16);
+        }
     }
 
     /// A byte that was taken and belongs to what comes after the stream.
@@ -207,6 +221,10 @@ impl Inflate {
                 Now::Copy { back, count } => {
                     let far = usize::from(back);
                     if far > self.filled {
+                        // What came before it is given first.
+                        if to > place.start {
+                            break;
+                        }
                         return Err(Damaged);
                     }
                     let now = usize::from(count).min(place.end - to);

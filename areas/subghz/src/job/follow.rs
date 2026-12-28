@@ -13,7 +13,7 @@ use super::air::{News, OnCard, There, tune};
 use super::{Trouble, card, place, read, secret};
 use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting, Stream};
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 pub async fn follow(
     from: &Stream,
     gives: Gives,
@@ -30,7 +30,7 @@ pub async fn follow(
     }
 }
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
 async fn air(
     setting: &Setting,
     gives: Gives,
@@ -125,7 +125,7 @@ async fn file(
 /// Apart, so that the memory for the bits of an unknown signal is free again after it.
 async fn open(files: &mut Files<'_>, path: &str) -> Result<(Tuned, Place, oxiflipper_storage::File), Trouble> {
     let mut bits = BinRaw::EMPTY;
-    let (saved, file) = read(files, path, &mut bits).await?;
+    let (saved, file) = read(files, place(path)?, &mut bits).await?;
     match saved.signal {
         Signal::Raw(from) => Ok((saved.radio, from, file)),
         Signal::Code(_) | Signal::BinRaw => Err(Trouble::Invalid),

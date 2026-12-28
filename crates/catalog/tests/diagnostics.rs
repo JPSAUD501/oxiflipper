@@ -31,7 +31,7 @@ use oxiflipper_signal::{Level, Pulse};
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Permit, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
@@ -283,32 +283,37 @@ impl bench::Reader for Bench {
     }
 }
 
-type Jobs = Runner<(diagnostics::Work, Option<Permit>), diagnostics::Found, 4>;
+/// A work comes with its permit and with the part whose code does it.
+type Jobs = Runner<(diagnostics::Work, Option<Permit>, u8), diagnostics::Found, 4>;
 
 /// The task that has the parts, as the firmware has one.
 async fn work(jobs: Rc<Jobs>, bench: Bench, result: Rc<Cell<Option<Result<(), ProblemCode>>>>) {
     let mut held = Held::default();
     loop {
-        let (running, (work, permit)) = jobs.next().await;
+        let (running, (work, permit, part)) = jobs.next().await;
         let device = &bench.0.device;
         let [mut body, mut air, mut coil, mut cable, mut reader] = [(); 5].map(|()| bench.clone());
         let (mut ear, mut pin) = (device.ear.clone(), device.emitter.clone());
-        let ports = job::Ports {
-            clock: &device.clock,
-            inside: &bench,
-            body: &mut body,
-            air: &mut air,
-            coil: &mut coil,
-            cable: &mut cable,
-            reader: &mut reader,
-            card: &bench.0.desks[0],
-            ear: &mut ear,
-            pin: &mut pin,
-        };
         let tell = running.tell();
-        let later = || running.changes().take().map(|(work, _)| work);
-        let does = || job::run(&work, &later, permit.as_ref(), ports, &mut held, running.stop(), &tell);
-        result.set(running.run(&device.clock, does).await);
+        let (clock, card, stop) = (&device.clock, &bench.0.desks[0], running.stop());
+        let done = if part == 0 {
+            let ports = job::Ports { clock, inside: &bench, body: &mut body, card };
+            let later = || running.changes().take().map(|(work, ..)| work);
+            running.run(clock, || job::run(&work, &later, permit.as_ref(), ports, stop, &tell)).await
+        } else {
+            let ports = job::ReachPorts {
+                clock,
+                inside: &bench,
+                air: &mut air,
+                coil: &mut coil,
+                cable: &mut cable,
+                reader: &mut reader,
+                ear: &mut ear,
+                pin: &mut pin,
+            };
+            running.run(clock, || job::run_reach(&work, permit.as_ref(), ports, &mut held, stop, &tell)).await
+        };
+        result.set(done);
     }
 }
 
@@ -343,7 +348,13 @@ impl World {
         let parts = bench.0.clone();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(parts.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&parts.desks[0], &parts.desks[1]], &parts.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&parts.desks[0], &parts.desks[1]],
+                Box::leak(Box::default()),
+                &parts.device.clock,
+            )
+            .await
         });
         let parts = bench.0.clone();
         tasks.add(async move { Slot::new(&parts.desks[1]).mount().await.expect("a card") });
@@ -352,9 +363,9 @@ impl World {
         Self { bench, jobs, tasks, result, going: None, count: 0, gave: Vec::new(), ended: Vec::new() }
     }
 
-    fn start(&mut self, number: u32, work: diagnostics::Work, permit: Option<Permit>) {
+    fn start(&mut self, number: u32, work: diagnostics::Work, permit: Option<Permit>, part: u8) {
         let effect = work.effect();
-        let job = Job { number, effect, needs: Needs::NOTHING, work: (work, permit) };
+        let job = Job { number, effect, needs: Needs::NOTHING, work: (work, permit, part) };
         self.jobs.start(job).expect("nothing goes on");
         (self.going, self.count) = (Some(number), number);
     }
@@ -386,7 +397,7 @@ impl World {
             if let Some(number) = self.going {
                 if let Some(order) = device.change(number) {
                     let Work::Diagnostics(work) = order.work else { panic!("it is the same work") };
-                    self.jobs.change(number, (work, order.permit));
+                    self.jobs.change(number, (work, order.permit, device.part));
                 }
                 if !device.shell.wants(number) {
                     self.jobs.stop(number, Why::Person);
@@ -407,7 +418,7 @@ impl World {
             let number = self.count + 1;
             let Some(order) = device.order(|_| Some(number)) else { return };
             let Work::Diagnostics(work) = order.work else { panic!("nothing else has any work") };
-            self.start(number, work, order.permit);
+            self.start(number, work, order.permit, device.part);
         }
     }
 }
@@ -445,7 +456,7 @@ impl Desktop {
         let number = self.world.count + 1;
         let order = self.device.ask(number, request, None)?;
         let Work::Diagnostics(work) = order.work else { panic!("it is of this area") };
-        self.world.start(number, work, order.permit);
+        self.world.start(number, work, order.permit, self.device.part);
         self.world.run(&mut self.device);
         Ok(())
     }
@@ -684,7 +695,7 @@ fn the_bursts_on_the_pin_are_what_the_screen_says() {
 
 fn play(world: &mut World, path: &str) -> Vec<Told<diagnostics::Found>> {
     let tune = Melody::File(Line::of(path));
-    world.start(world.count + 1, diagnostics::Work { what: What::Play { tune, volume: 50 }, longest: None }, None);
+    world.start(world.count + 1, diagnostics::Work { what: What::Play { tune, volume: 50 }, longest: None }, None, 0);
     let mut told = Vec::new();
     while world.going.is_some() {
         match world.news() {

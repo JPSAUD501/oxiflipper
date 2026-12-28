@@ -2,9 +2,7 @@
 
 //! The beacon of an app, and who paired with it.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{

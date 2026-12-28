@@ -1101,7 +1101,7 @@ impl Area for Files {
         }
     }
 
-    fn retreat(&mut self) -> bool {
+    fn retreat(&mut self, _: &mut Us<'_, '_>) -> bool {
         let step = match &self.screen {
             Screen::Job(job) => self.go(self.after_no(job.task, ProblemCode::StoppedByPerson)),
             Screen::Typing { naming, .. } => self.stop_typing(*naming),

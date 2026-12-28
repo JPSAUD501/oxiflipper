@@ -4,7 +4,9 @@ use core::cell::Cell;
 
 use embassy_futures::select::{Either, select};
 use oxiflipper_app::{Needs, Tell};
-use oxiflipper_area_infrared::{Found, Held, Light, Out, Ports, Work, run};
+use oxiflipper_area_infrared::{
+    Found, Held, Light, Out, Ports, Work, run, run_agent, run_editing, run_learning, run_saving, run_universal,
+};
 use oxiflipper_ports::{Files, Sender, Stop};
 use oxiflipper_ui::{Ending, Permit, Work as _, oxi::Effect};
 
@@ -43,8 +45,15 @@ pub struct Lent<'a> {
 
 /// Does one work of the area, from the moment that it is its turn. All that it takes rests again when this is dropped.
 ///
-/// `permit` is the one of the order, and `stop` and `tell` are of the job.
-pub async fn work(work: &Work, permit: Option<&Permit>, lent: Lent<'_>, stop: &Stop, tell: &Tell<'_, Found>) -> Ending {
+/// `part` is the one of the ticket, `permit` that of the order, and `stop` and `tell` are of the job.
+pub async fn work(
+    part: u8,
+    work: &Work,
+    permit: Option<&Permit>,
+    lent: Lent<'_>,
+    stop: &Stop,
+    tell: &Tell<'_, Found>,
+) -> Ending {
     let Lent { shared, rings, files, held } = lent;
     let mut turn = None;
     if uses_light(work) {
@@ -78,7 +87,17 @@ pub async fn work(work: &Work, permit: Option<&Permit>, lent: Lent<'_>, stop: &S
         permit,
     });
     let ports = Ports { files, ear: ear.as_mut().map(|ear| ear as _), out, pins: &mut &kept, clock: &Ticking };
-    match select(run(work, ports, held, stop, tell), kept.keep()).await {
+    let does = async {
+        match part {
+            0 => run(work, ports, held, stop, tell).await,
+            1 => run_learning(work, ports, held, stop, tell).await,
+            2 => run_universal(work, ports, held, stop, tell).await,
+            3 => run_editing(work, ports, held, stop, tell).await,
+            4 => run_saving(work, ports, held, stop, tell).await,
+            _ => run_agent(work, ports, held, stop, tell).await,
+        }
+    };
+    match select(does, kept.keep()).await {
         Either::First(ending) => ending,
         Either::Second(()) => Ending::Stopped,
     }

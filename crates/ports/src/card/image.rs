@@ -9,7 +9,7 @@ use core::task::{Context, Poll};
 
 use oxiflipper_storage::{BLOCK, Block, Blocks, Error, Fault, File};
 
-use crate::{Answer, Ask, Card, Desk, Files, Folder, Path, Slot};
+use crate::{Answer, Ask, Card, DeskOf, Files, Folder, Path, Slot};
 
 /// The slot for one disk image. What is asked of it as a [`Card`] is about the files of the image that is in it, where each
 /// path begins as on the card. A job uses it through [`open_image`].
@@ -32,10 +32,17 @@ pub async fn close_image(images: &dyn Images) -> Result<(), Error> {
     Slot::new(images).unmount().await
 }
 
-/// The slot itself. Its [`desk`](Self::desk) is served like that of the card, over a storage of [`Disk::Image`].
+/// The slot itself. Its [`desk`](Self::desk) is served like that of the card, over a storage of [`Disk::Image`], with a
+/// sheet of its own: the card answers the image while the image answers whoever asked.
 #[derive(Default)]
-pub struct ImageSlot {
-    desk: Desk,
+pub struct ImageSlot<'s> {
+    desk: DeskOf<'s>,
+    inside: Inside,
+}
+
+/// What is in the slot.
+#[derive(Default)]
+struct Inside {
     path: Cell<Name>,
     /// Why the card did not do what the image needed. The file system of the image only knows that a block did not come,
     /// and whoever asked has to hear when the card is in use and the image is fine.
@@ -54,27 +61,27 @@ impl Default for Name {
     }
 }
 
-impl ImageSlot {
+impl<'s> ImageSlot<'s> {
     pub const fn new() -> Self {
         let path = Cell::new(Name { bytes: [0; Path::LONGEST], length: 0 });
-        Self { desk: Desk::new(), path, refusal: Cell::new(None) }
+        Self { desk: DeskOf::new(), inside: Inside { path, refusal: Cell::new(None) } }
     }
 
-    pub const fn desk(&self) -> &Desk {
+    pub const fn desk(&self) -> &DeskOf<'s> {
         &self.desk
     }
 
     /// The blocks of the image that is put in. `card` is a desk that nobody else has, because the image is tidied up on
     /// its own when it was not used for a while.
     pub const fn blocks<'a>(&'a self, card: &'a dyn Card) -> Image<'a> {
-        Image { slot: self, files: Files::new(card), file: None }
+        Image { slot: &self.inside, files: Files::new(card), file: None }
     }
 }
 
-impl Card for ImageSlot {
+impl Card for ImageSlot<'_> {
     fn poll_ask(&self, cx: &mut Context<'_>, ask: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
         self.desk.poll_ask(cx, ask).map(|answer| {
-            let refusal = self.refusal.take();
+            let refusal = self.inside.refusal.take();
             answer.map_err(|error| refusal.unwrap_or(error))
         })
     }
@@ -84,24 +91,24 @@ impl Card for ImageSlot {
     }
 }
 
-impl Images for ImageSlot {
+impl Images for ImageSlot<'_> {
     fn put(&self, image: Path<'_>) {
         let mut name = Name::default();
         name.length = image.write(&mut name.bytes);
-        self.path.set(name);
+        self.inside.path.set(name);
     }
 }
 
 /// The blocks of a disk image. It never gets longer or shorter.
 pub struct Image<'a> {
-    slot: &'a ImageSlot,
+    slot: &'a Inside,
     files: Files<'a>,
     file: Option<File>,
 }
 
 const SIZE: u64 = BLOCK as u64;
 
-impl ImageSlot {
+impl Inside {
     fn fault(&self, error: Error) -> Fault {
         match error {
             Error::Gone | Error::Changed => Fault::Gone,

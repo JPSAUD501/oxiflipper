@@ -78,7 +78,8 @@ impl Room {
             let mut tasks = Tasks::new();
             tasks.add(async {
                 let storage = RefCell::new(Storage::new(self.device.card.clone()));
-                serve(async || storage.borrow_mut(), &[&self.desk], &self.device.clock).await
+                let sheet = Box::leak(Box::default());
+                serve(async || storage.borrow_mut(), &[&self.desk], sheet, &self.device.clock).await
             });
             let ports = Ports {
                 card: &self.desk,

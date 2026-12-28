@@ -14,7 +14,7 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{HOLD, Key, Line, Text, Turn};
 use oxiflipper_infrared::{Decoder, Index, Message, Protocol, Raw, SILENCE, Signal};
 use oxiflipper_ports::{self as ports, Desk, Files, Late, Pin, Sender, Slot, Taken, serve};
-use oxiflipper_pretend::{Ear, Play, Tasks};
+use oxiflipper_pretend::{Ear, Play, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     Effect, InfraredEdit, InfraredEditChange, InfraredFacts, InfraredLibraries, InfraredLibrariesResult,
     InfraredListen, InfraredSave, InfraredSaveResult, InfraredSend, InfraredSignals, InfraredTry, InfraredTryResult,
@@ -26,7 +26,7 @@ use oxiflipper_ui::{
     App as _, By, Ending, Language, OPEN, Order, Place, SdCard, Target, Ticket, Told, Work as _, settings::Units,
 };
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 
@@ -121,6 +121,8 @@ struct Room {
     jobs: Runner<Order<Work>, infrared::Found, 2>,
     /// What the works of the area keep, which the shell gets back when the job is over.
     kept: RefCell<Option<(Place, Held)>>,
+    /// The part whose code does the work, as whoever loads it knows.
+    part: Cell<u8>,
     desks: [Desk; 2],
     is_mounted: Cell<bool>,
     /// How the last job ended.
@@ -187,7 +189,16 @@ async fn work(room: &Room) {
             infrared::Ports { files: Files::new(&room.desks[0]), ear: Some(&mut ear), out, pins: &mut pins, clock };
         let mut kept = room.kept.take().expect("it came with the job");
         let Held::Infrared(held) = &mut kept.1 else { panic!("it is of another area") };
-        room.ending.set(running.run(clock, || infrared::run(&work, ports, held, stop, &tell)).await);
+        let part = room.part.get();
+        let begin = async || match part {
+            0 => infrared::run(&work, ports, held, stop, &tell).await,
+            1 => infrared::run_learning(&work, ports, held, stop, &tell).await,
+            2 => infrared::run_universal(&work, ports, held, stop, &tell).await,
+            3 => infrared::run_editing(&work, ports, held, stop, &tell).await,
+            4 => infrared::run_saving(&work, ports, held, stop, &tell).await,
+            _ => infrared::run_agent(&work, ports, held, stop, &tell).await,
+        };
+        room.ending.set(running.run(clock, begin).await);
         *room.kept.borrow_mut() = Some(kept);
     }
 }
@@ -235,6 +246,7 @@ impl World {
             pretend: oxiflipper_pretend::Device::new(),
             jobs: Runner::new(),
             kept: RefCell::default(),
+            part: Cell::new(0),
             desks: [Desk::new(), Desk::new()],
             is_mounted: Cell::new(false),
             ending: Cell::new(None),
@@ -245,7 +257,13 @@ impl World {
         let mut tasks = Tasks::new();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(room.pretend.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.pretend.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.pretend.clock,
+            )
+            .await
         });
         tasks.add(work(room));
         let mut world = Self {
@@ -331,6 +349,7 @@ impl World {
         let needs = work.needs();
         let kept = device.shell.lend(order.place).expect("nobody else has it");
         *self.room.kept.borrow_mut() = Some((order.place, kept));
+        self.room.part.set(device.part);
         self.room.jobs.start(Job { number, effect, needs, work: order }).expect("nothing else runs");
         self.going = Some(Going { number, name, by, why, is_told: false, hangs_after });
     }
@@ -1304,6 +1323,53 @@ fn a_card_that_goes_while_it_saves_costs_nothing() {
     port.wait(2000);
     assert_eq!(port.device.screen(), "infrared.remote");
     assert!(port.world.file("infrared/Office TV.ir").is_some_and(|saved| saved.contains("Kaseikyo")));
+}
+
+/// From the first button to the saved remote the device goes through three parts, and there is only room for one. What was
+/// learned is in none of them.
+#[test]
+fn what_was_learned_waits_for_code_that_comes_late() {
+    let memory = Small::default();
+    let mut port = Port::with(System::new(memory.clone()));
+    let comes = |port: &mut Port| {
+        port.device.shell.arrived(memory.ends());
+        port.wait(500);
+    };
+    port.press(LEARN_TV);
+    port.hear("test_kaseikyo decoder_input1");
+    port.hear("test_kaseikyo decoder_input2");
+    memory.waits();
+    port.press(&[Key::Back]);
+    // The keys that were in a hurry do nothing, and nobody listens any more.
+    port.press(&[Key::Down, Key::Ok]);
+    port.hear("test_kaseikyo decoder_input3");
+    port.world.pull_out_the_card();
+    port.device.shell.sd_card(SdCard::Missing);
+    memory.has_card(false);
+    comes(&mut port);
+    assert_eq!(port.device.screen(), "opening.no-card");
+    memory.has_card(true);
+    port.world.put_in_the_card(&mut port.device);
+    comes(&mut port);
+    assert!(port.device.screen() == "infrared.learned" && port.read().contains("TV, 2 buttons"), "{}", port.read());
+
+    // The first press on the keys of the remote waits for nothing: they are there already.
+    port.choose("Test");
+    comes(&mut port);
+    assert!(port.world.plays().is_empty(), "to go there sends nothing");
+    port.press(&[Key::Up]);
+    assert_eq!(port.messages(), [panasonic(0x1C)]);
+    port.press(&[Key::Back]);
+    comes(&mut port);
+
+    port.choose("Save");
+    port.choose("TV Office");
+    port.wait(2000);
+    let saved = port.world.file("infrared/TV Office.ir").expect("it is saved before anything else is loaded");
+    comes(&mut port);
+    assert!(port.device.screen() == "infrared.remote" && port.read().contains("TV Office"), "{}", port.read());
+    let names: Vec<_> = saved.lines().filter_map(|line| line.strip_prefix("name: ")).collect();
+    assert_eq!(names, ["Power", "Vol_up"]);
 }
 
 #[test]

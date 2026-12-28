@@ -327,7 +327,7 @@ impl Home {
                 let its = if kept.is_none() { self.its(at) } else { None };
                 self.show_row(&target, is_there, its, sight, show);
             }
-            None => show(Row::fact("…", "")),
+            None => show(Row::coming()),
         };
         let nothing = match self.tab {
             Tab::Read => message(Picture::Dolphin, EMPTY, Both("", "")),

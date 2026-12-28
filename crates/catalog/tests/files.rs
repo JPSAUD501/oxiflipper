@@ -25,13 +25,11 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{App as _, Ending, Language, Order, Permit, SdCard, Told, Waited};
 
-mod device;
-mod shelf;
+use crate::device;
+use crate::shelf;
 
+use device::{Device, Held, System};
 use shelf::{Item, Pretend, item};
-
-type Device = device::Device<Small>;
-type Held = oxiflipper_catalog::Held<Small>;
 
 /// How long a part is on its way.
 const LOADS_MS: u32 = 150;
@@ -54,7 +52,7 @@ struct World {
 struct Desks {
     card: Desk,
     of_image: Desk,
-    images: ImageSlot,
+    images: ImageSlot<'static>,
 }
 
 impl Desks {
@@ -64,12 +62,12 @@ impl Desks {
 
     async fn serve_card(&self, card: &Card, clock: &Clock) -> Infallible {
         let storage = RefCell::new(Storage::new(card.clone()));
-        serve(async || storage.borrow_mut(), &[&self.card, &self.of_image], clock).await
+        serve(async || storage.borrow_mut(), &[&self.card, &self.of_image], Box::leak(Box::default()), clock).await
     }
 
     async fn serve_image(&self, clock: &Clock) -> Infallible {
         let storage = RefCell::new(Storage::new(self.images.blocks(&self.of_image)));
-        serve(async || storage.borrow_mut(), &[self.images.desk()], clock).await
+        serve(async || storage.borrow_mut(), &[self.images.desk()], Box::leak(Box::default()), clock).await
     }
 }
 
@@ -183,7 +181,8 @@ impl Port {
         let memory = Small::default();
         memory.most_codes(1);
         memory.takes(LOADS_MS);
-        let device = Device::new(oxiflipper_catalog::System::new(memory.clone()), Turn::Landscape, Language::English);
+        let system = System::new(memory.clone());
+        let device = Device::new(system, Turn::Landscape, Language::English);
         let mut port = Self { device, memory, world };
         port.device.shell.favorites.fill(std::iter::empty());
         assert_eq!(port.device.shell.open("files", None), Err(ProblemCode::Busy));
@@ -278,6 +277,34 @@ fn a_folder_with_more_than_there_is_room_for_is_whole_and_in_order() {
     port.press(Key::Up);
     port.press(Key::Up);
     assert_eq!(port.selected(), "Gate 300.sub");
+}
+
+/// What is not here yet comes once the program went there, and nothing is opened by that.
+#[test]
+fn a_program_reads_a_long_folder_whole() {
+    let files: Vec<_> = (1..=300).map(|number| format!("subghz/Gate {number}.sub")).collect();
+    let mut port = Port::new(&files.iter().map(|name| (name.as_str(), &b""[..])).collect::<Vec<_>>());
+    port.choose("subghz");
+    let (mut names, mut count) = (Vec::new(), usize::MAX);
+    while names.len() < count {
+        let coming = port.device.shell.look(names.len()).lend(|screen| {
+            let ScreenContent::Rows(rows) = screen.content else { panic!("{} has no rows", screen.name) };
+            count = rows.count as usize;
+            let here = rows.rows.iter().take_while(|row| !row.is_coming);
+            names.extend(here.filter_map(|row| row.text).map(|text| text.text.to_owned()));
+            rows.rows.iter().find(|row| row.is_coming).map(|row| row.node)
+        });
+        if let Some(node) = coming {
+            port.device.shell.choose(0, node).expect("it goes there");
+            port.wait(500);
+            let is_here = port.device.shell.look(names.len()).lend(
+                |screen| matches!(screen.content, ScreenContent::Rows(rows) if rows.rows.iter().any(|row| !row.is_coming)),
+            );
+            assert!(is_here, "nothing came after {:?}", names.last());
+        }
+    }
+    let all: Vec<_> = (1..=300).map(|number| format!("Gate {number}.sub")).chain(["More".to_owned()]).collect();
+    assert_eq!((names, port.screen().as_str()), (all, "files.list"));
 }
 
 #[test]

@@ -11,13 +11,13 @@ const SIZE: usize = 100;
 
 #[derive(Clone, Debug)]
 enum Do {
-    Take { size: usize, align: u32 },
+    Take { size: usize, align: u32, is_last: bool },
     GiveBack(prop::sample::Index),
 }
 
 fn any_do() -> impl Strategy<Value = Do> {
     prop_oneof![
-        (0..40usize, 0..5u32).prop_map(|(size, align)| Do::Take { size, align }),
+        (0..40usize, 0..5u32, any::<bool>()).prop_map(|(size, align, is_last)| Do::Take { size, align, is_last }),
         any::<prop::sample::Index>().prop_map(Do::GiveBack),
     ]
 }
@@ -31,16 +31,18 @@ proptest! {
         let mut held: Vec<Range<usize>> = Vec::new();
         for step in steps {
             match step {
-                Do::Take { size, align } => {
+                Do::Take { size, align, is_last } => {
                     let align = 1 << align;
                     let is_free = |start: usize| {
                         let wanted = start..start + size;
                         held.iter().all(|other| wanted.end <= other.start || other.end <= wanted.start)
                     };
-                    let lowest = (START..=START + SIZE - size).find(|start| start % align == 0 && is_free(*start));
-                    let lowest = lowest.filter(|_| held.len() < 8).map(|start| start..start + size);
-                    prop_assert_eq!(shelf.take(size, align), lowest.clone());
-                    held.extend(lowest);
+                    let mut places = (START..=START + SIZE - size).filter(|start| start % align == 0 && is_free(*start));
+                    let place = if is_last { places.next_back() } else { places.next() };
+                    let place = place.filter(|_| held.len() < 8).map(|start| start..start + size);
+                    let taken = if is_last { shelf.take_last(size, align) } else { shelf.take(size, align) };
+                    prop_assert_eq!(taken, place.clone());
+                    held.extend(place);
                 }
                 Do::GiveBack(index) if !held.is_empty() => shelf.give_back(&held.swap_remove(index.index(held.len()))),
                 Do::GiveBack(_) => {}

@@ -228,7 +228,7 @@ fn with_card(
     let (counters, shell) = (Counters::new(), Bell::new());
     let (visit, log, end) = (RefCell::new(None), RefCell::default(), Cell::new(None));
     let mut tasks = Tasks::new();
-    tasks.add(serve(async || storage.borrow_mut(), &desks, &device.clock));
+    tasks.add(serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &device.clock));
     tasks.add(async { Slot::new(desks[1]).mount().await.expect("a card") });
     tasks.settle();
     let machine = Fake { device: &device, shell: &shell, visit: &visit, log: &log };

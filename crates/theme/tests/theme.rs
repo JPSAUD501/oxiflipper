@@ -20,7 +20,10 @@ mod support;
 fn on_card<T>(device: &Device, work: impl AsyncFnOnce(&Desk) -> T) -> T {
     let (desk, storage) = (Desk::new(), RefCell::new(Storage::new(device.card.clone())));
     run(storage.borrow_mut().mount()).expect("a card");
-    match run(select(serve(async || storage.borrow_mut(), &[&desk], &device.clock), work(&desk))) {
+    match run(select(
+        serve(async || storage.borrow_mut(), &[&desk], Box::leak(Box::default()), &device.clock),
+        work(&desk),
+    )) {
         Either::First(never) => never,
         Either::Second(result) => result,
     }

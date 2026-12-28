@@ -66,10 +66,13 @@ jobs:
         with:
           path: ${{ runner.temp }}/budget.json
           key: budget-${{ github.sha }}
+      - run: cargo libraries
       # Fails when the part that always stays in the flash outgrows its pages.
       - run: cargo bundle --files target/card
       - run: cargo modules --example module_test
-      - run: cargo apps --example app_test
+      - name: No app takes more memory than it may
+        shell: bash
+        run: cargo apps --example app_test | tee --append "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: firmware-elf

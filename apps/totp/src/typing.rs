@@ -88,16 +88,26 @@ impl Ends {
     }
 }
 
-/// The code and what comes after it. `delay` is before the first key, in milliseconds. The keyboard has a pace of its own,
-/// and the rests are what Momentum has beside that.
-pub fn strokes(code: Code, layout: Layout, ends: Ends, delay: u16) -> impl Iterator<Item = Stroke> {
-    let rest = ends.is_slow.then_some(Stroke::Rest(100));
-    let letters = (0..code.as_str().len()).filter_map(move |at| layout.stroke(code.as_str().as_bytes()[at]));
-    let after = [(ends.enter, Key::ENTER), (ends.tab, Key::TAB)].into_iter().filter(|(is_wanted, _)| *is_wanted);
-    let after = after.map(|(_, key)| Stroke::Key(Modifiers::default(), key));
-    // Whoever takes the code looks at it before Enter comes.
-    let look = (ends.enter || ends.tab).then_some(Stroke::Rest(if ends.is_slow { 100 } else { 30 }));
-    let slowly = move |stroke| [Some(stroke), rest].into_iter().flatten();
-    let code = letters.flat_map(slowly).chain(look).chain(after.flat_map(slowly));
-    (delay > 0).then_some(Stroke::Rest(delay)).into_iter().chain(code)
+/// Gives the code and what comes after it. `delay` is before the first key, in milliseconds. The keyboard has a pace of its
+/// own, and the rests are what Momentum has beside that.
+pub fn strokes(code: Code, layout: Layout, ends: Ends, delay: u16, give: &mut dyn FnMut(Stroke)) {
+    if delay > 0 {
+        give(Stroke::Rest(delay));
+    }
+    let press = |stroke, give: &mut dyn FnMut(Stroke)| {
+        give(stroke);
+        if ends.is_slow {
+            give(Stroke::Rest(100));
+        }
+    };
+    code.as_str().bytes().filter_map(|letter| layout.stroke(letter)).for_each(|stroke| press(stroke, give));
+    if ends.enter || ends.tab {
+        // Whoever takes the code looks at it before Enter comes.
+        give(Stroke::Rest(if ends.is_slow { 100 } else { 30 }));
+    }
+    for (is_wanted, key) in [(ends.enter, Key::ENTER), (ends.tab, Key::TAB)] {
+        if is_wanted {
+            press(Stroke::Key(Modifiers::default(), key), give);
+        }
+    }
 }

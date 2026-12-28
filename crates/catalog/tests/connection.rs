@@ -13,7 +13,7 @@ use oxiflipper_protocol::oxi::{ConnectionForget, JobFound, ProblemCode, Request}
 use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{Ending, Language, Order, Reply, Ticket, Told};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

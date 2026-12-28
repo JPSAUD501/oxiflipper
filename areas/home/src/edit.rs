@@ -456,7 +456,7 @@ impl Home {
         sight: &Sight<'_, NoOptions>,
         show: &mut dyn FnMut(Row<'_>),
     ) {
-        let Some(entry) = self.rows.get(at) else { return show(Row::fact("…", "")) };
+        let Some(entry) = self.rows.get(at) else { return show(Row::coming()) };
         let (target, its) = (&entry.target(), entry.its());
         let name = its.map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
         let is_there = entry.is_there || action.is_none();

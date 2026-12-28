@@ -17,7 +17,7 @@ use oxiflipper_storage::Storage;
 use oxiflipper_theme::{Block, Header, Kind, PREPARED, Summary, ThemeName, Wardrobe};
 use oxiflipper_ui::{Ending, Language, Order, Permit, SdCard, Told, Work as _};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
@@ -176,7 +176,8 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &room.desks.each_ref(), &room.device.clock).await
+            let sheet = Box::leak(Box::default());
+            serve(async || storage.borrow_mut(), &room.desks.each_ref(), sheet, &room.device.clock).await
         });
         tasks.add(works(room));
         tasks.add(keeps_the_theme(room));

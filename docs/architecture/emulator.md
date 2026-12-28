@@ -115,6 +115,8 @@ Patch 40 is about cards:
 
 [`run.py`](../../scripts/door-test/run.py) holds a key on the contact while [another example](../../firmware/examples/door_test.rs) hears cards on two wires, with every task kept waiting. The reader of cards is the example's own: it moves the wires with the pulls of the pins, so it says nothing about what a real one does to them.
 
+[`pins-test`](../../scripts/pins-test/run.py) presses the keys of the pins, of the 5 V, of the wired tools and of the door reader on the real screens, over the drivers, and looks after each at the level and the voltage of the pins from outside.
+
 Who has a pin, and what happens to it when somebody else wants it, is in [a trial of its own](../../scripts/header-owner-test/run.py) with [its example](../../firmware/examples/header_owner.rs). There the example says that too much is drawn, in place of the charger.
 
 ## The radios

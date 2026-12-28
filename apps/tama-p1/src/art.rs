@@ -13,6 +13,57 @@ pub const SIZE: i32 = 14;
 /// The upper four from the left on, and then the lower ones.
 pub const ICON: [Drawing; ICONS] = [FOOD, LIGHT, GAME, MEDICINE, BATHROOM, HEALTH, DISCIPLINE, CALL];
 
+/// The three round keys under the display of the toy, each with the key of the device that is in its place.
+pub const BUTTONS: [Drawing; 3] = [LEFT, MIDDLE, RIGHT];
+
+const LEFT: Drawing = drawing! {
+    "....#####...."
+    "..##.....##.."
+    ".#.........#."
+    ".#.....#...#."
+    "#.....##....#"
+    "#....###....#"
+    "#...####....#"
+    "#....###....#"
+    "#.....##....#"
+    ".#.....#...#."
+    ".#.........#."
+    "..##.....##.."
+    "....#####...."
+};
+
+const MIDDLE: Drawing = drawing! {
+    "....#####...."
+    "..##.....##.."
+    ".#.........#."
+    ".#...###...#."
+    "#...#####...#"
+    "#...#####...#"
+    "#...#####...#"
+    "#...#####...#"
+    "#...#####...#"
+    ".#...###...#."
+    ".#.........#."
+    "..##.....##.."
+    "....#####...."
+};
+
+const RIGHT: Drawing = drawing! {
+    "....#####...."
+    "..##.....##.."
+    ".#.........#."
+    ".#...#.....#."
+    "#....##.....#"
+    "#....###....#"
+    "#....####...#"
+    "#....###....#"
+    "#....##.....#"
+    ".#...#.....#."
+    ".#.........#."
+    "..##.....##.."
+    "....#####...."
+};
+
 const FOOD: Drawing = drawing! {
     ".#.#.#....##.."
     ".#.#.#...###.."

@@ -6,46 +6,41 @@
 
 use oxiflipper_design::{Line, Text};
 use oxiflipper_protocol::oxi::{
-    JobFound, Operation, ProblemCode, Request, RfidAnalyzeResult, RfidRecordResult, RfidSendResult, RfidUnlockResult,
-    TagCopyPart, TagCopyResult, TagCopyResultEnd, TagFactsResult, TagReadResult, TagReadTechnology, TagReadWay,
+    JobFound, Operation, ProblemCode, Request, TagFactsResult, TagReadResult, TagReadTechnology, TagReadWay,
     TagUseResult,
 };
 use oxiflipper_rfid::{Card as Badge, Demodulation, Protocol};
-use oxiflipper_tags::{Chip, Hearing};
+use oxiflipper_tags::Hearing;
 use oxiflipper_ui::Area as _;
 
 use crate::{
-    Done, First, Hand, InHand, Listen, Raw, Recording, Rfid, Saved, Ways, What, Work, Written,
+    Done, Hand, InHand, Listen, Raw, Rfid, Saved, What, Work,
     card::wrong,
     job::revision,
-    kinds,
     screen::{Screen, Then},
 };
 
 impl Rfid {
-    /// Builds the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
-    pub(crate) fn asked(request: &Request<'_>) -> Result<Self, ProblemCode> {
-        let mut area = Self::for_request(request)?;
-        area.asked = request.operation();
-        Ok(area)
-    }
-
-    fn for_request(request: &Request<'_>) -> Result<Self, ProblemCode> {
+    /// Puts the area in the state that shows the one operation, so [`work`](oxiflipper_ui::Area::work) begins it.
+    pub(crate) fn ask_reading(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
         match request {
             // Another technology, or whichever is there, is for another area to answer.
             Request::TagRead(read) if read.technology == TagReadTechnology::Rfid => {
-                let listen = match read.way {
+                self.listen = match read.way {
                     TagReadWay::AnyWay => Listen::Turns,
                     TagReadWay::Most => Listen::Only(Demodulation::Ask),
                     TagReadWay::Indala => Listen::Only(Demodulation::Psk),
                 };
-                Ok(Self { listen, ..Self::new(Hand::Nothing, Screen::Read { hearing: Hearing::Nothing }) })
+                self.screen = Screen::Read { hearing: Hearing::Nothing };
             }
-            Request::TagFacts(facts) => Ok(Self::opening(card_path(facts.path)?, Then::Open)),
+            Request::TagFacts(facts) => {
+                self.begin_file(card_path(facts.path)?, Screen::Opening { then: Then::Open });
+            }
             Request::TagUse(use_it) => {
                 let (hand, what) = subject(use_it.path, use_it.kind, use_it.uid)?;
                 let work = Work::Use { what, seconds: use_it.seconds.into() };
-                Ok(Self { hand, ..Self::running(work) })
+                self.hand = hand;
+                self.run(work);
             }
             Request::TagSave(save) => {
                 let card = card_of(save.kind, save.uid)?;
@@ -55,7 +50,8 @@ impl Rfid {
                 let name = stem_of(save.path)?;
                 let by = Saved::Program { numbered: save.is_numbered };
                 let work = Work::Save { name, card, password: None, by };
-                Ok(Self { hand: Hand::Card(InHand::new(card)), ..Self::running(work) })
+                self.hand = Hand::Card(InHand::new(card));
+                self.run(work);
             }
             Request::TagEdit(edit) => {
                 let path = card_path(edit.path)?;
@@ -65,79 +61,17 @@ impl Rfid {
                 }
                 let number = Raw::new(edit.uid).ok_or(ProblemCode::Invalid)?;
                 let work = Work::Edit { path: path.clone(), revision: edit.revision, number, as_typed: edit.as_typed };
-                Ok(Self { hand: Hand::File(path), ..Self::running(work) })
+                self.hand = Hand::File(path);
+                self.run(work);
             }
-            Request::TagCopy(copy) => {
-                // A 125 kHz card is its number, so there is no memory to copy on its own.
-                if copy.part == TagCopyPart::Memory {
-                    return Err(ProblemCode::Unsupported);
-                }
-                let (old, new) = (password_bytes(copy.password)?, password_bytes(copy.lock)?);
-                let (hand, card, from) = match copy.path {
-                    "" => {
-                        let card = card_of(copy.kind, copy.uid)?;
-                        (Hand::Card(InHand::new(card)), card, None)
-                    }
-                    path => {
-                        let path = card_path(path)?;
-                        (Hand::File(path.clone()), card_of("EM4100", &[0; 5])?, Some(path))
-                    }
-                };
-                // The guard only works when the number is in the card's own kind; a saved one is read later.
-                let there = match (copy.over, &from) {
-                    ([], _) | (_, Some(_)) => None,
-                    (over, None) => Some(Badge::new(card.protocol(), over).ok_or(ProblemCode::Invalid)?),
-                };
-                let path = from.clone();
-                let work = Work::Copy { card, there, old, new, path, from };
-                Ok(Self { hand, ..Self::running(work) })
-            }
-            Request::RfidUnlock(unlock) => {
-                if unlock.passwords.len() % 4 != 0 {
-                    return Err(ProblemCode::Invalid);
-                }
-                let first =
-                    First::of(unlock.passwords.as_chunks::<4>().0.iter().map(|bytes| u32::from_be_bytes(*bytes)));
-                // An unlocked T5577 reads as an EM4100, so the number it will say is read as one.
-                let there = match unlock.over {
-                    [] => None,
-                    over => Some(Badge::new(Protocol::Em4100, over).ok_or(ProblemCode::Invalid)?),
-                };
-                let work = Work::Unlock { there, first, and_known: unlock.and_known };
-                Ok(Self::running(work))
-            }
-            Request::RfidRecord(record) => {
-                let stem = recording_stem(record.path)?;
-                let ways = match record.way {
-                    TagReadWay::AnyWay => Ways::Both,
-                    TagReadWay::Most => Ways::One(crate::Half::First),
-                    TagReadWay::Indala => Ways::One(crate::Half::Second),
-                };
-                let work = Work::Record { stem, seconds: record.seconds.into(), ways };
-                Ok(Self::running(work))
-            }
-            Request::RfidSend(send) => {
-                let (path, recording) = recording_file(send.path)?;
-                let work = Work::Send { path, seconds: send.seconds.into() };
-                Ok(Self { hand: Hand::Recording(recording), ..Self::running(work) })
-            }
-            Request::RfidAnalyze(analyze) => {
-                let (_, recording) = recording_file(analyze.path)?;
-                let work = Work::Analyze { recording: recording.clone() };
-                Ok(Self { hand: Hand::Recording(recording), ..Self::running(work) })
-            }
-            Request::RfidKinds(kinds) => {
-                let mut area = Self::new(Hand::Nothing, Screen::Kinds { from: kinds.from, is_over: false });
-                area.asked = Some(Operation::RfidKinds);
-                Ok(area)
-            }
-            _ => Err(ProblemCode::Unsupported),
+            _ => return Err(ProblemCode::Unsupported),
         }
+        Ok(())
     }
 
-    /// The area on the screen that shows a write, a send or a read that a program asked for.
-    fn running(work: Work) -> Self {
-        Self::new(Hand::Nothing, Screen::Running { work, done: false })
+    /// The screen that shows a write, a send or a read that a program asked for.
+    pub(crate) fn run(&mut self, work: Work) {
+        self.screen = Screen::Running { work, done: false };
     }
 
     /// What the last work gave, by the operation that was asked for.
@@ -151,19 +85,6 @@ impl Rfid {
                 let felt = if let Done::Used { felt } = self.done { felt } else { 0 };
                 JobFound::TagUse(TagUseResult { is_crowded: false, asked: felt })
             }
-            Some(Operation::TagCopy) => JobFound::TagCopy(self.copy_result()),
-            Some(Operation::RfidUnlock) => JobFound::RfidUnlock(self.unlock_result()),
-            Some(Operation::RfidRecord) => JobFound::RfidRecord(self.record_result()),
-            Some(Operation::RfidSend) => {
-                let (played, holes) =
-                    if let Done::Sent { played, holes } = self.done { (played, holes) } else { (0, 0) };
-                JobFound::RfidSend(RfidSendResult { played, holes })
-            }
-            Some(Operation::RfidAnalyze) => JobFound::RfidAnalyze(self.analyze_result()),
-            Some(Operation::RfidKinds) => match self.screen {
-                Screen::Kinds { from, .. } => JobFound::RfidKinds(kinds::page(from)),
-                _ => JobFound::Unknown,
-            },
             _ => JobFound::Unknown,
         }
     }
@@ -209,76 +130,14 @@ impl Rfid {
         })
     }
 
-    fn copy_result(&self) -> TagCopyResult<'_> {
-        let written = if let Done::Written(w) = &self.done { Some(w) } else { None };
-        let end = written.map_or(TagCopyResultEnd::None, |w| w.end);
-        let had = written.and_then(|w| w.had.as_ref()).map_or(&[][..], Badge::data);
-        let total = match &self.screen {
-            Screen::Running { work: Work::Copy { card, .. }, .. } => card.data().len() as u32,
-            _ => had.len() as u32,
-        };
-        let is_full = matches!(end, TagCopyResultEnd::Copied | TagCopyResultEnd::Same);
-        TagCopyResult {
-            end,
-            had,
-            blank: written.and_then(|w| w.blank).map_or("", Chip::name),
-            written: if is_full { total } else { 0 },
-            total,
-            is_locked: written.is_some_and(|w| w.password.is_some()),
-            ..TagCopyResult::default()
-        }
-    }
-
-    fn unlock_result(&self) -> RfidUnlockResult<'_> {
-        let written = if let Done::Written(w) = self.done { w } else { Written::default() };
-        RfidUnlockResult {
-            end: written.end,
-            password: self.opened.as_ref().map_or(&[][..], <[u8; 4]>::as_slice),
-            kept_number: written.kept_number,
-            skipped: written.skipped,
-        }
-    }
-
-    fn record_result(&self) -> RfidRecordResult<'_> {
-        let pulses = if let Done::Recorded { pulses } = self.done { pulses } else { 0 };
-        let path = self.hand.recording().map_or("", |recording| recording.path.as_str());
-        RfidRecordResult { path, pulses }
-    }
-
-    fn analyze_result(&self) -> RfidAnalyzeResult<'_> {
-        let looked = if let Done::Looked(looked) = &self.done { Some(looked) } else { None };
-        let card = looked.and_then(|looked| looked.card.as_ref());
-        RfidAnalyzeResult {
-            frequency: looked.map_or(0, |looked| looked.frequency),
-            duty: looked.map_or(0, |looked| looked.duty),
-            warnings: looked.map_or(0, |looked| looked.warnings),
-            high_sum: looked.map_or(0, |looked| looked.high_sum),
-            period_sum: looked.map_or(0, |looked| looked.period_sum),
-            kind: card.map_or("", |card| card.protocol().name()),
-            number: card.map_or(&[][..], Badge::data),
-            at: looked.map_or(0, |looked| looked.at),
-            waves: looked.map_or(0, |looked| looked.waves),
-            is_cut: looked.is_some_and(|looked| looked.is_cut),
-        }
-    }
-
     /// Keeps the number of a card that was read, so an agent that asked `tag.read` gets its id.
     pub(crate) fn remember_id(&mut self, card: &Badge) {
         self.id = hex(card.data());
     }
 }
 
-/// Four bytes make a password, nothing makes none, and anything else is wrong. Zero is a password like any other.
-fn password_bytes(bytes: &[u8]) -> Result<Option<u32>, ProblemCode> {
-    match bytes {
-        [] => Ok(None),
-        [a, b, c, d] => Ok(Some(u32::from_be_bytes([*a, *b, *c, *d]))),
-        _ => Err(ProblemCode::Invalid),
-    }
-}
-
 /// The card of a kind and its bytes, or why it is not one.
-fn card_of(kind: &str, number: &[u8]) -> Result<Badge, ProblemCode> {
+pub(crate) fn card_of(kind: &str, number: &[u8]) -> Result<Badge, ProblemCode> {
     let protocol = Protocol::named(kind).ok_or(ProblemCode::Unsupported)?;
     Badge::new(protocol, number).ok_or(ProblemCode::Invalid)
 }
@@ -295,7 +154,7 @@ fn subject(path: &str, kind: &str, number: &[u8]) -> Result<(Hand, What), Proble
 
 /// A path that this area opens. A file of another area is UNSUPPORTED, so the shell asks the next area; only a path that
 /// is of this area and wrong is INVALID.
-fn card_path(path: &str) -> Result<Line, ProblemCode> {
+pub(crate) fn card_path(path: &str) -> Result<Line, ProblemCode> {
     if !Rfid::CARD.opens(path) {
         return Err(ProblemCode::Unsupported);
     }
@@ -310,30 +169,6 @@ fn stem_of(path: &str) -> Result<Line, ProblemCode> {
     }
     Line::whole(path).ok_or(ProblemCode::TooLong)?;
     Ok(Line::of(stem))
-}
-
-/// The stem of a recording that a program names, with its folder, or none for a new "Record N". A file of another area
-/// is UNSUPPORTED.
-fn recording_stem(path: &str) -> Result<Option<Line>, ProblemCode> {
-    if path.is_empty() {
-        return Ok(None);
-    }
-    let recording = recording_file(path)?.1;
-    Ok(Some(recording.path))
-}
-
-/// The file a program names and the recording of its half, which is the one that is there. A path that is not a
-/// recording of this area is UNSUPPORTED.
-fn recording_file(path: &str) -> Result<(Line, Recording), ProblemCode> {
-    if !crate::Half::ALL.iter().any(|half| path.ends_with(half.end())) {
-        return Err(ProblemCode::Unsupported);
-    }
-    let file = Line::whole(path).ok_or(ProblemCode::TooLong)?;
-    let mut recording = Recording::of(path).ok_or(ProblemCode::TooLong)?;
-    for (index, half) in crate::Half::ALL.into_iter().enumerate() {
-        recording.has[index] = path.ends_with(half.end());
-    }
-    Ok((file, recording))
 }
 
 /// "04A1B2C3" of some bytes.

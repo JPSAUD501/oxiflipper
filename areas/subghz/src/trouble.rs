@@ -171,11 +171,13 @@ impl Subghz {
                 self.sheet.set_lists(Lists::NONE);
             }
             _ if self.is_old && self.facts().is_some() => self.is_old = false,
-            // The screens under this one would only ask for the same thing again.
-            _ if self.about().is_some() && self.facts().is_none() => return self.leave_thing(),
-            // The screens under this one about the same thing would want to read it too.
-            _ if self.about().is_some() => return self.leave_thing(),
-            _ => return self.leave(),
+            _ => {
+                let about = self.about();
+                let step = self.leave();
+                // The one under it may be about the same, and want it too.
+                let is_the_same = !matches!(step, Step::Leave) && self.opens() && self.about() == about;
+                return if is_the_same { self.give_up() } else { step };
+            }
         }
         Change::Returned.into()
     }

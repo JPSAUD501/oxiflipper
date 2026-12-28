@@ -10,14 +10,16 @@
 #![forbid(unsafe_code)]
 
 mod base;
+mod digits;
 mod kept;
 mod number;
 mod pad;
 mod signs;
 
 pub use base::Base;
+pub use digits::{exact_text, read_number};
 pub use kept::{keep, kept};
-pub use number::{Number, are_whole, sum, tidy};
+pub use number::{Number, are_whole, halves, sum, tidy};
 #[doc(hidden)]
 pub use oxiflipper_kit::Card;
 pub use pad::{Cap, Keypad, Layout, Look, Pad, Pressed};

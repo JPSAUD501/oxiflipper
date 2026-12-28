@@ -14,7 +14,7 @@ use embassy_futures::select::{Either, Either3, select, select3};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_rfid as rfid;
 use oxiflipper_design::{Key, Line, Text, Turn};
-use oxiflipper_ports::{Clock, Desk, Files, NoneLeft, Random, serve};
+use oxiflipper_ports::{Clock, DeskOf, Files, NoneLeft, Random, Sheet, serve};
 use oxiflipper_protocol::oxi::{
     Effect, JobFound, ProblemCode, Request, RfidUnlock, TagCopy, TagRead, TagReadTechnology, TagReadWay, TagUse,
 };
@@ -81,7 +81,8 @@ pub enum Steps {
     Lock,
 }
 
-type Jobs = Runner<Order<Work>, rfid::Found, 2>;
+/// Each with the part of the area that does it.
+type Jobs = Runner<(u8, Order<Work>), rfid::Found, 2>;
 
 pub type Screens = Shell<System<Rooms>>;
 
@@ -95,13 +96,14 @@ pub fn prepare(arena: &'static Arena, place: &'static mut MaybeUninit<Screens>) 
 
 pub async fn run(steps: Steps, shell: &mut Screens, shared: &'static Shared, rings: &mut Rings<'static>, say: Say) {
     let (jobs, ending) = (Jobs::new(), Cell::new(None));
-    let (storage, desk) = (RefCell::new(Storage::new(Empty)), &Desk::new());
+    let (storage, sheet) = (RefCell::new(Storage::new(Empty)), &Sheet::new());
+    let desk = &DeskOf::new();
     let doing = async {
         loop {
-            let (running, Order { work: Work::Rfid(it), permit, .. }) = jobs.next().await else { continue };
+            let (running, (part, Order { work: Work::Rfid(it), permit, .. })) = jobs.next().await else { continue };
             let (stop, tell) = (running.stop(), running.tell::<rfid::Found>());
             let lent = Lent { files: Files::new(desk), random: &NoNumbers, permit: permit.as_ref() };
-            ending.set(running.run(&Ticking, || work(&it, lent, shared, rings, stop, &tell)).await);
+            ending.set(running.run(&Ticking, || work(part, &it, lent, shared, rings, stop, &tell)).await);
         }
     };
     let mut asking = Asking { shell, jobs: &jobs, ending: &ending, say, later: 0 };
@@ -119,7 +121,7 @@ pub async fn run(steps: Steps, shell: &mut Screens, shared: &'static Shared, rin
             }
         }
     };
-    select3(asking, doing, serve(async || storage.borrow_mut(), &[desk], &Ticking)).await;
+    select3(asking, doing, serve(async || storage.borrow_mut(), &[desk], sheet, &Ticking)).await;
 }
 
 /// Of the last job.
@@ -221,9 +223,10 @@ impl Asking<'_> {
             Ok(order) => order,
             Err(code) => return self.end(format_args!("refused with {code:?}")),
         };
+        let part = order.work.part.part;
         let Some(order) = self.shell.whole(order) else { return self.end(format_args!("nothing to do")) };
         let effect = order.work.effect();
-        let job = Job { number, effect, needs: Needs::RFID, work: order };
+        let job = Job { number, effect, needs: Needs::RFID, work: (part, order) };
         if self.jobs.start(job).is_err() {
             return self.end(format_args!("another one goes on"));
         }

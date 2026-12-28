@@ -11,6 +11,8 @@ pub struct Words {
     pub add: &'static str,
     pub more: &'static str,
     pub use_it: &'static str,
+    pub add_secret: &'static str,
+    pub this_account: &'static str,
     pub left: &'static str,
     pub uses: &'static str,
 
@@ -121,6 +123,8 @@ pub const WORDS: Both<Words> = Both {
         add: "Add",
         more: "More",
         use_it: "Use",
+        add_secret: "Add secret",
+        this_account: "This account",
         left: "s",
         uses: "Code",
 
@@ -228,6 +232,8 @@ pub const WORDS: Both<Words> = Both {
         add: "Adicionar",
         more: "Mais",
         use_it: "Usar",
+        add_secret: "Pôr segredo",
+        this_account: "Esta conta",
         left: "s",
         uses: "Código",
 

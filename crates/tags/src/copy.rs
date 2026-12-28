@@ -123,7 +123,7 @@ fn article(name: &str) -> &'static str {
 fn is_word(name: &str) -> bool {
     let mut letters = name.chars();
     let first = letters.next();
-    letters.next().is_some_and(char::is_lowercase) && !matches!(first, Some('A' | 'E' | 'I'))
+    letters.next().is_some_and(|letter| letter.is_ascii_lowercase()) && !matches!(first, Some('A' | 'E' | 'I'))
 }
 
 /// What a card, tag or key that was written turned out to be.

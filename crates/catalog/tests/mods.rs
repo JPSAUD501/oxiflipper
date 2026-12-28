@@ -14,8 +14,8 @@ use oxiflipper_ports::{
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Target, Told};
 
-mod device;
-mod shelf;
+use crate::device;
+use crate::shelf;
 
 use device::{Device, System};
 use shelf::Pretend;
@@ -144,6 +144,24 @@ fn what_nobody_signed_opens_after_one_yes_and_not_after_a_no() {
     assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 1));
     port.press(&[Button::Ok]);
     assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 2));
+}
+
+#[test]
+fn a_program_says_no_to_what_nobody_signed_and_never_yes() {
+    let mut port = Port::in_games();
+    port.shelf.items.borrow_mut()[0].about.trust = Trust::Unknown;
+    port.press(&[Button::Ok]);
+    let revision = port.device.shell.look(0).revision();
+    for node in [1, 2] {
+        assert_eq!(port.device.shell.choose(revision, node), Err(ProblemCode::Refused));
+    }
+    for key in [Button::Ok, Button::Down] {
+        assert_eq!(port.device.shell.press_key(revision, key, false), Err(ProblemCode::Refused));
+    }
+    assert_eq!((port.screen().as_str(), port.device.selected().as_str()), ("mods.unknown", "No"));
+    assert_eq!(port.device.shell.press_key(revision, Button::Back, false), Ok(()));
+    port.wait();
+    assert_eq!((port.screen().as_str(), port.shelf.opened.borrow().len()), ("mods.list", 0));
 }
 
 /// Its page is the yes, each time, and one that nobody signed says both things on one page.

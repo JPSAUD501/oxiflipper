@@ -6,6 +6,11 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 publish.workspace = true
+# Every file of tests is in one program, `tests/all.rs`.
+autotests = false
+
+[[test]]
+name = "all"
 
 [features]
 # Shows the areas that are begun. The simulator and the tests have it, and the firmware does not.
@@ -36,11 +41,11 @@ oxiflipper-area-update = { path = "../../areas/update" }
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
+aes = "0.9"
+ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
-aes = "0.9"
-ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
 oxiflipper-archive.workspace = true

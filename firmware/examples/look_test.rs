@@ -90,7 +90,7 @@ mod jobs {
 }
 #[path = "../src/keys.rs"]
 mod keys;
-#[allow(dead_code, reason = "this needs only some of it")]
+#[allow(dead_code, unfulfilled_lint_expectations, reason = "this needs only some of it")]
 #[path = "../src/light.rs"]
 mod light;
 #[path = "../src/log.rs"]

@@ -677,10 +677,9 @@ impl Area for Mods {
             Screen::Installed(_) | Screen::Deleted { .. } => {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(1000)), ..Nature::STILL }
             }
-            // What a mod may do is only said with a key of the device.
-            Screen::Rights { .. } => Nature { is_only_for_person: true, ..Nature::STILL },
-            // So is the yes to one that nobody known signed. A program can still say no.
-            Screen::Unknown { selected, .. } => Nature { is_only_for_person: *selected == 1, ..Nature::STILL },
+            // What a mod may do is only said with a key of the device, and so is whether to trust one that nobody known
+            // signed. The no of a program is Back.
+            Screen::Rights { .. } | Screen::Unknown { .. } => Nature { is_only_for_person: true, ..Nature::STILL },
             _ => Nature::STILL,
         }
     }

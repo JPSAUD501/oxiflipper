@@ -82,6 +82,16 @@ enum What {
     },
 }
 
+struct Job {
+    number: u32,
+    sends: bool,
+    /// It was told to stop.
+    is_told: bool,
+    /// Which program began it, and where.
+    by: usize,
+    session: Option<SessionId>,
+}
+
 struct World<'r> {
     link: Link<'r, 4>,
     chance: Chance,
@@ -99,10 +109,7 @@ struct World<'r> {
     has_display: bool,
     app: Option<Ticket>,
     files: Vec<Ticket>,
-    /// The job, and whether it was told to stop.
-    job: Option<(u32, bool)>,
-    /// Who began it, and where.
-    job_of: (usize, Option<SessionId>),
+    jobs: Vec<Job>,
     secrets: u8,
     acts: u32,
 }
@@ -141,8 +148,7 @@ impl<'r> World<'r> {
             has_display: false,
             app: None,
             files: Vec::new(),
-            job: None,
-            job_of: (0, None),
+            jobs: Vec::new(),
             secrets: 0,
             acts: 0,
         }
@@ -203,9 +209,10 @@ impl<'r> World<'r> {
     fn is_stopped(&mut self, index: usize) {
         let program = &self.programs[index];
         let (name, way, is_known) = (program.name, program.way, program.is_known);
-        let is_here = match self.job {
-            Some(_) if self.job_of.0 == index => self.job_of.1 == program.session,
-            _ => program.acted_in == program.session,
+        let mut jobs = self.jobs.iter().filter(|job| job.by == index).peekable();
+        let is_here = match jobs.peek() {
+            Some(_) => jobs.all(|job| job.session == program.session),
+            None => program.acted_in == program.session,
         };
         if program.session.is_none() || !is_here {
             return;
@@ -236,8 +243,8 @@ impl<'r> World<'r> {
         let program = &mut self.programs[index];
         if std::mem::take(&mut program.is_known) {
             program.acted_in = None;
-            if self.job_of.0 == index {
-                self.job_of.1 = None;
+            for job in self.jobs.iter_mut().filter(|job| job.by == index) {
+                job.session = None;
             }
         }
     }
@@ -255,7 +262,7 @@ impl<'r> World<'r> {
     }
 
     fn holds_nothing(&self) -> bool {
-        let runs = matches!(self.job, Some((_, false)));
+        let runs = self.jobs.iter().any(|job| !job.is_told);
         let is_answered = self.waits.iter().all(|(_, what)| *what == What::LetGo);
         self.keys.is_empty() && self.files.is_empty() && is_answered && !self.has_display && self.app.is_none() && !runs
     }
@@ -293,16 +300,20 @@ impl<'r> World<'r> {
                 }
             }
             Order::Start { job, who, asked } => {
-                let is_seen = !matches!(asked, Request::TagRead(_));
-                assert_eq!(self.job.replace((job, false)), None);
+                let (sends, is_seen) = (matches!(asked, Request::SignalSend(_)), !matches!(asked, Request::TagRead(_)));
                 let index = self.index(&who);
-                self.job_of = (index, self.programs[index].session);
+                let session = self.programs[index].session;
+                assert!(!sends || self.jobs.iter().all(|job| !job.sends), "two send at once");
+                self.jobs.push(Job { number: job, sends, is_told: false, by: index, session });
                 self.acts(index);
                 if is_seen {
-                    self.programs[index].acted_in = self.programs[index].session;
+                    self.programs[index].acted_in = session;
                 }
             }
-            Order::Stop { job, .. } => assert_eq!(self.job.replace((job, true)), Some((job, false))),
+            Order::Stop { job, .. } => {
+                let told = self.jobs.iter_mut().find(|own| own.number == job).expect("it runs");
+                assert!(!std::mem::replace(&mut told.is_told, true), "it is told once");
+            }
             Order::Abandon(ticket) => {
                 self.waits.retain(|(own, _)| *own != ticket);
                 self.files.retain(|own| *own != ticket);
@@ -545,8 +556,8 @@ impl<'r> World<'r> {
                 self.link.drawn();
             }
             _ => {
-                if let Some((job, _)) = self.job.take() {
-                    self.link.end(job, End::Stopped, JobFound::Unknown);
+                if let Some(job) = self.jobs.pop() {
+                    self.link.end(job.number, End::Stopped, JobFound::Unknown);
                 } else if let Some(ticket) = self.app {
                     let said = self.link.app_is(ticket, AppState::AppStarted);
                     assert!(matches!(said, Ok(()) | Err(NotSaid::Full)), "{said:?}");

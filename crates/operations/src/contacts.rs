@@ -170,11 +170,7 @@ impl Doing<'_, Work> {
                 _ => None,
             };
             let permit = self.permit().filter(|_| !matches!(self.work, Work::Search { .. }));
-            let tell = self.tell();
-            match &self.work {
-                copy @ Work::Copy { .. } => bench.run_copying(copy, NO_OPENING, permit, self.stop(), &tell).await,
-                work => bench.run(work, NO_OPENING, permit, self.stop(), &tell).await,
-            }
+            bench.run(&self.work, NO_OPENING, permit, self.stop(), &self.tell()).await
         })
         .await;
     }

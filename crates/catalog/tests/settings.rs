@@ -27,7 +27,7 @@ use oxiflipper_ui::{
 };
 use oxiflipper_whole::Wiped;
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
@@ -69,7 +69,7 @@ impl World {
         let (card, clock) = (pretend.card.clone(), pretend.clock.clone());
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(card));
-            serve(async || storage.borrow_mut(), &[desk, slot], &clock).await;
+            serve(async || storage.borrow_mut(), &[desk, slot], Box::leak(Box::default()), &clock).await;
         });
         tasks.add(async { Slot::new(slot).mount().await.expect("a card") });
         Self {

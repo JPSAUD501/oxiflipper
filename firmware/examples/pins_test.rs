@@ -38,7 +38,7 @@ use embassy_stm32::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_app::{End, Job, News, Runner, Why};
 use oxiflipper_area_home as home;
-use oxiflipper_area_pins::{self as area, Listen, Parts, keep_five_volts, perform};
+use oxiflipper_area_pins::{self as area, Listen, Parts, WiredParts, keep_five_volts, perform, perform_wired};
 use oxiflipper_card::Seen;
 use oxiflipper_header::{self as wired, Pin};
 use oxiflipper_parts::{
@@ -198,8 +198,8 @@ struct Report {
     done: AtomicU32,
     /// It is odd while something here is written.
     version: AtomicU32,
-    /// The largest job of the screen and that of the 5 V, in bytes.
-    sizes: [AtomicU32; 2],
+    /// The largest of each kind of job, in bytes: of the pins, of what is wired, and 5 V.
+    sizes: [AtomicU32; 3],
     /// How much of the stack was never used, in bytes.
     stack_left: AtomicU32,
     /// What is on the screen, what the last line gave, and what the last job of a program gave.
@@ -223,7 +223,7 @@ static REPORT: Report = Report {
     asked: AtomicU32::new(0),
     done: AtomicU32::new(0),
     version: AtomicU32::new(0),
-    sizes: [const { AtomicU32::new(0) }; 2],
+    sizes: [const { AtomicU32::new(0) }; 3],
     stack_left: AtomicU32::new(0),
     screen: Page::new(),
     answer: Page::new(),
@@ -285,14 +285,21 @@ fn start() {
     let board = board::Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper = defmt::unwrap!(singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(shared, keeper, board.keys)));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(shared, board.card, board.keys)));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// A work, on its way to who does it.
 struct Task {
     order: Order<Work>,
+    /// Whose code does it.
+    part: u8,
     /// What goes on beside the screen has nothing of its area.
     held: Option<Held>,
 }
@@ -325,9 +332,10 @@ struct Room {
 
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
-async fn begin(shared: &'static Shared, keeper: &'static card::Keeper, keys: keys::Wires) {
+async fn begin(shared: &'static Shared, card: board::Card, keys: keys::Wires) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let keeper = keeper(card, shared);
     let users: &Users = defmt::unwrap!(singleton!(: Users = Users::new()));
     let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let adapter: &Adapter<Quiet> = defmt::unwrap!(singleton!(: Adapter<Quiet> = Adapter::new(users, DEVICE, Quiet)));
@@ -388,7 +396,7 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
     let mut bridge = Bridges::new(adapter);
     let Lane { jobs, held: back, ended } = &room.lanes[FRONT];
     loop {
-        let (running, Task { order: Order { work, permit, place, .. }, held }) = jobs.next().await;
+        let (running, Task { order: Order { work, permit, place, .. }, part, held }) = jobs.next().await;
         let (Work::Pins(work), Some(Held::Pins(mut held))) = (&work, held) else {
             ended.set(Err(ProblemCode::Unsupported));
             continue;
@@ -405,26 +413,34 @@ async fn front(room: &'static Room, desk: OwnDesk, adapter: &'static Adapter<Qui
         let permit = permit.as_ref().map(|permit| permit as &dyn Permit);
         let (stop, tell) = (running.stop(), running.tell());
         let mut power = Given::to_person(room.shared);
-        let kept = Kept::new(NAME, brings);
-        let chips = wires::Desk::new();
-        let work_of_chips = pin!(None);
-        let card = desk.card();
-        let parts = Parts {
-            pins: &mut &kept,
-            power: &mut power,
-            wires: &mut TwoWires::new(&chips, work_of_chips, wires::work),
-            bridge: &mut bridge,
-            ear: &mut Ear::default(),
-            reader: &mut DoorPort::new(brings),
-            modules: &Plugged,
-            files: Files::new(card),
-            slot: Slot::new(card),
-            clock: &Ticking,
-        };
-        let job = running.run(&Ticking, || sized(0, perform(work, parts, &mut held, permit, stop, &tell)));
-        let done = match select(job, kept.keep()).await {
-            Either::First(done) => done,
-            Either::Second(_) => None,
+        let done = if part == 0 {
+            let kept = Kept::new(NAME, brings);
+            let parts = Parts {
+                pins: &mut &kept,
+                power: &mut power,
+                modules: &Plugged,
+                slot: Slot::new(desk.card()),
+                clock: &Ticking,
+            };
+            let job = running.run(&Ticking, || sized(0, perform(work, parts, permit, stop, &tell)));
+            match select(job, kept.keep()).await {
+                Either::First(done) => done,
+                Either::Second(_) => None,
+            }
+        } else {
+            let chips = wires::Desk::new();
+            let work_of_chips = pin!(None);
+            let parts = WiredParts {
+                power: &mut power,
+                wires: &mut TwoWires::new(&chips, work_of_chips, wires::work),
+                bridge: &mut bridge,
+                ear: &mut Ear::default(),
+                reader: &mut DoorPort::new(brings),
+                files: Files::new(desk.card()),
+                clock: &Ticking,
+                change: &|| None,
+            };
+            running.run(&Ticking, || sized(1, perform_wired(work, parts, &mut held, permit, stop, &tell))).await
         };
         back.set(Some((place, Held::Pins(held))));
         ended.set(done.unwrap_or(Err(ProblemCode::Failed)));
@@ -440,7 +456,7 @@ async fn beside(room: &'static Room) {
         let permit = order.permit.as_ref().map(|permit| permit as &dyn Permit);
         let (stop, tell) = (running.stop(), running.tell());
         let mut power = Given::to_person(room.shared);
-        let done = running.run(&Ticking, || sized(1, keep_five_volts(&mut power, permit, stop, &Ticking, &tell))).await;
+        let done = running.run(&Ticking, || sized(2, keep_five_volts(&mut power, permit, stop, &Ticking, &tell))).await;
         ended.set(done.unwrap_or(Err(ProblemCode::Failed)));
     }
 }
@@ -448,6 +464,7 @@ async fn beside(room: &'static Room) {
 /// In the arena, because the RAM that is always there has no room for it here. Not in the task, which would need the room
 /// for it on the stack each time that it runs.
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let mut settings = Settings::default();
     settings.lock.after = LockAfter::Never;
@@ -567,6 +584,7 @@ impl Device {
     }
 
     fn start(&mut self, order: Order<Ticket>) {
+        let part = order.work.part.part;
         let Some(order) = self.shell.whole(order) else { return };
         if matches!(order.work, Work::Home(_)) {
             // The first screen has nothing here.
@@ -578,7 +596,7 @@ impl Device {
         let (number, effect, needs) = (order.number, order.work.effect(), order.work.needs());
         self.going[lane] = Some((number, effect));
         let held = if lane == FRONT { self.shell.lend(order.place) } else { None };
-        let job = Job { number, effect, needs, work: Task { order, held } };
+        let job = Job { number, effect, needs, work: Task { order, part, held } };
         defmt::unwrap!(self.room.lanes[lane].jobs.start(job).ok());
     }
 

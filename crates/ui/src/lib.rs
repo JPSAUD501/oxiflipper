@@ -60,7 +60,7 @@ pub use oxiflipper_protocol::REFUSED_FOR;
 pub use oxiflipper_stays::Stays;
 pub use sdcard::{BadCard, CardProblem, CardTrouble, SdCard, card_code};
 pub use settings::Settings;
-pub use shell::{Has, LENT_PICTURE, Lets, Shell, Unchanged, Waited};
+pub use shell::{Has, LENT_PICTURE, LentPicture, Lets, Shell, Unchanged, Waited};
 pub use shown::{Known, Shown};
 pub use system::{OPEN, System};
 pub use ticket::Ticket;

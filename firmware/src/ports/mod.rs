@@ -8,18 +8,17 @@ pub mod battery;
 pub mod beacons;
 pub mod bridge;
 pub mod built;
-#[expect(dead_code, reason = "nobody starts it yet")]
 pub mod card_reader;
 pub mod cipher;
 pub mod clock;
 pub mod coil;
 pub mod contact;
 pub mod device;
-#[expect(dead_code, reason = "nobody starts it yet")]
 pub mod disk;
 pub mod ear;
 pub mod emitter;
 pub mod files;
+pub mod given;
 pub mod gps;
 pub mod key_cable;
 pub mod key_chip;

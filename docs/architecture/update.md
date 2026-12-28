@@ -34,7 +34,7 @@ So it has the reader of its own, [`disk.rs`](../../crates/rescue/src/disk.rs), a
 
 ## The store
 
-**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware starts it, and nobody keeps anything there yet but the examples, in the emulator.
+**The settings are in the flash and not on the card,** because the lock, the alarms and the pairings have to be there without one. [`oxiflipper-kept`](../../crates/kept/src/lib.rs) keeps small values there, each under its name, and says how they lie in the pages. [`store.rs`](../../firmware/src/ports/store.rs) of the firmware is the way there for everything else, and [its table](../../firmware/src/ports/store/table.rs) has a line for each value. The firmware keeps the settings of the shell and the beacon there.
 
 - **The store and the [theme](packs.md#prepared-once-and-kept-in-the-flash) have the last pages that are ours,** and [`Page`](../../crates/rescue/src/flash.rs) has their numbers. A place right behind the firmware would move with each build, and a larger one would write over it.
 - **An update writes only the pages that its package has.** So the store stays as long as no firmware of ours has any of these pages, and one that would does not link: `memory.x` ends the firmware before them. The updater refuses a package that says it is ours and reaches them.
@@ -156,7 +156,7 @@ Two areas ask for one: `areas/update`, and `areas/parts` for [what is missing on
 
 **Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once, and so does a part of the firmware that is not as it should be. What is different asks first, because it may be the person's, and then theirs goes to the trash.
 
-**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With its 36 KB of work, its state and what waits, it takes about 112 KB. That is all of the [arena](modules.md#memory) as it is today, so the area can only come from the card once the arena is larger. Until then no firmware shows it.
+**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With its 36 KB of work, its state and what waits, it takes about 112 KB. The [arena](modules.md#memory) has 136 KB, so it fits, with 24 KB left for what works beside it. No firmware shows the area yet, because none loads a part from the card.
 
 ## The parts on the card
 
@@ -192,7 +192,7 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `updater.bin`, which any firmware for the Flipper can start.
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
-- `resources.tar.gz`, the files for the card: what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes, an example of a remote and the samples for Sub-GHz in `target/card`, so `cargo bundle --files target/card` has them.
+- `resources.tar.gz`, the files for the card: the [parts of the firmware](modules.md) that are not in its flash, what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes, an example of a remote and the samples for Sub-GHz in `target/card`, so `cargo bundle --files target/card` has them.
 - `news.en.txt` and `news.pt.txt`, from `assets/news`, and `splash.bin` with `--pictures FILE`.
 
 With `--example NAME` it has one of the examples in the place of the firmware, for a trial.

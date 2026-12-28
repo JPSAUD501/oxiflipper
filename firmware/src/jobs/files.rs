@@ -6,7 +6,7 @@ use embassy_futures::select::{Either, select};
 use oxiflipper_app::Tell;
 use oxiflipper_archive::WINDOW;
 use oxiflipper_area_files::{Found, Held, Work, Worker};
-use oxiflipper_ports::{Card, Disk, ImageSlot, Images, Stop, serve};
+use oxiflipper_ports::{Card, Disk, ImageSlot, Images, Sheet, Stop, serve};
 use oxiflipper_storage::{Storage, sd};
 use oxiflipper_ui::{Ending, Permit, oxi::ProblemCode};
 
@@ -39,8 +39,9 @@ pub async fn work(
             return Ending::Failed(ProblemCode::Busy);
         }
     }
+    let sheet = Sheet::new();
     let slot = ImageSlot::new();
-    let disk = if work.may_open_image(held) { Placed::new(arena, || open(&slot, image)) } else { None };
+    let disk = if work.may_open_image(held) { Placed::new(arena, || open(&slot, &sheet, image)) } else { None };
     let images = disk.is_some().then_some(&slot as &dyn Images);
     let worker = Worker { card, images, clock: &Ticking, stop, tell };
     let works = async {
@@ -61,8 +62,8 @@ pub async fn work(
 }
 
 /// Answers what is asked of the disk image in the slot, with the code that is there for the card.
-async fn open(slot: &ImageSlot, card: &dyn Card) {
+async fn open<'s>(slot: &ImageSlot<'s>, sheet: &'s Sheet, card: &dyn Card) {
     let storage: RefCell<Storage<Disk<'_, sd::Card<Socket>>>> =
         RefCell::new(Storage::new(Disk::Image(slot.blocks(card))));
-    serve(async || storage.borrow_mut(), &[slot.desk()], &Ticking).await
+    serve(async || storage.borrow_mut(), &[slot.desk()], sheet, &Ticking).await
 }

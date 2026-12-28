@@ -2,18 +2,18 @@
 
 //! What holds for every screen of every area. An area is in here from the day it has a scene.
 
-use std::collections::HashSet;
+use std::{collections::HashSet, thread};
 
 use oxiflipper_design::{Fit, HOLD, Key, Takes, Text, Turn};
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_gallery::Child;
-use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenSays};
+use oxiflipper_protocol::oxi::{ProblemCode, ScreenAction, ScreenContent, ScreenKind, ScreenSays};
 use oxiflipper_ui::{
     Both, By, Ending, Groups, Language, Settings, Told, Work as _, groups, options,
     options::{Kind, Number, Rgb, Setting, Unset},
 };
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 
@@ -25,40 +25,45 @@ fn each_scene(mut give: impl FnMut(&str, Device)) {
     });
 }
 
-/// Gives each scene in each way to hold the device and in each language, with what to call it.
+/// Each way to hold the device in each language.
+fn each_way() -> impl Iterator<Item = (Turn, Language)> {
+    Turn::ALL.into_iter().flat_map(|turn| Language::ALL.map(|language| (turn, language)))
+}
+
+/// Gives each scene in each way, with what to call it.
 fn each_new_scene(mut give: impl FnMut(&str, Device)) {
-    each_of_an_area(&mut give);
-    for turn in Turn::ALL {
-        for language in Language::ALL {
-            for guest in System::guests() {
-                let mut show = |keys: &[Key]| {
-                    let mut device = Device::new(System::default(), turn, language);
-                    assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
-                    device.wait_and(if keys.is_empty() { 100 } else { 1000 }, &mut |_| {});
-                    keys.iter().for_each(|key| press(&mut device, *key));
-                    let name = format!("{}, {turn:?}, {language:?}", device.screen());
-                    give(&name, device);
-                };
-                show(&[]);
-                if let Some(details) = guest.details() {
-                    show(&[vec![Key::Down; details], vec![Key::Ok]].concat());
-                }
-            }
+    each_way().for_each(|way| each_new_scene_in(way, &mut give));
+}
+
+fn each_new_scene_in((turn, language): (Turn, Language), mut give: impl FnMut(&str, Device)) {
+    each_in((turn, language), &mut give);
+    for guest in System::guests() {
+        let mut show = |keys: &[Key]| {
+            let mut device = Device::new(System::default(), turn, language);
+            assert!(device.shell.come(guest.scene()).is_ok(), "there is room for one");
+            device.wait_and(if keys.is_empty() { 100 } else { 1000 }, &mut |_| {});
+            keys.iter().for_each(|key| press(&mut device, *key));
+            let name = format!("{}, {turn:?}, {language:?}", device.screen());
+            give(&name, device);
+        };
+        show(&[]);
+        if let Some(details) = guest.details() {
+            show(&[vec![Key::Down; details], vec![Key::Ok]].concat());
         }
     }
 }
 
 /// Without what comes over them.
 fn each_of_an_area(mut give: impl FnMut(&str, Device)) {
-    for turn in Turn::ALL {
-        for language in Language::ALL {
-            System::scenes(&mut |words, system| {
-                let mut device = Device::new(system, turn, language);
-                let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
-                give(&name, device);
-            });
-        }
-    }
+    each_way().for_each(|way| each_in(way, &mut give));
+}
+
+fn each_in((turn, language): (Turn, Language), give: &mut impl FnMut(&str, Device)) {
+    System::scenes(&mut |words, system| {
+        let mut device = Device::new(system, turn, language);
+        let name = format!("{} {words}, {turn:?}, {language:?}", device.screen());
+        give(&name, device);
+    });
 }
 
 fn press(device: &mut Device, key: Key) {
@@ -138,33 +143,88 @@ fn a_program_reads_what_the_person_sees() {
     });
 }
 
+/// The pieces follow each other without a gap, and end.
+#[test]
+fn a_program_reads_all_of_a_long_screen_in_pieces() {
+    let mut pages = 0;
+    each_scene(|name, mut device| {
+        let mut first = 0;
+        loop {
+            let (from, here, count) = device.shell.look(first).lend(|screen| match screen.content {
+                ScreenContent::Rows(rows) => (rows.first, rows.rows.len(), rows.count),
+                ScreenContent::Lines(lines) => (lines.first, lines.lines.len(), lines.count),
+                ScreenContent::Unknown => panic!("{name} has nothing"),
+            });
+            assert_eq!(from as usize, first, "{name}");
+            first += here;
+            // A file has more lines than anybody waits for here.
+            if first >= (count as usize).min(200) {
+                assert!(first <= count as usize, "{name}: {first} of {count}");
+                break;
+            }
+            assert!(here > 0, "{name}: {first} of {count}");
+            pages += 1;
+        }
+    });
+    assert!(pages > 0);
+}
+
 #[test]
 fn a_program_can_choose_whatever_it_reads() {
-    let mut nodes = Vec::new();
-    System::scenes(&mut |_, system| {
-        let mut device = Device::new(system, Turn::Landscape, Language::English);
-        nodes.push(device.shell.look(0).lend(|screen| match screen.content {
-            ScreenContent::Rows(rows) => rows.rows.iter().map(|row| row.node).filter(|node| *node != 0).collect(),
-            _ => Vec::new(),
-        }));
-    });
-    for (at, nodes) in nodes.into_iter().enumerate() {
-        for node in nodes {
-            let mut scene = 0;
-            System::scenes(&mut |words, system| {
-                if scene == at {
-                    let mut device = Device::new(system, Turn::Landscape, Language::English);
-                    let look = device.shell.look(0);
-                    let done = device.shell.choose(look.revision(), node);
-                    // What is for the person alone is refused, in whatever way a program asks for it.
-                    let is_for_person = done == Err(ProblemCode::Refused)
-                        && device.shell.press_key(0, Key::Ok, false) == Err(ProblemCode::Refused);
-                    assert!(done.is_ok() || is_for_person, "{} {words}, {node}: {done:?}", look.name());
-                }
-                scene += 1;
+    // To choose uses up a scene, so each time that all of them are made takes one more row of each.
+    for at in 0.. {
+        let mut is_over = true;
+        System::scenes(&mut |words, system| {
+            let mut device = Device::new(system, Turn::Landscape, Language::English);
+            let look = device.shell.look(0);
+            let node = look.lend(|screen| match screen.content {
+                ScreenContent::Rows(rows) => rows.rows.iter().map(|row| row.node).filter(|node| *node != 0).nth(at),
+                _ => None,
             });
+            let Some(node) = node else { return };
+            is_over = false;
+            let done = device.shell.choose(look.revision(), node);
+            // What is for the person alone is refused, in whatever way a program asks for it.
+            let is_for_person = done == Err(ProblemCode::Refused)
+                && device.shell.press_key(0, Key::Ok, false) == Err(ProblemCode::Refused);
+            assert!(done.is_ok() || is_for_person, "{} {words}, {node}: {done:?}", look.name());
+        });
+        if is_over {
+            break;
         }
     }
+}
+
+/// Whatever keyboard an area shows takes the letters of a program. It saves nothing by that.
+#[test]
+fn a_program_types_on_every_keyboard() {
+    let mut keyboards = 0;
+    each_scene(|name, mut device| {
+        let lines = |device: &mut Device| {
+            device.shell.look(0).lend(|screen| {
+                let text = match screen.content {
+                    ScreenContent::Lines(lines) => lines.lines.first().map_or("", |line| line.text),
+                    _ => "",
+                };
+                (screen.kind == ScreenKind::Keyboard).then(|| text.to_owned())
+            })
+        };
+        let (screen, said) = (device.screen(), lines(&mut device));
+        match (device.shell.type_text(0, "A", true), said) {
+            (Ok(()), Some(_)) => {
+                keyboards += 1;
+                assert!(lines(&mut device).is_some_and(|text| text.starts_with('A')), "{name}");
+                assert_eq!(device.screen(), screen, "it only typed");
+            }
+            // It saves what was typed before.
+            (Err(ProblemCode::Busy), Some(text)) => assert!(!text.is_empty(), "{name}"),
+            // One that types on a computer has no text of its own.
+            (Err(ProblemCode::NotFound), Some(_)) => assert!(screen.starts_with("computer."), "{name}"),
+            (Err(_), None) => {}
+            (typed, _) => panic!("{name}: {typed:?}"),
+        }
+    });
+    assert!(keyboards > 0);
 }
 
 #[test]
@@ -184,8 +244,15 @@ fn back_leads_out_of_every_screen() {
 
 #[test]
 fn no_way_through_it_leads_to_words_that_cannot_be_read() {
-    let mut child = Child::new(1);
-    each_new_scene(|name, device| child.play(device.shell, name));
+    // It takes the longest by far of all that is in here, so each way has a core.
+    thread::scope(|all| {
+        for (seed, way) in (1..).zip(each_way()) {
+            all.spawn(move || {
+                let mut child = Child::new(seed);
+                each_new_scene_in(way, |name, device| child.play(device.shell, name));
+            });
+        }
+    });
 }
 
 /// With a real row, which goes past the other hand on the way to portrait.

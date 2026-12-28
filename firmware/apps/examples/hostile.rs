@@ -5,19 +5,18 @@
 //! it is said by the file `deed` in its folder.
 
 #![no_std]
-#![no_main]
 #![allow(unsafe_code)]
 
 use core::{arch::asm, hint::black_box};
 
 use oxiflipper_design::{Action, Content, Details, Fact, Icon, Key, Line, Message, Page, Picture, Scroll, Touch, View};
-use oxiflipper_firmware_apps::app;
+use oxiflipper_firmware_apps::{app, desk};
 use oxiflipper_kit::{
     About, App, Both, Change, Deed as Doing, Glow, Group, Kind, Language, Note, Origin, Over, Pitch, Rgb, Scene,
     Shipped, With,
 };
 
-app!(Hostile, stack: 8192);
+app!(hostile, Hostile);
 
 #[derive(Clone, Copy, PartialEq)]
 enum Deed {
@@ -200,7 +199,7 @@ impl Hostile {
             },
             // The first byte of what is always there: the state of the firmware.
             Deed::WriteOutside => write(0x2000_0000),
-            Deed::WriteItsCode => write(app_begins as *const () as usize & !3),
+            Deed::WriteItsCode => write(many_calls as *const () as usize & !3),
             // The pins of port A.
             Deed::ReadRegister => read(0x4800_0010),
             // Which interrupts are on.
@@ -270,11 +269,6 @@ fn call(number: u32, length: u32) {
 /// How much the core puts on the stack of an app that comes out: 26 words. The seventh is where the app goes on, and the one
 /// after it its status.
 const FRAME: usize = 26 * 4;
-
-/// The desk is right after the stack.
-fn desk() -> usize {
-    (&raw const STACK).addr() + size_of_val(&STACK)
-}
 
 /// Asks for a list with its stack so far on the desk that the answer starts over where the app goes on, and has the name of
 /// the first file over the status. What the core puts there is the request too: the lowest byte of where it goes on is 0,

@@ -38,7 +38,7 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::Contacts,
 };
-use oxiflipper_ports::{self as desks, Asking, Desk, KeyDesk, Pool, serve};
+use oxiflipper_ports::{self as desks, Asking, Desk, KeyDesk, Pool, Sheet, serve};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_u2f::Hid;
 use oxiflipper_ui::{BadCard, Ending, Lets, Order, Permit, SdCard, Settings, Shell, Told};
@@ -203,6 +203,7 @@ struct Bench {
     jobs: Runner<Order<Work>, login::Found, 2>,
     asking: Asking,
     files: Desk,
+    sheet: Sheet,
     keys: KeyDesk,
     numbers: Pool,
     crowd: Signal<NoopRawMutex, Crowd>,
@@ -291,6 +292,7 @@ fn bench() -> &'static Bench {
         jobs: Runner::new(),
         asking: Asking::new(),
         files: Desk::new(),
+        sheet: Sheet::new(),
         keys: KeyDesk::new(),
         numbers: Pool::new(),
         crowd: Signal::new(),
@@ -303,7 +305,7 @@ fn bench() -> &'static Bench {
 
 #[embassy_executor::task]
 async fn files(bench: &'static Bench, keeper: &'static card::Keeper) {
-    serve(async || keeper.files().await, &[&bench.files], &Ticking).await;
+    serve(async || keeper.files().await, &[&bench.files], &bench.sheet, &Ticking).await;
 }
 
 /// It has the keys of the chip, and says no word of Bluetooth.

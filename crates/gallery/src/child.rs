@@ -2,6 +2,8 @@
 
 //! Somebody who presses anything, to see what the screens make of it.
 
+use std::env;
+
 use oxiflipper_design::{Fit, Key};
 use oxiflipper_ui::{App, Shell};
 
@@ -36,7 +38,9 @@ impl Child {
             }
             now
         };
-        for _ in 0..200 {
+        // It is slow, and everybody waits for it, so only CI lets it play for long.
+        let keys = if env::var_os("CI").is_some() { 200 } else { 50 };
+        for _ in 0..keys {
             let key = Key::ALL[self.pick(6) as usize];
             let now = wait(&mut shell, 10 * self.pick(40));
             shell.down(key, now);

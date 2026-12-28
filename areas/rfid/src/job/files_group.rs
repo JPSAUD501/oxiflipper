@@ -18,22 +18,20 @@ use crate::card::wrong;
 use crate::screen::Recordings;
 use crate::{Found, Half, Raw, Recording, Saved};
 
-/// Gives the card of a `.rfid` file, or which halves a recording has.
+/// Gives the card of a `.rfid` file.
 pub async fn open(path: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    if let Some(mut recording) = Recording::of(path) {
-        for (index, half) in Half::ALL.into_iter().enumerate() {
-            let file = recording.file(half);
-            recording.has[index] = match files.stat(place(file.as_str())?).await {
-                Ok(_) => true,
-                Err(Error::NotFound) => false,
-                Err(error) => return Err(error.into()),
-            };
-        }
-        tell.fact(Found::Recording(recording)).await;
-        return Ok(());
-    }
     let (card, password) = read_card(files, place(path)?).await?;
     tell.fact(Found::Card { card, password }).await;
+    Ok(())
+}
+
+/// Gives which halves a recording has, by the path of one of them.
+pub async fn open_recording(path: &str, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    let mut recording = Recording::of(path).ok_or(Trouble::Bad)?;
+    for (index, half) in Half::ALL.into_iter().enumerate() {
+        recording.has[index] = exists(files, recording.file(half).as_str()).await?;
+    }
+    tell.fact(Found::Recording(recording)).await;
     Ok(())
 }
 

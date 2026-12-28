@@ -77,6 +77,7 @@ pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
 impl<A: App, D: Door> App for Beside<A, D> {
     type Work = A::Work;
     type Found = A::Found;
+    type Picture = A::Picture;
 
     fn nature(&self) -> Nature {
         self.front(|visit| visit.nature()).unwrap_or_else(|| self.system.nature())
@@ -139,6 +140,10 @@ impl<A: App, D: Door> App for Beside<A, D> {
         let change = self.system.heard(work, told, device);
         // The person sees the app, and not the screen under it.
         if self.front(|_| ()).is_some() { Change::Stay } else { change }
+    }
+
+    fn place_for_picture(&mut self) -> Option<A::Picture> {
+        self.system.place_for_picture()
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {

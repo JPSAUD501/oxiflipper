@@ -11,6 +11,7 @@ use super::clock::Ticking;
 use crate::card::{Keeper, Socket};
 
 /// Who may ask for files at the same time. Whatever else wants some asks at the desk of one of these, when that is free.
+#[expect(dead_code, reason = "no area that is open has work")]
 pub struct Desks {
     /// The job of the screen that is on.
     pub front: OwnDesk,
@@ -27,12 +28,14 @@ pub struct Desks {
     pub image: OwnDesk,
     /// The app or the script that is open.
     pub guest: OwnDesk,
+    /// Who paired by Bluetooth, as other firmwares keep it on the card.
+    pub pairings: OwnDesk,
     /// What the device keeps for itself: favorites, the menu, themes, the record of a crash. It is the last one, and never
     /// refused.
     pub device: OwnDesk,
 }
 
-const COUNT: usize = 8;
+const COUNT: usize = 9;
 
 /// The desks as the one who answers sees them.
 pub type All = [&'static Desk; COUNT];
@@ -47,15 +50,15 @@ impl OwnDesk {
     }
 }
 
-/// There is one set of them, and only the first call gets it. They take 6 KB, so each is made where it stays.
+/// There is one set of them, and only the first call gets it. They take 2.3 KB, so each is made where it stays.
 #[inline(never)]
 pub fn desks() -> (Desks, All) {
     let places = defmt::unwrap!(cortex_m::singleton!(
         : [MaybeUninit<Desk>; COUNT] = [const { MaybeUninit::uninit() }; COUNT]
     ));
     let all: All = places.each_mut().map(|place| &*place.write(Desk::new()));
-    let [front, listening, asked, beacon, settings, image, guest, device] = all.map(OwnDesk);
-    (Desks { front, listening, asked, beacon, settings, image, guest, device }, all)
+    let [front, listening, asked, beacon, settings, image, guest, pairings, device] = all.map(OwnDesk);
+    (Desks { front, listening, asked, beacon, settings, image, guest, pairings, device }, all)
 }
 
 /// The card, for who does not ask at a desk. Who saves a file has it until that is whole, and nobody waits for that without

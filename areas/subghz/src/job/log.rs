@@ -7,7 +7,7 @@
 
 use oxiflipper_files::{Data, Line, Writer, parts};
 use oxiflipper_ports::Files;
-use oxiflipper_ports::codes::{BinRaw, Codes, Name, Radio, Saved, Signal, Strength, SubReader};
+use oxiflipper_ports::codes::{BinRaw, Codes, Lines, Name, Radio, Saved, Signal, Strength, SubReader, lines};
 use oxiflipper_storage::{Error, File};
 
 use super::{Tell, Trouble, card, place, read, report};
@@ -37,16 +37,14 @@ struct Beside {
 }
 
 impl Beside {
-    fn lines(&self) -> impl Iterator<Item = Line<'_>> {
-        [
+    fn lines(&self) -> Lines<'_> {
+        lines(&[
             Some(Line::Field(STRENGTH, Data::Signed(self.strength.into()))),
             Some(Line::Field(TIMES, Data::Number(self.times.into()))),
             Some(Line::Field(WHEN, Data::Number(self.when))),
             Some(Line::Field(IS_UNKNOWN, Data::Switch(self.is_unknown))),
             self.saved_as.as_ref().map(|name| Line::Field(SAVED_AS, Data::Text(name.as_str()))),
-        ]
-        .into_iter()
-        .flatten()
+        ])
     }
 
     fn read(slot: &[u8]) -> Self {
@@ -97,15 +95,9 @@ async fn slot(files: &mut Files<'_>, file: &mut File, at: u8, into: &mut [u8; SL
     Ok((count == SLOT && into[0] != 0).then(|| Beside::read(into)))
 }
 
-/// Writes one that is held into its slot. Without a strength or a name it keeps the one that is there. What did not come
-/// from the air has none.
-pub async fn keep(
-    files: &mut Files<'_>,
-    held: &mut Held,
-    at: u8,
-    strength: Option<Strength>,
-    saved_as: Option<&str>,
-) -> Result<(), Trouble> {
+/// Writes one that is held into its slot. Its strength, when it was not heard since, and its name, when there is none
+/// here, stay as they are there. What did not come from the air has no slot.
+pub async fn keep(files: &mut Files<'_>, held: &mut Held, at: u8, saved_as: Option<&str>) -> Result<(), Trouble> {
     if !held.is_of(at, Of::Air) {
         return Ok(());
     }
@@ -123,6 +115,7 @@ pub async fn keep(
         file
     };
     let mut text = [0; SLOT];
+    let strength = held.strength(at);
     let before = match strength {
         Some(_) if !held.is_saved(at) => None,
         _ => slot(files, &mut file, at, &mut text).await?,
@@ -137,13 +130,21 @@ pub async fn keep(
         saved_as: saved_as.and_then(name).or(before.saved_as),
         is_unknown: matches!(kept, Kept::Bits(_)),
     };
-    let length = match &kept {
-        Kept::Code(code) => Writer::new(radio.lines().chain(code.lines()).chain(beside.lines())).fill(&mut text),
+    let signal = match &kept {
+        Kept::Code(code) => code.lines(),
         Kept::Bits(_) => {
             card::write(files, place(UNKNOWN)?, &kept, &radio).await?.finish().await?;
-            Writer::new(radio.lines().chain(beside.lines())).fill(&mut text)
+            lines(&[])
         }
-        Kept::Report { report, when } => report::fill(report, (&radio, *when), beside.lines(), &mut text),
+        // It has a form of its own.
+        Kept::Report { .. } => lines(&[]),
+    };
+    let length = if let Kept::Report { report, when } = &kept {
+        report::fill(report, (&radio, *when), beside.lines(), &mut text)
+    } else {
+        let all: &mut dyn Iterator<Item = Line<'_>> =
+            &mut [radio.lines(), signal, beside.lines()].into_iter().flatten();
+        Writer::new(all).fill(&mut text)
     };
     match text.get_mut(length..) {
         Some([]) | None => text = [0; SLOT],
@@ -170,8 +171,7 @@ pub async fn join(files: &mut Files<'_>, held: &mut Held, into: u8, gone: u8) ->
     }
     let mut file = files.open(place(HEARD)?).await?;
     let name = slot(files, &mut file, gone, &mut [0; SLOT]).await?.and_then(|gone| gone.saved_as);
-    keep(files, held, into, None, name.as_ref().map(Name::as_str)).await?;
-    forget(files, held, gone).await
+    keep(files, held, into, name.as_ref().map(Name::as_str)).await
 }
 
 async fn open(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
@@ -217,7 +217,7 @@ pub async fn recall(
     }
     // Its bits come last, because each of the others is read into the same place.
     if let Some((at, beside)) = unknown
-        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) = read(files, UNKNOWN, held.bits()).await
+        && let Ok((Saved { radio, signal: Signal::BinRaw, .. }, _)) = read(files, place(UNKNOWN)?, held.bits()).await
         && let Some(moment) = beside.moment(&radio, held)
     {
         held.restore(at, None, &moment, beside.times, beside.saved_as.is_some());

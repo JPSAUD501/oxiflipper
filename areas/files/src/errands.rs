@@ -16,6 +16,11 @@ const FOR_GOOD: Both = Both("Delete for good?", "Apagar de vez?");
 
 pub struct Errands;
 
+/// `/ext/infrared` of all that is in there.
+fn area_of(folder: &str) -> &str {
+    folder.match_indices('/').nth(2).map_or(folder, |(at, _)| folder.split_at(at).0)
+}
+
 impl Files {
     fn back_from_folder(&mut self, kind: Kind) -> Step {
         let is_first = match &self.why {
@@ -314,11 +319,6 @@ impl Files {
         let question = Question { icon: Icon::Trash, thing: Name(thing), words: "", by: "", answers, selected };
         to.view("delete", &View::new(sight.say(title), Content::Question(question)));
     }
-}
-
-/// `/ext/infrared` of all that is in there.
-fn area_of(folder: &str) -> &str {
-    folder.match_indices('/').nth(2).map_or(folder, |(at, _)| folder.split_at(at).0)
 }
 
 /// What a list to pick from has rows for.

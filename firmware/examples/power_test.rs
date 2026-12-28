@@ -84,6 +84,8 @@ mod ports {
     pub mod clock;
     pub mod log;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/random.rs"]

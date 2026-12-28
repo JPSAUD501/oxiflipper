@@ -1,0 +1,65 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+/// One part, for whoever looks for its file.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub struct Listed {
+    /// The name on the card of its area.
+    pub area: &'static str,
+    /// Which part of that area it is.
+    pub number: u8,
+    pub file: &'static str,
+}
+
+impl Listed {
+    /// This part of the area with this name, or none when its code is in the flash.
+    pub fn of(area: &str, number: u8) -> Option<&'static Self> {
+        crate::LIST.iter().find(|part| part.area == area && part.number == number)
+    }
+}
+
+/// Makes everything about the parts from their one list.
+macro_rules! parts {
+    ($(
+        $area:ty, for<$p:lifetime> $ports:ty {
+            $($number:literal, $file:literal, |$job:ident| $does:expr;)+
+        }
+    )+) => {
+        $(
+            impl Works for $area {
+                type Ports<$p> = $ports;
+            }
+
+            $(
+                impl Part<$number> for $area {
+                    async fn perform($job: Job<'_, Self>) -> oxiflipper_ui::Ending {
+                        ended($does.await)
+                    }
+                }
+
+                #[cfg(feature = "code")]
+                #[allow(unsafe_code, reason = "a name can be there twice, and the linker says so")]
+                const _: () = {
+                    // `cargo modules` finds the parts by these names.
+                    #[unsafe(export_name = $file)]
+                    static HEAD: Head = Head::new::<$area, $number>();
+                };
+            )+
+
+            // The numbers are those of all parts of the area, from 0 on.
+            const _: () = {
+                let numbers = [$($number),+];
+                assert!(numbers.len() == <$area as oxiflipper_ui::Area>::PARTS as usize);
+                let mut at = 0;
+                while at < numbers.len() {
+                    assert!(numbers[at] as usize == at);
+                    at += 1;
+                }
+            };
+        )+
+
+        /// All parts that are on the card.
+        pub static LIST: &[Listed] = &[
+            $($(Listed { area: <$area as oxiflipper_ui::Area>::CARD.name, number: $number, file: $file },)+)+
+        ];
+    };
+}

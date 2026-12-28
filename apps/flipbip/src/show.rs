@@ -2,7 +2,7 @@
 
 use oxiflipper_design::{
     Action, Canvas, Content, Detail, Details, Fact, Icon, Line, List, Message, Name, Page, Picture, Progress, Question,
-    Row, Value, View,
+    Row, Value, View, cut,
 };
 use oxiflipper_kit::Language;
 
@@ -19,8 +19,12 @@ use crate::{
 type Show<'s> = &'s mut dyn FnMut(&View<'_>);
 type ShowRow<'s> = &'s mut dyn FnMut(Row<'_>);
 
-const fn message<'a>(icon: Icon, (heading, body): (&'a str, &'a str)) -> Content<'a> {
-    Content::Message(Message { picture: Picture::Icon(icon), heading, body, progress: None })
+const fn message<'a>(icon: Icon, (heading, body): (&'a str, &'a str)) -> Message<'a> {
+    Message { picture: Picture::Icon(icon), heading, body, progress: None }
+}
+
+fn show_message(title: &str, message: Message<'_>, action: Option<Action<'_>>, show: Show<'_>) {
+    show(&View { action, ..View::new(title, Content::Message(message)) });
 }
 
 /// One of a phrase, with its place in it, which counts from one.
@@ -31,7 +35,7 @@ fn numbered(at: usize, number: u16) -> Secret<16> {
         text.push(char::from(b'0' + digit).encode_utf8(&mut [0; 4]));
     }
     text.push("  ");
-    text.push(word(number));
+    text.push(word(number).as_str());
     text
 }
 
@@ -44,7 +48,7 @@ impl FlipBip {
         let words = WORDS.of(language);
         // A message that OK goes on from.
         let mut tell = |icon, told: Told, action| {
-            show(&View { action: Some(Action::press(action)), ..View::new(words.title, message(icon, told)) });
+            show_message(words.title, message(icon, told), Some(Action::press(action)), show);
         };
         match self.screen {
             Screen::Opening => show_list(words.title, 0, 0, &|_, _| {}, show),
@@ -57,13 +61,13 @@ impl FlipBip {
                 };
                 show_list(words.how_many, Size::ALL.len(), selected, &row, show);
             }
-            Screen::NoRandom(none) => show(&View::new(words.new, Content::Message(none.message(language)))),
+            Screen::NoRandom(none) => show_message(words.new, none.message(language), None, show),
             Screen::Die(size) => {
                 let [before, after] = words.die_body;
                 let rolls = crate::dice::Rolls::new(size).needed();
                 let body = Line::from_format(format_args!("{before}{rolls}{after}"));
-                let content = message(Icon::Game, (words.die, body.as_str()));
-                show(&View { action: Some(Action::press(words.begin)), ..View::new(words.with_die, content) });
+                let message = message(Icon::Game, (words.die, body.as_str()));
+                show_message(words.with_die, message, Some(Action::press(words.begin)), show);
             }
             Screen::Roll(face) => {
                 let rolls = &self.rolls;
@@ -93,9 +97,9 @@ impl FlipBip {
             Screen::Mismatch => tell(Icon::Warning, words.mismatch, words.see),
             Screen::Sure { doubt, selected } => self.show_doubt(doubt, selected, words, show),
             Screen::Saved => tell(Icon::Check, words.saved, words.go_on),
-            Screen::Broken => show(&View::new(words.title, message(Icon::Warning, words.broken))),
+            Screen::Broken => show_message(words.title, message(Icon::Warning, words.broken), None, show),
             Screen::Trouble { trouble, .. } => {
-                show(&View::new(words.title, Content::Message(trouble.message(language))));
+                show_message(words.title, trouble.message(language), None, show);
             }
             Screen::Working => {
                 if let Some(work) = &self.work {
@@ -123,8 +127,12 @@ impl FlipBip {
                 let action = Some(Action::press(words.go_on).commits());
                 show(&View { action, ..View::new(words.passphrase, Content::Page(page)) });
             }
-            Screen::OtherLetter => show(&View::new(words.passphrase, message(Icon::Warning, words.other_letter))),
-            Screen::TooLong => show(&View::new(words.passphrase, message(Icon::Warning, words.too_long))),
+            Screen::OtherLetter => {
+                show_message(words.passphrase, message(Icon::Warning, words.other_letter), None, show);
+            }
+            Screen::TooLong => {
+                show_message(words.passphrase, message(Icon::Warning, words.too_long), None, show);
+            }
             Screen::Safety => {
                 let page = Page::new(words.safety_text, &self.scroll);
                 show(&View::new(words.safety, Content::Page(page)));
@@ -153,8 +161,9 @@ impl FlipBip {
                 Entry::Coin(coin) => Row::new(coin.name(), open),
                 Entry::Words => Row::new(words.words, Action::press(words.see)),
                 Entry::Passphrase => {
-                    let state = if self.passphrase.is_empty() { words.off } else { words.on };
-                    Row::new(words.passphrase, Action::press(words.change)).detail(Detail::Text(state.into()))
+                    // A word beside it would have no room with the device held upright.
+                    let detail = if self.passphrase.is_empty() { Detail::None } else { Detail::Chosen(true) };
+                    Row::new(words.passphrase, Action::press(words.change)).detail(detail)
                 }
                 Entry::Save => Row::of(Action::press(words.save)),
                 Entry::Other(source) => {
@@ -176,9 +185,9 @@ impl FlipBip {
         let spell = &self.spell;
         let title = Line::from_format(format_args!("{} {}", words.word, at + 1));
         let row = |at: usize, show: ShowRow<'_>| match spell.choice(at) {
-            Choice::Word(number) => show(Row::new(word(number), Action::press(words.choose))),
+            Choice::Word(number) => show(Row::new(word(number).as_str(), Action::press(words.choose))),
             Choice::Letters(letters) => {
-                let more = Line::from_format(format_args!("{letters}…"));
+                let more = Line::from_format(format_args!("{}…", letters.as_str()));
                 show(Row::new(more.as_str(), Action::press(words.choose)).detail(Detail::More));
             }
         };
@@ -189,7 +198,9 @@ impl FlipBip {
         let count = self.draft.as_ref().map_or(0, |draft| draft.count);
         let ends = |phrase: &Phrase| {
             let (mut name, numbers) = (Secret::<20>::new(), phrase.words());
-            [word(numbers[0]), "-", word(numbers[numbers.len() - 1])].iter().for_each(|part| _ = name.push(part));
+            [word(numbers[0]).as_str(), "-", word(numbers[numbers.len() - 1]).as_str()]
+                .iter()
+                .for_each(|part| _ = name.push(part));
             name
         };
         let (title, name, icon, answers) = match doubt {
@@ -245,8 +256,7 @@ impl FlipBip {
                 // The same words without it have other addresses, and their codes would be in the same files.
                 let has_passphrase = !self.passphrase.is_empty();
                 let told = if has_passphrase { words.codes_saved_with_passphrase } else { words.codes_saved };
-                let content = message(Icon::Check, told);
-                show(&View::new(coin, content));
+                show_message(coin, message(Icon::Check, told), None, show);
             }
             Screen::Keys { selected } => {
                 let row = |at: usize, show: ShowRow<'_>| {
@@ -285,8 +295,10 @@ impl FlipBip {
                     None => {
                         let address = wallet.address(at);
                         let address = address.as_str();
-                        let (start, rest) = address.split_at(if address.starts_with("0x") { 6 } else { 4 });
-                        let (_, end) = rest.split_at(rest.len() - 4);
+                        let (start, rest) = address
+                            .split_at_checked(if address.starts_with("0x") { 6 } else { 4 })
+                            .unwrap_or((address, ""));
+                        let end = cut(rest, rest.len().saturating_sub(4)..);
                         let short = Line::from_format(format_args!("{start}…{end}"));
                         show(Row::new(short.as_str(), Action::press(words.open)));
                     }
@@ -339,5 +351,5 @@ fn show_work(work: &Work, has_passphrase: bool, words: &Words, show: Show<'_>) {
     let body = if has_passphrase { words.with_passphrase } else { words.without_passphrase };
     let progress = Some(Progress::Known(work.percent()));
     let message = Message { picture: Picture::Icon(Icon::Key), heading: words.working, body, progress };
-    show(&View::new(work.coin().name(), Content::Message(message)));
+    show_message(work.coin().name(), message, None, show);
 }

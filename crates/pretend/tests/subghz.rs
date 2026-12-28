@@ -10,8 +10,8 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_subghz::{
     Celsius, Changes, Chosen, Counter, Course, Finding, Found, Gist, Given, Hearing, Held, How, Kind,
     Learning as Lesson, ListEdit, Listening, Model, Modulation, Numbers, Opened, Origin, Recording, Repeating, Repeats,
-    Report, Reports, Sending, Serial, Setting, Tables, Tools, Wants, Watching, What, WhenFull, Where, Which, Work,
-    work,
+    Report, Reports, Sending, Serial, Setting, Subghz, Tables, Tools, Wants, Watching, What, WhenFull, Where, Which,
+    Work, does, work,
 };
 use oxiflipper_design::Line;
 use oxiflipper_ears::Listener;
@@ -24,7 +24,7 @@ use oxiflipper_subghz::{
     BinRaw, Cipher, Code, Codes, Engine, Extra, Key, Learning, Maker, MakerKey, Name, New, Owner, Pace, Protocol,
     Remote, Saying, Secret, Selection, Signal, Step, Strength, SubReader,
 };
-use oxiflipper_ui::Language;
+use oxiflipper_ui::{Area as _, Language};
 use oxiflipper_weather::Sensor;
 
 const SETTING: Setting = Setting {
@@ -69,6 +69,8 @@ struct Room {
     jobs: Runner<Work, Found, 4>,
     desks: [Desk; 2],
     result: Cell<Option<Result<(), ProblemCode>>>,
+    /// The part whose code does the next work, when that is not the one of [`part_of`].
+    part: Cell<Option<u8>>,
 }
 
 struct Stage<'r> {
@@ -79,7 +81,13 @@ struct Stage<'r> {
 
 impl Room {
     fn new() -> Self {
-        Self { device: Device::new(), jobs: Runner::new(), desks: [Desk::new(), Desk::new()], result: Cell::new(None) }
+        Self {
+            device: Device::new(),
+            jobs: Runner::new(),
+            desks: [Desk::new(), Desk::new()],
+            result: Cell::new(None),
+            part: Cell::new(None),
+        }
     }
 
     async fn work(&self) {
@@ -101,10 +109,30 @@ impl Room {
                 language: Language::English,
                 change: &|| changes.take(),
             };
+            let part = self.part.take().unwrap_or_else(|| part_of(&asked));
             let (stop, tell) = (running.stop(), running.tell::<Found>());
-            self.result.set(running.run(&self.device.clock, || work(&asked, tools, &mut held, stop, &tell)).await);
+            self.result
+                .set(running.run(&self.device.clock, || work(part, &asked, tools, &mut held, stop, &tell)).await);
         }
     }
+}
+
+/// One whose screens open over the list, and that listens meanwhile.
+fn part_over_the_list() -> u8 {
+    let settle = Work::Settle { saves_all: false };
+    (0..Subghz::PARTS).find(|part| does(*part, &LISTEN) && !does(*part, &settle)).expect("there is one")
+}
+
+/// The part of the area that does it. For a program that is one of the last, with more to say.
+fn part_of(work: &Work) -> u8 {
+    let is_asked = matches!(
+        work,
+        Work::Listen(Listening { ends_with_first: true, .. })
+            | Work::Decode { opens: Some(_), .. }
+            | Work::Watch(Watching { seconds: Some(_), .. })
+    );
+    let mut parts = (0..Subghz::PARTS).filter(|part| does(*part, work));
+    if is_asked { parts.next_back() } else { parts.next() }.expect("one of them does it")
 }
 
 impl<'r> Stage<'r> {
@@ -112,7 +140,13 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&room.desks[0], &room.desks[1]], &room.device.clock).await
+            serve(
+                async || storage.borrow_mut(),
+                &[&room.desks[0], &room.desks[1]],
+                Box::leak(Box::default()),
+                &room.device.clock,
+            )
+            .await
         });
         tasks.add(async { Slot::new(&room.desks[1]).mount().await.expect("a card") });
         tasks.settle();
@@ -619,6 +653,42 @@ fn the_text_of_a_page_is_there_in_the_list_in_its_file_and_the_next_time() {
         let path = Line::of(&format!("/ext/subghz/{name}.sub"));
         assert_eq!(report(&stage.does(Work::Open { what: What::File(path) }).1), report(before));
     }
+}
+
+#[test]
+fn what_is_heard_over_the_list_comes_to_the_card_when_the_list_is_back() {
+    let room = Room::new();
+    let mut stage = Stage::new(&room);
+    stage.start(LISTEN);
+    stage.give(&pressed(&remote(7)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!(stage.does(save(What::Heard(heard.at), "Gate")).0, Ok(()));
+
+    // Nobody knows its name yet.
+    drop(stage);
+    let mut stage = Stage::new(&room);
+    room.part.set(Some(part_over_the_list()));
+    stage.start(LISTEN);
+    stage.give(&pressed(&remote(8)));
+    let found = stage.stop(Why::Person);
+    let [Found::Heard(heard)] = &found[..] else { panic!("{found:?}") };
+    let named = Found::Named { at: heard.at, name: Line::of("Gate") };
+    assert_eq!(stage.does(Work::Settle { saves_all: false }), (Ok(()), vec![named]));
+
+    room.part.set(Some(part_over_the_list()));
+    stage.start(LISTEN);
+    let pace = Extra::Pace(Pace { pulse: 350, guard: Some(30) });
+    stage.give(&pressed(&Code::new(Protocol::Princeton, 24, 0x12_3456).expect("it fits").with(pace)));
+    stage.stop(Why::Person);
+    // To listen again does the same.
+    stage.start(LISTEN);
+    stage.stop(Why::Person);
+    drop(stage);
+    let (_, found) = Stage::new(&room).does(Work::Recall);
+    let [Found::Heard(gate), Found::Heard(bell)] = &found[..] else { panic!("{found:?}") };
+    assert_eq!((gate.is_saved, bell.is_saved), (true, false));
+    assert!(matches!(bell.gist, Gist::Remote { protocol: Protocol::Princeton, .. }), "{bell:?}");
 }
 
 #[test]

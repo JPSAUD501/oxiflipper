@@ -3,8 +3,8 @@
 use std::cell::Cell;
 
 use oxiflipper_design::{
-    Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Frame, Icon, Key, Keyboard, LONGEST, Line,
-    List, Meaning, Message, Moment, Name, Picture, Progress, Row, Signal, Touch, Turn, Typing, View, free_name,
+    Action, Alphabet, Canvas, Commands, Content, Detail, Dial, Dialing, Frame, Icon, Key, Keyboard, LONGEST, Label,
+    Line, List, Meaning, Message, Moment, Name, Picture, Progress, Row, Signal, Touch, Turn, Typing, View, free_name,
     is_same_name, leap, within,
 };
 use oxiflipper_kit::{
@@ -91,6 +91,11 @@ struct Folder {
     ends: Vec<&'static str>,
     /// Those that are open under it. Each has the row that was chosen in the one before.
     above: Vec<(Line, usize)>,
+    /// The one that the app asked with. The others have their own name over them.
+    first: Line,
+    /// Where it is on the card, when there is nothing in it.
+    place: String,
+    says_place: bool,
     found: Result<Inside, Trouble>,
     selected: usize,
     /// None is that one file is the answer.
@@ -135,6 +140,8 @@ struct Words {
     no_time: &'static str,
     open: &'static str,
     nothing: &'static str,
+    where_to: &'static str,
+    on_card: &'static str,
     not_shown: &'static str,
     hand_over: &'static str,
     choose: &'static str,
@@ -157,6 +164,8 @@ const WORDS: Both<Words> = Both {
         no_time: "No such time",
         open: "Open",
         nothing: "Nothing here yet",
+        where_to: "Where",
+        on_card: "On the SD card",
         not_shown: "Not shown",
         hand_over: "Use",
         choose: "Choose",
@@ -177,6 +186,8 @@ const WORDS: Both<Words> = Both {
         no_time: "Essa hora não existe",
         open: "Abrir",
         nothing: "Nada aqui ainda",
+        where_to: "Onde",
+        on_card: "No cartão SD",
         not_shown: "Ocultos",
         hand_over: "Usar",
         choose: "Escolher",
@@ -341,7 +352,11 @@ impl Host {
             let _ = world.slot.rename(&format!("/ext/{from}"), to);
         }
         world.chosen = file.map(|file| file_named(file, "", None).expect("its name is too long"));
-        let app = world.lend(true, |with| Box::new(A::open(file, with)));
+        let app = world.lend(true, |with| {
+            let mut app = Box::new(A::open(file, with));
+            app.opened(file, with);
+            app
+        });
         let (is_covered, unheard) = (Cell::new(false), Cell::new(None));
         Self { app, world, asking: None, is_refused: false, has_left: false, is_covered, unheard, felt: 0, next: None }
     }
@@ -592,7 +607,16 @@ impl Host {
                         assert!(*longest <= Ask::LONGEST, "nobody can type this");
                         Way::keyboard(Keyboard::new(Alphabet::Name, *longest).or_nothing(), text.as_str())
                     }
-                    Ask::Name { name, .. } => Way::keyboard(Keyboard::new(Alphabet::Name, LONGEST), name.as_str()),
+                    Ask::Name { name, own, .. } => {
+                        let new = Keyboard::new(Alphabet::Name, LONGEST);
+                        // What is new comes with a name to be taken as it is, and what is there with one to change.
+                        let is_new = own.as_ref().is_none_or(|own| own.as_str().ends_with('/'));
+                        if is_new {
+                            Way::Keyboard(Box::new(new.with_suggestion(name.as_str())), Refused::Taken)
+                        } else {
+                            Way::keyboard(new, name.as_str())
+                        }
+                    }
                     Ask::File { ends, .. } => {
                         let ends = if ends.is_empty() { Vec::new() } else { vec![*ends] };
                         Way::Files(Folder::open(&mut self.world, "", ends, None))
@@ -642,7 +666,7 @@ impl Host {
 
     /// Whether the picture says that this touch makes the device act on something else.
     fn meaning(&self, touch: Touch, is_ok: bool) -> Option<Meaning> {
-        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        let key = touch.key()?;
         // The shell already waited for a long name to go by.
         let moment = Moment { age: 1_000_000, ..Moment::default() };
         let mut frame = Frame::new();
@@ -754,11 +778,22 @@ impl Host {
                 let (count, files) =
                     folder.found.as_ref().map_or((0, &[][..]), |inside| (inside.rows(), &inside.files));
                 let shown = if touch == Touch::Press(Key::Back) {
+                    if core::mem::take(&mut folder.says_place) {
+                        self.asking = Some(asking);
+                        return Shown::Returned;
+                    }
                     if folder.above.is_empty() {
                         return self.answer(Answer::Nothing);
                     }
                     folder.go_up(&mut self.world);
                     Shown::Returned
+                } else if folder.is_empty() {
+                    if touch != Touch::Press(Key::Down) || folder.says_place || folder.place.is_empty() {
+                        self.asking = Some(asking);
+                        return Shown::Stay;
+                    }
+                    folder.says_place = true;
+                    Shown::Opened
                 } else if let Some(chosen) = files.get(within(folder.selected, count)).filter(|_| is_ok) {
                     let path = chosen.path.clone();
                     if let Some(picks) = folder.picks.as_mut().filter(|_| !chosen.is_folder) {
@@ -816,6 +851,16 @@ impl Folder {
         usize::from(self.picks.as_ref().is_some_and(|picks| has_files || !picks.files.is_empty()))
     }
 
+    /// Nothing that can be chosen, and nothing to say about what is there.
+    fn is_empty(&self) -> bool {
+        self.found.is_ok() && self.rows() == 0
+    }
+
+    /// The one that is open.
+    fn path(&self) -> &str {
+        self.above.last().map_or(self.top, |(path, _)| path.as_str())
+    }
+
     fn rows(&self) -> usize {
         self.first_rows() + self.found.as_ref().map_or(0, Inside::rows)
     }
@@ -833,9 +878,18 @@ impl Folder {
             Err(Trouble::Gone) => Ok(Inside::default()),
             found => found,
         };
-        let mut folder = Self { top, ends, above: Vec::new(), found, selected: 0, picks: None };
-        let Some(at) = at else { return folder };
-        while let Some((row, found)) = folder.find(at.as_str()) {
+        let mut folder = Self {
+            top,
+            ends,
+            above: Vec::new(),
+            first: Line::default(),
+            place: world.slot.place(top),
+            says_place: false,
+            found,
+            selected: 0,
+            picks: None,
+        };
+        while let Some((row, found)) = at.and_then(|at| folder.find(at.as_str())) {
             let (path, is_folder) = (found.path.clone(), found.is_folder);
             folder.selected = row;
             if !is_folder {
@@ -843,6 +897,7 @@ impl Folder {
             }
             folder.go_down(world, path);
         }
+        folder.first = Line::from_format(format_args!("{}", folder.path()));
         folder
     }
 
@@ -858,13 +913,15 @@ impl Folder {
 
     fn go_down(&mut self, world: &mut World, path: Line) {
         self.found = world.files(path.as_str(), &self.ends);
+        self.place = world.slot.place(path.as_str());
         self.above.push((path, std::mem::take(&mut self.selected)));
     }
 
     fn go_up(&mut self, world: &mut World) {
         let Some((_, selected)) = self.above.pop() else { return };
-        let path = self.above.last().map_or(self.top, |(path, _)| path.as_str());
-        (self.found, self.selected) = (world.files(path, &self.ends), selected);
+        let path = self.path();
+        let (found, place) = (world.files(path, &self.ends), world.slot.place(path));
+        (self.found, self.selected, self.place) = (found, selected, place);
         if let Some(picks) = &mut self.picks {
             picks.is_on_first = false;
         }
@@ -987,13 +1044,23 @@ impl Asking {
                         None => row,
                     });
                 };
-                let empty = Message { picture: Picture::Dolphin, heading: words.nothing, body: empty, progress: None };
-                let content =
-                    Content::List(List { count: folder.rows(), selected: folder.row(), row: &row, empty: Some(empty) });
-                return match above.last() {
-                    Some((path, _)) => to.view("files", &View::new(Name(name_of(path.as_str(), "")), content)),
-                    None => to.view("files", &View::new(title, content)),
+                let has_own_name = folder.path() != folder.first.as_str();
+                let title = match above.last().filter(|_| has_own_name) {
+                    Some((path, _)) => Name(name_of(path.as_str(), "")).into(),
+                    None => Label::from(title),
                 };
+                if folder.is_empty() {
+                    let (picture, place) = (Picture::Icon(Icon::Folder), folder.place.as_str());
+                    let message = if folder.says_place {
+                        Message { picture, heading: words.on_card, body: place, progress: None }
+                    } else {
+                        Message { picture: Picture::Dolphin, heading: words.nothing, body: empty, progress: None }
+                    };
+                    let more = (!folder.says_place && !place.is_empty()).then_some(words.where_to);
+                    return to.view("files", &View { more, ..View::new(title, Content::Message(message)) });
+                }
+                let list = List { count: folder.rows(), selected: folder.row(), row: &row, empty: None };
+                return to.view("files", &View::new(title, Content::List(list)));
             }
             Way::Typing(work) => {
                 let (icon, wait) = match work.through {
@@ -1041,6 +1108,7 @@ impl Asking {
 impl Screen for Host {
     type Work = NoWork;
     type Found = NoWork;
+    type Picture = &'static mut oxiflipper_ui::LentPicture;
 
     fn work(&self) -> Option<NoWork> {
         None

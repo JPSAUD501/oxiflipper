@@ -6,7 +6,7 @@ use oxiflipper_stays::Stays;
 use crate::checksum;
 
 /// A place on Earth, in degrees. North and east are positive.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Stays)]
 pub struct Position {
     pub latitude: Decimal,
     pub longitude: Decimal,

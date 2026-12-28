@@ -36,6 +36,8 @@ use oxiflipper_signal::{Carrier, Level, Pulse};
 use oxiflipper_subghz::{Preset, SILENCE};
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/bluetooth.rs"]
@@ -76,6 +78,8 @@ mod ports {
 mod platform {
     pub mod region;
 }
+#[path = "../src/placed.rs"]
+mod placed;
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]

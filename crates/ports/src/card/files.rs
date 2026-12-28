@@ -239,12 +239,28 @@ async fn read(card: &dyn Card, file: &mut File, at: u64, into: &mut [u8]) -> Res
     Ok(done)
 }
 
+/// Only this little is there again for each thing that somebody looks for in a file.
 async fn read_text<T>(
     card: &dyn Card,
     file: &mut File,
     from: text::Place,
     mut each: impl FnMut(Part<'_>) -> ControlFlow<T>,
 ) -> Result<ControlFlow<T>, Error> {
+    let mut flow = ControlFlow::Continue(());
+    let mut one = |part: Part<'_>| {
+        flow = each(part);
+        if flow.is_break() { ControlFlow::Break(()) } else { ControlFlow::Continue(()) }
+    };
+    read_parts(card, file, from, &mut one).await?;
+    Ok(flow)
+}
+
+async fn read_parts(
+    card: &dyn Card,
+    file: &mut File,
+    from: text::Place,
+    each: &mut dyn FnMut(Part<'_>) -> ControlFlow<()>,
+) -> Result<(), Error> {
     let mut reader = Reader::<256>::at(from);
     let mut at = u64::from(from.offset);
     loop {
@@ -260,10 +276,12 @@ async fn read_text<T>(
             return Err(MIXED_UP);
         };
         if flow.is_break() {
-            return Ok(flow);
+            return Ok(());
         }
         if count == 0 {
-            return Ok(reader.finish().map_or(ControlFlow::Continue(()), each));
+            // It is the last one, whatever comes of it.
+            let _ = reader.finish().map(each);
+            return Ok(());
         }
         at += count as u64;
     }
@@ -314,10 +332,15 @@ impl Saving<'_> {
 
     pub async fn write_text<'a>(&mut self, lines: impl IntoIterator<Item = Line<'a>>) -> Result<(), Error> {
         let mut writer = Writer::new(lines);
+        self.write_filled(&mut |room| writer.fill(room)).await
+    }
+
+    /// It ends with the first room that is not full.
+    async fn write_filled(&mut self, with: &mut dyn FnMut(&mut [u8]) -> usize) -> Result<(), Error> {
         loop {
             let mut count = 0;
             let mut fill = |room: &mut [u8]| {
-                count = writer.fill(room);
+                count = with(room);
                 count
             };
             wait(self.card, Ask::Append(&mut fill)).await?;

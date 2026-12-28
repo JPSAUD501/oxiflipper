@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Tell;
-use oxiflipper_area_rfid::{Found, Ports, Work};
+use oxiflipper_area_rfid::{self as area, Found, Ports, Work};
 use oxiflipper_ports::{Files, Random, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Permit;
@@ -26,9 +26,10 @@ pub struct Lent<'t> {
     pub permit: Option<&'t Permit>,
 }
 
-/// Does one work of the area, from the moment that it is its turn. The field is off and all rests again when this is
-/// dropped.
+/// Does one work of the area with the code of this part, from the moment that it is its turn. The field is off and all
+/// rests again when this is dropped.
 pub async fn work(
+    part: u8,
     work: &Work,
     lent: Lent<'_>,
     shared: &'static Shared,
@@ -58,5 +59,9 @@ pub async fn work(
     );
     let Lent { files, random, permit } = lent;
     let ports = Ports { files, coil: &mut coil, clock: &Ticking, random, permit };
-    oxiflipper_area_rfid::work(work, ports, stop, tell).await
+    match part {
+        0 => area::work(work, ports, stop, tell).await,
+        1 => area::work_copying(work, ports, stop, tell).await,
+        _ => area::work_tools(work, ports, stop, tell).await,
+    }
 }
