@@ -2,7 +2,7 @@
 
 //! An app that ends by itself, what opens after it, what comes with it, and what it leaves in the log.
 
-mod common;
+use crate::common;
 
 use core::fmt;
 

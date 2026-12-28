@@ -2,9 +2,7 @@
 
 //! A signal that is made while it goes out, by infrared and by radio, and what a radio says before and beside it.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{
