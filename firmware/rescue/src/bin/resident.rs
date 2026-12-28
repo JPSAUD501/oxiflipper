@@ -18,6 +18,7 @@ use oxiflipper_rescue::{
     Disk, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, find_updater, finish, start,
 };
 use oxiflipper_storage::sd::Card;
+use stm32_metapac::FLASH;
 
 type Room = &'static mut [u8; LARGEST_UPDATER];
 
@@ -25,6 +26,10 @@ type Room = &'static mut [u8; LARGEST_UPDATER];
 fn main() -> ! {
     // The reset left them open, and the rest takes a millisecond and more.
     pins::hold();
+    // The chip looks only when it gets power whether its flash is empty. When that was in the middle of an update, and a
+    // computer wrote the firmware since, it would still go to ST's bootloader at each reset (**Read** in
+    // `HAL_FLASHEx_ForceFlashEmpty` of ST's driver).
+    FLASH.acr().modify(|w| w.set_empty(false));
     radios::stop();
     let mode = kept::take_mode();
     if mode == Mode::Rom {
