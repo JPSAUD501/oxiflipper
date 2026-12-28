@@ -196,31 +196,23 @@ fn choose<B: Blocks>(
         }
         Ok(is_ours)
     };
-    let asked = named(files, folder).transpose();
-    // The firmware is whole, and what the person asked for since then goes before the files that it still misses.
-    if let (State::Files(begun), Some(Ok(asked))) = (state, &asked)
-        && begun != asked
-        && look(files, asked).is_ok()
-    {
-        return Ok(*asked);
-    }
+    let begun = if let State::Writing(path) | State::Files(path) = state { Some(path) } else { None };
+    let named = named(files, folder);
+    let asked = named.as_ref().ok().and_then(Option::as_ref).filter(|asked| begun != Some(*asked));
+    // With a whole firmware, what the person asked for since then goes before the files that it still misses.
+    let order = if let State::Files(_) = state { [asked, begun] } else { [begun, asked] };
     let mut problem = None;
-    if let State::Writing(path) | State::Files(path) = state {
+    for path in order.into_iter().flatten() {
         match look(files, path) {
             Ok(_) => return Ok(*path),
-            // Only the files are missing.
-            Err(problem) if !is_gone => return Err(problem),
-            Err(other) => problem = Some(other),
-        }
-    }
-    if let Some(asked) = asked {
-        match asked.and_then(|path| look(files, &path).map(|_| path)) {
-            Ok(path) => return Ok(path),
-            // The person asked for one, and gets to know what is wrong with it, or that nobody can tell which it was.
-            // Any other is only for a device that has nothing to start.
-            Err(problem) if !is_gone => return Err(problem),
             Err(other) => problem = problem.or(Some(other)),
         }
+    }
+    // The person gets to know what is wrong with it, or that nobody can tell which it was. Any other package is only for a
+    // device that has nothing to start.
+    problem = problem.or(named.as_ref().err().copied());
+    if let Some(problem) = problem.filter(|_| !is_gone) {
+        return Err(problem);
     }
     // What was tried and did not work comes last.
     let tried = if let State::Trying(path) = state { Some(path) } else { None };
