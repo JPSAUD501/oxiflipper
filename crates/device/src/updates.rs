@@ -29,7 +29,17 @@ pub enum Work {
     Restore,
 }
 
-const LIST: List = List::These(&[Command::new(
+impl Work {
+    pub const fn effect(self) -> Effect {
+        match self {
+            Self::Check => Effect::Critical,
+            Self::Backup => Effect::Changes,
+            Self::Restore => Effect::Replaces,
+        }
+    }
+}
+
+pub const LIST: List = List::These(&[Command::new(
     "update",
     "<install|backup|restore> <path>",
     "Installs a firmware, or copies the settings",
@@ -81,11 +91,7 @@ impl<U: Updates> Commands for UpdateCommands<U> {
     }
 
     fn effect(run: &Run) -> Effect {
-        match run.work {
-            Work::Check => Effect::Critical,
-            Work::Backup => Effect::Changes,
-            Work::Restore => Effect::Replaces,
-        }
+        run.work.effect()
     }
 
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {

@@ -17,7 +17,7 @@ use embassy_futures::{
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, pipe::Pipe, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_console::{Effect, Greeting, Shell, Trust, Work};
-use oxiflipper_device::{AboutCommands, DeviceCommands, FileCommands, updates::UpdateCommands};
+use oxiflipper_device::{AboutCommands, DeviceCommands, FileCommands};
 use oxiflipper_link::Program;
 use oxiflipper_operations::{Caller, Calls};
 use oxiflipper_programs::{Typist, Wants};
@@ -33,7 +33,7 @@ use crate::{
     },
     ports::{
         device::{Asked, Files, Own},
-        updating::Updating,
+        offer::Offer,
     },
     usb::{self, Serial},
 };
@@ -44,10 +44,8 @@ const LAST_WORDS: Duration = Duration::from_millis(100);
 const GREETING: Greeting = Greeting { drawing: "", firmware: concat!("Oxiflipper ", env!("CARGO_PKG_VERSION")) };
 
 /// All that a person can type. Two that are joined are one again.
-type Commands = (
-    ((FileCommands<&'static Files>, DeviceCommands<Asked>), Caller<'static>),
-    (AboutCommands<Asked, &'static Files>, UpdateCommands<&'static Updating>),
-);
+type Commands =
+    (((FileCommands<&'static Files>, DeviceCommands<Asked>), Caller<'static>), AboutCommands<Asked, &'static Files>);
 
 /// All the buffers of a [`Console`], which are too large for a stack. A new one has nothing in it.
 pub struct Memory {
@@ -69,7 +67,7 @@ pub struct Doors {
     pub own: &'static Own,
     pub files: &'static Files,
     /// It asks the person about a package itself, and [`Console::allow`] is no answer to that.
-    pub updating: &'static Updating,
+    pub offer: &'static Offer,
     /// The commands that are on the card.
     pub calls: &'static Calls,
 }
@@ -77,7 +75,7 @@ pub struct Doors {
 pub struct Console {
     calls: &'static Calls,
     own: &'static Own,
-    updating: &'static Updating,
+    offer: &'static Offer,
     sessions: &'static Sessions,
     /// Until [`Console::run`] has it.
     talk: Cell<Option<Talk>>,
@@ -167,10 +165,10 @@ impl Drop for Left<'_> {
 
 impl Console {
     pub fn new(memory: &'static mut Memory, doors: Doors, sessions: &'static Sessions) -> Self {
-        let Doors { own, files, updating, calls } = doors;
+        let Doors { own, files, offer, calls } = doors;
         let commands = (
             ((FileCommands::new(files), DeviceCommands::new(Asked(own))), Caller::new(calls)),
-            (AboutCommands::new(Asked(own), files), UpdateCommands::new(updating)),
+            AboutCommands::new(Asked(own), files),
         );
         let talk = Talk {
             shell: memory.shell.write(Shell::new()),
@@ -184,7 +182,7 @@ impl Console {
         Self {
             calls,
             own,
-            updating,
+            offer,
             sessions,
             talk: Cell::new(Some(talk)),
             came: &memory.came,
@@ -476,7 +474,7 @@ impl Console {
     }
 
     fn tell(&self, typist: Typist) {
-        let offers = self.updating.asks();
+        let offers = self.offer.is_shown();
         // The command looks for how it ended again and again, so a package is seen soon.
         if self.typist.replace(typist) != typist || self.offers.replace(offers) != offers {
             self.sessions.is_new();

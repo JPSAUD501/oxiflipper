@@ -3878,6 +3878,7 @@ dependencies = [
  "oxiflipper-infrared",
  "oxiflipper-iso15693",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-protocol",
@@ -3888,6 +3889,8 @@ dependencies = [
  "oxiflipper-tags",
  "oxiflipper-ui",
  "oxiflipper-ultralight",
+ "oxiflipper-update",
+ "oxiflipper-updating",
 ]
 
 [[package]]

@@ -6,9 +6,7 @@
 //! Nothing here writes to the flash. The updater does that, after the device ended as it always does.
 
 use oxiflipper_modules::Listed;
-use oxiflipper_packages::{
-    Last, OnCard, Own, Place, Ports, Settings, Stayed, Weighed, Yes, hand_over, told, untold, weigh,
-};
+use oxiflipper_packages::{Last, OnCard, Own, Ports, Settings, told, untold};
 use oxiflipper_ports::Card;
 use oxiflipper_rescue::{Journal, Page, Torn};
 use oxiflipper_storage::Error;
@@ -25,15 +23,6 @@ pub struct Updates {
     /// The parts of this firmware that are on the card, as its image lists them. There is none while all of it is in the
     /// flash.
     parts: &'static [Listed],
-}
-
-/// Why nobody knows whether a package is good.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Unweighed {
-    /// The card is not read any more, or there is no package.
-    Card(Error),
-    /// Something else has the 37 KB that this needs.
-    NoMemory,
 }
 
 impl Updates {
@@ -61,17 +50,6 @@ impl Updates {
     /// The 37 KB to read a package or a copy of the settings. None while something else has the memory.
     pub fn space(&self) -> Option<Kept<Workspace>> {
         Kept::new(self.arena, || const { Workspace::new() })
-    }
-
-    /// Reads all of a package, and writes nothing. It tells how many kilobytes it read, and of how many.
-    pub async fn weigh(&self, card: &dyn Card, place: &Place, tell: &dyn Fn(u32, u32)) -> Result<Weighed, Unweighed> {
-        let mut work = self.space().ok_or(Unweighed::NoMemory)?;
-        weigh(&mut OnCard::new(card, Some(tell)), self.ports(card), place, &mut work).await.map_err(Unweighed::Card)
-    }
-
-    /// Leaves the word for the updater, ends the device and starts it. It only comes back when that did not begin.
-    pub async fn hand_over(&self, card: &dyn Card, weighed: &Weighed, yes: Yes<'_>) -> Stayed {
-        hand_over(self.ports(card), weighed, yes).await
     }
 
     /// How the last update ended, when nobody told the person yet, and whether the store lost something of theirs.

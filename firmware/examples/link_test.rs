@@ -38,7 +38,7 @@ use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_card::State;
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_device::Move;
-use oxiflipper_operations::{Calls, Host as Lends};
+use oxiflipper_operations::{Calls, Host as Lends, Unpacking};
 use oxiflipper_packages::Own as Chosens;
 use oxiflipper_parts::{
     identity::{Identity, Panel},
@@ -142,15 +142,14 @@ mod ports {
     pub mod machine;
     pub mod makers;
     pub mod near;
+    pub mod offer;
     pub mod pins;
     pub mod power;
     pub mod radio;
     pub mod random;
     pub mod store;
     pub mod tester;
-    pub mod unpacking;
     pub mod update;
-    pub mod updating;
     pub mod wires;
 }
 #[path = "../src/power.rs"]
@@ -220,10 +219,10 @@ use ports::{
     files::{Desks, OwnDesk},
     links::Everybody,
     machine::{self, Machine},
+    offer::Offer,
     store::{self, Store},
     tester::Tester,
     update::Updates,
-    updating::{self, Updating},
 };
 use radios::outside::Select;
 use rooms::{Rooms, Shelves};
@@ -422,12 +421,14 @@ async fn begin(parts: Parts) {
         : Machine = Machine::new(*identity, store, keeper, shared.bluetooth, arena, shared)
     ));
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
-    let updating: &Updating = defmt::unwrap!(cortex_m::singleton!(: Updating = Updating::new(
-            Updates::new(machine, Chosens { store, chosen: &Settled }, arena, &[]), arena)));
-    tasks.spawn(defmt::unwrap!(updating::run(updating, asked)));
+    let updates: &Updates = defmt::unwrap!(cortex_m::singleton!(
+        : Updates = Updates::new(machine, Chosens { store, chosen: &Settled }, arena, &[])
+    ));
+    let offer: &Offer = defmt::unwrap!(cortex_m::singleton!(: Offer = Offer::new()));
 
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));
-    let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity, arena)));
+    let unpacking: &Unpacking = defmt::unwrap!(cortex_m::singleton!(: Unpacking = Unpacking::new()));
+    let files: &Files = defmt::unwrap!(cortex_m::singleton!(: Files = Files::new(keeper, identity, unpacking)));
     let shelves = Shelves::start(arena, &made::MANIFEST);
     tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
     let calls: &Calls = defmt::unwrap!(cortex_m::singleton!(: Calls = Calls::new()));
@@ -443,6 +444,8 @@ async fn begin(parts: Parts) {
         tester: Tester::new(roles),
         identity,
         law: country.law(),
+        updates,
+        offer,
         choices: &|| Choices {
             antenna: Antenna::Inside,
             module: Select::Pin4 { has_amplifier: false },
@@ -452,7 +455,8 @@ async fn begin(parts: Parts) {
     };
     tasks.spawn(defmt::unwrap!(platform::commands::run(code, drivers)));
     tasks.spawn(defmt::unwrap!(platform::commands::keep_pins(calls, shared)));
-    let doors = Doors { own, files, updating, calls };
+    tasks.spawn(defmt::unwrap!(platform::commands::take_apart(code, unpacking, asked)));
+    let doors = Doors { own, files, offer, calls };
     let Programs { sessions, console } = programs(doors, shared, arena, store);
     let users: &Users = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
     tasks.spawn(defmt::unwrap!(plug::run(users)));
@@ -476,7 +480,7 @@ async fn begin(parts: Parts) {
         jobs,
         sessions,
         console,
-        updating,
+        offer,
         taken: None,
         arena,
         store,
@@ -671,7 +675,7 @@ struct People {
     jobs: &'static Jobs,
     sessions: &'static Sessions,
     console: &'static Console,
-    updating: &'static Updating,
+    offer: &'static Offer,
     /// This key was for the package, and the shell does not hear of it.
     taken: Option<Key>,
     arena: &'static Arena,
@@ -732,11 +736,11 @@ impl People {
             REPORT.presses.fetch_add(1, Relaxed);
             log::say!(Level::Info, "screen", "{key:?} went down");
         }
-        if is_down && self.updating.asks() {
+        if is_down && self.offer.is_shown() {
             self.taken = Some(key);
             match key {
-                Key::Ok => self.updating.agree(&Pressed, Reader::default()),
-                _ => self.updating.refuse(),
+                Key::Ok => self.offer.agree(&Pressed, Reader::default()),
+                _ => self.offer.refuse(),
             }
         }
         match (is_down, key) {
@@ -758,7 +762,7 @@ impl People {
         let typist = self.console.typist();
         let is_asking = self.shell.look(0).lend(|screen| screen.says == ScreenSays::Asking);
         let question = match () {
-            () if self.updating.asks() => 3,
+            () if self.offer.is_shown() => 3,
             () if !is_asking => 0,
             () if typist.asks.is_some() => 1,
             () => 2,

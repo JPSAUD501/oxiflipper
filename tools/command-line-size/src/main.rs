@@ -40,7 +40,8 @@ use oxiflipper_device::{
     updates::UpdateCommands,
 };
 use oxiflipper_device::{
-    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, Power, PowerDebug, Rail, Setting, Still, Task, Unpacked,
+    Card, Device, End, Facts, Light, LogLevel, Memory, Moment, NotOpen, Power, PowerDebug, Rail, Setting, Still, Task,
+    Unpacked,
 };
 #[cfg(all(feature = "shell", not(feature = "card")))]
 use oxiflipper_device::{
@@ -137,7 +138,7 @@ impl Card for Files<'_> {
     }
 
     calls! {
-        async fn unpack(&mut self, archive: &str, folder: &str) -> bool;
+        async fn unpack(&mut self, archive: &str, folder: &str) -> Result<(), NotOpen>;
         async fn go_on_unpacking(&mut self, name: &mut [u8]) -> Unpacked;
         async fn stop_unpacking(&mut self);
     }

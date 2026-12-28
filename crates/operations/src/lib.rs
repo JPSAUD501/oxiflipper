@@ -51,6 +51,8 @@ mod station;
 mod subghz;
 mod taking;
 mod turns;
+mod unpacking;
+mod updates;
 
 pub use bluetooth::serve_bluetooth;
 pub use buzzer::{BuzzerDrivers, serve_buzzer};
@@ -66,6 +68,8 @@ pub use subghz::{
 };
 pub use taking::Takes;
 pub use turns::{Host, Turns};
+pub use unpacking::{UnpackDrivers, Unpacking, serve_unpacking};
+pub use updates::{Offers, UpdateDrivers, serve_updates};
 
 use core::fmt;
 

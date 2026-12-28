@@ -68,7 +68,7 @@ pub use about::AboutCommands;
 pub use commands::DeviceCommands;
 pub use door::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, Gauge, HeapTrack, Hours, Keys, Light, LogLevel, Memory,
-    Moment, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
+    Moment, NotOpen, Power, PowerDebug, Radio, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
 };
 pub use failure::Failure;
 pub use files::FileCommands;

@@ -18,31 +18,39 @@ use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
-    PinsDrivers, RfidDrivers, SubGhzDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared,
-    serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan,
-    serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat,
-    serve_subghz_files, serve_subghz_keys, serve_subghz_sends,
+    PinsDrivers, RfidDrivers, SubGhzDrivers, UnpackDrivers, Unpacking, UpdateDrivers, Wanted, serve_bluetooth,
+    serve_buzzer, serve_contacts, serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc,
+    serve_nfc_files, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw,
+    serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends,
+    serve_unpacking, serve_updates,
 };
+use oxiflipper_packages::{Own, Ports};
 use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
 use oxiflipper_subghz::Engine;
 use oxiflipper_ui::{Ending, Language, Settings, Shell, Told};
+use oxiflipper_update::Workspace;
 
 use crate::{
     bluetooth::Tester,
     subghz::{KEYS, NoKeys},
+    updates::Offer,
 };
 
 pub struct Room {
     pub device: Device,
     pub calls: Calls,
     pub tester: Tester,
+    pub offer: Offer,
+    pub unpacking: Unpacking,
+    /// The code that takes archives apart is on the card.
+    pub has_unpacking: Cell<bool>,
     /// The jobs of the screens, which are none here.
     pub runners: Runners<(), (), 1, 1>,
     pub shell: RefCell<Shell<System<Heap>>>,
-    desks: [Desk; 2],
+    desks: [Desk; 3],
     light: Cell<Light>,
     typed: RefCell<VecDeque<u8>>,
     is_in: Cell<bool>,
@@ -64,9 +72,12 @@ impl Bench {
             device: Device::new(),
             calls: Calls::new(),
             tester: Tester::default(),
+            offer: Offer::default(),
+            unpacking: Unpacking::new(),
+            has_unpacking: Cell::new(true),
             runners: Runners::new(),
             shell: RefCell::new(Shell::of_scene(System::default(), settings)),
-            desks: [Desk::new(), Desk::new()],
+            desks: [const { Desk::new() }; 3],
             light: Cell::default(),
             typed: RefCell::default(),
             is_in: Cell::new(true),
@@ -77,18 +88,23 @@ impl Bench {
         let mut tasks = Tasks::new();
         tasks.add(async move {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(
-                async || storage.borrow_mut(),
-                &[&room.desks[0], &room.desks[1]],
-                Box::leak(Box::default()),
-                &room.device.clock,
-            )
-            .await
+            serve(async || storage.borrow_mut(), &room.desks.each_ref(), Box::leak(Box::default()), &room.device.clock)
+                .await
         });
         tasks.add(bring(room));
         tasks.add(async move {
             let mut hands = [(); HANDS].map(|()| room.device.header.pins.another());
             room.calls.turns.keep_pins(&mut hands, &room.device.header.power, &room.device.clock).await
+        });
+        tasks.add(async move {
+            let take_apart = async || {
+                if !room.has_unpacking.get() {
+                    return Absent::NoFile;
+                }
+                let (unpacking, card) = (&room.unpacking, &room.desks[2]);
+                serve_unpacking(UnpackDrivers { unpacking, card, space: &mut Box::new(Workspace::new()) }).await
+            };
+            room.unpacking.keep(take_apart).await
         });
         tasks.add(screens(room));
         tasks.add(cable(room));
@@ -218,7 +234,7 @@ async fn bring(room: &Room) {
                     let light =
                         InfraredLight { ear: &mut ear, emitter: &mut emitter, light: &room.light, power: &mut power };
                     let drivers = InfraredDrivers { card, light: Some(light), pins: &mut pins, clock };
-                    let drivers = begins.then_some(drivers);
+                    let drivers = begins.map(|_| drivers);
                     match family {
                         Family::InfraredUniversal => serve_infrared_universal(calls, drivers).await,
                         Family::InfraredFiles => serve_infrared_files(calls, drivers).await,
@@ -228,7 +244,7 @@ async fn bring(room: &Room) {
                 Family::Ibutton => {
                     let (mut contact, mut power) = (device.contacts.clone(), device.header.power.clone());
                     let drivers = ContactsDrivers { card, contact: &mut contact, power: &mut power, clock };
-                    serve_contacts(calls, begins.then_some(drivers)).await
+                    serve_contacts(calls, begins.map(|_| drivers)).await
                 }
                 Family::Subghz
                 | Family::SubghzSends
@@ -245,7 +261,7 @@ async fn bring(room: &Room) {
                         clock,
                         name: "Lontra",
                     };
-                    let drivers = begins.then_some(drivers);
+                    let drivers = begins.map(|_| drivers);
                     match family {
                         Family::SubghzSends => serve_subghz_sends(calls, drivers).await,
                         Family::SubghzFiles => serve_subghz_files(calls, drivers).await,
@@ -256,16 +272,16 @@ async fn bring(room: &Room) {
                 }
                 Family::Pins => {
                     let drivers = PinsDrivers { wires: &mut device.header.wires.clone(), clock };
-                    serve_pins(calls, begins.then_some(drivers)).await
+                    serve_pins(calls, begins.map(|_| drivers)).await
                 }
                 Family::Buzzer => {
                     let drivers = BuzzerDrivers { speaker: &mut device.speaker.clone(), clock };
-                    serve_buzzer(calls, begins.then_some(drivers)).await
+                    serve_buzzer(calls, begins.map(|_| drivers)).await
                 }
                 Family::Nfc | Family::NfcScan | Family::NfcPages | Family::NfcFiles => {
                     let near = &mut device.near.clone();
                     let drivers = NfcDrivers { card, near, random, clock, ticks: clock.ticks() };
-                    let drivers = begins.then_some(drivers);
+                    let drivers = begins.map(|_| drivers);
                     match family {
                         Family::NfcScan => serve_nfc_scan(calls, drivers).await,
                         Family::NfcPages => serve_nfc_pages(calls, drivers).await,
@@ -275,7 +291,7 @@ async fn bring(room: &Room) {
                 }
                 Family::Rfid | Family::RfidWrites | Family::RfidActs | Family::RfidRaw => {
                     let drivers = RfidDrivers { card, coil: &mut device.coil.clone(), random, clock };
-                    let drivers = begins.then_some(drivers);
+                    let drivers = begins.map(|_| drivers);
                     match family {
                         Family::RfidWrites => serve_rfid_writes(calls, drivers).await,
                         Family::RfidActs => serve_rfid_acts(calls, drivers).await,
@@ -284,6 +300,14 @@ async fn bring(room: &Room) {
                     }
                 }
                 Family::Bluetooth => serve_bluetooth(calls, room.tester.clone()).await,
+                Family::Updates => {
+                    let mut space = Box::new(Workspace::new());
+                    let Device { battery, machine, store, .. } = device;
+                    let own = Own { store, chosen: store };
+                    let device = Ports { card, clock, battery, machine, parts: &[], own };
+                    let drivers = UpdateDrivers { device, offers: &room.offer, space: &mut space };
+                    serve_updates(calls, begins.map(|_| drivers)).await
+                }
             }
         })
         .await

@@ -57,15 +57,18 @@ pub enum Family {
     NfcPages,
     /// The commands of that area with a card and its file.
     NfcFiles,
+    /// A package of a firmware, and a copy of the settings.
+    Updates,
 }
 
 const RADIOS: List = List::Both(&device::infrared::LIST, &List::Both(&device::rfid::LIST, &CONTACTS));
 const CONTACTS: List = List::Both(&device::contacts::LIST, &device::subghz::LIST);
-const REST: List = List::Both(&NEAR, &List::Both(&device::buzzer::LIST, &device::pins::LIST));
+const REST: List = List::Both(&NEAR, &List::Both(&SOUNDS, &device::updates::LIST));
+const SOUNDS: List = List::Both(&device::buzzer::LIST, &device::pins::LIST);
 const NEAR: List = List::Both(&device::nfc::LIST, &device::bluetooth::LIST);
 
 impl Family {
-    const ALL: [(Self, &'static List); 8] = [
+    const ALL: [(Self, &'static List); 9] = [
         (Self::Infrared, &device::infrared::LIST),
         (Self::Rfid, &device::rfid::LIST),
         (Self::Ibutton, &device::contacts::LIST),
@@ -74,6 +77,7 @@ impl Family {
         (Self::Pins, &device::pins::LIST),
         (Self::Bluetooth, &device::bluetooth::LIST),
         (Self::Nfc, &device::nfc::LIST),
+        (Self::Updates, &device::updates::LIST),
     ];
 
     fn of(command: &Command, mut arguments: Arguments<'_>) -> Option<Self> {
@@ -103,8 +107,8 @@ pub struct Wanted {
     pub family: Family,
     /// What was lent for them. It is none where they only read the line, or files.
     pub needs: Option<Needs>,
-    /// They are there to do something, and not only to read the line.
-    pub begins: bool,
+    /// What they are there to do. There is none when they only read the line.
+    pub begins: Option<Effect>,
 }
 
 /// Why the code of a command is not there.
@@ -127,7 +131,7 @@ pub enum Absent {
 }
 
 impl Absent {
-    const fn text(self) -> &'static str {
+    pub const fn text(self) -> &'static str {
         match self {
             Self::NoCard => "\x1b[31mthis command is on the SD card, and there is none in the Flipper\x1b[0m",
             Self::NoFile => {
@@ -288,7 +292,7 @@ impl<'c> Caller<'c> {
             say_refused(why, turns.holder().as_str(), page);
             return false;
         }
-        self.calls.bring(Wanted { family: run.family, needs, begins: true });
+        self.calls.bring(Wanted { family: run.family, needs, begins: Some(effect) });
         if meeting.read().await == Err(Nobody) {
             page.text(self.calls.absent.get().text());
             return false;
@@ -319,7 +323,7 @@ impl Commands for Caller<'_> {
         }
         calls.meeting.put(command, arguments);
         if self.kept.is_none() {
-            calls.bring(Wanted { family, needs: None, begins: false });
+            calls.bring(Wanted { family, needs: None, begins: None });
         }
         let read = calls.meeting.read().await;
         if self.kept.is_none() {

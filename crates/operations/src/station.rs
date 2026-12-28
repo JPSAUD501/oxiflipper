@@ -258,6 +258,11 @@ impl<W, F> Doing<'_, W, F> {
         self.running.tell()
     }
 
+    /// Does a piece of it, or gives none when the job was told to stop. What is done beside this is never stopped.
+    pub async fn unless_stopped<J: Future>(&self, clock: &dyn Clock, piece: impl FnOnce() -> J) -> Option<J::Output> {
+        self.running.run(clock, || self.stop().race(piece)).await?.ok()
+    }
+
     /// Does it to its end, and tells how that was.
     pub async fn go<J: Future<Output = Ending>>(&self, clock: &dyn Clock, job: impl FnOnce() -> J) {
         let ending = self.running.run(clock, job).await.unwrap_or(Ending::Stopped);

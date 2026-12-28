@@ -24,6 +24,7 @@ oxiflipper-device.workspace = true
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-packages.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
@@ -31,6 +32,8 @@ oxiflipper-signal.workspace = true
 oxiflipper-tags.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-ultralight = { path = "../../protocols/ultralight" }
+oxiflipper-update.workspace = true
+oxiflipper-updating.workspace = true
 
 [dev-dependencies]
 oxiflipper-catalog = { workspace = true, features = ["begun"] }
