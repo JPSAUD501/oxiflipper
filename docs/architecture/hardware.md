@@ -362,7 +362,7 @@ How long the firmware takes was measured in the [emulator](emulator.md) with [`r
 | FeliCa Lite-S | It waits for its moment, 302 µs or more after the question | 152 µs |
 | SLIX2 | The first edge is where it belongs, 318 µs after the question | 373 µs |
 
-Those are the driver and a card that are built into one program. A [part](modules.md) is built for size, and its area also writes down what was said. There an NTAG215 takes 84.5 µs at most, because the two crates that decide on its answer are the only ones of a part that are not as small as they can be. Without that it was 95 µs.
+Those are the driver and a card that are built into one program. A [part](modules.md) is built for size, and its area also writes down what was said. There an NTAG215 takes 85 µs at most, because the two crates that decide on its answer are the only ones of a part that are not as small as they can be. Without that it was 95 µs.
 
 ## The Sub-GHz chip
 

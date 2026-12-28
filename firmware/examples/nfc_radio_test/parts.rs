@@ -97,7 +97,7 @@ mod nobody {
 
 /// For a work that is a tag, and for one that writes one. Only a shell gives them, for something that it was told of.
 #[inline(never)]
-fn permits(arena: &'static Arena) -> [Permit; 2] {
+pub fn permits(arena: &'static Arena) -> [Permit; 2] {
     type Place = MaybeUninit<Shell<nobody::System<Rooms>>>;
     let block = defmt::unwrap!(arena.block(Layout::new::<Place>()));
     // SAFETY: the block is as large as this and nobody else's, and whatever is there is one of these.
@@ -195,13 +195,12 @@ impl Desk<'_> {
 const PAGES: u32 = 135;
 
 pub async fn works(
-    arena: &'static Arena,
+    (arena, permits): (&'static Arena, [Permit; 2]),
     antenna: Antenna<'_>,
     random: &'static Pool,
     findings: &mut Findings,
     keys: &mut Keys,
 ) {
-    let permits = permits(arena);
     let held = defmt::unwrap!(Rooms(arena).place().ok());
     let mut desk = Desk { arena, antenna, held, random, permits, jobs: Runner::new() };
     let free = arena.free();

@@ -15,6 +15,7 @@
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
 use core::{
+    mem::MaybeUninit,
     pin::pin,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
@@ -32,6 +33,7 @@ use oxiflipper_nfc::{Card, Checksum, Cycles, Frame, Heard, Listen, Reader, Recei
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::Pool;
 use oxiflipper_st25r3916::{Fault, Guise};
+use oxiflipper_ui::Permit;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -182,9 +184,13 @@ fn LCD() {
 fn main() -> ! {
     let board = Board::take();
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    // A shell takes most of the stack while it is made, so this comes before the tasks need it.
+    let permits = parts::permits(arena);
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
-    tasks.spawn(defmt::unwrap!(walk(shared, board.keys, (board.display, board.identity.panel))));
+    tasks.spawn(defmt::unwrap!(walk(shared, (arena, permits), board.keys, (board.display, board.identity.panel))));
     loop {
         asm::wfi();
     }
@@ -379,14 +385,18 @@ async fn count() {
     }
 }
 
+/// For DMA. The second core does not run here, so this is in its memory, and the stack has more.
+#[unsafe(link_section = ".beyond")]
+static mut RINGS: MaybeUninit<[[AtomicU32; 512]; 2]> = MaybeUninit::uninit();
+
 #[embassy_executor::task]
-async fn walk(shared: &'static Shared, wires: keys::Wires, screen: Screen) {
+async fn walk(shared: &'static Shared, own: (&'static Arena, [Permit; 2]), wires: keys::Wires, screen: Screen) {
+    let (arena, permits) = own;
     let mut findings = Findings;
     let mut keys = Keys::new(wires);
-    let memory: Option<&'static mut _> = cortex_m::singleton!(
-        : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
-    );
-    let rings = &mut Rings::new(defmt::unwrap!(memory));
+    // SAFETY: nothing else names it, and there is one of this task, once.
+    let memory = unsafe { (&raw mut RINGS).as_mut_unchecked() };
+    let rings = &mut Rings::new(memory.write([const { [const { AtomicU32::new(0) }; 512] }; 2]));
     let bench = &mut *shared.bench.take().await;
     let read = reads(bench, &mut findings, &mut keys).await;
     findings.check("the trouble of the chip as a reader", read.map_or_else(digit, |()| 0), 0);
@@ -405,10 +415,9 @@ async fn walk(shared: &'static Shared, wires: keys::Wires, screen: Screen) {
     // It is only for tasks that go on in one executor.
     let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(random, &shared.random)));
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
     let parts = near::Parts { chip: chip!(bench), wires: wires!(bench, rings), urgent: &mut bench.urgent, random };
     let antenna = defmt::unwrap!(Antenna::new(parts, arena), "there is no memory for the antenna");
-    parts::works(arena, antenna, random, &mut findings, &mut keys).await;
+    parts::works((arena, permits), antenna, random, &mut findings, &mut keys).await;
     findings.end();
 }
 
