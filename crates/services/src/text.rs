@@ -22,7 +22,7 @@ impl<const ROOM: usize> Text<ROOM> {
     /// The end of a text, for one that says the most there, such as the path of a file.
     pub fn end_of(text: &str) -> Self {
         let mut line = Self::EMPTY;
-        line.push(&text[text.ceil_char_boundary(text.len().saturating_sub(ROOM))..]);
+        line.push(text.get(text.ceil_char_boundary(text.len().saturating_sub(ROOM))..).unwrap_or_default());
         line
     }
 

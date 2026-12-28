@@ -73,7 +73,7 @@ impl OnCard {
             made => return made,
         }
         for (at, _) in AWAY.match_indices('/').chain([(AWAY.len(), "")]) {
-            match self.0.make_folder(&AWAY[..at]).await {
+            match self.0.make_folder(AWAY.get(..at).unwrap_or_default()).await {
                 Ok(()) | Err(Error::Exists) => {}
                 Err(error) => return Err(error),
             }

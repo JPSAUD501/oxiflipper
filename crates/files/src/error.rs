@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::fmt;
+
 /// What is wrong with a file, and where, so that a person can find it.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Error {
@@ -9,7 +11,7 @@ pub struct Error {
 }
 
 /// What can be wrong with any of these files. All formats share it, so it is put into words in one place.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
     /// It is a file of another kind.
     OtherKind,
@@ -32,4 +34,24 @@ pub enum Fault {
     TooLong,
     TooFew,
     TooMany,
+}
+
+/// The compiler would write the key in quotes, which brings 5 KB with it: how each letter of all alphabets is written.
+impl fmt::Debug for Fault {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::OtherKind => "OtherKind",
+            Self::OtherVersion(version) => return write!(f, "OtherVersion({version})"),
+            Self::Missing(key) => return write!(f, "Missing({key})"),
+            Self::Unknown => "Unknown",
+            Self::NotText => "NotText",
+            Self::NotNumber => "NotNumber",
+            Self::NotHex => "NotHex",
+            Self::NotSwitch => "NotSwitch",
+            Self::OutOfRange => "OutOfRange",
+            Self::TooLong => "TooLong",
+            Self::TooFew => "TooFew",
+            Self::TooMany => "TooMany",
+        })
+    }
 }

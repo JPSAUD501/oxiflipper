@@ -34,6 +34,8 @@ const ALONE: &str = "::make_first";
 const URGENCIES: usize = 4;
 /// How many of the deepest tasks are shown with their way.
 const DEEPEST: usize = 10;
+/// What only a text between quotes needs, to know which letters nobody can see.
+const QUOTES: &str = "unicode_data::grapheme_extend";
 
 /// How many bytes of code each crate has in a program.
 pub type Crates = BTreeMap<String, u64>;
@@ -60,6 +62,9 @@ pub struct Image {
     pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
     pub future: u64,
+    /// Whether it can write a text between quotes.
+    #[serde(default)]
+    pub quotes: bool,
 }
 
 /// What is on the stack at the worst moment, the lowest first. That is while the tasks run, or before they do.
@@ -205,6 +210,7 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         room: room(program)?,
         arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
+        quotes: program.functions.iter().any(|function| function.name.contains(QUOTES)),
     })
 }
 

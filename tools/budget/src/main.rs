@@ -42,6 +42,9 @@ const FLASH: u64 = (Page::THEME.start - Page::FIRMWARE) as u64 * PAGE as u64;
 /// pointer. The emulator saw it 11.4 KB deep so far.
 const STACK: u64 = 14 * 1024;
 
+const QUOTES: &str = "The firmware can write a text between quotes, which takes nearly 5 KB of tables. `{:?}` of a text or \
+                      of a letter does it, and so does the panic of `text[from..to]`. `text.get(from..to)` has none.";
+
 const USAGE: &str = "usage: cargo budget [PART | --stack [PROGRAM]] [--since FILE] [--keep FILE]
        cargo budget --oversized [--features NAMES]";
 
@@ -112,7 +115,10 @@ fn main() -> Result<ExitCode, Box<dyn Error>> {
         fs::write(file, serde_json::to_vec(&now)?)?;
     }
 
-    let found = too_large(&now);
+    let mut found = too_large(&now);
+    if now.image.quotes {
+        found.push((FIRMWARE, QUOTES.to_owned()));
+    }
     for (gate, title) in [(Gate::Fails, "Too large"), (Gate::Warns, "Too large, and only a warning for now")] {
         let lines: Vec<_> = found.iter().filter(|(one, _)| *one == gate).collect();
         if !lines.is_empty() {

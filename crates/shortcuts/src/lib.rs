@@ -21,7 +21,7 @@ mod momentum;
 mod rows;
 mod waiting;
 
-use oxiflipper_design::{Icon, Label, Name, Text};
+use oxiflipper_design::{Icon, Label, Name, Text, cut};
 use oxiflipper_ui::{Both, Language, Target};
 
 pub use crashes::keep_crash;
@@ -264,7 +264,7 @@ impl Kind {
 /// The name of a thing as the person knows it: without the folders, and without the end that says what it is.
 pub fn name_of(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap_or(path);
-    Kind::of(name).map_or(name, |kind| &name[..name.len() - kind.end.len()])
+    Kind::of(name).map_or(name, |kind| cut(name, ..name.len() - kind.end.len()))
 }
 
 /// What a target is called.

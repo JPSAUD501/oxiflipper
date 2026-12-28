@@ -27,9 +27,42 @@ pub enum Fault {
     /// Something else answers at its address.
     IsNot(u16),
     /// It did not get there in time.
-    Late(&'static str),
+    Late(Step),
     /// It has other values than the ones it was just given.
     Forgot,
+}
+
+/// Where it has to get to before it hears more.
+#[derive(Clone, Copy, Debug)]
+pub enum Step {
+    Unsealed,
+    Open,
+    Started,
+    Updating,
+    Updated,
+    Sealed,
+}
+
+impl Step {
+    /// How long it may take, in milliseconds.
+    const fn time(self) -> u64 {
+        match self {
+            Self::Unsealed | Self::Open | Self::Sealed => 20,
+            Self::Started => 4000,
+            Self::Updating | Self::Updated => 2000,
+        }
+    }
+
+    fn is_there(self, now: Operation) -> bool {
+        match self {
+            Self::Unsealed => now.access() == Some(Access::Unsealed),
+            Self::Open => now.access() == Some(Access::Full),
+            Self::Started => now.has_started(),
+            Self::Updating => now.is_updating(),
+            Self::Updated => !now.is_updating(),
+            Self::Sealed => now.access() == Some(Access::Sealed),
+        }
+    }
 }
 
 impl From<Error> for Fault {
@@ -77,7 +110,7 @@ pub async fn start(bus: &Bus) -> Result<(), Fault> {
 
     if access(bus).await? == Some(Access::Sealed) {
         open(bus, order::UNSEAL).await?;
-        until(bus, "unsealed", 20, |now| now.access() == Some(Access::Unsealed)).await?;
+        until(bus, Step::Unsealed).await?;
     }
     if !knows_battery(bus).await? {
         log::say!(Level::Info, "power", "the gauge learns the battery");
@@ -89,7 +122,7 @@ pub async fn start(bus: &Bus) -> Result<(), Fault> {
     let gauging = Gauging(ask(bus, order::GAUGING).await?);
     log::say!(Level::Debug, "power", "the gauge: {gauging:?}");
     order(bus, order::SEAL).await?;
-    until(bus, "sealed", 20, |now| now.access() == Some(Access::Sealed)).await
+    until(bus, Step::Sealed).await
 }
 
 async fn knows_battery(bus: &Bus) -> Result<bool, Error> {
@@ -118,22 +151,22 @@ async fn teach(bus: &Bus) -> Result<(), Fault> {
     order(bus, order::RESET).await?;
     // Time to forget that it had started before.
     Timer::after_millis(10).await;
-    until(bus, "started", 4000, |now| now.has_started()).await?;
+    until(bus, Step::Started).await?;
     if access(bus).await? != Some(Access::Full) {
         open(bus, order::OPEN_ALL).await?;
-        until(bus, "open", 20, |now| now.access() == Some(Access::Full)).await?;
+        until(bus, Step::Open).await?;
     }
 
     let [low, high] = order::BEGIN_UPDATE.to_le_bytes();
     bus.write(ADDRESS, &[SELECT, low, high]).await?;
-    until(bus, "updating", 2000, Operation::is_updating).await?;
+    until(bus, Step::Updating).await?;
     for entry in BATTERY {
         change(bus, entry).await?;
     }
     order(bus, order::END_UPDATE).await?;
     // What it says before this makes no sense.
     Timer::after_secs(2).await;
-    until(bus, "updated", 2000, |now| !now.is_updating()).await
+    until(bus, Step::Updated).await
 }
 
 async fn change(bus: &Bus, entry: Entry) -> Result<(), Error> {
@@ -158,14 +191,14 @@ async fn access(bus: &Bus) -> Result<Option<Access>, Error> {
     Ok(Operation(word(bus, OPERATION).await?).access())
 }
 
-/// It may not answer while it changes, so an error only counts at the end of the time, in milliseconds.
-async fn until(bus: &Bus, what: &'static str, time: u64, is_done: impl Fn(Operation) -> bool) -> Result<(), Fault> {
-    let end = Instant::now() + Duration::from_millis(time);
+/// It may not answer while it changes, so an error only counts at the end of the time.
+async fn until(bus: &Bus, step: Step) -> Result<(), Fault> {
+    let end = Instant::now() + Duration::from_millis(step.time());
     loop {
         match word(bus, OPERATION).await {
-            Ok(now) if is_done(Operation(now)) => return Ok(()),
+            Ok(now) if step.is_there(Operation(now)) => return Ok(()),
             Err(error) if Instant::now() >= end => return Err(error.into()),
-            _ if Instant::now() >= end => return Err(Fault::Late(what)),
+            _ if Instant::now() >= end => return Err(Fault::Late(step)),
             _ => Timer::after_millis(5).await,
         }
     }
