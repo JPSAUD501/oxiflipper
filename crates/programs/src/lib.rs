@@ -87,6 +87,9 @@ pub trait World {
     fn allow_typist(&mut self, is_allowed: bool);
 
     fn stop_typist(&mut self);
+
+    /// Whether the device is locked, on every turn. They hear only what it is then.
+    fn lock_typist(&mut self, is_locked: bool);
 }
 
 #[derive(Clone, Copy, Default, PartialEq, Eq, Debug)]
@@ -235,6 +238,7 @@ impl<A: App> Programs<A> {
         world: &mut impl World,
     ) -> bool {
         link.set_locked(shell.is_locked());
+        world.lock_typist(shell.is_locked());
         self.follow(now, link, shell, world);
         self.ask_about_typist(shell, world.typist().asks);
         self.ask(link, shell, world);

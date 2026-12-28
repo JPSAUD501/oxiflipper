@@ -103,9 +103,18 @@ pub struct Console {
     offers: Cell<bool>,
     /// What the person said about them.
     answer: Cell<Option<bool>>,
-    /// The person pressed Back.
-    stopped: Signal<CriticalSectionRawMutex, ()>,
+    stopped: Signal<CriticalSectionRawMutex, Stopped>,
+    /// Until somebody says that it is not.
+    is_locked: Cell<bool>,
     answered: Signal<CriticalSectionRawMutex, ()>,
+}
+
+/// What cuts off whatever they do.
+#[derive(Clone, Copy)]
+enum Stopped {
+    /// The person pressed Back.
+    ByBack,
+    ByLock,
 }
 
 struct Talk {
@@ -192,6 +201,7 @@ impl Console {
             offers: Cell::new(false),
             answer: Cell::new(None),
             stopped: Signal::new(),
+            is_locked: Cell::new(true),
             answered: Signal::new(),
         }
     }
@@ -211,7 +221,14 @@ impl Console {
 
     /// The person pressed Back while they act.
     pub fn stop(&self) {
-        self.stopped.signal(());
+        self.stopped.signal(Stopped::ByBack);
+    }
+
+    /// Whether the device is locked.
+    pub fn lock(&self, is_locked: bool) {
+        if !self.is_locked.replace(is_locked) && is_locked {
+            self.stopped.signal(Stopped::ByLock);
+        }
     }
 
     /// Serves whoever opens the port, for as long as the device is on. The cable plays this as its usual role meanwhile.
@@ -284,6 +301,7 @@ impl Console {
                 }
             };
             select(left, self.go(&mut talk)).await;
+            talk.shell.set_locked(self.is_locked.get());
             if !talk.is_carrying {
                 // A script types its last command and leaves.
                 talk.shell.feed(talk.came.left());
@@ -304,6 +322,7 @@ impl Console {
         loop {
             // A command with much to do leaves room for the others.
             yield_now().await;
+            talk.shell.set_locked(self.is_locked.get());
             if let Some(is_allowed) = self.answer.take() {
                 talk.shell.decide(if is_allowed { Trust::Yes } else { Trust::No });
                 talk.asks = None;
@@ -328,8 +347,8 @@ impl Console {
                         return self.end_well().await;
                     }
                 }
-                Either::Second(()) => {
-                    talk.shell.stop(millis());
+                Either::Second(stopped) => {
+                    talk.stop(stopped);
                     continue;
                 }
             }
@@ -368,11 +387,11 @@ impl Console {
                     None => pending().await,
                 }
             };
-            // Back has nothing to drop now, and is looked at in the next round.
+            // Nothing is dropped now, and what stopped is looked at in the next round.
             match select3(has_room, more, select3(time, self.answered.wait(), self.stopped.wait())).await {
                 Either3::First(count) => said.at += count,
                 Either3::Second(count) => (talk.came.at, talk.came.end) = (0, count),
-                Either3::Third(Either3::Third(())) => talk.shell.stop(millis()),
+                Either3::Third(Either3::Third(stopped)) => talk.stop(stopped),
                 Either3::Third(_) => {}
             }
         }
@@ -450,6 +469,13 @@ impl Role for Console {
 }
 
 impl Talk {
+    fn stop(&mut self, stopped: Stopped) {
+        match stopped {
+            Stopped::ByBack => self.shell.stop(millis()),
+            Stopped::ByLock => self.shell.set_locked(true),
+        }
+    }
+
     /// Call it again when it was dropped where it waits.
     async fn put_in_order(&mut self) {
         (self.rest, self.came, self.is_carrying) = (Rest::EMPTY, Rest::EMPTY, false);

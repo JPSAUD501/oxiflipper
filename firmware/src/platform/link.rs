@@ -569,6 +569,10 @@ impl World for Here {
     fn stop_typist(&mut self) {
         self.console.stop();
     }
+
+    fn lock_typist(&mut self, is_locked: bool) {
+        self.console.lock(is_locked);
+    }
 }
 
 impl links::Programs for Sessions {

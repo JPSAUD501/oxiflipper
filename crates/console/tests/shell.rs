@@ -14,6 +14,7 @@ use oxiflipper_console::{
 };
 
 const STOPPED: &str = "the person pressed Back on the Flipper";
+const LOCKED: &str = "the Flipper is locked";
 
 /// Some that act as those of an area do.
 #[derive(Default)]
@@ -537,4 +538,36 @@ fn tab_knows_what_goes_after_a_command() {
     assert!(menu.contains("\x1b[7mhello") && menu.contains("help me"));
     // The next one, then into the line, then run.
     assert!(terminal.types("\t\r\r").ends_with("\r\nhelp me\r\n>: "));
+}
+
+#[test]
+fn a_locked_device_answers_only_what_it_is() {
+    let mut terminal = Terminal::ready();
+    terminal.types("lamp\r");
+    terminal.shell.set_locked(true);
+    assert!(terminal.see().contains(LOCKED));
+    assert!(!terminal.commands.lamp);
+    for command in ["take 3\r", "mark\r", "wipe\r"] {
+        assert!(terminal.types(command).contains(LOCKED), "{command}");
+    }
+    assert!(!terminal.commands.mark);
+    assert_eq!(terminal.types("count 2\r"), "count 2\r\n1\r\n");
+    terminal.shell.set_locked(true);
+    assert_eq!(terminal.after(1_000), "2\r\n\r\n>: ");
+
+    // The yes was for as long as the cable is in.
+    terminal.shell.set_locked(false);
+    terminal.types("mark\r");
+    assert!(terminal.commands.mark);
+
+    let mut terminal = Terminal::open(Trust::Asks);
+    terminal.after(100);
+    terminal.types("mark\r");
+    assert_eq!(terminal.work, Work::Ask(Effect::Changes));
+    terminal.shell.set_locked(true);
+    assert_eq!(wait(terminal.shell.work(&mut terminal.commands, terminal.now)), Work::AskNoMore);
+    // It came too late.
+    terminal.shell.decide(Trust::Yes);
+    assert!(terminal.see().contains(LOCKED));
+    assert!(!terminal.commands.mark);
 }
