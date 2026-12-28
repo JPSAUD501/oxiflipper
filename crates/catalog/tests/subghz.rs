@@ -64,6 +64,8 @@ struct Air {
     settled: u32,
     /// How often the person began another list.
     begun: u32,
+    /// How many of the list were taken off the card.
+    removed: u32,
     /// How what goes on goes on, whenever the screen makes another one of it.
     changed: Vec<How>,
 }
@@ -150,6 +152,7 @@ impl Air {
             }
             Work::Settle { .. } => self.settled += 1,
             Work::StartOver => (self.begun, self.on_card) = (self.begun + 1, 0),
+            Work::Remove(_) => self.removed += 1,
             Work::ReadOwn => {
                 for name in &self.own {
                     let name = Name::new(name).expect("it is short");
@@ -388,6 +391,26 @@ fn a_new_listening_goes_on_with_the_list_and_only_the_person_begins_another_one(
     port.press_for(Key::Ok, 50);
     port.wait(3_000);
     assert_eq!((port.rows(), port.air.begun, port.listens()), (0, 1, true));
+}
+
+/// It stays in its place for as long as the person can take that back, and no key asks for it any more when it goes.
+#[test]
+fn one_that_the_person_removed_goes_later_and_then_it_listens_again() {
+    let mut port = Port::open("subghz.listen", None);
+    port.find(heard(0, 0x3F01));
+    port.find(heard(1, 0x0B52));
+    port.press_for(Key::Down, 50);
+    for screen in ["subghz.listen", "subghz.found", "subghz.details"] {
+        port.wait(1_000);
+        assert_eq!(port.device.screen(), screen);
+        if screen == "subghz.found" {
+            port.press_for(Key::Up, 50);
+        }
+        port.press_for(Key::Ok, 50);
+    }
+    assert_eq!((port.device.screen().as_str(), port.air.removed), ("subghz.removed", 0));
+    port.wait(5_000);
+    assert_eq!((port.rows(), port.air.removed, port.listens()), (1, 1, true));
 }
 
 /// There is room for the code of one part, and the list, one of its rows and its name are in three. While the next one is
