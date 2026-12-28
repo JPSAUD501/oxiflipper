@@ -9,7 +9,7 @@ use std::task::{Context, Poll};
 
 use oxiflipper_chat::REGISTERS;
 use oxiflipper_ports::{
-    Barred, Clock as _, LONGEST_PACKET, Limits, Packet, Packets, Tuning, Unheard, Untuned, Used, RadioGone,
+    Barred, Clock as _, LONGEST_PACKET, Limits, Packet, Packets, RadioGone, Tuning, Unheard, Untuned, Used,
 };
 use oxiflipper_pretend::Clock;
 

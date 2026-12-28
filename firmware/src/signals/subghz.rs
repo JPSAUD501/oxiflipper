@@ -68,13 +68,7 @@ pub struct Air<'b> {
 
 impl<'b> Air<'b> {
     /// Nothing for `silence` microseconds is a silence.
-    pub fn new(
-        timer: Peri<'b, TIM2>,
-        dma: Dma<'b>,
-        pin: Pin<'b>,
-        silence: u32,
-        mirror: Option<Pin17<'b>>,
-    ) -> Self {
+    pub fn new(timer: Peri<'b, TIM2>, dma: Dma<'b>, pin: Pin<'b>, silence: u32, mirror: Option<Pin17<'b>>) -> Self {
         let (pin, channel, remap) = match pin {
             Pin::Inside(pin) => {
                 let mut pin = Flex::new(pin);

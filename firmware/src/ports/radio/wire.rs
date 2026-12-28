@@ -48,12 +48,7 @@ enum Doing<'b> {
 
 impl<'b> DataWire<'b> {
     /// Of the chip inside.
-    pub fn new(
-        timer: Peri<'b, TIM2>,
-        pin: Peri<'b, PA1>,
-        lane: &'b Lane<'b>,
-        outlets: &'b Outlets<'b>,
-    ) -> Self {
+    pub fn new(timer: Peri<'b, TIM2>, pin: Peri<'b, PA1>, lane: &'b Lane<'b>, outlets: &'b Outlets<'b>) -> Self {
         Self::of(timer, Pin::Inside(pin), lane, outlets)
     }
 
