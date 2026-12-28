@@ -2,9 +2,7 @@
 
 //! 125 kHz and 1-Wire by hand: signals of the app's own, blanks in parts, locks that are for ever, and being a chip.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use std::marker::PhantomData;
 

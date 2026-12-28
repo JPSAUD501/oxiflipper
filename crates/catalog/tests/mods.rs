@@ -15,8 +15,8 @@ use oxiflipper_ports::{
 use oxiflipper_protocol::oxi::{AppDelete, AppGet, AppInstall, JobFound, ProblemCode, Request};
 use oxiflipper_ui::{App as _, Ending, Language, Order, SdCard, Spot, Target, Told};
 
-mod device;
-mod shelf;
+use crate::device;
+use crate::shelf;
 
 use device::{Device, System};
 use shelf::Pretend;

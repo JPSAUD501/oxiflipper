@@ -30,7 +30,7 @@ use oxiflipper_protocol::oxi::{
 use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Arrow, By, Choice as _, Ending, Groups as _, Language, Order, Target, Ticket, Told};
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

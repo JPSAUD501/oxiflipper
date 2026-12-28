@@ -13,7 +13,7 @@ use oxiflipper_ports::{
 use oxiflipper_pretend::{Machine, Store};
 use oxiflipper_ui::{Code, Erase, Erased, Language, LockRecord};
 
-mod device;
+use crate::device;
 
 use device::Device;
 

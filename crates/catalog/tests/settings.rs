@@ -28,7 +28,7 @@ use oxiflipper_ui::{
 };
 use oxiflipper_whole::Wiped;
 
-mod device;
+use crate::device;
 
 use device::{Device, System};
 

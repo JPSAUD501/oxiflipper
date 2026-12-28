@@ -28,7 +28,7 @@ use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, Place, SdCard, Ticket, Told, Work as _};
 use oxiflipper_ultralight::{Card, Emulated, Loading, Model, Reading, Secret, Writing, password};
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 

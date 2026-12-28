@@ -27,8 +27,7 @@ use oxiflipper_storage::Storage;
 use oxiflipper_ui::{Ending, Language, Order, Place, Ticket, Told};
 use oxiflipper_update::Workspace;
 
-mod device;
-mod shelf;
+use crate::{device, shelf};
 
 use device::{Device, Held as Kept, System};
 use shelf::Pretend as Installed;

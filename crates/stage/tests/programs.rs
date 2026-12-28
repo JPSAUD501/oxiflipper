@@ -2,9 +2,7 @@
 
 //! What a program on a computer does with an app: it types, leads it, asks its smart card, or controls the device through it.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use std::fmt::Write as _;
 

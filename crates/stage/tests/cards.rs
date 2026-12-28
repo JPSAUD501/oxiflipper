@@ -2,9 +2,7 @@
 
 //! Cards of 125 kHz and contact keys: one that is copied, and many that are tried one after the other.
 
-mod common;
-#[path = "common/plain.rs"]
-mod plain;
+use crate::plain;
 
 use oxiflipper_design::Key;
 use oxiflipper_kit::{

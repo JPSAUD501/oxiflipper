@@ -19,7 +19,7 @@ use oxiflipper_storage::Storage;
 use oxiflipper_ui::{App as _, Ending, Language, Order, Place, Told, Work as _};
 use oxiflipper_update::Workspace;
 
-mod device;
+use crate::device;
 
 use device::{Device, Held, System};
 

@@ -24,8 +24,7 @@ use oxiflipper_shortcuts::{Home, Table, keep_crash};
 use oxiflipper_storage::{Error, Storage};
 use oxiflipper_ui::{Ending, Language, Order, SdCard, Target, Told, settings::HomeRows};
 
-mod device;
-mod shelf;
+use crate::{device, shelf};
 
 use device::{Device, System};
 use shelf::Pretend;
