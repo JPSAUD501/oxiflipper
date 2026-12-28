@@ -14,6 +14,7 @@ oxiflipper-design.workspace = true
 oxiflipper-hash.workspace = true
 oxiflipper-kit.workspace = true
 oxiflipper-modules.workspace = true
+oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-storage.workspace = true

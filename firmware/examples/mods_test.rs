@@ -9,6 +9,7 @@
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
 use core::{
+    cell::Cell,
     mem::MaybeUninit,
     ops::ControlFlow,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
@@ -22,12 +23,16 @@ use embassy_futures::{join::join, select::select};
 use embassy_stm32::{interrupt, interrupt::InterruptExt, pac};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_catalog::System;
-use oxiflipper_design::{HOLD, Key as Button, Text, Turn};
-use oxiflipper_kit::{Battery, Hours, Language, Naming, Order, Units, bluetooth::Name};
-use oxiflipper_parts::{identity::Panel, light::ADDRESS};
+use oxiflipper_design::{Fact, HOLD, Key as Button, Text, Turn};
+use oxiflipper_kit::{Battery, Hours, Language, Modules, Naming, Order, Units, bluetooth::Name};
+use oxiflipper_nfc::Protocol;
+use oxiflipper_parts::{
+    identity::{Panel, Serial},
+    light::ADDRESS,
+};
 use oxiflipper_ports::{
     Clock, Files, KeyDesk, Keys, Path, Pool,
-    mods::{Among, Key, Mods, Refusal, Trouble},
+    mods::{Among, Key, Mods, Next, Refusal, Trouble},
 };
 use oxiflipper_sandbox::{Beside, Door as _, Game, catch_up};
 use oxiflipper_storage::Stamp;
@@ -170,6 +175,7 @@ struct Parts {
     keeper: &'static card::Keeper,
     display: display::Wires,
     panel: Panel,
+    serial: Serial,
     seat: Seat,
 }
 
@@ -183,7 +189,8 @@ fn start() -> SCB {
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     let keeper: &card::Keeper =
         defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, display: board.display, panel: board.identity.panel, seat };
+    let identity = board.identity;
+    let parts = Parts { shared, keeper, display: board.display, panel: identity.panel, serial: identity.serial, seat };
     interrupt::LCD.set_priority(interrupts::TASKS);
     EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
     core
@@ -196,7 +203,7 @@ static DEEDS: AtomicU32 = AtomicU32::new(0);
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, display, panel, seat } = parts;
+    let Parts { shared, keeper, display, panel, serial, seat } = parts;
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
@@ -213,18 +220,20 @@ async fn begin(parts: Parts) {
             units: Units::Metric,
             name: Name::new("Flipper"),
             naming: Naming::default(),
+            modules: Modules::default(),
         },
         battery: &|| Battery { percent: Some(80), is_charging: false },
         did: &|_| _ = DEEDS.fetch_add(1, Relaxed),
+        serial,
     };
-    // Nothing answers these, because no app here locks anything.
+    // Nothing answers these but the store, which keeps what waits to be written: no app here locks anything.
     let store: &Store = defmt::unwrap!(cortex_m::singleton!(: Store = Store::new(&shared.flash, &shared.second_core)));
     let pool: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     let desk: &KeyDesk = defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new()));
     let secrets: &AppSecrets = defmt::unwrap!(cortex_m::singleton!(: AppSecrets = AppSecrets::new(store, pool)));
     let locks = Locks { secrets, slots: Keys::new(desk) };
     let host: &Host = defmt::unwrap!(cortex_m::singleton!(: Host = Host::new(arena, shared, seat, around, locks)));
-    let shelves = platform::app::start(tasks, host, guest, &Ticks, [7; 32]);
+    let shelves = platform::app::start(tasks, host, guest, &Ticks, store, [7; 32]);
     display::start(display, &shared.display_and_card, panel);
     let stage = Stage {
         shell: shell(host, arena),
@@ -352,16 +361,34 @@ impl Stage {
         mods: &mut Mods<'_>,
         id: &str,
         act: impl AsyncFnOnce(&mut Self) -> T,
-    ) -> (Result<(), Trouble>, u32, T) {
+    ) -> (Result<Option<Next>, Trouble>, u32, T) {
+        self.with_file(mods, id, None, act).await
+    }
+
+    async fn with_file<T>(
+        &mut self,
+        mods: &mut Mods<'_>,
+        id: &str,
+        file: Option<&str>,
+        act: impl AsyncFnOnce(&mut Self) -> T,
+    ) -> (Result<Option<Next>, Trouble>, u32, T) {
+        let has_opened = Cell::new(false);
         let app = async {
             let key = Key::Mod(id_of(id));
-            let end = mods.open(&key, None).await;
+            let end = mods.open(&key, file).await;
+            if !has_opened.get() {
+                // Whoever presses the keys would wait for it for ever.
+                Findings.is(id, false);
+                Findings.is(Text::<56>::from_format(format_args!("  {end:?}")).as_str(), false);
+                Findings.end();
+            }
             (end, Instant::now())
         };
         let person = async {
             while !self.is_open() {
                 self.wait(20).await;
             }
+            has_opened.set(true);
             // What was pressed before the person can have seen it does nothing.
             self.wait(SEEN).await;
             let done = act(self).await;
@@ -383,6 +410,7 @@ fn path(path: &str) -> Path<'_> {
 
 const DEED: &str = "/ext/apps_data/hostile/deed";
 const FOUND: &str = "/ext/apps_data/hostile/found";
+const CLOCK: &str = "/ext/apps_data/hostile/clock";
 const SECRET: &str = "/ext/apps_data/other/secret.txt";
 
 /// What the one from nowhere does with the next key.
@@ -411,7 +439,7 @@ async fn try_all(
     mut mods: Mods<'static>,
     desk: OwnDesk,
 ) {
-    const BROKE: Result<(), Trouble> = Err(Trouble::Refused(Refusal::Broke));
+    const BROKE: Result<Option<Next>, Trouble> = Err(Trouble::Refused(Refusal::Broke));
     let mut desk = desk;
     let mut files = Files::new(desk.card());
     let (stage, mods, found) = (&mut stage, &mut mods, &mut Findings);
@@ -450,7 +478,7 @@ async fn try_all(
     found.is("Counter opens in half a second", opened < 500);
     found.check("  in ms", opened, opened);
     found.is("  is felt for a moment", felt);
-    found.is("  and closes with Back", end == Ok(()) && !stage.shell.app().has_mod());
+    found.is("  and closes with Back", end == Ok(None) && !stage.shell.app().has_mod());
     found.check("  bytes free after it", arena.free() as u32, all as u32);
 
     ask_for(&mut files, "/perform").await;
@@ -474,7 +502,7 @@ async fn try_all(
     found.is("an app has the speaker, the motor and the lights", on == (true, true, [10, 20, 200, 127]));
     found.is("  the quick panel takes them", under == (false, false, 0));
     found.is("  and then only what stays is back", back == (false, false, 200));
-    found.is("  it closes from the panel", end == Ok(()) && lights(shared).await[2] == 0);
+    found.is("  it closes from the panel", end == Ok(None) && lights(shared).await[2] == 0);
     found.check("  the dolphin heard of it", DEEDS.load(Relaxed), 1);
 
     ask_for(&mut files, "/look around").await;
@@ -486,8 +514,35 @@ async fn try_all(
         })
         .await;
     let is_there = files.stat(path(SECRET)).await.is_ok_and(|info| info.size == 6);
-    found.is("an app gets nothing of another", end == Ok(()) && is_there);
+    found.is("an app gets nothing of another", end == Ok(None) && is_there);
     found.is("  and saves in its own folder", files.delete(path(FOUND)).await.is_ok());
+
+    let (end, ..) = stage.with_file(mods, "hostile", Some(SECRET), async |stage| stage.press(Button::Back).await).await;
+    let has_read = files.stat(path(FOUND)).await.is_ok_and(|info| info.size == 6);
+    found.is("an app reads what it is opened with", end == Ok(None) && has_read);
+    found.is("  and keeps what it wants of it", files.delete(path(FOUND)).await.is_ok());
+
+    ask_for(&mut files, "/know").await;
+    let (end, ..) = stage
+        .with(mods, "hostile", async |stage| {
+            stage.press(Button::Right).await;
+            calendar::set(Stamp { year: 2026, month: 12, day: 26, hour: 12, minute: 0, second: 0 });
+            stage.wait(300).await;
+            stage.press(Button::Back).await;
+        })
+        .await;
+    found.is("an app has the version, the log and a fast clock", files.delete(path(FOUND)).await.is_ok());
+    found.is("  and hears that the clock was set", end == Ok(None) && files.delete(path(CLOCK)).await.is_ok());
+
+    ask_for(&mut files, "/lead").await;
+    let (end, ..) = stage.with(mods, "hostile", async |stage| stage.press(Button::Right).await).await;
+    let leads = end.ok().flatten().is_some_and(|next| next.file.as_str() == DEED && next.comes_back);
+    found.is("an app leads to a file", leads && !stage.shell.app().has_mod());
+
+    let mut is_right = false;
+    let tell = &mut |fact: Fact<'_>| is_right = (fact.name, fact.value) == ("Kept", "secret");
+    let is_known = mods.explain(Protocol::Slix, SECRET, tell).await;
+    found.is("an app explains a card and does not open", is_known == Ok(true) && is_right && !stage.is_open());
 
     for (deed, longest) in [("/panic", 300), ("/loop", 2_600)] {
         ask_for(&mut files, deed).await;
@@ -507,7 +562,7 @@ async fn try_all(
             stage.close_from_the_panel().await;
         })
         .await;
-    found.is("one that hangs closes from the panel", end == Ok(()) && took < 2_100);
+    found.is("one that hangs closes from the panel", end == Ok(None) && took < 2_100);
 
     ask_for(&mut files, "/read on").await;
     let before = Instant::now();
@@ -522,13 +577,13 @@ async fn try_all(
             took
         })
         .await;
-    found.is("one reads 20,000 times", end == Ok(()));
+    found.is("one reads 20,000 times", end == Ok(None));
     let seconds = took.as_secs() as u32;
     found.check("  in seconds", seconds, seconds);
 
     found.check("the list is the same after all of that", list(mods).await, count);
     let (end, ..) = stage.with(mods, "counter", async |stage| stage.press(Button::Back).await).await;
-    found.is("the next one opens and closes", end == Ok(()));
+    found.is("the next one opens and closes", end == Ok(None));
     found.check("bytes free at the end", arena.free() as u32, all as u32);
     let longest = stage.longest.as_millis() as u32;
     found.check("ms for the slowest picture", longest, longest);

@@ -268,6 +268,7 @@ fn problems(give: &mut dyn FnMut(&'static str, Files)) {
     give("", note("/ext/som.wav", Note::NoMod));
     give("", note(GATE, Note::DoesNotOpen { is_full: false }));
     give("too-many", note(GATE, Note::DoesNotOpen { is_full: true }));
+    give("nobody", note("/ext/Casa.odd", Note::NobodyOpens));
     give("not-read", note(GATE, Note::NotRead(ProblemCode::Failed)));
     give("", note(GATE, Note::TooLong));
     give("damaged", note(GATE, Note::Damaged));

@@ -10,7 +10,7 @@
 use oxiflipper_bluetooth::Pairings;
 use oxiflipper_catalog::Options;
 use oxiflipper_kept::{Key, Store};
-use oxiflipper_sandbox::Secret;
+use oxiflipper_sandbox::{Secret, Tally};
 use oxiflipper_second_core::{Book, LeftOn, Roster, Shelf};
 
 use crate::flash::KeptPages;
@@ -66,6 +66,8 @@ table! {
     /// What each app gets a key of its own from, and what seals the list of what the person let them do. When it changes, no
     /// app reads what it locked before.
     APP_SECRET: "app-secret", version 1, up to Secret::LENGTH;
+    /// How often the lists of what the person let the apps do were written, so that an older one does not count.
+    MODS: Tally::NAME, version 1, up to Tally::LENGTH;
 }
 
 impl Item {
@@ -92,6 +94,7 @@ const _: () = assert!(
         + BEACON.key.limit()
         + LOGINS.key.limit()
         + APP_SECRET.key.limit()
+        + MODS.key.limit()
         <= HELD,
     "there are more settings than can wait to be written",
 );

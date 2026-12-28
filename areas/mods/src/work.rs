@@ -7,7 +7,7 @@ use core::ops::ControlFlow;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_ports::{
     Permit,
-    mods::{About, Delete, Installed, Key, Listed, Mods, Refusal, Right, Trouble, Trust, Which},
+    mods::{About, Delete, Installed, Key, Listed, Mods, Next, Refusal, Right, Trouble, Trust, Which},
 };
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_ui::{Ending, Needs, Stays, Told};
@@ -29,8 +29,8 @@ pub enum Work {
     },
     /// [`Found::About`].
     About(What),
-    /// Opens it, and goes on until it closes. It says first what it is, with [`Found::About`]. When it does not open,
-    /// [`Found::Asks`] or [`Found::Refused`] says why.
+    /// Opens it, and goes on until it closes. It says first what it is, with [`Found::About`], and [`Found::Next`] when
+    /// something comes after it. When it does not open, [`Found::Asks`] or [`Found::Refused`] says why.
     Open {
         what: What,
         /// One of the person's, to open with it.
@@ -84,6 +84,10 @@ pub enum Found {
     },
     About(About),
     Asks(Asks),
+    /// What the person said yes to is done, and from here on it opens as any other: [`How::Asking`].
+    Answered,
+    /// It is closed, and led to this.
+    Next(Next),
     Refused(Refusal),
     Installed(Installed),
     /// The number in the trash, when it can come back.
@@ -130,6 +134,17 @@ impl oxiflipper_ui::Work for Work {
             Self::Allow { .. } => "mods.allow",
             Self::Install { .. } => "app.install",
             Self::Delete { .. } => "app.delete",
+        }
+    }
+
+    /// The yes was used up, and by now its file has the name of a mod. What opens under the quick panel begins again as
+    /// that, and hears how it ended there.
+    fn becomes(&self, next: &Self) -> bool {
+        match (self, next) {
+            (Self::Open { what, file, .. }, Self::Open { what: other, file: with, how: How::Asking }) => {
+                file == with && (what == other || matches!((what, other), (What::Path(_), What::Key(_))))
+            }
+            _ => false,
         }
     }
 }
@@ -237,9 +252,17 @@ async fn open(
         How::Asking if transmits => return Ok(Some(Asks::ToTransmit)),
         How::Asking | How::Told => {}
     }
+    if how != How::Asking {
+        tell(Told::Found(Found::Answered));
+    }
     match mods.open(&key, file).await {
         Err(Trouble::Unsigned) => Ok(Some(Asks::ToTrust)),
-        ended => ended.map(|()| None),
+        ended => {
+            if let Some(next) = ended? {
+                tell(Told::Found(Found::Next(next)));
+            }
+            Ok(None)
+        }
     }
 }
 

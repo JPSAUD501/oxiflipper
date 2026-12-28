@@ -785,7 +785,7 @@ impl<'a> On<'a> {
         let bytes = self.measure(files, path, parts).await?.bytes;
         let room = trash::room(self.space().await?.total);
         let who = permit.program().map_or(Who::Person, |name| Who::Program(name.clone()));
-        let thing = Put { path, parts, who: &who, when: self.clock.date(), bytes, favorite };
+        let thing = Put { path, parts, with: None, who: &who, when: self.clock.date(), bytes, favorite };
         match trash::put(files, thing, room).await {
             // The trash cannot take this one, whatever is done.
             Err(Error::TooLarge | Error::Protected) => Err(Cut::Failed(ProblemCode::Unsupported)),

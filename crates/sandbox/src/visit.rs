@@ -11,7 +11,10 @@ use oxiflipper_calls::Did;
 use oxiflipper_design::{Content, Key, Line, Signal, Touch, Turn, View};
 use oxiflipper_kit::{Clock, Language, Next, Trouble};
 use oxiflipper_ports::WakerSlot;
-use oxiflipper_ui::{Change, Device, End as Until, Language as Spoken, Nature, Says, Settings, Shown};
+use oxiflipper_ui::{
+    Change, Device, End as Until, Language as Spoken, Nature, Says, Settings, Shown,
+    settings::{DateOrder, Hours, Midnight},
+};
 
 use crate::{
     ask::{Asking, Folder, Given, Kind, Refused},
@@ -63,6 +66,8 @@ struct State {
     refusal: Option<u32>,
     language: Language,
     turn: Turn,
+    /// How the person writes the time. None is that nobody saw the screen yet.
+    writes: Option<(Hours, Midnight, DateOrder)>,
     asking: Option<Asking>,
     folder: Folder,
     news: News,
@@ -147,6 +152,7 @@ impl<'w> Visit<'w> {
                 refusal: None,
                 language,
                 turn,
+                writes: None,
                 asking: None,
                 folder: Folder::EMPTY,
                 news: News { change: None, is_answer: false, is_first: false, said: None },
@@ -217,6 +223,7 @@ impl<'w> Visit<'w> {
         let is_other = {
             let state = self.state.borrow();
             let seen = (state.language, state.turn) == (language(settings.language), settings.turn);
+            let seen = seen && state.writes == Some(writes(settings));
             state.is_covered || state.unheard.is_some() || !seen
         };
         if is_other {
@@ -529,6 +536,8 @@ impl State {
         let seen = (language(settings.language), settings.turn);
         self.must_look |= (self.language, self.turn) != seen;
         (self.language, self.turn) = seen;
+        let writes = writes(settings);
+        self.must_read_clock |= self.writes.replace(writes).is_some_and(|before| before != writes);
     }
 }
 
@@ -573,6 +582,10 @@ impl Keys {
         self.all = [None; _];
         self.all[..count].fill(Some(Pressed::Back));
     }
+}
+
+fn writes(settings: &Settings) -> (Hours, Midnight, DateOrder) {
+    (settings.clock.hours, settings.clock.midnight, settings.clock.date)
 }
 
 fn language(spoken: Spoken) -> Language {

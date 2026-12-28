@@ -8,7 +8,7 @@ use std::task::{Context, Poll};
 
 use oxiflipper_design::Text;
 use oxiflipper_ports::mods::{
-    About, Among, Answer, Ask, Dots, Installed, Key, Listed, Right, Rights, Shelf, Trouble, Trust, Which, Wiring,
+    About, Among, Answer, Ask, Dots, Installed, Key, Listed, Next, Right, Rights, Shelf, Trouble, Trust, Which, Wiring,
     is_for,
 };
 
@@ -27,6 +27,8 @@ pub struct Pretend {
     /// What was opened, one after the other, and with which file. Each one closes at once.
     pub opened: RefCell<Vec<String>>,
     pub trashed: RefCell<Vec<String>>,
+    /// What the next one that closes leads to.
+    pub next: RefCell<Option<Next>>,
 }
 
 pub fn item(folder: &'static str, name: &str) -> Item {
@@ -41,6 +43,7 @@ pub fn item(folder: &'static str, name: &str) -> Item {
         trust: Trust::Checked,
         bytes: 2048,
         file_bytes: None,
+        folder: Text::default(),
         rights,
         wiring: Wiring::default(),
         transmits: false,
@@ -112,8 +115,9 @@ impl Pretend {
                 let mut name = self.change(key, |about| about.name.as_str().to_owned())?;
                 name.extend(file.iter().flat_map(|file| [" with ", file]));
                 self.opened.borrow_mut().push(name);
-                Ok(Answer::Done)
+                Ok(self.next.take().map_or(Answer::Done, Answer::Next))
             }
+            Ask::Explain { .. } => Ok(Answer::Done),
             Ask::Install { is_unsigned: false, .. } => Err(Trouble::Unsigned),
             Ask::Install { from, folder, progress, .. } => {
                 assert_eq!((*from, *folder), ("/ext/Download/Snake.oxi", "Games"));

@@ -418,6 +418,26 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     }
 
     /// This comes over the screen that is on.
+    /// What the area that is on wants after that, and whether it stands in front of another problem now. It is apart as
+    /// [`System::waits_to_open`] is.
+    #[inline(never)]
+    fn all_hear_of(&mut self, card: SdCard, device: &mut Device<'_>) -> (Step, bool) {
+        let before = self.card.replace(card);
+        let mut is_other = false;
+        let step = self.tell_all(device, |here, with, is_on| {
+            let step = here.sd_card(card, with);
+            let Some(stood) = here.stood() else { return step };
+            let is_another = stood.stand.hear(before, card);
+            stood.is_back = match card {
+                SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
+                _ => None,
+            };
+            is_other |= is_another && is_on;
+            step
+        });
+        (step, is_other)
+    }
+
     fn stands(&mut self, stand: Stand) {
         let stood = Stood { stand, began_with: self.began_with, is_back: None };
         *self.top_mut().0.stood() = Some(stood);
@@ -745,11 +765,15 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             Err(lack) => lack,
         };
         match (lack, Self::part_of(&route)) {
-            (Lack::Waits | Lack::Missing(_), Some(part)) => {
-                self.waits_for(part, What::Opens { route }, lack, device.now)
-            }
+            (Lack::Waits | Lack::Missing(_), Some(part)) => self.waits_to_open(part, route, lack, device.now),
             _ => self.unfold(Returned::NotOpened(lack.code()), device),
         }
+    }
+
+    /// Apart, because the way there is moved about in here, and what opens is deep enough by itself.
+    #[inline(never)]
+    fn waits_to_open(&mut self, part: PartId, route: Route, lack: Lack, now: u32) -> Change {
+        self.waits_for(part, What::Opens { route }, lack, now)
     }
 
     fn go_to(&mut self, route: &Route, way: Way, device: &mut Device<'_>) -> Result<Change, Lack> {
@@ -796,6 +820,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             // What is under it did not ask for what a program opened.
             Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
             Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
+            Step::Led(route) => self.goes(route, device),
             Step::Card(mut trouble) => {
                 if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
                     *bytes = bytes.or(self.lacks);
@@ -1255,19 +1280,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
 
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let is_between = self.last_folded().is_some();
-        let before = self.card.replace(card);
-        let mut is_other = false;
-        let step = self.tell_all(device, |here, with, is_on| {
-            let step = here.sd_card(card, with);
-            let Some(stood) = here.stood() else { return step };
-            let is_another = stood.stand.hear(before, card);
-            stood.is_back = match card {
-                SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
-                _ => None,
-            };
-            is_other |= is_another && is_on;
-            step
-        });
+        let (step, is_other) = self.all_hear_of(card, device);
         // The ones below hear of it when the person comes back to them.
         let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
             None if is_between => Change::Stay,

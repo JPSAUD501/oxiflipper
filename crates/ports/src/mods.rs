@@ -7,7 +7,8 @@ use core::ops::ControlFlow;
 use core::task::{Context, Poll};
 use oxiflipper_stays::Stays;
 
-use oxiflipper_design::{Drawing, Text};
+use oxiflipper_design::{Drawing, Fact, Line, Text};
+use oxiflipper_nfc::Protocol;
 
 use crate::Permit;
 
@@ -30,13 +31,26 @@ pub enum Ask<'a> {
     Trust(&'a Key),
     Allow { key: &'a Key, right: Right, is_allowed: bool },
     Open { key: &'a Key, file: Option<&'a str> },
+    Explain { protocol: Protocol, file: &'a str, tell: &'a mut dyn FnMut(Fact<'_>) },
     Install { from: &'a str, folder: &'a str, is_unsigned: bool, progress: &'a mut dyn FnMut(u32, u32) },
     Delete { key: &'a Key, how: Delete, permit: &'a dyn Permit, progress: &'a mut dyn FnMut(u32, u32) },
 }
 
+/// What a mod wants to have opened after it, as the person would in Files.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+pub struct Next {
+    /// From `/ext` on. The mod may read it, and it may be gone.
+    pub file: Line,
+    /// Whether the mod opens again when the person comes back from there, or when the file does not open.
+    pub comes_back: bool,
+}
+
 #[derive(Clone, PartialEq, Eq, Debug)]
+#[allow(clippy::large_enum_variant, reason = "there is no heap to put the path in")]
 pub enum Answer {
     Done,
+    /// It closed, and this is to open now.
+    Next(Next),
     /// How many there are in all.
     Count(u16),
     Installed(Installed),
@@ -126,6 +140,8 @@ pub struct About {
     pub bytes: u32,
     /// In its folder in `apps_data`. None when there is no such folder, or nothing in it.
     pub file_bytes: Option<u32>,
+    /// What that folder is called.
+    pub folder: Text<48>,
     pub rights: Rights,
     pub wiring: Wiring,
     /// Its file says that it sends: by radio, by infrared, over Bluetooth, or as a card in front of a reader. One whose
@@ -335,9 +351,29 @@ impl<'p> Mods<'p> {
     /// Opens it, and is over when it closed. While it is open it has the display. Whoever has the mods makes the room that
     /// it needs, and asks nobody what to close for it. What does not fit with all else away is [`Refusal::TooBig`].
     /// `file` is one of the person's, from `/ext` on, that it opens with, and that it may read although it is not in its
-    /// own folder.
-    pub async fn open(&mut self, key: &Key, file: Option<&str>) -> Result<(), Trouble> {
-        self.ask(Ask::Open { key, file }).await.map(drop)
+    /// own folder. It gives what is to open after it.
+    pub async fn open(&mut self, key: &Key, file: Option<&str>) -> Result<Option<Next>, Trouble> {
+        Ok(match self.ask(Ask::Open { key, file }).await? {
+            Answer::Next(next) => Some(next),
+            _ => None,
+        })
+    }
+
+    /// Asks the mods that know such a card what is in this `.nfc` file, one after the other until one says something, and
+    /// none of them opens. It gives whether one did. Only those are asked that the person opened before.
+    pub async fn explain(
+        &mut self,
+        protocol: Protocol,
+        file: &str,
+        tell: &mut dyn FnMut(Fact<'_>),
+    ) -> Result<bool, Trouble> {
+        let mut is_known = false;
+        let tell = &mut |fact: Fact<'_>| {
+            is_known = true;
+            tell(fact);
+        };
+        self.ask(Ask::Explain { protocol, file, tell }).await?;
+        Ok(is_known)
     }
 
     /// Puts a file that is on the card in this folder of `apps`. All of it is checked before the one with the same id

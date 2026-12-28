@@ -559,6 +559,8 @@ impl App for Pinball0 {
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
+    const OPENS: &'static [&'static str] = &["apps_data/pinball0/*.json"];
+
     const SCENES: &'static [Scene] = scenes::SCENES;
     const FILES: &'static [Shipped] = &TABLES;
 

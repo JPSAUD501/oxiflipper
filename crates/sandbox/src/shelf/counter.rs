@@ -7,10 +7,11 @@ use core::{
     task::{Context, Poll},
 };
 
-use oxiflipper_design::{Line, Text};
+use oxiflipper_design::{Fact, Line, Text};
+use oxiflipper_nfc::Protocol;
 use oxiflipper_ports::{
     WakerSlot,
-    mods::{About, Among, Answer, Ask, Delete, Key, Listed, Right, Shelf, Trouble, Which},
+    mods::{About, Among, Answer, Ask, Delete, Key, Listed, Right, Shelf, Trouble, Which, is_for},
 };
 
 use super::record::Record;
@@ -61,6 +62,7 @@ pub(super) enum Question {
     Trust(Key),
     Allow { key: Key, right: Right, is_allowed: bool },
     Open(Wanted),
+    Explain { protocol: Protocol, file: Line },
     Install { from: Line, folder: Text<32>, is_unsigned: bool },
     Delete { key: Key, how: Delete },
 }
@@ -86,6 +88,10 @@ pub(super) enum Item {
     Row(Record),
     Listed(Listed),
     About(About),
+    Fact {
+        name: Text<64>,
+        value: Line,
+    },
     Progress(u32, u32),
 }
 
@@ -114,6 +120,7 @@ impl Question {
                 };
                 Self::Open(Wanted { key: (*key).clone(), file })
             }
+            Ask::Explain { protocol, file, .. } => Self::Explain { protocol: *protocol, file: Line::whole(file)? },
             Ask::Install { from, folder, is_unsigned, .. } => {
                 Self::Install { from: Line::whole(from)?, folder: Text::whole(folder)?, is_unsigned: *is_unsigned }
             }
@@ -137,6 +144,7 @@ impl Inner {
             }
             (Ask::List { each, .. }, Item::Listed(listed)) => self.has_enough = each(listed) == ControlFlow::Break(()),
             (Ask::About { show, .. }, Item::About(about)) => show(about),
+            (Ask::Explain { tell, .. }, Item::Fact { name, value }) => tell(Fact::new(name.as_str(), value.as_str())),
             (Ask::Install { progress, .. } | Ask::Delete { progress, .. }, Item::Progress(done, total)) => {
                 progress(done, total);
             }
@@ -152,8 +160,7 @@ fn is_among(of: &Among<'_>, record: &Record) -> bool {
         Among::Folders(folders) => folders.iter().any(|folder| folder.eq_ignore_ascii_case(record.group())),
         Among::With(word) => has_word(record.name.as_str(), word) || has_word(record.purpose.as_str(), word),
         Among::Keys(keys) => record.key().is_some_and(|key| keys.contains(&key)),
-        // No package says yet which files it opens.
-        Among::Opening(_) => false,
+        Among::Opening(path) => record.opens.as_str().lines().any(|files| is_for(files, path)),
     }
 }
 

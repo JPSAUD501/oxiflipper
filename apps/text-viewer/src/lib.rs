@@ -53,6 +53,8 @@ impl Viewer for Text {
         },
     };
     const ICON: oxiflipper_design::Drawing<'static> = icon::ICON;
+
+    const OPENS: &'static [&'static str] = &[".txt"];
     const SCENES: &'static [Scene] = SCENES;
     const INVITE: Both<&'static str> =
         Both { english: "Choose any file on the SD card", portuguese: "Escolha um no cartão SD" };

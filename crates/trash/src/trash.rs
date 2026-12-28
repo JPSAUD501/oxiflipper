@@ -35,9 +35,11 @@ pub struct Put<'a> {
     pub path: &'a str,
     /// The ends of its other files, which go with it.
     pub parts: &'a [&'a str],
+    /// A file or a folder from another place that goes with it, such as the files that a mod keeps.
+    pub with: Option<&'a str>,
     pub who: &'a Who,
     pub when: Stamp,
-    /// With all that is in it.
+    /// With all that is in it, and in what goes with it.
     pub bytes: u64,
     /// The row that it had among the favorites.
     pub favorite: Option<u32>,
@@ -55,13 +57,15 @@ pub struct Kept {
     pub bytes: Option<u64>,
     pub favorite: Option<u32>,
     parts: Text<64>,
+    with: Option<Line>,
 }
 
 impl Kept {
     /// A file with a record.
     pub fn new(name: Line, was_in: Line, when: Stamp, who: Who) -> Self {
         let (was_in, when) = (Some(was_in), Some(when));
-        Self { name, is_folder: false, was_in, when, who, bytes: None, favorite: None, parts: Text::default() }
+        let (parts, with) = (Text::default(), None);
+        Self { name, is_folder: false, was_in, when, who, bytes: None, favorite: None, parts, with }
     }
 }
 
@@ -177,8 +181,10 @@ pub async fn page(files: &mut Files<'_>, before: u32, into: &mut [u32]) -> Resul
 /// What is larger than the trash is [`Error::TooLarge`], and what is in it already [`Error::Protected`].
 pub async fn put(files: &mut Files<'_>, thing: Put<'_>, room: u64) -> Result<u32, Error> {
     let is_ours = |path: &str| path == FOLDER || path.strip_prefix(FOLDER).is_some_and(|rest| rest.starts_with('/'));
-    if is_ours(thing.path) || Path::named(thing.path)?.rest().is_empty() {
-        return Err(Error::Protected);
+    for path in [Some(thing.path), thing.with].into_iter().flatten() {
+        if is_ours(path) || Path::named(path)?.rest().is_empty() {
+            return Err(Error::Protected);
+        }
     }
     if thing.bytes > room {
         return Err(Error::TooLarge);
@@ -206,8 +212,9 @@ pub async fn put(files: &mut Files<'_>, thing: Put<'_>, room: u64) -> Result<u32
 
 /// Takes all the files of a thing there, or none.
 async fn carry(files: &mut Files<'_>, thing: &Put<'_>, place: &str) -> Result<(), Error> {
+    let all = || family(thing.path, thing.parts).chain(thing.with.map(Line::whole));
     files.make_folder(Path::named(place)?).await?;
-    for (at, from) in family(thing.path, thing.parts).enumerate() {
+    for (at, from) in all().enumerate() {
         let from = from.ok_or(Error::BadName)?;
         let to = join(place, split(from.as_str()).1).ok_or(Error::BadName)?;
         let error = match files.rename(Path::named(from.as_str())?, Path::named(to.as_str())?).await {
@@ -216,7 +223,7 @@ async fn carry(files: &mut Files<'_>, thing: &Put<'_>, place: &str) -> Result<()
             Err(Error::NotFound) if at > 0 => continue,
             Err(error) => error,
         };
-        for from in family(thing.path, thing.parts).take(at).flatten() {
+        for from in all().take(at).flatten() {
             let to = join(place, split(from.as_str()).1).ok_or(Error::BadName)?;
             let _ = files.rename(Path::named(to.as_str())?, Path::named(from.as_str())?).await;
         }
@@ -247,9 +254,10 @@ async fn write(files: &mut Files<'_>, path: &str, thing: &Put<'_>) -> Result<(),
         Written::Field("Who", Data::Text(who)),
         Written::Field("Parts", Data::Text(parts.as_str())),
     ];
+    let with = thing.with.map(|path| Written::Field("With", Data::Text(path)));
     let favorite = thing.favorite.map(|row| Written::Field("Favorite", Data::Number(row)));
     let mut saving = files.save(Path::named(path)?).await?;
-    saving.write_text(header("Oxiflipper trash", 1).into_iter().chain(fields).chain(favorite)).await?;
+    saving.write_text(header("Oxiflipper trash", 1).into_iter().chain(fields).chain(with).chain(favorite)).await?;
     saving.finish().await
 }
 
@@ -270,6 +278,7 @@ pub async fn read(files: &mut Files<'_>, id: u32) -> Result<Kept, Error> {
         bytes: size_of(files, id).await?,
         favorite: None,
         parts: Text::default(),
+        with: None,
     };
     let Some(bytes) = kept.bytes else { return Ok(kept) };
     let mut file = files.open(Path::named(Entry::Record { id, bytes }.path().as_str())?).await?;
@@ -291,6 +300,7 @@ pub async fn read(files: &mut Files<'_>, id: u32) -> Result<Kept, Error> {
             "By" => by = Text::of(text),
             "Who" => who = Text::of(text),
             "Parts" => kept.parts = Text::of(text),
+            "With" => kept.with = Line::whole(text).filter(|path| Path::named(path.as_str()).is_ok()),
             "Favorite" => kept.favorite = field.value.numbers().one().ok(),
             _ => {}
         }
@@ -327,6 +337,16 @@ pub async fn restore(files: &mut Files<'_>, id: u32) -> Result<Back, Error> {
     let old = join(place.as_str(), kept.name.as_str()).ok_or(Error::BadName)?;
     for (from, to) in family(old.as_str(), parts).zip(family(path.as_str(), parts)).skip(1) {
         let (Some(from), Some(to)) = (from, to) else { return Err(Error::BadName) };
+        match files.rename(Path::named(from.as_str())?, Path::named(to.as_str())?).await {
+            Ok(()) | Err(Error::NotFound) => {}
+            Err(error) => return Err(error),
+        }
+    }
+    if let Some(with) = &kept.with {
+        let (folder, name) = split(with.as_str());
+        let from = join(place.as_str(), name).ok_or(Error::BadName)?;
+        make_way(files, folder).await?;
+        let to = find_free(files, folder, name, &[]).await?;
         match files.rename(Path::named(from.as_str())?, Path::named(to.as_str())?).await {
             Ok(()) | Err(Error::NotFound) => {}
             Err(error) => return Err(error),

@@ -77,6 +77,7 @@ impl<M: Machine> Keeper<'_, M> {
                 self.allow(&key, right, is_allowed).await.map(|()| Answer::Done)
             }
             // No script waits here. Whoever runs them has their end.
+            Question::Explain { protocol, file } => self.explain(counter, protocol, &file).await.map(|()| Answer::Done),
             Question::Open(_) | Question::Install { .. } | Question::Delete { .. } => Err(Trouble::Failed),
         }
     }
@@ -129,6 +130,7 @@ impl<M: Machine> Keeper<'_, M> {
             trust: if allowed.is_some() { Trust::Accepted } else { Trust::Unknown },
             bytes,
             file_bytes,
+            folder: known.folder.unwrap_or_default(),
             rights,
             wiring: Wiring::default(),
             // Its file has no word of its own for that yet. What sends also hears, but for an infrared remote.
@@ -261,7 +263,7 @@ impl<M: Machine> Keeper<'_, M> {
             None => None,
         };
         let number = match &old {
-            Some(old) => Some(self.throw(counter, old.as_str()).await.map_err(trouble)?),
+            Some(old) => Some(self.throw(counter, old.as_str(), None).await.map_err(trouble)?),
             None => None,
         };
         let mut files = Files::new(self.card);
@@ -284,13 +286,16 @@ impl<M: Machine> Keeper<'_, M> {
         }
     }
 
-    /// Puts a file or a folder in the trash, and gives its number there.
-    async fn throw(&self, counter: &Counter, whole: &str) -> Result<u32, Error> {
+    /// Puts the file of a mod in the trash, with its own files when they go too, and gives its number there.
+    async fn throw(&self, counter: &Counter, whole: &str, with: Option<&str>) -> Result<u32, Error> {
         let mut files = Files::new(self.card);
-        let bytes = measure(&mut files, whole, &mut |_| {}).await?.bytes;
+        let mut bytes = measure(&mut files, whole, &mut |_| {}).await?.bytes;
+        if let Some(with) = with {
+            bytes = bytes.saturating_add(measure(&mut files, with, &mut |_| {}).await?.bytes);
+        }
         let space = Slot::new(self.card).space().await?;
         let who = if self.counters.is_front(counter) { Who::Person } else { Who::Program(Text::default()) };
-        let thing = Put { path: whole, parts: &[], who: &who, when: self.clock.date(), bytes, favorite: None };
+        let thing = Put { path: whole, parts: &[], with, who: &who, when: self.clock.date(), bytes, favorite: None };
         put(&mut files, thing, room(space.total)).await
     }
 
@@ -306,29 +311,16 @@ impl<M: Machine> Keeper<'_, M> {
         };
         self.index.look_again();
 
-        // The files go first. When the mod cannot go after them, they come back.
-        let its = match &home {
-            Some(home) if how.is_for_good => {
-                clear(&mut files, home.as_str(), &mut |_| {}).await.map_err(trouble)?;
-                None
-            }
-            Some(home) => Some(self.throw(counter, home.as_str()).await.map_err(trouble)?),
-            None => None,
-        };
-        counter.show(Item::Progress(1, 2));
         let number = if how.is_for_good {
-            files.delete(path(whole.as_str()).map_err(trouble)?).await.map(|()| None)
-        } else {
-            self.throw(counter, whole.as_str()).await.map(Some)
-        };
-        let number = match number {
-            Ok(number) => number,
-            Err(error) => {
-                if let Some(its) = its {
-                    let _ = restore(&mut files, its).await;
-                }
-                return Err(trouble(error));
+            if let Some(home) = &home {
+                clear(&mut files, home.as_str(), &mut |_| {}).await.map_err(trouble)?;
             }
+            counter.show(Item::Progress(1, 2));
+            files.delete(path(whole.as_str()).map_err(trouble)?).await.map_err(trouble)?;
+            None
+        } else {
+            let with = home.as_ref().map(Line::as_str);
+            Some(self.throw(counter, whole.as_str(), with).await.map_err(trouble)?)
         };
         counter.show(Item::Progress(2, 2));
         if known.allowed.is_some() {
@@ -386,6 +378,7 @@ fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
         trust: Trust::Unknown,
         bytes,
         file_bytes: None,
+        folder: Text::default(),
         rights: Rights::default(),
         wiring: Wiring::default(),
         transmits: false,

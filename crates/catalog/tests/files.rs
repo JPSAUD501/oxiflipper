@@ -603,6 +603,23 @@ fn a_file_of_a_mod_opens_with_whoever_is_installed() {
 }
 
 #[test]
+fn a_mod_opens_a_kind_that_nobody_here_knows_and_one_that_has_an_area() {
+    let mut port = Port::new(&[("Casa.odd", b"1"), ("infrared/TV.ir", b"tv")]);
+    let opened = |port: &Port| port.world.mods.opened.take();
+    port.choose("Casa.odd");
+    port.choose("Open");
+    assert_eq!((opened(&port).len(), port.screen().as_str()), (0, "files.problem"));
+    port.press(Key::Back);
+
+    port.world.mods.items.borrow_mut().push(Item { files: &[".odd", ".ir"], ..item("Media", "Odd") });
+    port.choose("Open");
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["Odd with /ext/Casa.odd".into()], "files.item"));
+    port.press(Key::Back);
+    ["infrared", "TV.ir", "Open with"].into_iter().for_each(|row| port.choose(row));
+    assert_eq!((opened(&port), port.screen().as_str()), (vec!["Odd with /ext/infrared/TV.ir".into()], "files.item"));
+}
+
+#[test]
 fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {

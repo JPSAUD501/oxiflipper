@@ -103,6 +103,8 @@ impl App for SubAnalyzer {
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
+    const OPENS: &'static [&'static str] = &[".sub"];
+
     const RIGHTS: Rights = Rights::NONE;
 
     const SCENES: &'static [Scene] = &[

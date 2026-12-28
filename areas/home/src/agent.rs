@@ -90,7 +90,8 @@ pub async fn read(
             let who = Who::Program(Text::of(known.who));
             let bytes = files.stat(Path::named(path.as_str()).map_err(card_code)?).await;
             let bytes = bytes.map_err(card_code)?.size;
-            let thing = Put { path: path.as_str(), parts: &[], who: &who, when: known.when, bytes, favorite: None };
+            let thing =
+                Put { path: path.as_str(), parts: &[], with: None, who: &who, when: known.when, bytes, favorite: None };
             let trash = put(files, thing, known.room).await.map_err(card_code)?;
             give(Reply::CrashDelete(CrashDeleteResult { trash }));
         }

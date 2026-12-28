@@ -402,6 +402,7 @@ impl App for PlaylistCreator {
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
     const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles).with(Right::Write);
+    const OPENS: &'static [&'static str] = &["subghz/playlist/*.txt"];
 
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: SIGNALS, steps: &[] },
