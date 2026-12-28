@@ -236,7 +236,7 @@ fn a_new_device_teaches_back_and_leads_to_what_there_is_to_do() {
         let mut device = card.device();
         device.shell.settings.home.start = Number::near(0);
         device.shell.welcome();
-        card.press(&mut device, &[Key::Ok; 4]);
+        card.press(&mut device, &[Key::Ok; 5]);
         assert_eq!(device.screen(), "home.start.back");
         // Doing what it says is what ends it.
         device.press_for(Key::Back, HOLD, &mut |device| card.serve(device));
