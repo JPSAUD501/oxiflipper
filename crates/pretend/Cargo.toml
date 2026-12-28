@@ -10,19 +10,21 @@ publish.workspace = true
 [dependencies]
 # The lock of the interrupts, as a computer has one.
 critical-section = { version = "1.2", features = ["std"] }
+embassy-futures.workspace = true
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-design.workspace = true
 oxiflipper-hid = { path = "../../protocols/hid" }
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-kept.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
+oxiflipper-theme.workspace = true
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
-embassy-futures.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-client.workspace = true

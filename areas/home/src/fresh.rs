@@ -18,7 +18,7 @@ use oxiflipper_storage::{Error, File};
 use oxiflipper_ui::{
     Around, Both, Change, End, Ending, Language, Nature, NoOptions, Says, Shown, Sight, Stays, words::common,
 };
-use oxiflipper_update::{LAST, PICTURES, UNTOLD};
+use oxiflipper_update::{LAST, PICTURES, Step, UNTOLD};
 
 use crate::{
     HOUR,
@@ -33,6 +33,7 @@ const NOT_UPDATED: Both = Both("Not updated", "Não atualizou");
 const SAME_AS_BEFORE: Both = Both("The version from before is still here", "A versão de antes continua aqui");
 const FILES_MISSING: Both = Both("Files missing", "Faltam arquivos");
 const NEW_BUT: Both = Both("The new version lacks some of its files", "A versão nova está sem alguns arquivos");
+const SETTINGS_LOST: Both = Both("Some settings did not come back", "Alguns ajustes não voltaram");
 
 /// Where the last update is told whole, with what to do about it.
 const DONE_PAGE: &str = "update.done";
@@ -52,6 +53,8 @@ const EACH: u32 = 2_000;
 pub enum Outcome {
     Done,
     WithoutFiles,
+    /// The new version is there, and cannot read some of what the one of before kept.
+    WithoutSettings,
     Failed,
 }
 
@@ -138,7 +141,9 @@ impl Fresh {
 
     pub const fn nature(&self) -> Nature {
         let says = match self.page {
-            Page::Ended(Outcome::Failed | Outcome::WithoutFiles) => Says::Signal(Signal::Failed),
+            Page::Ended(Outcome::Failed | Outcome::WithoutFiles | Outcome::WithoutSettings) => {
+                Says::Signal(Signal::Failed)
+            }
             _ => Says::Nothing,
         };
         let end = if self.goes_by() { Some(End::Screen(EACH)) } else { None };
@@ -161,7 +166,9 @@ impl Fresh {
             return Next::IsOver { sweeps: true };
         }
         match &mut self.page {
-            Page::Ended(Outcome::Failed | Outcome::WithoutFiles) if is_ok && around.has(DONE_PAGE) => {
+            Page::Ended(Outcome::Failed | Outcome::WithoutFiles | Outcome::WithoutSettings)
+                if is_ok && around.has(DONE_PAGE) =>
+            {
                 (self.page, self.wanted) = (Page::Looks, Some(0));
                 return Next::Goes(DONE_PAGE);
             }
@@ -250,6 +257,7 @@ impl Fresh {
                 let (name, heading, body) = match outcome {
                     Outcome::Done => ("news.updated", UPDATED, AS_IT_WAS),
                     Outcome::WithoutFiles => ("news.files", FILES_MISSING, NEW_BUT),
+                    Outcome::WithoutSettings => ("news.settings", UPDATED, SETTINGS_LOST),
                     Outcome::Failed => ("news.failed", NOT_UPDATED, SAME_AS_BEFORE),
                 };
                 let is_good = *outcome == Outcome::Done;
@@ -287,7 +295,7 @@ impl Fresh {
         };
         let text = "A remote learns a whole panel in one go.\nThe list of versions says which one is in use.\n";
         give("", with(Page::News(Scroll::default()), text));
-        for outcome in [Outcome::Done, Outcome::WithoutFiles, Outcome::Failed] {
+        for outcome in [Outcome::Done, Outcome::WithoutFiles, Outcome::WithoutSettings, Outcome::Failed] {
             give("", with(Page::Ended(outcome), ""));
         }
         if let Ok(size) = Size::new(128, 64) {
@@ -309,11 +317,13 @@ pub async fn look(files: &mut Files<'_>, language: Language, tell: &mut dyn FnMu
     }
     let Some(mut file) = find(files, LAST).await? else { return Ok(()) };
     let (mut outcome, mut name, mut folder) = (None, Text::<40>::default(), Text::<64>::default());
+    let mut has_lost = false;
     let read = files.read_text(&mut file, Place::START, |part| {
         if let Some(field) = part.field.filter(|_| part.is_first) {
             let value = field.value.beginning().trim();
             match field.key {
                 "Result" => outcome = Outcome::named(value),
+                "Step" => has_lost = Step::named(value) == Some(Step::Restore),
                 "Package" => name = Text::of(value),
                 "Folder" => folder = Text::of(value.trim_end_matches('/')),
                 _ => {}
@@ -322,7 +332,9 @@ pub async fn look(files: &mut Files<'_>, language: Language, tell: &mut dyn FnMu
         ControlFlow::<()>::Continue(())
     });
     let _ = read.await?;
-    let Some(outcome) = outcome else { return Ok(()) };
+    let Some(outcome) = outcome.map(|outcome| if has_lost { Outcome::WithoutSettings } else { outcome }) else {
+        return Ok(());
+    };
 
     let mut length = 0;
     let other = Language::ALL.into_iter().filter(|other| *other != language);

@@ -3,13 +3,13 @@
 //! Each screen with made-up things in it.
 
 use oxiflipper_design::{Scroll, Text};
-use oxiflipper_packages::{Asked, Radios};
+use oxiflipper_packages::{Against, Agreed, Asked, Last, Outcome, Package, Packages, RadioStack};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Step};
 use oxiflipper_updating::Reader;
 
-use crate::{Backups, Before, BeforeNews, Last, Names, Outcome, Package, Packages, Recovery, Screen, Update};
+use crate::{Backups, Before, BeforeNews, Names, Recovery, Screen, Update};
 
 pub(crate) const HERE: &str = "1.3.0";
 
@@ -18,7 +18,7 @@ fn package(name: &str, folder: &str) -> Package {
         place: Text::from_format(format_args!("update/{folder}/update.fuf")),
         name: Text::of(name),
         news: Some(Language::English),
-        radios: None,
+        radio: RadioStack::AsItIs,
         has_other_options: false,
         wrong: None,
     }
@@ -53,6 +53,11 @@ fn last(result: Outcome, problem: Option<Problem>) -> Last {
     }
 }
 
+fn against(problem: Option<Problem>) -> Against {
+    let has_no_updater = problem.is_none();
+    Against { battery: Some(12), problem, has_other_options: false, has_no_updater, is_unsigned: true }
+}
+
 fn after(last: Last, screen: Screen) -> Update {
     Update { last: Some(last), has_last: true, is_whole: false, ..on(screen) }
 }
@@ -72,19 +77,26 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("no-card", on(Screen::NoCard { is_there: false }));
     give("not-read", on(Screen::NoCard { is_there: true }));
 
-    let radios = Some(Radios { there: [1, 19, 0, 0, 0, 3], brings: [1, 20, 0, 0, 0, 3] });
+    let brings = [1, 20, 0, 0, 0, 3];
+    let radio = RadioStack::Stays { there: Some([1, 19, 0, 0, 0, 3]), brings };
+    let unknown = RadioStack::Stays { there: None, brings };
+    let agreed = Agreed { unsigned: true, other_options: false };
     give("", with(newer(), Screen::Unknown { selected: 0 }));
     let long = package("Momentum 12", "flipper-z-f7-update-mntm-012");
     give("another", with(long, Screen::Unknown { selected: 0 }));
-    give("", with(Package { radios, ..newer() }, Screen::Bluetooth));
+    give("", with(Package { radio, ..newer() }, Screen::Bluetooth));
+    give("unknown", with(Package { radio: unknown, ..newer() }, Screen::Bluetooth));
     give("", with(Package { has_other_options: true, ..newer() }, Screen::Options));
     give("", with(newer(), Screen::Battery));
+    let another = || package("Momentum 12", "mntm-012");
+    give("", with(another(), Screen::NoUpdater));
+    give("battery", Update { against: Some(against(None)), ..with(another(), Screen::NoUpdater) });
     give("", with(newer(), Screen::Check { percent: 40 }));
-    give("", with(newer(), Screen::Copy { percent: 30, may_be_unsigned: true, reader: Reader::default() }));
+    give("", with(newer(), Screen::Copy { percent: 30, agreed, reader: Reader::default() }));
     give("", with(newer(), Screen::Stopped(None)));
     let not_read = Step::Check.problem(Reason::CardRead).with(Part::Resources);
     give("failed", with(newer(), Screen::Stopped(Some(not_read.into()))));
-    give("", with(newer(), Screen::Install { may_be_unsigned: true, reader: Reader::default() }));
+    give("", with(newer(), Screen::Install { agreed, reader: Reader::default() }));
 
     let description = |reason| Step::Package.problem(reason).with(Part::Description);
     for (words, problem) in [
@@ -96,8 +108,13 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
         ("not-read", not_read),
     ] {
         give(words, with(newer(), Screen::Refused(problem.into())));
-        give(words, with(Package { radios, ..newer() }, details(problem, Before::Refused)));
+        give(words, with(Package { radio, ..newer() }, details(problem, Before::Refused)));
     }
+    let full = Step::Files.problem(Reason::NoRoom(40 * 1024)).with(Part::Resources);
+    let all = Package { radio, has_other_options: true, ..another() };
+    let with_all = |screen| Update { against: Some(against(Some(full))), ..with(all.clone(), screen) };
+    give("all", with_all(Screen::Refused(full.into())));
+    give("all", with_all(details(full, Before::Refused)));
 
     let not_equal = Step::Compare.problem(Reason::NotEqual).with(Part::Firmware).at(52);
     let no_files = Step::Files.problem(Reason::CardWrite).with(Part::Resources).at(12);
@@ -105,6 +122,8 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Update)) {
     give("opening", after(last(Outcome::Done, None), opening));
     give("", after(last(Outcome::Done, None), Screen::Done));
     give("trash", after(Last { thrown: 3, ..last(Outcome::Done, None) }, Screen::Done));
+    let no_settings = Step::Restore.problem(Reason::Damaged);
+    give("no-settings", after(last(Outcome::Done, Some(no_settings)), Screen::Done));
     give("no-files", after(last(Outcome::WithoutFiles, Some(no_files)), Screen::Done));
     give("", after(last(Outcome::Failed, Some(not_equal)), Screen::Failed(not_equal.into())));
     give("after", after(last(Outcome::Failed, Some(not_equal)), details(not_equal, Before::Failed)));

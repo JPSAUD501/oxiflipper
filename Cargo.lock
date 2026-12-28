@@ -2009,6 +2009,7 @@ name = "oxiflipper-area-files"
 version = "0.1.0"
 dependencies = [
  "oxiflipper-app",
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-hash",
@@ -2017,7 +2018,6 @@ dependencies = [
  "oxiflipper-storage",
  "oxiflipper-trash",
  "oxiflipper-ui",
- "oxiflipper-update",
 ]
 
 [[package]]
@@ -2467,6 +2467,7 @@ dependencies = [
  "ecdsa",
  "oxiflipper-animations",
  "oxiflipper-app",
+ "oxiflipper-archive",
  "oxiflipper-area-agents",
  "oxiflipper-area-badusb",
  "oxiflipper-area-computer",
@@ -2516,6 +2517,7 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-theme",
  "oxiflipper-trash",
  "oxiflipper-u2f",
  "oxiflipper-ui",
@@ -2863,13 +2865,19 @@ dependencies = [
  "embedded-hal 1.0.0",
  "embedded-hal-async",
  "heapless",
+ "oxiflipper-animations",
  "oxiflipper-app",
+ "oxiflipper-archive",
+ "oxiflipper-area-badusb",
  "oxiflipper-area-files",
  "oxiflipper-area-home",
  "oxiflipper-area-ibutton",
  "oxiflipper-area-infrared",
+ "oxiflipper-area-login",
+ "oxiflipper-area-look",
  "oxiflipper-area-pins",
  "oxiflipper-area-rfid",
+ "oxiflipper-area-update",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-bridge",
@@ -2900,6 +2908,7 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -3658,10 +3667,12 @@ dependencies = [
 name = "oxiflipper-packages"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bundle",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-modules",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",
@@ -3790,6 +3801,7 @@ dependencies = [
  "oxiflipper-hid",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",
+ "oxiflipper-kept",
  "oxiflipper-link",
  "oxiflipper-nfc",
  "oxiflipper-ports",
@@ -3798,6 +3810,7 @@ dependencies = [
  "oxiflipper-signal",
  "oxiflipper-storage",
  "oxiflipper-subghz",
+ "oxiflipper-theme",
  "oxiflipper-ui",
  "oxiflipper-weather",
  "prost",
@@ -4445,13 +4458,13 @@ dependencies = [
 name = "oxiflipper-trash"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-archive",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-ports",
  "oxiflipper-pretend",
  "oxiflipper-stays",
  "oxiflipper-storage",
- "oxiflipper-update",
 ]
 
 [[package]]

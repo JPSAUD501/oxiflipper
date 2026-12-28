@@ -10,13 +10,14 @@ use std::{
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner};
-use oxiflipper_area_look::{self as look, Bench, Found, Summary, ThemeName, Tools, Work};
+use oxiflipper_area_look::{self as look, Bench, Found, Tools, Work};
 use oxiflipper_design::{Text, Turn};
 use oxiflipper_packs::{Font, Letters};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::{Card, Device, Heap, Tasks, run};
+use oxiflipper_pretend::{Card, Device, Heap, Tasks, ThemeShop, run};
 use oxiflipper_protocol::oxi::{Effect, LookUse, Request};
 use oxiflipper_storage::{Error, Storage};
+use oxiflipper_theme::{Summary, ThemeName, Wardrobe};
 use oxiflipper_ui::{Condition, Language, Order, Permit, SdCard, Settings, Shell, settings::OpensOn};
 
 use crate::{
@@ -38,7 +39,7 @@ const PORTUGUESE: &str = "ÀÁÂÃÇÉÊÍÓÔÕÚÜàáâãçéêíóôõúü";
 /// A device with a theme on its card.
 pub struct Room {
     pub device: Device,
-    pub desks: [Desk; 2],
+    pub desks: [Desk; 3],
     pub theme: ThemeName,
 }
 
@@ -55,7 +56,7 @@ impl Room {
             problems.add(Kind::Wrong, "", says);
         }
         // Its length was checked with the name.
-        Self { device, desks: [Desk::new(), Desk::new()], theme: Text::of(&packed.name) }
+        Self { device, desks: [const { Desk::new() }; 3], theme: Text::of(&packed.name) }
     }
 
     /// Whoever has the card, with the card in.
@@ -63,7 +64,7 @@ impl Room {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(self.device.card.clone()));
-            serve(async || storage.borrow_mut(), &[&self.desks[0], &self.desks[1]], &self.device.clock).await
+            serve(async || storage.borrow_mut(), &self.desks.each_ref(), &self.device.clock).await
         });
         tasks.add(async { Slot::new(&self.desks[1]).mount().await });
         settle(&mut tasks);
@@ -88,18 +89,32 @@ impl Room {
         let effect = if permit.is_some() { Effect::Changes } else { Effect::Reads };
         // Nothing else runs here, so it always begins.
         let _ = jobs.start(Job { number: 1, effect, needs: Needs::NOTHING, work: () });
+        let wardrobe = Wardrobe::new(self.device.theme_pages.clone(), ThemeName::default());
         let mut tasks = self.tasks();
+        tasks.add(async {
+            let shop = ThemeShop::new(&self.desks[2], self.device.theme_pages.clone());
+            loop {
+                wardrobe.choice().await;
+                // The work says how it went.
+                _ = wardrobe.fetch(&shop).await;
+            }
+        });
         tasks.add(async {
             let (running, ()) = jobs.next().await;
             let (tell, mut bench) = (running.tell(), Box::new(Bench::new()));
             let mut files = Files::new(&self.desks[0]);
-            let tools = Tools { files: &mut files, bench: &mut bench, backlight: &self.device.backlight };
-            running.run(&self.device.clock, || look::work(&work, permit, tools, &tell)).await
+            let backlight = &self.device.backlight;
+            let tools = Tools { files: &mut files, bench: &mut bench, backlight, wardrobe: &wardrobe };
+            _ = running.run(&self.device.clock, || look::work(&work, permit, tools, &tell)).await;
         });
         loop {
             let goes_on = tasks.step();
             while let Poll::Ready((_, news)) = jobs.poll_news(&mut Context::from_waker(Waker::noop())) {
                 if let News::Fact(found) = news {
+                    if found == Found::Worn {
+                        // As the settings say it on a device.
+                        wardrobe.choose(&self.theme);
+                    }
                     each(found);
                 }
             }
@@ -118,15 +133,7 @@ impl Room {
         if let Some(Order { work: AnyWork::Look(work), permit, .. }) = order {
             self.work(work, permit.as_ref(), |_| {});
         }
-        let worn = RefCell::new(None);
-        let mut tasks = self.tasks();
-        tasks.add(async {
-            let taken = Worn::take(&mut Files::new(&self.desks[1]), &self.theme).await;
-            worn.replace(taken.ok());
-        });
-        settle(&mut tasks);
-        drop(tasks);
-        worn.into_inner()
+        Worn::of(&self.device.theme_pages)
     }
 }
 
@@ -185,7 +192,7 @@ impl Packed {
                 }
             }
             Found::Ready(all) => summary = Some(all),
-            Found::Theme { .. } => {}
+            Found::Theme { .. } | Found::Worn => {}
         });
         if summary.is_none() {
             problems.add(Kind::Wrong, "", "the device cannot read it to its end");

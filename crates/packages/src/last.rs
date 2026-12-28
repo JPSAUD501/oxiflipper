@@ -10,7 +10,7 @@ use oxiflipper_updating::ASKED;
 use crate::{OnCard, Place, beside, called, look::news_of};
 
 /// Neither of the two texts is longer, in bytes.
-const LONGEST: usize = 512;
+pub(crate) const LONGEST: usize = 512;
 
 /// How the last update ended.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
@@ -129,7 +129,11 @@ pub async fn put_back_for(card: &mut OnCard<'_, '_>) -> Result<Option<(Text<32>,
 }
 
 /// Gives each field of one of the two texts, and says whether there is such a file. They are ours, and short.
-async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, Error> {
+pub(crate) async fn fields(
+    card: &mut OnCard<'_, '_>,
+    name: &str,
+    each: &mut dyn FnMut(&str, &str),
+) -> Result<bool, Error> {
     let mut file = match card.open(name).await {
         Err(Error::NotFound) => return Ok(false),
         file => file?,

@@ -34,6 +34,7 @@ mod hid;
 mod image;
 mod keyboard;
 mod line;
+mod login_desk;
 mod security_key;
 mod serial;
 mod users;
@@ -51,6 +52,7 @@ pub use embassy_usb::{
 pub use image::{ImageFile, Lender, Loan, Loans};
 pub use keyboard::{Keyboard, KeyboardState, Unsent};
 pub use line::Line;
+pub use login_desk::LoginDesk;
 pub use oxiflipper_ccid::Commands;
 pub use security_key::{SecurityKey, SecurityKeyState};
 pub use serial::{Raised, Reader, Serial, SerialState, Signals, Visit, Wanted, Writer};

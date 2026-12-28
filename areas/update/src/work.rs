@@ -3,7 +3,7 @@
 //! What the screens want done, and what comes of it.
 
 use oxiflipper_design::Text;
-use oxiflipper_packages::{Last, Package, Place};
+use oxiflipper_packages::{Against, Agreed, Last, Package, Place};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::{Language, Needs, Stays};
 use oxiflipper_update::{Problem, Repaired};
@@ -21,7 +21,7 @@ pub enum Work {
     Check { place: Place },
     /// Reads all of a package, and restarts the device to install it. Until [`Found::Installing`] it can be stopped, and
     /// nothing has changed.
-    Install { place: Place, may_be_unsigned: bool, reader: Reader },
+    Install { place: Place, agreed: Agreed, reader: Reader },
     /// Reads what is new in a package.
     News { place: Place, language: Language },
     /// Reads how the last update ended.
@@ -111,10 +111,10 @@ pub enum Found {
     Fits {
         kilobytes: u32,
     },
-    /// The package cannot be installed. Nothing has changed.
-    Refused(Problem),
-    /// There is too little power to begin.
-    BatteryIsLow,
+    /// All that speaks against installing it. Nothing has changed.
+    Against(Against),
+    /// The word for the updater did not get to the card. Nothing has changed.
+    NotBegun(Problem),
     /// From here on it goes on by itself, over a restart.
     Installing,
     /// The next piece of a text.

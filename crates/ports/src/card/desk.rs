@@ -67,6 +67,7 @@ enum Wish {
     Save,
     Append,
     Copy { file: File, range: Range<u64> },
+    Keep,
     Finish,
     Mount,
     Unmount,
@@ -168,16 +169,31 @@ impl Desk {
         while self.next().await {
             self.step.set(Step::Taken);
             let mut paper = self.paper.borrow_mut();
-            let is_last = matches!(paper.wish, Wish::Finish);
-            let answer = if is_last {
-                drop(paper);
-                let answer = self.unless_given_up(|| save.finish()).await;
-                self.is_saving.set(false);
-                return self.answer(answer.map(|result| result.map(|()| Answer::Done)));
-            } else {
-                let answer = self.unless_given_up(|| paper.add_to(&mut save)).await;
-                drop(paper);
-                answer
+            let answer = match paper.wish {
+                Wish::Finish => {
+                    drop(paper);
+                    let answer = self.unless_given_up(|| save.finish()).await;
+                    self.is_saving.set(false);
+                    return self.answer(answer.map(|result| result.map(|()| Answer::Done)));
+                }
+                Wish::Keep => {
+                    drop(paper);
+                    match self.unless_given_up(|| save.keep()).await {
+                        Some(Ok(kept)) => {
+                            save = kept;
+                            Some(Ok(Answer::Done))
+                        }
+                        other => {
+                            self.is_saving.set(false);
+                            return self.answer(other.map(|result| result.map(|_| Answer::Done)));
+                        }
+                    }
+                }
+                _ => {
+                    let answer = self.unless_given_up(|| paper.add_to(&mut save)).await;
+                    drop(paper);
+                    answer
+                }
             };
             let is_over = answer.is_none();
             self.answer(answer);
@@ -266,6 +282,7 @@ impl Paper {
             Ask::Shorten { file, size } => Wish::Shorten { file: file.clone(), size: *size },
             Ask::Lengthen { file, size } => Wish::Lengthen { file: file.clone(), size: *size },
             Ask::Copy { file, range } => Wish::Copy { file: file.clone(), range: range.clone() },
+            Ask::Keep => Wish::Keep,
             Ask::Finish => Wish::Finish,
             Ask::Mount => Wish::Mount,
             Ask::Unmount => Wish::Unmount,
@@ -359,7 +376,7 @@ impl Paper {
             Wish::Unmount => storage.unmount().await?,
             Wish::Space => return storage.space().await.map(Answer::Space),
             // They go on with a file that was given up, except the first, which does not come here.
-            Wish::Save | Wish::Append | Wish::Copy { .. } | Wish::Finish | Wish::Nothing => return Err(Error::Changed),
+            Wish::Save | Wish::Append | Wish::Copy { .. } | Wish::Keep | Wish::Finish | Wish::Nothing => return Err(Error::Changed),
         }
         Ok(Answer::Done)
     }
