@@ -176,7 +176,7 @@ It comes when there is no firmware to start, when one never says that it works, 
 | White | Writes the flash |
 | Red | It did not work. Then it waits again, or the firmware starts when there is one |
 
-ST's bootloader has the same light. No program of ours runs then, so the part of the lights does it alone: it runs the small program that it was given before (`RECOVERY` in [`light.rs`](../../crates/parts/src/light.rs), **Read** in upstream's driver of the part).
+ST's bootloader has the same light. No program of ours runs then, so the part of the lights does it alone: it runs the small program that it was given before (`RECOVERY` in [`light.rs`](../../crates/parts/src/light.rs), **Read** in upstream's driver of the part). The trial of updates sees it go in the emulator, and nobody saw it on a device yet.
 
 It turns itself off after ten minutes, and so does the updater when it has to wait. If an update was cut, a card that is put in is enough, and nobody has to press a key.
 
