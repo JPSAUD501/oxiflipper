@@ -251,6 +251,9 @@ fn add(port: &mut Port<'_>) {
     assert_eq!(port.device.screen(), "find.file");
     port.press(&[Key::Ok]);
     port.wait(1500);
+    // It is off, and only a key of the person turns it on.
+    assert_eq!(port.device.screen(), "find.added");
+    port.press(&[Key::Back]);
     assert_eq!(port.device.screen(), "find");
 }
 
@@ -305,7 +308,7 @@ fn a_program_has_it_until_its_link_is_over_or_the_person_keeps_it() {
     let mut port = Port::new(&room);
     port.choose("Active").expect("it can");
     port.wait(1500);
-    assert_eq!((room.address(), port.active().as_str()), (Some(ADDRESS), "claude"));
+    assert_eq!((room.address(), port.active().as_str()), (Some(ADDRESS), "by claude"));
     assert_eq!(owner(&port), FindStateOwner::Agent);
     port.world.tend();
     assert!(room.state().contains("beacon_active: false"), "it does not outlive the link");

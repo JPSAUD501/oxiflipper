@@ -7,7 +7,7 @@
 
 use core::fmt::Write as _;
 
-use oxiflipper_design::{Content, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
+use oxiflipper_design::{Action, Content, Icon, Key, Message, Name, Picture, Scroll, Signal, Text, Touch, View, step};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode};
 
 use crate::{
@@ -17,6 +17,9 @@ use crate::{
     shown::Shown,
     words::{Both, Language, common},
 };
+
+/// A yes that led nowhere is over, and whoever asked is not told to ask once more.
+const CAN_ASK_AGAIN: Both = Both("It can ask again", "Pode pedir de novo");
 
 /// How much it matters, from less to more. When several wait, the one that matters most comes first, and then the one that
 /// waits longest. One that matters more also takes the place of one that is on, which comes again afterwards.
@@ -75,6 +78,11 @@ pub trait Guest: Sync {
     /// What says that it is there to who is not looking. A question has its own.
     fn signal(&self) -> Signal {
         if self.rank() == Rank::Alarm { Signal::Alarm } else { Signal::Attention }
+    }
+
+    /// Whether the number that belongs to it is how many seconds it still stands. It is brought up to date by itself.
+    fn counts_down(&self) -> bool {
+        false
     }
 
     /// How many rows there are to choose from. The last one is the yes. With one there is only OK, for the yes.
@@ -454,17 +462,25 @@ impl Guests {
     pub fn show(&self, everything: Everything<'_>, to: &mut Shown<'_>, language: Language, now: u32) {
         let Some((on, arrival, since)) = self.here_since() else { return };
         let to = &mut to.of_guest(arrival, since, now);
-        let (name, icon, words) = match on.stage {
+        let close = Some(Action::press(common::CLOSE.of(language)));
+        let (name, icon, words, body, action) = match on.stage {
             Stage::Asks { selected } => return arrival.guest.show(arrival, selected, to, language),
             Stage::Details => return arrival.guest.show_details(arrival, &self.scroll, everything, to, language),
-            Stage::Done => ("done", Icon::Check, arrival.guest.done()),
-            Stage::Expired => ("expired", Icon::Clock, common::EXPIRED),
-            Stage::NotDone { is_full: true } => ("failed", Icon::Warning, common::TOO_MANY),
-            Stage::NotDone { is_full: false } => ("failed", Icon::Warning, common::FAILED),
+            Stage::Done => ("done", Icon::Check, arrival.guest.done(), Both("", ""), None),
+            Stage::Expired => ("expired", Icon::Clock, common::EXPIRED, Both("", ""), close),
+            Stage::NotDone { is_full: true } => {
+                ("failed", Icon::Warning, common::TOO_MANY, common::GO_BACK_A_FEW, close)
+            }
+            Stage::NotDone { is_full: false } => ("failed", Icon::Warning, common::FAILED, CAN_ASK_AGAIN, close),
         };
         let title = if arrival.who.as_str().is_empty() { arrival.thing.as_str() } else { arrival.who.as_str() };
-        let message = Message { picture: Picture::Icon(icon), heading: words.of(language), body: "", progress: None };
-        to.view(name, &View::new(Name(title), Content::Message(message)));
+        let message = Message {
+            picture: Picture::Icon(icon),
+            heading: words.of(language),
+            body: body.of(language),
+            progress: None,
+        };
+        to.view(name, &View { action, ..View::new(Name(title), Content::Message(message)) });
     }
 
     /// A held Back is a no as well, and goes on to do what it always does.
@@ -569,8 +585,17 @@ impl Guests {
         Next::Leaves
     }
 
+    fn count_down(&mut self, now: u32) {
+        let Some(on) = self.on.filter(|on| matches!(on.stage, Stage::Asks { .. })) else { return };
+        let Some(Slot { arrival, .. }) = self.slot_mut(on.number) else { return };
+        if let Some(lasts) = arrival.guest.lasts().filter(|_| arrival.guest.counts_down()) {
+            arrival.number = lasts.saturating_sub(now.wrapping_sub(on.since)).div_ceil(1000);
+        }
+    }
+
     /// Its time is over. `is_touched` is whether a key is down, for what is there.
     pub fn tick(&mut self, now: u32, is_touched: bool) -> Next {
+        self.count_down(now);
         let Some((on, arrival, came)) = self.here_since().filter(|_| !is_touched) else { return Next::Stay };
         let is_past = |lasts| now.wrapping_sub(on.since) >= lasts;
         let is_over = match on.stage {

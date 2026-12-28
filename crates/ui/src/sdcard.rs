@@ -302,7 +302,7 @@ impl Stand {
             Looks::InUse => ("in-use", IN_USE, say(COMPUTER_MAY)),
         };
         let body = match self.refused {
-            Some(ProblemCode::TooManyOpen) => say(common::TOO_MANY),
+            Some(ProblemCode::TooManyOpen) => say(common::GO_BACK_FIRST),
             Some(_) => say(common::FAILED),
             None => body,
         };

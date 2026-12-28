@@ -46,7 +46,7 @@ pub use stamp::Stamp;
 pub use storage::{Entry, Info, Place, Space, Storage};
 
 /// Why something could not be done.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, oxiflipper_stays::Stays)]
 pub enum Error {
     /// No card is mounted, or it stopped answering. [`Storage::mount`] starts again.
     Gone,

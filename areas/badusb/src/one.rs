@@ -272,6 +272,7 @@ impl Door<Badusb> for OneScript {
         }
         match &mut area.screen {
             Screen::Opening | Screen::Script | Screen::Trouble { by: None } if is_back => area.leave(),
+            Screen::Trouble { by: None } if is_ok && area.script.checked.lines == 0 => area.leave(),
             Screen::Script | Screen::Trouble { by: None } if is_ok => area.run(around.options),
             Screen::Script => {
                 area.script.scroll.touch(touch);
@@ -280,6 +281,9 @@ impl Door<Badusb> for OneScript {
             Screen::Trouble { by } if is_down && area.script.checked.count > 0 => {
                 area.screen = Screen::Troubles { selected: 0, by: *by };
                 Change::Opened.into()
+            }
+            Screen::Trouble { by: None } if is_right && area.script.lacks_letters() && !area.script.is_asked => {
+                area.choose(area.script.keyboards())
             }
             Screen::Trouble { .. } if is_ok || is_back => area.close(),
             Screen::Troubles { selected, by } if is_ok => match area.script.wrongs().nth(*selected) {
@@ -295,7 +299,8 @@ impl Door<Badusb> for OneScript {
                 Change::Returned.into()
             }
             Screen::Troubles { selected, .. } => {
-                *selected = leap(*selected, area.script.wrongs().count(), touch);
+                // How many more there are is only to be read.
+                *selected = leap(*selected, area.script.wrongs().filter(|wrong| *wrong != Wrong::More).count(), touch);
                 Change::Moved.into()
             }
             Screen::Place { .. } if is_back => area.leave_place(),
@@ -348,6 +353,7 @@ impl Door<Badusb> for OneScript {
                 area.going = None;
                 area.choose(area.script.keyboards())
             }
+            Screen::Lost(Lost::Layout) if is_ok && !area.script.is_asked => area.choose(area.script.keyboards()),
             Screen::Lost(_) if is_ok || is_back => area.leave_lost(),
             Screen::Stopped | Screen::Done if is_ok || is_back => area.close(),
             _ => Change::Stay.into(),

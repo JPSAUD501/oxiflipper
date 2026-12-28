@@ -10,7 +10,7 @@ use oxiflipper_hid::Modifiers;
 use oxiflipper_ports::computer::{Link, Role, State, Way};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
-    Around, Both, Change, Choice, End, Ending, Nature, Says, Shown, Sight, Stays, Step, Told, words::common,
+    Around, Both, Change, Choice, End, Ending, Nature, Says, Shared, Shown, Sight, Stays, Step, Told, words::common,
 };
 
 use crate::{
@@ -207,8 +207,8 @@ impl On {
                 let is_cable = self.way == Way::Cable;
                 let message = Message {
                     picture: Picture::Icon(if is_cable { Icon::Usb } else { Icon::Bluetooth }),
-                    heading: sight.say(Both("In use", "Em uso")),
-                    body: sight.say(Both("It goes on when that is done", "Continua quando terminar")),
+                    heading: sight.say(if is_cable { Shared::Cable } else { Shared::Bluetooth }.is_in_use()),
+                    body: sight.say(Both("You go on when it ends", "Você continua quando terminar")),
                     progress: None,
                 };
                 let right = Some(Action::press(sight.say(if is_cable { BLUETOOTH } else { CABLE })));
@@ -230,7 +230,7 @@ impl On {
                     show(match program {
                         _ if at == 0 => {
                             let now = sight.say(sight.options.system.words());
-                            Row::new(sight.say(crate::PC), Action::press(sight.say(common::CHANGE)))
+                            Row::new(sight.say(crate::SYSTEM), Action::press(sight.say(common::CHANGE)))
                                 .detail(Detail::Choice(now.into()))
                         }
                         Some(program) => {
@@ -271,7 +271,7 @@ impl On {
                         0 => show(Row::of(Action::press(sight.say(START)).sends())),
                         1 => {
                             let every = sight.say(options.awake.words());
-                            show(change(crate::MOVE_EVERY).detail(Detail::Choice(every.into())));
+                            show(change(crate::EVERY).detail(Detail::Choice(every.into())));
                         }
                         2 => {
                             let least = minutes(options.awake_least.get());
@@ -287,10 +287,10 @@ impl On {
                 to.view("awake", &View::new(title, Content::Menu(list)));
             }
             Doing::Stirs => {
-                let moves = sight.say(Both("Moves every", "Mexe a cada"));
+                let moves = sight.say(Both("Moves the mouse every", "Mexe o mouse a cada"));
                 let body = match options.every() {
                     Every::Milliseconds(_) => {
-                        Text::<40>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
+                        Text::<48>::from_format(format_args!("{moves} {}", sight.say(options.awake.words())))
                     }
                     Every::Between(least, most) => match (least / 60_000, most / 60_000) {
                         (least, most) if least == most => Text::from_format(format_args!("{moves} {least}\u{a0}min")),
@@ -302,7 +302,7 @@ impl On {
                 };
                 let message = Message {
                     picture: Picture::Emitting(Icon::Mouse),
-                    heading: sight.say(Both("It stays awake", "Não vai dormir")),
+                    heading: sight.say(Both("The PC stays awake", "O PC não dorme")),
                     body: body.as_str(),
                     progress: None,
                 };
@@ -663,28 +663,24 @@ pub fn waiting(
     show: &mut dyn FnMut(&View<'_>),
 ) {
     let name = known.map_or("", |known| known.name.as_str());
-    let (title, picture, heading, body) = match way {
-        Way::Bluetooth => (
-            name,
-            Picture::Receiving(Icon::Bluetooth),
-            Both("Choose this name", "Escolha este nome"),
-            Both("In Bluetooth on the PC or phone", "No Bluetooth do PC ou celular"),
-        ),
+    let (picture, heading, body) = match way {
+        // The name is what the person looks for over there.
+        Way::Bluetooth => (Picture::Receiving(Icon::Bluetooth), name, common::CHOOSE_IN_BLUETOOTH),
         Way::Cable => (
-            sight.say(what),
             Picture::Icon(Icon::Usb),
-            Both("Plug in the cable", "Ligue o cabo"),
-            Both("In the PC or phone", "No PC ou celular"),
+            sight.say(Both("Plug in the cable", "Ligue o cabo")),
+            Both("On the PC or phone", "No PC ou celular"),
         ),
     };
     let (heading, body) = match is_lost {
-        true => {
-            (Both("Connection lost", "Conexão perdida"), Both("It goes on when it is back", "Continua quando voltar"))
-        }
+        true => (
+            sight.say(Both("Connection lost", "Conexão perdida")),
+            Both("It goes on when it is back", "Continua quando voltar"),
+        ),
         false => (heading, body),
     };
-    let message = Message { picture, heading: sight.say(heading), body: sight.say(body), progress: None };
-    show(&View::new(Name(title), Content::Message(message)));
+    let message = Message { picture, heading, body: sight.say(body), progress: None };
+    show(&View::new(Name(sight.say(what)), Content::Message(message)));
 }
 
 /// The computer on the cable sleeps, or was asked to wake up.
@@ -714,6 +710,8 @@ pub fn scenes(options: &Options, give: &mut dyn FnMut(&'static str, On)) {
         }
     }
     give("connecting", On::new(Remote::Slides, options));
+    give("", On { doing: Doing::Stirs, ..on(Remote::Awake) });
+    give("on", On { doing: Doing::Clicker { is_on: true, pressed: None }, ..on(Remote::Clicker) });
     let mouse = Pad::new(Remote::Mouse);
     give("buttons", pad(Remote::Mouse, mouse.clone().after(false, true)));
     give("dragging", pad(Remote::Mouse, mouse.dragging()));

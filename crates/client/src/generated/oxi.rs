@@ -2381,6 +2381,102 @@ pub struct FilePackResult {
     #[prost(uint32, tag = "1")]
     pub files: u32,
 }
+/// Gives a disk image to the computer at the USB cable, as a disk of its own. The computer can change everything on it, unless
+/// `read_only`. It has it until the person ejects it there, the cable comes out, or somebody stops the job, and until then
+/// nobody else can use the file: they hear FILE_IN_USE.
+///
+/// The cable can be one thing at a time. When something uses it, such as this program itself, the answer is BUSY and nothing
+/// changes: ask by Bluetooth, or ask the person to do it on the Flipper.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskLend {
+    /// A file whose name ends in ".img".
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub read_only: bool,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskLendResult {
+    #[prost(enumeration = "disk_lend_result::State", tag = "1")]
+    pub state: i32,
+    #[prost(uint32, tag = "2")]
+    pub read_kilobytes: u32,
+    #[prost(uint32, tag = "3")]
+    pub written_kilobytes: u32,
+    /// Who has the cable, by the name that the person knows it by. Empty when it has none.
+    #[prost(string, tag = "4")]
+    pub user: ::prost::alloc::string::String,
+}
+/// Nested message and enum types in `DiskLendResult`.
+pub mod disk_lend_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum State {
+        /// The cable is not in.
+        NoCable = 0,
+        /// The computer has not asked for it yet.
+        Waits = 1,
+        /// The computer has it.
+        Lent = 2,
+        /// It was ejected at the computer, and all is saved.
+        Ejected = 3,
+        /// The cable came out. What the computer wanted to write last may be missing.
+        Unplugged = 4,
+        /// Something else uses the cable: `user`.
+        Taken = 5,
+        /// There is no disk in the file.
+        Empty = 6,
+        /// It was stopped here.
+        Stopped = 7,
+    }
+    impl State {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::NoCable => "NO_CABLE",
+                Self::Waits => "WAITS",
+                Self::Lent => "LENT",
+                Self::Ejected => "EJECTED",
+                Self::Unplugged => "UNPLUGGED",
+                Self::Taken => "TAKEN",
+                Self::Empty => "EMPTY",
+                Self::Stopped => "STOPPED",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NO_CABLE" => Some(Self::NoCable),
+                "WAITS" => Some(Self::Waits),
+                "LENT" => Some(Self::Lent),
+                "EJECTED" => Some(Self::Ejected),
+                "UNPLUGGED" => Some(Self::Unplugged),
+                "TAKEN" => Some(Self::Taken),
+                "EMPTY" => Some(Self::Empty),
+                "STOPPED" => Some(Self::Stopped),
+                _ => None,
+            }
+        }
+    }
+}
+/// Makes a disk image with nothing on it, for "disk.lend".
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskMake {
+    /// The whole path that it gets. Its name ends in ".img", and nothing has it yet.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "2")]
+    pub megabytes: u32,
+}
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DiskMakeResult {
+    /// Where it is.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
 /// What to do when something has that name already.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -7230,7 +7326,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -7290,6 +7386,10 @@ pub mod request {
         TrashEmpty(super::TrashEmpty),
         #[prost(message, tag = "29")]
         FilePack(super::FilePack),
+        #[prost(message, tag = "30")]
+        DiskLend(super::DiskLend),
+        #[prost(message, tag = "31")]
+        DiskMake(super::DiskMake),
         #[prost(message, tag = "40")]
         LookThemes(super::LookThemes),
         #[prost(message, tag = "41")]
@@ -7832,6 +7932,8 @@ pub mod problem {
         Protected = 27,
         /// A setting of the person keeps the device silent. Only they change it.
         Silent = 28,
+        /// Something else has the file, such as a computer that has it as a disk. It can be used again after that.
+        FileInUse = 29,
     }
     impl Code {
         /// String value of the enum field names used in the ProtoBuf definition.
@@ -7869,6 +7971,7 @@ pub mod problem {
                 Self::Damaged => "DAMAGED",
                 Self::Protected => "PROTECTED",
                 Self::Silent => "SILENT",
+                Self::FileInUse => "FILE_IN_USE",
             }
         }
         /// Creates an enum from field names used in the ProtoBuf definition.
@@ -7903,6 +8006,7 @@ pub mod problem {
                 "DAMAGED" => Some(Self::Damaged),
                 "PROTECTED" => Some(Self::Protected),
                 "SILENT" => Some(Self::Silent),
+                "FILE_IN_USE" => Some(Self::FileInUse),
                 _ => None,
             }
         }
@@ -8085,7 +8189,7 @@ pub mod job {
     pub struct Found {
         #[prost(
             oneof = "found::Result",
-            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
+            tags = "13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31, 40, 41, 42, 60, 61, 62, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 355, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 424, 425, 426, 427, 428, 429"
         )]
         pub result: ::core::option::Option<found::Result>,
     }
@@ -8119,6 +8223,10 @@ pub mod job {
             TrashEmpty(super::super::TrashEmptyResult),
             #[prost(message, tag = "29")]
             FilePack(super::super::FilePackResult),
+            #[prost(message, tag = "30")]
+            DiskLend(super::super::DiskLendResult),
+            #[prost(message, tag = "31")]
+            DiskMake(super::super::DiskMakeResult),
             #[prost(message, tag = "40")]
             LookThemes(super::super::LookThemesResult),
             #[prost(message, tag = "41")]

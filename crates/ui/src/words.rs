@@ -213,6 +213,7 @@ pub mod common {
     pub const STOP: Both = Both("Stop", "Parar");
     pub const TRY_AGAIN: Both = Both("Try again", "Repetir");
     pub const CLOSE: Both = Both("Close", "Fechar");
+    pub const GOT_IT: Both = Both("Got it", "Entendi");
     pub const NEVER: Both = Both("Never", "Nunca");
     pub const NO: Both = Both("No", "Não");
     pub const KEEP: Both = Both("Keep", "Manter");
@@ -228,10 +229,19 @@ pub mod common {
     pub const IN_FAVORITES: Both = Both("In favorites", "Nos favoritos");
     pub const FAVORITE: Both = Both("Favorite", "Favorito");
     /// The last row of a list that has more than there is room for, and what is said when nothing more fits.
-    pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
+    pub const NOT_ALL: Both = Both("List is full", "Lista cheia");
     /// The device puts away by itself what it can. This is for when all that is open has something to lose, which is only
     /// for the person to decide.
-    pub const TOO_MANY: Both = Both("Save what is open first", "Salve antes o que está aberto");
+    pub const TOO_MANY: Both = Both("Too much is open", "Muita coisa aberta");
+    pub const GO_BACK_A_FEW: Both = Both("Go back a few screens and try again", "Volte algumas telas e tente de novo");
+    /// The same, where there is only room for the way out.
+    pub const GO_BACK_FIRST: Both = Both("Go back first", "Volte antes");
+    /// Nobody knows more than that.
+    pub const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
+    pub const GO_BACK: Both = Both("Go back and try again", "Volte e tente de novo");
+    /// Under the name of this device, for who has to find it on the other one.
+    pub const CHOOSE_IN_BLUETOOTH: Both =
+        Both("Choose it in Bluetooth on the PC or phone", "Escolha no Bluetooth do PC ou celular");
 }
 
 /// What a person reads when the card is in the way, whatever they were doing.
@@ -268,8 +278,6 @@ pub const GRIP: Both = Both("Grip", "Posição");
 pub const LANGUAGE: Both = Both("Language", "Idioma");
 
 pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
-/// [`common::TOO_MANY`] where there is only room for a title.
-pub(crate) const SAVE_FIRST: Both = Both("Save first", "Salve antes");
 pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
 pub(crate) const TURN: Both = Both("Turn", "Girar tela");
 pub(crate) const SOUND: Both = Both("Sound", "Som");
@@ -302,7 +310,6 @@ pub(crate) const CARD_IS_READABLE: Both = Both(
     "Ten wrong passcodes. Some of the card may be readable",
     "Dez códigos errados. Ainda dá para ler algo do cartão",
 );
-pub(crate) const GOT_IT: Both = Both("Got it", "Entendi");
 pub(crate) const IS_OFF: Both = Both("It is off", "Está desligado");
 pub(crate) const UNPLUG: Both = Both("Unplug the cable. Any key turns it on", "Tire o cabo. Uma tecla liga de novo");
 pub(crate) const REMOVE_PASSCODE: Both = Both("Remove passcode?", "Tirar o código?");

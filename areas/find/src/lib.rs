@@ -20,8 +20,8 @@ use oxiflipper_ports::Silent;
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, App, Area, Around, At, Beside, Both, By, Card, CardTrouble, Change, End, Ending, Errand, Kinds, Nature,
-    Pick, Returned, Route, Says, Shell, Shown, Sight, Spot, Stays, Step, Title, To, Told, options, options::Number,
-    words::common,
+    Pick, Returned, Route, Says, Shared, Shell, Shown, Sight, Spot, Stays, Step, Title, To, Told, options,
+    options::Number, words::common,
 };
 
 mod keeper;
@@ -30,13 +30,18 @@ mod work;
 pub use keeper::{Keeper, Parts, Watching};
 pub use work::{Found, New, Owner, PROGRAM, Put, Source, Standing, Work, Wrong};
 
-const FIND: Both = Both("Find Flipper", "Achar o Flipper");
+const FIND: Both = Both("Find the Flipper", "Achar o Flipper");
 const ADD: Both = Both("Add", "Adicionar");
 const ACTIVE: Both = Both("Active", "Ativo");
 const PAUSED: Both = Both("Paused", "Pausado");
-const OFF: Both = Both("Off", "Desligado");
 const TURN_ON: Both = Both("Turn on", "Ligar");
 const TURN_OFF: Both = Both("Turn off", "Desligar");
+const KEEP_ON: Both = Both("Keep on", "Deixar ligado");
+const CANNOT: Both = Both("Cannot", "Não dá");
+const WHY: Both = Both("Why", "Por quê");
+const GO_BACK: Both = Both("Go back", "Voltar");
+const CHOOSE: Both = Both("Choose", "Escolher");
+const LOOK_AT_CARD: Both = Both("Look at the SD card", "Veja o cartão SD");
 const NETWORK: Both = Both("Network", "Rede");
 const EVERY: Both = Both("Send every", "Enviar a cada");
 const STRENGTH: Both = Both("Strength", "Força");
@@ -157,6 +162,10 @@ enum Screen {
         new: New,
     },
     Added,
+    NotSaved {
+        /// It is saved when the person tries again.
+        new: New,
+    },
     Trouble {
         what: Trouble,
         before: Before,
@@ -182,7 +191,6 @@ enum Switch<'a> {
 
 #[derive(Clone, Copy, PartialEq, Eq, Stays)]
 enum Item {
-    Add,
     Active,
     /// It is on, and nothing goes out.
     Paused,
@@ -198,7 +206,6 @@ enum Item {
 enum Trouble {
     Wrong(Wrong),
     NotRead,
-    NotSaved,
     Radio(Silent),
     TooMany,
 }
@@ -226,21 +233,20 @@ impl<'a> Switch<'a> {
 }
 
 impl Item {
-    /// Without a finder tag there is nothing to turn on.
-    const WITHOUT_TAG: &[Self] = &[Self::Add, Self::Help];
     const WITH_TAG: &[Self] =
         &[Self::Active, Self::Network, Self::Every, Self::Strength, Self::Address, Self::Tag, Self::Help];
     const PAUSED: &[Self] =
         &[Self::Active, Self::Paused, Self::Network, Self::Every, Self::Strength, Self::Address, Self::Tag, Self::Help];
 
+    /// There are none without a finder tag, because there is nothing to turn on: then the screen says how to begin.
     fn all(standing: &Standing) -> &'static [Self] {
         match (&standing.tag, &standing.owner, standing.silent) {
             (Some(_), Some(_), Some(_)) => Self::PAUSED,
             (Some(_), ..) => Self::WITH_TAG,
             // The device goes on with the one that was left on, and there is no card to say whose it is.
-            (None, Some(_), Some(_)) => &[Self::Active, Self::Paused, Self::Add, Self::Help],
-            (None, Some(_), None) => &[Self::Active, Self::Add, Self::Help],
-            (None, None, _) => Self::WITHOUT_TAG,
+            (None, Some(_), Some(_)) => &[Self::Active, Self::Paused, Self::Tag, Self::Help],
+            (None, Some(_), None) => &[Self::Active, Self::Tag, Self::Help],
+            (None, None, _) => &[],
         }
     }
 
@@ -285,11 +291,10 @@ impl Trouble {
                 };
                 ("error", heading, body)
             }
-            Self::NotRead => ("not-read", Both("It does not open", "Não abre"), NOTHING),
-            Self::NotSaved => ("not-saved", Both("Not saved", "Não salvou"), NOTHING),
+            Self::NotRead => ("not-read", Both("The key was not read", "A chave não foi lida"), LOOK_AT_CARD),
             Self::Radio(Silent::InUse) => (
                 "radio",
-                Both("An app uses Bluetooth", "Um app usa o Bluetooth"),
+                Shared::Bluetooth.is_in_use(),
                 Both("It goes on when the app closes", "Continua quando o app fechar"),
             ),
             Self::Radio(Silent::CannotDoIt) => (
@@ -302,7 +307,17 @@ impl Trouble {
                 Both("It does not work", "Não funciona"),
                 Both("The right Bluetooth firmware is missing", "Falta o firmware certo do Bluetooth"),
             ),
-            Self::TooMany => ("busy", Both("It does not open", "Não abre"), common::TOO_MANY),
+            Self::TooMany => ("busy", common::TOO_MANY, common::GO_BACK_A_FEW),
+        }
+    }
+
+    /// What OK does about it, and whether that is to try it again.
+    fn way_out(self, before: Before, is_typed: bool) -> (Both, bool) {
+        match (self, before) {
+            (Self::NotRead, _) => (common::TRY_AGAIN, true),
+            (Self::Wrong(_), Before::Origin) if is_typed => (GO_BACK, false),
+            (Self::Wrong(_), Before::Origin) => (CHOOSE, false),
+            _ => (common::CLOSE, false),
         }
     }
 }
@@ -377,9 +392,17 @@ impl Find {
         self.screen = Screen::Rows { selected, turns: None };
     }
 
-    /// The row that opened what the person goes back from.
-    fn tag_row(&self) -> Item {
-        if self.standing.as_ref().is_some_and(|standing| standing.tag.is_some()) { Item::Tag } else { Item::Add }
+    /// Whether there is a finder tag, and this has it off and can turn it on.
+    fn is_off(&self) -> bool {
+        self.standing.as_ref().is_some_and(|standing| matches!(Switch::of(standing, None), Switch::Off))
+    }
+
+    /// Only after a key of the person that says so.
+    fn turn_on(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
+        around.turns(Beside::Beacon, true);
+        self.is_told = true;
+        self.screen = Screen::Rows { selected: Item::Active, turns: Some(Turns::On) };
+        Change::Opened.into()
     }
 
     fn trouble(&mut self, what: Trouble, before: Before) -> Step {
@@ -389,12 +412,18 @@ impl Find {
 
     /// The card may be in the way, or what is wrong is about this file.
     fn failed(&mut self, code: ProblemCode, what: Trouble) -> Step {
-        let Some(trouble) = CardTrouble::of(code) else { return self.trouble(what, Before::Origin) };
-        let file = self.thing().map(Line::of);
-        Step::Card(match file {
+        match self.card_trouble(code) {
+            Some(trouble) => trouble,
+            None => self.trouble(what, Before::Origin),
+        }
+    }
+
+    fn card_trouble(&self, code: ProblemCode) -> Option<Step> {
+        let trouble = CardTrouble::of(code)?;
+        Some(Step::Card(match self.thing().map(Line::of) {
             Some(file) => trouble.titled(Title::Theirs(file)),
             None => trouble.titled(Title::Ours(TAG.into())),
-        })
+        }))
     }
 
     /// The files, on the last one.
@@ -447,7 +476,8 @@ impl Find {
         let is_first = self.standing.is_none();
         if let Screen::Rows { selected, .. } = &mut self.screen {
             let all = Item::all(&standing);
-            *selected = all[self.row.take().map_or_else(|| selected.place(all), |row| row.min(all.len() - 1))];
+            let row = self.row.take().map_or_else(|| selected.place(all), |row| row.min(all.len().saturating_sub(1)));
+            *selected = all.get(row).copied().unwrap_or(Item::Active);
         }
         let is_same = self.standing.as_ref() == Some(&standing);
         self.standing = Some(standing);
@@ -465,6 +495,16 @@ impl Find {
         self.is_told = true;
         let Some(standing) = &self.standing else { return Change::Stay.into() };
         let all = Item::all(standing);
+        if all.is_empty() {
+            if touch == Touch::Press(Key::Down) {
+                self.screen = Screen::Help(Scroll::default());
+            } else if is_ok {
+                self.screen = Screen::Source { is_typing: false };
+            } else {
+                return Change::Stay.into();
+            }
+            return Change::Opened.into();
+        }
         let item = all[selected.place(all)];
         let by = match touch {
             _ if is_ok => Some(1),
@@ -502,7 +542,7 @@ impl Find {
                 options.strength = if is_ok && next == options.strength { Number::near(0) } else { next };
             }
             (Item::Address, _) if is_ok => around.options.show_address = !around.options.show_address,
-            (Item::Add | Item::Tag, _) if is_ok => {
+            (Item::Tag, _) if is_ok => {
                 self.screen = Screen::Source { is_typing: false };
                 return Change::Opened.into();
             }
@@ -536,14 +576,13 @@ impl Find {
     fn back(&mut self) -> Step {
         match self.screen {
             Screen::Rows { .. } => return Step::Leave,
-            Screen::Source { .. } => {
-                let row = self.tag_row();
-                self.rows(row);
-            }
+            Screen::Source { .. } => self.rows(Item::Tag),
             Screen::Reading => self.screen = Screen::Source { is_typing: false },
             Screen::Address => self.screen = Screen::Source { is_typing: true },
             Screen::Data => self.screen = Screen::Address,
-            Screen::File { .. } | Screen::Kind { .. } | Screen::Saving { .. } => return self.origin(),
+            Screen::File { .. } | Screen::Kind { .. } | Screen::Saving { .. } | Screen::NotSaved { .. } => {
+                return self.origin();
+            }
             Screen::Added => self.rows(Item::Active),
             Screen::Trouble { before, .. } => match before {
                 Before::Row(item) => self.rows(item),
@@ -560,22 +599,34 @@ impl Find {
         let Some(standing) = &self.standing else {
             return to.view("", &View::new(title, Content::Loading(sight.say(READING))));
         };
-        let Options { every, strength, show_address } = sight.options;
         let all = Item::all(standing);
+        if all.is_empty() {
+            let heading = sight.say(Both("See it on a map", "Veja ele num mapa"));
+            let body = sight.say(Both("It needs the key of a finder tag", "Precisa da chave de um rastreador"));
+            let content =
+                Content::Message(Message { picture: Picture::Icon(Icon::Fob), heading, body, progress: None });
+            let (action, more) = (Some(Action::press(sight.say(ADD))), Some(sight.say(HELP)));
+            return to.view("", &View { action, more, ..View::new(title, content) });
+        }
+        let Options { every, strength, show_address } = sight.options;
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
             let change = Action::press(sight.say(common::CHANGE));
             let open = Action::press(sight.say(common::OPEN));
-            let value;
+            let (value, by);
             let choice = |words, value| Row::new(sight.say(words), change).detail(Detail::Choice(value));
             show(match all[at] {
-                Item::Add => Row::new(sight.say(ADD), open).detail(Detail::More),
                 Item::Active => {
                     let sends = |words| Row::new(Name(sight.say(ACTIVE)), Action::press(sight.say(words)).sends());
                     match Switch::of(standing, turns) {
-                        Switch::Cannot => Row::new(sight.say(ACTIVE), open).detail(Detail::Text(sight.say(OFF).into())),
+                        Switch::Cannot => Row::new(sight.say(ACTIVE), Action::press(sight.say(WHY)))
+                            .detail(Detail::Text(sight.say(CANNOT).into())),
                         Switch::Off => sends(TURN_ON).detail(Detail::Switch(false)),
                         // As a switch it would look as if OK turned it off.
-                        Switch::Borrowed(program) => sends(common::KEEP).detail(Detail::Text(Name(program).into())),
+                        Switch::Borrowed(program) => {
+                            by = Line::from_format(format_args!("{} {program}", sight.say(Both("by", "por"))));
+                            sends(if sight.settings.turn == Turn::Portrait { common::KEEP } else { KEEP_ON })
+                                .detail(Detail::Text(Name(by.as_str()).into()))
+                        }
                         Switch::On => Row::new(sight.say(ACTIVE), Action::press(sight.say(TURN_OFF)).commits())
                             .detail(Detail::Switch(true)),
                     }
@@ -597,7 +648,10 @@ impl Find {
                 }
                 Item::Address => Row::new(sight.say(ADDRESS), Action::press(sight.say(SHOW)))
                     .detail(Detail::Text(sight.say(HIDDEN).into())),
-                Item::Tag => Row::new(sight.say(TAG), Action::press(sight.say(REPLACE))).detail(Detail::More),
+                Item::Tag => {
+                    let action = Action::press(sight.say(if standing.tag.is_some() { REPLACE } else { ADD }));
+                    Row::new(sight.say(TAG), action).detail(Detail::More)
+                }
                 Item::Help => Row::new(sight.say(HELP), open).detail(Detail::More),
             });
         };
@@ -621,7 +675,7 @@ impl Find {
         let words = Commands {
             save: sight.say(Both("Save", "Salvar")),
             space: "",
-            erase: sight.say(Both("Delete", "Apagar")),
+            erase: sight.say(Both("Erase", "Apagar")),
             all: sight.say(Both("All", "Tudo")),
             taken: "",
         };
@@ -657,11 +711,12 @@ impl Area for Find {
         let says = match self.screen {
             Screen::Reading | Screen::Saving { .. } => Says::Signal(Signal::Working),
             Screen::Added => Says::Signal(Signal::Done),
-            Screen::Trouble { .. } => Says::Signal(Signal::Failed),
+            Screen::Trouble { .. } | Screen::NotSaved { .. } => Says::Signal(Signal::Failed),
             _ => Says::Nothing,
         };
         let end = match self.screen {
-            Screen::Added => Some(End::Screen(1000)),
+            // While it is off nobody finds this device, so that stays until the person says what they want.
+            Screen::Added if !self.is_off() => Some(End::Screen(1000)),
             // When nobody did it by then, it is as it was.
             Screen::Rows { turns: Some(_), .. } => Some(End::Mark(1000)),
             _ => None,
@@ -725,11 +780,25 @@ impl Area for Find {
             Screen::Saving { .. } => {
                 to.view("saving", &View::new(sight.say(TAG), Content::Loading(sight.say(SAVING))));
             }
+            Screen::Added if self.is_off() => {
+                let body = sight.say(Both("It is still off", "Ainda está desligado"));
+                let action = Some(Action::press(sight.say(TURN_ON)).sends());
+                let content = message(Icon::Check, sight.say(SAVED), body);
+                to.view("added", &View { action, ..View::new(Name(sight.say(TAG)), content) });
+            }
             Screen::Added => {
                 to.view("added", &View::new(sight.say(TAG), message(Icon::Check, sight.say(SAVED), "")));
             }
-            Screen::Trouble { what, .. } => {
+            Screen::NotSaved { .. } => {
+                let heading = sight.say(Both("The key was not saved", "A chave não foi salva"));
+                let content = message(Icon::Warning, heading, sight.say(LOOK_AT_CARD));
+                let action = Some(Action::press(sight.say(common::TRY_AGAIN)).commits());
+                let title = Name(self.thing().unwrap_or(sight.say(TAG)));
+                to.view("not-saved", &View { action, ..View::new(title, content) });
+            }
+            Screen::Trouble { what, before } => {
                 let (name, heading, body) = what.words();
+                let action = Action::press(sight.say(what.way_out(*before, self.is_typed).0));
                 let size;
                 let body = match what {
                     Trouble::Wrong(Wrong::KeySize(found)) => {
@@ -749,7 +818,7 @@ impl Area for Find {
                     (Trouble::TooMany, _) | (_, None) => View::new(sight.say(TAG), content),
                     (_, Some(file)) => View::new(Name(file), content),
                 };
-                to.view(name, &view);
+                to.view(name, &View { action: Some(action), ..view });
             }
             Screen::Help(scroll) => {
                 to.view("help", &View::new(sight.say(HELP), Content::Page(Page::new(sight.say(HELP_TEXT), scroll))));
@@ -759,7 +828,7 @@ impl Area for Find {
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         let is_back = touch == Touch::Press(Key::Back);
-        let turn = around.settings().turn;
+        let (turn, is_off) = (around.settings().turn, self.is_off());
         match &mut self.screen {
             Screen::Address | Screen::Data => return self.type_in(touch, is_ok, turn, around.now),
             _ if is_back => return self.back(),
@@ -777,6 +846,20 @@ impl Area for Find {
                 self.screen = Screen::Saving { new };
                 return Change::Opened.into();
             }
+            Screen::NotSaved { new } if is_ok => {
+                let new = new.clone();
+                self.screen = Screen::Saving { new };
+                return Change::Opened.into();
+            }
+            Screen::Added if is_ok && is_off => return self.turn_on(around),
+            Screen::Trouble { what, before } if is_ok => {
+                let (what, before) = (*what, *before);
+                if !what.way_out(before, self.is_typed).1 {
+                    return self.back();
+                }
+                self.screen = Screen::Reading;
+                return Change::Opened.into();
+            }
             Screen::Kind { signal, selected } if is_ok => {
                 return match work::with(*signal, Network::ALL[*selected]) {
                     Ok(new) => {
@@ -791,7 +874,12 @@ impl Area for Find {
                 scroll.touch(touch);
                 return Change::Stay.into();
             }
-            Screen::Reading | Screen::File { .. } | Screen::Saving { .. } | Screen::Added | Screen::Trouble { .. } => {
+            Screen::Reading
+            | Screen::File { .. }
+            | Screen::Saving { .. }
+            | Screen::Added
+            | Screen::NotSaved { .. }
+            | Screen::Trouble { .. } => {
                 return Change::Stay.into();
             }
         }
@@ -850,7 +938,13 @@ impl Area for Find {
                 self.screen = Screen::Added;
                 Change::Opened.into()
             }
-            (Work::Save(_), Told::Over(Ending::Failed(code))) => self.failed(code, Trouble::NotSaved),
+            (Work::Save(new), Told::Over(Ending::Failed(code))) => match self.card_trouble(code) {
+                Some(trouble) => trouble,
+                None => {
+                    self.screen = Screen::NotSaved { new: new.clone() };
+                    Change::Opened.into()
+                }
+            },
             // It is beside the screen, and the one that is on may be about something else.
             (Work::Beacon { .. }, Told::Over(Ending::Failed(code))) => {
                 let silent = self.standing.as_ref().and_then(|standing| standing.silent);
@@ -939,7 +1033,7 @@ impl Area for Find {
             Self { typed: Some(typed), is_typed: true, ..Self::new(screen) }
         };
 
-        give("none", rows(Item::Add, Standing::default()));
+        give("none", rows(Item::Active, Standing::default()));
         give("", rows(Item::Active, standing(None)));
         give("on", rows(Item::Active, standing(Some(Owner::Person))));
         give("borrowed", rows(Item::Active, standing(Some(Owner::Agent(Text::of("claude"))))));
@@ -967,7 +1061,8 @@ impl Area for Find {
         if let Some(signal) = Heard::new(tag.address(), &[0; 31]) {
             give("", of_file(LOG, Screen::Kind { signal, selected: 0 }));
         }
-        give("", of_file(FILE, Screen::Added));
+        give("", Self { standing: Some(standing(None)), ..of_file(FILE, Screen::Added) });
+        give("on", Self { standing: Some(standing(Some(Owner::Person))), ..of_file(FILE, Screen::Added) });
         let trouble = |what, before| Screen::Trouble { what, before };
         for (words, path, wrong) in [
             ("does-not-open", FILE, Wrong::DoesNotOpen),
@@ -982,7 +1077,7 @@ impl Area for Find {
         }
         give("typed", typing(trouble(Trouble::Wrong(Wrong::Data), Before::Origin), ""));
         give("", of_file(FILE, trouble(Trouble::NotRead, Before::Origin)));
-        give("", of_file(FILE, trouble(Trouble::NotSaved, Before::Origin)));
+        give("", of_file(FILE, Screen::NotSaved { new: New::Tag(tag) }));
         let radio = |silent| Self::new(trouble(Trouble::Radio(silent), Before::Row(Item::Active)));
         give("", radio(Silent::NoStack));
         give("cannot", radio(Silent::CannotDoIt));

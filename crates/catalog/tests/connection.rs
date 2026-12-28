@@ -142,6 +142,16 @@ impl<'r> Port<'r> {
         (self.device.screen(), self.device.selected())
     }
 
+    fn go_to(&mut self, row: &str) {
+        for _ in 0..20 {
+            if self.device.selected() == row {
+                return;
+            }
+            self.press(&[Key::Down]);
+        }
+        panic!("{row} is not on {}", self.device.screen());
+    }
+
     /// The person comes to the question for a program, which waits there.
     fn ask(&mut self, request: &ConnectionForget<'_>) -> u32 {
         let arrival = connection::question(request, "claude", &self.world.room.links).expect("it can be asked");
@@ -164,7 +174,9 @@ fn one_is_forgotten_and_the_others_stay() {
     let names: Vec<_> = port.device.rows().into_iter().map(|(name, _)| name).collect();
     assert!(names.starts_with(&["Bluetooth", "Pixel", "claude", "Computer"].map(str::to_owned)), "{names:?}");
     // The phone, its last row, and the answer that is not the first one.
-    port.press(&[Key::Down, Key::Ok, Key::Up, Key::Ok]);
+    port.press(&[Key::Down, Key::Ok]);
+    port.go_to("Forget");
+    port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "connection.forget");
     port.press(&[Key::Ok]);
     assert_eq!((port.device.screen().as_str(), room.names().len()), ("connection.thing", 3), "the first one keeps it");
@@ -179,19 +191,21 @@ fn what_cannot_be_forgotten_is_still_there() {
     let mut port = Port::new(&room);
     room.links.fail(true);
     port.open("connection");
-    port.press(&[Key::Up, Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!((port.device.screen().as_str(), port.device.selected().as_str()), ("connection", "Forget all"));
+    port.go_to("Forget all");
+    port.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!((port.device.screen().as_str(), room.names().len()), ("connection.forget.failed", 3));
 
     // Back stops it, and then the list is what the links say.
     room.links.fail(false);
     room.links.hang(true);
-    port.press(&[Key::Ok, Key::Down, Key::Ok]);
+    port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "connection.forgetting");
     port.press(&[Key::Back]);
     assert_eq!((port.device.screen().as_str(), room.names().len()), ("connection", 3));
     room.links.hang(false);
-    port.press(&[Key::Up, Key::Ok, Key::Down, Key::Ok]);
-    assert_eq!((port.device.selected().as_str(), room.names().len()), ("None yet", 0));
+    port.go_to("Forget all");
+    port.press(&[Key::Ok, Key::Down, Key::Ok]);
+    assert_eq!((port.device.selected().as_str(), room.names().len()), ("How to pair", 0));
 }
 
 #[test]
@@ -232,25 +246,25 @@ fn the_record_is_whole_however_the_person_goes_through_it() {
     let room = Room::new();
     let mut port = Port::new(&room);
     port.open("connection.record");
-    assert_eq!(port.device.selected(), "Sent 0");
+    assert_eq!(port.device.selected(), "0");
     let mut at = 0;
     for key in [Key::Right, Key::Right, Key::Right, Key::Down, Key::Up, Key::Up, Key::Left, Key::Right, Key::Right] {
         port.press(&[key]);
         at = oxiflipper_design::leap(at, 300, oxiflipper_design::Touch::Press(key));
-        assert_eq!(port.device.selected(), format!("Sent {at}"));
+        assert_eq!(port.device.selected(), at.to_string());
     }
     // Round to the oldest one, and all about it.
     port.press(&[Key::Down; 6]);
     port.open("connection.record");
     port.press(&[Key::Up]);
-    assert_eq!(port.device.selected(), "Sent 299");
+    assert_eq!(port.device.selected(), "299");
     port.press(&[Key::Ok, Key::Back]);
-    assert_eq!(port.device.selected(), "Sent 299");
+    assert_eq!(port.device.selected(), "299");
 }
 
 #[test]
 fn after_a_program_is_stopped_the_way_to_forget_it_is_one_key() {
-    for (name, screen, selected) in [("claude", "connection.thing", "By"), ("unknown", "connection", "Bluetooth")] {
+    for (name, screen, selected) in [("claude", "connection.forget", "Keep"), ("unknown", "connection", "By cable")] {
         let room = Room::new();
         let mut port = Port::new(&room);
         port.device.shell.come(Coming::Stopped { name }.arrival().expect("it fits")).expect("there is room");
@@ -304,7 +318,9 @@ fn a_list_that_is_open_follows_who_comes_and_goes() {
     assert_eq!(port.on_row(), at("connection", "claude"));
 
     // Even in front of the question it is still the same one, and its name is what it calls itself now.
-    port.press(&[Key::Ok, Key::Up, Key::Ok]);
+    port.press(&[Key::Ok]);
+    port.go_to("Forget");
+    port.press(&[Key::Ok]);
     assert_eq!(port.device.screen(), "connection.forget");
     room.links.change(|peers| {
         peers.remove(0);
@@ -321,5 +337,5 @@ fn a_list_that_is_open_follows_who_comes_and_goes() {
     assert_eq!(port.device.screen(), "connection.thing");
     room.links.change(Vec::clear);
     port.wait(100);
-    assert_eq!(port.on_row(), at("connection", "None yet"));
+    assert_eq!(port.on_row(), at("connection", "How to pair"));
 }

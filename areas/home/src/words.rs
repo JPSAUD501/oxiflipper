@@ -22,6 +22,7 @@ oxiflipper_ui::words! {
         STOP = common::STOP,
         CARD_MISSING = card::MISSING,
         TOO_MANY = common::TOO_MANY,
+        GO_BACK_A_FEW = common::GO_BACK_A_FEW,
         OPENING = common::OPENING,
         OPEN = common::OPEN,
         USE = common::USE,

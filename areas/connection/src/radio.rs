@@ -2,7 +2,7 @@
 
 //! Bluetooth does not do what the person wants, and what to do about it.
 
-use oxiflipper_design::{Content, Icon, Key, Message, Page, Picture, Scroll, Signal, Text, Touch, View};
+use oxiflipper_design::{Action, Content, Icon, Key, Message, Page, Picture, Scroll, Signal, Text, Touch, View};
 use oxiflipper_ports::{Stack, StackKind, StackVersion};
 use oxiflipper_ui::{Change, Language, Nature, Says, Shown, Stays};
 
@@ -63,7 +63,7 @@ impl Radio {
                 scroll.touch(touch);
                 Next::Here(Change::Stay)
             }
-            None if is_back => match self.from.take() {
+            None if is_back || (touch == Touch::Press(Key::Ok) && self.stack.is_some()) => match self.from.take() {
                 Some(origin) => Next::Returns(Links::at(origin).into()),
                 None => Next::Leaves,
             },
@@ -97,7 +97,7 @@ impl Radio {
         let (heading, body) = (say(heading), say(body));
         let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
         let view = View::new(say(BLUETOOTH), Content::Message(message));
-        to.view("radio", &View { more: Some(say(HELP)), ..view });
+        to.view("radio", &View { action: Some(Action::press(say(CLOSE))), more: Some(say(HELP)), ..view });
     }
 
     pub fn scenes(give: &mut dyn FnMut(&'static str, Self)) {

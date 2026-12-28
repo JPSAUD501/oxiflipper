@@ -579,7 +579,7 @@ impl Home {
 
     fn show_problem(&self, why: Why, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (heading, body, does) = match why {
-            Why::TooMany => (DOES_NOT_OPEN, TOO_MANY, None),
+            Why::TooMany => (TOO_MANY, GO_BACK_A_FEW, None),
             Why::NotHere => (DOES_NOT_OPEN, NOT_MADE, None),
             Why::NotSaved(ProblemCode::Busy, _) => (NOT_SAVED, STILL_SAVING, Some(TRY_AGAIN)),
             Why::NotSaved(..) => (NOT_SAVED, LIST_CHANGED, Some(TRY_AGAIN)),

@@ -179,6 +179,12 @@ impl Acting {
         }
     }
 
+    /// For the scenes: a program types a text.
+    pub fn typing(options: &Options) -> Self {
+        let does = Does::Types { text: Line::of("Hello"), gap_ms: 0, layout: Text::default() };
+        Self { does, is_over: false, ..Self::connected(options) }
+    }
+
     /// For the scenes: a program is done, and the computer is still there.
     pub fn connected(options: &Options) -> Self {
         let (role, does) = (options.role(None), Does::Connects);

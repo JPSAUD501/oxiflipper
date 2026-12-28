@@ -92,7 +92,7 @@ impl Task {
     pub const fn going(self) -> Both {
         match self {
             Self::Copy => Both("Copying", "Copiando"),
-            Self::Move { .. } => Both("Moving", "Levando"),
+            Self::Move { .. } => Both("Moving", "Movendo"),
             Self::Unpack => Both("Unpacking", "Extraindo"),
             Self::Pack => Both("Packing", "Fazendo pacote"),
             Self::MakeDisk { .. } => Both("Making the disk", "Criando o disco"),
@@ -118,7 +118,7 @@ impl Task {
         }
     }
 
-    pub const fn failed(self) -> Both {
+    const fn failed(self) -> Both {
         match self {
             Self::Copy => Both("The copy failed", "A cópia falhou"),
             Self::Move { .. } => Both("Not moved", "Não moveu"),
@@ -132,6 +132,19 @@ impl Task {
         }
     }
 
+    /// Whether it left something in a folder, so that the person has to know which one.
+    pub const fn leaves_it_there(self) -> bool {
+        matches!(self, Self::Copy | Self::Move { .. } | Self::Unpack | Self::Pack | Self::Restore(_))
+    }
+
+    /// What did not happen, and why.
+    pub const fn trouble(self, code: ProblemCode, in_image: bool) -> (Both, Both) {
+        match code {
+            ProblemCode::Busy | ProblemCode::FileInUse => IN_USE,
+            _ => (self.failed(), self.why(code, in_image)),
+        }
+    }
+
     /// What is true after the person stopped it.
     pub const fn stopped(self) -> Both {
         match self {
@@ -142,7 +155,7 @@ impl Task {
     }
 
     /// `in_image` is for what was to be written in a disk image.
-    pub const fn why(self, code: ProblemCode, in_image: bool) -> Both {
+    const fn why(self, code: ProblemCode, in_image: bool) -> Both {
         match (self, code) {
             (_, ProblemCode::Full | ProblemCode::FolderFull) if in_image => {
                 Both("The disk image is full", "A imagem de disco está cheia")
@@ -159,7 +172,6 @@ impl Task {
             (_, ProblemCode::NotFound) => GONE,
             (_, ProblemCode::Exists) => Both("Name in use", "Nome em uso"),
             (_, ProblemCode::Protected) => Both("This file is protected", "Este arquivo está protegido"),
-            (_, ProblemCode::Busy | ProblemCode::FileInUse) => Both("In use", "Em uso"),
             (Self::MakeDisk { .. }, ProblemCode::Invalid) => {
                 Both("The card takes no file this large", "O cartão não aceita um arquivo tão grande")
             }
@@ -195,6 +207,10 @@ impl Task {
 }
 
 const LEFT_IN_TRASH: Both = Both("What is left is still in the trash", "O que sobrou segue na lixeira");
+const IN_USE: (Both, Both) = (
+    Both("It is open somewhere else", "Está aberto em outro lugar"),
+    Both("Close it there and try again", "Feche lá e tente de novo"),
+);
 pub const GONE: Both = Both("It is not there any more", "Não está mais lá");
 
 impl Job {

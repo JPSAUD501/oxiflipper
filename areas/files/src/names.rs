@@ -28,6 +28,11 @@ pub fn is_in(path: &str, folder: &str) -> bool {
     path.strip_prefix(folder).is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
 }
 
+/// A folder as a person says it: without the name that the whole card has. Empty for the card itself.
+pub fn on_card(folder: &str) -> &str {
+    folder.strip_prefix("/ext").map_or(folder, |rest| rest.trim_start_matches('/'))
+}
+
 /// The disk image that a path goes to, or into, and the rest of the path. There is none in another one.
 pub fn split_image(path: &str) -> Option<(&str, &str)> {
     let mut at = 0;

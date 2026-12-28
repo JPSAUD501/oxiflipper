@@ -2083,7 +2083,7 @@ impl<A: App> Shell<A> {
             }
         };
         let list = List { count: self.quick().count(), selected, row: &row, empty: None };
-        let title = say(if self.is_full { words::SAVE_FIRST } else { words::QUICK });
+        let title = say(if self.is_full { common::GO_BACK_FIRST } else { words::QUICK });
         let known = self.known();
         let marks = known.marks(&self.settings);
         let status = known.status(&self.settings, &marks);

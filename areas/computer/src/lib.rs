@@ -19,7 +19,7 @@ mod work;
 
 use oxiflipper_design::{
     Action, Alphabet, Commands, Content, Detail, Icon, Key, Keyboard, List, Message, Name, Picture, Row, Signal, Text,
-    Touch, Typing, View, leap, step,
+    Touch, Turn, Typing, View, leap, step,
 };
 use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
@@ -38,19 +38,17 @@ const PC_OR_PHONE: Both = Both("PC or phone", "PC ou celular");
 const OPTIONS: Both = Both("Options", "Opções");
 const FAVORITES: Both = Both("Favorites", "Favoritos");
 const CONNECTION: Both = Both("Connection", "Conexão");
-const ITS_KEYBOARD: Both = Both("Its keyboard", "Teclado dele");
+const ITS_KEYBOARD: Both = Both("PC keyboard", "Teclado PC");
 const CONNECT_BY: Both = Both("Connect by", "Conectar por");
 const SHOWN_AS: Both = Both("Shown as", "Aparece como");
-const PC: Both = Both("PC", "PC");
+const SYSTEM: Both = Both("System", "Sistema");
 const MOUSE_SPEED: Both = Both("Mouse speed", "Veloc. mouse");
-const ON_THE_CABLE: Both = Both("On the cable", "No cabo");
-const MOVE_EVERY: Both = Both("Move every", "Mexer a cada");
+const NAME_ON_USB: Both = Both("Name on USB", "Nome no USB");
+const EVERY: Both = Both("Every", "A cada");
 const AT_LEAST: Both = Both("At least", "No mínimo");
 const AT_MOST: Both = Both("At most", "No máximo");
 const A_SECOND: Both = Both("A second", "Por segundo");
 const BUTTON: Both = Both("Button", "Botão");
-const DOES_NOT_OPEN: Both = Both("It does not open", "Não abre");
-const NOTHING: Both = Both("", "");
 
 /// The remotes in the order of the list, and the options after them.
 const ENTRIES: [Entry; 12] = [
@@ -107,7 +105,76 @@ impl Choice for Remote {
     }
 }
 
+/// A row of the first list.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Place {
+    Remote(Remote),
+    /// What makes the computer do something without a key each time: see the area of BadUSB.
+    Script,
+    Options,
+}
+
+impl Place {
+    const ALL: [Self; ENTRIES.len() + 1] = [
+        Self::Remote(Remote::Slides),
+        Self::Remote(Remote::Music),
+        Self::Remote(Remote::Keyboard),
+        Self::Remote(Remote::Meeting),
+        Self::Remote(Remote::Mouse),
+        Self::Script,
+        Self::Remote(Remote::Numbers),
+        Self::Remote(Remote::Shorts),
+        Self::Remote(Remote::Movie),
+        Self::Remote(Remote::Awake),
+        Self::Remote(Remote::Clicker),
+        Self::Remote(Remote::AppleMusic),
+        Self::Options,
+    ];
+
+    fn row(self) -> usize {
+        Self::ALL.iter().position(|place| *place == self).unwrap_or(0)
+    }
+
+    fn words(self) -> Both {
+        match self {
+            Self::Remote(remote) => remote.words(),
+            Self::Script => Both("Scripts", "Scripts"),
+            Self::Options => OPTIONS,
+        }
+    }
+
+    /// Upright, where there is little room beside the picture.
+    fn short_words(self) -> Both {
+        match self {
+            Self::Remote(Remote::Awake) => Both("Awake", "Não dormir"),
+            Self::Remote(Remote::AppleMusic) => Both("Apple", "Apple"),
+            _ => self.words(),
+        }
+    }
+
+    const fn icon(self) -> Icon {
+        match self {
+            Self::Remote(remote) => remote.icon(),
+            Self::Script => Icon::Program,
+            Self::Options => Icon::Settings,
+        }
+    }
+}
+
 impl Remote {
+    const fn icon(self) -> Icon {
+        match self {
+            Self::Slides => Icon::Computer,
+            Self::Music | Self::AppleMusic => Icon::Sound,
+            Self::Keyboard | Self::Numbers => Icon::Keyboard,
+            Self::Meeting => Icon::Contact,
+            Self::Mouse | Self::Clicker => Icon::Mouse,
+            Self::Shorts => Icon::Phone,
+            Self::Movie => Icon::Tv,
+            Self::Awake => Icon::Clock,
+        }
+    }
+
     fn favorite(self) -> Target {
         Target::Place(Text::from_format(format_args!("computer.{}", self.key())))
     }
@@ -179,6 +246,7 @@ enum Screen {
 /// Where Back leads from a problem.
 #[derive(Clone, Copy, Stays)]
 enum Before {
+    Script,
     Options(usize),
     Favorites(usize),
 }
@@ -205,11 +273,11 @@ impl Computer {
     }
 
     /// Back from a remote or from the options.
-    fn leave(&mut self, selected: usize) -> Step {
+    fn leave(&mut self, place: Place) -> Step {
         if !self.is_from_list {
             return Step::Leave;
         }
-        self.screen = Screen::List { selected };
+        self.screen = Screen::List { selected: place.row() };
         Change::Returned.into()
     }
 
@@ -282,7 +350,7 @@ impl Area for Computer {
             ("", "options") | ("options", _) => Screen::Options { selected: row.unwrap_or(0) },
             ("", about) => match remote(about) {
                 Some(remote) => Screen::On(On::new(remote, around.options)),
-                None => Screen::List { selected: row.unwrap_or(around.options.last as usize) },
+                None => Screen::List { selected: row.unwrap_or_else(|| Place::Remote(around.options.last).row()) },
             },
             (name, _) => Screen::On(On::new(remote(name)?, around.options)),
         };
@@ -302,9 +370,15 @@ impl Area for Computer {
         match &self.screen {
             Screen::List { selected } => {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                    show(Row::new(sight.say(ENTRIES[at].words), Action::press(sight.say(common::OPEN))));
+                    let place = Place::ALL[at];
+                    let words = match sight.settings.turn {
+                        Turn::Portrait => place.short_words(),
+                        Turn::Landscape | Turn::LeftHanded => place.words(),
+                    };
+                    let row = Row::new(sight.say(words), Action::press(sight.say(common::OPEN)));
+                    show(row.icon(place.icon()));
                 };
-                let list = List { count: ENTRIES.len(), selected: *selected, row: &row, empty: None };
+                let list = List { count: Place::ALL.len(), selected: *selected, row: &row, empty: None };
                 to.view("", &View::new(sight.say(PC_OR_PHONE), Content::List(list)));
             }
             Screen::On(on) => on.show(to, sight, self.known.as_ref()),
@@ -326,11 +400,11 @@ impl Area for Computer {
                             };
                             show(change(SHOWN_AS).detail(Detail::Text(Name(name).into())));
                         }
-                        Setting::System => show(choice(PC, options.system.words())),
+                        Setting::System => show(choice(SYSTEM, options.system.words())),
                         // The word leaves no room for an arrow in portrait.
                         Setting::Layout => show(change(ITS_KEYBOARD)),
                         Setting::Speed => show(choice(MOUSE_SPEED, options.speed.words())),
-                        Setting::Identity => show(choice(ON_THE_CABLE, options.identity.words())),
+                        Setting::Identity => show(choice(NAME_ON_USB, options.identity.words())),
                         Setting::Favorites => show(open(FAVORITES)),
                         Setting::Connection => show(open(CONNECTION)),
                     }
@@ -364,10 +438,9 @@ impl Area for Computer {
                 let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
                     let remote = Remote::ALL[at];
                     let is_one = sight.favorites.row(&remote.favorite()).is_some();
-                    let row = Row::new(sight.say(remote.words()), Action::press(sight.say(common::CHANGE)));
-                    // A switch would take the room of the longer names in portrait.
-                    let now = if is_one { Both("Yes", "Sim") } else { common::NO };
-                    show(row.detail(Detail::Choice(sight.say(now).into())));
+                    let action = if is_one { Both("Remove", "Tirar") } else { Both("Add", "Pôr") };
+                    let row = Row::new(sight.say(remote.words()), Action::press(sight.say(action)));
+                    show(row.detail(Detail::Chosen(is_one)));
                 };
                 let list = List { count: Remote::ALL.len(), selected: *selected, row: &row, empty: None };
                 to.view("favorites", &View::new(sight.say(FAVORITES), Content::List(list)));
@@ -381,24 +454,26 @@ impl Area for Computer {
         match &mut self.screen {
             Screen::List { .. } if is_back => Step::Leave,
             Screen::List { selected } if is_ok => {
-                let Some(remote) = Remote::ALL.get(*selected).copied() else {
-                    return self.opens(Screen::Options { selected: 0 });
+                let remote = match Place::ALL[*selected] {
+                    Place::Remote(remote) => remote,
+                    Place::Script => return Step::Go(Route::to("badusb")),
+                    Place::Options => return self.opens(Screen::Options { selected: 0 }),
                 };
                 around.options.last = remote;
                 self.known = None;
                 self.opens(Screen::On(On::new(remote, around.options)))
             }
             Screen::List { selected } => {
-                *selected = leap(*selected, ENTRIES.len(), touch);
+                *selected = leap(*selected, Place::ALL.len(), touch);
                 Change::Moved.into()
             }
             Screen::On(on) => {
-                let row = on.remote as usize;
-                on.touch(touch, is_ok, around).unwrap_or_else(|| self.leave(row))
+                let place = Place::Remote(on.remote);
+                on.touch(touch, is_ok, around).unwrap_or_else(|| self.leave(place))
             }
             Screen::Acting(_) if is_back => Step::Leave,
             Screen::Acting(_) => Change::Stay.into(),
-            Screen::Options { .. } if is_back => self.leave(Remote::ALL.len()),
+            Screen::Options { .. } if is_back => self.leave(Place::Options),
             Screen::Options { selected } => {
                 let at = *selected;
                 self.setting(at, touch, is_ok, around)
@@ -452,7 +527,7 @@ impl Area for Computer {
             }
             Screen::Favorites { selected } => {
                 let at = *selected;
-                if !is_ok && !matches!(touch, Touch::Press(Key::Left | Key::Right)) {
+                if !is_ok {
                     *selected = step(at, Remote::ALL.len(), touch);
                     return Change::Moved.into();
                 }
@@ -474,8 +549,9 @@ impl Area for Computer {
                     }),
                 }
             }
-            Screen::Problem { before, .. } if is_back => {
+            Screen::Problem { before, .. } if is_back || is_ok => {
                 self.screen = match *before {
+                    Before::Script => Screen::List { selected: Place::Script.row() },
                     Before::Options(selected) => Screen::Options { selected },
                     Before::Favorites(selected) => Screen::Favorites { selected },
                 };
@@ -496,11 +572,11 @@ impl Area for Computer {
     fn stop(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.screen {
             Screen::On(on) => {
-                let row = on.remote as usize;
-                on.stop().map_or_else(|| self.leave(row), Step::from)
+                let place = Place::Remote(on.remote);
+                on.stop().map_or_else(|| self.leave(place), Step::from)
             }
             Screen::Acting(_) => Step::Leave,
-            _ => self.leave(Remote::ALL.len()),
+            _ => self.leave(Place::Options),
         }
     }
 
@@ -543,9 +619,13 @@ impl Area for Computer {
         match (&self.screen, with) {
             // The program went on to something else, and does not wait here any more.
             (Screen::Acting(_), _) => Step::Leave,
-            (Screen::Options { selected }, Returned::NotOpened(code)) => {
-                let before = Before::Options(*selected);
-                self.opens(Screen::Problem { heading: DOES_NOT_OPEN.into(), why: why(code).into(), before })
+            (Screen::Options { .. } | Screen::List { .. }, Returned::NotOpened(code)) => {
+                let before = match self.screen {
+                    Screen::Options { selected } => Before::Options(selected),
+                    _ => Before::Script,
+                };
+                let (heading, why) = why(code);
+                self.opens(Screen::Problem { heading: heading.into(), why: why.into(), before })
             }
             _ => Change::Returned.into(),
         }
@@ -599,6 +679,8 @@ impl Area for Computer {
         let known = Some(Known { name, usual: name, signs: 0 });
         let mut give = |words, screen| give(words, Self { screen, known, ..Self::default() });
         give("", Screen::List { selected: 0 });
+        give("script", Screen::List { selected: Place::Script.row() });
+        give("end", Screen::List { selected: Place::Options.row() });
         on::scenes(&options, &mut |words, on| give(words, Screen::On(on)));
         give("", Screen::Options { selected: 0 });
         give("name", Screen::Options { selected: 1 });
@@ -608,11 +690,11 @@ impl Area for Computer {
             give("", Screen::Naming { keyboard, is_too_long: false });
         }
         give("", Screen::Favorites { selected: 0 });
-        // The one that sends is not here, because it only comes from a program that asks for it.
         give("", Screen::Acting(Acting::connected(&options)));
+        give("", Screen::Acting(Acting::typing(&options)));
         for (words, heading, why) in [
-            ("", DOES_NOT_OPEN, NOTHING),
-            ("too-many", DOES_NOT_OPEN, common::TOO_MANY),
+            ("", common::DOES_NOT_OPEN, common::GO_BACK),
+            ("too-many", common::TOO_MANY, common::GO_BACK_A_FEW),
             ("full", IS_FULL, TAKE_ONE_OUT),
         ] {
             give(words, Screen::Problem { heading: heading.into(), why: why.into(), before: Before::Options(0) });
@@ -626,12 +708,15 @@ impl Area for Computer {
     }
 }
 
-const IS_FULL: Both = Both("It is full", "Está cheio");
-const TAKE_ONE_OUT: Both = Both("Take one out first", "Tire um antes");
+const IS_FULL: Both = Both("Favorites are full", "Favoritos cheios");
+const TAKE_ONE_OUT: Both = Both("Remove one first", "Tire um antes");
 
-/// What the person can do about something that did not open.
-fn why(code: ProblemCode) -> Both {
-    if code == ProblemCode::TooManyOpen { common::TOO_MANY } else { NOTHING }
+/// What is said of something that did not open, and what the person can do about it.
+fn why(code: ProblemCode) -> (Both, Both) {
+    match code {
+        ProblemCode::TooManyOpen => (common::TOO_MANY, common::GO_BACK_A_FEW),
+        _ => (common::DOES_NOT_OPEN, common::GO_BACK),
+    }
 }
 
 fn show_problem(to: &mut Shown<'_>, sight: &Sight<'_, Options>, heading: &Words, why: &Words) {
@@ -641,5 +726,6 @@ fn show_problem(to: &mut Shown<'_>, sight: &Sight<'_, Options>, heading: &Words,
         body: why.of(sight.language()),
         progress: None,
     };
-    to.view("problem", &View::new(sight.say(PC_OR_PHONE), Content::Message(message)));
+    let action = Some(Action::press(sight.say(common::CLOSE)));
+    to.view("problem", &View { action, ..View::new(sight.say(PC_OR_PHONE), Content::Message(message)) });
 }

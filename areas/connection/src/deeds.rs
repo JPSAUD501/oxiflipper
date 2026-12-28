@@ -1,18 +1,28 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What a program did, in the words of the person: "Sent Gate".
+//! What a program did, in the words of the person: "Sent", with a picture of its kind.
 
-use oxiflipper_design::Line;
+use oxiflipper_design::Icon;
 use oxiflipper_ui::Language;
 
-use crate::{Did, words::*};
+use crate::words::*;
 
-pub fn sentence(did: &Did, language: Language) -> Line {
-    let (operation, thing) = (did.operation.as_str(), name_of(did.thing.as_str()));
-    // What has no words of ours is there by its name.
-    let what = words(operation).map_or(operation, |words| words.of(language));
-    let space = if thing.is_empty() { "" } else { " " };
-    Line::from_format(format_args!("{what}{space}{thing}"))
+/// What has no words of ours is there by its name.
+pub fn verb(operation: &str, language: Language) -> &str {
+    words(operation).map_or(operation, |words| words.of(language))
+}
+
+/// So that who goes through them sees what was sent, written, deleted or read without a word. All else was run.
+pub fn icon(operation: &str) -> Icon {
+    let (area, act) = operation.split_once('.').unwrap_or(("", operation));
+    match (area, act) {
+        ("signal" | "radio", "send") => Icon::Radio,
+        (_, "delete" | "empty" | "format" | "wipe" | "reset" | "remove" | "forget") => Icon::Trash,
+        (_, "read" | "measure") => Icon::Eye,
+        (_, "move") => Icon::Move,
+        (_, "save" | "edit" | "record" | "write" | "mkdir" | "copy" | "create" | "add" | "set") => Icon::Pencil,
+        _ => Icon::Play,
+    }
 }
 
 /// The name of the file, for one that is on the card.
@@ -32,7 +42,7 @@ macro_rules! deeds {
     };
 }
 
-// Those with a thing go on with its name, and the others are whole. All that does more than read or listen is here.
+// All that does more than read or listen is here.
 deeds! {
     "signal.send" => SENT,
     "subghz.save tag.save" => SAVED,

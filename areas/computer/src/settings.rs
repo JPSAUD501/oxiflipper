@@ -17,13 +17,13 @@ options! {
         /// The usual one when it is empty.
         pub name: Text<19> = Text::default() => @next_connection crate::SHOWN_AS,
         /// What the computer is, because the keys of many programs are others on a Mac.
-        pub system: System = System::Pc => crate::PC,
+        pub system: System = System::Pc => crate::SYSTEM,
         pub speed: Speed = Speed::Normal => crate::MOUSE_SPEED,
-        pub identity: Seen = Seen::Common => @next_connection crate::ON_THE_CABLE,
+        pub identity: Seen = Seen::Common => @next_connection crate::NAME_ON_USB,
         /// The last remote that was used.
         pub last: Remote = Remote::Slides => Both("Last remote", "Último usado"),
         pub program: Program = Program::Unknown => crate::meeting::PROGRAM,
-        pub awake: Awake = Awake::Seconds5 => crate::MOVE_EVERY,
+        pub awake: Awake = Awake::Seconds5 => crate::EVERY,
         /// In minutes, when it is at random.
         pub awake_least: Number<1, 30> = Number::near(1) => crate::AT_LEAST,
         pub awake_most: Number<1, 30> = Number::near(4) => crate::AT_MOST,
@@ -119,7 +119,7 @@ choice! {
     /// Who the computer sees on the cable.
     Seen {
         Common "common" Both("Common", "Comum"),
-        BadUsb "badusb" Both("BadUSB", "BadUSB"),
+        BadUsb "badusb" Both("From BadUSB", "Do BadUSB"),
     }
 }
 

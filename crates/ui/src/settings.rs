@@ -223,9 +223,9 @@ options! {
         /// What begins with a dot, and so what the system keeps in "/ext/.int" as well.
         pub hidden: bool = false => Both("Hidden", "Ocultos"),
         /// What the title of a folder says.
-        pub path: PathShown = PathShown::Folder => Both("Path", "Caminho"),
+        pub path: PathShown = PathShown::Folder => Both("In the title", "No título"),
         /// How long what was opened from the favorites stays, in seconds. 0 is for good.
-        pub closes_after: Number<0, 60> = Number::near(0) => Both("Close after", "Fechar após"),
+        pub closes_after: Number<0, 60> = Number::near(0) => Both("Favorite closes", "Favorito fecha"),
     }
 }
 
@@ -341,16 +341,16 @@ choice!(Order {
 pub enum PathShown {
     None,
     Folder,
-    /// "/e/n/cards".
+    /// "n/cards".
     Short,
     Whole,
 }
 
 choice!(PathShown {
-    None = "none" Both("None", "Nenhum"),
+    None = "none" Both("Nothing", "Nada"),
     Folder = "folder" Both("Folder", "Pasta"),
-    Short = "short" Both("Short", "Curto"),
-    Whole = "whole" Both("Whole", "Inteiro"),
+    Short = "short" Both("Initials", "Iniciais"),
+    Whole = "whole" Both("Path", "Caminho"),
 });
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
