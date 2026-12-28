@@ -653,6 +653,7 @@ fn a_reader_of_doors_has_power_only_while_somebody_listens() {
 fn a_module_is_looked_for_where_the_person_says() {
     let room = Room::new();
     let mut stage = Stage::at(&room, "pins.modules");
+    stage.press(&[Key::Down]);
     let mut places = vec![waits_for_modules_on(stage.device.shell.app())];
     for _ in 0..3 {
         stage.press(&[Key::Right]);

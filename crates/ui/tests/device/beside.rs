@@ -216,22 +216,6 @@ fn saves(code: ProblemCode) -> Desk {
     desk
 }
 
-/// One that was there when the device started was put in by nobody.
-#[test]
-fn a_card_that_is_put_in_says_once_whether_it_can_be_used() {
-    let shell = &mut Desk::new().device.shell;
-    assert_eq!(shell.started(), None);
-    for (card, signal) in [(READY, Signal::Done), (SdCard::Bad(BadCard::FileSystem), Signal::Failed)] {
-        shell.sd_card(SdCard::Missing);
-        shell.sd_card(SdCard::Reading);
-        assert_eq!(shell.started(), None, "it is not known yet");
-        shell.sd_card(card);
-        assert_eq!((shell.started(), shell.light()), (Some(signal.pattern()), Some(signal.pattern().color)));
-        shell.sd_card(card);
-        assert_eq!(shell.started(), None);
-    }
-}
-
 /// Nothing is written on a card because it came back: the person does it again.
 #[test]
 fn what_the_card_refuses_waits_for_the_person() {
@@ -339,6 +323,9 @@ fn a_card_that_nothing_waits_for_is_said_once() {
     assert_eq!(says(READY), Some(put_in));
     assert_eq!(says(SdCard::Reading), None, "it is read again, and stayed where it was");
     assert_eq!(says(READY), None);
+    says(SdCard::Missing);
+    assert_eq!(says(SdCard::Reading), None);
+    assert_eq!(says(SdCard::Bad(BadCard::FileSystem)), Some(Signal::Failed.pattern()));
 
     let mut empty = Device::new();
     empty.shell.started();
