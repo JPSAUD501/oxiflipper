@@ -229,8 +229,9 @@ pub mod common {
     pub const FAVORITE: Both = Both("Favorite", "Favorito");
     /// The last row of a list that has more than there is room for, and what is said when nothing more fits.
     pub const NOT_ALL: Both = Both("Not all fit", "Só cabe isto");
-    /// So many screens are open, each with something to lose, that there is no room for one more.
-    pub const TOO_MANY: Both = Both("Go back first", "Volte antes");
+    /// The device puts away by itself what it can. This is for when all that is open has something to lose, which is only
+    /// for the person to decide.
+    pub const TOO_MANY: Both = Both("Save what is open first", "Salve antes o que está aberto");
 }
 
 /// What a person reads when the card is in the way, whatever they were doing.
@@ -267,6 +268,8 @@ pub const GRIP: Both = Both("Grip", "Posição");
 pub const LANGUAGE: Both = Both("Language", "Idioma");
 
 pub(crate) const QUICK: Both = Both("Shortcuts", "Atalhos");
+/// [`common::TOO_MANY`] where there is only room for a title.
+pub(crate) const SAVE_FIRST: Both = Both("Save first", "Salve antes");
 pub(crate) const LOCK: Both = Both("Lock", "Bloquear");
 pub(crate) const TURN: Both = Both("Turn", "Girar tela");
 pub(crate) const SOUND: Both = Both("Sound", "Som");

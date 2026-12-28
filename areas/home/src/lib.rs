@@ -28,7 +28,7 @@ use oxiflipper_design::{
     Signal, Style, Text, Touch, Turn, View, within,
 };
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_shortcuts::{Action as Does, List, find, label};
+use oxiflipper_shortcuts::{Action as Does, List, Place, find, label};
 use oxiflipper_ui::{
     Area, Around, Arrow, At, Backdrop, Beside, Card, CardProblem, CardTrouble, Change, Dolphin, End, Ending, Entry,
     Language, Mood, Nature, NoOptions, Returned, Route, Says, SdCard, Settings, Shown, Sight, Spot, Stays, Step,
@@ -60,11 +60,14 @@ pub use work::{Edge, Found, Part, Shelf, Work, run};
 const RESTS: u32 = 2_000;
 /// How long the picture of a new level stands, in milliseconds.
 const CELEBRATES: u32 = 3_000;
+/// How long it can be taken back that something left a list, in milliseconds.
+const CAN_UNDO: u32 = 4_000;
 /// How long what comes by itself waits for somebody to be there before the device turns off.
 const HOUR: u32 = 3_600_000;
 
-const ALARM_PAGE: &str = "settings.clock";
-const PASSCODE_PAGE: &str = "settings.lock.passcode";
+const ALARM_PAGE: &str = "settings.alarms";
+const CLOCK_PAGE: &str = "settings.clock";
+const CARD_PAGE: &str = "settings.card";
 const DOLPHIN_PAGE: &str = "settings.dolphin";
 const REPAIR_PAGE: &str = "update.repair";
 const MENUS_PAGE: &str = "look.menus";
@@ -128,20 +131,22 @@ enum Screen {
     Menu {
         style: Style,
     },
-    /// What the arrows do there, once.
-    Arrows,
+    /// What the arrows open there, once.
+    Arrows {
+        selected: usize,
+    },
     Clock {
         from: Under,
     },
     Passport {
         from: Under,
-        shows_all: bool,
+    },
+    /// What makes it go up, and all the points that it has.
+    Grows {
+        from: Under,
+        scroll: Scroll,
     },
     Level {
-        from: Under,
-    },
-    /// The lock was asked for with a passcode that nobody chose.
-    NoPasscode {
         from: Under,
     },
     Gone {
@@ -173,10 +178,21 @@ enum Why {
     TooMany,
     NotHere,
     /// The list could not be changed.
-    NotSaved,
+    NotSaved(ProblemCode, Again),
+    /// The list that is being put together.
     Full,
     /// The file has more rows than there is room for, so it is only read.
     TooLong,
+}
+
+/// What did not reach a list, to do it once more.
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+enum Again {
+    Removes { list: List },
+    PutsBack { list: List, row: usize },
+    Takes,
+    Drops { from: usize, at: usize },
+    Resets,
 }
 
 impl Home {
@@ -208,9 +224,10 @@ impl Home {
 
     const fn under(&self) -> Under {
         match self.screen {
-            Screen::Dolphin | Screen::Arrows => Under::Dolphin,
+            Screen::Dolphin | Screen::Arrows { .. } => Under::Dolphin,
             Screen::Edit(_) => Under::Editor,
             Screen::Menu { style } => Under::Menu(style),
+            Screen::Problem { from, .. } | Screen::Gone { from, .. } | Screen::Removed { from, .. } => from,
             _ => Under::Tabs,
         }
     }
@@ -286,7 +303,24 @@ impl Home {
     /// To the end of the way. The first time it says what is new there.
     fn end_of_way(&mut self, around: &mut Around<'_, '_, NoOptions>) {
         self.keeps_rows(around);
-        self.screen = if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows };
+        self.screen =
+            if around.settings().home.knows_arrows { Screen::Dolphin } else { Screen::Arrows { selected: 0 } };
+    }
+
+    /// As far as anyone knows. Until the card says so, there may be some.
+    fn has_no_favorite(&self, around: &mut Around<'_, '_, NoOptions>) -> bool {
+        if matches!(around.card(), Some(SdCard::Missing | SdCard::Bad(_))) {
+            return !tabs::keeps_some(around);
+        }
+        let favorites = around.favorites();
+        let is_empty = self.tab == Tab::Favorites && self.rows.count == Some(0);
+        is_empty || favorites.is_there() && favorites.count() == 0
+    }
+
+    /// The tab that home opens on, and where Back goes from the others. While there is no favorite, what can be read is
+    /// of more use than a list with nothing in it.
+    fn first_tab(&self, around: &mut Around<'_, '_, NoOptions>) -> Tab {
+        if self.has_no_favorite(around) { Tab::Read } else { Tab::Favorites }
     }
 
     /// As if the device had just started, on this screen.
@@ -322,7 +356,9 @@ impl Home {
             self.brings_rows(around.settings().home_rows);
             if begins_with_dolphin(around.settings()) {
                 self.end_of_way(around);
-            } else {
+            } else if self.has_no_favorite(around) {
+                self.go_to(Tab::Read);
+            } else if around.favorites().is_there() {
                 self.screen = Screen::Tabs;
             }
         }
@@ -349,11 +385,34 @@ impl Home {
     }
 
     /// The list could not be changed.
-    fn not_saved(&mut self, target: Target, code: ProblemCode, around: &Around<'_, '_, NoOptions>) -> Step {
+    fn not_saved(
+        &mut self,
+        target: Target,
+        code: ProblemCode,
+        again: Again,
+        around: &Around<'_, '_, NoOptions>,
+    ) -> Step {
         match CardTrouble::of(code) {
             Some(trouble) => trouble_with(&target, trouble, around.settings().language),
             None if code == ProblemCode::TooLong => self.fail(target, Why::TooLong),
-            None => self.fail(target, Why::NotSaved),
+            None => self.fail(target, Why::NotSaved(code, again)),
+        }
+    }
+
+    fn does_again(&mut self, again: Again, around: &mut Around<'_, '_, NoOptions>) -> Step {
+        let under = self.under();
+        match again {
+            Again::Removes { list } => self.remove(under, list, around),
+            Again::PutsBack { list, row } => self.put_back(under, list, row, around),
+            Again::Takes => {
+                let target = self.about.clone();
+                self.takes(target, around)
+            }
+            Again::Drops { from, at } => {
+                let Some(target) = self.about.clone() else { return self.back_to(under) };
+                self.drops(&target, from, at, around)
+            }
+            Again::Resets => self.resets(around),
         }
     }
 
@@ -390,8 +449,7 @@ impl Home {
         let page = match Does::find(name) {
             None => return self.fail(target.clone(), Why::NotHere),
             Some(Does::Clock) => return self.goes(Screen::Clock { from }),
-            Some(Does::Dolphin) => return self.goes(Screen::Passport { from, shows_all: false }),
-            Some(Does::Lock) if around.settings().code.is_none() => return self.goes(Screen::NoPasscode { from }),
+            Some(Does::Dolphin) => return self.goes(Screen::Passport { from }),
             Some(Does::DarkDisplay) => {
                 let display = &mut around.change_device().display;
                 display.dark = !display.dark;
@@ -439,8 +497,14 @@ impl Home {
         };
         self.stage.press();
         // The dolphin says so on the screen.
-        if (key, is_held) == (Key::Right, false) && around.home().dolphin.go_up() {
-            return self.goes(Screen::Level { from: Under::Dolphin });
+        if (key, is_held) == (Key::Right, false) {
+            if around.home().dolphin.go_up() {
+                return self.goes(Screen::Level { from: Under::Dolphin });
+            }
+            if let Some(page) = self.stage.leads().filter(|page| around.has(page)) {
+                self.about = find(page).map(Place::target);
+                return Step::Go(Route::to(page));
+            }
         }
         match around.home().arrows.get(Arrow { key, is_held }).cloned() {
             Some(target) => self.lead(&target, around),
@@ -455,7 +519,7 @@ impl Home {
         match removed {
             Ok(Some(row)) => self.goes_about(target, Screen::Removed { from, list, row }),
             Ok(None) => self.back_to(from),
-            Err(code) => self.not_saved(target, code, around),
+            Err(code) => self.not_saved(target, code, Again::Removes { list }, around),
         }
     }
 
@@ -465,34 +529,32 @@ impl Home {
         self.rows.read_again();
         match added {
             Ok(_) => self.back_to(from),
-            Err(code) => self.not_saved(target, code, around),
+            Err(code) => self.not_saved(target, code, Again::PutsBack { list, row }, around),
         }
     }
 
     fn show_clock(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let has_page = sight.has(ALARM_PAGE);
-        let action = |words| has_page.then(|| Action::press(sight.say(words)));
+        let action = |words, page| sight.has(page).then(|| Action::press(sight.say(words)));
         let Some(condition) = sight.condition().filter(|condition| !condition.time.as_str().is_empty()) else {
             let message =
                 Message { picture: Picture::Icon(Icon::Clock), heading: sight.say(NOT_SET), body: "", progress: None };
             let view = View::new(sight.say(CLOCK), Content::Message(message));
-            return to.view("clock", &View { action: action(SET_IT), ..view });
+            return to.view("clock", &View { action: action(SET_IT, CLOCK_PAGE), ..view });
         };
         let date = condition.date.map(|date| date.say(sight.language()));
         let heading = date.as_ref().map_or("", |date| date.as_str());
         let picture = Picture::Number(condition.time.as_str());
         let message = Message { picture, heading, body: condition.half(), progress: None };
         let view = View::new(sight.say(CLOCK), Content::Message(message));
-        to.view("clock", &View { action: action(ALARMS), ..view });
+        to.view("clock", &View { action: action(ALARMS, ALARM_PAGE), ..view });
     }
 
-    fn show_passport(&self, shows_all: bool, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    fn show_passport(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let dolphin = &sight.home().dolphin;
         let language = sight.language();
         let level = say_level(language, dolphin.level());
         let is_ready = dolphin.is_ready();
         let (body, percent) = match dolphin.progress() {
-            _ if shows_all => (say_all(language, dolphin.points()), None),
             None => (Line::of(sight.say(LAST_LEVEL)), None),
             Some((now, all)) => (say_points(language, dolphin.mood(), now, all), Some((now * 100 / all.max(1)) as u8)),
         };
@@ -500,15 +562,11 @@ impl Home {
         let message = Message {
             picture: Picture::Portrait(portrait(dolphin)),
             heading: if is_ready { sight.say(NEW_LEVEL) } else { level.as_str() },
-            body: if is_out && !shows_all { sight.say(CARD_MISSING) } else { body.as_str() },
+            body: if is_out { sight.say(CARD_MISSING) } else { body.as_str() },
             progress: percent.filter(|_| !is_out).map(Progress::Known),
         };
         let name = sight.condition().map(|condition| condition.name.as_str()).filter(|name| !name.is_empty());
-        let does = match (is_ready, shows_all) {
-            (true, _) => GO_UP,
-            (false, true) => THIS_LEVEL,
-            (false, false) => ALL_POINTS,
-        };
+        let does = if is_ready { GO_UP } else { GROWTH };
         let more = sight.has(DOLPHIN_PAGE).then(|| sight.say(SETTINGS));
         let view = View::new(Name(name.unwrap_or("Oxiflipper")), Content::Message(message));
         to.view("passport", &View { action: Some(Action::press(sight.say(does))), more, ..view });
@@ -520,17 +578,26 @@ impl Home {
     }
 
     fn show_problem(&self, why: Why, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        let (icon, heading, body) = match why {
-            Why::TooMany => (Icon::Warning, DOES_NOT_OPEN, TOO_MANY),
-            Why::NotHere => (Icon::Warning, DOES_NOT_OPEN, NOT_MADE),
-            Why::NotSaved => (Icon::Warning, NOT_SAVED, TRY_AGAIN),
-            Why::Full => (Icon::Warning, IS_FULL, TAKE_ONE_OUT),
-            Why::TooLong => (Icon::Warning, OVER_200, SHORTEN_IT),
+        let (heading, body, does) = match why {
+            Why::TooMany => (DOES_NOT_OPEN, TOO_MANY, None),
+            Why::NotHere => (DOES_NOT_OPEN, NOT_MADE, None),
+            Why::NotSaved(ProblemCode::Busy, _) => (NOT_SAVED, STILL_SAVING, Some(TRY_AGAIN)),
+            Why::NotSaved(..) => (NOT_SAVED, LIST_CHANGED, Some(TRY_AGAIN)),
+            Why::Full if self.editor.what == What::List(List::Menu) => (MENU_FULL, TAKE_ONE_OUT, Some(CHOOSE)),
+            Why::Full => (FAVORITES_FULL, TAKE_ONE_OUT, Some(CHOOSE)),
+            Why::TooLong => (OVER_200, SHORTEN_IT, None),
         };
         let (heading, body) = (sight.say(heading), sight.say(body));
-        let message = Message { picture: Picture::Icon(icon), heading, body, progress: None };
-        to.view("problem", &View::new(self.name_of(sight.language()), Content::Message(message)));
+        let message = Message { picture: Picture::Icon(Icon::Warning), heading, body, progress: None };
+        let action = does.map(|words| Action::press(sight.say(words)));
+        to.view("problem", &View { action, ..View::new(self.name_of(sight.language()), Content::Message(message)) });
     }
+}
+
+/// Where a file or a folder was. Most of the time it was moved, and is not far.
+fn folder_of(target: Option<&Target>) -> Option<Line> {
+    let (Target::Thing(path) | Target::File(path) | Target::Folder(path)) = target? else { return None };
+    path.as_str().rsplit_once('/').map(|(folder, _)| Line::of(folder))
 }
 
 /// The page that an action opens, which this device may not have.
@@ -639,7 +706,7 @@ impl Area for Home {
                 menu::style(around.settings().look.menu).map_or(Screen::Tabs, |style| Screen::Menu { style })
             }
             "clock" => Screen::Clock { from },
-            "passport" => Screen::Passport { from, shows_all: false },
+            "passport" => Screen::Passport { from },
             "record" => Screen::Record { is_read: false, scroll: Scroll::default() },
             "start" => Screen::Start(Start::go_on(around)),
             "start.language" => Screen::Start(Start::again(around)),
@@ -687,7 +754,9 @@ impl Area for Home {
             Screen::Level { .. } => {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CELEBRATES)), ..Nature::STILL }
             }
-            Screen::Removed { .. } => Nature { says: Says::Signal(Signal::Done), ..Nature::STILL },
+            Screen::Removed { .. } => {
+                Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(CAN_UNDO)), ..Nature::STILL }
+            }
             Screen::First | Screen::Tabs | Screen::Menu { .. } if self.has_moved => {
                 Nature { end: Some(End::Mark(RESTS)), ..Nature::STILL }
             }
@@ -711,30 +780,31 @@ impl Area for Home {
             _ => false,
         };
         match &self.screen {
-            _ if is_first && is_first_dolphin && !sight.settings.home.knows_arrows => show_arrows(to, sight),
+            _ if is_first && is_first_dolphin && !sight.settings.home.knows_arrows => edit::show_arrows(0, to, sight),
             _ if is_first && is_first_dolphin => self.stage.show(to, sight),
             _ if is_first => self.show_tabs(to, sight),
             Screen::First | Screen::Tabs => self.show_tabs(to, sight),
             Screen::Dolphin => self.stage.show(to, sight),
             Screen::Menu { style } => self.show_menu(*style, to, sight),
-            Screen::Arrows => show_arrows(to, sight),
+            Screen::Arrows { selected } => edit::show_arrows(*selected, to, sight),
             Screen::Clock { .. } => self.show_clock(to, sight),
-            Screen::Passport { shows_all, .. } => self.show_passport(*shows_all, to, sight),
-            Screen::Level { .. } => dolphin::show_level(to, sight),
-            Screen::NoPasscode { .. } => {
-                let content = message(Picture::Icon(Icon::Lock), NO_PASSCODE, HOLDING_OPENS);
-                let has_page = sight.has(PASSCODE_PAGE);
-                let (action, right) =
-                    if has_page { (press(CHOOSE_ONE), press(LOCK_NOW)) } else { (press(LOCK_NOW), None) };
-                to.view("lock.none", &View { action, right, ..View::new(sight.say(LOCK), content) });
+            Screen::Passport { .. } => self.show_passport(to, sight),
+            Screen::Grows { scroll, .. } => {
+                let notes = say_all(sight.language(), sight.home().dolphin.points());
+                let page = oxiflipper_design::Page::new(sight.say(GROWS), scroll);
+                let page = oxiflipper_design::Page { notes: notes.as_str(), ..page };
+                to.view("passport.grows", &View::new(sight.say(HOW_IT_GROWS), Content::Page(page)));
             }
+            Screen::Level { .. } => dolphin::show_level(to, sight),
             Screen::Gone { .. } => {
                 let content = message(Picture::Icon(Icon::Warning), NOT_THERE, MOVED);
                 let action = press(REMOVE).map(Action::commits);
-                to.view("gone", &View { action, ..View::new(self.name_of(sight.language()), content) });
+                let has_folder = sight.has("files") && folder_of(self.about.as_ref()).is_some();
+                let right = if has_folder { press(FILES) } else { None };
+                to.view("gone", &View { action, right, ..View::new(self.name_of(sight.language()), content) });
             }
             Screen::Removed { .. } => {
-                let content = message(Picture::Icon(Icon::Check), REMOVED, NOTHING_MORE);
+                let content = message(Picture::Icon(Icon::Check), REMOVED, ONLY_THE_ROW);
                 to.view("removed", &View { action: press(UNDO), ..View::new(self.name_of(sight.language()), content) });
             }
             Screen::Problem { why, .. } => self.show_problem(*why, to, sight),
@@ -761,6 +831,10 @@ impl Area for Home {
             self.screen = Screen::First;
         }
         self.begin(around);
+        // A key is for what the person sees, so it stays that.
+        if matches!(self.screen, Screen::First) {
+            self.screen = Screen::Tabs;
+        }
         let is_back = touch == Touch::Press(Key::Back);
         // Who opened something from the menu, or left it for a while, is not choosing any more.
         let is_trying = self.tried.take().is_some_and(|since| around.now.wrapping_sub(since) < TRIED_FOR);
@@ -775,22 +849,41 @@ impl Area for Home {
                 let style = *style;
                 self.touch_menu(style, touch, is_ok, around)
             }
-            Screen::Arrows if is_ok || is_back => {
+            Screen::Arrows { selected } if is_ok || is_back => {
                 around.change_device().home.knows_arrows = true;
+                if is_ok && *selected == edit::CHANGES {
+                    self.edits(What::Arrows, Page::Rows);
+                    return Change::Opened.into();
+                }
                 self.goes(Screen::Dolphin)
             }
-            Screen::Clock { .. } if is_ok => Step::Go(Route::to(ALARM_PAGE)),
+            Screen::Arrows { selected } => {
+                let had = *selected;
+                *selected = edit::step_arrows(had, touch);
+                if *selected == had { Change::Stay.into() } else { Change::Moved.into() }
+            }
+            Screen::Clock { .. } if is_ok => {
+                let is_set = around.condition().is_some_and(|condition| !condition.time.as_str().is_empty());
+                Step::Go(Route::to(if is_set { ALARM_PAGE } else { CLOCK_PAGE }))
+            }
             // Its portrait moves for as long as OK is held. When it can go up, a slow press does that as any other.
             Screen::Passport { .. } if touch == Touch::Hold(Key::Ok) && !around.home().dolphin.is_ready() => {
                 Change::Stay.into()
             }
-            Screen::Passport { from, shows_all } if is_ok => {
+            Screen::Passport { from } if is_ok => {
                 let from = *from;
                 if around.home().dolphin.go_up() {
                     return self.goes(Screen::Level { from });
                 }
-                *shows_all = !*shows_all;
-                Change::Moved.into()
+                self.goes(Screen::Grows { from, scroll: Scroll::default() })
+            }
+            Screen::Grows { from, .. } if is_back => {
+                self.screen = Screen::Passport { from: *from };
+                Change::Returned.into()
+            }
+            Screen::Grows { scroll, .. } => {
+                scroll.touch(touch);
+                Change::Stay.into()
             }
             Screen::Passport { .. } if touch == Touch::Press(Key::Down) && around.has(DOLPHIN_PAGE) => {
                 Step::Go(Route::to(DOLPHIN_PAGE))
@@ -798,18 +891,24 @@ impl Area for Home {
             // Any key ends it.
             Screen::Level { from } if matches!(touch, Touch::Press(_)) => {
                 let from = *from;
-                self.screen = Screen::Passport { from, shows_all: false };
+                self.screen = Screen::Passport { from };
                 Change::Returned.into()
-            }
-            Screen::NoPasscode { .. } if is_ok && around.has(PASSCODE_PAGE) => Step::Go(Route::to(PASSCODE_PAGE)),
-            Screen::NoPasscode { from } if is_ok || touch == Touch::Press(Key::Right) && around.has(PASSCODE_PAGE) => {
-                let from = *from;
-                around.asks(Wish::LockKeys);
-                self.back_to(from)
             }
             Screen::Gone { from, list } if is_ok => {
                 let (from, list) = (*from, *list);
                 self.remove(from, list, around)
+            }
+            Screen::Gone { .. } if touch == Touch::Press(Key::Right) && around.has("files") => {
+                let Some(folder) = folder_of(self.about.as_ref()) else { return Change::Stay.into() };
+                Step::Go(Route::Spot(Spot::new("files").about(folder)))
+            }
+            Screen::Problem { why: Why::NotSaved(_, again), .. } if is_ok => {
+                let again = *again;
+                self.does_again(again, around)
+            }
+            Screen::Problem { why: Why::Full, .. } if is_ok => {
+                self.about = None;
+                self.goes(Screen::Edit(Page::Rows))
             }
             Screen::Removed { from, list, row } if is_ok => {
                 let (from, list, row) = (*from, *list, *row);
@@ -819,13 +918,20 @@ impl Area for Home {
             Screen::Start(start) => match start.touch(touch, is_ok, around) {
                 start::Next::Stays(change) => change.into(),
                 start::Next::Goes(screen) => Step::Go(Route::to(screen)),
-                start::Next::IsOver if start.is_again() => {
-                    self.begin_on(Screen::First);
+                start::Next::IsOver { reads } => {
+                    let is_again = start.is_again();
+                    self.begin_on(match (is_again, reads) {
+                        (true, true) => Screen::Tabs,
+                        (true, false) => Screen::First,
+                        (false, _) => Screen::Fresh(Fresh::new(around.settings().language, true)),
+                    });
+                    if reads {
+                        self.tab = Tab::Read;
+                        self.selected[Tab::Read as usize] = tabs::row_of_cards(around);
+                        // The first screen begins on the rows that are kept.
+                        self.keeps_rows(around);
+                    }
                     self.begin(around);
-                    Change::Opened.into()
-                }
-                start::Next::IsOver => {
-                    self.begin_on(Screen::Fresh(Fresh::new(around.settings().language, true)));
                     Change::Opened.into()
                 }
             },
@@ -835,7 +941,6 @@ impl Area for Home {
             }
             Screen::Clock { from }
             | Screen::Passport { from, .. }
-            | Screen::NoPasscode { from }
             | Screen::Problem { from, .. }
             | Screen::Gone { from, .. }
             | Screen::Removed { from, .. }
@@ -857,9 +962,17 @@ impl Area for Home {
         self.begin(around);
         match &mut self.screen {
             Screen::Fresh(fresh) => fresh.end(),
+            Screen::Start(start) => {
+                start.did_it(around);
+                return Change::Opened.into();
+            }
+            Screen::Removed { from, .. } => {
+                let from = *from;
+                return self.back_to(from);
+            }
             Screen::Level { from } => {
                 let from = *from;
-                self.screen = Screen::Passport { from, shows_all: false };
+                self.screen = Screen::Passport { from };
                 return Change::Returned.into();
             }
             Screen::Dolphin => {
@@ -879,6 +992,7 @@ impl Area for Home {
         if let Screen::Start(start) = &mut self.screen {
             start.looks_again();
         }
+        self.begin(around);
         Change::Moved.into()
     }
 
@@ -993,6 +1107,7 @@ impl Area for Home {
             Told::Found(Found::Count(count)) if is_of_tabs => {
                 let had = self.rows.count.replace(count);
                 self.has_rows(count);
+                self.begin(around);
                 if had == Some(count) { Change::Stay.into() } else { Change::Moved.into() }
             }
             Told::Found(Found::Piece(piece)) => {
@@ -1077,13 +1192,6 @@ impl Area for Home {
                 if let Screen::Start(start) = &mut self.screen {
                     start.goes_on(around);
                 }
-                // It was chosen for this.
-                if let Screen::NoPasscode { from } = self.screen
-                    && around.settings().code.is_some()
-                {
-                    around.asks(Wish::Lock);
-                    return self.back_to(from);
-                }
                 Change::Returned.into()
             }
         }
@@ -1100,19 +1208,18 @@ impl Area for Home {
         let about = |screen| Self { about: Some(gone.clone()), ..Self::on(screen) };
         Stage::scenes(&mut |words, stage| give(words, Self { stage, ..Self::on(Screen::Dolphin) }));
         Self::menu_scenes(give);
-        give("", Self::on(Screen::Arrows));
+        give("", Self::on(Screen::Arrows { selected: 0 }));
         give("", Self::on(Screen::Clock { from }));
-        give("", Self::on(Screen::Passport { from, shows_all: false }));
-        give("all-points", Self::on(Screen::Passport { from, shows_all: true }));
+        give("", Self::on(Screen::Passport { from }));
+        give("", Self::on(Screen::Grows { from, scroll: Scroll::default() }));
         give("", Self::on(Screen::Level { from }));
-        give("", Self::on(Screen::NoPasscode { from }));
         give("", about(Screen::Gone { from, list: List::Favorites }));
         give("", about(Screen::Removed { from, list: List::Favorites, row: 0 }));
         edit::scenes(give);
         let whys = [
             ("too-many", Why::TooMany),
             ("not-here", Why::NotHere),
-            ("not-saved", Why::NotSaved),
+            ("not-saved", Why::NotSaved(ProblemCode::Busy, Again::Takes)),
             ("full", Why::Full),
             ("too-long", Why::TooLong),
         ];
@@ -1132,11 +1239,4 @@ impl Area for Home {
 /// The menus of the other styles have the dolphin before them, as the tabs do for who chose that.
 fn begins_with_dolphin(settings: &Settings) -> bool {
     settings.home.opens_on == OpensOn::Dolphin || menu::style(settings.look.menu).is_some()
-}
-
-fn show_arrows(to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-    let (heading, body) = (sight.say(ARROWS_OPEN), sight.say(CHOOSE_THEM));
-    let invite = Content::Invite(Message { picture: Picture::Dolphin, heading, body, progress: None });
-    let action = Some(Action::press(sight.say(GOT_IT)));
-    to.view("arrows", &View { action, ..View::new(sight.say(YOUR_DOLPHIN), invite) });
 }

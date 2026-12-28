@@ -3,13 +3,13 @@
 //! The five tabs: what can be read, the favorites, the remotes, the cards, and the main menu.
 
 use oxiflipper_design::{
-    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, View, step,
-    within,
+    Action, Content, Detail, Icon, Key, Line, List as Rows, Message, Name, Picture, Row, Tabs, Text, Touch, Turn, View,
+    step, within,
 };
 use oxiflipper_ports::mods::picture;
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_shortcuts::{
-    Action as Does, AtOnce, Kind, List, MENU, PAGES, Place, REMOTES as COMPUTER, TABS, TECHNICAL, TOOLS, Waiting,
+    Action as Does, AtOnce, Kind, List, MENU, PAGES, Place, REMOTES as COMPUTER, TABS, TECHNICAL, TOOLS, Waiting, find,
     first_menu, icon, label, places,
 };
 use oxiflipper_ui::{
@@ -17,7 +17,7 @@ use oxiflipper_ui::{
 };
 
 use crate::{
-    Home, Screen, TURN_OFF_PAGE, Under,
+    CARD_PAGE, Home, Screen, TURN_OFF_PAGE, Under,
     edit::{Page, What},
     rows::{Entry, Source},
     words::*,
@@ -94,8 +94,16 @@ impl Reads {
         match self {
             Self::Card => CARD_OR_TAG,
             Self::Gate => GATE,
-            Self::Remote => TV_REMOTE,
+            Self::Remote => REMOTE,
             Self::Contact => CONTACT_KEY,
+        }
+    }
+
+    const fn short(self) -> Word {
+        match self {
+            Self::Card => CARD_SHORT,
+            Self::Contact => CONTACT_SHORT,
+            Self::Gate | Self::Remote => self.words(),
         }
     }
 
@@ -103,7 +111,7 @@ impl Reads {
         match self {
             Self::Card => Icon::Card,
             Self::Gate => Icon::Gate,
-            Self::Remote => Icon::Tv,
+            Self::Remote => Icon::Remote,
             Self::Contact => Icon::Contact,
         }
     }
@@ -172,11 +180,33 @@ impl Own {
     }
 }
 
+/// The first row of a shelf that has nothing of the person: why that is, and what to do about it. What comes after it may
+/// need neither a card nor a thing that is saved.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Opener {
+    /// Nothing was read yet. It goes away with the first one that is saved.
+    Fills(Reads, &'static str),
+    NoCard,
+    NotRead,
+}
+
+/// Whether there is a favorite that needs no card.
+pub fn keeps_some(around: &mut Around<'_, '_, NoOptions>) -> bool {
+    let kept = Kept::of(around.favorites());
+    kept.all(&|screen| around.has(screen)).next().is_some()
+}
+
+/// Where the first tab says how to read a card.
+pub fn row_of_cards(around: &Around<'_, '_, NoOptions>) -> usize {
+    Reads::there(&|screen| around.has(screen)).position(|(one, _)| one == Reads::Card).unwrap_or(0)
+}
+
 /// What a row of a tab leads to.
 #[allow(clippy::large_enum_variant, reason = "there is one of it at a time, and no heap to put the path in")]
 enum Leads {
     Reads(Reads, &'static str),
     Waits(Waiting),
+    Opener(Opener),
     To(Entry),
 }
 
@@ -212,6 +242,18 @@ impl Home {
         is_kept.then(|| Kept::of(favorites))
     }
 
+    fn opener(&self, card: Option<SdCard>, has: &dyn Fn(&str) -> bool) -> Option<Opener> {
+        let by = self.tab.filled_by()?;
+        match self.trouble(card) {
+            Instead::NoCard => Some(Opener::NoCard),
+            Instead::NotRead => Some(Opener::NotRead),
+            Instead::Nothing if self.rows.count == Some(0) => {
+                Reads::there(has).find(|(one, _)| *one == by).map(|(one, screen)| Opener::Fills(one, screen))
+            }
+            Instead::Nothing | Instead::Failed | Instead::Loading => None,
+        }
+    }
+
     /// What ends the tab, and needs no card.
     fn tool(&self, card: Option<SdCard>, has: &dyn Fn(&str) -> bool) -> Option<&'static Place> {
         let tool = match self.tab {
@@ -240,7 +282,8 @@ impl Home {
     }
 
     fn count(&self, card: Option<SdCard>, kept: Option<&Kept>, has: &dyn Fn(&str) -> bool) -> usize {
-        self.count_own(card, kept, has) + usize::from(self.tool(card, has).is_some())
+        let around = [self.opener(card, has).is_some(), self.tool(card, has).is_some()];
+        self.count_own(card, kept, has) + around.map(usize::from).iter().sum::<usize>()
     }
 
     fn leads(
@@ -250,6 +293,11 @@ impl Home {
         kept: Option<&Kept>,
         has: &dyn Fn(&str) -> bool,
     ) -> Option<Leads> {
+        let index = match (index, self.opener(card, has)) {
+            (0, Some(opener)) => return Some(Leads::Opener(opener)),
+            (index, Some(_)) => index - 1,
+            (index, None) => index,
+        };
         if index >= self.count_own(card, kept, has) {
             return self.tool(card, has).map(|tool| Leads::To(Entry::ours(tool.target())));
         }
@@ -309,28 +357,31 @@ impl Home {
         let card = sight.card();
         let kept = self.kept(card, sight.favorites);
         let count = self.count(card, kept.as_ref(), &has);
+        let is_selected = |at: usize| at == within(self.selected(), count);
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| match self.leads(at, card, kept.as_ref(), &has) {
             Some(Leads::Reads(one, _)) => {
-                show(Row::new(sight.say(one.words()), Action::press(sight.say(READ))).icon(one.icon()));
+                let words = whole_or_short(one.words(), one.short(), is_selected(at), sight);
+                show(Row::new(words, Action::press(sight.say(READ))).icon(one.icon()));
             }
             Some(Leads::Waits(one)) => {
                 let (words, icon) = waiting(one);
-                show(Row::new(sight.say(words), Action::press(sight.say(OPEN))).icon(icon));
+                let row = Row::new(Name(sight.say(words)), Action::press(sight.say(OPEN))).icon(icon);
+                show(if is_selected(at) { row.detail(Detail::Text(sight.say(NOT_SAVED_YET).into())) } else { row });
             }
+            Some(Leads::Opener(opener)) => show_opener(opener, is_selected(at), sight, show),
             Some(Leads::To(entry)) => self.show_row(&entry, sight, show),
             None => show(Row::coming()),
         };
         let nothing = match self.tab {
             Tab::Read => message(Picture::Dolphin, EMPTY, NOTHING_MORE),
             Tab::Favorites => message(Picture::Dolphin, NONE_YET, MARK_ONE),
-            Tab::Remotes => message(Picture::Dolphin, NONE_YET, READ_ONE),
-            Tab::Cards => message(Picture::Dolphin, NONE_YET, READ_CARD),
+            Tab::Remotes => message(Picture::Dolphin, NO_REMOTES, NOTHING_MORE),
+            Tab::Cards => message(Picture::Dolphin, NO_CARDS, NOTHING_MORE),
             Tab::More => message(Picture::Dolphin, EMPTY, FILL_IT),
         };
         let fill = match self.tab {
-            Tab::Read => None,
             Tab::Favorites | Tab::More => Some(ADD),
-            Tab::Remotes | Tab::Cards => self.filled_from(&has).map(|_| READ),
+            Tab::Read | Tab::Remotes | Tab::Cards => None,
         };
         let (content, action) = match self.instead(card, count) {
             Instead::Nothing => {
@@ -345,7 +396,7 @@ impl Home {
                 (Content::Message(message), None)
             }
             Instead::Failed => {
-                let failed = message(Picture::Icon(Icon::Warning), FAILED, NOTHING_MORE);
+                let failed = message(Picture::Icon(Icon::Warning), LIST_FAILED, NOTHING_MORE);
                 (Content::Message(failed), press(TRY_AGAIN))
             }
             Instead::Loading => (Content::Loading(sight.say(OPENING)), None),
@@ -366,7 +417,7 @@ impl Home {
         let name = its.as_ref().map_or_else(|| label(target, sight.language()), |its| Name(its.name.as_str()).into());
         let open = Action::press(sight.say(OPEN));
         if !is_there {
-            return show(Row::new(name, open).icon(Icon::Warning));
+            return show(Row::new(name, Action::press(sight.say(SEE))).icon(Icon::Warning));
         }
         let row = match target {
             Target::Action(action) => match Does::find(action.as_str()) {
@@ -396,32 +447,30 @@ impl Home {
         }
     }
 
-    /// The row of the first tab that fills this one, if this device has it.
-    fn filled_from(&self, has: &dyn Fn(&str) -> bool) -> Option<usize> {
-        let by = self.tab.filled_by()?;
-        Reads::there(has).position(|(one, _)| one == by)
-    }
-
     pub(crate) fn touch_tabs(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
         if is_ok {
             return self.use_row(touch, around);
         }
-        let step_to =
-            |tab: Tab, by: isize| Tab::ALL.get((tab as usize).saturating_add_signed(by)).copied().unwrap_or(tab);
+        // As in a list, a press goes round and a key that stays down stops at the end.
+        let tab = self.tab;
+        let next_to = |by: isize| Tab::ALL.get((tab as usize).wrapping_add_signed(by)).copied();
         let next = match touch {
             Touch::Press(Key::Back) => {
                 if let Some(from) = self.tabs_from.take() {
                     return self.back_to(from);
                 }
-                if self.tab == Tab::Favorites {
+                let first = self.first_tab(around);
+                if tab == first || tab == Tab::Favorites {
                     self.end_of_way(around);
                 } else {
-                    self.go_to(Tab::Favorites);
+                    self.go_to(first);
                 }
                 return Change::Returned.into();
             }
-            Touch::Press(Key::Left) | Touch::Repeat(Key::Left) => step_to(self.tab, -1),
-            Touch::Press(Key::Right) | Touch::Repeat(Key::Right) => step_to(self.tab, 1),
+            Touch::Press(Key::Left) => next_to(-1).unwrap_or(Tab::More),
+            Touch::Press(Key::Right) => next_to(1).unwrap_or(Tab::Read),
+            Touch::Repeat(Key::Left) => next_to(-1).unwrap_or(tab),
+            Touch::Repeat(Key::Right) => next_to(1).unwrap_or(tab),
             _ => {
                 let had = self.selected();
                 let (card, kept) = (around.card(), self.kept(around.card(), around.favorites()));
@@ -460,23 +509,25 @@ impl Home {
                 self.edits(What::List(list), Page::Kinds(0));
                 return Change::Opened.into();
             }
-            let Some(row) = self.filled_from(&has) else { return Change::Stay.into() };
-            self.go_to(Tab::Read);
-            self.select(row);
-            return Change::Moved.into();
+            return Change::Stay.into();
         }
         let selected = within(self.selected(), count);
         let (target, is_there) = match self.leads(selected, card, kept.as_ref(), &has) {
             None => return Change::Stay.into(),
             Some(Leads::To(Entry { target, is_there, .. })) => (target, is_there),
             Some(leads) => {
-                self.about = Some(TABS[0].target());
+                let is_of_card = matches!(leads, Leads::Opener(Opener::NoCard | Opener::NotRead));
+                self.about = find(if is_of_card { CARD_PAGE } else { TABS[0].name }).map(Place::target);
                 return Step::Go(match leads {
                     Leads::Waits(one) => {
                         let path = Line::from_format(format_args!("{CARD}{}", one.path()));
                         Route::Spot(Spot::new(screen_of(one)).about(path))
                     }
-                    Leads::Reads(_, screen) => Route::to(screen),
+                    Leads::Reads(_, screen) | Leads::Opener(Opener::Fills(_, screen)) => Route::to(screen),
+                    Leads::Opener(Opener::NoCard | Opener::NotRead) if !around.has(CARD_PAGE) => {
+                        return Change::Stay.into();
+                    }
+                    Leads::Opener(Opener::NoCard | Opener::NotRead) => Route::to(CARD_PAGE),
                     Leads::To(_) => return Change::Stay.into(),
                 });
             }
@@ -504,6 +555,26 @@ impl Home {
         }
         self.lead(&target, around)
     }
+}
+
+/// Upright only the selected row has two lines, and a word that fits says more than a sentence that is cut.
+fn whole_or_short(whole: Word, short: Word, is_selected: bool, sight: &Sight<'_, NoOptions>) -> &'static str {
+    sight.say(if is_selected || sight.settings.turn != Turn::Portrait { whole } else { short })
+}
+
+/// While it is selected it says more, and the rest of the time it leaves the room to the others.
+fn show_opener(opener: Opener, is_selected: bool, sight: &Sight<'_, NoOptions>, show: &mut dyn FnMut(Row<'_>)) {
+    let (words, short, more, does, icon) = match opener {
+        Opener::Fills(Reads::Remote, _) => (READ_REMOTE, READ, NO_REMOTES, READ, Reads::Remote.icon()),
+        Opener::Fills(one, _) => (READ_CARD, READ, NO_CARDS, READ, one.icon()),
+        Opener::NoCard => (CARD_MISSING, NO_SD, CARD_PUT_ONE_IN, SEE, Icon::SdCard),
+        Opener::NotRead => (CARD_NOT_READ, NOT_READ, CARD_TRY_ANOTHER, SEE, Icon::SdCard),
+    };
+    let words = whole_or_short(words, short, is_selected, sight);
+    let is_there = matches!(opener, Opener::Fills(..)) || sight.has(CARD_PAGE);
+    let row = if is_there { Row::new(words, Action::press(sight.say(does))) } else { Row::fact(words, "") };
+    let row = row.icon(icon);
+    show(if is_selected { row.detail(Detail::Text(sight.say(more).into())) } else { row });
 }
 
 const fn waiting(one: Waiting) -> (Word, Icon) {
@@ -603,7 +674,9 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Home)) {
     for tab in [Tab::Favorites, Tab::Remotes, Tab::Cards] {
         give("no-card", with(tab, ProblemCode::NoCard));
     }
-    give("card-not-read", with(Tab::Favorites, ProblemCode::CardUnreadable));
+    for tab in [Tab::Favorites, Tab::Remotes, Tab::Cards] {
+        give("card-not-read", with(tab, ProblemCode::CardUnreadable));
+    }
     give("failed", with(Tab::Favorites, ProblemCode::Failed));
     give("opening", Home::at(Tab::Favorites, 0));
 }

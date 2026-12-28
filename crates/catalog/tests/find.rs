@@ -284,7 +284,7 @@ fn what_the_person_turned_on_goes_on_after_a_restart() {
     assert_eq!((full.address, port.active().as_str()), (ADDRESS, "on"));
     // To leave is not to turn it off.
     port.press(&[Key::Back]);
-    assert_eq!((port.device.screen().as_str(), room.address()), ("home.favorites", Some(ADDRESS)));
+    assert_eq!((port.device.screen().as_str(), room.address()), ("home.read", Some(ADDRESS)));
     port.world.tend();
 
     // Another device goes by what the card says.

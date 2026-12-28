@@ -204,6 +204,44 @@ fn selected(device: &mut Device, from: usize) -> String {
     })
 }
 
+#[test]
+fn home_opens_on_what_can_be_read_until_there_is_a_favorite() {
+    let mut card = Card::with(["infrared/TV.ir"].map(String::from).into_iter());
+    for (favorites, first) in [("", "home.read"), ("/ext/infrared/TV.ir\n", "home.favorites")] {
+        card.chip.card.put("favorites.txt", favorites.as_bytes());
+        let mut device = card.device();
+        assert_eq!(device.screen(), first);
+        card.press(&mut device, &[Key::Left, Key::Back]);
+        assert_eq!(device.screen(), first, "Back leads there from another tab");
+        card.press(&mut device, &[Key::Back]);
+        assert_eq!(device.screen(), "home.arrows");
+    }
+}
+
+#[test]
+fn a_new_device_teaches_back_and_leads_to_what_there_is_to_do() {
+    for (has_things, last, then) in
+        [(false, "home.start.nothing", "home.read"), (true, "home.start.kept", "home.favorites")]
+    {
+        let mut card = Card::with(has_things.then(|| "infrared/TV.ir".to_owned()).into_iter());
+        if has_things {
+            card.chip.card.put("favorites.txt", b"/ext/infrared/TV.ir\n");
+        }
+        let mut device = card.device();
+        device.shell.settings.home.start = Number::near(0);
+        device.shell.welcome();
+        card.press(&mut device, &[Key::Ok; 4]);
+        assert_eq!(device.screen(), "home.start.back");
+        // Doing what it says is what ends it.
+        device.press_for(Key::Back, HOLD, &mut |device| card.serve(device));
+        assert_eq!(device.screen(), "quick");
+        card.press(&mut device, &[Key::Back]);
+        assert_eq!(device.screen(), last);
+        card.press(&mut device, &[Key::Ok]);
+        assert_eq!((device.screen().as_str(), device.shell.settings.home.start), (then, Number::near(i32::MAX)));
+    }
+}
+
 /// With names for which there is memory for all rows of a window, and with the longest that can be opened.
 #[test]
 fn a_long_shelf_goes_by_whole_and_in_order() {
@@ -220,7 +258,7 @@ fn goes_by_a_shelf(rest: &str) {
     let folders = ["infrared/assets/tv.ir", "infrared/Upstairs/Fan.ir"].map(String::from);
     let mut card = Card::with((0..40).map(|number| path(number * 7 % 40)).chain(folders));
     let mut device = card.device();
-    card.press(&mut device, &[Key::Right]);
+    card.press(&mut device, &[Key::Right, Key::Right]);
     assert_eq!(device.screen(), "home.remotes");
     let is_at = |device: &mut Device, number: usize| {
         let shown = selected(device, number).to_lowercase();
@@ -368,11 +406,11 @@ fn what_an_update_brought_comes_once() {
     card.press(&mut device, &[Key::Ok, Key::Right]);
     assert_eq!(device.screen(), "home.news.picture");
     card.press(&mut device, &[Key::Ok]);
-    assert_eq!(device.screen(), "home.favorites");
+    assert_eq!(device.screen(), "home.read");
 
     device.wait_and(500, &mut |device| card.serve(device));
     assert!([UNTOLD, PICTURES].iter().all(|path| card.chip.card.file(path).is_none()));
-    assert_eq!(card.start().screen(), "home.favorites");
+    assert_eq!(card.start().screen(), "home.read");
 }
 
 #[test]
@@ -382,7 +420,7 @@ fn a_file_of_pictures_that_is_broken_is_nothing_to_show() {
     for file in [b"something else".to_vec(), whole[..7].to_vec(), slides(0), whole[..8].to_vec()] {
         let mut card = Card::with([].into_iter());
         card.chip.card.put(PICTURES, &file);
-        assert_eq!(card.start().screen(), "home.favorites");
+        assert_eq!(card.start().screen(), "home.read");
         assert_eq!(card.chip.card.file(PICTURES), None);
     }
     // It ends where the file does.
@@ -391,7 +429,7 @@ fn a_file_of_pictures_that_is_broken_is_nothing_to_show() {
     let mut device = card.start();
     assert_eq!(device.screen(), "home.news.picture");
     card.press(&mut device, &[Key::Ok]);
-    assert_eq!(device.screen(), "home.favorites");
+    assert_eq!(device.screen(), "home.read");
 }
 
 #[test]
@@ -419,7 +457,7 @@ fn the_pictures_of_the_introduction_of_momentum_go_by_and_the_device_turns_off_f
 
 #[test]
 fn an_update_that_did_not_work_is_told_after_the_first_start_and_one_that_did_is_not() {
-    for (result, screen) in [("done", "home.favorites"), ("failed", "home.news.failed")] {
+    for (result, screen) in [("done", "home.read"), ("failed", "home.news.failed")] {
         let mut card = Card::with([].into_iter());
         card.updated(result);
         let mut device = card.device();
@@ -592,7 +630,7 @@ fn a_mod_in_a_list_has_the_name_from_its_package() {
 /// A page of the style with the most names, and the places at both ends of a window that is read again.
 /// Holding OK is only to look at the dolphin, so the words are as they were when the thumb lets go.
 #[test]
-fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
+fn a_held_ok_moves_the_portrait_and_a_press_says_how_it_grows() {
     let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
     device.shell.open("home.passport", None).expect("a screen");
     device.wait_and(500, &mut |_| {});
@@ -614,7 +652,9 @@ fn a_held_ok_moves_the_portrait_and_a_press_changes_the_points() {
     assert!(pictures.len() > 5, "{}", pictures.len());
     assert_eq!(points(&mut device), of_level);
     device.press_for(Key::Ok, 50, &mut |_| {});
-    assert_ne!(points(&mut device), of_level);
+    assert_eq!(device.screen(), "home.passport.grows");
+    device.press_for(Key::Back, 50, &mut |_| {});
+    assert_eq!(device.screen(), "home.passport");
 }
 
 #[test]

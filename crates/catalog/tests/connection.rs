@@ -219,7 +219,7 @@ fn a_program_forgets_only_with_the_yes_of_the_person() {
         ("connection.forgotten", JobFound::ConnectionForget)
     );
     port.wait(1500);
-    assert_eq!(port.device.screen(), "home.favorites");
+    assert_eq!(port.device.screen(), "home.read");
 
     // Its number may be of another one by now.
     let other = ConnectionForget { thing: 8, name: "Pixel", all: false };
@@ -259,7 +259,7 @@ fn after_a_program_is_stopped_the_way_to_forget_it_is_one_key() {
         port.wait(500);
         assert_eq!((port.device.screen().as_str(), port.device.selected().as_str()), (screen, selected));
         port.press(&[Key::Back]);
-        assert_eq!(port.device.screen(), "home.favorites");
+        assert_eq!(port.device.screen(), "home.read");
     }
 }
 
