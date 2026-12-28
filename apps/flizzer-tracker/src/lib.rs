@@ -644,7 +644,7 @@ impl App for FlizzerTracker {
                 }
             }
         }
-        let Some(file) = file.map(|file| Line::of(file)) else { return };
+        let Some(file) = file.map(Line::of) else { return };
         if name_of(file.as_str(), file::INSTRUMENT) == name_of(file.as_str(), "") {
             self.replace_song(Doubt::Open(file), with);
             return;

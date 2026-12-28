@@ -238,6 +238,8 @@ fn behind_the_quick_panel_an_app_goes_on_and_is_closed_from_there() {
             play.hold(Key::Back);
             assert!(!play.is_lent.get());
             assert_eq!(heard.take(), ["Pause"]);
+            // The key itself is felt.
+            play.shell.started();
             play.wait(3_000);
             assert_eq!(heard.take(), ["Wake"]);
             assert_eq!(play.shell.started(), None);

@@ -190,8 +190,10 @@ fn flipper() -> (Flipper, Pretend) {
 }
 
 fn newer() -> BTreeMap<String, Vec<u8>> {
+    // Two pictures of eight dots.
+    let pictures = Some(b"hdgr\x01\x08\x01\x02\x02\0\0\xff\x02\0\0\x0f".to_vec());
     let news = [Some("A new snake.\n".to_owned()), None];
-    Parts { news, ..package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]) }.files()
+    Parts { news, pictures, ..package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "a snake")]) }.files()
 }
 
 #[test]

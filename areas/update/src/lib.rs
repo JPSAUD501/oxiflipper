@@ -811,13 +811,13 @@ impl Update {
             }
             (Work::News { .. }, _) => {
                 self.end_story();
-                return Change::Stay.into();
+                return Change::Progress.into();
             }
             (Work::Page { .. }, _) => {
                 if let Screen::Pages(slide) = &mut self.screen {
                     slide.is_there = true;
                 }
-                return Change::Stay.into();
+                return Change::Progress.into();
             }
             (Work::Backups, _) => {
                 if let Screen::Backups { is_there, .. } = &mut self.screen {
@@ -888,7 +888,7 @@ impl Update {
             // The page says enough without it.
             (Work::News { .. }, _) => {
                 self.end_story();
-                return Change::Stay.into();
+                return Change::Progress.into();
             }
             // It is only something nice to see.
             (Work::Page { .. }, _) => return self.back(),
