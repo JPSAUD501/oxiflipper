@@ -406,6 +406,9 @@ impl Host {
         }
         self.world.bench.has_key = self.is_on() && matches!(led, Led::Press(_) | Led::Tap(_));
         self.world.bench.is_held_by_program |= self.world.bench.has_key;
+        if self.world.bench.has_key {
+            self.world.bench.used = None;
+        }
         let shown = self.tell(news);
         self.world.bench.has_key = false;
         if matches!(led, Led::Release | Led::Tap(_)) {
@@ -1098,6 +1101,10 @@ impl Screen for Host {
             let meaning = if rights == Rights::NONE { None } else { self.meaning(touch, is_ok) };
             let sends = meaning.is_some_and(|meaning| meaning.sends);
             self.world.bench.has_key = sends;
+            // A key that repeats or comes up is still the same one.
+            if matches!(touch, Touch::Press(_) | Touch::Hold(_)) {
+                self.world.bench.used = None;
+            }
             self.world.bench.is_final = sends && meaning.is_some_and(|meaning| meaning.commits);
             let change = self.call(|app, with| app.touch(touch, is_ok, with));
             (self.world.bench.has_key, self.world.bench.is_final) = (false, false);
