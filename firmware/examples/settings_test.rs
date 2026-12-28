@@ -20,11 +20,11 @@ use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::select::select;
 use embassy_stm32::{interrupt, interrupt::InterruptExt};
 use embassy_time::{Duration, Instant, Ticker};
-use oxiflipper_cc1101::{Limits, Place, Range, Rules};
+use oxiflipper_cc1101::{Place, Range, Rules};
 use oxiflipper_choices::{Choices, NAME};
 use oxiflipper_design::{Content, Name, Text, Touch, View};
 use oxiflipper_parts::identity;
-use oxiflipper_ports::Store as _;
+use oxiflipper_ports::{Limits, Store as _};
 use oxiflipper_ui::{
     App, Both, Change, Device, Favorites, Groups, Nature, NoWork, Settings, Shell, Shown, groups, options,
 };
