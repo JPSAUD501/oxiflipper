@@ -72,6 +72,15 @@ impl Mods {
         with(&mut self.0.items.borrow_mut()[at].about)
     }
 
+    /// Somebody takes this one off the card.
+    ///
+    /// # Panics
+    ///
+    /// When there are not so many.
+    pub fn remove(&self, at: usize) {
+        self.0.items.borrow_mut().remove(at);
+    }
+
     /// The next one that closes leads to this.
     pub fn leads_to(&self, next: Next) {
         self.0.next.replace(Some(next));
@@ -136,7 +145,7 @@ impl Mods {
                 show(items.iter().find(is_it).ok_or(Trouble::NotFound)?.about.clone());
                 Ok(Answer::Done)
             }
-            Ask::Trust(key) => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
+            Ask::Trust { key, .. } => self.change(key, |about| about.trust = Trust::Accepted).map(|()| Answer::Done),
             Ask::Allow { key, right, is_allowed } => {
                 self.change(key, |about| about.rights.set(*right, *is_allowed)).map(|()| Answer::Done)
             }
@@ -199,6 +208,7 @@ fn item(folder: &str, name: &str) -> Item {
         license: Text::of("MIT"),
         path: Text::from_format(format_args!("/ext/apps/{folder}/{name}.oxi")),
         refused: None,
+        before: None,
     };
     Item { folder: folder.into(), about, files: Vec::new() }
 }

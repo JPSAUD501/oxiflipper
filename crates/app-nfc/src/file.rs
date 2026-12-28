@@ -1,13 +1,15 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The `.nfc` files, through the files that the app may have.
+//! The `.nfc` files, through the files that the app may have. What a reader changes in one goes to the `.shd` beside it, as
+//! in the NFC area, and the file stays as it is.
 
 use core::{fmt::Display, ops::ControlFlow};
 
 use oxiflipper_desfire::Memory;
-use oxiflipper_files::{Error, Line, Part, Place, Reader, Writer};
+use oxiflipper_design::Line;
+use oxiflipper_files::{Error, Part, Place, Reader, Writer};
 use oxiflipper_kit::{
-    Missing, Refusal,
+    Missing, Refusal, Trouble,
     nfc::{
         Protocol, a, b, blocks,
         file::{Head, HeadReader, Load, save},
@@ -21,6 +23,9 @@ use oxiflipper_type4::Tag;
 
 use crate::dump::{Dump, MESSAGE, ROOM};
 
+const ENDING: &str = ".nfc";
+const CHANGES: &str = ".shd";
+
 const NOTHING_IN_IT: Refusal = Refusal::Missing(Missing::File);
 
 fn of_card(error: storage::Error) -> Refusal {
@@ -30,6 +35,12 @@ fn of_card(error: storage::Error) -> Refusal {
 /// It is a whole path from the root of the card, as the sandbox gives it.
 fn path(name: &str) -> Result<Path<'_>, Refusal> {
     Folder::CARD.path(name).map_err(of_card)
+}
+
+/// Where the changes of a card are. None for a file that is no card.
+pub(crate) fn changes_of(name: &str) -> Option<Line> {
+    let (stem, end) = name.split_at_checked(name.len().checked_sub(ENDING.len())?)?;
+    end.eq_ignore_ascii_case(ENDING).then(|| Line::from_format(format_args!("{stem}{CHANGES}")))
 }
 
 /// Goes through the lines from this place on, until one of them is enough.
@@ -80,9 +91,17 @@ impl Rest<'_, '_> {
     }
 }
 
-/// Reads a card into the memory. There is nothing in it when the file does not work.
+/// Reads a card into the memory, with what was changed of it. There is nothing in it when the file does not work.
 pub(crate) async fn load(files: &mut Files<'_>, name: &str, dump: &mut Dump) -> Result<(), Refusal> {
-    let loaded = try_to_load(files, name, dump).await;
+    let changed = match changes_of(name) {
+        Some(changes) => try_to_load(files, changes.as_str(), dump).await,
+        None => Err(NOTHING_IN_IT),
+    };
+    let loaded = match changed {
+        // Without good ones there is still the card as it was read.
+        Err(Refusal::File(Trouble::Gone) | NOTHING_IN_IT) => try_to_load(files, name, dump).await,
+        changed => changed,
+    };
     if loaded.is_err() {
         *dump = Dump::Nothing;
     }
@@ -160,7 +179,12 @@ async fn try_to_load(files: &mut Files<'_>, name: &str, dump: &mut Dump) -> Resu
         }
         _ => return Err(Refusal::NotPossible),
     }
-    if let Dump::Nothing = dump { Err(NOTHING_IN_IT) } else { Ok(()) }
+    match dump {
+        Dump::Nothing => Err(NOTHING_IN_IT),
+        // What had no room would be zeros for a reader, and on another tag.
+        Dump::V { card, .. } if card.kept() < card.blocks() => Err(Refusal::NotPossible),
+        _ => Ok(()),
+    }
 }
 
 async fn load_type_4(
@@ -228,7 +252,7 @@ struct Text<W> {
     piece: [u8; 256],
 }
 
-impl<'a, K: Display + 'a, I: Iterator<Item = Line<'a, K>>> Text<Writer<I>> {
+impl<'a, K: Display + 'a, I: Iterator<Item = oxiflipper_files::Line<'a, K>>> Text<Writer<I>> {
     fn next(&mut self) -> Option<&[u8]> {
         let count = self.writer.fill(&mut self.piece);
         (count > 0).then(|| &self.piece[..count])
@@ -255,6 +279,16 @@ pub(crate) async fn write(files: &mut Files<'_>, name: &str, dump: &mut Dump) ->
         saving.write(piece).await.map_err(of_card)?;
     });
     saving.finish().await.map_err(of_card)
+}
+
+/// Puts another card in the place of the one with this name. What was changed of that one goes with it.
+pub(crate) async fn replace(files: &mut Files<'_>, name: &str, dump: &mut Dump) -> Result<(), Refusal> {
+    write(files, name, dump).await?;
+    let Some(changes) = changes_of(name) else { return Ok(()) };
+    match files.delete(path(changes.as_str())?).await {
+        Ok(()) | Err(storage::Error::NotFound) => Ok(()),
+        Err(error) => Err(of_card(error)),
+    }
 }
 
 /// A number that is another one when anything changed that a file keeps. FNV-1a, which needs no table.

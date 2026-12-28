@@ -134,7 +134,7 @@ impl<'d, D: Driver<'d>> Keyboard<'d, D> {
 }
 
 impl Lights<'_> {
-    /// Waits for the computer to say other lamps than these.
+    /// What the computer says of them, when that is not what is known. That all of them are off is news too.
     pub async fn other_than(&self, known: Option<Lamps>) -> Lamps {
         self.line.until(|| self.state.lamps.get().filter(|lamps| Some(*lamps) != known)).await
     }

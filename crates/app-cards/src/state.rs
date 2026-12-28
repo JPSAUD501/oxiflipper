@@ -273,11 +273,11 @@ impl<H: Host> State<H> {
         self.news.forget(part, |_| true);
         if part == Part::OneWire {
             self.wire = Wire::None;
-            if matches!(self.bench, Bench::OnWire) {
-                self.bench = Bench::Free;
-            }
             if self.user == Some(part) {
                 self.user = None;
+                if !matches!(self.bench, Bench::Out) {
+                    self.bench = Bench::Free;
+                }
             }
         } else if self.user == Some(part) {
             (self.hears, self.begun, self.keeps, self.count) = (None, None, false, 0);

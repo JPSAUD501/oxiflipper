@@ -14,17 +14,20 @@ use crate::{OnCard, Package, Place, Radios, beside, called, is_file, kilobytes, 
 
 /// Finds the packages: in the folder for them, in any folder at the root, where a person may have put one as it came, and
 /// at the root itself.
-pub struct Walk {
-    folder: Option<&'static str>,
-    place: InFolder,
+pub enum Walk {
+    /// The next is a folder that is here.
+    In(&'static str, InFolder),
+    /// The next is no folder, and the last there is.
+    AtRoot,
+    Over,
 }
 
 impl Walk {
-    pub const START: Self = Self { folder: Some(PACKAGES), place: InFolder::START };
+    pub const START: Self = Self::In(PACKAGES, InFolder::START);
 
     /// The next description. The place is missing when it is longer than one can be named.
     pub async fn next(&mut self, card: &mut OnCard<'_, '_>) -> Result<Option<Option<Place>>, Error> {
-        while let Some(folder) = self.folder {
+        while let Self::In(folder, place) = *self {
             // A list and an open file take turns with the card, so it goes one name at a time.
             let mut inside = None;
             let mut each = |name: &str, info: Info| {
@@ -38,22 +41,25 @@ impl Walk {
                 }
                 ControlFlow::Continue(())
             };
-            let next = match card.list(folder, self.place, &mut each).await {
+            let next = match card.list(folder, place, &mut each).await {
                 Err(Error::NotFound | Error::NotAFolder) if !folder.is_empty() => None,
                 next => next?,
             };
-            match next {
-                Some(place) => self.place = place,
-                None => {
-                    (self.folder, self.place) = (if folder.is_empty() { None } else { Some("") }, InFolder::START);
-                }
-            }
+            *self = match next {
+                Some(place) => Self::In(folder, place),
+                None if folder.is_empty() => Self::AtRoot,
+                None => Self::In("", InFolder::START),
+            };
             if let Some(place) = inside
                 && is_file(card, place.as_str()).await?
             {
                 return Ok(Some(Place::whole(place.as_str())));
             }
-            if self.folder.is_none() && is_file(card, DESCRIPTION).await? {
+        }
+        if let Self::AtRoot = self {
+            let is_there = is_file(card, DESCRIPTION).await?;
+            *self = Self::Over;
+            if is_there {
                 return Ok(Some(Place::whole(DESCRIPTION)));
             }
         }

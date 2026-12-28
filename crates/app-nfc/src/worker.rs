@@ -90,13 +90,13 @@ impl<'a> Worker<'a> {
 
     async fn save(&mut self, name: &Line) {
         let saved = match self.held.card {
-            Some(_) => file::write(&mut self.files, name.as_str(), &mut self.held.dump).await,
+            Some(_) => file::replace(&mut self.files, name.as_str(), &mut self.held.dump).await,
             None => Err(Refusal::Missing(Missing::Card)),
         };
         self.desk.reply(Mail::Done(saved));
     }
 
-    /// Puts what a reader changed in the file that the device was the card of.
+    /// Puts what a reader changed beside the file that the device was the card of.
     async fn keep(&mut self) -> Result<(), Refusal> {
         let Some((name, before)) = self.held.file.take() else { return Ok(()) };
         if file::sum(&mut self.held.dump) == before {
@@ -155,6 +155,9 @@ impl<'a> Worker<'a> {
             }
             Does::IsFile(name) => {
                 self.held.card = None;
+                let Some(changes) = file::changes_of(name.as_str()) else {
+                    return Outcome::Refused(Refusal::NotPossible);
+                };
                 if let Err(refusal) = file::load(&mut self.files, name.as_str(), &mut self.held.dump).await {
                     return Outcome::Refused(refusal);
                 }
@@ -162,7 +165,7 @@ impl<'a> Worker<'a> {
                     return Outcome::Refused(Refusal::NotPossible);
                 }
                 let sum = file::sum(&mut self.held.dump);
-                self.held.file = Some((name, sum));
+                self.held.file = Some((changes, sum));
                 self.be(near).await
             }
             Does::IsNtag => {

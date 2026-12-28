@@ -8,7 +8,7 @@ use oxiflipper_design::{Line, Text};
 use oxiflipper_kit::{Group, Right as KitRight, Rights as KitRights};
 use oxiflipper_ports::{
     Files, Slot, Stop,
-    mods::{About, Answer, Delete, Installed, Key, Listed, Refusal, Right, Rights, Trouble, Trust, Wiring},
+    mods::{About, Answer, Delete, Installed, Key, Kin, Listed, Refusal, Right, Rights, Trouble, Trust, Wiring},
 };
 use oxiflipper_storage::Error;
 use oxiflipper_trash::{
@@ -19,13 +19,13 @@ use super::{
     APPS, DATA, Keeper, Machine, OWN,
     counter::{Counter, Item, Question, Reply, Target},
     file::{self, Reader, both, is_listed, kit_right, license, trouble},
-    grants::HomeName,
+    grants::{Grant, HomeName, Known},
     path,
     record::Record,
 };
 use crate::{
     apart::apart,
-    package::{Allowed, Checked, Package},
+    package::{Checked, Package},
 };
 
 /// Where a mod is until all of it is checked.
@@ -72,7 +72,7 @@ impl<M: Machine> Keeper<'_, M> {
                 counter.offer(Item::About(about)).await;
                 Ok(Answer::Done)
             }
-            Question::Trust(key) => self.trust(&key).await.map(|()| Answer::Done),
+            Question::Trust { key, kin } => self.trust(&key, kin).await.map(|()| Answer::Done),
             Question::Allow { key, right, is_allowed } => {
                 self.allow(&key, right, is_allowed).await.map(|()| Answer::Done)
             }
@@ -107,8 +107,8 @@ impl<M: Machine> Keeper<'_, M> {
         };
         let mut files = Files::new(self.card);
         let card = &package.card;
-        let known = self.grants.find(&mut files, card.id, card.folder).await.map_err(trouble)?;
-        let allowed = known.allowed.filter(|allowed| package.is(allowed));
+        let known = self.grants.find(&mut files, &package).await.map_err(trouble)?;
+        let allowed = known.allowed();
         let mut rights = Rights::default();
         for right in Right::ALL {
             if card.rights.has(kit_right(right)) {
@@ -131,6 +131,7 @@ impl<M: Machine> Keeper<'_, M> {
             bytes,
             file_bytes,
             folder: known.folder.unwrap_or_default(),
+            before: known.before.map(|before| before.name),
             rights,
             wiring: Wiring::default(),
             // Its file has no word of its own for that yet. What sends also hears, but for an infrared remote.
@@ -144,27 +145,36 @@ impl<M: Machine> Keeper<'_, M> {
         })
     }
 
-    async fn trust(&mut self, key: &Key) -> Result<(), Trouble> {
+    async fn trust(&mut self, key: &Key, kin: Kin) -> Result<(), Trouble> {
         let whole = self.path_of(key).await?;
-        self.accept(whole.as_str()).await.map(drop)
+        self.accept(whole.as_str(), kin).await
     }
 
     /// Reads all of a package, and keeps that the person said yes to this file. What they allowed it before stays.
-    async fn accept(&mut self, whole: &str) -> Result<Allowed, Trouble> {
+    async fn accept(&self, whole: &str, kin: Kin) -> Result<(), Trouble> {
         let mut file = Reader::open(self.card, path(whole).map_err(trouble)?).await.map_err(trouble)?;
         let mut room = [0; LONGEST_CARD];
         let checked = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
         let card = &checked.package().card;
         let mut files = Files::new(self.card);
-        let known = self.grants.find(&mut files, card.id, card.folder).await.map_err(trouble)?;
-        if let Some(allowed) = known.allowed.filter(|allowed| checked.package().is(allowed)) {
-            return Ok(allowed);
+        let known = self.grants.find(&mut files, checked.package()).await.map_err(trouble)?;
+        if known.allowed().is_some() {
+            return Ok(());
         }
-        let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
+        let folder = known.folder.clone().ok_or(Trouble::Refused(Refusal::Damaged))?;
+        let (folder, before) = match (known.own(), kin) {
+            // It comes back after somebody deleted it.
+            (Some(own), _) => (folder, Some(own.allowed)),
+            (None, Kin::Another) => (folder, None),
+            (None, Kin::Newer) => {
+                let before = known.before.as_ref().ok_or(Trouble::Unsigned)?;
+                (before.folder.clone(), Some(before.allowed))
+            }
+        };
         // It may open. What it may do besides that is asked for each right.
-        let allowed = checked.allow(KitRights::NONE, None);
-        self.grants.keep(&mut files, card.id, &folder, Some(allowed)).await.map_err(trouble)?;
-        Ok(allowed)
+        let allowed = checked.allow(KitRights::NONE, before.as_ref());
+        let name = Text::of(both(card.name, self.machine.language()));
+        self.grants.keep(&mut files, &Grant::new(card.id, folder, name, allowed)).await.map_err(trouble)
     }
 
     async fn allow(&mut self, key: &Key, right: Right, is_allowed: bool) -> Result<(), Trouble> {
@@ -172,13 +182,12 @@ impl<M: Machine> Keeper<'_, M> {
         let mut file = Reader::open(self.card, path(whole.as_str()).map_err(trouble)?).await.map_err(trouble)?;
         let mut room = [0; LONGEST_CARD];
         let checked = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
-        let card = &checked.package().card;
         let mut files = Files::new(self.card);
-        let known = self.grants.find(&mut files, card.id, card.folder).await.map_err(trouble)?;
-        let allowed = known.allowed.filter(|allowed| checked.package().is(allowed)).ok_or(Trouble::Unsigned)?;
-        let folder = known.folder.ok_or(Trouble::Refused(Refusal::Damaged))?;
-        let allowed = checked.allow(file::with(allowed.rights(), kit_right(right), is_allowed), Some(&allowed));
-        self.grants.keep(&mut files, card.id, &folder, Some(allowed)).await.map_err(trouble)
+        let known = self.grants.find(&mut files, checked.package()).await.map_err(trouble)?;
+        let own = known.own().filter(|own| !own.is_deleted).ok_or(Trouble::Unsigned)?;
+        let rights = file::with(own.allowed.rights(), kit_right(right), is_allowed);
+        let allowed = checked.allow(rights, Some(&own.allowed));
+        self.grants.keep(&mut files, &Grant { allowed, ..own.clone() }).await.map_err(trouble)
     }
 
     pub(super) async fn install(
@@ -221,9 +230,8 @@ impl<M: Machine> Keeper<'_, M> {
         let checked = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
         let card = &checked.package().card;
         let mut files = Files::new(self.card);
-        let known = self.grants.find(&mut files, card.id, card.folder).await.map_err(trouble)?;
-        let is_known = known.allowed.is_some_and(|allowed| checked.package().is(&allowed));
-        if !is_unsigned && !is_known {
+        let known = self.grants.find(&mut files, checked.package()).await.map_err(trouble)?;
+        if !is_unsigned && known.allowed().is_none() {
             return Err(Trouble::Unsigned);
         }
         let id = Text::whole(card.id).filter(|_| !card.id.is_empty() && known.folder.is_some());
@@ -252,7 +260,6 @@ impl<M: Machine> Keeper<'_, M> {
         group: &str,
         name: &str,
     ) -> Result<Installed, Trouble> {
-        self.accept(NEW).await?;
         let key = Key::Mod(new.id.clone());
         let old = match self.path_of(&key).await {
             Ok(path) => Some(path),
@@ -264,15 +271,23 @@ impl<M: Machine> Keeper<'_, M> {
             None => None,
         };
         let number = match &old {
-            Some(old) => Some(self.throw(counter, old.as_str(), None).await.map_err(trouble)?),
+            Some(old) => self.throw(counter, old.as_str(), None).await.map_err(trouble)?,
             None => None,
         };
         let mut files = Files::new(self.card);
-        if let Err(error) = move_in(&mut files, group, name).await {
-            if let Some(number) = number {
-                let _ = restore(&mut files, number).await;
+        let whole = match move_in(&mut files, group, name).await {
+            Ok(whole) => whole,
+            Err(error) => {
+                if let Some(number) = number {
+                    let _ = restore(&mut files, number).await;
+                }
+                return Err(trouble(error));
             }
-            return Err(trouble(error));
+        };
+        // Whoever installs it said that it may open. Only the person says that it is a newer version of what they have, so
+        // that is asked when it opens, as is one for which this could not be written.
+        if self.known_of(whole.as_str()).await.is_ok_and(|known| known.before.is_none()) {
+            let _ = self.accept(whole.as_str(), Kin::Another).await;
         }
         Ok(Installed { replaced, ..new })
     }
@@ -287,8 +302,25 @@ impl<M: Machine> Keeper<'_, M> {
         }
     }
 
-    /// Puts the file of a mod in the trash, with its own files when they go too, and gives its number there.
-    async fn throw(&self, counter: &Counter, whole: &str, with: Option<&str>) -> Result<u32, Error> {
+    /// What is known of the package in this file. Of one that cannot be read nothing is.
+    async fn known_of(&self, whole: &str) -> Result<Known, Trouble> {
+        let mut file = match Reader::open(self.card, path(whole).map_err(trouble)?).await.map_err(trouble) {
+            Ok(file) => file,
+            Err(Trouble::Failed) => return Ok(Known::default()),
+            Err(trouble) => return Err(trouble),
+        };
+        let mut room = [0; LONGEST_CARD];
+        match Package::look(&mut file, &mut room).await.map_err(file::refused) {
+            Ok(package) => self.grants.find(&mut Files::new(self.card), &package).await.map_err(trouble),
+            Err(Trouble::Refused(_) | Trouble::Failed) => Ok(Known::default()),
+            Err(trouble) => Err(trouble),
+        }
+    }
+
+    /// Puts the file of a mod in the trash, with its own files when they go too, and gives its number there. A file of which
+    /// the card does not know where it is has nothing in it that could come back, and is only deleted. Nobody can read there
+    /// which files are its own.
+    async fn throw(&self, counter: &Counter, whole: &str, with: Option<&str>) -> Result<Option<u32>, Error> {
         let mut files = Files::new(self.card);
         let mut bytes = measure(&mut files, whole, &mut |_| {}).await?.bytes;
         if let Some(with) = with {
@@ -297,7 +329,10 @@ impl<M: Machine> Keeper<'_, M> {
         let space = Slot::new(self.card).space().await?;
         let who = if self.counters.is_front(counter) { Who::Person } else { Who::Program(Text::default()) };
         let thing = Put { path: whole, parts: &[], with, who: &who, when: self.clock.date(), bytes, favorite: None };
-        put(&mut files, thing, room(space.total)).await
+        match put(&mut files, thing, room(space.total)).await {
+            Err(Error::Corrupt) if with.is_none() => files.delete(path(whole)?).await.map(|()| None),
+            thrown => thrown.map(Some),
+        }
     }
 
     pub(super) async fn delete(&mut self, counter: &Counter, key: &Key, how: Delete) -> Result<Option<u32>, Trouble> {
@@ -305,7 +340,7 @@ impl<M: Machine> Keeper<'_, M> {
         let mut files = Files::new(self.card);
         let record = self.index.find(&mut files, count, key).await?;
         let whole = Line::from_format(format_args!("{APPS}/{}", record.path.as_str()));
-        let known = self.grants.find(&mut files, record.id.as_str(), record.folder.as_str()).await.map_err(trouble)?;
+        let known = self.known_of(whole.as_str()).await?;
         let home = match &known.folder {
             Some(folder) if !how.keeps_files => home_of(&mut files, folder).await.map_err(trouble)?,
             _ => None,
@@ -321,29 +356,28 @@ impl<M: Machine> Keeper<'_, M> {
             None
         } else {
             let with = home.as_ref().map(Line::as_str);
-            Some(self.throw(counter, whole.as_str(), with).await.map_err(trouble)?)
+            self.throw(counter, whole.as_str(), with).await.map_err(trouble)?
         };
         counter.show(Item::Progress(2, 2));
-        if known.allowed.is_some() {
-            let id = record.id.as_str();
-            // Its files are its own for as long as they are there.
-            let _ = match &known.folder {
-                Some(folder) if home_of(&mut files, folder).await != Ok(None) => {
-                    self.grants.keep(&mut files, id, folder, None).await
-                }
-                _ => self.grants.forget(&mut files, id).await,
+        if let Some(own) = known.own() {
+            // Its folder and its key are its own for as long as it can come back, or its files are there.
+            let _ = if how.is_for_good && home_of(&mut files, &own.folder).await == Ok(None) {
+                self.grants.forget(&mut files, &own.folder).await
+            } else {
+                self.grants.keep(&mut files, &Grant { is_deleted: true, ..own.clone() }).await
             };
         }
         Ok(number)
     }
 }
 
-async fn move_in(files: &mut Files<'_>, group: &str, name: &str) -> Result<(), Error> {
+async fn move_in(files: &mut Files<'_>, group: &str, name: &str) -> Result<Line, Error> {
     let between = if group.is_empty() { "" } else { "/" };
     let folder = Line::from_format(format_args!("{APPS}{between}{group}"));
     make_way(files, folder.as_str()).await?;
     let to = find_free(files, folder.as_str(), name, &[]).await?;
-    files.rename(path(NEW)?, path(to.as_str())?).await
+    files.rename(path(NEW)?, path(to.as_str())?).await?;
+    Ok(to)
 }
 
 /// The folder of a mod, when it is there.
@@ -380,6 +414,7 @@ fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
         bytes,
         file_bytes: None,
         folder: Text::default(),
+        before: None,
         rights: Rights::default(),
         wiring: Wiring::default(),
         transmits: false,

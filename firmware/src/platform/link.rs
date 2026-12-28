@@ -72,35 +72,7 @@ const KEEPS_AGAIN: Duration = Duration::from_secs(10);
 
 /// All that is answered here, by [`Messages`], by the shell or by what is between. An area that is not in this device says so
 /// itself. The lock is not here, as only the person opens it.
-const AREAS: Areas = Areas::NONE
-    .with(Area::Device)
-    .with(Area::Clock)
-    .with(Area::Power)
-    .with(Area::Alert)
-    .with(Area::Update)
-    .with(Area::FactoryReset)
-    .with(Area::Storage)
-    .with(Area::Files)
-    .with(Area::Format)
-    .with(Area::Backup)
-    .with(Area::Apps)
-    .with(Area::Keys)
-    .with(Area::Mirror)
-    .with(Area::Display)
-    .with(Area::Pins)
-    .with(Area::Find)
-    .with(Area::Screen)
-    .with(Area::Tags)
-    .with(Area::Signals)
-    .with(Area::Connection)
-    .with(Area::Login)
-    .with(Area::Settings)
-    .with(Area::Card)
-    .with(Area::Typing)
-    .with(Area::Diagnostics)
-    .with(Area::Look)
-    .with(Area::Home)
-    .with(Area::Computer);
+const AREAS: Areas = Areas::ALL.without(Area::Lock);
 
 /// All that the sessions have, however many are open. It is in the arena, and is never given back: a phone or a computer can
 /// come at any time, also when an app has the rest.
@@ -569,6 +541,10 @@ impl World for Here {
 
     fn stop_typist(&mut self) {
         self.console.stop();
+    }
+
+    fn lock_typist(&mut self, is_locked: bool) {
+        self.console.lock(is_locked);
     }
 }
 

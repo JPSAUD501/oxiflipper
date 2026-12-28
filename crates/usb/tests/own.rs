@@ -295,6 +295,10 @@ fn what_an_app_presses_gets_there_and_wakes_the_computer() {
         let work = async {
             cable.set_up().await;
             assert_eq!(app.hears().await.0, Heard::IsThere(true));
+            // That all of them are off is not the same as to say nothing.
+            app.hears_nothing();
+            cable.tell(0x21, 9, 0x0201, 0, &[1, 0]).await.unwrap();
+            assert_eq!(app.hears().await.0, Heard::Lamps(Lamps::default()));
             cable.tell(0x21, 9, 0x0201, 0, &[1, 2]).await.unwrap();
             assert_eq!(app.hears().await.0, Heard::Lamps(Lamps::read(oxiflipper_hid::Link::Usb, &[1, 2]).unwrap()));
             cable.tell(0x00, 3, 1, 0, &[]).await.unwrap();

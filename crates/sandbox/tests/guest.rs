@@ -139,7 +139,7 @@ fn offers(action: Action<'static>) -> Step {
 }
 
 /// The person presses what OK does.
-const OK: Event<'static> = Event::Touch { touch: Touch::Release(Key::Ok), is_ok: true };
+const OK: Event<'static> = Event::Touch { touch: Touch::Press(Key::Ok), is_ok: true };
 
 /// A page with a word, and nothing else that a screen can have.
 fn screen() -> Vec<u8> {

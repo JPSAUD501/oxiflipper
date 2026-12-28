@@ -354,8 +354,8 @@ impl Desk {
         let line = keyboard.line();
         let signals = keyboard.lights();
         let typing = async {
-            let mut known = None;
             let lamps = async {
+                let mut known = None;
                 loop {
                     known = Some(signals.other_than(known).await);
                     self.change(|table| table.lamps = known);

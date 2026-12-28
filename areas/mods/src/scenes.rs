@@ -50,6 +50,7 @@ fn snake() -> About {
         bytes: 42 << 10,
         file_bytes: Some(1_300_000),
         folder: Text::of("snake"),
+        before: None,
         rights,
         wiring: Wiring::default(),
         transmits: false,
@@ -149,6 +150,11 @@ pub(crate) fn give_all(give: &mut dyn FnMut(&'static str, Mods)) {
     let unknown = |selected| Screen::Unknown { under, selected };
     give("", at(plain(), unknown(0)));
     give("transmits", at(About { trust: Trust::Unknown, ..remote() }, unknown(1)));
+    let newer = |name, selected| {
+        at(About { trust: Trust::Unknown, before: Some(Text::of(name)), ..snake() }, Screen::Newer { under, selected })
+    };
+    give("", newer("Snake", 0));
+    give("long", newer("GPS Speedometer", 1));
     give("", at(remote(), Screen::Transmits { under }));
     let opening = Screen::Opening { under, what: What::Key(snake().key), how: How::Asking };
     give("", at(snake(), opening));

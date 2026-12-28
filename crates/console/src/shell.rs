@@ -22,6 +22,7 @@ const SENT_WITHIN: u64 = 500;
 const CTRL_C: u8 = 0x03;
 /// A script that reads only an error would try again.
 const STOPPED: &str = "the person pressed Back on the Flipper, so ask them before you go on";
+const LOCKED: &str = "the Flipper is locked";
 
 const HINT: &str = "Run `help` or `?` to list the commands, and Ctrl+C to stop one.\r\n\
     The Flipper may ask you before the first that reads or changes something.\r\n";
@@ -116,8 +117,9 @@ pub struct Shell<C: Commands> {
     once: Trust,
     /// Ctrl+C, or Back on the device.
     is_stopping: bool,
-    /// It is Back that stops what runs, and whoever sent the command does not know it yet.
-    is_by_person: bool,
+    /// What whoever sent the command hears about that, when it was not them.
+    why: Option<&'static str>,
+    is_locked: bool,
     /// When the person last pressed Back.
     stopped_at: Option<u64>,
     /// The question is gone, and the display does not know it yet.
@@ -148,7 +150,8 @@ impl<C: Commands> Shell<C> {
             trust: Trust::Asks,
             once: Trust::Asks,
             is_stopping: false,
-            is_by_person: false,
+            why: None,
+            is_locked: false,
             stopped_at: None,
             is_withdrawn: false,
             kept: None,
@@ -171,7 +174,7 @@ impl<C: Commands> Shell<C> {
         self.heard.clear();
         self.keys = Keys::new();
         self.trust = trust;
-        self.is_by_person = false;
+        self.why = None;
         self.now = Now::Greets { until: now + QUIET_FOR, greeting };
     }
 
@@ -179,9 +182,10 @@ impl<C: Commands> Shell<C> {
     /// each line that came before and was not read yet: a script can send `power reboot` and leave. The lines that were
     /// typed stay for the next time.
     ///
-    /// Call it again at the time that it gives, when what goes on waits for that, and until it gives none. It can be
-    /// dropped where it waits, and is then called again too.
-    pub async fn close(&mut self, commands: &mut C, now: u64) -> Option<u64> {
+    /// It calls `acts` before it does more than read, because the person still has to see that. Call it again at the time
+    /// that it gives, when what goes on waits for that, and until it gives none. For the Back of the person, drop it where
+    /// it waits, and call it again after [`Shell::stop`].
+    pub async fn close(&mut self, commands: &mut C, now: u64, acts: &mut dyn FnMut()) -> Option<u64> {
         // Whether what runs would wait for somebody who left.
         let mut is_in_vain = false;
         loop {
@@ -214,6 +218,9 @@ impl<C: Commands> Shell<C> {
                         self.done();
                         is_in_vain = false;
                         continue;
+                    }
+                    if C::effect(run) > Effect::Reads {
+                        acts();
                     }
                 }
                 Now::Asks { is_shown, .. } => {
@@ -324,9 +331,28 @@ impl<C: Commands> Shell<C> {
             return;
         }
         if let Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
-            (self.is_stopping, self.is_by_person) = (true, true);
-            self.heard.clear();
+            self.interrupt(STOPPED);
         }
+    }
+
+    /// The device was locked or unlocked. A locked one answers only what it is: anything else stops, with its question, and
+    /// does not start. What the person said about whoever is there is good again once it is unlocked.
+    pub fn set_locked(&mut self, is_locked: bool) {
+        let was_locked = mem::replace(&mut self.is_locked, is_locked);
+        if was_locked || !is_locked {
+            return;
+        }
+        self.is_releasing = true;
+        if let Now::Asks { run, .. } | Now::Runs(run) = &self.now
+            && C::effect(run) > Effect::Open
+        {
+            self.interrupt(LOCKED);
+        }
+    }
+
+    fn interrupt(&mut self, why: &'static str) {
+        (self.is_stopping, self.why) = (true, Some(why));
+        self.heard.clear();
     }
 
     /// What was typed after `start_rpc_session`. It is for the session.
@@ -354,15 +380,15 @@ impl<C: Commands> Shell<C> {
         self.console.prompt();
         self.now = Now::Types;
         self.next = Next::More;
-        (self.is_stopping, self.is_by_person) = (false, false);
+        (self.is_stopping, self.why) = (false, None);
     }
 
     /// The same for what was stopped.
     fn done_early(&mut self) {
-        if self.is_by_person {
+        if let Some(why) = self.why {
             // It can be in the middle of a line.
             self.console.say_text("\r\n");
-            self.done_with(STOPPED);
+            self.done_with(why);
         } else {
             self.done();
         }
@@ -529,6 +555,9 @@ impl<C: Commands> Shell<C> {
         let effect = C::effect(&run);
         if effect == Effect::Open {
             return self.run(run);
+        }
+        if self.is_locked {
+            return self.done_with(LOCKED);
         }
         if effect > Effect::Reads && self.stopped_at.is_some_and(|at| now < at + u64::from(REFUSED_FOR)) {
             return self.done_with(STOPPED);

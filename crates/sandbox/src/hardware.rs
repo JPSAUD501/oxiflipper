@@ -75,7 +75,7 @@ pub(crate) async fn act(
             Ok(())
         }
         Asks::KeepSending(ask) => match guard.check(&ask, press) {
-            Ok(()) => drivers.keep_sending(ask.0).await.inspect(|()| guard.keep(ask.0)),
+            Ok(()) => drivers.keep_sending(ask.0).await.inspect(|()| guard.done(&ask)),
             refused => refused,
         },
         Asks::OnAir(ask) => match guard.check(&ask, press) {

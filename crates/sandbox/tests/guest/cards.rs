@@ -56,7 +56,7 @@ fn a_lock_takes_a_key_each_time_that_says_that_it_is_for_ever() {
         (Event::Wake, vec![write(), rfid(LOCK, NO_KEY)]),
     ];
     assert_eq!(play(&Room::new(), Action::press("Write").sends(), events).len(), 2);
-    let events = vec![(OK, vec![rfid(LOCK, Ok(()))]), (Event::Wake, vec![rfid(LOCK, NO_KEY)])];
+    let events = vec![(OK, vec![rfid(LOCK, Ok(())), rfid(LOCK, NO_KEY)]), (Event::Wake, vec![rfid(LOCK, NO_KEY)])];
     assert_eq!(play(&Room::new(), Action::press("Lock").sends().commits(), events).len(), 1);
 }
 
@@ -105,15 +105,15 @@ fn a_driver_gets_no_file_that_the_app_may_not_have() {
         record("tags/card.ask.raw", Ok(())),
         // What the person chose may be read.
         be("/ext/nfc/Casa.nfc", Ok(())),
-        nfc(NfcRequest::Be(Role::File("/ext/nfc/Casa.nfc")), Ok(())),
-        nfc(NfcRequest::Save("Casa.nfc"), Ok(())),
     ];
+    let more =
+        vec![nfc(NfcRequest::Be(Role::File("/ext/nfc/Casa.nfc")), Ok(())), nfc(NfcRequest::Save("Casa.nfc"), Ok(()))];
     let done = [
         format!("{:?}", RfidUse::Record { file: "apps_data/mine/tags/card.ask.raw", field }),
         format!("{:?}", KeyUse::Be(KeyRole::File("nfc/Casa.nfc"))),
         format!("{:?}", NfcRequest::Be(Role::File("nfc/Casa.nfc"))),
         format!("{:?}", NfcRequest::Save("apps_data/mine/Casa.nfc")),
     ];
-    assert_eq!(play(&room, Action::press("Be").sends(), vec![(OK, asks)]), done);
+    assert_eq!(play(&room, Action::press("Be").sends(), vec![(OK, asks), (OK, more)]), done);
     assert!(room.device.card.names("apps_data/mine").contains(&"tags".to_owned()), "there is a place for it");
 }

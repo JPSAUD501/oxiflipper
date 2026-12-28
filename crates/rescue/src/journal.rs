@@ -2,7 +2,7 @@
 
 use core::str;
 
-use crate::{Crc, Flash, NotWritten, PAGE, Page, Piece, Text};
+use crate::{Crc, Flash, NotWritten, PAGE, Page, Piece, Text, Torn};
 
 /// Where a package is on the card: the path to its description, without the `/ext` in front.
 pub type Path = Text<255>;
@@ -57,11 +57,16 @@ const MARK: &[u8; 4] = b"OXI1";
 
 impl Journal {
     pub fn read(flash: &mut impl Flash) -> Self {
+        Self::read_with(|page, from, into| flash.read(page, from, into))
+    }
+
+    /// The same for whoever only reads the flash.
+    pub fn read_with(mut read: impl FnMut(Page, usize, &mut [u8]) -> Result<(), Torn>) -> Self {
         let mut journal = Self { state: State::Settled, newest: None };
         let mut bytes = [0; SLOT];
         for place in 0..SLOTS {
             let Some((page, from)) = Self::at(place) else { break };
-            if flash.read(page, from, &mut bytes).is_ok()
+            if read(page, from, &mut bytes).is_ok()
                 && let Some((number, state)) = parse(&bytes)
                 && journal.newest.is_none_or(|newest| number > newest.number)
             {

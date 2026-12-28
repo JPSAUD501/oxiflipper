@@ -28,7 +28,7 @@ pub struct Held {
     pub(crate) card: Option<NfcCard>,
     /// It was there the last time that anybody looked.
     pub(crate) there: Option<Who>,
-    /// The file that the device is the card of, and the [`sum`](crate::file::sum) of what is in that.
+    /// Where the changes go of the file that the device is the card of, and the [`sum`](crate::file::sum) of what is kept.
     pub(crate) file: Option<(Line, u64)>,
 }
 

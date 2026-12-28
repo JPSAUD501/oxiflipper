@@ -162,6 +162,7 @@ impl Walk {
         }
     }
 
+    /// When a folder cannot be read, that is what [`path`](Self::path) is, and who can do without it goes on after it.
     pub async fn next(&mut self, files: &mut Files<'_>) -> Result<Option<Seen>, Error> {
         let from = match core::mem::replace(&mut self.next, Next::Over) {
             Next::Over => return Ok(None),
@@ -174,25 +175,25 @@ impl Walk {
             Next::Out => {
                 let (folder, name) = split(self.path.as_str());
                 let (folder, name) = (Line::of(folder), Line::of(name));
+                self.path = folder;
+                self.next = Next::Out;
                 let mut is_past = false;
-                let place = files.list(Path::named(folder.as_str())?, Place::START, |listed| {
+                let place = files.list(Path::named(self.path.as_str())?, Place::START, |listed| {
                     if is_past {
                         return ControlFlow::Break(());
                     }
                     is_past = listed.name == name.as_str();
                     ControlFlow::Continue(())
                 });
-                let place = place.await?;
-                self.path = folder;
-                place
+                place.await?
             }
         };
+        self.next = Next::Out;
         let found = match from {
             Some(place) => first(files, self.path.as_str(), place).await?,
             None => (None, None),
         };
         let (Some(First { name, is_cut, info }), next) = found else {
-            self.next = Next::Out;
             return Ok(Some(Seen::Left));
         };
         let length = self.path.as_str().len();

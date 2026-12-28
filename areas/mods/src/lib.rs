@@ -104,6 +104,11 @@ enum Screen {
         under: Under,
         selected: usize,
     },
+    /// It could be a newer version of one that the person allowed, and only they can say so.
+    Newer {
+        under: Under,
+        selected: usize,
+    },
     /// It transmits, and the person knows before it opens.
     Transmits {
         under: Under,
@@ -371,6 +376,7 @@ impl Mods {
             | Screen::Leads { under, .. }
             | Screen::Led { under }
             | Screen::Unknown { under, .. }
+            | Screen::Newer { under, .. }
             | Screen::Transmits { under }
             | Screen::Problem { under, .. }
             | Screen::Reason { under, .. }
@@ -378,7 +384,12 @@ impl Mods {
             Screen::Item { .. }
             | Screen::Rights { .. }
             | Screen::Delete { .. }
-            | Screen::Details { is_alone: false, .. } => Under::Item,
+            | Screen::Details { is_alone: false, .. } => match (&self.known, self.window.count()) {
+                (Some(_), _) => Under::Item,
+                // The page of a mod that nobody could read would only look for it again.
+                (None, Some(_)) => Under::List,
+                (None, None) => Under::Nothing,
+            },
             Screen::Deleting { under, .. } | Screen::Deleted { under, .. } => under,
             _ => Under::Nothing,
         }
@@ -399,6 +410,7 @@ impl Mods {
             | Screen::Leads { under, .. }
             | Screen::Led { under }
             | Screen::Unknown { under, .. }
+            | Screen::Newer { under, .. }
             | Screen::Transmits { under }
             | Screen::Problem { under, .. }
             | Screen::NotDone { under, .. } => return self.back_to(under),
@@ -415,7 +427,7 @@ impl Mods {
         match &mut self.screen {
             Screen::Groups => self.group = leap(self.group, group_rows, touch),
             Screen::List => self.row = leap(self.row, rows, touch),
-            Screen::Unknown { selected, .. } => *selected = step(*selected, 2, touch),
+            Screen::Unknown { selected, .. } | Screen::Newer { selected, .. } => *selected = step(*selected, 2, touch),
             Screen::Item { selected } => *selected = leap(*selected, doings, touch),
             Screen::Delete { selected, fits_trash } => {
                 *selected = step(*selected, 2 + usize::from(*fits_trash), touch);
@@ -583,7 +595,7 @@ impl Mods {
                 match (self.file(), count, self.window.get(0)) {
                     (Some(_), 0, _) => return Step::NotOpened(ProblemCode::NotFound),
                     // With only one there is nothing to choose.
-                    (Some(_), 1, Some(listed @ Listed { key: Key::Mod(_), .. })) => {
+                    (Some(_), 1, Some(listed @ Listed { key: Key::Mod(_), .. })) if is_first => {
                         let listed = listed.clone();
                         self.take(&listed);
                         return self.start(Under::Nothing, How::Asking);
@@ -627,7 +639,9 @@ impl Mods {
             }
             Found::Asks(asks) => {
                 let under = self.under();
+                let is_like_one = self.known.as_ref().is_some_and(|known| known.about.before.is_some());
                 self.screen = match asks {
+                    Asks::ToTrust if is_like_one => Screen::Newer { under, selected: 0 },
                     Asks::ToTrust => Screen::Unknown { under, selected: 0 },
                     Asks::ToTransmit => Screen::Transmits { under },
                 };
@@ -821,8 +835,10 @@ impl Area for Mods {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(1000)), ..Nature::STILL }
             }
             // What a mod may do is only said with a key of the device, and so is whether to trust one that nobody known
-            // signed. The no of a program is Back.
-            Screen::Rights { .. } | Screen::Unknown { .. } => Nature { is_only_for_person: true, ..Nature::STILL },
+            // signed, and which one it is. The no of a program is Back.
+            Screen::Rights { .. } | Screen::Unknown { .. } | Screen::Newer { .. } => {
+                Nature { is_only_for_person: true, ..Nature::STILL }
+            }
             _ => Nature::STILL,
         }
     }
@@ -860,6 +876,14 @@ impl Area for Mods {
                 let under = *under;
                 self.start(under, How::Trusted)
             }
+            Screen::Newer { under, selected: 0 } => {
+                self.screen = Screen::Unknown { under: *under, selected: 0 };
+                Change::Opened.into()
+            }
+            Screen::Newer { under, .. } => {
+                let under = *under;
+                self.start(under, How::Newer)
+            }
             Screen::Transmits { under } => {
                 let under = *under;
                 self.start(under, How::Told)
@@ -895,9 +919,9 @@ impl Area for Mods {
 
     fn stop(&mut self, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.screen {
-            // It stays as it was.
+            // It can be written down already, and reading it again says so.
             Screen::Rights { change: change @ Some(_), .. } => {
-                *change = None;
+                (*change, self.known) = (None, None);
                 Change::Moved.into()
             }
             Screen::Opening { under, .. } | Screen::Leads { under, .. } => {
@@ -988,7 +1012,7 @@ impl Area for Mods {
                 match &mut self.screen {
                     Screen::Item { .. } => self.known = None,
                     // What they said yes to is over, and only a key says it again.
-                    Screen::Rights { change, .. } => *change = None,
+                    Screen::Rights { change, .. } if change.is_some() => (*change, self.known) = (None, None),
                     Screen::Opening { how, .. } => *how = How::Asking,
                     _ => {}
                 }
