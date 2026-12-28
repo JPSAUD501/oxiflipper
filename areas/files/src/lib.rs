@@ -17,7 +17,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_protocol::oxi::{FileRows, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_storage::Info;
-use oxiflipper_trash::{Kept, Measured, archive_end, join, split};
+use oxiflipper_trash::{Kept, Measured, archive_end, is_in, join, split};
 use oxiflipper_ui::{
     Answer, Area, Around, Arrival, At, Beside, Both, Card, CardTrouble, Change, Choice, Door, End, Ending, Entry,
     Errand, ErrandKind, Kinds, Lead, Nature, Pick, Returned, Route, Says, Shown, Sight, Spot, Stays, Step, Target,
@@ -51,7 +51,7 @@ pub use lent::Options;
 use lent::{How, Lent};
 use list::{Act, Kind, List, On, Seek};
 use menu::Do;
-use names::{ending, ends_with, image_of, is_image, is_in, is_mod, split_image};
+use names::{ending, ends_with, image_of, is_image, is_mod, split_image};
 use reader::Reader;
 pub use rows::From;
 use rows::Row;
@@ -1010,7 +1010,7 @@ impl Area for Files {
             Screen::Job(job) => match job.state {
                 State::Going { .. } => Says::Signal(Signal::Working),
                 State::Waiting => Says::Signal(Signal::Waiting),
-                State::Stopped => Says::Nothing,
+                State::Stopped | State::InBoth => Says::Nothing,
                 State::Done => Says::Signal(Signal::Done),
                 State::Failed(_) => Says::Signal(Signal::Failed),
             },

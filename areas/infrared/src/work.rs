@@ -8,7 +8,7 @@ use oxiflipper_infrared::Message;
 use oxiflipper_ports::Fault;
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_signal::Carrier;
-use oxiflipper_ui::{Both, Choice, Needs, NewNames, Stays, Wrong};
+use oxiflipper_ui::{Both, Choice, Language, Needs, NewNames, Stays, Wrong};
 
 use crate::{
     Heard,
@@ -41,6 +41,8 @@ pub enum Work {
         learned: Option<Learned>,
         /// The remote that it is for, when it is saved already.
         path: Line,
+        /// For the name of the remote that something else gets, which was learned before and still waits.
+        language: Language,
     },
     /// What the libraries that come with the firmware call this code: [`Found::Name`]. Those for this kind of remote come
     /// first.

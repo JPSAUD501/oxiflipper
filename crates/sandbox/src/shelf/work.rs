@@ -5,7 +5,7 @@ use core::cell::Cell;
 use embassy_futures::select::{Either, select};
 use oxiflipper_calls::LONGEST_CARD;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_kit::{Right as KitRight, Rights as KitRights};
+use oxiflipper_kit::{Group, Right as KitRight, Rights as KitRights};
 use oxiflipper_ports::{
     Files, Slot, Stop,
     mods::{About, Answer, Delete, Installed, Key, Listed, Refusal, Right, Rights, Trouble, Trust, Wiring},
@@ -133,6 +133,7 @@ impl<M: Machine> Keeper<'_, M> {
             wiring: Wiring::default(),
             // Its file has no word of its own for that yet. What sends also hears, but for an infrared remote.
             transmits: [KitRight::Radio, KitRight::Card].into_iter().any(|right| card.rights.has(right)),
+            is_for_fun: matches!(card.group, Group::Games | Group::Media),
             made_for: Text::of(card.made_for),
             here: Text::of(env!("CARGO_PKG_VERSION")),
             license: Text::of(license(card.license)),
@@ -232,7 +233,7 @@ impl<M: Machine> Keeper<'_, M> {
         make_way(&mut files, OWN).await.map_err(trouble)?;
         let each = &mut |done: u64| counter.show(Item::Progress(u32::try_from(done).unwrap_or(total), total));
         let watch = Watch { stop: &Stop::new(), each, has_begun: &Cell::new(false) };
-        copy(Between::One(&mut files), from, NEW, &[], watch).await.map_err(trouble)?;
+        copy(Between::One(&mut files), from, NEW, &[], None, watch).await.map_err(trouble)?;
         let mut file = Reader::open(self.card, path(NEW).map_err(trouble)?).await.map_err(trouble)?;
         let copied = Checked::new(&mut file, &mut room).await.map_err(file::refused)?;
         if !copied.package().is(&wanted) {
@@ -389,6 +390,7 @@ fn unknown(whole: &str, bytes: u32, refusal: Refusal) -> About {
         rights: Rights::default(),
         wiring: Wiring::default(),
         transmits: false,
+        is_for_fun: false,
         made_for: Text::default(),
         here: Text::of(env!("CARGO_PKG_VERSION")),
         license: Text::default(),

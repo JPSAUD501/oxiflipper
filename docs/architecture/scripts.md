@@ -24,11 +24,13 @@ One task has an `Engine` for as long as the device is on, and gives it each work
 
 ## What a module of the hardware brings
 
-`subghz`, `spi` and `vgm` are not here yet: a script that asks for one stops and says so. In the table of [`devices.rs`](../../areas/scripts/src/engine/devices.rs) each of them is `Later`. Whoever writes one touches nothing of the others:
+`spi` and `vgm` are not here yet: a script that asks for one stops and says so. In the table of [`devices.rs`](../../areas/scripts/src/engine/devices.rs) each of them is `Later`. Whoever writes one touches nothing of the others:
 
 - **A file of its own** with a type that is a `Device`, and the functions of it in the macro of [`things.rs`](../../areas/scripts/src/engine/things.rs). [`signals.rs`](../../areas/scripts/src/engine/signals.rs) is the short example, and [`storage.rs`](../../areas/scripts/src/engine/storage.rs) the one that waits. The type takes the place of `Later`.
 - **What it needs of the device,** as a field of `Ports`. What it has of the hardware is its `Held`, which lives as long as one job. When the script pauses, ends or goes to the card, it is dropped, and lets go of all of it: a key that is down, a carrier, a pin, the 5 V.
 - **What a call waits for,** in the `Device` itself and not in its `does`, because the job can be dropped at any point and the next one begins that part again.
-- **What it uses,** in `Use::of`. The page says it, and `Use::needs_yes` is for what somebody outside hears of. Before it does that it looks at what the script said. 5 V is a use of its own, for `subghz` too when it is told to use the module on the pins.
+- **What it uses,** in `Use::of`. The page says it, and `Use::needs_yes` is for what somebody outside hears of. A script whose page did not say that ends at `require`. Where only one function of a module does such a thing, `Device::wants` names it, and the script ends there. So a script that listens with `subghz` does not say that it transmits, and one that has `transmitFile` does. 5 V is a use of its own, which `subghz` has with `setup`.
 - **What a script can ask for by name,** in `FEATURES` of [`host.rs`](../../areas/scripts/src/engine/host.rs).
 - **Its events,** as another source of the event loop.
+
+**What a script sends, it sends as the screens do.** [`crates/transmit`](../../crates/transmit/src/lib.rs) reads the file, asks the region, finds the key of the maker on the card and has the counter in the file before the first pulse. The script hears of none of the keys, only that one is missing. A transmission that Back stopped is over: when the script goes on, `transmitFile` gives false, because nobody would expect a gate to open then.

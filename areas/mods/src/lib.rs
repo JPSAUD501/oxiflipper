@@ -643,8 +643,9 @@ impl Mods {
             // It closed. What it may do can be another now.
             Screen::Opening { under, .. } => {
                 let under = *under;
-                around.did(Deed::OpenedMod);
-                self.known = None;
+                if self.known.take().is_none_or(|known| !known.about.is_for_fun) {
+                    around.did(Deed::OpenedMod);
+                }
                 // The person came for the file, and not for the list of who opens it.
                 self.back_to(if self.file().is_some() { Under::Nothing } else { under })
             }

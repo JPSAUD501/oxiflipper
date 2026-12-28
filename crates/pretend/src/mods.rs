@@ -182,6 +182,7 @@ fn item(folder: &str, name: &str) -> Item {
         rights,
         wiring: Wiring::default(),
         transmits: false,
+        is_for_fun: false,
         made_for: Text::of("0.1"),
         here: Text::of("0.1"),
         license: Text::of("MIT"),

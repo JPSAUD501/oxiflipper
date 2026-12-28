@@ -452,7 +452,7 @@ impl Door<Files> for Errands {
         area.end_job()
     }
 
-    fn stop(&self, area: &mut Files, _: &mut Us<'_, '_>) -> Step {
+    fn stop(&self, area: &mut Files, around: &mut Us<'_, '_>) -> Step {
         match &mut area.screen {
             Screen::List(list) if list.was_there => {
                 list.seek = None;
@@ -462,7 +462,7 @@ impl Door<Files> for Errands {
                 *is_saving = false;
                 Change::Moved.into()
             }
-            Screen::Job(_) => area.stop_job(),
+            Screen::Job(_) => area.stop_job(around),
             Screen::Weighing => area.back_to_menu(),
             _ => Step::Leave,
         }

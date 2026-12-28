@@ -252,7 +252,7 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
 impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     const LEADS: Leads = Leads(R::AREAS);
 
-    /// The first area is made before the rest is on the stack, because it may take as much there as all of it.
+    /// The first screen gets its place before the rest is on the stack, because both are large on their way there.
     pub fn new(mut memory: M) -> Self {
         let first = R::first(&mut memory);
         Self::around(first, memory)
@@ -545,11 +545,44 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
 
     /// Stops what the area still wants under what was over it.
     fn stop_under(&mut self, device: &mut Device<'_>) -> Change {
-        let step = self.on_top(device, |top, with| top.stop(with));
-        match self.follow_here(step, device) {
+        match self.stop_top(device) {
             Change::Stay => Change::Returned,
             change => change,
         }
+    }
+
+    #[inline(never)]
+    fn touch_top(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
+        let step = self.on_top(device, |top, with| top.touch(touch, is_ok, with));
+        self.follow(step, device)
+    }
+
+    /// None when the person leaves.
+    #[inline(never)]
+    fn touch_stand(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Option<Change> {
+        let card = self.card;
+        Some(match self.stood_mut()?.stand.touch(touch, is_ok, card, R::CARDS) {
+            Next::Here(change) => change,
+            Next::Leaves => return None,
+            Next::Goes(route) => self.goes(route, device),
+            Next::Again => {
+                self.stands_no_more();
+                self.again_on_top(device)
+            }
+        })
+    }
+
+    #[inline(never)]
+    fn again_on_top(&mut self, device: &mut Device<'_>) -> Change {
+        let step = self.on_top(device, |top, with| top.again(with));
+        self.follow_here(step, device)
+    }
+
+    /// Apart, as those before: a [`Step`] is a kilobyte, and whoever stops something else does not need one on the stack.
+    #[inline(never)]
+    fn stop_top(&mut self, device: &mut Device<'_>) -> Change {
+        let step = self.on_top(device, |top, with| top.stop(with));
+        self.follow_here(step, device)
     }
 
     /// Nothing that the area showed is on this card, so it begins again, unless something would be lost with it.
@@ -1053,23 +1086,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         self.last_folded().and_then(|(_, place)| self.folded[place].as_ref())
     }
 
-    /// A key while the card is in the way, or nothing when the person leaves that. Apart, as [`System::touch_loading`] is:
-    /// one key meets only one of them, and what they lead to is on the stack above them.
-    #[inline(never)]
-    fn touch_stand(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Option<Change> {
-        let card = self.card;
-        Some(match self.stood_mut()?.stand.touch(touch, is_ok, card, R::CARDS) {
-            Next::Here(change) => change,
-            Next::Leaves => return None,
-            Next::Goes(route) => self.follow(Step::Go(route), device),
-            Next::Again => {
-                self.stands_no_more();
-                let step = self.on_top(device, |top, with| top.again(with));
-                self.follow_here(step, device)
-            }
-        })
-    }
-
+    /// Apart, because what waits is as large as a [`Step`].
     #[inline(never)]
     fn touch_loading(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         if touch == Touch::Press(Key::Back) {
@@ -1227,14 +1244,13 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             let change = self.touch_loading(touch, is_ok, device);
             return self.done(change, device);
         }
-        if self.stand().is_some() {
-            return match self.touch_stand(touch, is_ok, device) {
-                Some(change) => self.done(change, device),
-                None => self.stop(device),
-            };
-        }
-        let step = self.on_top(device, |top, with| top.touch(touch, is_ok, with));
-        let change = self.follow(step, device);
+        let change = if self.stand().is_none() {
+            self.touch_top(touch, is_ok, device)
+        } else if let Some(change) = self.touch_stand(touch, is_ok, device) {
+            change
+        } else {
+            return self.stop(device);
+        };
         self.done(change, device)
     }
 
@@ -1254,8 +1270,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             self.stands_no_more();
             if self.top().work().is_some() { self.stop_under(device) } else { Change::Returned }
         } else {
-            let step = self.on_top(device, |top, with| top.stop(with));
-            self.follow_here(step, device)
+            self.stop_top(device)
         };
         self.done(change, device)
     }

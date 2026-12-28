@@ -11,7 +11,7 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{FULL, Pattern};
+use oxiflipper_design::{Color, FULL, Light, Pattern};
 use oxiflipper_parts::{
     engine::{self, Program},
     light::{self, ADDRESS, Way},
@@ -46,6 +46,8 @@ impl Wish {
 
 struct State {
     layers: Layers,
+    /// How far the start is, until the screen says something.
+    start: Option<Color>,
     /// What a job says over the screen, since when.
     said: Option<(Pattern, Instant)>,
     /// The same in a color of its own, up to then.
@@ -73,6 +75,8 @@ static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
         alarm: None,
         is_dark: false,
     },
+    // The drivers go. Before that it was green, from the part that starts this firmware.
+    start: Some(Color::White),
     said: None,
     own: None,
     display: None,
@@ -96,8 +100,14 @@ fn change(act: impl FnOnce(&mut State)) {
     CHANGED.signal(());
 }
 
+/// The start came to its next step. It counts for nothing any more once the screen is there.
+pub fn starts(step: Color) {
+    change(|state| state.start = state.start.and(Some(step)));
+}
+
 pub fn wish(wish: Wish) {
     change(|state| {
+        state.start = None;
         state.layers.screen = wish.says;
         state.layers.is_display_lit = wish.is_display_lit;
         state.layers.is_calling = wish.is_calling;
@@ -218,7 +228,8 @@ fn end_of_said(now: Instant) -> Option<Instant> {
     STATE.lock(|state| {
         state.said = state.said.filter(|said| end(said).is_none_or(|end| now < end));
         state.own = state.own.filter(|(_, end)| now < *end);
-        state.own.map(|(_, end)| end).or_else(|| state.said.as_ref().and_then(end))
+        // Only one of them is there.
+        state.own.map(|(_, end)| end).or(state.said.as_ref().and_then(end))
     })
 }
 
@@ -230,7 +241,8 @@ fn look(state: &mut State, now: Instant) -> (Shown, Option<Instant>) {
         return (Layers { screen: None, guest, ..layers }.shown(), None);
     }
     let said = state.said.map(|(pattern, since)| Saying::of(&pattern, since.as_millis() as u32));
-    let (screen, again) = state.seen.next(said.or(layers.screen), now.as_millis());
+    let start = state.start.map(|color| Saying { color, light: Light::Steady, since: 0 });
+    let (screen, again) = state.seen.next(said.or(layers.screen).or(start), now.as_millis());
     (Layers { screen, ..layers }.shown(), again.map(Instant::from_millis))
 }
 

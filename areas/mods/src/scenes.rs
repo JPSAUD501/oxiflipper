@@ -52,6 +52,7 @@ fn snake() -> About {
         rights,
         wiring: Wiring::default(),
         transmits: false,
+        is_for_fun: true,
         made_for: Text::of("0.4"),
         here: Text::of("0.3"),
         license: Text::of("GPL-3.0"),
@@ -67,6 +68,7 @@ fn remote() -> About {
         name: Text::of("Fan Remote"),
         purpose: Text::of("Turns a ceiling fan on and off"),
         transmits: true,
+        is_for_fun: false,
         path: Text::of("/ext/apps/Sub-GHz/Fan Remote.oxi"),
         ..snake()
     }
@@ -80,6 +82,7 @@ fn plain() -> About {
         trust: Trust::Unknown,
         file_bytes: None,
         rights: Rights::default(),
+        is_for_fun: false,
         wiring: Wiring { bus: Some(Bus::Serial), pins: [13, 14, 0, 0, 0, 0] },
         path: Text::of("/ext/apps/GPIO/GPS Speedometer.oxi"),
         ..snake()

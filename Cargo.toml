@@ -4,10 +4,9 @@ resolver = "3"
 # A new app also goes into crates/apps, and a new area into crates/catalog.
 members = [
     "apps/*", "areas/*", "crates/*", "protocols/*", "firmware", "firmware/apps", "firmware/modules",
-    "firmware/program", "firmware/rescue", "firmware/script",
-    "tools/budget", "tools/bundle", "tools/crash", "tools/dolphin", "tools/libraries", "tools/modules",
-    "tools/oracle/compare", "tools/oracle/live", "tools/oracle/recorder", "tools/oxi", "tools/release",
-    "tools/starter",
+    "firmware/program", "firmware/rescue", "firmware/script", "tools/budget", "tools/bundle", "tools/crash",
+    "tools/dolphin", "tools/libraries", "tools/modules", "tools/oracle/compare", "tools/oracle/live",
+    "tools/oracle/recorder", "tools/oxi", "tools/release", "tools/starter",
 ]
 # The firmware only builds for the Flipper: `cargo firmware`.
 default-members = [
@@ -144,16 +143,17 @@ opt-level = 0
 [profile.dev.package.oxiflipper-oxi]
 opt-level = 0
 
-# Size decides what fits beside the radio stack. Nearly everything waits for a person, a card or a radio, whose moments the
-# hardware keeps. What is drawn does not wait, so its innermost loops are written for it (scripts/pictures-test).
+# Size decides what fits beside the radio stack: with "s" all of it together is a sixth too large.
+# Nearly everything waits for a person, a card or a radio, whose moments the hardware keeps. What is drawn does not wait, so
+# its innermost loops are written for it (scripts/pictures-test).
 [profile.release]
 opt-level = "z"
 lto = "fat"
 codegen-units = 1
 debug = 2
 
-# For the library that `cargo apps` links every package from. All of an app is in memory while it is open. What is only for a
-# debugger would make the library ten times as large.
+# For the library that `cargo apps` links every package from. All of an app is in memory while it is open, and this way its
+# code takes a sixth less. What is only for a debugger would make the library ten times as large.
 [profile.apps]
 inherits = "release"
 debug = false
@@ -168,10 +168,12 @@ strip = true
 # For the two programs of `firmware/rescue`: one has six pages of the flash, and the other shares the RAM with its work.
 [profile.rescue]
 inherits = "release"
+opt-level = "z"
 
-# For the parts that are loaded from the card. They share the RAM with all that is open.
+# For the parts that are loaded from the card. They share the RAM with all that is open, and wait for a person.
 [profile.parts]
 inherits = "release"
+opt-level = "z"
 
 # But a reader does not wait when the device is a tag: these two decide what it says, in the 86 µs that it has for that.
 [profile.parts.package.oxiflipper-nfc]

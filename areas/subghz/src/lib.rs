@@ -59,7 +59,7 @@ use finder::Finder;
 use folder::Folder;
 pub use heard::Of;
 use heard::Rows;
-pub use held::{Hearing, Held, Kept, Moment};
+pub use held::{HeardWith, Hearing, Held, Kept, Moment};
 pub use job::{
     Tools, begins, chooses, counts, decodes_for_program, does, finds, hears, hears_for_program, learns,
     looks_for_program, looks_inside, makes, makes_for_program, names, names_recording, opens, records, searches,
@@ -121,6 +121,8 @@ pub struct Subghz {
     lately: [u32; 4],
     /// Nothing came for so long that something may be wrong.
     is_quiet: bool,
+    /// How strong what it hears is right now, from 0 to 4.
+    bars: u8,
     clock: Clock,
     hears_from: HearsFrom,
     /// None while the GPS is off, or before it said anything.
@@ -273,6 +275,7 @@ impl Subghz {
             finder: Finder::default(),
             lately: [433_920_000, 868_350_000, 315_000_000, 434_420_000],
             is_quiet: false,
+            bars: 0,
             clock: Clock::default(),
             hears_from: HearsFrom::Inside,
             sky: None,

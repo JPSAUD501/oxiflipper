@@ -314,7 +314,10 @@ pub struct Uses(u16);
 pub enum Use {
     Typing,
     Beacon,
+    /// It sends below 1 GHz.
     Radio,
+    /// It only hears what others send there.
+    Listening,
     /// 5 V on the pins.
     Power,
     Files,
@@ -326,15 +329,24 @@ pub enum Use {
 
 impl Use {
     /// The one that a person has to know first is first.
-    pub const ALL: [Self; 8] =
-        [Self::Typing, Self::Radio, Self::Beacon, Self::Power, Self::Unsaid, Self::Files, Self::Drive, Self::Pins];
+    pub const ALL: [Self; 9] = [
+        Self::Typing,
+        Self::Radio,
+        Self::Beacon,
+        Self::Power,
+        Self::Unsaid,
+        Self::Files,
+        Self::Drive,
+        Self::Pins,
+        Self::Listening,
+    ];
 
     /// What a module can do, if that is anything to say.
     pub fn of(module: &str) -> Option<Self> {
         Some(match module {
             "badusb" => Self::Typing,
             "blebeacon" => Self::Beacon,
-            "subghz" => Self::Radio,
+            "subghz" => Self::Listening,
             "storage" => Self::Files,
             "usbdisk" => Self::Drive,
             "gpio" | "serial" | "i2c" | "spi" => Self::Pins,
@@ -494,7 +506,7 @@ pub struct Spot {
     pub file: Text<48>,
 }
 
-/// Makes the reasons, and their numbers in a [`Fault::Module`]. The one that needs a word more has it above those.
+/// Makes the reasons, and their numbers in a [`Fault::Module`]. Those that need a word more have it above those.
 macro_rules! refusals {
     ($($(#[$note:meta])* $name:ident,)*) => {
         /// Why a module stops a script. What it is about is in [`Wrong::about`], unless it is here.
@@ -502,6 +514,8 @@ macro_rules! refusals {
         pub enum Refusal {
             $($(#[$note])* $name,)*
             WrongLength(u8),
+            /// It sent as much as the region allows in an hour. In so many minutes there is some again.
+            RegionLimit(u8),
             WrongProperty(Kind),
         }
 
@@ -556,6 +570,25 @@ refusals! {
     HasImage,
     NoImage,
     BadImage,
+    /// It listens, and that has to end before.
+    NotIdle,
+    /// No radio of this kind goes there.
+    OutOfReach,
+    /// The region of the device does not allow it, or nobody said which that is.
+    NotInRegion,
+    NoRegion,
+    /// The script asked for the one outside.
+    NoOutsideRadio,
+    NoRadio,
+    /// The file is of something else, says something that nobody here knows, has no such field, or is wrong elsewhere.
+    NotASignal,
+    UnknownSignal,
+    LacksField,
+    BadSignal,
+    CannotBeSent,
+    /// The key or the table of who made the remote is not on the card.
+    NoMakerKey,
+    SlowCard,
     /// What the script checked with the module `tests` is not so.
     Check,
 }
@@ -566,12 +599,14 @@ const KINDS: [Kind; 6] = [Kind::Text, Kind::Number, Kind::Boolean, Kind::Array, 
 /// The numbers from here on have a length or a kind in them.
 const LENGTHS: u16 = 0x100;
 const PROPERTIES: u16 = 0x200;
+const MINUTES: u16 = 0x300;
 
 impl Refusal {
     pub fn fault(self) -> Fault {
         let place = |place: Option<usize>| place.unwrap_or(0) as u16;
         Fault::Module(match self {
             Self::WrongLength(length) => LENGTHS | u16::from(length),
+            Self::RegionLimit(minutes) => MINUTES | u16::from(minutes),
             Self::WrongProperty(kind) => PROPERTIES | place(KINDS.iter().position(|one| *one == kind)),
             plain => place(PLAIN.iter().position(|one| *one == plain)),
         })
@@ -584,6 +619,7 @@ impl Refusal {
         match number & 0xff00 {
             0 => PLAIN.get(rest).copied(),
             LENGTHS => Some(Self::WrongLength(rest as u8)),
+            MINUTES => Some(Self::RegionLimit(rest as u8)),
             PROPERTIES => KINDS.get(rest).copied().map(Self::WrongProperty),
             _ => None,
         }

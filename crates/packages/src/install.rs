@@ -236,7 +236,7 @@ pub async fn hand_over(ports: Ports<'_>, weighed: &Weighed, yes: Yes<'_>) -> Sta
         rest: weighed.rest,
         speed: Some(weighed.speed),
     };
-    let stayed = match leave_word(card, &weighed.package.place, word).await {
+    let stayed = match leave_word(card, &weighed.package.place, word, ports.own).await {
         Err(error) => Stayed::Card(error),
         Ok(()) => match Whole::new(ports.machine).install(yes.permit).await {
             Err(trouble) => Stayed::Machine(trouble),

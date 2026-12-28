@@ -401,7 +401,18 @@ crosses_as!(Extra {
     9 => Long(rest),
 });
 
-crosses_whole!(Pace { pulse, guard });
+impl Crosses<'_> for Pace {
+    fn write(&self, to: &mut Writer<'_>) {
+        to.put(self.pulse);
+        self.guard.write(to);
+    }
+
+    /// An app can write what it wants. While pulses that last no time go out, no other task has its turn.
+    fn read(from: &mut Reader<'_>) -> Result<Self, Bad> {
+        let (pulse, guard) = (from.take()?, from.take()?);
+        if pulse == 0 { Err(Bad) } else { Ok(Self { pulse, guard }) }
+    }
+}
 
 crosses_whole!(Maker { name, seed });
 

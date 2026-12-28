@@ -12,8 +12,11 @@ const BLOCK: u64 = 512;
 
 pub(crate) type Block = [u8; BLOCK as usize];
 
-/// How many bytes of a name there is room for in the block of its file: see [`header`].
+/// How many bytes of a name [`header`] writes in the block of its file. After them comes a zero.
 const SHORT: usize = 99;
+
+/// How many bytes there are for it. A name of an archive that others wrote can take all of them, with no zero after it.
+const NAME: usize = 100;
 
 /// One thing in the archive.
 pub(crate) struct Member {
@@ -45,7 +48,13 @@ pub(crate) async fn next(
     let mut long = None;
     loop {
         let mut block = [0; BLOCK as usize];
-        if archive.read(by, at, &mut block).await? < block.len() || block.iter().all(|byte| *byte == 0) {
+        let count = archive.read(by, at, &mut block).await?;
+        // Zeros end an archive. One without them may have been cut between two files, and only the sum of a packed one,
+        // which is looked at in the end, tells that it was not.
+        if count < block.len() && (count > 0 || !archive.has_sum()) {
+            return Err(Error::Corrupt);
+        }
+        if block.iter().all(|byte| *byte == 0) {
             return Ok(None);
         }
         if number(&block[148..156]) != Some(sum(&block)) {
@@ -113,7 +122,7 @@ fn text(bytes: &[u8]) -> Option<Line> {
 }
 
 fn short_name(block: &Block) -> Option<Line> {
-    let name = text(&block[..SHORT])?;
+    let name = text(&block[..NAME])?;
     let has_folder = &block[257..262] == b"ustar" && block[345] != 0 && block[263] != b' ';
     if !has_folder {
         return Some(name);

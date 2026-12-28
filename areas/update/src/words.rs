@@ -9,8 +9,8 @@ pub use oxiflipper_updating::{reason, step};
 
 pub const UPDATE: Both = Both("Update", "Atualização");
 pub const LOOKING: Both = Both("Looking for a new version", "Procurando uma versão nova");
-pub const INSTALL: Both = Both("Install", "Instalar");
 pub const INSTALL_THIS: Both = Both("Install this?", "Instalar esta?");
+/// A program asks before the device looked at the package, so it knows no better.
 pub const A_MINUTE: Both = Both("It takes a minute", "Leva um minuto");
 pub const MORE: Both = Both("More", "Mais");
 pub const CLOSE: Both = Both("Close", "Fechar");
@@ -72,7 +72,8 @@ pub const COPY_ONE: Both = Both("Copy a package to the folder \"update\"", "Copi
 pub const SAVE_NOW: Both = Both("Save now", "Salvar");
 pub const SAVING: Both = Both("Saving", "Salvando");
 pub const SAVED: Both = Both("Saved", "Salvo");
-pub const IN_BACKUP: Both = Both("In \"backup\", on the SD card", "Em \"backup\", no cartão SD");
+pub const IN_BACKUP: Both =
+    Both("In \"backup\", without the passcode and pairings", "Em \"backup\", sem o código e os pareamentos");
 pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 pub const CHECK_CARD: Both = Both("Check the SD card", "Veja o cartão SD");
 pub const CHANGE_ALL: Both = Both("Change all settings?", "Trocar os ajustes?");
@@ -80,9 +81,13 @@ pub const SAVED_FIRST: Both = Both("Those of now are saved first", "Os de agora 
 pub const RESTORE: Both = Both("Restore", "Devolver");
 pub const RESTORING: Both = Both("Restoring", "Devolvendo");
 pub const RESTORED: Both = Both("Restored", "Devolvido");
-pub const SETTINGS_BACK: Both = Both("Your settings are as they were", "Seus ajustes estão como eram");
+pub const AS_IN_COPY: Both = Both("The passcode and pairings stay", "O código e os pareamentos ficam");
+pub const ONLY_MOMENTUM: Both =
+    Both("This copy only had settings of Momentum", "Esta cópia só tinha ajustes do Momentum");
 pub const NOT_RESTORED: Both = Both("Not restored", "Não devolveu");
 pub const COPY_DAMAGED: Both = Both("The copy is damaged. Nothing has changed", "A cópia tem defeito. Nada mudou");
+pub const COPY_NEWER: Both =
+    Both("A newer version made the copy. Nothing has changed", "Uma versão mais nova fez a cópia. Nada mudou");
 
 pub const READY: Both = Both("Ready", "Pronto");
 pub const PUTS_BACK: Both = Both("It puts back what is missing", "Repõe o que falta");

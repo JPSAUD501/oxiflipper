@@ -247,6 +247,16 @@ fn one_that_transmits_says_so_each_time_before_it_opens() {
 
 /// The person is asked first, and is then at the one that took its place.
 #[test]
+fn the_dolphin_has_points_for_a_mod_that_works_and_none_for_a_game() {
+    let mut port = Port::in_games();
+    for (is_for_fun, points) in [(true, 0), (false, 2), (true, 2)] {
+        port.shelf.at(0, |about| about.is_for_fun = is_for_fun);
+        port.press(&[Button::Ok]);
+        assert_eq!(port.device.shell.home.dolphin.points(), points);
+    }
+}
+
+#[test]
 fn a_mod_goes_to_the_trash_with_its_files() {
     let mut port = Port::in_games();
     port.press(&[Button::Down]);

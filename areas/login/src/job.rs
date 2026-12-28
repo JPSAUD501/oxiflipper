@@ -62,14 +62,13 @@ pub async fn make(
     chip: &mut impl KeyChip,
     clock: &dyn Clock,
     room: &mut [u8],
-    instead: bool,
+    start: Start,
     permit: &impl Permit,
     tell: &Tell<'_, Found>,
 ) {
     if chip.fill_own(permit).await.is_err() {
         return tell.fact(Found::Broken(Broken::Chip)).await;
     }
-    let start = if instead { Start::NewKey } else { Start::AsItIs };
     let mut card = OnCard(files);
     if let Err(error) = card.bring_old_key().await {
         return tell.fact(of(Trouble::Card(error))).await;
@@ -335,6 +334,7 @@ fn of(trouble: Trouble<Error>) -> Found {
         // The card says that this key was closed here, and this chip never closed anything.
         Trouble::OtherDevice | Trouble::Chip(ChipFault::NoKey(_)) => Broken::OtherDevice,
         Trouble::Chip(ChipFault::Failed) => Broken::Chip,
+        Trouble::File(File::Counter, _) => Broken::Count,
         Trouble::File(..) | Trouble::OtherCard => Broken::Damaged,
         Trouble::CounterIsFull => Broken::UsedUp,
     })

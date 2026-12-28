@@ -215,7 +215,7 @@ impl Wire for Wires<'_> {
     }
 
     async fn lamps(&self, known: Option<Lamps>) -> Lamps {
-        self.0.lamps_other_than(known.unwrap_or_default()).await
+        self.0.lamps_other_than(known).await
     }
 }
 

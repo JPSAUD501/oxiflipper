@@ -15,6 +15,7 @@ mod hand;
 mod install;
 mod last;
 mod look;
+mod own;
 mod package;
 pub mod words;
 
@@ -24,6 +25,7 @@ pub use hand::{Asker, Ports, Word, is_too_low, leave_word, restart};
 pub use install::{Against, Agreed, Parts, Stayed, Weighed, Yes, hand_over, too_low, weigh};
 pub use last::{Asked, Last, Outcome, known_speed, last, pictures, put_back_for, screen_after};
 pub use look::{Walk, describe, described, news_of};
+pub use own::Own;
 pub use package::{Package, Packages, Place, RadioStack, Version, called, news_in, short, version, version_of};
 
 /// The one that is in use.

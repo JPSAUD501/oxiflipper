@@ -48,7 +48,7 @@ An area in which each thing fits in one part leaves `is_one_job` alone.
 
 ## How they are made
 
-All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made smaller than the firmware (`opt-level = "z"`), because they share the RAM with what is open and wait for a person.
+All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made for size (`opt-level = "z"`), because they share the RAM with what is open and wait for a person. So is the firmware, which does not fit any other way.
 
 ## The script engine
 

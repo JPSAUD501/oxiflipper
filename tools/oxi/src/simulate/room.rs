@@ -277,10 +277,10 @@ impl<'b> Room<'b> {
                         let parts = login::job::Parts { cable, files, chip, clock, hid, asking };
                         login::job::serve(parts, insists, stop, &running.tell()).await;
                     }
-                    login::Work::Make { instead } => {
+                    login::Work::Make { start } => {
                         let Some(permit) = permit else { return Ending::Failed(ProblemCode::Refused) };
                         let room = own.hid.room();
-                        login::job::make(files, &mut chip, clock, room, instead, permit, &running.tell()).await;
+                        login::job::make(files, &mut chip, clock, room, start, permit, &running.tell()).await;
                     }
                 }
                 *self.body.key_chip.borrow_mut() = chip;

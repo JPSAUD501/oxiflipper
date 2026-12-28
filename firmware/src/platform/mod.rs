@@ -17,6 +17,8 @@ pub mod console;
 pub mod ending;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod factory_keys;
+#[expect(dead_code, reason = "the shell does not apply the settings yet")]
+pub mod guise;
 #[expect(dead_code, reason = "nobody opens home yet")]
 pub mod home;
 pub mod jobs;

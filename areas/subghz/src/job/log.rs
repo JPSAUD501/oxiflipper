@@ -68,9 +68,9 @@ impl Beside {
 
     /// None when there is no room for how the radio was set.
     fn moment(&self, radio: &Radio, held: &mut Held) -> Option<Moment> {
-        held.has_room(&radio.preset).then(|| Moment {
+        Some(Moment {
             frequency: radio.frequency,
-            modulation: held.tune(&radio.preset),
+            modulation: held.tune(&radio.preset)?,
             strength: Strength(self.strength),
             when: When(self.when).stamp(),
             place: radio.position.and_then(Where::of_file),

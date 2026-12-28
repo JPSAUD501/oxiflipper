@@ -47,6 +47,12 @@ impl Command {
 pub enum List {
     These(&'static [Command]),
     Both(&'static List, &'static List),
+    /// Commands that nobody knows before they are typed, such as the apps on the card. `help` shows this one in the place
+    /// of all of them, after the others, so its name is in the shape of `<app>` and what it is about says where they are.
+    ///
+    /// It starts when no other command has the name that was typed, and its arguments begin with that name. There is one
+    /// of these at most.
+    ByName(Command),
 }
 
 impl List {
@@ -58,6 +64,16 @@ impl List {
                 first.each(each);
                 second.each(each);
             }
+            Self::ByName(_) => {}
+        }
+    }
+
+    /// The one for a name that no command has.
+    pub(crate) fn by_name(&'static self) -> Option<&'static Command> {
+        match self {
+            Self::These(_) => None,
+            Self::Both(first, second) => first.by_name().or_else(|| second.by_name()),
+            Self::ByName(command) => Some(command),
         }
     }
 
@@ -77,8 +93,10 @@ impl List {
     }
 
     fn has(&self, one: &Command) -> bool {
+        let is_it = |it: &Command| (it.name, it.within) == (one.name, one.within);
         match self {
-            Self::These(commands) => commands.iter().any(|it| (it.name, it.within) == (one.name, one.within)),
+            Self::These(commands) => commands.iter().any(is_it),
+            Self::ByName(command) => is_it(command),
             Self::Both(first, second) => first.has(one) || second.has(one),
         }
     }
@@ -92,6 +110,8 @@ pub enum Wrong {
     Argument(&'static str, &'static str),
     /// A text for the person, such as all that the command can do.
     Say(&'static str),
+    /// The first argument is the name of no command. Only for [`List::ByName`].
+    Unknown,
 }
 
 /// What a command wants after a piece of its answer.
@@ -107,6 +127,8 @@ pub enum Next {
     /// It is done, and what it turned on stays on for the next command. The display shows that, and it ends with
     /// [`Commands::release`].
     Keeps,
+    /// Nothing has the name that was typed, and the page has that name and nothing else. Only for [`List::ByName`].
+    Unknown,
 }
 
 /// What happens with what is typed while a command runs.
@@ -119,6 +141,28 @@ pub enum Hears {
     OnlyStop,
     /// It gets every byte, Ctrl+C too.
     All,
+}
+
+/// What ends a command that is not over yet. Ctrl+C, Back and a port that closes all go by this, and by nothing else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Ends {
+    /// Any of the three. For what only reads, for what sends, and for what goes on until somebody stops it.
+    WithPort,
+    /// Ctrl+C and Back. A program can send it and leave, and it is done all the same.
+    WhenTold,
+    /// Nothing, because half of it is worse than all of it.
+    ByItself,
+}
+
+impl Ends {
+    pub const fn of(effect: Effect, hears: Hears) -> Self {
+        match (effect, hears) {
+            (Effect::Critical, _) => Self::ByItself,
+            (Effect::Changes | Effect::Replaces, Hears::Stop) => Self::WhenTold,
+            (Effect::Changes | Effect::Replaces, Hears::OnlyStop | Hears::All)
+            | (Effect::Open | Effect::Reads | Effect::Listens | Effect::Sends | Effect::WritesTag, _) => Self::WithPort,
+        }
+    }
 }
 
 /// What a command has while it does a piece of its work.
@@ -148,9 +192,15 @@ pub trait Commands {
         Hears::Stop
     }
 
+    /// Only a command that still waits for a yes has another answer than this one.
+    fn ends(run: &Self::Run) -> Ends {
+        Ends::of(Self::effect(run), Self::hears(run))
+    }
+
     /// Does a short piece. It can wait for the card or for a chip, and never for time or for a person.
     ///
-    /// It can be dropped where it waits. The run is then as it was left there, and [`Commands::stop`] comes next.
+    /// It can be dropped where it waits. The run is then as it was left there, and [`Commands::stop`] comes next. For one
+    /// that ends [by itself](Ends::ByItself) this is called again instead, and has to do the same piece once more.
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next;
 
     /// It was stopped, or nobody is there to read. What it turned on goes off here, and what it opened is closed. When this
@@ -197,6 +247,13 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
         match run {
             Either::First(run) => A::hears(run),
             Either::Second(run) => B::hears(run),
+        }
+    }
+
+    fn ends(run: &Self::Run) -> Ends {
+        match run {
+            Either::First(run) => A::ends(run),
+            Either::Second(run) => B::ends(run),
         }
     }
 

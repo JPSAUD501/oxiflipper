@@ -660,7 +660,7 @@ impl Store {
             let (stop, has_begun) = (Stop::new(), Cell::new(false));
             let watch = Watch { stop: &stop, each: &mut |_| {}, has_begun: &has_begun };
             let mut files = cards.of(from.on);
-            copy(Between::One(&mut files), from.as_str(), to.as_str(), &[], watch).await?;
+            copy(Between::One(&mut files), from.as_str(), to.as_str(), &[], None, watch).await?;
         } else {
             // Half of one can be there from the time before.
             ignore(Error::NotFound, clear(&mut cards.of(to.on), to.as_str(), &mut |_| {}).await)?;

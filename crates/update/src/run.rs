@@ -70,8 +70,9 @@ pub fn run<B: Blocks, F: Flash>(
     let mut without_files = None;
     if let (Err(problem), State::Files(path)) = (end, *journal.state()) {
         // Only the files are missing. A card that is gone can come back, and then this goes on. One that is there would
-        // fail at every start.
-        without_files = finish(files.mount()).is_ok().then_some(path);
+        // fail at every start, also when it is what cannot be read: the resident part, which starts this, is content
+        // with less of a card.
+        without_files = (!matches!(finish(files.mount()), Err(Error::Gone))).then_some(path);
         end = Ok(End::Ours(Some(problem)));
     }
     if end != Ok(End::Ours(None)) {
@@ -195,25 +196,32 @@ fn choose<B: Blocks>(
     package: &mut Option<Checked>,
     tell: &mut Teller<'_>,
 ) -> Result<Path, Problem> {
-    let mut look = |files: &mut Storage<B>, path: &str| look(files, path, device, work, package, tell);
     let nothing = Step::Package.problem(Reason::NotWhole).with(Part::Description);
+    let mut look = |files: &mut Storage<B>, path: &str| {
+        let is_ours = look(files, path, device, work, package, tell)?;
+        // Files alone do not make a firmware whole that was half written.
+        if is_gone && package.as_ref().is_some_and(|checked| checked.image.is_none()) {
+            return Err(nothing);
+        }
+        Ok(is_ours)
+    };
+    let begun = if let State::Writing(path) | State::Files(path) = state { Some(path) } else { None };
+    let named = named(files, folder);
+    let asked = named.as_ref().ok().and_then(Option::as_ref).filter(|asked| begun != Some(*asked));
+    // With a whole firmware, what the person asked for since then goes before the files that it still misses.
+    let order = if let State::Files(_) = state { [asked, begun] } else { [begun, asked] };
     let mut problem = None;
-    if let State::Writing(path) | State::Files(path) = state {
+    for path in order.into_iter().flatten() {
         match look(files, path) {
             Ok(_) => return Ok(*path),
-            // Only the files are missing, and nobody asked for those of another package.
-            Err(problem) if !is_gone => return Err(problem),
-            Err(other) => problem = Some(other),
-        }
-    }
-    if let Some(named) = named(files, folder).transpose() {
-        match named.and_then(|path| look(files, &path).map(|_| path)) {
-            Ok(path) => return Ok(path),
-            // The person asked for one, and gets to know what is wrong with it, or that nobody can tell which it was.
-            // Any other is only for a device that has nothing to start.
-            Err(problem) if !is_gone => return Err(problem),
             Err(other) => problem = problem.or(Some(other)),
         }
+    }
+    // The person gets to know what is wrong with it, or that nobody can tell which it was. Any other package is only for a
+    // device that has nothing to start.
+    problem = problem.or(named.as_ref().err().copied());
+    if let Some(problem) = problem.filter(|_| !is_gone) {
+        return Err(problem);
     }
     // What was tried and did not work comes last.
     let tried = if let State::Trying(path) = state { Some(path) } else { None };

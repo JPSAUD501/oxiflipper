@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_app::Needs;
-use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
+use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Ends, Hears, List, Next, Page, Wrong};
 use oxiflipper_protocol::oxi::ProblemCode;
 
 use crate::{Station, station::Refused};
@@ -56,6 +56,10 @@ impl<C: Takes> Commands for Taking<'_, C> {
         C::hears(&run.run)
     }
 
+    fn ends(run: &Self::Run) -> Ends {
+        C::ends(&run.run)
+    }
+
     async fn next(&mut self, run: &mut Self::Run, around: Around<'_, '_>) -> Next {
         let Around { now, heard, page } = around;
         let needs = C::needs(&run.run);
@@ -85,7 +89,7 @@ impl<C: Takes> Commands for Taking<'_, C> {
             return Next::Done;
         }
         match next {
-            Next::Done => {
+            Next::Done | Next::Unknown => {
                 self.station.end().await;
                 run.is_on = false;
                 next

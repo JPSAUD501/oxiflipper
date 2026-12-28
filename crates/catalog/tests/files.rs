@@ -22,7 +22,7 @@ use oxiflipper_design::{Key, Line, Text, Turn};
 use oxiflipper_ports::{Desk, ImageSlot, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{self as pretend, Card, Clock, Device as Hardware, Small, Tasks, run};
 use oxiflipper_protocol::oxi::{
-    Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
+    Effect, FileCopy, FileDelete, FileMove, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
 use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Target, Told, Waited};
@@ -227,7 +227,7 @@ impl Port {
     }
 
     /// A program asks again when the code was not there.
-    fn ask(&mut self, number: u32, request: &Request<'_>) -> Result<Order<Work>, ProblemCode> {
+    fn order(&mut self, number: u32, request: &Request<'_>) -> Result<Order<Work>, ProblemCode> {
         let asked = self.device.ask(number, request, None);
         if asked.as_ref().err() != Some(&ProblemCode::Busy) {
             return asked;
@@ -281,6 +281,16 @@ impl Port {
     /// Goes from the first letter of the keyboard to the last of the commands beside it, and presses OK there.
     fn save(&mut self) {
         [Key::Left, Key::Down, Key::Down, Key::Down, Key::Down, Key::Ok].into_iter().for_each(|key| self.press(key));
+    }
+
+    /// A program asks for it, and it is done.
+    fn ask(&mut self, request: &Request<'_>) -> Result<(), ProblemCode> {
+        self.device.shell.acts_for("Claude");
+        let order = self.order(self.world.jobs + 1, request)?;
+        self.world.jobs += 1;
+        self.world.going = Some(order);
+        self.world.run(&mut self.device);
+        Ok(())
     }
 
     fn names(&self, folder: &str) -> Vec<String> {
@@ -391,6 +401,36 @@ fn what_needs_other_code_waits_for_the_card_and_goes_on() {
     port.wait(1500);
     assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
     assert_eq!(port.world.hardware.card.file("Casa.nfc").as_deref(), Some(&b"card"[..]));
+}
+
+/// The trash shows whole paths, and a few long ones are more than there is room for at once.
+#[test]
+fn each_thing_in_the_trash_can_be_gone_to() {
+    let folder = "/ext/A folder with a long name inside/of another one with a longer name/that has";
+    let files: Vec<_> = (10..30)
+        .flat_map(|number| {
+            let name = format!("the record of the day number {number}.txt");
+            let record = format!("Filetype: Oxiflipper trash\nVersion: 1\nName: {name}\nWas in: {folder}\n");
+            [(format!(".trash/{number}/{name}"), String::new()), (format!(".trash/{number}-0.txt"), record)]
+        })
+        .chain([("notes/a.txt".to_owned(), String::new())])
+        .collect();
+    let mut port = Port::new(&files.iter().map(|(path, file)| (path.as_str(), file.as_bytes())).collect::<Vec<_>>());
+    port.choose("More");
+    port.choose("Trash");
+    let first = port.selected();
+    let mut seen = vec![first.clone()];
+    loop {
+        port.press(Key::Down);
+        let row = port.selected();
+        if row == first {
+            break;
+        }
+        seen.push(row);
+    }
+    for number in 10..30 {
+        assert!(seen.iter().any(|row| row.contains(&format!("number {number}"))), "{number}: {seen:?}");
+    }
 }
 
 #[test]
@@ -695,7 +735,7 @@ fn a_copy_waits_for_the_card_and_goes_on_with_it() {
 fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
     let mut port = Port::new(files);
     let request = FileCopy { path: "/ext/nfc", to, on_taken: OnTaken::Refuse };
-    let order = port.ask(100, &Request::FileCopy(request)).expect("it is there");
+    let order = port.order(100, &Request::FileCopy(request)).expect("it is there");
     let part = port.device.part;
     let shell = &mut port.device.shell;
     let Work::Files(work) = &order.work else { panic!("it is a work of files") };
@@ -797,13 +837,7 @@ fn a_script_is_marked_as_one_and_runs_from_where_it_is() {
 fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), (".int/nfc/Casa.nfc", b"old")]);
     let mut delete = |path| {
-        let number = port.world.jobs + 1;
-        let request = Request::FileDelete(FileDelete { path, for_good: false });
-        port.device.shell.acts_for("Claude");
-        let order = port.ask(number, &request)?;
-        port.world.jobs = number;
-        port.world.going = Some(order);
-        port.world.run(&mut port.device);
+        port.ask(&Request::FileDelete(FileDelete { path, for_good: false }))?;
         let found = match port.device.shell.app().found() {
             JobFound::FileDelete(result) => Some(result.number),
             _ => None,
@@ -818,4 +852,32 @@ fn a_program_deletes_with_a_way_back_and_hears_its_number() {
     let records = port.names(".trash").into_iter().filter(|name| name.contains("."));
     let mut records = records.filter_map(|name| port.world.hardware.card.file(&format!(".trash/{name}")));
     assert!(records.any(|record| String::from_utf8_lossy(&record).contains("Who: Claude")));
+}
+
+#[test]
+fn a_program_that_moves_or_replaces_never_takes_more_away_than_it_puts_there() {
+    let image = Disk::image_with("a", b"");
+    let files = [("d.img", &image[..]), ("nfc/a.nfc", b"card"), ("nfc/a.shd", b"shadow"), ("nfc/b/c.nfc", b"other")];
+    let mut port = Port::new(&files);
+    let file = |port: &Port, path: &str| port.world.hardware.card.file(path);
+    // Under a name that makes it another kind of thing, its other file stays where it is.
+    let (path, on_taken) = ("/ext/nfc/a.nfc", OnTaken::Refuse);
+    let request = FileMove { path, to: "/ext/d.img/a.bak", on_taken, merge: false };
+    port.ask(&Request::FileMove(request)).expect("it can be asked");
+    let image = file(&port, "d.img").expect("the image");
+    assert_eq!(Disk::file_in(&image, "a.bak").as_deref(), Some(&b"card"[..]));
+    assert_eq!(
+        (file(&port, path.trim_start_matches("/ext/")), port.names("nfc")),
+        (None, vec!["a.shd".into(), "b".into()])
+    );
+
+    // The one to be replaced is the thing itself, or has it.
+    let on_taken = OnTaken::Replace;
+    for (path, to) in [("/ext/nfc/a.shd", "/ext/NFC/A.shd"), ("/ext/nfc/b/c.nfc", "/ext/NFC")] {
+        port.ask(&Request::FileCopy(FileCopy { path, to, on_taken })).expect("it can be asked");
+        port.ask(&Request::FileMove(FileMove { path, to, on_taken, merge: false })).expect("it can be asked");
+    }
+    let shadow = file(&port, "nfc/a.shd");
+    assert_eq!((shadow.as_deref(), port.names("")), (Some(&b"shadow"[..]), vec!["d.img".into(), "nfc".into()]));
+    assert_eq!(file(&port, "nfc/b/c.nfc").as_deref(), Some(&b"other"[..]));
 }

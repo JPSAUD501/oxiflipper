@@ -6,11 +6,11 @@
 use core::{ops::ControlFlow, pin::pin};
 
 use oxiflipper_app::Tell;
-use oxiflipper_design::{Line, is_same_name};
+use oxiflipper_design::Line;
 use oxiflipper_ports::{Card, Clock, Files, Images, Path, Slot, Stop, close_image, open_image};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Info, Place, Space};
-use oxiflipper_trash::{self as trash, Measured, Put, Who, split};
+use oxiflipper_trash::{self as trash, Measured, Put, Who, is_in, split};
 use oxiflipper_ui::{Ending, Permit, card_code};
 
 use crate::{
@@ -244,21 +244,25 @@ impl<'a> On<'a> {
         favorite: Option<u32>,
         permit: &Permit,
     ) -> Result<u32, Cut> {
-        if self.image.is_some() {
-            return Err(Cut::Failed(ProblemCode::Unsupported));
-        }
-        let bytes = self.measure(files, path, parts).await?.bytes;
-        let room = trash::room(self.space().await?.total);
-        let who = permit.program().map_or(Who::Person, |name| Who::Program(name.clone()));
-        let thing = Put { path, parts, who: &who, when: self.clock.date(), bytes, favorite };
-        match trash::put(files, thing, room).await {
-            // The trash cannot take this one, whatever is done.
-            Err(Error::TooLarge | Error::Protected) => Err(Cut::Failed(ProblemCode::Unsupported)),
-            id => Ok(id?),
-        }
+        let InTrash { bytes, room } = self.trash_for(files, path, parts).await?;
+        let thing = Put { path, parts, who: &who(permit), when: self.clock.date(), bytes, favorite };
+        Ok(trash::put(files, thing, room).await?)
     }
 
-    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: &[&str], stop: &Stop) -> Done {
+    /// What it takes for a thing to go to the trash, or that it cannot go there, whatever is done.
+    async fn trash_for(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Result<InTrash, Cut> {
+        let is_none = self.image.is_some() || is_in(path, trash::FOLDER) || path == CARD;
+        if !is_none {
+            let bytes = self.measure(files, path, parts).await?.bytes;
+            let room = trash::room(self.space().await?.total);
+            if bytes <= room {
+                return Ok(InTrash { bytes, room });
+            }
+        }
+        Err(Cut::Failed(ProblemCode::Unsupported))
+    }
+
+    async fn delete(&self, files: &mut Files<'_>, path: &str, parts: &[&str]) -> Done {
         let all = self.measure(files, path, parts).await?;
         let mut before = 0;
         for (at, part) in trash::family(path, parts).enumerate() {
@@ -269,7 +273,7 @@ impl<'a> On<'a> {
                 // The folder itself goes too.
                 self.tell.progress(before + count, all.files + all.folders + 1);
             };
-            let cleared = stop.race(|| trash::clear(files, part.as_str(), &mut each)).await;
+            let cleared = self.stop.race(|| trash::clear(files, part.as_str(), &mut each)).await;
             match cleared.map_err(|_| Cut::Stopped)? {
                 Ok(()) => before += gone,
                 Err(Error::NotFound) if at > 0 => {}
@@ -304,9 +308,14 @@ fn known(image: Option<&str>, path: &str) -> Option<Line> {
     (known.as_str().len() == image.len() + rest.len()).then_some(known)
 }
 
-/// Only its capitals are other ones, so the name that is taken is its own.
-fn is_itself(from: &str, to: &str) -> bool {
-    split(from).0 == split(to).0 && is_same_name(split(from).1, split(to).1)
+/// How large a thing is that goes to the trash, and how much that may have.
+struct InTrash {
+    bytes: u64,
+    room: u64,
+}
+
+fn who(permit: &Permit) -> Who {
+    permit.program().map_or(Who::Person, |name| Who::Program(name.clone()))
 }
 
 /// What belongs together goes together, unless the new name makes it another kind of thing.

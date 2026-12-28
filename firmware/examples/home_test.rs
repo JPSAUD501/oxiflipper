@@ -570,7 +570,7 @@ async fn walk(home: Home, desk: OwnDesk, report: &'static mut Report, watchdog: 
         }
         3 => {
             device.after_the_hang().await;
-            restart::restart(Mode::Normal);
+            restart::at_once(Mode::Normal);
         }
         _ => {
             device.after_a_restart().await;

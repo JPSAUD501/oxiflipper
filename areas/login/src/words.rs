@@ -70,8 +70,18 @@ pub const NO_ANSWER: Both = Both("The key did not answer", "A chave não respond
 pub const TURN_OFF_AND_ON: Both = Both("Turn it off and on", "Desligue e ligue de novo");
 pub const REASON: Both = Both("Reason", "Motivo");
 pub const DAMAGED: Both = Both("The file is damaged", "O arquivo está com defeito");
-pub const OTHER_DEVICE: Both =
-    Both("Another Flipper made it, and it only opens there", "Outro Flipper a criou, e ela só abre nele");
+pub const COUNT_DOES_NOT_OPEN: Both = Both("The count does not open", "A contagem não abre");
+pub const LOGINS_STAY: Both = Both("Your logins go on", "Seus logins continuam");
+pub const COUNT_ANEW: Both = Both("Count anew", "Recontar");
+pub const COUNT_FROM_TODAY: Both = Both(
+    "The file with the count is damaged, or of a newer firmware. A new count starts from today, and the file stays as cnt.u2f.old",
+    "O arquivo da contagem está com defeito, ou é de um firmware mais novo. A nova contagem parte de hoje, e o arquivo fica como cnt.u2f.old",
+);
+/// A counter with a wrong letter in it looks the same, and nothing tells the two apart.
+pub const OTHER_DEVICE: Both = Both(
+    "Another Flipper made it, and it only opens there. If it was this one, its count is damaged: delete u2f/cnt.u2f from the card, and the logins go on",
+    "Outro Flipper a criou, e ela só abre nele. Se foi este, a contagem está com defeito: apague u2f/cnt.u2f do cartão, e os logins continuam",
+);
 
 pub const KEY_IS_ON_IT: Both = Both("The key is on it", "A chave fica nele");
 

@@ -1,4 +1,4 @@
-// Asks for a .sub file and sends it with each press of "Send". The device asks before it transmits.
+// Asks for a .sub file and sends it with each press of "Send". Its page says that it transmits before it runs.
 
 import * as eventLoop from "oxiflipper/event_loop";
 import * as gui from "oxiflipper/gui";

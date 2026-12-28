@@ -469,6 +469,7 @@ impl Book {
         let mut header = Header::new(KINDS);
         let mut book = Self { settings: Settings::old(), count: 0, first: 0, end: 0, version: VERSION, is_tidy: true };
         let mut seen = [false; KEYS.len()];
+        let mut has_locked = false;
         let mut line = 1;
         let read = walk(files, 0, &mut |_, part| {
             (book.end, line) = (part.end(), part.place.line);
@@ -498,10 +499,10 @@ impl Book {
                     book.is_tidy = false;
                     book.settings.salt = Some(field.value.bytes().all()?);
                 }
-                (SECRET, None) if part.is_last && field.value.words().count() == 1 => {
-                    let word = field.value.words().one()?;
-                    book.is_tidy &= Plain::read(word, Encoding::Base32).is_none();
-                }
+                (SECRET, None) => match (part.is_last, field.value.words().one()) {
+                    (true, Ok(word)) => book.is_tidy &= Plain::read(word, Encoding::Base32).is_none(),
+                    _ => has_locked |= field.value.words().next().is_some(),
+                },
                 _ => {}
             }
             Ok(true)
@@ -516,6 +517,10 @@ impl Book {
         }
         if let (VERSION, Some(at)) = (book.version, seen[..2].iter().position(|is_there| !is_there)) {
             return Err(Error { line, fault: Wrong::Missing(KEYS[at]) }.into());
+        }
+        // Without it the file looks as if it never had a lock, and a new one would spoil every secret.
+        if has_locked && book.settings.mark.is_none() {
+            return Err(Error { line, fault: Wrong::Missing("Crypto") }.into());
         }
         if book.count == 0 {
             book.first = book.end;

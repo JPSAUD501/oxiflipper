@@ -20,7 +20,12 @@ press down ok
 wait 900
 press back
 wait 500
-press down x2 ok
+press down ok
+screen scripts
+wait 900
+press back
+wait 500
+press down ok
 screen pins
 wait 900
 press back

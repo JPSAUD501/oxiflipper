@@ -18,6 +18,7 @@ use oxiflipper_rescue::{
     Disk, Journal, LARGEST_UPDATER, Mode, Notes, Page, Seen, Start, State, find_updater, finish, start,
 };
 use oxiflipper_storage::sd::Card;
+use stm32_metapac::FLASH;
 
 type Room = &'static mut [u8; LARGEST_UPDATER];
 
@@ -25,10 +26,21 @@ type Room = &'static mut [u8; LARGEST_UPDATER];
 fn main() -> ! {
     // The reset left them open, and the rest takes a millisecond and more.
     pins::hold();
+    // The chip looks only when it gets power whether its flash is empty. When that was in the middle of an update, and a
+    // computer wrote the firmware since, it would still go to ST's bootloader at each reset (**Read** in
+    // `HAL_FLASHEx_ForceFlashEmpty` of ST's driver).
+    FLASH.acr().modify(|w| w.set_empty(false));
     radios::stop();
     let mode = kept::take_mode();
+    let mut light = Light::start();
     if mode == Mode::Rom {
+        light.show_recovery();
         jump::run_rom();
+    }
+    // It has power, and this part runs.
+    for color in [Color::Red, Color::Green, Color::Blue] {
+        light.show(Some(color));
+        wait(33_000);
     }
     // It is only taken here, so it is always there.
     let Some(mut room) = jump::updater_room() else { jump::restart(Mode::Rom) };
@@ -56,12 +68,13 @@ fn main() -> ! {
                 seen.has_no_updater = true;
             }
             Start::Firmware => {
+                light.show(Some(Color::Green));
                 notes = Notes { starts: notes.starts.saturating_add(1), works: false };
                 kept::set_notes(if matches!(state, State::Trying(_)) { notes } else { Notes::default() });
                 drop(chip);
                 jump::run_firmware();
             }
-            Start::Recovery => recover(&state, room),
+            Start::Recovery => recover(&state, room, light),
         }
     }
 }
@@ -87,36 +100,39 @@ const PATIENCE: u32 = 10 * 60 * 1000 / TICK;
 /// In milliseconds.
 const TICK: u32 = 20;
 
-/// Blue waits for the person: OK installs what is on the card, Left is for a computer, and Back turns the device off.
-fn recover(state: &State, mut room: Room) -> ! {
+/// White and blue by turns wait for the person: OK installs what is on the card, Left is for a computer, and Back turns
+/// the device off.
+fn recover(state: &State, mut room: Room, mut light: Light) -> ! {
     clock::run_at_16();
-    let mut light = Light::start();
-    light.show(Some(Color::Blue));
+    light.show_recovery();
     // The key that led here is still down.
-    while Keys::read() != Keys::default() {
-        wait(TICK * 1000);
-    }
+    let mut is_let_go = false;
     let mut had_card = has_card();
     for _ in 0..PATIENCE {
         wait(TICK * 1000);
         let keys = Keys::read();
+        is_let_go |= keys == Keys::default();
+        if !is_let_go {
+            continue;
+        }
         let has_card = has_card();
         let is_new = has_card && !had_card;
         had_card = has_card;
         // Without a firmware there is nothing else that a card can be put in for.
         if keys.ok || is_new && matches!(state, State::Writing(_)) {
+            light.end_recovery();
             light.show(Some(Color::Purple));
             room = update(state, room);
             light.show(Some(Color::Red));
             wait(1_000_000);
-            light.show(Some(Color::Blue));
+            light.show_recovery();
         } else if keys.left {
-            light.show(None);
             jump::restart(Mode::Rom);
         } else if keys.back {
             break;
         }
     }
+    light.end_recovery();
     light.show(None);
     light::turn_off();
     // It is on a cable.

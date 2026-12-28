@@ -13,7 +13,7 @@ mod words;
 
 use oxiflipper_design::{Action, Canvas, Content, Key, Line, List, Row, Touch, View, step, within};
 use oxiflipper_kit::{
-    About, App, Both, Card, Change, Deed, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble, With,
+    About, App, Both, Card, Change, Deed, Group, Language, License, NotSaved, Origin, Scene, Seen, Step, With,
 };
 
 use draw::{Side, draw};
@@ -29,13 +29,14 @@ pub struct TicTacToe {
     game: Game,
     /// The game as the card has it.
     kept: Game,
+    seen: Seen,
     cursor: u8,
     /// Until when the end of a round only is there to be seen.
     ended: Option<u32>,
     /// The list is over the board, with this row selected.
     menu: Option<usize>,
     /// Why the card does not have it.
-    trouble: Option<Trouble>,
+    trouble: Option<NotSaved>,
 }
 
 #[derive(Clone, Copy)]
@@ -43,13 +44,13 @@ enum Entry {
     GoOn,
     NewGame,
     Won(Mark),
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 impl TicTacToe {
     fn keep(&mut self, with: &mut With<'_>) {
         if self.game != self.kept {
-            self.trouble = save::write(with.files, &self.game).err();
+            self.trouble = save::write(with.files, &mut self.seen, &self.game).err();
             if self.trouble.is_none() {
                 self.kept = self.game.clone();
             }
@@ -151,7 +152,7 @@ impl TicTacToe {
                 };
                 show(Row::fact(save::name(mark), Line::from_format(format_args!("{won}")).as_str()));
             }
-            Some(Entry::NotSaved(trouble)) => show(NotSaved::Card(trouble).row(language)),
+            Some(Entry::NotSaved(trouble)) => show(trouble.row(language)),
             None => {}
         };
         let list = List { count: self.entries().count(), selected, row: &row, empty: None };
@@ -189,8 +190,9 @@ impl App for TicTacToe {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let game = save::read(with.files);
-        Self { kept: game.clone(), game, cursor: CENTER, ended: None, menu: None, trouble: None }
+        let (game, seen) = save::open(with.files);
+        let game = game.unwrap_or(Game::new());
+        Self { kept: game.clone(), game, seen, cursor: CENTER, ended: None, menu: None, trouble: None }
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {

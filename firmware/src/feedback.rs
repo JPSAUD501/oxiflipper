@@ -36,7 +36,7 @@ enum Part {
     /// One push that a job chose, in milliseconds.
     Push(u16),
     /// The same for a tone.
-    Sings(Tone),
+    Tone(Tone),
 }
 
 const NOTHING: Part = Part::Ours { vibration: &[], tones: &[], is_forced: false };
@@ -58,20 +58,20 @@ static KEY: Signal<CriticalSectionRawMutex, u8> = Signal::new();
 
 /// What begins ends what was still going on, except an alarm, which has the last word.
 pub fn play(pattern: Pattern) {
-    say_next(Part::Ours { vibration: pattern.vibration, tones: pattern.tones, is_forced: false });
+    say(Part::Ours { vibration: pattern.vibration, tones: pattern.tones, is_forced: false });
 }
 
 /// One push of so many milliseconds, as a job chose it.
 pub fn push(milliseconds: u16) {
-    say_next(Part::Push(milliseconds));
+    say(Part::Push(milliseconds));
 }
 
 /// The same for a tone.
 pub fn sing(hertz: u16, milliseconds: u16) {
-    say_next(Part::Sings(Tone::new(hertz, milliseconds)));
+    say(Part::Tone(Tone::new(hertz, milliseconds)));
 }
 
-fn say_next(part: Part) {
+fn say(part: Part) {
     if !crate::calendar::bell().is_ringing() {
         NEXT.signal(part);
     }
@@ -111,7 +111,7 @@ pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>)
     let mut part = NOTHING;
     loop {
         // Stillness goes first, so that what is said in the same moment waits for its end and is not lost.
-        part = match select3(stillness(), NEXT.wait(), say(part, motor, speaker)).await {
+        part = match select3(stillness(), NEXT.wait(), perform(&part, motor, speaker)).await {
             Either3::First(()) => wait_for_the_end().await,
             Either3::Second(newer) => newer,
             Either3::Third(never) => match never {},
@@ -119,11 +119,11 @@ pub async fn run(motor: &'static Turns<Motor>, speaker: &'static Turns<Speaker>)
     }
 }
 
-async fn say(part: Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) -> Infallible {
-    let (vibration, tones, is_forced): (&[u16], &[Tone], _) = match &part {
+async fn perform(part: &Part, motor: &Turns<Motor>, speaker: &Turns<Speaker>) -> Infallible {
+    let (vibration, tones, is_forced): (&[u16], &[Tone], _) = match part {
         Part::Ours { vibration, tones, is_forced } => (vibration, tones, *is_forced),
         Part::Push(time) => (slice::from_ref(time), &[], false),
-        Part::Sings(tone) => (&[], slice::from_ref(tone), false),
+        Part::Tone(tone) => (&[], slice::from_ref(tone), false),
     };
     let comfort = if is_forced { Comfort::MOST } else { light::comfort() };
     let can_vibrate = can_vibrate() || is_forced && !light::has_colors();

@@ -18,8 +18,8 @@ use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
 use oxiflipper_hash::sha256;
 use oxiflipper_modules::Listed;
-use oxiflipper_packages::{Asker, Ports};
-use oxiflipper_ports::{self as ports, Charge, Desk, Files, Slot, machine::Deed, serve};
+use oxiflipper_packages::{Asker, Own, Ports};
+use oxiflipper_ports::{self as ports, CHOSEN, Charge, Desk, Files, Slot, machine::Deed, serve};
 use oxiflipper_pretend::{Device as Pretend, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestore, SettingsRestoreResult, SettingsSave,
@@ -29,7 +29,7 @@ use oxiflipper_rescue::PAGE;
 use oxiflipper_storage::Storage;
 use oxiflipper_trash::{Who, read, restore};
 use oxiflipper_ui::{Ending, Language, Order, Reply, Ticket, Told, Work as _, Yes};
-use oxiflipper_update::Workspace;
+use oxiflipper_update::{OWN, Workspace};
 
 use crate::common;
 use crate::device;
@@ -56,13 +56,14 @@ impl Room {
 /// The task that has the drivers.
 async fn worker(room: &Room) {
     let mut space = Box::new(Workspace::new());
-    let Pretend { clock, battery, machine, .. } = &room.pretend;
+    let Pretend { clock, battery, machine, store, .. } = &room.pretend;
     loop {
         let (running, Order { work, permit, .. }) = room.jobs.next().await;
         let Work::Update(work) = work else { panic!("nothing else has any work") };
         let program = permit.as_ref().and_then(|permit| permit.program()).map(|name| name.as_str());
         let permit = permit.as_ref().map(|permit| permit as &dyn ports::Permit);
-        let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &room.parts };
+        let own = Own { store, chosen: store };
+        let ports = Ports { card: &room.desks[0], clock, battery, machine, parts: &room.parts, own };
         let (stop, tell) = (running.stop(), running.tell());
         let asker = Asker { permit, program };
         room.ending.set(running.run(clock, || update::work(&work, ports, asker, &mut space, stop, &tell)).await);
@@ -176,8 +177,13 @@ impl<'r> Stage<'r> {
         start(self.room, order);
         self.ended = None;
         // Longer than it waits for the device to start again.
-        self.wait(10_000);
-        self.ended.take().expect("it is over")
+        for _ in 0..100 {
+            self.wait(1_000);
+            if let Some(ending) = self.ended.take() {
+                return ending;
+            }
+        }
+        panic!("it goes on and on")
     }
 
     fn say_yes(&mut self, operation: Operation) -> Yes {
@@ -366,29 +372,36 @@ fn the_parts_of_the_firmware_are_put_back_without_a_question() {
 fn settings_are_saved_before_others_take_their_place() {
     let (_, pretend) = flipper();
     let made = made_up(7, 0, 3000);
-    pretend.card.put(".int/.oxi.settings", &made);
+    pretend.card.put(".int/.bt.settings", &made);
+    pretend.store.put(CHOSEN, b"what was chosen");
     let room = Room::new(&pretend);
     let mut stage = Stage::new(&room);
 
     assert_eq!(stage.open("update.backup"), "update.backup");
     stage.press(&[Key::Ok]);
     assert_eq!(stage.device.screen(), "update.backup.saved");
-    pretend.card.put(".int/.oxi.settings", b"changed");
+    pretend.card.put(".int/.bt.settings", b"changed");
+    pretend.store.put(CHOSEN, b"another choice");
     stage.mount();
     // Back to the list, and the copy in it, and yes.
     stage.press(&[Key::Ok, Key::Down, Key::Ok, Key::Down, Key::Ok]);
     assert_eq!(stage.device.screen(), "update.backup.restored");
-    assert_eq!(pretend.card.file(".int/.oxi.settings"), Some(made));
+    assert_eq!(pretend.card.file(".int/.bt.settings"), Some(made));
+    // Whoever has the settings reads those of the copy, and not those that were saved right before it.
+    let own = |text: &str| pretend.card.file(OWN).is_some_and(|own| own[5..].starts_with(text.as_bytes()));
+    assert!(own("what was chosen"));
+    assert_eq!(pretend.store.restored(), 1);
 
     // A copy never takes the place of another one.
     let (first, second) = ("/ext/backup/settings-2026-12-25.tar", "/ext/backup/settings-2026-12-25 (2).tar");
     let save = |path| Request::SettingsSave(SettingsSave { path });
     assert_eq!(stage.ask(&save(first)), Ending::Failed(ProblemCode::Exists));
     assert_eq!(stage.ask(&save("/ext/mine.tar")), Ending::Done);
-    let saved = SettingsSaveResult { path: "/ext/mine.tar", bytes: 512 + 3072 + 1024 };
+    let saved = SettingsSaveResult { path: "/ext/mine.tar", bytes: 512 + 3072 + 1024 + 1024 };
     assert_eq!(stage.found(), JobFound::SettingsSave(saved));
     assert_eq!(stage.ask(&Request::SettingsRestore(SettingsRestore { path: second })), Ending::Done);
-    assert_eq!(pretend.card.file(".int/.oxi.settings").as_deref(), Some(&b"changed"[..]));
-    let restored = SettingsRestoreResult { files: 1, saved: "/ext/backup/settings-2026-12-25 (3).tar" };
+    assert_eq!(pretend.card.file(".int/.bt.settings").as_deref(), Some(&b"changed"[..]));
+    assert!(own("another choice"));
+    let restored = SettingsRestoreResult { files: 2, saved: "/ext/backup/settings-2026-12-25 (3).tar" };
     assert_eq!(stage.found(), JobFound::SettingsRestore(restored));
 }

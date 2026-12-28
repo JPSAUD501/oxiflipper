@@ -152,9 +152,9 @@ pub async fn uses(files: &mut Files<'_>, file: &mut File) -> Result<Uses, Error>
     }
 }
 
-/// The same for a line that was typed.
-pub fn uses_of(line: &str) -> Uses {
-    let mut names = Names::default();
+/// The same for a line that was typed, after others that did this.
+pub fn uses_of(line: &str, before: Uses) -> Uses {
+    let mut names = Names { uses: before, ..Names::default() };
     names.look(line.as_bytes(), line.len());
     names.uses
 }
@@ -167,7 +167,7 @@ const fn is_in_name(byte: u8) -> bool {
 #[derive(Default)]
 struct Names {
     uses: Uses,
-    /// The one before, and what the script calls the radio.
+    /// The one before, and what the script calls the radio, if that is known.
     last: Short,
     radio: Short,
     /// The byte before.
@@ -204,9 +204,13 @@ impl Names {
             // Whatever is in the other file.
             b"load" if !is_member && called().is_some() => self.uses = self.uses.with(Use::Unsaid),
             // This is how the radio on the pins gets its power.
-            b"setup" if self.uses.have(Use::Radio) && (!is_member || self.last == self.radio) => {
-                self.uses = self.uses.with(Use::Power);
+            b"setup" if self.uses.have(Use::Listening) => {
+                if !is_member || self.radio.as_str().is_empty() || self.last == self.radio {
+                    self.uses = self.uses.with(Use::Power);
+                }
             }
+            // Nothing else has a function with this name, and nothing else of the radio sends.
+            b"transmitFile" => self.uses = self.uses.with(Use::Radio),
             _ => {}
         }
         self.last = super::texts::cut(name);
@@ -221,7 +225,7 @@ impl Names {
         });
         let one = name.map_or(Some(Use::Unsaid), |name| Use::of(plain(name)));
         self.uses = one.map_or(self.uses, |one| self.uses.with(one));
-        if one == Some(Use::Radio) {
+        if one == Some(Use::Listening) {
             self.radio = self.last.clone();
         }
     }

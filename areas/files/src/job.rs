@@ -73,6 +73,8 @@ pub enum State {
     Waiting,
     Done,
     Stopped,
+    /// The copy of a move is whole, and not all of what it was made from was deleted.
+    InBoth,
     Failed(ProblemCode),
 }
 
@@ -158,6 +160,7 @@ impl Task {
         match self {
             Self::Delete => Both("What is left is still there", "O que sobrou continua lá"),
             Self::Empty | Self::Remove(_) => LEFT_IN_TRASH,
+            Self::Move { merges: true, .. } => Both("Part of it is in the new folder", "Parte está na pasta nova"),
             _ => Both("Nothing has changed", "Nada mudou"),
         }
     }
@@ -208,6 +211,7 @@ impl Task {
             self,
             Self::Copy
                 | Self::Move { is_copy: true, .. }
+                | Self::Move { merges: true, .. }
                 | Self::Unpack
                 | Self::Pack
                 | Self::MakeDisk { .. }

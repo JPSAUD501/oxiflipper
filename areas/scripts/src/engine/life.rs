@@ -1202,6 +1202,7 @@ impl Life {
             }
 
             Call::Device(which, class, item) => {
+                self.is_said(values, which.wants(class, item), which.name())?;
                 let called = Called { id: asked.id, class, item, now: self.time, is_tidy: asked.done > 0 };
                 return self.devices.call(which, values, called, reach.held);
             }
@@ -1268,6 +1269,13 @@ impl Life {
         Ok(Reply::Later)
     }
 
+    /// Ends a script that is about to do what its page did not say before the person said yes.
+    fn is_said(&mut self, values: &mut dyn Values, does: Option<Use>, about: &str) -> Result<(), Fault> {
+        let Some(one) = does.filter(|one| one.needs_yes() && !self.said.have(*one)) else { return Ok(()) };
+        self.unsaid = Some(one);
+        Err(refuse(values, Refusal::Unsaid, about))
+    }
+
     fn require(&mut self, values: &mut dyn Values) -> Result<Value, Fault> {
         let name: Text = values.argument(0)?;
         let name: Short = cut(values.text(name));
@@ -1276,10 +1284,7 @@ impl Life {
         if matches!(module, Module::Device(which) if !which.is_here()) {
             return Err(refuse(values, Refusal::Later, name));
         }
-        if let Some(one) = Use::of(name).filter(|one| one.needs_yes() && !self.said.have(*one)) {
-            self.unsaid = Some(one);
-            return Err(refuse(values, Refusal::Unsaid, name));
-        }
+        self.is_said(values, Use::of(name), name)?;
         if let Some(there) = &self.modules[module.index()] {
             return Ok(values.kept(there));
         }

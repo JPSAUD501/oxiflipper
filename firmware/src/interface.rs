@@ -95,6 +95,8 @@ pub async fn run(wires: Wires, around: Around) {
     let mut had = (false, false);
     let mut now = Instant::now();
     shell.start_up(millis(now));
+    // What the light said about the start ends here.
+    light::wish(wish);
     let mut trial = Trial::default();
     let mut turn = pin!(bus.take());
     loop {
@@ -204,7 +206,7 @@ pub async fn run(wires: Wires, around: Around) {
                 Timer::after_millis(20).await;
             }
             keys.close().await;
-            restart(Mode::Normal);
+            restart(Mode::Normal).await;
         }
     }
 }

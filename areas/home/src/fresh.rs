@@ -11,7 +11,7 @@ use oxiflipper_design::{
     Touch, Turn, View, brand::MARK,
 };
 use oxiflipper_files::Place;
-use oxiflipper_packages::news_in;
+use oxiflipper_packages::{news_in, short};
 use oxiflipper_packs::{Picture as Dots, PictureReader, Size, Slides, slide_length};
 use oxiflipper_ports::{Files, Folder};
 use oxiflipper_storage::{Error, File};
@@ -241,18 +241,20 @@ impl Fresh {
     pub fn show(&self, read: Option<&Read>, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let press = |words| Some(Action::press(sight.say(words)));
         let title = Name(self.name.as_str());
+        let updated = Text::<64>::from_format(format_args!("{} {}", sight.say(UPDATED_TO), short(self.name.as_str())));
+        let updated = Name(updated.as_str());
         match &self.page {
             Page::Looks => {}
             Page::News(scroll) => {
                 let content = Content::Page(Reading::new(read.map_or("", Read::text), scroll));
-                to.view("news", &View { action: press(GOT_IT), ..View::new(title, content) });
+                to.view("news", &View { action: press(GOT_IT), ..View::new(updated, content) });
             }
             Page::Ended(outcome) => {
-                let (name, heading, body) = match outcome {
-                    Outcome::Done => ("news.updated", UPDATED, AS_IT_WAS),
-                    Outcome::WithoutFiles => ("news.files", FILES_MISSING, NEW_BUT),
-                    Outcome::WithoutSettings => ("news.settings", UPDATED, SETTINGS_LOST),
-                    Outcome::Failed => ("news.failed", NOT_UPDATED, SAME_AS_BEFORE),
+                let (name, title, heading, body) = match outcome {
+                    Outcome::Done => ("news.updated", updated, ALL_SET, AS_IT_WAS),
+                    Outcome::WithoutFiles => ("news.files", title, FILES_MISSING, NEW_BUT),
+                    Outcome::WithoutSettings => ("news.settings", updated, CHECK_SETTINGS, SETTINGS_LOST),
+                    Outcome::Failed => ("news.failed", title, NOT_UPDATED, SAME_AS_BEFORE),
                 };
                 let is_good = *outcome == Outcome::Done;
                 let picture = if is_good { Picture::Dolphin } else { Picture::Icon(Icon::Warning) };
@@ -283,7 +285,9 @@ impl Fresh {
 
     pub fn scenes(give: &mut dyn FnMut(Self, Read)) {
         let with = |page, text: &str| {
-            let name = Text::of("Oxiflipper 0.2.0");
+            // No version of ours has more letters.
+            let is_long = matches!(page, Page::Ended(Outcome::Done));
+            let name = Text::of(if is_long { "Oxiflipper 0.10.12-beta" } else { "Oxiflipper 0.2.0" });
             let mut read = Read { length: text.len(), ..Read::default() };
             read.room[..text.len()].copy_from_slice(text.as_bytes());
             (Self { page, name, ..Self::new(Language::English, false) }, read)

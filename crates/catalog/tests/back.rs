@@ -246,6 +246,7 @@ fn listen() -> infrared::Work {
         most: None,
         learned: None,
         path: Line::default(),
+        language: Language::English,
     }
 }
 

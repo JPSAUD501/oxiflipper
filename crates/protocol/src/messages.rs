@@ -5920,6 +5920,8 @@ pub mod oxi {
         CardFull = 7,
         /// Nothing can be saved on the card.
         CardLocked = 8,
+        /// The file with the count of the logins does not open. The key is good, and the person can go on with it on the Flipper.
+        Count = 9,
     }
 
     impl TryFrom<Value<'_>> for LoginResultTrouble {
@@ -5936,6 +5938,7 @@ pub mod oxi {
                 6 => Self::CardNotRead,
                 7 => Self::CardFull,
                 8 => Self::CardLocked,
+                9 => Self::Count,
                 _ => return Err(Broken::Value),
             })
         }

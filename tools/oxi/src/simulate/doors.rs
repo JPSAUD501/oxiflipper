@@ -3,7 +3,7 @@
 //! The simulated device and its card, for the messages that every Flipper knows. `crates/device` answers them, as on a
 //! real one.
 
-use oxiflipper_design::Key;
+use oxiflipper_design::{Key, Text};
 use oxiflipper_device::{
     Boot, Card, DateOrder, Device, End, Facts, Firmware, HeapTrack, Hours, Light, LogLevel, Memory, Moment, Power,
     PowerDebug, Rail, Setting, Settings, State, Still, Task, Units, Unpacked,
@@ -63,8 +63,8 @@ impl Card for CardDoor<'_, '_> {
         None
     }
 
-    fn device_name(&self) -> Option<&str> {
-        Some(NAME)
+    fn device_name(&self) -> Option<Text<8>> {
+        Some(Text::of(NAME))
     }
 
     async fn start_format(&mut self) -> Result<Format, Error> {
@@ -108,7 +108,8 @@ impl Card for CardDoor<'_, '_> {
     }
 }
 
-const NAME: &str = "Simulated";
+/// No longer than the factory could write it.
+const NAME: &str = "Virtual";
 
 impl Device for DeviceDoor<'_> {
     fn facts(&self) -> Facts<'_> {
@@ -130,7 +131,7 @@ impl Device for DeviceDoor<'_> {
             color: 0,
             region: 0,
             country: "",
-            name: Some(NAME),
+            name: Some(Text::of(NAME)),
             firmware: Firmware {
                 commit: "",
                 is_dirty: false,

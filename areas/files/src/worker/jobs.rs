@@ -6,16 +6,15 @@
 use core::{cell::Cell, pin::pin};
 
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Files, Path, Stop};
+use oxiflipper_ports::{Clock, Files, Path};
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
 use oxiflipper_storage::Error;
-use oxiflipper_trash::{self as trash, Between, End, Watch, split};
+use oxiflipper_trash::{self as trash, Between, End, Over, Put, Watch, Who, is_in, is_same, split};
 use oxiflipper_ui::{Ending, Permit};
 
-use super::{Cut, Done, NOT_OURS, On, Worker, ending, inside, is_itself, known, of_image, parts_for};
+use super::{Cut, Done, InTrash, NOT_OURS, On, Worker, ending, inside, known, of_image, parts_for, who};
 use crate::{
     CARD,
-    names::is_in,
     work::{Ends, Found, Work},
 };
 
@@ -78,11 +77,10 @@ impl Worker<'_> {
         if merges {
             return Err(Cut::Failed(ProblemCode::Unsupported));
         }
+        // What is deleted is what was copied, and nothing more.
+        let parts = parts_for(to, parts);
         pin!(self.copy(images, (from, to), parts, on_taken, permit)).await?;
-        // The copy is whole, so to stop now would only leave both.
-        let stop = Stop::new();
-        let delete =
-            async |on: On<'_>, _: On<'_>| on.delete(&mut on.files(), on.inside(from).as_str(), parts, &stop).await;
+        let delete = async |on: On<'_>, _: On<'_>| on.delete(&mut on.files(), on.inside(from).as_str(), parts).await;
         pin!(self.with_both(ImagesOf { to: images.from, ..images }, delete)).await
     }
 
@@ -128,14 +126,18 @@ impl Worker<'_> {
         let from = from.as_str();
         let prepare = async |on: On<'_>, there: On<'_>| {
             let is_folder = on.files().stat(Path::named(from)?).await?.is_folder;
-            let to = there.place_for(&mut there.files(), to.as_str(), parts, on_taken, permit).await?;
+            // In an image nothing is the thing itself.
+            let itself = (images.from == images.to).then_some(from);
+            let place = there.place_for(&mut there.files(), itself, to.as_str(), parts, on_taken).await?;
             let all = on.measure(&mut on.files(), from, parts).await?;
             there.check_room(all.bytes).await?;
-            Ok::<_, Cut>((to, is_folder, all.bytes))
+            Ok::<_, Cut>((place, is_folder, all.bytes))
         };
-        let (to, is_folder, bytes) = pin!(self.with_both(images, prepare)).await?;
+        let (place, is_folder, bytes) = pin!(self.with_both(images, prepare)).await?;
+        let (to, who) = (&place.to, who(permit));
+        let over = place.over(parts, &who, self.clock);
         let copy = async |between: Between<'_, '_>, watch: Watch<'_>| {
-            trash::copy(between, from, to.as_str(), parts, watch).await
+            trash::copy(between, from, to.as_str(), parts, over, watch).await
         };
         pin!(self.through(images, bytes, copy)).await?;
         self.now_in(images.to, to.as_str(), is_folder).await;
@@ -218,28 +220,33 @@ impl On<'_> {
         Ok(())
     }
 
-    /// The path that something gets when it wants this one.
+    /// The place that something gets when it wants this path. `itself` is the path that it has, in the same files.
     async fn place_for(
         &self,
         files: &mut Files<'_>,
+        itself: Option<&str>,
         to: &str,
         parts: &[&str],
         on_taken: OnTaken,
-        permit: &Permit,
-    ) -> Result<Line, Cut> {
+    ) -> Result<Taking, Cut> {
+        let mut over = None;
         match on_taken {
             OnTaken::Refuse => self.refuse_taken(files, to, parts).await?,
             OnTaken::Number => {
                 let (folder, name) = split(to);
-                return Ok(trash::find_free(files, folder, name, parts).await?);
+                return Ok(Taking { to: trash::find_free(files, folder, name, parts).await?, over });
             }
             OnTaken::Replace => {
                 if trash::is_taken(files, to, &[]).await? {
-                    self.to_trash(files, to, parts, None, permit).await?;
+                    // It would go to the trash itself.
+                    if itself.is_some_and(|itself| is_in(itself, to)) {
+                        return Err(Error::Inside.into());
+                    }
+                    over = Some(self.trash_for(files, to, parts).await?);
                 }
             }
         }
-        Line::whole(to).ok_or(Error::BadName.into())
+        Ok(Taking { to: Line::whole(to).ok_or(Error::BadName)?, over })
     }
 
     async fn move_to(
@@ -265,11 +272,13 @@ impl On<'_> {
             self.now(to, true).await;
             return Ok(());
         }
-        let to = match is_itself(from, to) {
-            true => Line::of(to),
-            false => self.place_for(files, to, parts, on_taken, permit).await?,
+        // Only its capitals are other ones, so the name that is taken is its own.
+        let place = match is_same(from, to) {
+            true => Taking { to: Line::of(to), over: None },
+            false => self.place_for(files, Some(from), to, parts, on_taken).await?,
         };
-        trash::move_to(files, from, to.as_str(), parts).await?;
+        let (to, who) = (&place.to, who(permit));
+        trash::move_to(files, from, to.as_str(), parts, place.over(parts, &who, self.clock)).await?;
         self.takes_along(files, from, Some(to.as_str())).await;
         self.now(to.as_str(), info.is_folder).await;
         Ok(())
@@ -282,6 +291,20 @@ impl On<'_> {
         }
         self.tell.fact(Found::Missing(bytes - free)).await;
         Err(Cut::Failed(ProblemCode::Full))
+    }
+}
+
+/// The path that a thing gets, and what has it now.
+struct Taking {
+    to: Line,
+    over: Option<InTrash>,
+}
+
+impl Taking {
+    fn over<'a>(&'a self, parts: &'a [&'a str], who: &'a Who, clock: &dyn Clock) -> Option<Over<'a>> {
+        let InTrash { bytes, room } = *self.over.as_ref()?;
+        let old = Put { path: self.to.as_str(), parts, who, when: clock.date(), bytes, favorite: None };
+        Some(Over { old, room })
     }
 }
 

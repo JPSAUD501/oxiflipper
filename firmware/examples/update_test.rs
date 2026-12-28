@@ -33,13 +33,13 @@ use oxiflipper_area_home as home;
 use oxiflipper_area_update as update;
 use oxiflipper_card::{Seen, Step};
 use oxiflipper_design::Key;
-use oxiflipper_packages::Asker;
+use oxiflipper_packages::{Asker, Own};
 use oxiflipper_parts::{
     identity::Identity,
     keys::{Contacts, KEYS},
 };
 use oxiflipper_ports::{
-    Card, Files, Permit,
+    Card, Chosen, Files, Permit,
     mods::{self, Mods},
 };
 use oxiflipper_ui::{
@@ -329,9 +329,10 @@ fn updates(
     arena: &'static Arena,
     shared: &'static Shared,
 ) -> &'static Updates {
+    let own = Own { store, chosen: &NothingChosen };
     let machine: &Machine =
         defmt::unwrap!(singleton!(: Machine = Machine::new(identity, store, keeper, shared.bluetooth, arena, shared)));
-    defmt::unwrap!(singleton!(: Updates = Updates { machine, arena, parts: &[] }))
+    defmt::unwrap!(singleton!(: Updates = Updates { machine, arena, parts: &[], own }))
 }
 
 /// Between the one who has the shell and the one who has the card.
@@ -419,6 +420,19 @@ impl From<update::Found> for Found {
 
 fn has_screen(name: &str) -> bool {
     System::has_screen(name)
+}
+
+/// Nobody sets anything here, so the store always has all of it.
+struct NothingChosen;
+
+impl Chosen for NothingChosen {
+    fn keep_now(&self) {}
+
+    fn poll_kept(&self, _: &mut Context<'_>) -> Poll<()> {
+        Poll::Ready(())
+    }
+
+    fn restored(&self) {}
 }
 
 /// There are no apps on this card.

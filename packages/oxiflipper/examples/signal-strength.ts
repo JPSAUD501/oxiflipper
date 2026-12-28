@@ -6,8 +6,8 @@ import * as textBox from "oxiflipper/gui/text_box";
 import * as subghz from "oxiflipper/subghz";
 
 await subghz.setup();
-subghz.setRx("AM650");
 const megahertz = subghz.setFrequency(433_920_000) / 1_000_000;
+subghz.setRx("AM650");
 
 const view = textBox.makeWith({ font: "hex", focus: "end" });
 gui.viewDispatcher.switchTo(view);

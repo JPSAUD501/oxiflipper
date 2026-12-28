@@ -15,17 +15,19 @@ use oxiflipper_design::{
     Action, Canvas, Content, Key, Line, List, Page, Row, Scroll, Signal, Touch, Turn, View, step, within,
 };
 use oxiflipper_kit::{
-    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, Origin, Scene, Step, Trouble,
-    With,
+    About, App, AtEnd, Both, Card, Change, GameOver, Group, Language, License, NotSaved, Origin, Scene, Seen, Step,
+    Trouble, With,
 };
 
 use draw::{draw, number};
-use files::{forget_game, keep_best, read_best, read_game, save_game};
+use files::{keep_best, open_game, read_best, save_game};
 use game::{Done, Field, Game};
 use words::{WORDS, Words};
 
 pub struct RootsOfLife {
     game: Game,
+    /// The game that the card had.
+    seen: Seen,
     state: State,
     /// The best score of any game, as far as this app knows.
     best: u32,
@@ -106,7 +108,8 @@ impl RootsOfLife {
             Done::Over => {
                 let before = self.best;
                 self.keep(with);
-                forget_game(with.files);
+                // One that stays is an old game to go on with, and nothing worse.
+                _ = self.seen.delete(with.files);
                 // The card that is in now may have more than the one from before.
                 let score = self.game.score();
                 let ending = GameOver::scored(score, if self.best > score { self.best } else { before });
@@ -184,8 +187,10 @@ impl App for RootsOfLife {
     ];
 
     fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
+        let (game, seen) = open_game(with.files);
         Self {
-            game: read_game(with.files).unwrap_or_else(|| Game::new(field(with.turn), with.random)),
+            game: game.unwrap_or_else(|| Game::new(field(with.turn), with.random)),
+            seen,
             state: State::Playing,
             // With no card there is still a game. It is only said when there is something to keep.
             best: read_best(with.files).unwrap_or(0),
@@ -305,7 +310,7 @@ impl App for RootsOfLife {
         };
         if !is_over {
             // There is nobody left to tell when the card does not take it.
-            _ = save_game(with.files, &self.game);
+            _ = save_game(with.files, &mut self.seen, &self.game);
         }
     }
 }

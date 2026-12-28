@@ -6,7 +6,7 @@ use oxiflipper_design::Text;
 use oxiflipper_packages::{Against, Agreed, Last, Package, Place};
 use oxiflipper_protocol::oxi::Effect;
 use oxiflipper_ui::{Language, Needs, Stays};
-use oxiflipper_update::{Problem, Repaired};
+use oxiflipper_update::{Problem, Repaired, Restored};
 use oxiflipper_updating::{Reader, Rest, Speed};
 
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
@@ -147,9 +147,7 @@ pub enum Found {
         place: Place,
         bytes: u32,
     },
-    Restored {
-        files: u32,
-    },
+    Restored(Restored),
     /// A file of ours that is not as it came.
     Changed(Place),
     Repaired(Repaired),

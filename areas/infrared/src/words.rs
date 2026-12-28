@@ -65,6 +65,8 @@ pub const PLACES: [Both; 3] =
 pub const SAVING: Both = Both("Saving", "Salvando");
 pub const SAVED: Both = Both("Saved", "Salvo");
 pub const IN_REMOTES: Both = Both("It is in Remotes", "Está em Controles");
+/// The name of a remote that was learned and not saved, when another one was learned after it.
+pub const NEVER_SAVED: Both = Both("Not saved", "Não salvo");
 pub const NOT_SAVED: Both = Both("Not saved", "Não salvou");
 
 pub const VOLUME: Both = Both("Volume", "Volume");
