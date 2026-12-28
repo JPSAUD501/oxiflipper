@@ -109,7 +109,9 @@ impl Scenes for Remote {
         };
         let (count, rows) = (area.keys.count(), area.keys_rows());
         match &mut area.screen {
-            Screen::Root { selected, waits } => *selected = step(*selected, Infrared::root_rows(*waits), touch),
+            Screen::Root { selected, waits } => {
+                *selected = step(*selected, Infrared::root_rows(*selected, *waits), touch);
+            }
             Screen::Keys { selected, sent } if count == 0 && touch == Touch::Press(Key::Down) => {
                 (*selected, *sent) = (0, Sent::Nothing);
                 return area.opened(Screen::Details { scroll: Scroll::default() });
@@ -130,7 +132,7 @@ impl Scenes for Remote {
             Screen::Climate { at, .. } => {
                 let (at, Touch::Press(key) | Touch::Repeat(key)) = (*at, touch) else { return Change::Stay.into() };
                 let Some(at) = area.climate_after(at, key) else { return Change::Stay.into() };
-                area.screen = Screen::Climate { at, pressed: Some(key) };
+                area.screen = Screen::Climate { at, pressed: Some(Pressed { key, at, is_held: false }) };
                 area.used = Used { button: Some(at), climate: Some(at) };
                 return Change::Sent.into();
             }
@@ -191,19 +193,29 @@ impl Scenes for Remote {
         }
     }
 
+    /// It goes out once, however long OK is down: a second one would turn it on again.
+    fn held(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step {
+        let Some((_, at)) = area.turns_off() else { return Self::ok(area, around) };
+        if let Screen::Pad { pressed, .. } | Screen::Climate { pressed, .. } = &mut area.screen {
+            *pressed = Some(Pressed { key: Key::Ok, at, is_held: false });
+        }
+        area.used.button = Some(at);
+        Change::Sent.into()
+    }
+
     fn wants(area: &Infrared) -> Option<Work> {
         let what = |at| area.keys.what(at, &area.path);
         match &area.screen {
             Screen::Root { waits: None, .. } => Some(Work::Waits),
             Screen::Options { is_looking: true, .. } => Some(Work::Module),
             Screen::Opening { .. } => Some(Work::Open { path: area.path.clone() }),
-            Screen::Pad { pressed: Some(Pressed { at, is_held, .. }), .. } => {
+            Screen::Pad { pressed: Some(Pressed { at, is_held, .. }), .. }
+            | Screen::Climate { pressed: Some(Pressed { at, is_held, .. }), .. } => {
                 Some(area.sends(what(*at)?, if *is_held { How::Held } else { How::Times(1) }))
             }
             Screen::Keys { selected, sent: Sent::Now } => {
                 Some(area.sends(what(within(*selected, area.keys.count()))?, How::Held))
             }
-            Screen::Climate { at, pressed: Some(_), .. } => Some(area.sends(what(*at)?, How::Times(1))),
             Screen::Sending { what, how } => {
                 let what = match what {
                     Wanted::Named(name) => What::Named { path: area.path.clone(), name: name.clone() },
@@ -217,8 +229,8 @@ impl Scenes for Remote {
 
     fn finds(area: &mut Infrared, found: Found, _: Language) -> Step {
         match (found, &mut area.screen) {
-            (Found::Waits, Screen::Root { waits, .. }) => {
-                *waits = Some(true);
+            (Found::Waits(count), Screen::Root { waits, .. }) => {
+                *waits = Some(count);
                 Change::Moved.into()
             }
             (found, _) => area.finds_any(found),
@@ -274,7 +286,8 @@ impl Infrared {
                         button => button.words(),
                     },
                 };
-                Some(if repeats { Side::repeated(sight.say(words)) } else { Side::once(sight.say(words)) })
+                let side = if repeats { Side::repeated(sight.say(words)) } else { Side::once(sight.say(words)) };
+                Some(if layer == Layer::Arrows { side.bare() } else { side })
             }
             Does::Shows(_) => Some(Side::shows(sight.say(words::ARROWS))),
             Does::ShowsAll => None,
@@ -299,9 +312,15 @@ impl Infrared {
             vertical: axis(Key::Up, Key::Down, vertical),
             horizontal: axis(Key::Left, Key::Right, horizontal),
             center,
-            pressed: pressed.map(|pressed| pressed.key),
+            // On the first page OK only sends when it is held, and the middle says what a press does.
+            pressed: pressed.map(|pressed| pressed.key).filter(|key| layer != Layer::First || *key != Key::Ok),
         };
-        to.view("remote", &View::new(Name(title.as_str()), Content::Pad(pad)));
+        to.view("remote", &View { held: self.see_off(sight), ..View::new(Name(title.as_str()), Content::Pad(pad)) });
+    }
+
+    fn see_off<'a>(&self, sight: &See<'a>) -> Option<Action<'a>> {
+        let (button, _) = self.turns_off()?;
+        Some(Action::hold(sight.say(button.words())).harmless().sends())
     }
 
     /// Of a button that has a place on the pad, which is always one of ours.
@@ -318,7 +337,8 @@ impl Infrared {
                 let is_sent = at == selected && sent != Sent::Nothing;
                 show(Row::new(Name(name.as_str()), send).detail(Detail::Chosen(is_sent)));
             }
-            Some(KeysRow::Add) => show(Row::new(sight.say(words::ADD_BUTTONS), open)),
+            // "Learn more" has no room beside the bar of a long list.
+            Some(KeysRow::Add) => show(Row::new(sight.say(words::LEARN), open)),
             Some(KeysRow::Details) => show(Row::new(sight.say(common::DETAILS), open)),
             Some(KeysRow::NotAll) | None => show(Row::fact(sight.say(common::NOT_ALL), "")),
         };
@@ -333,30 +353,48 @@ impl Infrared {
         to.view("remote.keys", &View::new(title, Content::Menu(list(self.keys_rows(), selected, &row))));
     }
 
-    fn see_climate(&self, at: usize, pressed: Option<Key>, to: &mut Shown<'_>, sight: &See<'_>) {
+    fn see_climate(&self, at: usize, pressed: Option<Pressed>, to: &mut Shown<'_>, sight: &See<'_>) {
         let Some(climate) = self.keys.names().and_then(|names| names.climate(at)) else { return };
         let number = Text::<8>::from_format(format_args!("{}°", reader(sight).degrees(climate.degrees)));
         let mode = Fact::new(sight.say(words::MODE), sight.say(climate.mode.words()));
         let facts = [Fact { sideways: self.climate_after(at, Key::Right).is_some(), ..mode }];
-        let turned_on = self.used.button.and_then(|sent| match self.keys.button(sent) {
-            Some(button) => button.turns_on(),
-            None => self.keys.names()?.climate(sent).map(|_| true),
+        let sent = self.used.button;
+        let is_off = matches!(sent.and_then(|sent| self.keys.button(sent)), Some(Button::Off | Button::TurnOff));
+        let state = sight.say(match sent {
+            // The room is not so yet.
+            None => words::PRESS_AN_ARROW,
+            Some(_) if is_off => words::SENT_OFF,
+            Some(_) => words::SENT,
         });
-        let state = turned_on.map_or("", |is_on| sight.say(if is_on { words::SENT_ON } else { words::SENT_OFF }));
-        let value = Value { number: number.as_str(), facts: &facts, state, sends: true, pressed };
+        let pressed = pressed.map(|pressed| pressed.key);
+        let value = Value { number: number.as_str(), facts: &facts, state, is_off, sends: true, pressed };
         let title = self.title(sight.language());
         let action = Some(Action::press(sight.say(words::MORE)));
-        to.view("remote.air", &View { action, ..View::new(Name(title.as_str()), Content::Value(value)) });
+        let held = self.see_off(sight);
+        to.view("remote.air", &View { action, held, ..View::new(Name(title.as_str()), Content::Value(value)) });
     }
 }
 
-fn see_root(selected: usize, waits: Option<bool>, to: &mut Shown<'_>, sight: &See<'_>) {
-    const ROWS: [Both; ROOT] = [words::SAVED_ONES, words::LEARN, words::UNIVERSAL, words::SETTINGS];
+fn see_root(selected: usize, waits: Option<usize>, to: &mut Shown<'_>, sight: &See<'_>) {
+    const ROWS: [(Both, Icon); ROOT] = [
+        (words::SAVED_ONES, Icon::Folder),
+        (words::LEARN, Icon::Read),
+        (words::HAVE_NONE, Icon::Remote),
+        (words::SETTINGS, Icon::Settings),
+    ];
+    let count = waits.map_or(Text::default(), |count| Text::<4>::from_format(format_args!("{count}")));
     let row = |at: usize, show: Give<'_>| {
-        let words = ROWS.get(at).copied().unwrap_or(words::WAITS);
-        show(Row::new(sight.say(words), Action::press(sight.say(common::OPEN))));
+        let open = Action::press(sight.say(common::OPEN));
+        show(match ROWS.get(at) {
+            Some((words, icon)) => Row::new(sight.say(*words), open).icon(*icon),
+            None => {
+                let count = Detail::Text(count.as_str().into());
+                Row::new(sight.say(words::WAITS), open).icon(Icon::Disk).detail(count)
+            }
+        });
     };
-    to.view("", &View::new(sight.say(words::REMOTES), Content::List(list(Infrared::root_rows(waits), selected, &row))));
+    let rows = Infrared::root_rows(selected, waits);
+    to.view("", &View::new(sight.say(words::REMOTES), Content::List(list(rows, selected, &row))));
 }
 
 fn see_options(selected: usize, has_module: Option<bool>, to: &mut Shown<'_>, sight: &See<'_>) {

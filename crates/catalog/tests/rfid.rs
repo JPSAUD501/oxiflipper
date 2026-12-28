@@ -264,8 +264,8 @@ impl Port {
         let rows = self.device.rows();
         let at = rows.iter().position(|(_, is_selected)| *is_selected).expect("a row is selected");
         let to = rows.iter().position(|(row, _)| row == words).unwrap_or_else(|| panic!("{words} is not in {rows:?}"));
-        let steps = to.checked_sub(at).expect("it is below");
-        (0..steps).for_each(|_| self.press(&[Key::Down]));
+        let key = if to < at { Key::Up } else { Key::Down };
+        (0..to.abs_diff(at)).for_each(|_| self.press(&[key]));
         self.press(&[Key::Ok]);
     }
 
@@ -321,6 +321,62 @@ fn a_card_that_was_read_waits_for_the_sd_card_and_is_saved_then() {
     port.press(&[Key::Ok]);
     port.wait(800);
     assert!(port.has("lfrfid/EM4100 25-12-2026 12.30.rfid"), "{}", port.screen());
+}
+
+/// The battery is empty, or the person leaves: it is offered again, until it is saved or let go.
+#[test]
+fn a_card_that_was_read_and_not_saved_waits() {
+    const DRAFT: &str = "lfrfid/.draft.rfid";
+    let read = || {
+        let mut port = Port::new();
+        port.open("rfid", None);
+        port.wait(500);
+        assert!(!port.has(DRAFT), "there is no card");
+        port.world.hold(a_card(), false);
+        port.choose("Read a card");
+        port.wait(4000);
+        port.world.card = None;
+        assert_eq!(port.screen(), "rfid.found");
+        port
+    };
+    let draft = read().file(DRAFT).expect("it is on the SD card, and nobody left yet");
+    let after_a_restart = || {
+        let mut port = Port::new();
+        port.world.put(DRAFT, &draft);
+        port.open("rfid", None);
+        port
+    };
+    let after_leaving = || {
+        let mut port = read();
+        port.press(&[Key::Back; 4]);
+        assert!(port.screen().starts_with("home."), "{}", port.screen());
+        port.open("rfid", None);
+        port
+    };
+    for mut port in [after_a_restart(), after_leaving()] {
+        port.wait(500);
+        assert_eq!(port.screen(), "rfid.home");
+        port.choose("Unsaved");
+        port.wait(500);
+        port.press(&[Key::Ok]);
+        port.wait(500);
+        port.press(&[Key::Ok]);
+        port.wait(2500);
+        let file = port.file("lfrfid/EM4100 25-12-2026 12.30.rfid").expect("it is saved");
+        assert!(file.contains("Data: 12 34 56 78 9A"), "{file}");
+        assert!(!port.has(DRAFT));
+    }
+    for mut port in [after_a_restart(), after_leaving()] {
+        port.wait(500);
+        port.choose("Unsaved");
+        port.wait(500);
+        port.press(&[Key::Down, Key::Down, Key::Ok]);
+        port.choose("Forget it");
+        port.wait(500);
+        assert_eq!(port.screen(), "rfid.home");
+        assert!(!port.has(DRAFT));
+        assert!(port.device.rows().iter().all(|(row, _)| row != "Unsaved"), "{:?}", port.device.rows());
+    }
 }
 
 #[test]
@@ -479,6 +535,26 @@ fn a_program_reads_the_card_on_the_coil() {
     assert!(port.has("lfrfid/Gate.rfid"));
 }
 
+/// The program has its card. The person has theirs only there.
+#[test]
+fn a_card_that_a_program_reads_takes_no_other_ones_place() {
+    const DRAFT: &str = "lfrfid/.draft.rfid";
+    let request = Request::TagRead(TagRead { technology: TagReadTechnology::Rfid, way: TagReadWay::AnyWay });
+    let theirs = SOURCE.replace("12 34 56 78 9A", "01 02 03 04 05");
+    for (before, after) in [(None, SOURCE), (Some(&theirs), theirs.as_str())] {
+        let mut port = Port::new();
+        if let Some(before) = before {
+            port.world.put(DRAFT, before);
+        }
+        port.world.hold(a_card(), false);
+        let JobFound::TagRead(result) = port.ask(&request, 6000).expect("it reads") else { panic!("not a read") };
+        assert_eq!(result.id, "123456789A");
+        port.wait(500);
+        let bytes = |file: &str| file.lines().find(|line| line.starts_with("Data")).map(str::to_owned);
+        assert_eq!(port.file(DRAFT).as_deref().and_then(bytes), bytes(after));
+    }
+}
+
 #[test]
 fn a_program_saves_a_card_to_a_file() {
     let mut port = Port::new();
@@ -595,6 +671,7 @@ fn a_locked_t5577_is_unlocked_by_its_password() {
     let JobFound::RfidUnlock(result) = port.ask(&request, 8000).expect("it answers") else { panic!("not an unlock") };
     assert_eq!(result.end, TagCopyResultEnd::Copied, "it opened");
     assert_eq!(result.password, &password, "it says which one opened it");
+    assert!(result.kept_number, "and it is still the card that it was");
 }
 
 #[test]
@@ -627,6 +704,24 @@ fn a_program_records_and_sends_a_recording() {
     let send = Request::RfidSend(RfidSend { path: "/ext/lfrfid/Recording 25-12-2026 12.30.ask.raw", seconds: 1 });
     let JobFound::RfidSend(result) = port.ask(&send, 4000).expect("it sends") else { panic!("not a send") };
     assert!(result.played > 0, "it played for a while");
+}
+
+#[test]
+fn a_send_that_no_reader_hears_ends_in_time() {
+    let mut port = Port::new();
+    port.world.hold(a_card(), false);
+    let path = "/ext/lfrfid/Gate.ask.raw";
+    port.ask(&Request::RfidRecord(RfidRecord { path, seconds: 2, way: TagReadWay::Most }), 9000).expect("it records");
+    port.wait(1500);
+
+    port.ask(&Request::RfidSend(RfidSend { path, seconds: 1 }), 1500).expect("it sends");
+    assert!(port.world.going.is_none(), "its time is over");
+    port.wait(1500);
+
+    port.ask(&Request::RfidSend(RfidSend { path, seconds: 0 }), 1500).expect("it sends");
+    assert!(port.world.room.pretend.coil.is_loading(), "it waits for a reader");
+    port.press(&[Key::Back]);
+    assert!(!port.world.room.pretend.coil.is_loading(), "Back ends it at once");
 }
 
 #[test]

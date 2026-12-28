@@ -6,9 +6,10 @@ use oxiflipper_design::{Dial, Keyboard, Line, Scroll};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_rfid::Card;
 use oxiflipper_tags::{Broken, Copying, Doors, Hearing, Naming, Reader, Ready};
-use oxiflipper_ui::{NewNames, Stays, Window};
+use oxiflipper_ui::{Choice, NewNames, Stays, Window};
 
 use crate::{
+    Home, Kind,
     card::{InHand, stem},
     work::{Half, Recording, Unlocked, What, Work},
 };
@@ -58,7 +59,7 @@ pub(crate) enum Part {
 /// A screen that Back can lead to again. What is on it is made anew, but for the row.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 pub(crate) enum Place {
-    Home(usize),
+    Home(Home),
     Read,
     Found(usize),
     /// The menu of what was read.
@@ -80,6 +81,11 @@ pub(crate) enum Place {
 }
 
 impl Place {
+    /// The list of types, on this one.
+    pub fn types(kind: Kind) -> Self {
+        Self::Types(Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0))
+    }
+
     pub const fn part(self) -> Part {
         match self {
             Self::Home(_)
@@ -128,7 +134,7 @@ pub(crate) struct Way {
 impl Way {
     const MOST: usize = 5;
 
-    pub const START: Self = Self { places: [Place::Home(0); Self::MOST], count: 0 };
+    pub const START: Self = Self { places: [Place::Home(Home::Read); Self::MOST], count: 0 };
 
     pub fn push(&mut self, place: Place) {
         if self.count == Self::MOST {
@@ -272,7 +278,7 @@ pub(crate) enum Screen {
     Bytes {
         keyboard: Keyboard,
         /// The number that they are, or all that the card says.
-        at: Option<usize>,
+        of: Option<usize>,
     },
     UnlockReady {
         heard: Option<Card>,

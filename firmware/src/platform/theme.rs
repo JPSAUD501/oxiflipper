@@ -6,10 +6,11 @@
 //!   card is read and also without one.
 //! - **When a card comes,** the themes of the first versions of Momentum go to where they are now, and the chosen theme is
 //!   taken from it when it is not in the flash yet.
-//! - **When the person chose one,** whoever draws calls [`Wardrobe::choose`] once the area prepared it.
+//! - **When the person uses another one,** the job of the area prepares it and waits in [`Wardrobe::try_on`] until this
+//!   has brought it to the screens.
 //!
 //! Whoever draws calls [`Wardrobe::dress`] before each use of the shell, and as soon as [`Wardrobe::news`] says so. Until it
-//! did, nothing is written.
+//! did, nothing is written. After each use of the shell it calls [`Wardrobe::choose`] with the name in the settings.
 
 use core::future::Future;
 
@@ -48,8 +49,8 @@ pub struct Tools {
 impl Workshop for Tools {
     type Writer = ThemeWriter<'static>;
 
-    async fn still(&self) {
-        self.store.still().await;
+    async fn still(&self, is_awaited: bool) {
+        self.store.still(is_awaited).await;
     }
 
     async fn unless_timed<T>(&self, work: impl Future<Output = T>) -> Option<T> {
@@ -68,16 +69,17 @@ impl Workshop for Tools {
 #[embassy_executor::task]
 pub async fn run(wardrobe: &'static Wardrobe, keeper: &'static Keeper, tools: Tools) {
     let mut cards = defmt::unwrap!(keeper.listen());
-    let mut is_ready = false;
     loop {
         if let Either::First(seen) = select(cards.next(), wardrobe.choice()).await {
-            is_ready = matches!(seen, Seen::Ready { .. });
-            if is_ready && let Err(error) = tools.with_card(move_old).await {
+            // Without a card it is taken when one comes.
+            if !matches!(seen, Seen::Ready { .. }) {
+                continue;
+            }
+            if let Err(error) = tools.with_card(move_old).await {
                 log::say!(Level::Warning, "theme", "the old themes stay where they are: {error:?}");
             }
         }
-        // Without a card it is taken when one comes.
-        if is_ready && let Err(why) = wardrobe.fetch(&tools).await {
+        if let Err(why) = wardrobe.fetch(&tools).await {
             log::say!(Level::Warning, "theme", "the chosen theme is not taken from this card: {why:?}");
         }
     }

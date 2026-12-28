@@ -9046,7 +9046,7 @@ pub mod oxi {
         pub technology: TagReadTechnology,
         /// Such as "mifare_classic_1k".
         pub kind: &'a str,
-        /// In hexadecimal, such as "04A1B2C3".
+        /// In hexadecimal, such as "04A1B2C3". A card of 125 kHz has up to twelve bytes.
         pub id: &'a str,
         /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own, such as a DESFire: `tag.contents` says which of those need a key.
         pub read: u32,
@@ -9063,7 +9063,7 @@ pub mod oxi {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, self.technology as u64);
             to.text(2, self.kind, 32);
-            to.text(3, self.id, 20);
+            to.text(3, self.id, 24);
             to.number(4, u64::from(self.read));
             to.number(5, u64::from(self.total));
             for item in self.missing.iter().take(8) {
@@ -9270,11 +9270,14 @@ pub mod oxi {
     pub struct TagUseResult {
         /// How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near.
         pub asked: u32,
+        /// Another key was at the reader too when this ended, so nobody got a number.
+        pub is_crowded: bool,
     }
 
     impl Write for TagUseResult {
         fn write(&self, to: &mut Writer<'_>) {
             to.number(1, u64::from(self.asked));
+            to.number(2, u64::from(self.is_crowded));
         }
     }
 

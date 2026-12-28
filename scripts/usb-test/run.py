@@ -3,7 +3,7 @@
 """Runs firmware/examples/usb_test.rs in the emulator, and plays the computer at the other end of its cable.
 
     cargo firmware --example usb_test
-    run.py target/thumbv7em-none-eabihf/release/examples/usb_test
+    run.py target/thumbv7em-none-eabihf/release/examples/usb_test [STEP...]
 
 It ends with 0 when every role was as Momentum's and did its work, and 1 when one did not. The emulator is the one of
 scripts/emulator/setup.sh, or the one that OXIFLIPPER_EMULATOR names.
@@ -50,10 +50,10 @@ def differing(found: dict[str, bytes], name: str) -> dict[str, tuple[str, str]]:
 class Flipper(Trial):
     """In the time of this computer, because the one that asks lives in it."""
 
-    def __init__(self, firmware: Path):
+    def __init__(self, firmware: Path, keys: dict[int, bytes] | None = None, card: Path | None = None):
         with socket.create_server(("127.0.0.1", 0)) as free:
             self.port = free.getsockname()[1]
-        super().__init__(firmware.absolute(), EMULATOR, "--usbip", str(self.port), counts=False)
+        super().__init__(firmware.absolute(), EMULATOR, "--usbip", str(self.port), counts=False, keys=keys, card=card)
 
     def cable(self, how: str) -> None:
         subprocess.run(self.launcher("usb", how), check=True, stdout=subprocess.DEVNULL)
@@ -106,10 +106,12 @@ def last_answer(computer: Computer, back: int, question: bytes, wanted: bytes) -
 
 
 def wait_until_gone(computer: Computer) -> None:
+    end = time.monotonic() + 20
     with suppress(OSError, Refused):
-        while True:
+        while time.monotonic() < end:
             computer.descriptor(1, length=18)
             time.sleep(0.02)
+        raise AssertionError("it is still there")
 
 
 def stays(computer: Computer) -> None:
@@ -359,7 +361,7 @@ def dropped_jobs(flipper: Flipper) -> None:
                 break
             seen.add(product)
             computer.configure()
-            while True:
+            while time.monotonic() < end:
                 computer.descriptor(1, length=18)
                 asked += 1
     print(f"     {asked} questions to {len(seen)} kinds of device", flush=True)
@@ -393,13 +395,14 @@ STEPS: dict[str, Callable[[Flipper], None]] = {
 }
 
 
-def main() -> int:
-    if len(sys.argv) != 2:
-        print(__doc__, file=sys.stderr)
+def trials[F: Flipper](steps: dict[str, Callable[[F], None]], help: str | None, start: Callable[[Path], F]) -> int:
+    if len(sys.argv) < 2:
+        print(help, file=sys.stderr)
         return 2
     held = True
-    for name, step in STEPS.items():
-        with Flipper(Path(sys.argv[1])) as flipper:
+    wanted = sys.argv[2:] or steps
+    for name, step in ((name, step) for name, step in steps.items() if name in wanted):
+        with start(Path(sys.argv[1])) as flipper:
             try:
                 step(flipper)
                 print(f"  ok  {name}, and the last job took {flipper.tells(b'm')} bytes", flush=True)
@@ -410,4 +413,4 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(trials(STEPS, __doc__, Flipper))

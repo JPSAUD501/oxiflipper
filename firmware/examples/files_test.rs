@@ -123,6 +123,8 @@ mod urgent;
 mod usb;
 #[path = "../src/voice.rs"]
 mod voice;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
@@ -221,7 +223,7 @@ fn main() -> ! {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     display: display::Wires,
     identity: Identity,
     keys: keys::Wires,
@@ -233,11 +235,16 @@ fn start() -> (SendSpawner, Parts) {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    let parts = Parts { shared, keeper, display: board.display, identity: board.identity, keys: board.keys };
+    let (card, display, keys) = (board.card, board.display, board.keys);
+    let parts = Parts { shared, card, display, identity: board.identity, keys };
     interrupt::LCD.set_priority(interrupts::TASKS);
     (EXECUTOR.start(interrupt::LCD), parts)
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
@@ -245,7 +252,8 @@ fn start() -> (SendSpawner, Parts) {
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, display, identity, keys } = parts;
+    let Parts { shared, card, display, identity, keys } = parts;
+    let keeper = keeper(card, shared);
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));

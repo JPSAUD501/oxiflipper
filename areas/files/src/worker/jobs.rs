@@ -3,10 +3,10 @@
 //! What takes long, or is only done for a program: copies, moves between the card and a disk image, archives, and the way
 //! back from the trash.
 
-use core::cell::Cell;
+use core::{cell::Cell, pin::pin};
 
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Files, Path, Stop, with_image};
+use oxiflipper_ports::{Files, Path, Stop};
 use oxiflipper_protocol::oxi::{OnTaken, ProblemCode};
 use oxiflipper_storage::Error;
 use oxiflipper_trash::{self as trash, Between, End, Watch, split};
@@ -39,7 +39,7 @@ impl Worker<'_> {
     /// The works of the third part. Nothing of it is done without a permit.
     pub async fn run_job(&self, work: &Work, permit: Option<&Permit>) -> Ending {
         let Some(permit) = permit else { return ending(Err(NOT_OURS)) };
-        ending(self.begin_job(work, permit).await)
+        ending(pin!(self.begin_job(work, permit)).await)
     }
 
     async fn begin_job(&self, work: &Work, permit: &Permit) -> Done {
@@ -51,11 +51,13 @@ impl Worker<'_> {
         let images = self.images_of(from, to).await?;
         let paths = (from.as_str(), to.as_str());
         images.blame(match work {
-            Work::Copy { parts, on_taken, .. } => self.copy(images, paths, &Ends::of(parts), *on_taken, permit).await,
-            Work::Move { parts, on_taken, merges, .. } => {
-                self.move_to(images, paths, &Ends::of(parts), (*on_taken, *merges), permit).await
+            Work::Copy { parts, on_taken, .. } => {
+                pin!(self.copy(images, paths, &Ends::of(parts), *on_taken, permit)).await
             }
-            _ => self.pack(images, paths.0, paths.1).await,
+            Work::Move { parts, on_taken, merges, .. } => {
+                pin!(self.move_to(images, paths, &Ends::of(parts), (*on_taken, *merges), permit)).await
+            }
+            _ => pin!(self.pack(images, paths.0, paths.1)).await,
         })
     }
 
@@ -70,17 +72,17 @@ impl Worker<'_> {
         if images.from == images.to {
             let paths = (from, to);
             let change = async |on: On<'_>, _: On<'_>| on.move_to(paths, parts, on_taken, merges, permit).await;
-            return self.with_both(images, change).await;
+            return pin!(self.with_both(images, change)).await;
         }
         if merges {
             return Err(Cut::Failed(ProblemCode::Unsupported));
         }
-        self.copy(images, (from, to), parts, on_taken, permit).await?;
+        pin!(self.copy(images, (from, to), parts, on_taken, permit)).await?;
         // The copy is whole, so to stop now would only leave both.
         let stop = Stop::new();
         let delete =
             async |on: On<'_>, _: On<'_>| on.delete(&mut on.files(), on.inside(from).as_str(), parts, &stop).await;
-        self.with_both(ImagesOf { to: images.from, ..images }, delete).await
+        pin!(self.with_both(ImagesOf { to: images.from, ..images }, delete)).await
     }
 
     /// The images that something comes from and goes to.
@@ -104,14 +106,12 @@ impl Worker<'_> {
         images: ImagesOf<'_>,
         work: impl AsyncFnOnce(On<'_>, On<'_>) -> Result<T, E>,
     ) -> Result<T, E> {
-        let outside = self.outside();
-        let Some(image) = images.from.or(images.to) else { return work(outside, outside).await };
-        with_image(self.images, Path::named(image)?, async |card| {
-            let inside = On { card, image: Some(image), ..outside };
-            let of = |image: Option<&str>| if image.is_some() { inside } else { outside };
-            work(of(images.from), of(images.to)).await
-        })
-        .await
+        let (outside, image) = (self.outside(), images.from.or(images.to));
+        let inside = self.open(image).await?;
+        let of = |image: Option<&str>| if image.is_some() { inside } else { outside };
+        let done = pin!(work(of(images.from), of(images.to))).await;
+        let closed = self.close(image).await;
+        done.and_then(|done| closed.map(|()| done).map_err(E::from))
     }
 
     async fn copy(
@@ -132,11 +132,11 @@ impl Worker<'_> {
             there.check_room(all.bytes).await?;
             Ok::<_, Cut>((to, is_folder, all.bytes))
         };
-        let (to, is_folder, bytes) = self.with_both(images, prepare).await?;
+        let (to, is_folder, bytes) = pin!(self.with_both(images, prepare)).await?;
         let copy = async |between: Between<'_, '_>, watch: Watch<'_>| {
             trash::copy(between, from, to.as_str(), parts, watch).await
         };
-        self.through(images, bytes, copy).await?;
+        pin!(self.through(images, bytes, copy)).await?;
         self.now_in(images.to, to.as_str(), is_folder).await;
         Ok(())
     }
@@ -196,9 +196,9 @@ impl Worker<'_> {
             there.check_room(all.bytes.saturating_add(heads)).await?;
             Ok::<_, Cut>(all)
         };
-        let all = self.with_both(images, prepare).await?;
+        let all = pin!(self.with_both(images, prepare)).await?;
         let pack = async |between: Between<'_, '_>, watch: Watch<'_>| trash::pack(between, from, to, watch).await;
-        self.through(images, all.bytes, pack).await?;
+        pin!(self.through(images, all.bytes, pack)).await?;
         self.tell.fact(Found::Count(all.files)).await;
         self.now_in(images.to, to, false).await;
         Ok(())

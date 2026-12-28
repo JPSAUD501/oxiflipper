@@ -159,9 +159,13 @@ impl Task {
             (_, ProblemCode::NotFound) => GONE,
             (_, ProblemCode::Exists) => Both("Name in use", "Nome em uso"),
             (_, ProblemCode::Protected) => Both("This file is protected", "Este arquivo está protegido"),
-            (_, ProblemCode::Busy) => Both("In use", "Em uso"),
+            (_, ProblemCode::Busy) => IN_USE,
             (Self::Unpack, ProblemCode::Invalid | ProblemCode::Damaged) => {
                 Both("The archive is damaged. Nothing has changed", "O pacote está com defeito. Nada mudou")
+            }
+            // The file, or the disk image that it is in.
+            (Self::Copy | Self::Move { .. } | Self::Pack, ProblemCode::Damaged) => {
+                Both("It is damaged. Nothing has changed", "Está com defeito. Nada mudou")
             }
             (Self::Copy | Self::Move { is_copy: true, .. } | Self::Unpack | Self::Pack, ProblemCode::Changed) => {
                 Both("This is another card. Nothing has changed", "Este é outro cartão. Nada mudou")
@@ -191,6 +195,7 @@ impl Task {
 }
 
 const LEFT_IN_TRASH: Both = Both("What is left is still in the trash", "O que sobrou segue na lixeira");
+pub const IN_USE: Both = Both("In use", "Em uso");
 pub const GONE: Both = Both("It is not there any more", "Não está mais lá");
 
 impl Job {

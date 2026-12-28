@@ -120,7 +120,7 @@ impl Work {
 pub(crate) enum Found {
     Infrared(area_infrared::Found),
     Rfid(area_rfid::Found),
-    Ibutton(contacts::Touched),
+    Ibutton(area_ibutton::Found),
     Subghz(area_subghz::Found),
     Nfc(nfc::Heard),
     /// The last one of each job that nobody stopped.
@@ -158,7 +158,7 @@ macro_rules! areas {
 areas! {
     Infrared: area_infrared::Work, area_infrared::Found;
     Rfid: area_rfid::Work, area_rfid::Found;
-    Ibutton: area_ibutton::Work, contacts::Touched;
+    Ibutton: area_ibutton::Work, area_ibutton::Found;
     Subghz: area_subghz::Work, area_subghz::Found;
     Nfc: Nfc, nfc::Heard;
 }

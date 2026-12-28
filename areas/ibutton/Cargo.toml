@@ -8,6 +8,7 @@ repository.workspace = true
 publish.workspace = true
 
 [dependencies]
+oxiflipper-app.workspace = true
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-ibutton = { path = "../../protocols/ibutton" }

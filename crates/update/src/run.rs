@@ -67,20 +67,26 @@ pub fn run<B: Blocks, F: Flash>(
     let mut end = finish(files.mount()).map_err(|error| Step::Package.problem(Reason::reading(error))).and_then(|_| {
         install(files, flash, &mut journal, device, folder, myself, work, &mut package, &mut thrown, &mut tell)
     });
+    let mut without_files = None;
     if let (Err(problem), State::Files(path)) = (end, *journal.state()) {
         // Only the files are missing. A card that is gone can come back, and then this goes on. One that is there would
         // fail at every start.
-        if finish(files.mount()).is_ok() {
-            _ = finish(remove(files, POINTER));
-            _ = journal.note(flash, State::Trying(path));
-        }
+        without_files = finish(files.mount()).is_ok().then_some(path);
         end = Ok(End::Ours(Some(problem)));
     }
-    // The update does not fail because nobody can be told how it went.
-    let (name, folder) =
-        package.as_ref().map_or(("", ""), |checked: &Checked| (&*checked.package.info, &*checked.folder));
-    _ = remember(files, name, folder, &end, thrown);
-    _ = store(files, UNTOLD, &[]);
+    if end != Ok(End::Ours(None)) {
+        // One that cannot be read has no name, and is still the one that was asked for.
+        let asked = if package.is_none() { named(files, folder).ok().flatten() } else { None };
+        let asked = asked.as_deref().and_then(split_path).map_or("", |(folder, _)| folder);
+        let (name, folder) =
+            package.as_ref().map_or(("", asked), |checked: &Checked| (&*checked.package.info, &*checked.folder));
+        // The update does not fail because nobody can be told how it went.
+        _ = remember(files, name, folder, &end, thrown);
+    }
+    if let Some(path) = without_files {
+        _ = finish(remove(files, POINTER));
+        _ = journal.note(flash, State::Trying(path));
+    }
     _ = finish(files.unmount());
     end
 }
@@ -156,6 +162,9 @@ fn install<B: Blocks, F: Flash>(
     }
     // Nobody is without the update because it has no pictures to show.
     _ = bring_pictures(files, checked, way, work.desk().input);
+    // All that is written on the card comes before the last note. After that the new firmware starts, also when the power
+    // goes now, and it has to find how it came.
+    _ = remember(files, &checked.package.info, &checked.folder, &Ok(End::Ours(None)), *thrown);
     _ = finish(remove(files, POINTER));
     // A package with files alone leaves the firmware as it was, which said long ago that it works.
     note(journal, flash, if checked.image.is_some() { State::Trying(path) } else { State::Settled })?;
@@ -483,5 +492,6 @@ fn remember<B: Blocks>(
         text.field("In the trash", &[&Digits::of(thrown)])
     };
     write().ok_or(Reason::CardWrite)?;
-    store(files, LAST, text.as_bytes())
+    store(files, LAST, text.as_bytes())?;
+    store(files, UNTOLD, &[])
 }

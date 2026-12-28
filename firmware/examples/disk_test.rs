@@ -162,7 +162,7 @@ struct CommandLine(&'static Bench);
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
 }
 
 #[interrupt]
@@ -185,15 +185,21 @@ fn start() {
     let board = Board::take();
     calendar::start(board.services.clock, board.services.saved);
     let shared: &Shared = defmt::unwrap!(singleton!(: Shared = board.shared));
-    let keeper: &card::Keeper = defmt::unwrap!(singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts { shared, keeper })));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(Parts { shared, card: board.card })));
+}
+
+/// Apart from the first task, as in the firmware.
+#[inline(never)]
+fn card_keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(singleton!(: card::Keeper = card::keeper(card.detect, shared)))
 }
 
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(parts: Parts) {
-    let Parts { shared, keeper } = parts;
+    let Parts { shared, card } = parts;
+    let keeper = card_keeper(card, shared);
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let arena: &Arena = defmt::unwrap!(singleton!(: Arena = defmt::unwrap!(Arena::take())));

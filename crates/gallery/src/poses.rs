@@ -249,6 +249,7 @@ pub const MOTIONS: &[Motion] = &[
     ("done", |gallery| gallery.show(Screen::Saved { about: About::Thing(BADGE), is_new: true }), 80),
     ("failed", |gallery| gallery.show(Screen::Moved), 80),
     ("wrong", |gallery| gallery.locked().press(&[Key::Back]).press(&[Key::Up; PASSCODE.len()]), 80),
+    ("hold", |gallery| gallery.show(Screen::Hold), 80),
     ("receiving", |gallery| gallery.show(Screen::Searching), 240),
     ("emitting", |gallery| gallery.show(Screen::Thing(BADGE)).press(&[Key::Ok]), 240),
     ("loading", |gallery| gallery.show(Screen::Checking), 240),
@@ -365,10 +366,14 @@ pub const EXTREMES: &[Extreme] = &[
             Fact::new(say(language, "Mode", "Modo"), say(language, "Automatic", "Automático")),
             Fact { sideways: true, ..Fact::new(say(language, "Fan", "Vento"), say(language, "High", "Forte")) },
         ];
-        let value =
-            Value {
-                number: "23°", facts: &facts, state: say(language, "Sent", "Enviado"), sends: true, pressed: None
-            };
+        let value = Value {
+            number: "23°",
+            facts: &facts,
+            state: say(language, "Sent", "Enviado"),
+            is_off: false,
+            sends: true,
+            pressed: None,
+        };
         let action = Some(Action::press(say(language, "Turn off", "Desligar")).sends());
         View { action, ..View::new(Name(say(language, "Bedroom AC", "Ar do quarto")), Content::Value(value)) }
             .draw(canvas);
@@ -521,6 +526,7 @@ pub const EXTREMES: &[Extreme] = &[
             number: "23°",
             facts: &facts,
             state: say(language, "Sent: off", "Enviado: desligar"),
+            is_off: true,
             sends: true,
             pressed: None,
         };
@@ -550,10 +556,14 @@ pub const EXTREMES: &[Extreme] = &[
     ("wide-fact", START, |canvas, language| {
         let mode = Fact::new(say(language, "Mode", "Modo"), say(language, "Dehumidify", "Aquecimento"));
         let facts = [Fact { sideways: true, ..mode }];
-        let value =
-            Value {
-                number: "23°", facts: &facts, state: say(language, "Sent", "Enviado"), sends: true, pressed: None
-            };
+        let value = Value {
+            number: "23°",
+            facts: &facts,
+            state: say(language, "Sent", "Enviado"),
+            is_off: false,
+            sends: true,
+            pressed: None,
+        };
         let action = Some(Action::press(say(language, "Turn off", "Desligar")).sends());
         View { action, ..View::new(Name(say(language, "Bedroom AC", "Ar do quarto")), Content::Value(value)) }
             .draw(canvas);
@@ -624,7 +634,14 @@ fn gate(canvas: &mut Canvas<'_>, language: Language, name: &str) {
 }
 
 fn air(canvas: &mut Canvas<'_>, language: Language, facts: &[Fact<'_>]) {
-    let value = Value { number: "23°", facts, state: say(language, "Sent", "Enviado"), sends: true, pressed: None };
+    let value = Value {
+        number: "23°",
+        facts,
+        state: say(language, "Sent", "Enviado"),
+        is_off: false,
+        sends: true,
+        pressed: None,
+    };
     let action = Some(Action::press(say(language, "More", "Mais")));
     View { action, ..View::new(Name(say(language, "Bedroom AC", "Ar do quarto")), Content::Value(value)) }.draw(canvas);
 }

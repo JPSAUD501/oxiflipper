@@ -12,9 +12,9 @@ use oxiflipper_ui::{Around, At, Both, Change, Choice, Ending, Route, Shown, Sigh
 use crate::{
     Done, Found, Half, InHand, Kind, Options, Recording, Rfid, Stem, Ways, Work, bytes_of,
     card::{numbers, with_number, wrong},
-    digits_of,
     rest::Does,
     screen::{Hand, Place, Screen, Then},
+    typed_in_hex,
 };
 
 mod asked;
@@ -45,7 +45,7 @@ impl Does for Tools {
             "tools" => Place::Doors(Doors::Tools, row),
             "new" => Place::Doors(Doors::New, row),
             "unlock.list" => Place::Doors(Doors::Unlock, row),
-            "add.type" => types(around.options.kind),
+            "add.type" => Place::types(around.options.kind),
             "recordings" => Place::Recordings(row),
             _ => return None,
         });
@@ -100,8 +100,8 @@ impl Rfid {
         let Some(draft) = self.draft else { return Change::Stay.into() };
         let rows = numbers(&draft).count();
         if let Some(number) = numbers(&draft).nth(selected) {
-            if number.is_hex {
-                return self.open_screen(digits_of(number.text().as_str(), Some(selected)));
+            if number.hex.is_some() {
+                return self.open_screen(typed_in_hex(number.shown().as_str(), Some(selected)));
             }
             let digits = decimal(number.most).count();
             let text = Line::from_format(format_args!("{:0digits$}", number.value));
@@ -135,7 +135,7 @@ impl Rfid {
                     Some(("rfid.new", _)) => self.go(Place::Doors(Doors::New, 0)),
                     Some(("rfid.unlock.list", _)) => self.go(Place::Doors(Doors::Unlock, 0)),
                     Some(("rfid.recordings", _)) => self.go(Place::Recordings(0)),
-                    Some(("rfid.add.type", _)) => self.go(types(around.options.kind)),
+                    Some(("rfid.add.type", _)) => self.go(Place::types(around.options.kind)),
                     Some(("rfid.unlock.ready", _)) => {
                         self.old = None;
                         self.go(Place::UnlockReady)
@@ -194,11 +194,11 @@ impl Rfid {
     fn touch_tools(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         self.is_touched(touch, around);
         // Whoever types has a Back of their own.
-        if let Screen::Bytes { keyboard, at } = &mut self.screen {
+        if let Screen::Bytes { keyboard, of } = &mut self.screen {
             return match keyboard.touch(touch, is_ok, around.settings().turn, around.now) {
                 Typing::Going => Change::Moved.into(),
                 Typing::Left => self.back(),
-                Typing::Saved if let Some(at) = *at => {
+                Typing::Saved if let Some(at) = *of => {
                     let number = u64::from_str_radix(keyboard.text(), 16).ok();
                     let card = self.draft.zip(number).and_then(|(card, number)| with_number(&card, at, number));
                     self.take_draft(card, at)
@@ -235,6 +235,10 @@ impl Rfid {
                         self.hand = Hand::Recording(recording);
                         self.turn(Place::Recording(0))
                     }
+                },
+                Screen::NoCard => match self.hand.recording().and_then(Recording::half) {
+                    Some(half) => self.open_screen(Screen::Sending { half, skips: false }),
+                    None => Change::Stay.into(),
                 },
                 Screen::Recorded { problem: Some(_) } => {
                     self.screen = Screen::Record { names: self.names, percent: 0 };
@@ -360,11 +364,6 @@ impl Rfid {
     }
 }
 
-/// The list of types, on this one.
-fn types(kind: Kind) -> Place {
-    Place::Types(Kind::ALL.iter().position(|other| *other == kind).unwrap_or(0))
-}
-
 /// The digits of a number, one by one.
 fn decimal(number: u64) -> impl Iterator<Item = u64> {
     core::iter::successors(Some(number), |left| Some(left / 10).filter(|left| *left > 0))
@@ -389,9 +388,9 @@ fn recording_menu(recording: &Recording) -> Menus<Plays> {
     use oxiflipper_tags::Extra;
 
     const FIRST: Extra<Plays> =
-        Extra { words: Both("Send 1", "Enviar 1"), note: "", sends: true, does: Plays::Send(Half::First) };
+        Extra { words: Both("Send ASK", "Enviar ASK"), note: "", sends: true, does: Plays::Send(Half::First) };
     const SECOND: Extra<Plays> =
-        Extra { words: Both("Send 2", "Enviar 2"), note: "", sends: true, does: Plays::Send(Half::Second) };
+        Extra { words: Both("Send PSK", "Enviar PSK"), note: "", sends: true, does: Plays::Send(Half::Second) };
     const WHICH: Extra<Plays> =
         Extra { words: Both("Which card?", "Qual cartão?"), note: "", sends: false, does: Plays::WhichCard };
     let extra: &'static [Extra<Plays>] = match recording.has {

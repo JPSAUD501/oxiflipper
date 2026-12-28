@@ -45,7 +45,7 @@ pub enum Work {
     /// What the libraries that come with the firmware call this code: [`Found::Name`]. Those for this kind of remote come
     /// first.
     Name { kind: Kind, message: Message },
-    /// Whether something was learned and not saved: [`Found::Waits`].
+    /// Counts what was learned and not saved: [`Found::Waits`].
     Waits,
     /// Whether there is a module on pin 2: [`Found::Module`].
     Module,
@@ -418,8 +418,8 @@ pub enum Found {
     Name(Line),
     /// The device that the signals from here on are of, as a library says it. Empty when it does not.
     Model(Line),
-    /// Something was learned and not saved.
-    Waits,
+    /// So many buttons were learned and not saved.
+    Waits(usize),
     /// Whether there is a module on pin 2. Without one, what looked for it sends from the inside.
     Module(bool),
     /// What has pin 2, in its own words, when that is why the work is about to fail.
@@ -526,6 +526,8 @@ pub enum Reason {
     PinInUse,
     /// The 5 V of the module did not start.
     NoPower(Fault),
+    /// The receiver did not start, or stopped.
+    NoEar,
     /// Nobody said why.
     Unsaid,
 }
@@ -533,7 +535,7 @@ pub enum Reason {
 impl Reason {
     pub const fn code(self) -> ProblemCode {
         match self {
-            Self::Late | Self::NoPower(_) | Self::Unsaid => ProblemCode::Failed,
+            Self::Late | Self::NoPower(_) | Self::NoEar | Self::Unsaid => ProblemCode::Failed,
             Self::NotInfrared | Self::Newer => ProblemCode::Unsupported,
             Self::Damaged | Self::NotSendable | Self::TooLong => ProblemCode::Damaged,
             Self::Gone => ProblemCode::NotFound,

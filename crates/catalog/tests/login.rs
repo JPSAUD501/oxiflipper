@@ -83,7 +83,6 @@ async fn work(room: &Room) {
                     files,
                     chip: &mut chip,
                     clock,
-                    random: &room.device.random,
                     hid: &mut hid,
                     asking: &room.asking,
                 };
@@ -212,7 +211,7 @@ impl<'r> Stage<'r> {
         room.device.cable.plug_in();
         let mut stage = Self::new(room);
         stage.press(Key::Ok);
-        assert_eq!(stage.sees(), "login");
+        stage.finds("Ready");
         stage.connect();
         stage
     }
@@ -250,6 +249,12 @@ impl<'r> Stage<'r> {
 
     fn sees(&mut self) -> String {
         self.device.screen()
+    }
+
+    /// The computer that is at the cable finds the key, or there is none.
+    fn finds(&mut self, words: &str) {
+        self.wait(1000);
+        assert!(self.sees() == "login" && self.reads().contains(words), "{}", self.reads());
     }
 
     /// What `login.read` says, and who asks.
@@ -373,8 +378,7 @@ fn a_new_key_is_made_added_to_a_site_and_logs_in_there() {
     assert!(room.device.card.file(KEY).is_some() && room.chip.borrow().own.is_some() && room.device.cable.is_key());
     assert!(stage.reads().contains("Plug in the cable"));
     room.device.cable.plug_in();
-    stage.wait(100);
-    assert!(stage.reads().contains("Ready"));
+    stage.finds("Ready");
 
     stage.connect();
     stage.insist(&register(GITHUB), 400);
@@ -470,10 +474,47 @@ fn a_cable_that_comes_out_takes_the_question_with_it() {
     stage.wait(100);
     assert_eq!(stage.sees(), "login.lost");
     room.device.cable.plug_in();
-    stage.wait(100);
-    assert_eq!(stage.sees(), "login");
+    stage.finds("Ready");
     stage.connect();
     assert_eq!(stage.ask(&register(GITHUB)).0, ASK_AGAIN);
+
+    // It is in again before anybody looked. The program that asked is of the computer before.
+    stage.wait(500);
+    room.device.cable.pull_out();
+    room.device.cable.plug_in();
+    stage.wait(100);
+    assert_eq!(stage.sees(), "login.lost");
+    stage.finds("Ready");
+}
+
+#[test]
+fn a_program_that_left_before_its_answer_did_not_log_in() {
+    let room = Room::new();
+    let mut stage = Stage::ready(&room);
+    stage.insist(&register(GITHUB), 1000);
+    stage.press(Key::Ok);
+    room.device.cable.set_deaf(true);
+    stage.send(stage.world.channel, 0x03, &register(GITHUB));
+    stage.wait(2000);
+    assert_eq!(stage.sees(), "login.expired");
+    room.device.cable.set_deaf(false);
+    stage.connect();
+    assert_eq!(stage.ask(&register(GITHUB)).0, ASK_AGAIN);
+}
+
+#[test]
+fn somebody_else_who_gets_the_cable_ends_it_with_their_name() {
+    let room = Room::new();
+    let mut stage = Stage::ready(&room);
+    stage.insist(&register(GITHUB), 1000);
+    room.device.cable.take_over("Keyboard");
+    stage.wait(100);
+    assert!(stage.sees() == "login.taken" && stage.reads().contains("Keyboard"));
+    assert!(room.jobs.front().is_none() && !room.device.cable.is_key());
+    stage.wait(1000);
+    stage.press(Key::Down);
+    stage.press(Key::Ok);
+    stage.finds("Ready");
 }
 
 #[test]
@@ -531,7 +572,7 @@ fn a_key_that_does_not_open_is_never_lost_without_a_yes() {
     assert!(room.device.card.file(KEY) == before && room.chip.borrow().own.is_none());
 
     stage.press(Key::Ok);
-    assert_eq!(stage.sees(), "login");
+    stage.finds("Ready");
     assert_eq!(room.device.card.file("u2f/key.u2f.old"), before);
     assert!(room.device.card.file(KEY) != before);
     stage.connect();
@@ -554,7 +595,8 @@ fn whoever_uses_the_cable_keeps_it_until_the_person_says_so() {
     stage.wait(1000);
     stage.press(Key::Down);
     stage.press(Key::Ok);
-    assert!(stage.sees() == "login" && room.device.cable.is_key() && !room.device.cable.has_user());
+    stage.finds("Ready");
+    assert!(room.device.cable.is_key() && !room.device.cable.has_user());
 }
 
 #[test]
@@ -581,8 +623,8 @@ fn a_program_opens_it_and_never_says_yes_there() {
     stage.world.jobs += 1;
     let order = stage.device.ask(stage.world.jobs, &Request::LoginOpen, None).expect("it opens");
     start(&room, order);
-    stage.wait(100);
-    assert!(stage.sees() == "login" && room.device.cable.is_key());
+    stage.finds("Ready");
+    assert!(room.device.cable.is_key());
     assert_eq!(stage.state(), (LoginResultState::Ready, String::new()));
 
     stage.connect();

@@ -29,8 +29,16 @@ embassy-time-driver.workspace = true
 embassy-time-queue-utils.workspace = true
 embedded-hal = "1.0.0"
 embedded-hal-async = "1.0.0"
+oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
+oxiflipper-archive.workspace = true
+oxiflipper-area-files = { path = "../areas/files" }
+oxiflipper-area-infrared = { path = "../areas/infrared" }
+oxiflipper-area-login = { path = "../areas/login" }
+oxiflipper-area-look = { path = "../areas/look" }
 oxiflipper-area-nfc = { path = "../areas/nfc" }
+oxiflipper-area-rfid = { path = "../areas/rfid" }
+oxiflipper-area-update = { path = "../areas/update" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
 oxiflipper-calls.workspace = true
@@ -44,6 +52,7 @@ oxiflipper-device.workspace = true
 oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-files.workspace = true
+oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-foreman.workspace = true
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
@@ -53,6 +62,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
+oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
@@ -82,6 +92,7 @@ embedded-hal = "1.0.0"
 heapless = "0.9.4"
 oxiflipper-area-badusb = { path = "../areas/badusb" }
 oxiflipper-area-home = { path = "../areas/home" }
+oxiflipper-area-ibutton = { path = "../areas/ibutton" }
 oxiflipper-area-pins = { path = "../areas/pins" }
 oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
@@ -91,7 +102,6 @@ oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-ears.workspace = true
 oxiflipper-files.workspace = true
-oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-hash.workspace = true
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }

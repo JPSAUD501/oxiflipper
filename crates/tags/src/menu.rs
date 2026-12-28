@@ -46,20 +46,21 @@ pub enum Chosen<D> {
     Delete,
 }
 
-/// The rows of a menu. The area's own come first, and Delete is the last.
+/// The rows of a menu. The area's own come first, and what takes it away is the last.
 pub struct Menus<D: 'static> {
     menu: Menu,
     extra: &'static [Extra<D>],
+    last: Option<Extra<D>>,
 }
 
 impl<D: Copy> Menus<D> {
     pub fn of<T: Tag<Does = D>>(tag: &T, menu: Menu) -> Self {
-        Self::new(menu, tag.rows(menu))
+        Self { last: tag.last_row(menu), ..Self::new(menu, tag.rows(menu)) }
     }
 
     /// For a thing that is no tag, such as a recording of one.
     pub const fn new(menu: Menu, extra: &'static [Extra<D>]) -> Self {
-        Self { menu, extra }
+        Self { menu, extra, last: None }
     }
 
     fn shared(&self, row: usize) -> Option<(Both, Chosen<D>)> {
@@ -83,10 +84,16 @@ impl<D: Copy> Menus<D> {
                 Menu::Saved => 4,
                 Menu::File => 5,
             }
+            + self.last.is_some() as usize
+    }
+
+    /// The one of the area that is there.
+    fn extra(&self, row: usize) -> Option<&Extra<D>> {
+        self.extra.get(row).or(self.last.as_ref().filter(|_| row + 1 == self.count()))
     }
 
     pub fn at(&self, row: usize) -> Option<Chosen<D>> {
-        match self.extra.get(row) {
+        match self.extra(row) {
             Some(extra) => Some(Chosen::Area(extra.does)),
             None => self.shared(row).map(|(_, chosen)| chosen),
         }
@@ -103,7 +110,7 @@ impl<D: Copy> Menus<D> {
     ) {
         let open = Action::press(common::OPEN.of(language));
         let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-            if let Some(extra) = self.extra.get(at) {
+            if let Some(extra) = self.extra(at) {
                 let note = if extra.note.is_empty() { Detail::None } else { Detail::Text(extra.note.into()) };
                 let send = Action::press(common::SEND.of(language)).sends();
                 let action = if extra.sends { send } else { open };

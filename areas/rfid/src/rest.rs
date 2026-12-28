@@ -81,7 +81,7 @@ impl<P: Does + Sync> Door<Rfid> for Rest<P> {
     }
 
     fn is_unsaved(&self, area: &Rfid) -> bool {
-        area.is_only_here() || self.0.is_typing(area)
+        area.waiting.is_only_here() || self.0.is_typing(area)
     }
 
     fn found<'a>(&self, area: &'a Rfid) -> JobFound<'a> {

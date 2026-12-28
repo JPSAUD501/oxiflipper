@@ -123,7 +123,7 @@ pub const REMOTES: [Place; 11] = [
 /// What ends the lists of remotes and of cards: more to do with them, without one that is saved.
 pub const TOOLS: [Place; 2] = [
     place("infrared.universal", Both("Universal", "Universal"), Icon::Remote),
-    place("rfid.tools", Both("Card tools", "Mais usos"), Icon::Tools),
+    place("rfid.tools", Both("Card tools", "Mais para cartões"), Icon::Tools),
 ];
 
 /// All of them, in the order in which a person looks for them.

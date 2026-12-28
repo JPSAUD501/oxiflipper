@@ -4,9 +4,9 @@ use core::ops::Range;
 
 use oxiflipper_design::{
     Action, Animation, Axis, Bytes, Canvas, Content, Detail, Details, Dial, Dialing, Drawing, Face, Fact, Found, Frame,
-    Graph, Grown, HEIGHT, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture, Portrait,
-    Progress, Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value, View,
-    WIDTH, within,
+    Graph, Grown, HEIGHT, Hold, Icon, Journey, LINE, Label, List, Marks, Message, Moment, Name, Pad, Page, Picture,
+    Portrait, Progress, Question, ROW, Reached, Reading, Row, Scroll, Side, SideDoes, Tabs, Takes, Text, Turn, Value,
+    View, WIDTH, within,
 };
 
 use crate::VERSION;
@@ -26,7 +26,7 @@ const MOST_ROWS: usize = WIDTH / ROW as usize;
 const PICTURE: usize = WIDTH * HEIGHT / 8;
 
 /// The place of an icon here is its number, so a new one goes to the end.
-pub(crate) const ICONS: [Icon; 57] = [
+pub(crate) const ICONS: [Icon; 59] = [
     Icon::Star,
     Icon::Read,
     Icon::All,
@@ -84,10 +84,12 @@ pub(crate) const ICONS: [Icon; 57] = [
     Icon::File,
     Icon::Disk,
     Icon::App,
+    Icon::Fan,
+    Icon::Projector,
 ];
 /// How many of them each version has, from the first on. An older firmware does not know an icon that came later, so it has
 /// to know that the app is too new for it.
-pub(crate) const ICONS_OF: [usize; VERSION as usize] = [57];
+pub(crate) const ICONS_OF: [usize; VERSION as usize] = [59];
 const _: () = {
     assert!(ICONS.len() == Icon::ALL.len(), "a new icon goes to the end of `ICONS` too");
     assert!(ICONS.len() == ICONS_OF[ICONS_OF.len() - 1], "a new icon is a new version of the calls");
@@ -110,6 +112,7 @@ crosses_as!(Progress { 0 => Known(percent), 1 => Paused(percent), 2 => Unknown, 
 crosses_as!(Grown { 0 => Calf, 1 => Adult, 2 => Old });
 crosses_as!(Face { 0 => Happy, 1 => Calm, 2 => Angry });
 crosses_whole!(Portrait { grown, face });
+crosses_as!(Hold { 0 => Card, 1 => Reader, 2 => Key, 3 => KeyReader });
 crosses_whole!(Journey<'a> { heading, body, percent });
 crosses_whole!(Fact<'a> { name, value, sideways });
 crosses_whole!(Graph<'a> { number, unit, samples, threshold, marks });
@@ -233,6 +236,7 @@ impl<'a> Crosses<'a> for Side<'a> {
             SideDoes::Shows => 2,
             SideDoes::Holds => 3,
         });
+        to.put(self.is_bare());
         to.put(self.words());
     }
 
@@ -244,7 +248,8 @@ impl<'a> Crosses<'a> for Side<'a> {
             3 => Self::held,
             _ => return Err(Bad),
         };
-        Ok(side(from.take()?))
+        let (is_bare, words) = (from.take()?, from.take()?);
+        Ok(if is_bare { side(words).bare() } else { side(words) })
     }
 }
 
@@ -317,6 +322,14 @@ fn put_message(to: &mut Writer<'_>, message: &Message<'_>) {
             to.put::<u8>(8);
             to.put(portrait);
         }
+        Picture::Hold(hold) => {
+            to.put::<u8>(9);
+            to.put(hold);
+        }
+        Picture::Holding(hold) => {
+            to.put::<u8>(10);
+            to.put(hold);
+        }
     }
     to.put(message.heading);
     to.put(message.body);
@@ -345,6 +358,8 @@ enum Shown<'a> {
     Pins(usize),
     Moving(Animation<'a>),
     Portrait(Portrait),
+    Hold(Hold),
+    Holding(Hold),
 }
 
 impl<'a> Told<'a> {
@@ -360,6 +375,8 @@ impl<'a> Told<'a> {
             6 => Shown::Pins(from.many(&mut pins)?.len()),
             7 => Shown::Moving(from.take()?),
             8 => Shown::Portrait(from.take()?),
+            9 => Shown::Hold(from.take()?),
+            10 => Shown::Holding(from.take()?),
             _ => return Err(Bad),
         };
         Ok(Self { picture, pins, heading: from.take()?, body: from.take()?, progress: from.take()? })
@@ -376,6 +393,8 @@ impl<'a> Told<'a> {
             Shown::Pins(count) => Picture::Pins(&self.pins[..*count]),
             Shown::Moving(animation) => Picture::Moving(*animation),
             Shown::Portrait(portrait) => Picture::Portrait(*portrait),
+            Shown::Hold(hold) => Picture::Hold(*hold),
+            Shown::Holding(hold) => Picture::Holding(*hold),
         };
         Message { picture, heading: self.heading, body: self.body, progress: self.progress }
     }
@@ -582,9 +601,10 @@ pub(crate) fn put_view(to: &mut Writer<'_>, view: &View<'_>, turn: Turn, now: u3
             to.many(actions, MOST_ACTIONS);
         }
         Content::Pad(pad) => to.put(pad),
-        Content::Value(Value { number, facts, state, sends, pressed }) => {
+        Content::Value(Value { number, facts, state, is_off, sends, pressed }) => {
             to.put(number);
             to.put(state);
+            to.put(is_off);
             to.put(sends);
             to.put(pressed);
             to.many(facts, MOST_FACTS);
@@ -696,10 +716,11 @@ pub fn show(bytes: &[u8], scroll: &Scroll, show: &mut dyn FnMut(&View<'_>)) -> R
             show(from, Content::Pad(pad))
         }
         9 => apart(|| {
-            let (number, state, sends, pressed) = (from.take()?, from.take()?, from.take()?, from.take()?);
+            let (number, state, is_off) = (from.take()?, from.take()?, from.take()?);
+            let (sends, pressed) = (from.take()?, from.take()?);
             let mut facts = [Fact::new("", ""); MOST_FACTS];
             let facts = from.many(&mut facts)?;
-            show(from, Content::Value(Value { number, facts, state, sends, pressed }))
+            show(from, Content::Value(Value { number, facts, state, is_off, sends, pressed }))
         }),
         10 => apart(|| {
             let (text, mut words) = (from.take()?, [""; DIAL_WORDS]);

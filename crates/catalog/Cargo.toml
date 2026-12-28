@@ -49,6 +49,7 @@ oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
+oxiflipper-archive.workspace = true
 # The tests go over what is only begun, too.
 oxiflipper-catalog = { path = ".", features = ["begun"] }
 oxiflipper-choices.workspace = true
@@ -65,7 +66,7 @@ oxiflipper-libraries = { path = "../../tools/libraries" }
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-packages.workspace = true
-oxiflipper-packs = { path = "../packs" }
+oxiflipper-packs.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true
@@ -74,6 +75,7 @@ oxiflipper-shortcuts.workspace = true
 oxiflipper-signal.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-theme.workspace = true
 oxiflipper-trash = { path = "../trash" }
 oxiflipper-type4 = { path = "../../protocols/type4" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }

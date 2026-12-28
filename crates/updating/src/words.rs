@@ -26,6 +26,8 @@ pub const fn doing(step: Step) -> Both {
         Step::Compare => Both("Checking the firmware", "Conferindo o firmware"),
         Step::Clean => Both("Tidying the SD card", "Arrumando o cartão SD"),
         Step::Files => Both("Putting in the files", "Pondo os arquivos"),
+        // The new firmware does it, and has screens of its own.
+        Step::Restore => STARTING,
     }
 }
 
@@ -41,6 +43,7 @@ pub const fn step(step: Step) -> Both {
         Step::Compare => Both("Read it back", "Ler o que escreveu"),
         Step::Clean => Both("Tidy the SD card", "Arrumar o cartão SD"),
         Step::Files => Both("Put in the new files", "Pôr os arquivos novos"),
+        Step::Restore => Both("Find the settings", "Achar os ajustes"),
     }
 }
 

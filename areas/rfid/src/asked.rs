@@ -29,7 +29,7 @@ impl Rfid {
             _ => false,
         };
         let is_read = matches!(self.asked, None | Some(Operation::TagRead | Operation::TagFacts | Operation::TagSave));
-        is_about_it && is_read && self.waits()
+        is_about_it && is_read && self.hand.card().is_some_and(|hand| hand.path.is_none())
     }
 
     /// Goes on with that card.
@@ -125,7 +125,7 @@ impl Rfid {
             Some(Operation::TagEdit) => self.facts_result().map_or(JobFound::Unknown, JobFound::TagEdit),
             Some(Operation::TagUse) => {
                 let felt = if let Done::Used { felt } = self.done { felt } else { 0 };
-                JobFound::TagUse(TagUseResult { asked: felt })
+                JobFound::TagUse(TagUseResult { is_crowded: false, asked: felt })
             }
             _ => JobFound::Unknown,
         }

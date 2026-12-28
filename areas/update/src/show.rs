@@ -6,16 +6,16 @@ use oxiflipper_design::{
     Action, Content, Detail, Details, Fact, Icon, Journey, Line, List, Message, Name, Page, Picture, Progress,
     Question, Row, Text, View,
 };
+use oxiflipper_packages::{Last, Outcome, Package, RadioStack};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Both, Language, NoOptions, Shown, Sight,
     words::{card, common},
 };
-use oxiflipper_update::Reason;
+use oxiflipper_update::{Reason, Step};
 
 use crate::{
-    Before, BeforeNews, COPIED, COPY, Group, Item, Last, Names, Outcome, Package, Recovery, Screen, Trouble, Update,
-    packages,
+    Before, BeforeNews, COPIED, COPY, Group, Item, Names, Recovery, Screen, Trouble, Update, packages,
     words::{self, *},
 };
 
@@ -89,6 +89,9 @@ impl Update {
                 let in_trash = words::in_trash(thrown, language);
                 let body = match thrown {
                     _ if is_without => say(NO_FILES),
+                    _ if last.and_then(|last| last.problem).is_some_and(|problem| problem.step == Step::Restore) => {
+                        say(SETTINGS_LOST)
+                    }
                     0 => say(AS_BEFORE),
                     _ => in_trash.as_str(),
                 };
@@ -225,7 +228,9 @@ impl Update {
             }
             Screen::Bluetooth => {
                 let action = Some(Action::press(say(INSTALL)).commits());
-                let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, say(OTHER_BLUETOOTH));
+                let is_known = matches!(package, Some(Package { radio: RadioStack::Stays { there: Some(_), .. }, .. }));
+                let body = say(if is_known { OTHER_BLUETOOTH } else { UNKNOWN_BLUETOOTH });
+                let view = view(Picture::Icon(Icon::Bluetooth), BLUETOOTH, body);
                 to.view("bluetooth", &View { action, ..view });
             }
             Screen::Options => {
@@ -248,9 +253,15 @@ impl Update {
                     Reason::CardRead | Reason::CardWrite => (card::NOT_READ, say(card::TRY_ANOTHER)),
                     _ => (DAMAGED, say(COPY_AGAIN)),
                 };
-                let content = message(Picture::Icon(Icon::Warning), say(heading), body);
+                let body = words::and_battery(body, self.is_battery_low(), language);
+                let content = message(Picture::Icon(Icon::Warning), say(heading), body.as_str());
                 let action = trash.map(|_| Action::press(say(TRASH)));
                 to.view("refused", &View { action, more: Some(say(common::DETAILS)), ..View::new(title, content) });
+            }
+            Screen::NoUpdater => {
+                let body = words::and_battery(say(PUT_OURS_BESIDE), self.is_battery_low(), language);
+                let content = message(Picture::Icon(Icon::Warning), say(NO_UPDATER), body.as_str());
+                to.view("no-updater", &View::new(title, content));
             }
             Screen::Check { percent } | Screen::Copy { percent, .. } => {
                 let (name, heading) =
@@ -416,8 +427,13 @@ impl Update {
             (None, None) => ("", ""),
         };
         let reason = words::reason(&trouble.problem, TARGET, language);
-        let radios = self.chosen.as_ref().and_then(|package| package.radios);
-        let radios = radios.map_or_else(Line::default, |radios| words::radios(radios.there, radios.brings, language));
+        let radios = match self.chosen.as_ref().map(|package| package.radio) {
+            Some(RadioStack::Stays { there, brings }) => words::radios(there, brings, language),
+            Some(RadioStack::AsItIs) | None => Line::default(),
+        };
+        let battery = self.against.and_then(|against| against.battery);
+        let battery = battery.map_or_else(Line::default, |percent| words::too_low(percent, language));
+        let has_other_options = self.chosen.as_ref().is_some_and(|package| package.has_other_options);
         let mut facts = Facts::new(language);
         facts.add(STEP, words::step(trouble.problem.step).of(language));
         facts.add(REASON, reason.as_str());
@@ -425,6 +441,8 @@ impl Update {
         facts.add(FOLDER, folder);
         facts.add(MADE_BY, UNKNOWN.of(language));
         facts.add(BLUETOOTH_PART, radios.as_str());
+        facts.add(CHIP_OPTIONS, if has_other_options { SETTINGS_STAY.of(language) } else { "" });
+        facts.add(BATTERY_PART, battery.as_str());
         let content = Content::Details(Details { facts: facts.all(), scroll });
         if name.is_empty() {
             to.view("problem", &View::new(common::DETAILS.of(language), content));

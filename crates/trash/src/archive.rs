@@ -5,9 +5,9 @@
 
 use core::ops::Range;
 
+use oxiflipper_archive::{Unpacker, WINDOW};
 use oxiflipper_ports::{Files, Path, ROOM, Saving, Stop};
 use oxiflipper_storage::{Error, File};
-use oxiflipper_update::{Unpacker, Workspace};
 
 use crate::copy::{End, PIECE};
 
@@ -65,7 +65,7 @@ pub(crate) struct Archive<'w> {
 }
 
 struct Packed<'w> {
-    space: &'w mut Workspace,
+    window: &'w mut [u8; WINDOW],
     unpacker: Unpacker,
     /// What was read of the file, and which part of that is not unpacked yet.
     input: [u8; ROOM],
@@ -75,19 +75,22 @@ struct Packed<'w> {
     /// The part of the window that nobody took yet, and its place in the archive.
     ready: Range<usize>,
     at: u64,
+    /// Where in the window the next bytes come out. They go around in it.
+    next: usize,
 }
 
 impl<'w> Archive<'w> {
-    pub async fn open(files: &mut Files<'_>, path: &str, space: &'w mut Workspace) -> Result<Self, Error> {
+    pub async fn open(files: &mut Files<'_>, path: &str, window: &'w mut [u8; WINDOW]) -> Result<Self, Error> {
         let file = files.open(Path::named(path)?).await?;
         let packed = PACKED.into_iter().find(|end| has_end(path, end)).map(|end| Packed {
-            space,
+            window,
             unpacker: Unpacker::new(end),
             input: [0; ROOM],
             left: 0..0,
             read: 0,
             ready: 0..0,
             at: 0,
+            next: 0,
         });
         Ok(Self { file, packed })
     }
@@ -107,7 +110,7 @@ impl<'w> Archive<'w> {
                 break;
             }
             let length = part.len();
-            into[count..count + length].copy_from_slice(&packed.space.window()[part]);
+            into[count..count + length].copy_from_slice(&packed.window[part]);
             count += length;
         }
         Ok(count)
@@ -129,7 +132,7 @@ impl<'w> Archive<'w> {
             return Err(Error::Corrupt);
         }
         let end = range.start + part.len() as u64;
-        saving.write(&packed.space.window()[part]).await?;
+        saving.write(&packed.window[part]).await?;
         Ok(end)
     }
 
@@ -178,7 +181,9 @@ impl Packed<'_> {
     async fn fill(&mut self, by: &mut impl Reads, file: &mut File) -> Result<bool, Error> {
         while self.ready.is_empty() {
             let mut input = &self.input[self.left.clone()];
-            self.ready = self.space.unpack_part(&mut self.unpacker, &mut input).map_err(|_| Error::Corrupt)?;
+            let count = self.unpacker.next(&mut input, self.window).map_err(|_| Error::Corrupt)?.len();
+            self.ready = self.next..self.next + count;
+            self.next = self.ready.end % WINDOW;
             self.left.start = self.left.end - input.len();
             if self.ready.is_empty() {
                 let count = by.read(file, self.read, &mut self.input).await?;

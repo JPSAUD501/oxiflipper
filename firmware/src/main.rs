@@ -64,6 +64,7 @@ mod urgent;
 #[expect(dead_code, reason = "no command line, script, security key or disk yet")]
 mod usb;
 mod voice;
+mod wait_room;
 mod watch;
 
 #[cortex_m_rt::entry]

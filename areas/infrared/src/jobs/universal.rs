@@ -13,7 +13,7 @@ use oxiflipper_ui::Ending;
 use super::{
     FNV, Failure, OTHER, Ports, Result, buttons, digest, ending, go_out, kind,
     library::{Shelf, Signals},
-    next, path_of, play,
+    next, path_of,
 };
 use crate::{
     ASSETS, Found, Held, Reason,
@@ -243,7 +243,7 @@ pub(super) async fn go_through(
         let is_toggled = held.toggle();
         // One that is broken is not a reason to leave the others out.
         if let Some(signal) = entry.kept.ok().and_then(|kept| kept.signal(held)) {
-            play(&mut lit.sender, &signal, is_toggled, &mut || false).await?;
+            lit.play(&signal, is_toggled, &mut || false, tell).await?;
         }
         if !stop.is_wanted() {
             return Err(Failure::Stopped);

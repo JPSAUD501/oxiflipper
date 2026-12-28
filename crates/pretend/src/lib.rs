@@ -44,6 +44,7 @@ mod packets;
 mod parts;
 mod radio;
 mod tasks;
+mod theme;
 mod things;
 
 pub use air::{Ear, Emitter, Play};
@@ -65,6 +66,7 @@ pub use near::Near;
 pub use parts::Parts;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
+pub use theme::{ThemePages, ThemeShop};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
@@ -94,17 +96,22 @@ pub struct Device {
     pub backlight: Backlight,
     pub speaker: Speaker,
     pub links: Links,
+    pub theme_pages: ThemePages,
 }
 
 impl Device {
     pub fn new() -> Self {
-        let (clock, card, ear, random) = (Clock::new(), Card::new(), Ear::new(), Random::new());
+        let (clock, card, lane, random) = (Clock::new(), Card::new(), air::Lane::default(), Random::new());
+        let ear = Ear::new(lane.clone());
         Self {
             parts: Parts::new(card.clone()),
             card,
             contacts: Contacts::new(ear.clone()),
             ear,
-            emitter: Emitter::new(clock.clone()),
+            // What the timer behind the infrared light can make.
+            emitter: Emitter::new(clock.clone(), lane, |carrier| {
+                (10_000..=1_000_000).contains(&carrier.frequency) && (1..=1_000_000).contains(&carrier.duty)
+            }),
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
@@ -116,13 +123,14 @@ impl Device {
             person: Person::new(),
             battery: Battery::new(),
             disk: Disk::new(),
-            cable: Cable::new(),
+            cable: Cable::new(clock.clone()),
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(),
             header: Header::default(),
             backlight: Backlight::new(),
             speaker: Speaker::new(),
             links: Links::new(),
+            theme_pages: ThemePages::new(),
             clock,
         }
     }

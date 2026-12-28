@@ -33,7 +33,10 @@ pub async fn run_commands(
     let result = match work {
         Work::Packs => stop.race(|| saving::remotes(&mut files, PACKS, tell)).await,
         Work::Library { path } => stop.race(|| universal::open(&mut files, path.as_str(), held, tell)).await,
-        Work::Follow { hear_as } => stop.race(|| follow(ear, *hear_as, held, tell)).await,
+        Work::Follow { hear_as } => {
+            let Some(ear) = ear else { return Ending::Stopped };
+            stop.race(|| follow(ear, *hear_as, held, tell)).await
+        }
         Work::Decode { from, to } => {
             let to = to.as_ref().map(Line::as_str);
             match stop.race(|| decode(&mut files, from.as_str(), to, held, tell)).await {

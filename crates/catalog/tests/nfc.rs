@@ -18,7 +18,7 @@ use oxiflipper_known_cards::{calypso, lists::List};
 use oxiflipper_nfc::blocks::{Answering, Application, Ats, Message, Work as Answer};
 use oxiflipper_nfc::file::{HeadReader, Load as _};
 use oxiflipper_nfc::{Technology, a, b};
-use oxiflipper_ports::{Desk, Files, ImageSlot, Near as _, Slot, serve};
+use oxiflipper_ports::{Desk, Files, Near as _, Slot, serve};
 use oxiflipper_pretend::{self as pretend, Small, Tasks};
 use oxiflipper_protocol::oxi::{
     JobFound, NfcEdit, NfcEditAnyPassword, NfcListen, NfcOpen, NfcOpenMethod, NfcOpenResultEnd, NfcScan,
@@ -137,7 +137,7 @@ async fn works(room: &Room) {
         let mut lent = room.held.take().expect("the shell lends it");
         // The list that a card is chosen from.
         if let (Work::Files(work), Held::Files(held)) = (&work, &mut lent.1) {
-            let worker = Worker { card: &room.desks[0], images: &ImageSlot::new(), clock, stop, tell: &running.tell() };
+            let worker = Worker { card: &room.desks[0], images: None, clock, stop, tell: &running.tell() };
             let ended = running.run(clock, || worker.run_errand(work, held, permit.as_ref())).await;
             room.held.replace(Some(lent));
             room.result.set(ended);

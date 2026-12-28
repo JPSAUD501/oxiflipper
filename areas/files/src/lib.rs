@@ -63,7 +63,7 @@ const CARD: &str = "/ext";
 const BROWSER: u8 = 0;
 const ERRANDS: u8 = 1;
 const JOBS: u8 = 2;
-/// Apart from the other long jobs, because a packed archive needs 50 KB of memory beside the code.
+/// Apart from the other long jobs, because a packed archive needs 32 KB of memory beside the code.
 const UNPACKING: u8 = 3;
 
 type Us<'a, 'b> = Around<'a, 'b, NoOptions>;
@@ -221,7 +221,7 @@ struct Known {
 enum Note {
     /// The folder.
     Gone,
-    FolderNotRead,
+    FolderNotRead(ProblemCode),
     DoesNotOpen {
         is_full: bool,
     },
@@ -698,10 +698,10 @@ impl Files {
                 step
             }
             Told::Over(Ending::Failed(code)) => {
-                let note = if code == ProblemCode::NotFound { Note::Gone } else { Note::FolderNotRead };
+                let note = if code == ProblemCode::NotFound { Note::Gone } else { Note::FolderNotRead(code) };
                 let after = match kind {
                     // The folder around it can be read.
-                    Kind::Place(act) if note == Note::FolderNotRead && !is_root => After::Place(act),
+                    Kind::Place(act) if note != Note::Gone && !is_root => After::Place(act),
                     _ => After::Leave,
                 };
                 self.fail(code, note, after)
@@ -720,8 +720,8 @@ impl Files {
     fn touch_note(&mut self, note: Note, after: After, touch: Touch, is_ok: bool) -> Step {
         if touch == Touch::Press(Key::Back) {
             return match after {
-                After::Place(act) if note == Note::FolderNotRead => self.go_up(Kind::Place(act)),
-                After::Leave if note == Note::FolderNotRead && self.depth > 0 && !self.is_root() => {
+                After::Place(act) if matches!(note, Note::FolderNotRead(_)) => self.go_up(Kind::Place(act)),
+                After::Leave if matches!(note, Note::FolderNotRead(_)) && self.depth > 0 && !self.is_root() => {
                     self.go_up(Kind::Browse)
                 }
                 after => self.go(after),
