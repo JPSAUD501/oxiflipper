@@ -24,8 +24,8 @@ use oxiflipper_design::{
 };
 use oxiflipper_e0c6s46::{Rom, RomFault};
 use oxiflipper_kit::{
-    About, Answer, App, Ask, Both, Change, Clock, Group, Language, NotSaved, Origin, Scene, Trouble, With, file_named,
-    try_again,
+    About, Answer, App, Ask, Both, Change, Clock, Group, Language, NotSaved, Origin, Scene, Seen, Trouble, With,
+    file_named, try_again,
 };
 
 use draw::Layout;
@@ -62,6 +62,7 @@ pub struct Tamagotchi {
     saved: Saved,
     /// What the card has: until when the pet lived there, and how it was shown.
     on_card: (Option<u32>, Layout),
+    seen: Seen,
     /// When it was last saved, or tried to.
     tried: u32,
     /// When the person was last called.
@@ -81,7 +82,7 @@ enum Screen {
         selected: usize,
     },
     /// The person wants to leave, and the pet was not saved.
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -103,7 +104,7 @@ enum Saved {
     NotYet,
     /// With the clock as it was, which has the time and how this person reads it.
     At(Clock),
-    Not(Trouble),
+    Not(NotSaved),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -112,7 +113,7 @@ enum Entry {
     Speed,
     Screen,
     Save,
-    NotSaved(Trouble),
+    NotSaved(NotSaved),
     Keys,
     NewEgg,
 }
@@ -153,7 +154,7 @@ impl Tamagotchi {
     /// Goes on with the pet on the card, or with the egg of a new one.
     fn hatch(&mut self, with: &mut With<'_>) -> Change {
         self.toy = Toy::new(with.now);
-        match save::open_pet(with.files, &mut self.toy.chip) {
+        match save::open_pet(with.files, &mut self.seen, &mut self.toy.chip) {
             Ok(found @ (Found::Pet | Found::Nothing)) => {
                 let cycles = self.toy.chip.state().cycles;
                 self.on_card.0 = (found == Found::Pet).then_some(cycles);
@@ -193,7 +194,7 @@ impl Tamagotchi {
     fn start_over(&mut self, with: &mut With<'_>) -> Change {
         if let Err(trouble) = save::set_pet_aside(with.files) {
             return if self.has_pet() {
-                self.screen = Screen::NotSaved(trouble);
+                self.screen = Screen::NotSaved(trouble.into());
                 Change::Opened
             } else {
                 self.wait(Waiting::Card(trouble))
@@ -215,10 +216,10 @@ impl Tamagotchi {
         }
         let mut result = Ok(());
         if now.0 != self.on_card.0 {
-            result = save::keep_pet(with.files, &self.toy.chip);
+            result = save::keep_pet(with.files, &mut self.seen, &self.toy.chip);
         }
         if now.1 != self.on_card.1 {
-            result = result.and_then(|()| save::keep_layout(with.files, self.layout));
+            result = result.and_then(|()| Ok(save::keep_layout(with.files, self.layout)?));
         }
         self.saved = match result {
             Ok(()) => {
@@ -388,7 +389,7 @@ impl Tamagotchi {
                         Saved::NotYet | Saved::Not(_) => row,
                     }
                 }
-                Some(Entry::NotSaved(trouble)) => NotSaved::Card(trouble).row(language),
+                Some(Entry::NotSaved(trouble)) => trouble.row(language),
                 Some(Entry::Keys) => Row::of(Action::press(words.keys)).detail(Detail::More),
                 Some(Entry::NewEgg) => Row::of(Action::press(words.new_egg)).detail(Detail::More),
             });
@@ -445,6 +446,7 @@ impl App for Tamagotchi {
         tapped: None,
         saved: Saved::NotYet,
         on_card: (None, Layout::Big),
+        seen: Seen::nothing(save::PET),
         tried: 0,
         called: None,
     });

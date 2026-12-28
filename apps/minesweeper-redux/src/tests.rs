@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use oxiflipper_golden::Case;
-use oxiflipper_kit::Random;
+use oxiflipper_kit::{Random, Trouble};
 use oxiflipper_stage::{Slot, Stage};
 
 use super::*;
@@ -171,7 +171,8 @@ fn a_best_time_that_was_not_saved_is_saved_once_there_is_a_card() {
     stage.tap(Key::Ok);
     stage.tap(Key::Ok);
     assert!(
-        stage.app().ending.is_some_and(|ending| ending.is_record()) && stage.app().trouble == Some(Trouble::NoCard)
+        stage.app().ending.is_some_and(|ending| ending.is_record())
+            && stage.app().trouble == Some(NotSaved::Card(Trouble::NoCard))
     );
     stage.change_slot(|slot| *slot = Slot::new(Card::In(&[])));
     stage.press(Key::Back);

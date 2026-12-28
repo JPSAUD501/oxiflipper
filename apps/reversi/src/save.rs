@@ -3,7 +3,7 @@
 //! The game that goes on, in the file of Momentum's app, and the level, in one of ours.
 
 use oxiflipper_files::{Data, Header, Kind, Line, header};
-use oxiflipper_kit::{Files, Over, Trouble, read_lines, save_lines};
+use oxiflipper_kit::{Files, NotSaved, Over, Seen, Trouble, read_lines, save_lines};
 
 use crate::{
     game::{Board, Color, Game, SIDE},
@@ -19,24 +19,20 @@ const SETTINGS: &str = "settings.txt";
 const KINDS: &[Kind<()>] = &[Kind { name: "Oxiflipper Reversi Settings", versions: 1..=1, kind: () }];
 const LEVEL: &str = "Level";
 
-/// The game that was not over yet, or a new one when there is none, or none that makes sense.
-pub fn read(files: &mut dyn Files) -> Game {
-    let mut bytes = [0; SIZE];
-    match files.read(GAME, 0, &mut bytes) {
-        Ok(SIZE) => from_bytes(&bytes).unwrap_or_else(Game::new),
-        _ => Game::new(),
-    }
+/// The game that was not over yet. None when there is none, or none that makes sense.
+pub fn open(files: &mut dyn Files) -> (Option<Game>, Seen) {
+    Seen::open(GAME, files, |files| {
+        let mut bytes = [0; SIZE];
+        match files.read(GAME, 0, &mut bytes) {
+            Ok(SIZE) => Ok(from_bytes(&bytes)),
+            Ok(_) | Err(Trouble::Gone) => Ok(None),
+            Err(trouble) => Err(trouble),
+        }
+    })
 }
 
-pub fn write(files: &mut dyn Files, game: &Game) -> Result<(), Trouble> {
-    let bytes = to_bytes(game);
-    let mut rest = &bytes[..];
-    files.save(GAME, Over::Itself, &mut |piece| {
-        let (now, later) = rest.split_at(piece.len().min(rest.len()));
-        piece[..now.len()].copy_from_slice(now);
-        rest = later;
-        now.len()
-    })
+pub fn write(files: &mut dyn Files, seen: &mut Seen, game: &Game) -> Result<(), NotSaved> {
+    seen.save_bytes(files, &to_bytes(game))
 }
 
 fn color(byte: u8) -> Option<Color> {
