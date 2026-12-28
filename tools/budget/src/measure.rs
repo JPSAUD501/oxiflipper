@@ -34,6 +34,8 @@ const ALONE: &str = "::make_first";
 const URGENCIES: usize = 4;
 /// How many of the deepest tasks are shown with their way.
 const DEEPEST: usize = 10;
+/// What only a text between quotes needs, to know which letters nobody can see.
+const QUOTES: &str = "unicode_data::grapheme_extend";
 
 /// How many bytes of code each crate has in a program.
 pub type Crates = BTreeMap<String, u64>;
@@ -60,6 +62,9 @@ pub struct Image {
     pub arena: u64,
     /// The most that an `async` function or block keeps while it waits.
     pub future: u64,
+    /// Whether it can write a text between quotes.
+    #[serde(default)]
+    pub quotes: bool,
 }
 
 /// What is on the stack at the worst moment, the lowest first. That is while the tasks run, or before they do.
@@ -136,7 +141,12 @@ impl Programs {
     }
 
     fn firmware(&self) -> Result<Program, Box<dyn Error>> {
-        self.read(&self.workspace.root.join("target").join(TARGET).join("release/oxiflipper"))
+        Self::firmware_in(&self.workspace.root.join("target"), &self.workspace.root)
+    }
+
+    /// The firmware that Cargo put in this folder.
+    pub fn firmware_in(target: &Path, root: &Path) -> Result<Program, Box<dyn Error>> {
+        Program::read(&fs::read(target.join(TARGET).join("release/oxiflipper"))?, root)
     }
 
     fn read(&self, path: &Path) -> Result<Program, Box<dyn Error>> {
@@ -203,6 +213,7 @@ fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
         room: room(program)?,
         arena: arena.end.saturating_sub(arena.start),
         future: program.largest_future,
+        quotes: program.functions.iter().any(|function| function.name.contains(QUOTES)),
     })
 }
 
@@ -225,7 +236,7 @@ fn crates(program: &Program) -> Crates {
 }
 
 /// The folder of the crate that has this file, or where else it is from.
-fn owner(file: Option<&str>) -> String {
+pub fn owner(file: Option<&str>) -> String {
     let own = file.filter(|file| !file.starts_with('/') && !file.starts_with("target/"));
     match (own.and_then(|file| file.split_once("/src/")), file) {
         (Some((folder, _)), _) => folder.to_owned(),

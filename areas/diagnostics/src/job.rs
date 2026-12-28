@@ -138,7 +138,7 @@ impl Say<'_, '_> {
             Refused::Wrong(Wrong { what, measured, expected }) => {
                 self.inside.note(format_args!("test: {} is {measured:#04X}, and not {expected:#04X}", what.as_str()));
             }
-            Refused::Busy(who) => self.inside.note(format_args!("test: in use by {:?}", who.as_str())),
+            Refused::Busy(who) => self.inside.note(format_args!("test: in use by {}", who.as_str())),
             why => self.inside.note(format_args!("test: {why:?}")),
         }
         let code = code(&why);

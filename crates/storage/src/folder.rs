@@ -10,7 +10,8 @@ use crate::{
         PER_LONG, Raw, STREAM, Span, asleep, long_letters, raw, set_sum, short_letters, short_sum,
     },
     names::{LONGEST_NAME, NUMBERED, Name, PLAN, Short, upper},
-    shape::{Chain, Shape, word},
+    numbers::{put_long, put_wide, put_word, word},
+    shape::{Chain, Shape},
     storage::Spare,
     table::{Link, Loose, PIECE},
 };
@@ -549,12 +550,12 @@ impl<B: Blocks> Storage<B> {
             head = raw(self.cache.get(slot), at);
             set_fat_place(&mut head, chain, size);
             if changed {
-                head[22..26].copy_from_slice(&now.to_le_bytes());
+                put_long(&mut head, 22, now);
             }
             return self.plan.write(block, at + 20, &head[20..]);
         }
         if changed {
-            head[12..16].copy_from_slice(&now.to_le_bytes());
+            put_long(&mut head, 12, now);
             // The hundredths, and the time zone, which nobody here knows.
             (head[21], head[23]) = (0, 0);
         }
@@ -570,7 +571,7 @@ impl<B: Blocks> Storage<B> {
             }
             sum = set_sum(sum, &entry, false);
         }
-        head[2..4].copy_from_slice(&sum.to_le_bytes());
+        put_word(&mut head, 2, sum.into());
         self.plan.write(block, at + 2, &head[2..24])?;
         let (second, at) = span.place(1).ok_or(Error::Corrupt)?;
         if second != block {
@@ -695,15 +696,15 @@ pub(crate) struct LabelPlace {
 }
 
 pub(crate) fn set_fat_place(head: &mut Raw, chain: Chain, size: u64) {
-    head[20..22].copy_from_slice(&((chain.first >> 16) as u16).to_le_bytes());
-    head[26..28].copy_from_slice(&(chain.first as u16).to_le_bytes());
-    head[28..32].copy_from_slice(&(size as u32).to_le_bytes());
+    put_word(head, 20, chain.first >> 16);
+    put_word(head, 26, chain.first);
+    put_long(head, 28, size as u32);
 }
 
 pub(crate) fn set_exfat_place(stream: &mut Raw, chain: Chain, size: u64, valid: u64) {
     // It can have clusters, and they are in a row or not.
     stream[1] = 0x01 | if chain.solid { 0x02 } else { 0 };
-    stream[8..16].copy_from_slice(&valid.to_le_bytes());
-    stream[20..24].copy_from_slice(&chain.first.to_le_bytes());
-    stream[24..32].copy_from_slice(&size.to_le_bytes());
+    put_wide(stream, 8, valid);
+    put_long(stream, 20, chain.first);
+    put_wide(stream, 24, size);
 }

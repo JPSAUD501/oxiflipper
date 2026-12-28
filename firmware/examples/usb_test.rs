@@ -13,10 +13,8 @@ use defmt_rtt as _;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::{join::join, select::select, yield_now};
 use embassy_stm32::{
-    i2c::Error,
     interrupt,
     interrupt::{InterruptExt, Priority},
-    time::Hertz,
 };
 use embassy_sync::{blocking_mutex::raw::NoopRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
@@ -76,7 +74,7 @@ mod turns;
 mod usb;
 
 use arena::Arena;
-use bus::Bus;
+use bus::{Bus, Error};
 use placed::Placed;
 use platform::cable::{Claim, Guest, Role, Stage, Users};
 use ports::card_reader::CardRole;
@@ -190,7 +188,7 @@ async fn begin(wires: Wires, bus: bus::Wires) {
     let kinds = [Kind::CommandLine, Kind::TwoPorts, Kind::Keyboard, Kind::Named, Kind::SecurityKey, Kind::Disk];
     let roles: &Roles = defmt::unwrap!(singleton!(: Roles = kinds.map(|kind| Played { kind, bench })));
     let wires: &Cable = defmt::unwrap!(singleton!(: Cable = Cable::new(wires)));
-    let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, Hertz::khz(400))));
+    let bus: &Bus = defmt::unwrap!(singleton!(: Bus = Bus::new(bus, bus::Speed::K400)));
     tasks.spawn(defmt::unwrap!(platform::cable::run(&bench.users, wires, &bench.arena, &roles[0])));
     tasks.spawn(defmt::unwrap!(charger(bench, bus)));
     let rooms = defmt::unwrap!(singleton!(: CardRooms = CardRooms::new()));

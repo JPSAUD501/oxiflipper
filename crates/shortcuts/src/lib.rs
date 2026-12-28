@@ -21,7 +21,7 @@ mod momentum;
 mod rows;
 mod waiting;
 
-use oxiflipper_design::{Icon, Label, Name, Text};
+use oxiflipper_design::{Icon, Label, Name, Text, cut};
 use oxiflipper_ui::{Both, Language, Target};
 
 pub use crashes::keep_crash;
@@ -282,7 +282,7 @@ fn said(path: &str) -> Option<(&'static str, Icon)> {
 /// The name of a thing as the person knows it: without the folders, and without the end that says what it is.
 pub fn name_of(path: &str) -> &str {
     let name = path.rsplit('/').next().unwrap_or(path);
-    said(path).map_or(name, |(end, _)| &name[..name.len().saturating_sub(end.len())])
+    said(path).map_or(name, |(end, _)| cut(name, ..name.len().saturating_sub(end.len())))
 }
 
 /// What a target is called.

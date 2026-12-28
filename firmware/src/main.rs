@@ -3,6 +3,7 @@
 #![no_std]
 #![no_main]
 
+#[cfg(feature = "probe")]
 use defmt_rtt as _;
 
 mod areas;
@@ -35,6 +36,8 @@ mod keys;
 mod light;
 mod loader;
 mod log;
+#[path = "../rescue/src/memory.rs"]
+mod memory;
 mod placed;
 mod platform;
 #[expect(dead_code, reason = "no job runs yet")]
@@ -50,6 +53,8 @@ mod secrets;
 mod semaphore;
 mod shared;
 mod signals;
+#[cfg(not(feature = "probe"))]
+mod silent;
 mod sleep;
 mod speaker;
 mod start;

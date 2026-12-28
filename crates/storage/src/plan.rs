@@ -25,7 +25,8 @@ use crate::{
     Error, Storage,
     blocks::{BLOCK, Block, Blocks, Fault},
     entry::ENTRY,
-    shape::{Chain, Shape, long, word},
+    numbers::{long, put_long, put_word, word},
+    shape::{Chain, Shape},
     table::{Freeing, Loose},
 };
 
@@ -135,8 +136,8 @@ impl Plan {
         self.block.copy_within(place..self.end, place + size);
         self.end += size;
         let write = &mut self.block[place..place + size];
-        write[..4].copy_from_slice(&block.to_le_bytes());
-        write[4..6].copy_from_slice(&at.to_le_bytes());
+        put_long(write, 0, block);
+        put_word(write, 4, at as u32);
         write[6] = length as u8;
         Ok(&mut write[WRITE..])
     }
@@ -189,11 +190,11 @@ impl Plan {
 
     fn sign(&mut self, serial: u32) {
         self.block[..4].copy_from_slice(MARK);
-        self.block[8..12].copy_from_slice(&serial.to_le_bytes());
-        self.block[12..14].copy_from_slice(&(self.end as u16).to_le_bytes());
+        put_long(&mut self.block, 8, serial);
+        put_word(&mut self.block, 12, self.end as u32);
         (self.block[14], self.block[15]) = (self.blocks as u8, self.turn.unwrap_or(0) as u8);
         let sum = crc32(&self.block[8..]);
-        self.block[4..8].copy_from_slice(&sum.to_le_bytes());
+        put_long(&mut self.block, 4, sum);
     }
 
     /// The plan of a note, if there is a whole one in it, and it is of this card.
@@ -307,8 +308,8 @@ impl<B: Blocks> Storage<B> {
             }
             next = end;
             let sums = self.plan.sums(number);
-            sums[..4].copy_from_slice(&before.to_le_bytes());
-            sums[4..].copy_from_slice(&after.to_le_bytes());
+            put_long(sums, 0, before);
+            put_long(sums, 4, after);
             number += 1;
         }
         self.plan.sign(serial);

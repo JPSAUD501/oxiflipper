@@ -9,7 +9,6 @@ use embassy_stm32::{
     Peri,
     gpio::{Level, Output, OutputOpenDrain, Speed},
     peripherals::*,
-    time::Hertz,
 };
 use embassy_time::Instant;
 use oxiflipper_parts::identity::{self, Identity};
@@ -186,9 +185,9 @@ impl Board {
 }
 
 /// Upstream slows down for the boards that came before.
-fn bus_speed(identity: &Identity) -> Hertz {
+fn bus_speed(identity: &Identity) -> bus::Speed {
     let is_early = identity.board.is_none_or(|board| board <= 10);
-    if is_early { Hertz::khz(100) } else { Hertz::khz(400) }
+    if is_early { bus::Speed::K100 } else { bus::Speed::K400 }
 }
 
 fn read_identity() -> Identity {

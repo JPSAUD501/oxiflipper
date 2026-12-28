@@ -10,7 +10,7 @@ use core::{
 };
 
 use embassy_futures::select::select3;
-use embassy_stm32::{i2c::Error, pac::GPIOA};
+use embassy_stm32::pac::GPIOA;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
@@ -25,7 +25,7 @@ use oxiflipper_services::{
 };
 
 use crate::{
-    bus::Bus,
+    bus::{Bus, Error},
     calendar, feedback,
     gauge::{self, Fault},
     header::five_volts,
@@ -246,10 +246,7 @@ pub async fn run(bus: &'static Bus) {
 
 async fn start_charger(bus: &Bus) -> Result<(), Error> {
     bus.write(ADDRESS, &charger::RESET).await?;
-    for part in charger::START {
-        change(bus, part).await?;
-    }
-    Ok(())
+    change(bus, &charger::START).await
 }
 
 /// A gauge that does not know the battery says any number, so then the person sees none.
@@ -271,10 +268,16 @@ async fn start_gauge(bus: &Bus) -> Result<(), Trouble> {
     Err(trouble)
 }
 
-async fn change(bus: &Bus, change: Change) -> Result<(), Error> {
-    let [old] = bus.read(ADDRESS, change.register).await?;
-    let new = change.over(old);
-    if new == old { Ok(()) } else { bus.write(ADDRESS, &[change.register, new]).await }
+/// One after another, and none after one that failed.
+async fn change(bus: &Bus, changes: &[Change]) -> Result<(), Error> {
+    for change in changes {
+        let [old] = bus.read(ADDRESS, change.register).await?;
+        let new = change.over(old);
+        if new != old {
+            bus.write(ADDRESS, &[change.register, new]).await?;
+        }
+    }
+    Ok(())
 }
 
 /// Up to which voltage the cable fills the battery, in millivolts.
@@ -344,8 +347,7 @@ impl Keeper {
 
         let level = reading.map_or(0, |reading| reading.level);
         let may_charge = self.cap.may_charge(level, choice.limit, NO_CHARGING.is_held());
-        change(bus, Change::charge_up_to(choice.charge_up_to)).await?;
-        change(bus, Change::charge(may_charge)).await?;
+        change(bus, &[Change::charge_up_to(choice.charge_up_to), Change::charge(may_charge)]).await?;
 
         let now = Instant::now().as_millis();
         let used = u64::from(USED.load(Relaxed)) * 1000;
@@ -392,13 +394,12 @@ impl Keeper {
         let told = five_volts::look(Some(seen), state.cable);
         match told {
             None => {}
-            Some(Do::Stop) => change(bus, Change::five_volts(false)).await?,
+            Some(Do::Stop) => change(bus, &[Change::five_volts(false)]).await?,
             Some(Do::Feed) => {
-                change(bus, Change::five_volts_limit(true)).await?;
-                let fed = change(bus, Change::five_volts(true)).await;
+                let fed = change(bus, &[Change::five_volts_limit(true), Change::five_volts(true)]).await;
                 Timer::after_millis(STARTS_WITHIN).await;
                 // Also when the other one failed: the higher limit is not for longer.
-                change(bus, Change::five_volts_limit(false)).await.and(fed)?;
+                change(bus, &[Change::five_volts_limit(false)]).await.and(fed)?;
             }
         }
         let now = five_volts::state();
@@ -435,7 +436,7 @@ pub async fn cut(bus: &Bus) {
     GPIOA.bsrr().write(|w| w.set_bs(3, true));
     // The lights fade meanwhile.
     Timer::after_millis(150).await;
-    while let Err(error) = change(bus, Change::cut_off(true)).await {
+    while let Err(error) = change(bus, &[Change::cut_off(true)]).await {
         log::say!(Level::Error, "power", "the charger does not turn off: {error:?}");
         Timer::after_secs(1).await;
     }

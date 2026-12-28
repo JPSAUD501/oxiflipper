@@ -21,6 +21,9 @@ use panic_probe as _;
 mod clock;
 #[path = "trial/kinds.rs"]
 mod kinds;
+// It copies and clears as the firmware does.
+#[path = "../rescue/src/memory.rs"]
+mod memory;
 #[expect(dead_code, reason = "it keeps no picture")]
 #[path = "trial/report.rs"]
 mod report;

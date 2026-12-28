@@ -11,7 +11,7 @@ use crate::{
     glide::{LANDS, Part as Moves},
     keys::{Key, Touch, Turn},
     letters::{ABOVE, Align, LINE, MORE, Name, Weight, more, number_of, started},
-    line::{LONGEST, Line, Number, Text},
+    line::{LONGEST, Line, Number, Text, cut},
     theme::{Face, Room},
 };
 use oxiflipper_stays::Stays;
@@ -889,7 +889,7 @@ impl Keyboard {
                 let place = room.right() - 14;
                 if !canvas.is_portrait() {
                     let first = letters.chars().next().map_or(0, char::len_utf8);
-                    canvas.write(&letters[..first], 14, y, Align::Left, Weight::Regular);
+                    canvas.write(cut(letters, ..first), 14, y, Align::Left, Weight::Regular);
                 } else if Weight::Regular.width(letters) <= place {
                     canvas.write(letters, 14, y, Align::Left, Weight::Regular);
                 } else {

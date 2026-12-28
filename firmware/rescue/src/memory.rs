@@ -1,11 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! Copying and clearing memory, as the compiler asks for it by these names (*Run-time ABI for the Arm Architecture*, 4.3.4).
-//! The library of the compiler does it faster with 3 KB of unrolled code, which neither program here has room for. These
-//! wait for the card or for the flash, and not for this.
+//! The library of the compiler has 3 KB of unrolled code for it, which neither program here has room for, and the firmware
+//! uses this too. What lies at whole words, as nearly everything does, goes 16 bytes at a time, in about 15 beats of the
+//! core.
 //!
-//! The words may lie anywhere, which this processor allows for a single one. It is not Rust, because the compiler makes a
-//! call to the function itself out of a loop that copies.
+//! The other words may lie anywhere, which this processor allows for a single one and not for a pair. It is not Rust,
+//! because the compiler makes a call to the function itself out of a loop that copies.
 
 use core::arch::global_asm;
 
@@ -43,11 +44,23 @@ global_asm!(
     "oxi_function __aeabi_memcpy",
     "oxi_function __aeabi_memcpy4",
     "oxi_function __aeabi_memcpy8",
-    "1: subs r2, #4",
+    "1: orr r3, r0, r1",
+    "lsls r3, r3, #30",
+    "bne 9f",
+    "subs r2, #16",
+    "blo 2f",
+    "10: ldrd r3, r12, [r1], #8",
+    "strd r3, r12, [r0], #8",
+    "ldrd r3, r12, [r1], #8",
+    "strd r3, r12, [r0], #8",
+    "subs r2, #16",
+    "bhs 10b",
+    "2: adds r2, #16",
+    "9: subs r2, #4",
     "blo 7f",
     "ldr r3, [r1], #4",
     "str r3, [r0], #4",
-    "b 1b",
+    "b 9b",
     "7: adds r2, #4",
     "beq 6b",
     "8: ldrb r3, [r1], #1",
@@ -68,6 +81,15 @@ global_asm!(
     "uxtb r2, r2",
     "orr r2, r2, r2, lsl #8",
     "orr r2, r2, r2, lsl #16",
+    "lsls r3, r0, #30",
+    "bne 1f",
+    "subs r1, #16",
+    "blo 9f",
+    "10: strd r2, r2, [r0], #8",
+    "strd r2, r2, [r0], #8",
+    "subs r1, #16",
+    "bhs 10b",
+    "9: adds r1, #16",
     "1: subs r1, #4",
     "blo 2f",
     "str r2, [r0], #4",

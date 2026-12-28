@@ -68,8 +68,7 @@ pub(crate) fn is_plan(name: &str) -> bool {
 #[inline(never)]
 pub fn split_path(path: &str) -> Option<(&str, &str)> {
     let path = path.trim_end_matches('/');
-    let slash = path.bytes().rposition(|byte| byte == b'/');
-    (!path.is_empty()).then(|| slash.map_or(("", path), |at| (&path[..at], &path[at + 1..])))
+    (!path.is_empty()).then(|| path.rsplit_once('/').unwrap_or(("", path)))
 }
 
 /// The large form of a letter, as the exFAT specification recommends it and as Windows uses it for both systems.
@@ -280,10 +279,7 @@ pub(crate) const NUMBERED: u8 = 4;
 impl Short {
     pub fn new(name: &str) -> Self {
         // A name that starts with a dot has no ending.
-        let (stem, ending) = match name.bytes().rposition(|byte| byte == b'.') {
-            Some(dot) if dot > 0 => (&name[..dot], &name[dot + 1..]),
-            _ => (name, ""),
-        };
+        let (stem, ending) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).unwrap_or((name, ""));
         let mut short = Self { letters: [b' '; 11], small: 0, whole: true, seed: sum(name) };
         let (first, last) = short.letters.split_at_mut(8);
         for (part, letters, flag) in [(stem, first, SMALL_NAME), (ending, last, SMALL_ENDING)] {

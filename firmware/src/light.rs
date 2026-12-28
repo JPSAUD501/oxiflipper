@@ -5,7 +5,6 @@
 use core::convert::Infallible;
 
 use embassy_futures::select::select;
-use embassy_stm32::i2c::Error;
 use embassy_sync::{
     blocking_mutex::{CriticalSectionMutex, raw::CriticalSectionRawMutex},
     signal::Signal,
@@ -24,7 +23,13 @@ use oxiflipper_services::{
     log::Level,
 };
 
-use crate::{bus::Bus, calendar, log, shared::Motor, strip, turns::Turns};
+use crate::{
+    bus::{Bus, Error},
+    calendar, log,
+    shared::Motor,
+    strip,
+    turns::Turns,
+};
 
 /// How the screen wants both to be.
 #[derive(Clone, Copy, PartialEq, Eq, Default)]
@@ -318,12 +323,8 @@ impl Lamp {
         let [_, map] = if programs.is_some() { engine::BY_ENGINE } else { engine::BY_REGISTER };
         self.told = (still, map);
         // An engine without a program is dark, so the registers have the light meanwhile.
-        for write in light::mixed(still, 100) {
-            bus.write(ADDRESS, &write).await?;
-        }
-        for write in [engine::BY_REGISTER, engine::HOLD, engine::IDLE] {
-            bus.write(ADDRESS, &write).await?;
-        }
+        bus.set(ADDRESS, &light::mixed(still, 100)).await?;
+        bus.set(ADDRESS, &[engine::BY_REGISTER, engine::HOLD, engine::IDLE]).await?;
         let Some(programs) = programs else { return Ok(()) };
         Timer::after_millis(engine::SETTLES).await;
         bus.write(ADDRESS, &engine::LOAD).await?;
@@ -335,10 +336,7 @@ impl Lamp {
         bus.write(ADDRESS, &engine::READY).await?;
         Timer::after_millis(engine::SETTLES).await;
         self.since = Instant::now();
-        for write in [engine::RUN, engine::BY_ENGINE] {
-            bus.write(ADDRESS, &write).await?;
-        }
-        Ok(())
+        bus.set(ADDRESS, &[engine::RUN, engine::BY_ENGINE]).await
     }
 }
 
@@ -362,9 +360,7 @@ async fn differs(bus: &Bus, lamp: &Lamp, white: u8) -> Result<Option<Wrong>, Err
 
 async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infallible, Error> {
     let _ = bus.write(ADDRESS, &light::RESET).await;
-    for write in light::START {
-        bus.write(ADDRESS, &write).await?;
-    }
+    bus.set(ADDRESS, &light::START).await?;
     Timer::after_millis(light::READY_AFTER).await;
 
     const STEP: Duration = Duration::from_millis(Way::STEP);

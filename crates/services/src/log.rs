@@ -153,8 +153,8 @@ impl<const SIZE: usize> Log<SIZE> {
     }
 
     pub fn push(&mut self, line: Line<'_>) {
-        let tag = &line.tag[..line.tag.floor_char_boundary(LONGEST / 4)];
-        let text = &line.text[..line.text.floor_char_boundary(LONGEST - tag.len())];
+        let tag = first(line.tag, LONGEST / 4);
+        let text = first(line.text, LONGEST - tag.len());
         let length = (tag.len() + text.len()) as u8;
         while self.next.offset.wrapping_sub(self.oldest.offset) as usize + HEAD + usize::from(length) > SIZE {
             self.oldest = self.after(self.oldest);
@@ -162,7 +162,7 @@ impl<const SIZE: usize> Log<SIZE> {
         let [a, b, c, d] = line.time.to_le_bytes();
         let head = [length, line.level as u8, a, b, c, d, tag.len() as u8];
         let mut at = self.next.offset;
-        for part in [&head, tag.as_bytes(), text.as_bytes()] {
+        for part in [&head, tag, text] {
             let start = at as usize % SIZE;
             let first = part.len().min(SIZE - start);
             self.ring[start..][..first].copy_from_slice(&part[..first]);
@@ -221,6 +221,11 @@ impl<const SIZE: usize> Default for Log<SIZE> {
     fn default() -> Self {
         Self::new()
     }
+}
+
+/// What fits of a text in this many bytes.
+fn first(text: &str, most: usize) -> &[u8] {
+    &text.as_bytes()[..text.floor_char_boundary(most)]
 }
 
 #[cfg(test)]
