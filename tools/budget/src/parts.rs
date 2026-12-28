@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 //! The parts of the firmware that come from the card, and how large each may be. A part is a group of screens with their
-//! work, and one program in `firmware/modules`.
+//! work, and one line in `firmware/modules`.
 //!
 //! With a program connected, the session takes 16,794 bytes of the arena, the room of Home 5,148, the room of the area that
 //! is open 9,216, and its job 10,240. Some more stay free for the gaps between them. What is left is for the code of one
@@ -62,6 +62,14 @@ pub const PLANNED: &[(&str, Kind)] = &[
     ("update-check", Kind::Any),
     ("update-install", Kind::Any),
 ];
+
+/// Areas that nobody has cut yet, and that are too large for one part. The device says that there is no room for one that
+/// does not open. Whoever cuts one takes its line away, and then its parts are held to what they may take.
+const IN_ONE_PIECE: &[&str] = &["badusb", "diagnostics", "files", "pins", "subghz", "update"];
+
+pub fn is_in_one_piece(name: &str) -> bool {
+    IN_ONE_PIECE.contains(&name)
+}
 
 pub fn kind_of(name: &str) -> Kind {
     PLANNED.iter().find(|(planned, _)| *planned == name).map_or(Kind::Any, |(_, kind)| *kind)

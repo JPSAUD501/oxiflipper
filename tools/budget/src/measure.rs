@@ -4,14 +4,12 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
-use std::env;
 use std::error::Error;
 use std::fs;
 use std::ops::Range;
-use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::path::Path;
 
-use oxiflipper_pack::{TARGET, Workspace, run};
+use oxiflipper_pack::{Parts, TARGET, Workspace, run};
 use oxiflipper_services::record::guard;
 use serde::{Deserialize, Serialize};
 
@@ -24,9 +22,11 @@ const ENTRY: Depth = Depth { bytes: 27 * 4, is_open: false };
 const FIRST_HANDLER: usize = 10;
 /// The interrupt that all tasks run in, from `firmware/src/main.rs`.
 const TASKS: &str = "LCD";
-/// What `firmware/src/main.rs` does before any task runs. It gives the parts of the first task to `main`, which starts
-/// the tasks with them, so none can run on top of it.
+/// What `firmware/src/start.rs` does before any task runs. It gives what it made to `main`, which starts the tasks with it,
+/// so none can run on top of it.
 const START: &str = "::take_apart";
+/// The same, and while it runs no interrupt comes either.
+const ALONE: &str = "::make_first";
 /// How many urgencies there are above the tasks in `firmware/src/interrupts.rs` and `watch.rs`: signals, drivers,
 /// pictures and the watch. An interrupt is only on top of what is less urgent, so there is one of each at the most.
 const URGENCIES: usize = 4;
@@ -65,6 +65,8 @@ pub struct Image {
 pub struct Layers {
     /// The start, which ends before any task runs.
     pub start: Depth,
+    /// The part of it that no interrupt comes on top of.
+    pub alone: Depth,
     /// What `main` still has while they run.
     pub main: Depth,
     /// With the interrupt that it runs in.
@@ -82,19 +84,19 @@ pub struct Part {
     pub memory: u64,
     /// On top of who calls it.
     pub stack: Depth,
-    pub future: u64,
+    /// What a work of it takes besides, while it goes on.
+    pub work: u64,
 }
 
 /// What was just built.
 pub struct Programs {
-    root: PathBuf,
-    /// The memory of each part, by its name.
-    parts: BTreeMap<String, u64>,
+    workspace: Workspace,
+    parts: Parts,
 }
 
 impl Layers {
     pub fn all(&self) -> Depth {
-        self.panic.on(self.interrupts).on(self.task.on(self.main).or(self.start))
+        self.panic.on(self.interrupts.on(self.task.on(self.main).or(self.start)).or(self.alone))
     }
 }
 
@@ -117,36 +119,25 @@ impl Programs {
     pub fn build() -> Result<Self, Box<dyn Error>> {
         let workspace = Workspace::find()?;
         run(workspace.build("oxiflipper-firmware").arg("--target-dir").arg(workspace.root.join("target")))?;
-        let mut modules = Command::new(env::var_os("CARGO").unwrap_or("cargo".into()));
-        run(modules.current_dir(&workspace.root).arg("modules").stdout(Stdio::null()))?;
-
-        let mut parts = BTreeMap::new();
-        for line in fs::read_to_string(workspace.root.join("target/modules/manifest"))?.lines() {
-            if let ["module", name, _, image, zeros, _] = line.split(' ').collect::<Vec<_>>()[..] {
-                parts.insert(name.to_owned(), image.parse::<u64>()? + zeros.parse::<u64>()?);
-            }
-        }
-        Ok(Self { root: workspace.root, parts })
+        let parts = workspace.parts()?;
+        Ok(Self { workspace, parts })
     }
 
     pub fn crates_of(&self, part: &str) -> Result<Crates, Box<dyn Error>> {
-        if !self.parts.contains_key(part) {
-            let names: Vec<_> = self.parts.keys().map(String::as_str).collect();
+        let mut parts = self.parts.all.iter();
+        let Some(found) = parts.find(|one| one.stem() == part) else {
+            let names: Vec<_> = self.parts.all.iter().map(|part| part.stem()).collect();
             return Err(format!("there is no part {part}, only {}", names.join(", ")).into());
-        }
-        Ok(crates(&self.part(part)?))
+        };
+        Ok(crates(&self.read(&self.workspace.described(&found.name)?)?))
     }
 
     fn firmware(&self) -> Result<Program, Box<dyn Error>> {
-        self.read(&Path::new("target").join(TARGET).join("release/oxiflipper"))
-    }
-
-    fn part(&self, name: &str) -> Result<Program, Box<dyn Error>> {
-        self.read(&Path::new("target/modules/at-0").join(TARGET).join("release").join(name))
+        self.read(&self.workspace.root.join("target").join(TARGET).join("release/oxiflipper"))
     }
 
     fn read(&self, path: &Path) -> Result<Program, Box<dyn Error>> {
-        Program::read(&fs::read(self.root.join(path))?, &self.root)
+        Program::read(&fs::read(path)?, &self.workspace.root)
     }
 }
 
@@ -171,6 +162,7 @@ impl Ways {
             room: room(&program)?,
             groups: vec![
                 ("Before any task runs", all(&stacks.starting, &[stacks.main])),
+                ("The same without interrupts", all(&stacks.alone, &[stacks.main])),
                 ("Below the tasks", all(&stacks.running, &[stacks.main, stacks.tasks])),
                 ("The deepest tasks", all(&stacks.running, &stacks.deepest_tasks)),
                 ("The deepest interrupts", all(&stacks.running, &stacks.deepest_interrupts)),
@@ -183,11 +175,12 @@ impl Measure {
     pub fn of(programs: &Programs) -> Result<Self, Box<dyn Error>> {
         let firmware = programs.firmware()?;
         let mut parts = BTreeMap::new();
-        for (name, memory) in &programs.parts {
-            let program = programs.part(name)?;
+        for part in &programs.parts.all {
+            let program = programs.read(&programs.workspace.program_of(part))?;
             let stack = Stack::of(&program, is_panic);
             let stack = Depth::deepest(program.functions.iter().map(|function| stack.from(function.address)));
-            parts.insert(name.clone(), Part { memory: *memory, stack, future: program.largest_future });
+            let memory = part.image as u64 + u64::from(part.zeros);
+            parts.insert(part.stem().to_owned(), Part { memory, stack, work: part.work.into() });
         }
         Ok(Self { image: image(&firmware)?, crates: crates(&firmware), parts })
     }
@@ -195,7 +188,7 @@ impl Measure {
 
 fn image(program: &Program) -> Result<Image, Box<dyn Error>> {
     if !has_start(program) {
-        return Err(format!("the firmware has no {START}, so nobody can say what is over when the tasks run").into());
+        return Err("the firmware has no start that is over when the tasks run".into());
     }
     let arena = program.arena.as_ref().ok_or("the firmware does not say where its arena is")?;
     Ok(Image {
@@ -252,14 +245,20 @@ fn is_start(function: &Function) -> bool {
     function.name.ends_with(START)
 }
 
+fn is_alone(function: &Function) -> bool {
+    function.name.ends_with(ALONE)
+}
+
 fn is_panic(function: &Function) -> bool {
     ["core::panicking::panic_fmt", "rust_begin_unwind"].iter().any(|name| function.name.ends_with(name))
 }
 
 /// Who is on the stack of the firmware, by address.
 struct Stacks {
-    /// With all that can be called, also before the tasks run.
+    /// With what can be called before the tasks run.
     starting: Stack,
+    /// With what is called there while no interrupt comes.
+    alone: Stack,
     /// Without what is over when they do.
     running: Stack,
     main: u64,
@@ -274,11 +273,12 @@ impl Stacks {
     fn of(program: &Program) -> Result<Self, Box<dyn Error>> {
         let tasks = program.functions.iter().find(|function| function.name == TASKS);
         let tasks = tasks.ok_or_else(|| format!("the firmware has no interrupt {TASKS} for its tasks"))?.address;
-        let running = Stack::of(program, |function| is_end(function) || is_start(function));
+        let is_over = |function: &Function| is_start(function) || is_alone(function);
+        let running = Stack::of(program, |function| is_end(function) || is_over(function));
         // The executor calls a task through a pointer, so a task is what nobody calls by its address.
         let is_task = |function: &&Function| {
             let is_called = running.is_called(function.address) || program.handlers.contains(&function.address);
-            !is_called && !is_end(function) && !is_start(function)
+            !is_called && !is_end(function) && !is_over(function)
         };
         let is_interrupt = |function: &&Function| {
             let is_handler = program.handlers.iter().skip(FIRST_HANDLER).any(|address| *address == function.address);
@@ -291,7 +291,9 @@ impl Stacks {
         let deepest_tasks = sorted(program.functions.iter().filter(is_task).map(|task| task.address).collect());
         let deepest_interrupts = sorted(program.functions.iter().filter(is_interrupt).map(|one| one.address).collect());
         let main = program.handlers.first().copied().unwrap_or_default();
-        Ok(Self { starting: Stack::of(program, is_end), running, main, tasks, deepest_tasks, deepest_interrupts })
+        let starting = Stack::of(program, |function| is_end(function) || is_alone(function));
+        let alone = Stack::of(program, |function| is_end(function) || is_start(function));
+        Ok(Self { starting, alone, running, main, tasks, deepest_tasks, deepest_interrupts })
     }
 
     fn layers(&self, program: &Program) -> Layers {
@@ -300,6 +302,7 @@ impl Stacks {
         let interrupts = self.deepest_interrupts.iter().take(URGENCIES);
         Layers {
             start: self.starting.from(self.main),
+            alone: self.alone.from(self.main),
             main: self.running.from(self.main),
             task: self.running.from(deepest).on(self.running.from(self.tasks)).on(ENTRY),
             task_name: program.name_of(deepest),

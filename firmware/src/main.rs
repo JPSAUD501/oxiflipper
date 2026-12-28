@@ -33,6 +33,7 @@ mod kept;
 mod jobs;
 mod keys;
 mod light;
+mod loader;
 mod log;
 mod placed;
 mod platform;
@@ -66,6 +67,12 @@ mod urgent;
 mod usb;
 mod voice;
 mod watch;
+
+/// What was made with this firmware by `cargo modules` or `cargo bundle`. It knows no part without them.
+mod made {
+    #![allow(dead_code, reason = "only an example has the files themselves")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
 
 #[cortex_m_rt::entry]
 fn main() -> ! {

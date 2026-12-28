@@ -24,11 +24,6 @@ pub struct Country {
     is_said: Cell<bool>,
 }
 
-/// There is one, for as long as the device is on.
-pub fn start(factory: Option<identity::Region>) -> &'static Country {
-    defmt::unwrap!(cortex_m::singleton!(: Country = Country { law: law(factory), is_said: Cell::new(false) }))
-}
-
 /// Without a file and with both switches off.
 pub const fn law(factory: Option<identity::Region>) -> Law {
     let region = match factory {
@@ -42,6 +37,11 @@ pub const fn law(factory: Option<identity::Region>) -> Law {
 }
 
 impl Country {
+    /// There is one, for as long as the device is on.
+    pub const fn new(factory: Option<identity::Region>) -> Self {
+        Self { law: law(factory), is_said: Cell::new(false) }
+    }
+
     #[allow(dead_code, reason = "no job that sends runs yet")]
     pub const fn law(&self) -> &Law {
         &self.law

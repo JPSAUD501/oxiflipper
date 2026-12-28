@@ -31,10 +31,11 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
             old.map(|old| old.stack.task),
         ),
         deep("on either, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
+        deep("or the part of the start without them", image.stack.alone, old.map(|old| old.stack.alone)),
         deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
         String::new(),
-        row(["Part from the card", "Memory", "At most", "Left", "Stack", "Largest future"]),
+        row(["Part from the card", "Memory", "At most", "Left", "Stack", "A work"]),
         "| --- | ---: | ---: | ---: | ---: | ---: |".to_owned(),
     ];
     lines.extend(
@@ -112,7 +113,7 @@ fn line_of(name: &str, now: &Part, arena: u64, before: Option<&Part>) -> String 
         &number(most),
         &left(now.memory, most),
         &depth(now.stack, before.map(|before| before.stack)),
-        &cell(now.future, before.map(|before| before.future)),
+        &cell(now.work, before.map(|before| before.work)),
     ])
 }
 

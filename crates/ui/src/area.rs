@@ -584,12 +584,12 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    /// was learned, a card that was read, a text that was typed. Nothing closes the area then but the person.
     fn is_unsaved(&self) -> bool;
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
-    /// There is room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back.
-    /// One that has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
+    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
+    /// room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back. One that
+    /// has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
     fn fold(&self) -> Option<Spot> {
         None
     }

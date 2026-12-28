@@ -73,6 +73,8 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/platform"]
@@ -128,6 +130,11 @@ mod voice;
 #[path = "../src/watch.rs"]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use arena::Arena;
 use board::Board;
 use cage::Seat;
@@ -138,7 +145,7 @@ use ports::{
     store::Store,
 };
 use report::Findings;
-use rooms::Rooms;
+use rooms::{Rooms, Shelves};
 use shared::Shared;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
@@ -237,7 +244,7 @@ fn shell(host: &'static Host, arena: &'static Arena) -> &'static mut Shell<Besid
     let place = defmt::unwrap!(cortex_m::singleton!(
         : MaybeUninit<Shell<Beside<System<Rooms>, &'static Host>>> = MaybeUninit::uninit()
     ));
-    Shell::new_in(place, || Beside::new(System::new(Rooms(arena)), host), settings)
+    Shell::new_in(place, || Beside::new(System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), host), settings)
 }
 
 /// How long a person looks at a new screen before a key counts, and a little more.

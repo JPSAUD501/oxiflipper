@@ -10,7 +10,7 @@ publish.workspace = true
 [dependencies]
 gimli = { version = "0.34", default-features = false, features = ["read", "std"] }
 object = { version = "0.40.0", default-features = false, features = ["elf", "read_core", "std"] }
-oxiflipper-pack = { path = "../modules" }
+oxiflipper-pack.workspace = true
 oxiflipper-rescue.workspace = true
 oxiflipper-services.workspace = true
 rustc-demangle = "0.1"

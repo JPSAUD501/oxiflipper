@@ -138,6 +138,12 @@ impl<'a> Block<'a> {
         self.arena
     }
 
+    /// Whether something with this layout can be here.
+    #[allow(dead_code, reason = "only what an area keeps in a room asks")]
+    pub fn fits(&self, layout: Layout) -> bool {
+        self.range.len() >= layout.size() && self.range.start.is_multiple_of(layout.align())
+    }
+
     pub fn start(&self) -> NonNull<u8> {
         let start = self.arena.start;
         // SAFETY: the shelf only gives out what is in the arena.

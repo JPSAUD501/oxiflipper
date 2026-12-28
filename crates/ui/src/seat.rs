@@ -129,10 +129,12 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
         const {
             assert!(!needs_drop::<Room<AreaOf<R, LINE>>>() && !needs_drop::<HeldOf<R, LINE>>());
         }
-        let code = Some(load(LINE as u8, part, memory)?);
+        // Its room comes first. Nobody waits for code then that has no room to work with, and what is left for the room is
+        // still there when the code came.
         let no_room = |why| Lack::new(why, Lack::Room);
         let room = memory.place().map_err(no_room)?;
         let held = Some(memory.place().map_err(no_room)?);
+        let code = Some(load(LINE as u8, part, memory)?);
         Ok(Self { room, held, code, part })
     }
 

@@ -32,3 +32,5 @@ pub mod roles;
 pub mod settings;
 #[expect(dead_code, reason = "the shell does not ask what to wear yet")]
 pub mod theme;
+pub mod rooms;
+pub mod trash;

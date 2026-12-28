@@ -6,6 +6,8 @@
 //! Both link each program twice, at different addresses. Without the addresses that this found the two have to be the same,
 //! byte for byte. So nobody has to trust that it found every one.
 
+mod parts;
+
 use std::{
     collections::BTreeMap,
     env,
@@ -22,6 +24,8 @@ use object::elf::{
 use object::read::elf::ElfFile32;
 use object::{Object, ObjectSection, ObjectSymbol, RelocationFlags, RelocationTarget, SectionFlags, SectionKind};
 use oxiflipper_modules::{ALIGN, Mover, Moves};
+
+pub use parts::{Part, Parts};
 
 pub const TARGET: &str = "thumbv7em-none-eabihf";
 

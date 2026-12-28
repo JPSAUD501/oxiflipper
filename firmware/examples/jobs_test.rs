@@ -63,6 +63,8 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../../crates/foreman/tests/device/made_up.rs"]
@@ -118,6 +120,10 @@ mod usb;
 mod voice;
 #[path = "../src/watch.rs"]
 mod watch;
+
+mod made {
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
 
 /// What run.py finds in the memory, by its mark. The order is the one there.
 #[repr(C)]

@@ -13,6 +13,15 @@ path = "src/main.rs"
 test = false
 bench = false
 
+# The areas that it opens are only there with that.
+[[example]]
+name = "rooms_test"
+required-features = ["begun"]
+
+[features]
+# Shows the areas that are begun, whose works nobody does yet. It is for trials, and for how much all of them weigh.
+begun = ["oxiflipper-catalog/begun"]
+
 [dependencies]
 cortex-m = { version = "0.7.10", features = ["critical-section-single-core"] }
 # The stack is painted, so that a crash can say how much of it was never used.
@@ -50,6 +59,7 @@ oxiflipper-edges.workspace = true
 oxiflipper-expansion.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-foreman.workspace = true
+oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-header.workspace = true
 oxiflipper-hid = { path = "../protocols/hid" }
 oxiflipper-ibutton = { path = "../protocols/ibutton" }
@@ -72,6 +82,7 @@ oxiflipper-st25r3916 = { path = "../crates/st25r3916" }
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../protocols/subghz" }
 oxiflipper-theme.workspace = true
+oxiflipper-trash.workspace = true
 oxiflipper-turns.workspace = true
 oxiflipper-typist.workspace = true
 oxiflipper-u2f = { path = "../protocols/u2f" }
@@ -85,6 +96,12 @@ oxiflipper-whole.workspace = true
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embedded-hal = "1.0.0"
 heapless = "0.9.4"
+oxiflipper-app.workspace = true
+oxiflipper-area-badusb = { path = "../areas/badusb" }
+oxiflipper-area-home = { path = "../areas/home" }
+oxiflipper-area-ibutton = { path = "../areas/ibutton" }
+oxiflipper-area-pins = { path = "../areas/pins" }
+oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-chat.workspace = true
 oxiflipper-calls.workspace = true
@@ -94,7 +111,9 @@ oxiflipper-desfire = { path = "../protocols/desfire" }
 oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-ears.workspace = true
 oxiflipper-files.workspace = true
-oxiflipper-firmware-modules = { path = "modules" }
+oxiflipper-hash.workspace = true
+oxiflipper-hid = { path = "../protocols/hid" }
+oxiflipper-ibutton = { path = "../protocols/ibutton" }
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-protocol.workspace = true

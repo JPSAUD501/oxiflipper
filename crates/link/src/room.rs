@@ -26,8 +26,8 @@ pub struct Room<const SESSIONS: usize> {
     pub(crate) history: [MaybeUninit<Option<Entry>>; history::MOST],
 }
 
-/// The rest of a link is given back by value. What is large belongs in the room.
-const _: () = assert!(size_of::<Link<'_, 2>>() < 1024);
+/// The rest of a link is given back by value. What is large belongs in the room: on the device this is less than 1 KB.
+const _: () = assert!(size_of::<Link<'_, 2>>() < 256 * size_of::<usize>());
 
 impl<const SESSIONS: usize> Room<SESSIONS> {
     pub const fn new() -> Self {

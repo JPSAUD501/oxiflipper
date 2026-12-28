@@ -65,6 +65,8 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/platform"]
@@ -120,6 +122,11 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use arena::Arena;
 use board::Board;
 use platform::{
@@ -130,7 +137,7 @@ use ports::{
     machine::{self, Machine},
     store::{self, Store, Unusable},
 };
-use rooms::Rooms;
+use rooms::{Rooms, Shelves};
 use shared::Shared;
 
 /// What run.py finds in the memory, by its mark. The order is the one there. It stays there over a restart, and a battery
@@ -416,7 +423,7 @@ fn take_place(arena: &'static Arena) -> Place {
     mem::forget(block);
     // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
     let place = unsafe { place.as_mut() };
-    Place { arena, shell: Shell::new_in(place, || System::new(Rooms(arena)), Settings::default()) }
+    Place { arena, shell: Shell::new_in(place, || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), Settings::default()) }
 }
 
 #[embassy_executor::task]

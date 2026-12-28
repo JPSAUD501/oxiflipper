@@ -8,10 +8,7 @@ use core::{
     mem::MaybeUninit,
 };
 
-use embassy_futures::{
-    select::{Either, Either4, select, select4},
-    yield_now,
-};
+use embassy_futures::select::{Either, Either3, Either4, select, select3, select4};
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_design::{Key, Signal};
@@ -21,12 +18,10 @@ use oxiflipper_parts::{
 };
 use oxiflipper_rescue::Mode;
 use oxiflipper_services::battery::Notice;
-use oxiflipper_ui::{SdCard, Shell};
+use oxiflipper_ui::Shell;
 
 use crate::{
     areas::App,
-    arena::Arena,
-    beside::beside,
     calendar,
     card::Keeper,
     display, feedback,
@@ -38,11 +33,12 @@ use crate::{
         jobs::Foreman,
         presence::Presence,
         roles::Roles,
+        rooms::Slot,
     },
     ports::store::Store,
     power,
     restart::restart,
-    rooms::Rooms,
+    rooms::{Rooms, Shelves},
     shared::DisplayAndCard,
     trial::Trial,
     turns::Turns,
@@ -68,24 +64,23 @@ pub struct Wires {
 
 /// Who hears of what the person does.
 pub struct Around {
+    pub shell: &'static mut Shell<App>,
     pub foreman: &'static Foreman,
     pub settings: Keepers,
     pub keeper: &'static Keeper,
     pub roles: &'static Roles,
-    pub arena: &'static Arena,
+    pub shelves: &'static Shelves,
+    pub slot: Slot,
 }
 
 #[embassy_executor::task(name = "screen")]
 pub async fn run(wires: Wires, around: Around) {
     let Wires { display, panel, bus, keys } = wires;
-    let Around { foreman, settings, keeper, roles, arena } = around;
+    let Around { shell, foreman, settings, keeper, roles, shelves, mut slot } = around;
     let store = settings.store;
     display::start(display, bus, panel);
-    let shell = shell(defmt::unwrap!(beside!(Shell<App>, arena)), arena, store);
     let mut chosen = Chosen::bring_back(shell, settings);
     let mut presence = Presence::new(roles, keeper);
-    // To make it takes longer than any picture, and with the first one in the same turn all other tasks would wait for both.
-    yield_now().await;
     let mut keys = Keys::new(keys);
     let (mut contacts, mut wish) = (Contacts::default(), Wish::default());
     // One that was for an alarm is not for the shell when it comes up either.
@@ -120,7 +115,7 @@ pub async fn run(wires: Wires, around: Around) {
             only_if(shell.is_due(), display::is_free()),
             only_if(contacts.is_at_rest(), keys.close()),
             // The keys go before the news, or a job with much to say would keep them waiting.
-            select(TYPED.wait(), foreman.news()),
+            select3(TYPED.wait(), foreman.news(), select(shelves.news(), slot.next())),
             select(Timer::at(next), only_if(!shell.is_locked(), chosen.news())),
         );
         let came = came.await;
@@ -134,8 +129,27 @@ pub async fn run(wires: Wires, around: Around) {
             }
             continue;
         }
-        if let Either4::Third(Either::Second(news)) = came {
-            shell.tell(news.number, news.told);
+        let mut is_typed = false;
+        let is_news = match came {
+            Either4::Third(Either3::First(())) => {
+                is_typed = true;
+                false
+            }
+            Either4::Third(Either3::Second(news)) => {
+                shell.tell(news.number, news.told);
+                true
+            }
+            Either4::Third(Either3::Third(Either::First(how))) => {
+                shell.arrived(how);
+                true
+            }
+            Either4::Third(Either3::Third(Either::Second(card))) => {
+                shell.sd_card(card);
+                true
+            }
+            _ => false,
+        };
+        if is_news {
             shell.tick(millis(Instant::now()));
             // The keys need their time between two looks, so they are read when it is over.
             continue;
@@ -174,7 +188,7 @@ pub async fn run(wires: Wires, around: Around) {
             Some((key, false)) => shell.up(key, millis(now)),
             None => shell.tick(millis(now)),
         }
-        if let Either4::Third(Either::First(())) = came {
+        if is_typed {
             shell.typed(millis(now));
         }
         power::used(now.checked_sub(Duration::from_millis(shell.unused_for().into())).unwrap_or(Instant::MIN));
@@ -206,13 +220,16 @@ pub async fn run(wires: Wires, around: Around) {
     }
 }
 
-/// Made here and not in the task, which would need the room for a second one on the stack each time that it runs.
+/// There is one of them. A second one is on the stack for a moment while it is made, so a task that did this would need the
+/// room for that each time that it runs.
 #[inline(never)]
-fn shell(place: &'static mut MaybeUninit<Shell<App>>, arena: &'static Arena, store: &Store) -> &'static mut Shell<App> {
-    let shell = Shell::new_in(place, || App::new(Rooms(arena)), chosen::first(store));
+pub fn shell(
+    place: &'static mut MaybeUninit<Shell<App>>,
+    shelves: &'static Shelves,
+    store: &Store,
+) -> &'static mut Shell<App> {
+    let shell = Shell::new_in(place, || App::new(Rooms(shelves)), chosen::first(store));
     (shell.has.volume, shell.has.light, shell.has.turn_off) = (true, true, true);
-    // No area gets the card yet.
-    shell.sd_card(SdCard::Missing);
     shell
 }
 

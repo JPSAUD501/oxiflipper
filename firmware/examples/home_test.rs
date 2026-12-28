@@ -78,6 +78,8 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/platform"]
@@ -126,11 +128,16 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use arena::Arena;
 use board::Board;
 use platform::home::{Guests, Home, Why};
 use ports::files::OwnDesk;
-use rooms::Rooms;
+use rooms::{Rooms, Shelves};
 use second_core::{Mailbox, SecondCore};
 use shared::Shared;
 
@@ -540,7 +547,7 @@ fn device(home: Home, desk: OwnDesk, report: &'static mut Report) -> Device {
     // SAFETY: the block has room for a shell and lies as one has to. It is never given back, so nobody else gets it.
     let place = unsafe { place.as_mut() };
     Device {
-        shell: Shell::new_in(place, || System::new(Rooms(arena)), settings),
+        shell: Shell::new_in(place, || System::new(Rooms(Shelves::start(arena, &made::MANIFEST))), settings),
         at_home: AtHome::default(),
         home,
         on: "",
