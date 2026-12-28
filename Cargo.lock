@@ -2870,6 +2870,7 @@ dependencies = [
  "oxiflipper-area-home",
  "oxiflipper-area-infrared",
  "oxiflipper-area-login",
+ "oxiflipper-area-update",
  "oxiflipper-barcode",
  "oxiflipper-bluetooth",
  "oxiflipper-bridge",
@@ -2900,6 +2901,7 @@ dependencies = [
  "oxiflipper-link",
  "oxiflipper-modules",
  "oxiflipper-nfc",
+ "oxiflipper-packages",
  "oxiflipper-parts",
  "oxiflipper-ports",
  "oxiflipper-protocol",
@@ -3658,10 +3660,12 @@ dependencies = [
 name = "oxiflipper-packages"
 version = "0.1.0"
 dependencies = [
+ "oxiflipper-bundle",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-modules",
  "oxiflipper-ports",
+ "oxiflipper-pretend",
  "oxiflipper-rescue",
  "oxiflipper-storage",
  "oxiflipper-ui",

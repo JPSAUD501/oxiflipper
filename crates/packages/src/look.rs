@@ -9,7 +9,7 @@ use oxiflipper_storage::{Error, Info, Place as InFolder};
 use oxiflipper_ui::Language;
 use oxiflipper_update::{Files as _, Reason};
 
-use crate::{OnCard, Package, Place, Radios, beside, called, is_file, news_in};
+use crate::{OnCard, Package, Place, RadioStack, beside, called, is_file, news_in};
 
 /// Finds the packages: in the folder for them, in any folder at the root, where a person may have put one as it came, and
 /// at the root itself.
@@ -77,7 +77,7 @@ pub async fn described(
         place: place.clone(),
         name: Text::default(),
         news: None,
-        radios: None,
+        radio: RadioStack::AsItIs,
         has_other_options: false,
         wrong: None,
     };
@@ -87,9 +87,10 @@ pub async fn described(
             package.name = called(&description.info);
             package.wrong =
                 (target != 0 && description.target != target).then_some(Reason::OtherModel(description.target));
-            package.radios = radio
-                .filter(|there| !description.radio.file.is_empty() && *there != description.radio.version)
-                .map(|there| Radios { there, brings: description.radio.version });
+            let brings = description.radio.version;
+            if !description.radio.file.is_empty() && radio != Some(brings) {
+                package.radio = RadioStack::Stays { there: radio, brings };
+            }
             Some(description)
         }
         Err(reason) => {

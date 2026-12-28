@@ -27,9 +27,20 @@ pub const BLUETOOTH: Both = Both("Bluetooth stays", "O Bluetooth fica");
 pub const OTHER_BLUETOOTH: Both =
     Both("This brings another one. Changing it is not ready yet", "Este traz outro. Trocar ainda não está pronto");
 
+pub const UNKNOWN_BLUETOOTH: Both =
+    Both("This brings one. Changing it is not ready yet", "Este traz um. Trocar ainda não está pronto");
+
 pub const CHIP_STAYS: Both = Both("Chip settings stay", "Ajustes do chip ficam");
 pub const OTHER_OPTIONS: Both =
     Both("This one expects others. Nothing here changes them", "Este espera outros. Nada aqui muda os seus");
+pub const CHIP_OPTIONS: Both = Both("Chip", "Chip");
+pub const SETTINGS_STAY: Both = Both("Its settings stay", "Os ajustes ficam");
+pub const BATTERY_PART: Both = Both("Battery", "Bateria");
+
+pub const NO_UPDATER: Both = Both("Our updater is missing", "Falta o instalador");
+pub const PUT_OURS_BESIDE: Both =
+    Both("Put a package of Oxiflipper in \"update\" too", "Ponha também um pacote do Oxiflipper em \"update\"");
+
 pub const OTHER_FLIPPER: Both = Both("Not for this Flipper", "Não serve neste Flipper");
 pub const OTHER_MODEL: Both = Both("It was made for another model", "Foi feito para outro modelo");
 pub const TOO_OLD: Both = Both("Too old to install", "Antigo demais");
@@ -49,6 +60,7 @@ pub const STILL_HERE: Both = Both("The version of before is still here", "A vers
 pub const UPDATED: Both = Both("Updated", "Atualizado");
 pub const AS_BEFORE: Both = Both("Everything is as it was", "Está tudo como antes");
 pub const NO_FILES: Both = Both("Files for the SD card are missing", "Faltam arquivos no cartão SD");
+pub const SETTINGS_LOST: Both = Both("Some settings did not come back", "Alguns ajustes não voltaram");
 pub const NEWS: Both = Both("What is new", "Novidades");
 
 pub const VERSIONS: Both = Both("Versions", "Versões");
@@ -161,6 +173,16 @@ pub fn unsigned(folder: &str, language: Language) -> Line {
     }
 }
 
+/// The battery is said in the same breath, so that nobody comes back for it.
+pub fn and_battery(words: &str, is_low: bool, language: Language) -> Line {
+    let battery = match (is_low, language) {
+        (false, _) => "",
+        (true, Language::English) => ". The battery is low too",
+        (true, Language::Portuguese) => ". E a bateria está fraca",
+    };
+    Line::from_format(format_args!("{words}{battery}"))
+}
+
 /// "40 MB more are needed". Nobody counted them when it is 0.
 pub fn missing(kilobytes: u32, language: Language) -> Line {
     if kilobytes == 0 {
@@ -252,11 +274,24 @@ pub fn date(date: &str, language: Language) -> Text<40> {
     }
 }
 
-/// "1.19.0, then 1.20.0": the radio stack that is there, and the one of the package.
-pub fn radios(there: [u8; 6], brings: [u8; 6], language: Language) -> Line {
-    let [major, minor, sub, ..] = there;
+pub fn too_low(percent: u8, language: Language) -> Line {
+    match language {
+        Language::English => Line::from_format(format_args!("{percent} %, too low")),
+        Language::Portuguese => Line::from_format(format_args!("{percent} %, muito fraca")),
+    }
+}
+
+/// "1.19.0 here, 1.20.0 in the package": the radio stack that is there, when it said so, and the one of the package.
+pub fn radios(there: Option<[u8; 6]>, brings: [u8; 6], language: Language) -> Line {
     let [new_major, new_minor, new_sub, ..] = brings;
-    let (here, new) = (format_args!("{major}.{minor}.{sub}"), format_args!("{new_major}.{new_minor}.{new_sub}"));
+    let new = format_args!("{new_major}.{new_minor}.{new_sub}");
+    let Some([major, minor, sub, ..]) = there else {
+        return match language {
+            Language::English => Line::from_format(format_args!("{new} in the package")),
+            Language::Portuguese => Line::from_format(format_args!("{new} no pacote")),
+        };
+    };
+    let here = format_args!("{major}.{minor}.{sub}");
     match language {
         Language::English => Line::from_format(format_args!("{here} here, {new} in the package")),
         Language::Portuguese => Line::from_format(format_args!("{here} aqui, {new} no pacote")),

@@ -67,6 +67,7 @@ mod card;
 #[path = "../src/clock.rs"]
 mod clock;
 #[path = "../src/display.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod display;
 #[path = "../src/feedback.rs"]
 #[allow(dead_code, reason = "nobody listens")]
@@ -132,6 +133,7 @@ mod shared;
 #[allow(dead_code, reason = "this needs only some of it")]
 mod sleep;
 #[path = "../src/speaker.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod speaker;
 #[path = "../src/strip.rs"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -454,6 +456,7 @@ struct Seat {
 /// Made here and not in the task, as in `src/interface.rs`. It stays in the arena, because the works and what the script
 /// looks at leave too little of the RAM for the stack.
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let block = defmt::unwrap!(arena.block(Layout::new::<MaybeUninit<Shell<System>>>()));
     // SAFETY: the block is as large as this and lies as it has to, nothing has to be in it, and it is never given back.

@@ -3,7 +3,9 @@
 """Walks through updates in the emulator, with the battery taken out on the way, and says whether the device came back.
 
     cargo bundle
-    run.py [--cuts N] [--seed N] [--pictures FOLDER] [--momentum FOLDER] target/bundle/oxiflipper-0.1.0
+    cargo bundle --example update_test
+    run.py [--cuts N] [--seed N] [--pictures FOLDER] [--port target/bundle/update_test] [--momentum FOLDER]
+           target/bundle/oxiflipper-0.1.0
 
 What it looks at is the flash, the light, the display and the program that runs. The device has the older of two firmwares,
 and a card with a package of the new one. Both are the one of the bundle, and each has up to 200 KB of its own behind it, as
@@ -15,6 +17,8 @@ A step that fails says what it waited for and for how long, each color of the li
 ran, what the journal and the words beside the clock had, where the chip stopped, and the last lines of the firmware's
 log. For the last two it needs the programs that `cargo bundle` left beside the package, and defmt-print in the PATH.
 
+--port FOLDER is the bundle of firmware/examples/update_test.rs, which asks for an update as a person does: over the port of
+the firmware, with OK. It has to refuse a package for each reason there is, and say once how an update ended.
 --cuts N takes the battery out up to three times in each of N updates, at any moment (20). The seed chooses the moments.
 --pictures FOLDER gets each picture that the updater shows in the first step and with a package that is damaged. The
 words of both have to be those of docs/screens, for somebody who reads Portuguese and holds the device upright.
@@ -25,6 +29,8 @@ It needs mtools, dosfstools and the emulator of scripts/emulator/setup.sh. It en
 """
 
 import argparse
+import hashlib
+import io
 import os
 import random
 import shutil
@@ -32,6 +38,7 @@ import signal
 import struct
 import subprocess
 import sys
+import tarfile
 import tempfile
 import textwrap
 import time
@@ -89,6 +96,11 @@ ORDERS = [("cc1101", "30"), ("cc1101", "022e"), ("cc1101", "39"), ("st25r3916", 
 (SWRS061I). The ST25R3916 ends all that it does, and then has neither field, receiver nor oscillator (DS12484)."""
 SHORTEST = 100
 """In ns. Neither data sheet asks for more between two edges, or between two times that a chip is selected."""
+
+THEME = 204 * PAGE
+"""Where the pages start that no update of ours may write."""
+STORE = 209 * PAGE
+"""And the first of those with what outlives an update."""
 
 TAIL = 200 << 10
 """How much each firmware has at most that the other one has not."""
@@ -165,13 +177,22 @@ def written(flash: bytes, package: list[tuple[int, bytes]]) -> bytes:
     return bytes(image)
 
 
-def make_card(path: Path, megabytes: int, packages: dict[str, Path], asks_for: str) -> None:
+def described(package: Path, changes: dict[str, str]) -> None:
+    """Changes lines of its description, by their names, and adds those that are not there."""
+    path = package / "update.fuf"
+    lines = dict(line.split(":", 1) for line in path.read_text().splitlines())
+    path.write_text("".join(f"{name}:{value}\n" for name, value in (lines | changes).items()))
+
+
+def make_card(path: Path, megabytes: int, packages: dict[str, Path], asks_for: str | None) -> None:
     path.unlink(missing_ok=True)
     tool("truncate", "-s", f"{megabytes}M", path)
     tool("mkfs.vfat", "-F", "32", "-s", "1", path)
     tool("mmd", "-i", path, "::update")
     for name, package in packages.items():
         tool("mcopy", "-s", "-i", path, package, f"::update/{name}")
+    if asks_for is None:
+        return
     pointer = path.with_suffix(".fupdate")
     pointer.write_text(f"/ext/update/{asks_for}/update.fuf")
     tool("mcopy", "-i", path, pointer, "::.fupdate")
@@ -410,10 +431,12 @@ class Flipper:
 
 
 class Walk:
+    PROGRAM = "oxiflipper"
+
     def __init__(self, bundle: Path, scratch: Path, pictures: Path | None):
         self.bundle, self.scratch, self.pictures = scratch / "package", scratch, pictures
         # The older firmware differs only in what comes after it, so this one is good for both.
-        self.elf = bundle.absolute().parent / "build/thumbv7em-none-eabihf/release/oxiflipper"
+        self.elf = bundle.absolute().parent / "build/thumbv7em-none-eabihf/release" / self.PROGRAM
         (at, image), *_ = pieces(bundle)
         tail = min(TAIL, END - at - len(image))
         if tail < PAGE:
@@ -668,6 +691,669 @@ class Walk:
             self.until_home(flipper, self.new, hour)
 
 
+@dataclass
+class Report:
+    """What firmware/examples/update_test.rs says about itself."""
+
+    LAYOUT = struct.Struct("<16s16s32sIIIII")
+    MARK = b"oxi updatetest 3"
+
+    which: str
+    screen: str
+    screens: int
+    """How many there were until now. One that changes counts again."""
+    answer: int
+    """How many milliseconds after the last key it came, by the clock of the device."""
+    job: int
+    arena: int
+    stack_left: int
+
+    @staticmethod
+    def read(data: bytes) -> "Report | None":
+        mark, which, screen, *numbers = Report.LAYOUT.unpack(data)
+        return Report(in_ascii(which), in_ascii(screen), *numbers) if mark == Report.MARK else None
+
+
+def in_ascii(text: bytes) -> str:
+    return text.rstrip(b"\0.").decode(errors="replace")
+
+
+def place_of(name: str, elf: Path) -> int:
+    """Where a static of a program is."""
+    program = Elf(elf)
+    _, symbols = program.section(".symtab")
+    names = program.sections[symbols[6]][4]
+    for at in range(symbols[4], symbols[4] + symbols[5], 16):
+        text, address = struct.unpack_from("<II", program.data, at)
+        if name in program.data[names + text : program.data.index(b"\0", names + text)].decode():
+            return address
+    raise Wrong(f"There is no {name} in {elf}.")
+
+
+class Held(Flipper):
+    """A device in the hands of a person, who reads the display and presses the keys."""
+
+    def __init__(self, scratch: Path, flash: bytes, card: Path, elf: Path):
+        super().__init__(scratch, flash, card, elf)
+        self.report_at = place_of("REPORT", elf)
+
+    def tell(self) -> str:
+        return f"{super().tell()}\nreport:  {self.report()}\n{fe_screen.to_text(self.screen())}"
+
+    def report(self) -> Report | None:
+        """None while something else runs."""
+        copy = self.folder / "report"
+        self.command(f'pmemsave {self.report_at} {Report.LAYOUT.size} "{copy}"')
+        report = Report.read(copy.read_bytes())
+        copy.unlink()
+        return report
+
+    def on_screen(self) -> str:
+        report = self.report()
+        return report.screen if report else ""
+
+    def sees(self, *screens: str, seconds: float = PATIENCE) -> str:
+        """Waits for one of these, by their names."""
+        self.until(f"the screen {' or '.join(screens)}", lambda: self.on_screen() in screens, seconds)
+        return self.on_screen()
+
+    def press(self, key: str, *screens: str) -> str:
+        """A key that leads to one of these screens. It counts once, so it is only pressed again when nothing came of it."""
+
+        def count() -> int | None:
+            report = self.report()
+            return report and report.screens
+
+        for _ in range(5):
+            before = count()
+            self.hold(key)
+            start = time.monotonic()
+            while (passed := time.monotonic() - start) < 5 or count() != before and passed < PATIENCE:
+                name = self.on_screen()
+                if name in screens or not screens and count() != before:
+                    return name
+                time.sleep(0.02)
+        raise Wrong(f"{key} did not lead to {' or '.join(screens) or 'anything'}.")
+
+    def shows(self, picture: str) -> None:
+        """The display has this one of docs/screens. What goes round the edge while a program acts is not in it."""
+
+        def inner(screen: bytes) -> list[bytes]:
+            rows = [screen[y * WIDTH : (y + 1) * WIDTH] for y in range(HEIGHT)]
+            return [row[1:-1] for row in rows[1:-1]]
+
+        wanted = inner(read_screen(SCREENS / f"{picture}.landscape.en.png")[0])
+        self.until(f"the picture {picture}", lambda: inner(self.screen()) == wanted, 30)
+
+    def pull(self, is_in: bool = False) -> None:
+        self.command(f"qom-set /machine sd-card {'on' if is_in else 'off'}")
+
+    def cable(self, is_in: bool) -> None:
+        self.command(f"qom-set /machine/charger usb {'on' if is_in else 'off'}")
+
+    def battery(self, percent: int) -> None:
+        self.command(f"qom-set /machine/gauge soc {percent}")
+
+
+class Port(Walk):
+    """An update as the person has it: firmware/examples/update_test.rs has the screens, the job and the port of the
+    firmware, and nothing here gets anywhere but with the keys."""
+
+    PROGRAM = "examples/update_test"
+    NAME, FOLDER = "Oxiflipper 1.3.0", "oxiflipper-1.3.0"
+    """As in the pictures of docs/screens. The program itself is an older one, so this is offered as newer."""
+
+    def __init__(self, bundle: Path, scratch: Path, pictures: Path | None):
+        super().__init__(bundle, scratch, pictures)
+        described(self.bundle, {"Info": f" {self.NAME}"})
+        (self.bundle / "news.en.txt").write_text("It opens the garage.\n")
+        self.old = self.old.replace(b"the newer one...", b"the older one...")
+        if self.old.count(b"the older one...") != 1:
+            raise Wrong("Nobody could tell the two firmwares apart.")
+        self.most = Report("", "", 0, 0, 0, 0, 1 << 20)
+        """The most that the jobs took of each, and the least that was left of the stack."""
+
+    def copy(self, name: str, changes: dict[str, str] | None = None) -> Path:
+        package = self.scratch / name
+        shutil.copytree(self.bundle, package)
+        described(package, changes or {})
+        return package
+
+    def held(self, flash: bytes) -> Held:
+        shutil.copy(self.card, self.used)
+        return Held(self.scratch, flash, self.used, self.elf)
+
+    def start(self, flipper: Held, *settings: tuple[str, str]) -> None:
+        """Turns it on, with these things around it, until the person can do something."""
+        flipper.on("-S")
+        for part, value in settings:
+            flipper.command(f"qom-set /machine/{part} {value}")
+        flipper.command("cont")
+        flipper.until("a first screen", lambda: flipper.on_screen().startswith("home"))
+        time.sleep(1)
+
+    def open(self, flipper: Held, *screens: str) -> str:
+        """To the first screen of the area."""
+        screen = flipper.press("right", *(screens or ("update.ready", "update.none")))
+        # What opens by itself hears no key at first, which can still be for what was there.
+        time.sleep(1)
+        return screen
+
+    def counts(self, flipper: Held) -> None:
+        if report := flipper.report():
+            most = self.most
+            most.job, most.arena = max(most.job, report.job), max(most.arena, report.arena)
+            most.stack_left = min(most.stack_left, report.stack_left)
+
+    def weigh(self, flipper: Held, goes_on: bool = True) -> str:
+        """The yes to a package that is on the display, and what comes when all of it is read. Without `goes_on` it stops
+        at what the person has to agree to beside that nobody signed it."""
+        flipper.press("ok", "update.unknown")
+        flipper.press("down")
+        at = flipper.press("ok", "update.copy", "update.bluetooth", "update.options")
+        while at in ("update.bluetooth", "update.options") and goes_on:
+            at = flipper.press("ok", *{"update.copy", "update.options"} - {at})
+        if at == "update.copy":
+            flipper.until("the end of the reading", lambda: flipper.on_screen() != "update.copy")
+            at = flipper.on_screen()
+        self.counts(flipper)
+        return at
+
+    def is_untouched(self, flipper: Held) -> None:
+        if flipper.flash()[:THEME] != self.old[:THEME] or b".fupdate" in tool("mdir", "-b", "-a", "-i", self.used, "::"):
+            raise Wrong("Something was written for a package that nobody installs.")
+
+    def picture(self, flipper: Held, name: str) -> None:
+        if self.pictures:
+            time.sleep(0.5)
+            self.pictures.mkdir(parents=True, exist_ok=True)
+            write_png(flipper.screen(), self.pictures / f"port.{name}.png")
+
+    def refusals(self) -> None:
+        """Every reason against a package is said at once and before anything is written."""
+        radio, options = {"Radio": " radio.bin", "Radio version": " 01 14 00 00 00 03"}, " 01" * 128
+        body, mask = b"not a radio stack", " FF" * 128
+        radio["Radio CRC"] = " " + struct.pack("<I", zlib.crc32(body)).hex(" ").upper()
+        # The screen of each, and the picture that it has. In the list, those that do not say their name come last.
+        ways = {
+            "model": (self.copy("model", {"Target": " 18"}), "update.refused", "refused-other-model"),
+            "torn": (self.copy("torn"), "update.refused", "refused-damaged"),
+            "without": (self.copy("without"), "update.refused", "refused-not-whole"),
+            "long": (self.scratch / "long", "update.refused", "refused-damaged"),
+            "options": (
+                self.copy("options", {"OB reference": options, "OB mask": mask, "OB write mask": mask}),
+                "update.options",
+                "options",
+            ),
+            "radio": (self.copy("radio", radio), "update.bluetooth", ""),
+            "old": (self.copy("old", {"Version": " 1"}), "update.refused", "refused-too-old"),
+            "half": (self.copy("half", {"Loader CRC": " nothing"}), "update.refused", "refused-not-whole"),
+        }
+        torn = ways["torn"][0] / "firmware.dfu"
+        bad = bytearray(torn.read_bytes())
+        bad[len(bad) // 2] ^= 1
+        torn.write_bytes(bad)
+        (ways["without"][0] / "firmware.dfu").unlink()
+        (ways["radio"][0] / "radio.bin").write_bytes(body)
+        grow(self.bundle, ways["long"][0], bytes(THEME + PAGE - self.end))
+        make_card(self.card, 64, {name: package for name, (package, _, _) in ways.items()}, None)
+        with self.held(self.old) as flipper:
+            self.start(flipper)
+            self.open(flipper)
+            self.more(flipper, 1, "update.versions")
+            for number, (name, (_, screen, picture)) in enumerate(ways.items()):
+                if number:
+                    flipper.press("down")
+                at = flipper.press("ok", "update.ready", "update.refused")
+                if at == "update.ready":
+                    at = self.weigh(flipper, goes_on=False)
+                self.picture(flipper, name)
+                if at != screen:
+                    raise Wrong(f"{name}: it is {at}, and not {screen}.")
+                if picture:
+                    flipper.shows(picture)
+                if at == "update.refused":
+                    flipper.press("down", "update.problem")
+                    self.picture(flipper, f"{name}-problem")
+                    flipper.press("back", "update.refused")
+                while flipper.on_screen() != "update.versions":
+                    flipper.press("back")
+            self.is_untouched(flipper)
+        for package, _, _ in ways.values():
+            shutil.rmtree(package)
+
+    def fill(self, archive: Path, files: dict[str, bytes]) -> None:
+        """An archive with these files, and the list that ours have."""
+        lines = [f"F:{hashlib.md5(data).hexdigest()}:{len(data)}:{name}\n" for name, data in files.items()]
+        text = "V:0\nT:0\nD:filler\n" + "".join(lines)
+        with tarfile.open(archive, "w:gz", format=tarfile.USTAR_FORMAT) as out:
+            folder = tarfile.TarInfo("filler")
+            folder.type = tarfile.DIRTYPE
+            out.addfile(folder)
+            for name, data in {"Manifest": text.encode(), **files}.items():
+                info = tarfile.TarInfo(name)
+                info.size = len(data)
+                out.addfile(info, io.BytesIO(data))
+
+    def of_another(self, package: Path) -> None:
+        """As a firmware that is not ours comes: all of the flash up to the radio stack, and an updater of its own."""
+        shutil.copytree(self.bundle, package)
+        image = struct.pack("<II", 0x2002_0000, START + 0x101) + random.randbytes(300 << 10)
+        data = (self.bundle / "firmware.dfu").read_bytes()
+        element = struct.pack("<II", START, len(image)) + image
+        head = struct.pack("<5sBIB", b"DfuSe", 1, 11 + 274 + len(element), 1)
+        dfu = head + data[11 : 11 + 266] + struct.pack("<II", len(element), 1) + element + data[-16:-4]
+        (package / "firmware.dfu").write_bytes(dfu + struct.pack("<I", zlib.crc32(dfu) ^ 0xFFFF_FFFF))
+        updater = random.randbytes(2000)
+        (package / "updater.bin").write_bytes(updater)
+        loader = " " + struct.pack("<I", zlib.crc32(updater)).hex(" ").upper()
+        described(package, {"Info": " mntm-012", "Loader CRC": loader})
+
+    def refusals_of_the_device(self) -> None:
+        """What speaks against a good package: no room, no updater of ours, and a battery that is almost empty."""
+        full, another = self.copy("full", {"Resources": " resources.tar.gz"}), self.scratch / "another"
+        self.fill(full / "resources.tar.gz", {f"filler/{number}": b"a" for number in range(300)})
+        make_card(self.card, 64, {"full": full}, None)
+        # The files need 9 MB as we count, and a cluster of this card is a block.
+        used = sum(file.stat().st_size + 1024 for file in full.iterdir())
+        rest = self.scratch / "rest"
+        tool("truncate", "-s", (56 << 20) - used, rest)
+        tool("mcopy", "-i", self.card, rest, "::rest")
+        rest.unlink()
+        with self.held(self.old) as flipper:
+            self.start(flipper, ("charger usb", "off"), ("gauge soc", "9"))
+            self.open(flipper)
+            at = self.weigh(flipper)
+            self.picture(flipper, "full-battery")
+            if at != "update.refused":
+                raise Wrong(f"The card is full, and it is {at}.")
+            flipper.press("down", "update.problem")
+            self.picture(flipper, "full-battery-problem")
+            self.is_untouched(flipper)
+
+        # The updater of another firmware is never started, so its package needs one of ours on the card.
+        self.of_another(another)
+        make_card(self.card, 64, {"mntm-012": another}, None)
+        for battery, picture in ((80, "no-updater"), (9, "no-updater-battery")):
+            with self.held(self.old) as flipper:
+                self.start(flipper, ("charger usb", "off"), ("gauge soc", str(battery)))
+                self.open(flipper, "update.none")
+                self.more(flipper, 0, "update.versions")
+                flipper.press("ok", "update.ready")
+                at = self.weigh(flipper)
+                self.picture(flipper, picture)
+                if at != "update.no-updater":
+                    raise Wrong(f"It has nothing to install it with, and it is {at}.")
+                self.is_untouched(flipper)
+        for package in (full, another):
+            shutil.rmtree(package)
+
+    def battery_low(self) -> None:
+        """A good package waits for the cable, and goes on by itself to where it was. Without the cable it is refused again."""
+        self.only_new()
+        with self.held(self.old) as flipper:
+            self.start(flipper, ("charger usb", "off"), ("gauge soc", "9"))
+            self.open(flipper)
+            if (at := self.weigh(flipper)) != "update.battery":
+                raise Wrong(f"The battery is almost empty, and it is {at}.")
+            flipper.shows("battery")
+            flipper.cable(True)
+            flipper.sees("update.ready")
+            flipper.cable(False)
+            time.sleep(3)
+            if (at := self.weigh(flipper)) != "update.battery":
+                raise Wrong(f"The cable is out again, and it is {at}.")
+            self.is_untouched(flipper)
+
+    def only_new(self) -> None:
+        make_card(self.card, 64, {self.FOLDER: self.bundle}, None)
+
+    def begin_to_weigh(self, flipper: Held) -> None:
+        flipper.press("ok", "update.unknown")
+        flipper.press("down")
+        flipper.press("ok", "update.copy")
+
+    def back(self) -> None:
+        """Back while all of it is read ends that at once, and the same can be asked again."""
+        self.only_new()
+        with self.held(self.old) as flipper:
+            self.start(flipper)
+            self.open(flipper)
+            for part in range(3):
+                self.begin_to_weigh(flipper)
+                time.sleep(part * 0.7)
+                flipper.press("back", "update.stopped")
+                report = flipper.report()
+                flipper.shows("stopped")
+                if report is None or report.answer > 500:
+                    raise Wrong(f"Back was not answered at once: {report}")
+                flipper.press("back", "update.ready")
+            self.is_untouched(flipper)
+
+    def card_out(self) -> None:
+        """The card is pulled out on each screen on the way to the updater. The next thing that needs it says so, and it can
+        be asked again when it is back."""
+        self.only_new()
+        for step in ("ready", "unknown", "copy"):
+            with self.held(self.old) as flipper:
+                self.start(flipper)
+                self.open(flipper)
+                if step == "unknown":
+                    flipper.press("ok", "update.unknown")
+                elif step == "copy":
+                    self.begin_to_weigh(flipper)
+                    time.sleep(0.5)
+                flipper.pull()
+                if step == "copy":
+                    flipper.sees("update.stopped", seconds=20)
+                else:
+                    time.sleep(2)
+                    if step == "ready":
+                        flipper.press("ok", "update.unknown")
+                    flipper.press("down")
+                    flipper.press("ok", "update.stopped")
+                self.picture(flipper, f"no-card-{step}")
+                flipper.pull(is_in=True)
+                time.sleep(3)
+                flipper.press("back", "update.ready")
+                if (at := self.weigh(flipper)) != "update.install":
+                    raise Wrong(f"The card is back, and it is {at}.")
+
+    def asks(self, flipper: Held) -> None:
+        """All the way to the updater."""
+        self.open(flipper)
+        if (at := self.weigh(flipper)) != "update.install":
+            raise Wrong(f"Nothing speaks against it, and it is {at}.")
+
+    def install(self) -> None:
+        """OK on the device, the restart, the updater, the new firmware on trial, and the person is told of it once."""
+        self.only_new()
+        with self.held(self.old) as flipper:
+            self.start(flipper)
+            self.asks(flipper)
+            self.picture(flipper, "install")
+            flipper.until("the word of the newer one", lambda: (report := flipper.report()) and report.which == "the newer one")
+            self.keep(flipper, "port.updater")
+            flipper.sees("home.news")
+            self.picture(flipper, "news")
+            if not self.has(flipper, self.new) or flipper.journal() != TRYING:
+                raise Wrong("Not all of the new firmware is there.")
+            flipper.until("the word that it works", flipper.says_that_it_works)
+            flipper.press("ok")
+            if not self.is_first(flipper.on_screen()):
+                raise Wrong(f"OK leads to {flipper.on_screen()}.")
+            self.counts(flipper)
+            self.again(flipper)
+            # It says that it works, and the next start writes that down.
+            flipper.until("the word that it works", flipper.says_that_it_works)
+            flipper.command("system_reset")
+            flipper.until("a journal with nothing to go on with", lambda: flipper.journal() == 0)
+
+    def again(self, flipper: Held) -> None:
+        """The next start tells nothing of the last update any more."""
+        # The word for it is taken away after the screen went.
+        time.sleep(1)
+        flipper.off()
+        if not self.was_told():
+            raise Wrong("It is still to be told.")
+        flipper.on()
+        flipper.until("a first screen", lambda: flipper.on_screen().startswith("home"))
+        end = time.monotonic() + 5
+        while time.monotonic() < end:
+            if not self.is_first(flipper.on_screen()):
+                raise Wrong(f"It was told already, and there is {flipper.on_screen()}.")
+            time.sleep(0.1)
+
+    @staticmethod
+    def is_first(screen: str) -> bool:
+        """The first screen with nothing to tell, whatever tab is on."""
+        return screen.startswith("home") and not screen.startswith("home.news")
+
+    def was_told(self) -> bool:
+        """There is a word of the last update, and nobody still has to hear of it."""
+        there = tool("mdir", "-b", "-a", "-i", self.used, "::update")
+        return b"/.last" in there and b"/.untold" not in there
+
+    def leave_word(self, result: str) -> None:
+        """What an updater left, on the card for the next start."""
+        for name, text in {
+            ".last": f"Filetype: Oxiflipper last update\nVersion: 1\nPackage: {self.NAME}\nFolder: update/{self.FOLDER}\n{result}",
+            ".asked": f"Filetype: Oxiflipper asked for an update\nVersion: 1\nFolder: update/{self.FOLDER}\nFrom: 1.2.0\n"
+            "Date: 2026-12-25 14:30\nBy: person\n",
+            ".untold": "",
+        }.items():
+            path = self.scratch / name
+            path.write_text(text)
+            tool("mcopy", "-o", "-i", self.card, path, f"::update/{name}")
+
+    def locked(self) -> None:
+        """On a device that starts locked, nothing is told before the person opened it."""
+        self.only_new()
+        self.leave_word("Result: done\n")
+        with self.held(self.old) as flipper:
+            flipper.on()
+            flipper.hold("down", 4000)
+            flipper.command("system_reset")
+            flipper.until("a first screen", lambda: flipper.on_screen() != "")
+            print(f"    It starts with {flipper.on_screen()}")
+            time.sleep(6)
+            self.picture(flipper, "locked")
+            if flipper.on_screen().startswith("home.news") or self.was_told():
+                raise Wrong("It was told to nobody.")
+            # Once, however long the emulator still has Down down: held again, it opens the quick panel.
+            flipper.hold("back", 1000)
+            flipper.sees("home.news")
+            time.sleep(3)
+            flipper.press("back")
+            if not self.is_first(flipper.on_screen()):
+                raise Wrong(f"Back leads to {flipper.on_screen()}.")
+            self.again(flipper)
+
+    def fails(self) -> None:
+        """The card gets damaged after it was read. The updater finds that, and the older firmware tells it."""
+        self.only_new()
+        with self.held(self.old) as flipper:
+            self.start(flipper)
+            piece = pieces(self.bundle)[0][1][-TAIL:][:64]
+            self.asks(flipper)
+            with self.used.open("r+b") as card:
+                at = card.read().find(piece)
+                card.seek(at)
+                card.write(bytes([piece[0] ^ 1]))
+            if at < 0:
+                raise Wrong("The package is not on the card in one piece.")
+            flipper.until("the updater", lambda: flipper.light() == PURPLE)
+            flipper.sees("home.news.failed")
+            if (report := flipper.report()) is None or report.which != "the older one" or not self.has(flipper, self.old):
+                raise Wrong("It is not the older one that says it.")
+            self.picture(flipper, "news-failed")
+            flipper.press("ok", "update.failed")
+            self.picture(flipper, "failed")
+            flipper.press("down", "update.problem")
+            self.picture(flipper, "failed-problem")
+            flipper.press("back", "update.failed")
+            flipper.press("back")
+            if not self.is_first(flipper.on_screen()):
+                raise Wrong(f"Back leads to {flipper.on_screen()}.")
+            self.again(flipper)
+
+    def cut_as_it_begins(self) -> None:
+        """The battery comes out between OK and the updater. Whatever starts then says once what became of it."""
+        self.only_new()
+        ways = Counter[str]()
+        for part in range(8):
+            with self.held(self.old) as flipper:
+                self.start(flipper)
+                self.asks(flipper)
+                time.sleep(part * 0.5)
+                flipper.off()
+                flipper.on()
+                flipper.until("a first screen", lambda: flipper.on_screen().startswith("home"))
+                with suppress(Wrong):
+                    flipper.sees("home.news", "home.news.failed", seconds=8)
+                screen, is_new = flipper.on_screen(), self.has(flipper, self.new)
+                if not is_new and not self.has(flipper, self.old):
+                    raise Wrong("Something started with half a firmware.")
+                # The older one has nothing to tell when the person's yes never got to the card.
+                if screen != "home.news" and (is_new or screen != "home.news.failed" and not self.is_first(screen)):
+                    raise Wrong(f"The {'newer' if is_new else 'older'} one is there, and says {screen}.")
+                if screen == "home.news" and not is_new:
+                    raise Wrong("The older one is there, and says that it is the newer one.")
+                ways[screen] += 1
+                flipper.off()
+                if b".fupdate" in tool("mdir", "-b", "-a", "-i", self.used, "::"):
+                    raise Wrong("An update still waits.")
+        print("   ", ", ".join(f"{what}: {times}" for what, times in sorted(ways.items())))
+
+    def settings_lost(self) -> None:
+        """The new firmware finds settings in the flash that it cannot read, and says so with the update."""
+        self.only_new()
+        self.leave_word("Result: done\n")
+        number = struct.pack("<I", 1)
+        head = number + struct.pack("<I", zlib.crc32(b"OXK1" + number))
+        # The length, the version and the length of the name.
+        body = struct.pack("<HBB", 4, 200, 8) + b"settings" + b"what".ljust(8, b"\0")
+        store = head * 2 + struct.pack("<I", zlib.crc32(body)) + body
+        flash = self.new[:STORE] + store + self.new[STORE + len(store) :]
+        with self.held(flash) as flipper:
+            flipper.on()
+            flipper.sees("home.news.settings")
+            self.picture(flipper, "news-no-settings")
+            flipper.press("ok", "update.done")
+            flipper.shows("done-no-settings")
+            if "Step: restore" not in self.last():
+                raise Wrong(self.last())
+            flipper.press("down", "update.problem")
+            self.picture(flipper, "no-settings-problem")
+
+    def backups(self) -> None:
+        """A copy of the settings is whole before one of before takes their place, and a damaged one changes nothing."""
+        self.only_new()
+        # Nothing of what is in them is ours, and it is longer than a block.
+        first, later = b"how it was\n" * 100, b"how it is\n" * 100
+        settings, card = self.scratch / "settings", self.used
+
+        def put(data: bytes) -> None:
+            settings.write_bytes(data)
+            tool("mcopy", "-o", "-i", card, settings, "::.int/.oxi.settings")
+
+        def there() -> bytes:
+            return tool("mtype", "-i", card, "::.int/.oxi.settings")
+
+        tool("mmd", "-i", self.card, "::.int")
+        with self.held(self.old) as flipper:
+            put(first)
+            self.start(flipper)
+            self.open(flipper)
+            self.more(flipper, 2, "update.backup")
+            flipper.press("ok", "update.backup.saved")
+            self.picture(flipper, "saved")
+            flipper.off()
+            put(later)
+            self.start(flipper)
+            self.open(flipper)
+            self.more(flipper, 2, "update.backup")
+            # Until the copies are read, there is one row.
+            time.sleep(1)
+            flipper.press("down")
+            flipper.press("ok", "update.backup.restore")
+            flipper.press("down")
+            flipper.press("ok", "update.backup.restored")
+            self.picture(flipper, "restored")
+            self.counts(flipper)
+            flipper.off()
+            if there() != first:
+                raise Wrong(f"The settings are not those of the copy: {there()[:40]}")
+            copies = [line for line in tool("mdir", "-b", "-i", card, "::backup").decode().split("\n") if ".tar" in line]
+            # The one that was asked for, and one of what was there before it.
+            if len(copies) != 2:
+                raise Wrong(f"These are the copies: {copies}")
+            put(later)
+            bad = bytearray(tool("mtype", "-i", card, copies[0].strip()))
+            bad[600] ^= 1
+            bad[148] ^= 1
+            (self.scratch / "bad.tar").write_bytes(bad)
+            for copy in copies:
+                tool("mcopy", "-o", "-i", card, self.scratch / "bad.tar", copy.strip())
+            self.start(flipper)
+            self.open(flipper)
+            self.more(flipper, 2, "update.backup")
+            # Until the copies are read, there is one row.
+            time.sleep(1)
+            flipper.press("down")
+            flipper.press("ok", "update.backup.restore")
+            flipper.press("down")
+            flipper.press("ok", "update.backup.not-restored")
+            flipper.shows("backup.not-restored-damaged")
+            flipper.off()
+            if there() != later:
+                raise Wrong("A damaged copy changed the settings.")
+
+    def more(self, flipper: Held, row: int, *screens: str) -> str:
+        """A row of what is under the first screen: what is new where the package that is offered says it, the versions,
+        the copies, the repair."""
+        flipper.press("down", "update.more")
+        for _ in range(row):
+            flipper.press("down")
+        return flipper.press("ok", *screens)
+
+    def repairs(self) -> None:
+        """What is missing or changed on the card comes back from the package of this version, and Back ends it."""
+        package = self.copy("package-here", {"Info": " Oxiflipper 0.1.0", "Resources": " resources.tar.gz"})
+        files = {f"filler/{number}": f"it is {number}\n".encode() for number in range(40)}
+        self.fill(package / "resources.tar.gz", files)
+        make_card(self.card, 64, {"here": package}, None)
+
+        def there(name: str) -> bytes:
+            return tool("mtype", "-i", self.used, f"::{name}")
+
+        with self.held(self.old) as flipper:
+
+            def repair(*screens: str) -> None:
+                self.start(flipper)
+                self.open(flipper, "update.none")
+                self.more(flipper, 3, *screens)
+                self.counts(flipper)
+
+            repair("update.repair.done")
+            self.picture(flipper, "repaired")
+            flipper.off()
+            if any(there(name) != data for name, data in files.items()):
+                raise Wrong("Not all of the files are there.")
+
+            (self.scratch / "mine").write_text("it is mine\n")
+            tool("mcopy", "-o", "-i", self.used, self.scratch / "mine", "::filler/7")
+            tool("mdel", "-i", self.used, "::filler/9")
+            repair("update.repair.changed")
+            self.picture(flipper, "changed")
+            if there("filler/7") != b"it is mine\n" or there("filler/9") != files["filler/9"]:
+                raise Wrong("What the person changed is not theirs any more, or what was missing is not there.")
+            flipper.press("down")
+            flipper.press("down")
+            flipper.press("ok", "update.repair.done")
+            flipper.off()
+            if there("filler/7") != files["filler/7"] or there(".trash/1/7") != b"it is mine\n":
+                raise Wrong("Ours did not take the place of the other one, or that is not in the trash.")
+
+            repair("update.repair.going")
+            flipper.press("back", "update.repair.stopped")
+            flipper.shows("repair.stopped")
+            flipper.off()
+
+            repair("update.repair.going")
+            flipper.pull()
+            flipper.until("another picture", lambda: flipper.on_screen() != "update.repair.going", 20)
+            self.picture(flipper, "no-card-repair")
+            print(f"    Without a card it is {flipper.on_screen()}")
+        self.only_new()
+        with self.held(self.old) as flipper:
+            self.start(flipper)
+            self.open(flipper)
+            self.more(flipper, 3, "update.repair.failed")
+            self.picture(flipper, "repair-no-package")
+        shutil.rmtree(package)
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("bundle", type=Path, metavar="FOLDER")
@@ -675,6 +1361,8 @@ def main() -> int:
     parser.add_argument("--seed", type=int, default=1, metavar="N")
     parser.add_argument("--pictures", type=Path, metavar="FOLDER")
     parser.add_argument("--momentum", type=Path, metavar="FOLDER")
+    parser.add_argument("--port", type=Path, metavar="FOLDER")
+    parser.add_argument("--only", metavar="STEP", help="run one step, by its name")
     given = parser.parse_args()
     random.seed(given.seed)
 
@@ -699,6 +1387,25 @@ def main() -> int:
         }
         if given.momentum:
             steps["momentum"] = lambda: walk.momentum(given.momentum)
+        if given.port:
+            (Path(scratch) / "port").mkdir()
+            port = Port(given.port, Path(scratch) / "port", given.pictures)
+            steps |= {
+                "refusals": port.refusals,
+                "refusals of the device": port.refusals_of_the_device,
+                "battery": port.battery_low,
+                "back": port.back,
+                "card out": port.card_out,
+                "install": port.install,
+                "locked": port.locked,
+                "fails": port.fails,
+                "cut as it begins": port.cut_as_it_begins,
+                "settings lost": port.settings_lost,
+                "backups": port.backups,
+                "repairs": port.repairs,
+            }
+        if given.only:
+            steps = {given.only: steps[given.only]}
         failed = 0
         for name, step in steps.items():
             print(f"{name}...", flush=True)

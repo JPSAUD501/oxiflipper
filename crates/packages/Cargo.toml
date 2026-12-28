@@ -18,5 +18,9 @@ oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true
 oxiflipper-updating.workspace = true
 
+[dev-dependencies]
+oxiflipper-bundle = { path = "../../tools/bundle" }
+oxiflipper-pretend.workspace = true
+
 [lints]
 workspace = true

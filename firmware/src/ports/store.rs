@@ -48,6 +48,9 @@ pub struct Store {
     let_go: Signal<NoopRawMutex, ()>,
 }
 
+/// It is there, and nothing here can read it.
+struct Lost;
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Clearing {
     No,
@@ -107,34 +110,44 @@ impl Store {
         (is_whole && length <= into.len()).then_some(length)
     }
 
+    /// Whether something is in the flash that this firmware cannot read, as after an update from one that kept it in another
+    /// way. It counts as if it was never there, and the next value takes its place.
+    pub fn has_lost(&self) -> bool {
+        ALL.iter().any(|item| self.take(item, &mut |_| {}).is_err())
+    }
+
     /// Gives all of a value, in parts, and says whether there was one.
     fn look(&self, item: &Item, take: &mut dyn FnMut(&[u8])) -> bool {
+        self.take(item, take).unwrap_or(false)
+    }
+
+    fn take(&self, item: &Item, take: &mut dyn FnMut(&[u8])) -> Result<bool, Lost> {
         let name = item.key.name();
         if let Some((ticket, bytes)) = self.waiting.borrow().find(&item.key) {
             if ticket.length().is_some() {
                 take(bytes);
             }
-            return ticket.length().is_some();
+            return Ok(ticket.length().is_some());
         }
         let store = kept::Store::open(&KeptPages);
-        let Some(value) = store.find(&KeptPages, &item.key) else { return false };
+        let Some(value) = store.find(&KeptPages, &item.key) else { return Ok(false) };
         let is_ours = (item.oldest..=item.version).contains(&value.version());
         if !is_ours || value.version() == item.version && value.len() > item.key.limit() {
             let (version, length) = (value.version(), value.len());
             log::say!(Level::Warning, "store", "{name} is of version {version} with {length} bytes, and is left out");
-            return false;
+            return Err(Lost);
         }
         let (mut from, mut part) = (0, [0; 64]);
         loop {
             match value.read(&KeptPages, from, &mut part) {
-                Ok(0) => return true,
+                Ok(0) => return Ok(true),
                 Ok(count) => {
                     take(&part[..count]);
                     from += count;
                 }
                 Err(kept::Torn) => {
                     log::say!(Level::Error, "store", "{name} cannot be read");
-                    return false;
+                    return Err(Lost);
                 }
             }
         }

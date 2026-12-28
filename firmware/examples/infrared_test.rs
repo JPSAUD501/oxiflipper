@@ -344,8 +344,9 @@ async fn work(jobs: &'static Jobs, shared: &'static Shared, desk: OwnDesk, image
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
                 let (card, image) = (desk.card(), image.card());
-                let job = || jobs::files::work(part, work, permit.as_ref(), card, image, arena, held, stop, &tell);
-                running.run(clock, job).await
+                running
+                    .run(clock, || jobs::files::work(part, work, permit.as_ref(), card, image, arena, held, stop, &tell))
+                    .await
             }
             (Work::Home(work), _) => {
                 let tell = running.tell();
@@ -598,6 +599,7 @@ static SENDS: AtomicU32 = AtomicU32::new(0);
 /// Made here and not in the task, which would need the room for a second one on the stack each time that it runs. It is in
 /// the arena, because the stack needs the room beside all that is always there.
 #[inline(never)]
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
 fn shell(arena: &'static Arena) -> &'static mut Shell<System> {
     let block = defmt::unwrap!(arena.block(Layout::new::<Shell<System>>()));
     let mut place = block.start().cast::<MaybeUninit<Shell<System>>>();

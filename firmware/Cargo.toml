@@ -34,6 +34,7 @@ oxiflipper-archive.workspace = true
 oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-infrared = { path = "../areas/infrared" }
 oxiflipper-area-login = { path = "../areas/login" }
+oxiflipper-area-update = { path = "../areas/update" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
 oxiflipper-bridge.workspace = true
 oxiflipper-calls.workspace = true
@@ -54,6 +55,7 @@ oxiflipper-kit.workspace = true
 oxiflipper-link.workspace = true
 oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../protocols/nfc" }
+oxiflipper-packages.workspace = true
 oxiflipper-parts.workspace = true
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
