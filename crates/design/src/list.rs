@@ -10,7 +10,7 @@ use crate::{
     frame::{Ink, digest},
     glide::{Kept, Part, SLIDES, short_of},
     keys::{Key, Touch},
-    letters::{Align, LINE, Label, Rule, Weight},
+    letters::{Align, LINE, Label, Name, Rule, Weight},
     message::Message,
 };
 
@@ -312,7 +312,9 @@ impl<'a> Row<'a> {
             if is_hidden && portrait && Weight::Regular.width_or_more(self.name.text) + HIDDEN + 4 <= place.width {
                 place.take_right(HIDDEN + 4);
             }
-            let taken = canvas.write_lines(self.name, place, Align::Left, Weight::Regular);
+            // Our own words are cut only there. They are whole as soon as the list goes on.
+            let label = if has_room { self.name } else { Name(self.name.text).into() };
+            let taken = canvas.write_lines(label, place, Align::Left, Weight::Regular);
             if is_hidden && place.right() < width - 1 {
                 canvas.write("…", width - 1, 2, Align::Right, Weight::Regular);
             }
@@ -890,7 +892,7 @@ pub(crate) fn scroll_bar(canvas: &mut Canvas<'_>, first: i32, shown: i32, count:
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::{Content, Fit, Frame, Moment, Name, Turn, View};
+    use crate::{Content, Fit, Frame, Moment, Turn, View};
 
     #[test]
     fn a_leap_begins_at_the_row_that_is_drawn_as_selected() {

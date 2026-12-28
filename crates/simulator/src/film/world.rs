@@ -250,7 +250,15 @@ impl Room {
                     infrared::Out { sender, light: &self.light, power: &mut power, permit }
                 });
                 let ports = infrared::Ports { files: Files::new(desk), ear: &mut ear, out, pins: &mut pins, clock };
-                infrared::run(&work, ports, held, stop, &running.tell()).await
+                let tell = running.tell();
+                match part {
+                    0 => infrared::run(&work, ports, held, stop, &tell).await,
+                    1 => infrared::run_learning(&work, ports, held, stop, &tell).await,
+                    2 => infrared::run_universal(&work, ports, held, stop, &tell).await,
+                    3 => infrared::run_editing(&work, ports, held, stop, &tell).await,
+                    4 => infrared::run_saving(&work, ports, held, stop, &tell).await,
+                    _ => infrared::run_agent(&work, ports, held, stop, &tell).await,
+                }
             }
             (Work::Rfid(work), _) => {
                 let (files, coil, tell) = (Files::new(desk), &mut self.device.coil.clone(), running.tell());

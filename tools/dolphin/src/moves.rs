@@ -36,7 +36,8 @@ struct Scene {
 }
 
 const DAY: World = World { hour: Hour::Day, is_charging: false, is_weary: false, points: 0 };
-const WORRIED: Says<'static> = Says { words: "No SD card", press: Some("Press"), thing: Some(Thing::NoCard), lasts: Some(12_000) };
+const WORRIED: Says<'static> =
+    Says { words: "No SD card", press: Some("Press"), thing: Some(Thing::NoCard), lasts: Some(12_000) };
 
 const fn scene(name: &'static str, long: u32, world: World, told: &'static [(u32, Does)]) -> Scene {
     Scene { name, long, world, says: None, told, begins: 100_000 }
@@ -79,7 +80,10 @@ const SCENES: [Scene; 17] = [
     scene("wakes", 34_000, DAY, &[(29_000, looks(Key::Left))]),
     scene("leaps", 7_000, DAY, &[(2_400, Does::Leaps)]),
     Scene { says: Some(WORRIED), ..scene("worried", 20_000, DAY, &[(6_000, looks(Key::Up))]) },
-    Scene { says: Some(Says { words: "The card\nworks", press: None, thing: None, lasts: None }), ..scene("glad", 5_000, DAY, &[]) },
+    Scene {
+        says: Some(Says { words: "The card\nworks", press: None, thing: None, lasts: None }),
+        ..scene("glad", 5_000, DAY, &[])
+    },
     scene("asleep-and-woken-by-a-leap", 32_000, DAY, &[(28_000, Does::Leaps)]),
 ];
 

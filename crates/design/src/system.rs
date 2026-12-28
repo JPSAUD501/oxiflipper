@@ -396,7 +396,12 @@ impl Passcode<'_> {
         let in_row = if length * LEAST > whole.width { (length + 1) / 2 } else { length };
         let slot = ((whole.width - 2) / in_row.max(1)).clamp(LEAST, MOST);
         let slots = whole.center(in_row * slot - 2, if in_row < length { 2 * slot - 2 } else { slot - 2 });
-        let last = self.last.filter(|(_, at)| canvas.moment().now.wrapping_sub(*at) < SEEN_FOR);
+        let left = self.last.and_then(|(_, at)| SEEN_FOR.checked_sub(canvas.moment().now.wrapping_sub(at)));
+        let left = left.filter(|left| *left > 0);
+        if let Some(left) = left {
+            canvas.moves(left);
+        }
+        let last = self.last.filter(|_| left.is_some());
         let aside = shaken(canvas, self.refused_for, [3, -3, 2, -1]);
         if self.waits > 0 {
             canvas.moves((self.waits - 1) % 1000 + 1);
