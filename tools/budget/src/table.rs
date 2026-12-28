@@ -62,12 +62,14 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
 
 /// Each way with its functions, from the one that starts it to the deepest.
 pub fn ways(ways: &Ways) -> String {
-    let room = number(ways.room);
-    let all = match ways.stack {
-        Some(stack) => format!("The stack takes {} bytes of {room}.", depth(stack, None)),
-        None => format!("There are {room} bytes for the stack."),
-    };
-    let mut lines = vec![all, String::new()];
+    let mut lines = Vec::new();
+    if let Some(room) = ways.room.map(number) {
+        let all = match ways.stack {
+            Some(stack) => format!("The stack takes {} bytes of {room}.", depth(stack, None)),
+            None => format!("There are {room} bytes for the stack."),
+        };
+        lines.extend([all, String::new()]);
+    }
     for (title, ways) in &ways.groups {
         lines.extend([format!("## {title}"), String::new()]);
         for way in ways {

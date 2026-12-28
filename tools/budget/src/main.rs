@@ -7,7 +7,7 @@
 //! cargo budget                 # the firmware, and each part that comes from the card
 //! cargo budget badusb          # the crates that one part is made of
 //! cargo budget --stack         # the deepest ways through the firmware, function by function
-//! cargo budget --stack FILE    # the same for a program that is built: an example, or a firmware with other features
+//! cargo budget --stack FILE    # the same for a program that is built: an example, or a part in target/modules/at-0
 //! cargo budget --keep FILE     # also writes the numbers down
 //! cargo budget --since FILE    # also says what changed since they were written, maybe in another checkout
 //! ```
