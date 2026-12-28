@@ -63,7 +63,7 @@ Nothing here ran on a device yet. The ports that have a driver behind them are i
 
 **Nothing in that interrupt waits for a port.** Random numbers come the other way: the task that waits asks the port for the next one before the card needs it, and it is in a queue when a reader chooses the card or its field goes. A card that is chosen more often than that goes on from the last one until the next is there.
 
-What a card does keeps the drivers waiting too, for as long as [measured](hardware.md#the-nfc-chip). So it answers from memory, and leaves the log, the picture and the file to the task.
+What a card does keeps the drivers waiting too, for as long as [measured](hardware.md#the-nfc-chip). So it answers from memory and notes there what was said, byte for byte. The lines of the log, the picture and the file are left to the task.
 
 ## The card
 
