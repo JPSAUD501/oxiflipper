@@ -11,7 +11,7 @@ use oxiflipper_updating::{ASKED, Speed};
 use crate::{OnCard, Place, beside, called, described, is_file, look::news_of};
 
 /// Neither of the two texts is longer, in bytes.
-const LONGEST: usize = 512;
+pub(crate) const LONGEST: usize = 512;
 
 /// How the last update ended.
 #[derive(Clone, PartialEq, Eq, Debug, Default, Stays)]
@@ -78,6 +78,18 @@ impl Outcome {
 
 /// How the last update ended, or nothing when there was none.
 pub async fn last(card: &mut OnCard<'_, '_>, chip: Chip) -> Result<Option<Last>, Error> {
+    let Some(mut last) = ended(card).await? else { return Ok(None) };
+    if let Some(place) = last.package()
+        && (news_of(card, &place).await?.is_some()
+            || pictures(card, &place, last.asked.is_none(), chip).await?.is_some())
+    {
+        last.story = Some(place);
+    }
+    Ok(Some(last))
+}
+
+/// The same without its story.
+pub(crate) async fn ended(card: &mut OnCard<'_, '_>) -> Result<Option<Last>, Error> {
     let mut last = Last::default();
     let (mut step, mut reason, mut part, mut percent) = (None, None, None, 0);
     let is_there = fields(card, LAST, &mut |key, value| match key {
@@ -108,12 +120,6 @@ pub async fn last(card: &mut OnCard<'_, '_>, chip: Chip) -> Result<Option<Last>,
     .await?;
     // The recovery can have installed another one since.
     last.asked = (is_there && folder.as_str() == last.folder.as_str()).then_some(asked);
-    if let Some(place) = last.package()
-        && (news_of(card, &place).await?.is_some()
-            || pictures(card, &place, last.asked.is_none(), chip).await?.is_some())
-    {
-        last.story = Some(place);
-    }
     Ok(Some(last))
 }
 
@@ -172,7 +178,11 @@ pub async fn put_back_for(card: &mut OnCard<'_, '_>) -> Result<Option<(Text<32>,
 }
 
 /// Gives each field of one of the two texts, and says whether there is such a file. They are ours, and short.
-async fn fields(card: &mut OnCard<'_, '_>, name: &str, each: &mut dyn FnMut(&str, &str)) -> Result<bool, Error> {
+pub(crate) async fn fields(
+    card: &mut OnCard<'_, '_>,
+    name: &str,
+    each: &mut dyn FnMut(&str, &str),
+) -> Result<bool, Error> {
     let mut file = match card.open(name).await {
         Err(Error::NotFound) => return Ok(false),
         file => file?,

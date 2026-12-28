@@ -7,24 +7,28 @@
 //! Right goes to the next trial. The ones that send do it when OK is pressed, and never by themselves.
 //!
 //! It is also the first test on a device: it begins with the infrared receiver, which sends nothing, and shows what came of
-//! a remote. The last one is the first test of RFID, and does what a person does with a card. What both have to show is in
-//! docs/architecture/signals.md.
+//! a remote. The one that copies a card is the first test of RFID, and does what a person does with a card. What both have
+//! to show is in docs/architecture/signals.md. After it, the last two do the same with the jobs and screens of the area.
 
 #![no_std]
 #![no_main]
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
 use core::{
+    alloc::Layout,
     cell::Cell,
     convert::Infallible,
     fmt::{self, Write},
+    future::poll_fn,
+    mem::{self, MaybeUninit},
     ops::Deref,
-    sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering::Relaxed},
+    pin, ptr,
+    sync::atomic::{AtomicBool, AtomicI32, AtomicPtr, AtomicU8, AtomicU32, Ordering::Relaxed},
 };
 
 use cortex_m::asm;
 use defmt_rtt as _;
-use embassy_executor::InterruptExecutor;
+use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_futures::{
     join::join,
     select::{Either, select},
@@ -33,7 +37,6 @@ use embassy_stm32::{
     interrupt,
     interrupt::InterruptExt,
     pac,
-    peripherals::PA7,
     spi::{Config, Spi},
 };
 use embassy_sync::{
@@ -51,8 +54,8 @@ use oxiflipper_ibutton::{self as touch, Dallas, Host, Job, LARGEST, Memory, Mode
 use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{
-    self as port, Blanking, Contact as _, Late, Listening, Loading, Permit, Reading, Sender, Stop, Unsent,
-    codes::SILENCE as BETWEEN_CODES, contact::Pull,
+    self as port, Blanking, Contact as _, Late, Listening, Loading, Permit, Pin, Pins as _, Reading, Sender, Stop,
+    Unsent, codes::SILENCE as BETWEEN_CODES, contact::Pull,
 };
 use oxiflipper_rfid::{Card, Demodulation, Progress, Protocol, Reader, Writing};
 use oxiflipper_services::glow::Saying;
@@ -88,6 +91,10 @@ mod header;
 mod held;
 #[path = "../src/interrupts.rs"]
 mod interrupts;
+#[path = "../src/jobs"]
+mod jobs {
+    pub mod rfid;
+}
 #[path = "../src/keys.rs"]
 mod keys;
 #[path = "../src/light.rs"]
@@ -96,10 +103,12 @@ mod light;
 mod log;
 #[path = "../src/ports"]
 mod ports {
+    pub mod clock;
     pub mod coil;
     pub mod contact;
     pub mod ear;
     pub mod emitter;
+    pub mod pins;
 }
 #[path = "../src/placed.rs"]
 mod placed;
@@ -107,8 +116,14 @@ mod placed;
 mod power;
 #[path = "../src/random.rs"]
 mod random;
+#[path = "trial/rest.rs"]
+mod rest;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "trial/rfid.rs"]
+mod rfid;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -136,12 +151,10 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+use arena::Arena;
 use bench::Bench;
 use board::Board;
-use header::{
-    five_volts,
-    owner::{Ask, Parts},
-};
+use header::five_volts;
 use interrupts::Interrupts;
 use keys::Keys;
 use ports::{
@@ -149,7 +162,9 @@ use ports::{
     contact::IButton,
     ear::InfraredEar,
     emitter::{InfraredLight, Lamp},
+    pins::{Kept, Shining},
 };
+use rest::not_at_rest;
 use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Ear, Lane, Rings, ibutton, infrared, subghz};
 use turns::Turns;
@@ -182,21 +197,60 @@ const SAID: usize = 8192;
 const SILENCE: i32 = 0;
 const LOST: i32 = i32::MIN;
 
-/// It is as big as the memory that is always there, so it lies in the arena, which no module uses here.
-struct InTheArena;
+/// A future that lies there, as the one of a job makes the task too big to be put together on the stack.
+struct Placed<'p, F>(&'p mut MaybeUninit<F>);
 
-static REPORT: InTheArena = InTheArena;
+impl<'p, F> Placed<'p, F> {
+    fn new(place: &'p mut [MaybeUninit<u64>], future: F) -> Self {
+        assert!(size_of::<F>() <= size_of_val(place) && align_of::<F>() <= align_of::<u64>());
+        // SAFETY: it has the room for one, which may be anything until it is written.
+        let place = unsafe { &mut *place.as_mut_ptr().cast::<MaybeUninit<F>>() };
+        place.write(future);
+        Self(place)
+    }
+
+    fn get(&mut self) -> pin::Pin<&mut F> {
+        // SAFETY: it was written in `new`, and stays where it is until it is dropped.
+        unsafe { pin::Pin::new_unchecked(self.0.assume_init_mut()) }
+    }
+}
+
+impl<F> Drop for Placed<'_, F> {
+    fn drop(&mut self) {
+        // SAFETY: nobody uses it after this.
+        unsafe { self.0.assume_init_drop() }
+    }
+}
+
+/// It is too large for the memory that is always there, so it lies in the arena, as the shell and its jobs do.
+struct InTheArena(AtomicPtr<Report>);
+
+static REPORT: InTheArena = InTheArena(AtomicPtr::new(ptr::null_mut()));
+
+impl InTheArena {
+    /// The first thing that is done.
+    fn lie_in(&self, arena: &'static Arena) {
+        // SAFETY: a report has only atomics, so whatever the arena starts with is a value of one.
+        self.0.store(unsafe { place::<Report>(arena).assume_init_mut() }, Relaxed);
+    }
+}
+
+/// Room for one of these in the arena, and nobody else's from then on.
+#[expect(clippy::mut_from_ref, reason = "it is in a block of its own")]
+fn place<T>(arena: &'static Arena) -> &'static mut MaybeUninit<T> {
+    let block = defmt::unwrap!(arena.block(Layout::new::<T>()));
+    let mut place = block.start().cast::<MaybeUninit<T>>();
+    mem::forget(block);
+    // SAFETY: the block is as large as one and lies as one has to. It is never given back, so nobody else gets it.
+    unsafe { place.as_mut() }
+}
 
 impl Deref for InTheArena {
     type Target = Report;
 
     fn deref(&self) -> &Report {
-        unsafe extern "C" {
-            static _arena_start: Report;
-        }
-        // SAFETY: the arena has 112 KB at an address that suits any number, nothing else is in it, and whatever it starts
-        // with is a value of these.
-        unsafe { &_arena_start }
+        // SAFETY: `begin` puts it there before anything else, for good.
+        defmt::unwrap!(unsafe { self.0.load(Relaxed).as_ref() })
     }
 }
 
@@ -223,22 +277,45 @@ fn LCD() {
 
 #[cortex_m_rt::entry]
 fn main() -> ! {
-    REPORT.start();
-    let board = Board::take();
-    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
-    interrupt::LCD.set_priority(interrupts::TASKS);
-    let tasks = EXECUTOR.start(interrupt::LCD);
-    let panel = board.identity.panel;
-    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
-    tasks.spawn(defmt::unwrap!(draw(board.display, panel, &shared.display_and_card)));
-    tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
-    tasks.spawn(defmt::unwrap!(press(board.keys)));
-    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
-    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    tasks.spawn(defmt::unwrap!(try_all(&shared.bench)));
+    start();
     loop {
         asm::wfi();
     }
+}
+
+struct Parts {
+    shared: &'static Shared,
+    display: display::Wires,
+    panel: Panel,
+    keys: keys::Wires,
+}
+
+/// What this takes of the stack is free again after it, as in the firmware.
+#[inline(never)]
+fn start() {
+    let board = Board::take();
+    let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    let parts = Parts { shared, display: board.display, panel: board.identity.panel, keys: board.keys };
+    interrupt::LCD.set_priority(interrupts::TASKS);
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+}
+
+/// What only tasks share is made here, as in the firmware.
+#[embassy_executor::task]
+async fn begin(parts: Parts) {
+    // SAFETY: this is a task, so who asks is its executor.
+    let tasks = unsafe { Spawner::for_current_executor() }.await;
+    let Parts { shared, display, panel, keys } = parts;
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    REPORT.lie_in(arena);
+    REPORT.start();
+    tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
+    tasks.spawn(defmt::unwrap!(draw(display, panel, &shared.display_and_card)));
+    tasks.spawn(defmt::unwrap!(carry(&shared.display_and_card)));
+    tasks.spawn(defmt::unwrap!(press(keys)));
+    tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
+    tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
+    tasks.spawn(defmt::unwrap!(try_all(shared, arena)));
 }
 
 /// How many letters are on the page that the display draws over and over. With none, it draws nothing.
@@ -395,14 +472,14 @@ macro_rules! rings {
 }
 
 #[embassy_executor::task]
-async fn try_all(bench: &'static Turns<Bench>) {
-    let mut turn = bench.take().await;
+async fn try_all(shared: &'static Shared, arena: &'static Arena) {
+    let mut turn = shared.bench.take().await;
     let bench = &mut *turn;
     let rings = &mut rings!(512);
     // A card that turns the phase of its field needs them the fastest.
-    let large = &mut rings!(1024);
+    let large = &mut Rings::new(place(arena).write([const { [const { AtomicU32::new(0) }; jobs::rfid::PLACES] }; 2]));
     let memory = defmt::unwrap!(cortex_m::singleton!(: Memory = [0; LARGEST]));
-    for trial in 1..=u32::MAX {
+    for trial in 1..=17 {
         REPORT.trial.store(trial, Relaxed);
         let work = async {
             match trial {
@@ -422,15 +499,27 @@ async fn try_all(bench: &'static Turns<Bench>) {
                 14 => be_a_key_that_talks(bench, rings).await,
                 15 => stop_halfway(bench, rings, large, memory).await,
                 16 => learn_and_send(bench, rings).await,
-                17 => copy_a_card(bench, large).await,
-                _ => core::future::pending().await,
+                _ => copy_a_card(bench, large).await,
             }
         };
-        // Whatever it is at, the next key ends it.
-        select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
-        LETTERS.store(0, Relaxed);
-        say_what_is_not_at_rest();
+        until_right(work).await;
     }
+    // A job takes the bench by itself.
+    drop(turn);
+    let shell = rfid::prepare(arena, place(arena));
+    let work = place::<[MaybeUninit<u64>; 2304]>(arena).write([const { MaybeUninit::uninit() }; _]);
+    for (trial, steps) in (18..).zip([rfid::Steps::Copy, rfid::Steps::Lock]) {
+        REPORT.trial.store(trial, Relaxed);
+        until_right(Placed::new(work, rfid::run(steps, shell, shared, large, say)).get()).await;
+    }
+    REPORT.trial.fetch_add(1, Relaxed);
+}
+
+/// Whatever it is at, the next key ends it.
+async fn until_right(work: impl Future) {
+    select(join(work, core::future::pending::<()>()), RIGHT.wait()).await;
+    LETTERS.store(0, Relaxed);
+    not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
 }
 
 // What each driver borrows.
@@ -840,7 +929,7 @@ impl Source for Watched {
 
 /// Says whether all went out, how far the source was ahead at most, without the pulse that it was at, and how long a picture
 /// kept it waiting at most. Both are in microseconds.
-async fn send(light: &mut InfraredLight<'_>, permit: &Pressed, carrier: Carrier, pulses: Pulses) {
+async fn send(light: &mut InfraredLight<'_, '_>, permit: &Pressed, carrier: Carrier, pulses: Pulses) {
     let mut source = Watched::new(pulses);
     let sent = Sender::new(light, permit, &Stop::new()).play(carrier, &mut source).await;
     say(format_args!("{} {} {}\n", sent.is_ok(), source.furthest, REPORT.longest.load(Relaxed)));
@@ -848,8 +937,8 @@ async fn send(light: &mut InfraredLight<'_>, permit: &Pressed, carrier: Carrier,
 }
 
 macro_rules! light {
-    ($bench:expr, $a7:expr, $lane:expr, $lamp:expr) => {
-        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, $a7, $lane, $lamp)
+    ($bench:expr, $pins:expr, $lane:expr, $lamp:expr) => {
+        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, $pins, $lane, $lamp)
     };
 }
 
@@ -857,14 +946,13 @@ const USUAL: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
 
 /// From the slowest carrier to the fastest, with pulses as short as any code has.
 async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
-    let ask = Ask::new("infrared", Parts::pin(oxiflipper_header::Pin::A7));
-    let loan = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
-    let mut a7 = defmt::unwrap!(loan.lend::<PA7>());
+    let pins = Kept::new("infrared", None);
+    defmt::unwrap!((&mut &pins).take(Pin::A7.bit(), false).ok());
     let lane = Lane::new(dma!(bench, rings));
     let lamp = Cell::new(Lamp::Inside);
     {
         let which = || lamp.get();
-        let mut light = light!(bench, Some(a7.pin()), &lane, &which);
+        let mut light = light!(bench, &pins, &lane, &which);
         for (frequency, duty) in [(10_000, 500_000), (38_000, 330_000), (56_000, 330_000), (1_000_000, 500_000)] {
             send(&mut light, &pressed().await, Carrier { frequency, duty }, Pulses::new(1000, 100, 900)).await;
         }
@@ -875,7 +963,9 @@ async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
         send(&mut light, &pressed().await, Carrier { frequency: 9_999, ..USUAL }, Pulses::new(100, 100, 900)).await;
     }
     OK.wait().await;
-    judge(!infrared::has_module(a7.pin()).await);
+    let mut module = poll_fn(|cx| pins.poll_light(cx)).await;
+    let a7 = defmt::unwrap!(module.as_mut().and_then(Shining::pin));
+    judge(!infrared::has_module(a7).await);
 }
 
 /// What a person does who teaches the device a remote and tries it: with pictures that take as long as nearly none, and
@@ -883,7 +973,8 @@ async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
 async fn learn_and_send(bench: &mut Bench, rings: &mut Rings<'static>) {
     let lane = Lane::new(dma!(bench, rings));
     let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
-    let mut light = light!(bench, None, &lane, &|| Lamp::Inside);
+    let pins = Kept::new("infrared", None);
+    let mut light = light!(bench, &pins, &lane, &|| Lamp::Inside);
     for letters in [900, PAGE.len()] {
         LETTERS.store(letters as u32, Relaxed);
         REPORT.longest.store(0, Relaxed);
@@ -980,7 +1071,7 @@ async fn write_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
 
 async fn write_gaps(coil: &mut RfidCoil<'_>, permit: &Pressed, gaps: impl Iterator<Item = Pulse>) {
     let mut blanking = Blanking::new(coil, permit, Demodulation::Ask.field());
-    Timer::after_millis(Writing::HALT.into()).await;
+    Timer::after_millis(Writing::WAKE.into()).await;
     let mut gaps = Ahead::new(gaps);
     judge_ahead(blanking.write(&mut gaps).await, &gaps);
 }
@@ -993,10 +1084,10 @@ async fn be_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
         let permit = pressed().await;
         let mut loading = Loading::new(&mut coil, &permit);
         let mut pulses = Ahead::new(Pulses::new(4000, shortest, span));
-        let sent = loading.load(&mut pulses).await;
+        let holes = loading.load(&mut pulses).await;
         // A card never ends, so the guard does not wait for the end of this one.
         Timer::after_millis(120).await;
-        judge_ahead(sent, &pulses);
+        judge_ahead(if holes == 0 { Ok(()) } else { Err(Late) }, &pulses);
     }
 }
 
@@ -1012,7 +1103,7 @@ async fn copy_a_card(bench: &mut Bench, rings: &mut Rings<'static>) {
         HAS_READER.store(false, Relaxed);
         light::wish(light::Wish { is_display_lit: true, ..light::Wish::default() });
         say(format_args!("stopped\n"));
-        say_what_is_not_at_rest();
+        not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
         REPORT.done.fetch_add(1, Relaxed);
     }
 }
@@ -1127,7 +1218,7 @@ async fn write_and_read(
 ) -> Option<Card> {
     {
         let mut blanking = Blanking::new(coil, permit, Demodulation::Ask.field());
-        Timer::after_millis(Writing::HALT.into()).await;
+        Timer::after_millis(Writing::WAKE.into()).await;
         if blanking.write(&mut gaps).await.is_err() {
             say(format_args!("the gaps came too late\n"));
         }
@@ -1146,7 +1237,7 @@ async fn be(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) {
     show(Says::Waiting);
     loop {
         match loading.load_until_reader(&mut pulses, is_there).await {
-            Ok(Some(now)) => {
+            Some(now) => {
                 is_there = now;
                 HAS_READER.store(is_there, Relaxed);
                 show(if is_there { Says::Sending } else { Says::Waiting });
@@ -1155,8 +1246,7 @@ async fn be(coil: &mut RfidCoil<'_>, permit: &Pressed, card: &Card) {
                     false => say(format_args!("a reader went, and {} us had waited for it\n", pulses.waited)),
                 }
             }
-            Ok(None) => return,
-            Err(Late) => say(format_args!("the pulses came too late\n")),
+            None => return,
         }
     }
 }
@@ -1200,7 +1290,8 @@ async fn stop_halfway(bench: &mut Bench, rings: &mut Rings<'static>, large: &mut
         let was_dropped = match part {
             0 => {
                 let lane = Lane::new(dma!(bench, rings));
-                let mut light = light!(bench, None, &lane, &|| Lamp::Inside);
+                let pins = Kept::new("infrared", None);
+                let mut light = light!(bench, &pins, &lane, &|| Lamp::Inside);
                 is_dropped(Sender::new(&mut light, &Pressed, &Stop::new()).play(USUAL, &mut { MANY }), stop).await
             }
             1 => {
@@ -1241,7 +1332,7 @@ async fn stop_halfway(bench: &mut Bench, rings: &mut Rings<'static>, large: &mut
                 )
             }
         };
-        say_what_is_not_at_rest();
+        not_at_rest(|what| say(format_args!("{what} is not at rest\n")));
         if part == 6 {
             Timer::after_millis(200).await;
             say(format_args!("5 V: {:?}\n", five_volts::state()));
@@ -1270,35 +1361,12 @@ fn note(heard: Heard) {
 
 fn judge(is_right: bool) {
     say(format_args!("{is_right}\n"));
-    REPORT.done.fetch_add(1, Relaxed);
+    over();
 }
 
-/// Pins, timers and channels, which all have to be as if nobody had used them.
-fn say_what_is_not_at_rest() {
-    let (dma, rcc) = (pac::DMA2, pac::RCC);
-    let say_if = |is_wrong: bool, what: &str| {
-        if is_wrong {
-            say(format_args!("{what} is not at rest\n"));
-        }
-    };
-    say_if((0..7).any(|channel| dma.ch(channel).cr().read().en()), "DMA");
-    say_if(rcc.apb2enr().read().tim1en() || rcc.apb1enr1().read().tim2en(), "a timer");
-    say_if(pac::COMP1.csr().read().en(), "the comparator");
-    let is_held = |port: pac::gpio::Gpio, pin: usize, is_high: bool| {
-        port.moder().read().moder(pin) == pac::gpio::vals::Moder::Output
-            && (port.odr().read().odr(pin) == pac::gpio::vals::Odr::High) == is_high
-    };
-    say_if(!is_held(pac::GPIOB, 9, false), "the infrared light");
-    say_if(!is_held(pac::GPIOB, 13, false), "the field");
-    say_if(!is_held(pac::GPIOA, 2, true), "the pull of the antenna");
-    let is_let_go = |port: pac::gpio::Gpio, pin: usize| {
-        port.moder().read().moder(pin) == pac::gpio::vals::Moder::Analog
-            || port.moder().read().moder(pin) == pac::gpio::vals::Moder::Input
-    };
-    say_if(!is_let_go(pac::GPIOB, 14), "the contact");
-    say_if(!is_let_go(pac::GPIOA, 7), "A7");
-    say_if(!is_let_go(pac::GPIOA, 1), "the data pin");
-    say_if(pac::EXTI.cpu(0).imr(0).read().line(14), "the line of the contact");
+/// One more part of a trial is over.
+fn over() {
+    REPORT.done.fetch_add(1, Relaxed);
 }
 
 fn say(text: fmt::Arguments<'_>) {

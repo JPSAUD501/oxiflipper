@@ -11,7 +11,9 @@
 
 use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
 use oxiflipper_protocol::oxi::{NfcLogResult, Operation, ProblemCode, Reply, Request};
-use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
+use oxiflipper_tags::{
+    Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted, needs_another,
+};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Door, End, Ending, Entry, Errand, Kinds, Language, Lead,
     Nature, NewNames, NoOptions, Pick, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Target, Thing,
@@ -60,6 +62,9 @@ pub use work::{
 
 /// Where cards are saved, here and in Momentum.
 const FOLDER: &str = "/ext/nfc";
+/// What the file of a card ends with, and the one beside it with what was changed.
+const ENDING: &str = ".nfc";
+const CHANGES: &str = ".shd";
 /// The last card that the person read and did not save yet. It is a file like any other, so it is still there after the
 /// device was off.
 const DRAFT: &str = "/ext/nfc/.draft.nfc";
@@ -599,7 +604,7 @@ impl Nfc {
 
     fn thing(&self) -> Option<Thing> {
         let path = self.hand.card()?.path.clone()?;
-        Some(Thing { path, name: self.hand.name(self.style), parts: Kinds::of(&[".nfc", ".shd"]) })
+        Some(Thing { path, name: self.hand.name(self.style), parts: Kinds::of(&[ENDING, CHANGES]) })
     }
 
     fn wanted(&self) -> Wanted {
@@ -966,6 +971,11 @@ impl Nfc {
     fn touch_screen<C: Cut>(&mut self) -> Step {
         let again = self.opens_again();
         match &mut self.screen {
+            Screen::Saved { name, problem: Some(code) } if const { has::<C>(Group::Names) } && needs_another(*code) => {
+                let naming = Naming::typing(name.as_str());
+                self.turn_screen(Screen::Naming { naming, is_known: false, saving: None });
+                Change::Opened.into()
+            }
             Screen::Saved { name, problem: Some(_) } if const { has::<C>(Group::Names) } => {
                 let saving = Some(name.clone());
                 self.turn_screen(Screen::Naming { naming: Naming::default(), is_known: true, saving });
@@ -1106,7 +1116,7 @@ const fn has_key(kind: Kind) -> bool {
 
 /// The person picks a card that is saved, from this folder on, or from where this file is or was.
 fn pick_card(from: Line) -> Step {
-    let files = Kinds::new(&[".nfc"]).unwrap_or_default();
+    let files = Kinds::new(&[ENDING]).unwrap_or_default();
     let pick = Pick::new(Title::ours(WHICH), files, from);
     Step::Go(Route::Errand(Errand::Pick(pick)))
 }
@@ -1572,7 +1582,7 @@ impl Area for Nfc {
     const CARD: Card = Card {
         name: "nfc",
         title: Both("NFC", "NFC"),
-        icon: Icon::Badge,
+        icon: Icon::Card,
         is_in_menu: true,
         entries: &[
             Entry { name: "read", words: Both("Read a card", "Ler cartão") },
@@ -1582,7 +1592,7 @@ impl Area for Nfc {
             Entry { name: "open", words: Both("Unlock a tag", "Destravar tag") },
             Entry { name: "open.ready", words: Both("Unlock an Amiibo", "Destravar Amiibo") },
         ],
-        files: &[".nfc", ".shd"],
+        files: &[ENDING, CHANGES],
         operations: &[
             Operation::TagRead,
             Operation::TagFacts,

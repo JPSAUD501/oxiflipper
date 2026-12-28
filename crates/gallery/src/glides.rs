@@ -49,14 +49,14 @@ pub const GLIDES: &[Glide] = &[
     one("number", UP, |canvas, keys| {
         let facts = [Fact::new("Mode", "Cool"), Fact { sideways: true, ..Fact::new("Fan", "High") }];
         let number = ["19°", "20°"][keys.len()];
-        let value = Value { number, facts: &facts, state: "", sends: true, pressed: None };
+        let value = Value { number, facts: &facts, state: "", is_off: false, sends: true, pressed: None };
         View { action: Some(Action::press("Off").sends()), ..View::new(Name("Room"), Content::Value(value)) }
             .draw(canvas);
     }),
     one("fact", RIGHT, |canvas, keys| {
         let value = ["Low", "High"][keys.len()];
         let facts = [Fact::new("Mode", "Cool"), Fact { sideways: true, ..Fact::new("Fan", value) }];
-        let value = Value { number: "19°", facts: &facts, state: "", sends: true, pressed: None };
+        let value = Value { number: "19°", facts: &facts, state: "", is_off: false, sends: true, pressed: None };
         View { action: Some(Action::press("Off").sends()), ..View::new(Name("Room"), Content::Value(value)) }
             .draw(canvas);
     }),

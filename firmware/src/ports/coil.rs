@@ -45,7 +45,8 @@ pub struct Parts<'b> {
 /// `start_write` to `rest`, and at no other time.
 ///
 /// It can have any carrier from 10 kHz to 1 MHz that is off for a part of each wave. With another one there is no field, so
-/// it hears nothing, and says [`Late`] to the first gaps. It says that too while another port of the same job has the lane.
+/// it hears nothing, and says [`Late`] to the first gaps. It says that too while another port of the same job has the lane, and
+/// a card waits for it.
 ///
 /// After [`Late`] it can go on: the next pulses are a new start, and the field stayed on.
 ///
@@ -230,7 +231,9 @@ impl Coil for RfidCoil<'_> {
     fn poll_load(&mut self, cx: &mut Context<'_>, pulses: &[Pulse]) -> Poll<Result<usize, Late>> {
         self.begin_card();
         let Doing::Loading { card: Some((loading, _)), was_late, .. } = &mut self.doing else {
-            return Poll::Ready(Err(Late));
+            // Nobody hears a card while the lane is with somebody else, so it is not late either.
+            self.lane.wake_when_free(cx);
+            return Poll::Pending;
         };
         if core::mem::take(was_late) {
             return Poll::Ready(Err(Late));

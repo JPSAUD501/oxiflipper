@@ -193,8 +193,8 @@
               },
               "id": {
                 "type": "string",
-                "maxLength": 20,
-                "description": "In hexadecimal, such as \"04A1B2C3\"."
+                "maxLength": 24,
+                "description": "In hexadecimal, such as \"04A1B2C3\". A card of 125 kHz has up to twelve bytes."
               },
               "read": {
                 "type": "integer",
@@ -2967,10 +2967,15 @@
                 "minimum": 0,
                 "maximum": 4294967295,
                 "description": "How often a reader asked for the number and got it. A 125 kHz reader asks with nothing but its field, so for those cards it is how often a field came near."
+              },
+              "is_crowded": {
+                "type": "boolean",
+                "description": "Another key was at the reader too when this ended, so nobody got a number."
               }
             },
             "required": [
-              "asked"
+              "asked",
+              "is_crowded"
             ]
           },
           "tag_copy": {

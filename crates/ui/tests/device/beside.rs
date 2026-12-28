@@ -4,7 +4,7 @@
 
 use oxiflipper_design::{Cue, Key, Signal};
 use oxiflipper_protocol::oxi::{Effect, JobFound, ProblemCode, Request, SignalSend, SignalSendResult, TagRead};
-use oxiflipper_ui::{Beside, By, Ending, Order, SdCard, Ticket, Told};
+use oxiflipper_ui::{BadCard, Beside, By, Ending, Order, SdCard, Ticket, Told};
 
 use super::stand_in::{
     Device, Found, Work,
@@ -214,6 +214,22 @@ fn saves(code: ProblemCode) -> Desk {
     }
     desk.tell(save, Told::Over(Ending::Failed(code)));
     desk
+}
+
+/// One that was there when the device started was put in by nobody.
+#[test]
+fn a_card_that_is_put_in_says_once_whether_it_can_be_used() {
+    let shell = &mut Desk::new().device.shell;
+    assert_eq!(shell.started(), None);
+    for (card, signal) in [(READY, Signal::Done), (SdCard::Bad(BadCard::FileSystem), Signal::Failed)] {
+        shell.sd_card(SdCard::Missing);
+        shell.sd_card(SdCard::Reading);
+        assert_eq!(shell.started(), None, "it is not known yet");
+        shell.sd_card(card);
+        assert_eq!((shell.started(), shell.light()), (Some(signal.pattern()), Some(signal.pattern().color)));
+        shell.sd_card(card);
+        assert_eq!(shell.started(), None);
+    }
 }
 
 /// Nothing is written on a card because it came back: the person does it again.

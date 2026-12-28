@@ -29,6 +29,7 @@ use embassy_stm32::{
 };
 use embassy_time::{Duration, Instant, Timer};
 use heapless::Vec;
+use oxiflipper_firmware_modules::LoginChip;
 use oxiflipper_ports::{KeyDesk, Keys, Pool};
 use oxiflipper_u2f::{Card, Chip, ChipFault, File, Hid, Opened, Packet, Received, Reply, Start, Token, Trouble};
 use p256::{
@@ -37,18 +38,29 @@ use p256::{
 };
 use panic_probe as _;
 
+#[path = "../src/arena.rs"]
+#[expect(dead_code, reason = "nobody asks what is free here")]
+mod arena;
+/// The key takes its date as a number here.
+mod calendar {
+    use oxiflipper_services::calendar::{Stamp, at};
+
+    pub fn now() -> Stamp {
+        at(0)
+    }
+}
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
 #[path = "../src/curve/mod.rs"]
 mod curve;
+#[path = "../src/ports/curve.rs"]
+mod curve_port;
 #[path = "../src/held.rs"]
 #[expect(dead_code, reason = "nobody asks who holds it here")]
 mod held;
 #[path = "../src/ports/cipher.rs"]
 mod keys_port;
-#[path = "../src/ports/key_chip.rs"]
-mod login_port;
 #[path = "../src/random.rs"]
 #[expect(dead_code, reason = "nobody pairs here")]
 mod random;
@@ -78,16 +90,22 @@ mod sleep {
 }
 #[path = "../src/time.rs"]
 mod time;
+#[path = "../src/ports/clock.rs"]
+mod time_port;
 #[path = "../src/turns.rs"]
 #[expect(dead_code, reason = "only one part rests here")]
 mod turns;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 
+use arena::Arena;
 use curve::PrivateKey;
-use login_port::LoginChip;
+use curve_port::Curve;
 use random::Random;
 use report::Findings;
 use second_core::{Mailbox, SecondCore};
 use secrets::Secrets;
+use time_port::Ticking;
 
 struct Parts {
     noise: Peri<'static, RNG>,
@@ -190,14 +208,17 @@ async fn judge(pool: &'static Pool, desk: &'static KeyDesk, program: &'static mu
     try_the_curve(&mut findings).await;
 
     let keys = Keys::new(desk);
-    let mut chip = LoginChip::new(keys, pool);
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    let mut curve = defmt::unwrap!(Curve::new(arena));
+    let mut chip = LoginChip { keys, random: pool, clock: &Ticking, curve: &mut curve };
     let opened = Token::open(&mut program.card, &mut chip, Start::AsItIs, DATE, &mut [0; 256]).await;
     findings.is("no key opens while the second core is off", matches!(opened, Err(Trouble::Chip(ChipFault::Failed))));
     let has_started = mailbox.start().await.is_ok();
     findings.is("the second core starts", has_started);
 
-    let empty = Pool::new();
-    try_a_login(&mut findings, chip, LoginChip::new(keys, &empty), program).await;
+    let (empty, mut curve) = (Pool::new(), defmt::unwrap!(Curve::new(arena)));
+    let chip_without_numbers = LoginChip { keys, random: &empty, clock: &Ticking, curve: &mut curve };
+    try_a_login(&mut findings, chip, chip_without_numbers, program).await;
     findings.end();
 }
 
@@ -566,7 +587,8 @@ async fn try_a_login(
     let answer = chip_without_numbers.random(&mut number).await;
     let took = start.elapsed();
     findings.is("without random numbers there is a fault", answer == Err(ChipFault::Failed));
-    findings.is("after a second", took >= Duration::from_secs(1) && took < Duration::from_millis(1100));
+    // The clock that a part gets counts whole milliseconds.
+    findings.is("after a second", took > Duration::from_millis(998) && took < Duration::from_millis(1100));
     findings.is("and no zeros", number == [0x55; 32]);
     let (asks, _) = program.ask(&mut token, &mut chip_without_numbers, REGISTER, &[&CHALLENGE, &SITE]).await;
     findings.check("so a site gets no key", program.status(), if asks { TROUBLE } else { 0 });

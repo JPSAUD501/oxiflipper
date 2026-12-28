@@ -80,7 +80,7 @@ class Cards(Trial):
     def press(self, key: str) -> tuple[Report, Report]:
         """The reports from before it and from after it was answered."""
         before = self.until(lambda report: report.words["pictures"] > 2, "the first picture")
-        self.ask(f"sendkey {key} 30")
+        self.ask(f"sendkey {key} 100")
         after = self.until(lambda report: report.words["done"] > before.words["done"], "the end of a reading")
         if fault := after.words["fault"]:
             raise Stuck(f"the driver gave up: {FAULTS[fault]}")
@@ -153,13 +153,7 @@ class Cards(Trial):
                 print(f"      everything else waits for {after.words['waited'] / 64:.1f} us at most", flush=True)
 
     def time(self, reader: str, record: str) -> None:
-        exchanges = [line.split()[1:] for line in record.splitlines()]
-        took = {}
-        for (who, *said), (_, *then) in itertools.pairwise(exchanges):
-            if who == "reader" and then[:1] == ["took"]:
-                bits = int(said[said.index(">") + 1])
-                took[int(then[1]) / 1000, bits // 8] = said[2][:8]
-        slowest = sorted(took.items(), reverse=True)[:4]
+        slowest = answers(record)[:4]
         for (micros, length), question in slowest:
             print(f"      {micros:.1f} us for {length} bytes, to {question}", flush=True)
         if reader in ("ntag", "t4t"):
@@ -208,6 +202,17 @@ class Cards(Trial):
             return ""
         finally:
             link.close()
+
+
+def answers(record: str) -> list[tuple[tuple[float, int], str]]:
+    """How many microseconds the firmware took for each, the slowest first, with its bytes and the start of its question."""
+    exchanges = [line.split()[1:] for line in record.splitlines()]
+    took = {}
+    for (who, *said), (_, *then) in itertools.pairwise(exchanges):
+        if who == "reader" and then[:1] == ["took"]:
+            bits = int(said[said.index(">") + 1])
+            took[int(then[1]) / 1000, bits // 8] = said[2][:8]
+    return sorted(took.items(), reverse=True)
 
 
 def made(kind: str, uid: bytes) -> tuple[str, str]:

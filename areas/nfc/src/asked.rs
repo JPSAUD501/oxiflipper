@@ -442,7 +442,7 @@ impl Nfc {
                 })
             }
             // The chip answers who it is by itself. Only what a reader says after that is heard.
-            Operation::TagUse => JobFound::TagUse(TagUseResult { asked: self.frames.min(1) }),
+            Operation::TagUse => JobFound::TagUse(TagUseResult { is_crowded: false, asked: self.frames.min(1) }),
             Operation::TagCopy if const { has::<C>(Group::Copy) } => {
                 let Screen::Copying { to, done, total, over, .. } = &self.screen else { return None };
                 let memory = hand.map_or(0, |hand| hand.memory);

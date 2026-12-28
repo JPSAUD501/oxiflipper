@@ -6735,7 +6735,7 @@ pub struct TagReadResult {
     /// Such as "mifare_classic_1k".
     #[prost(string, tag = "2")]
     pub kind: ::prost::alloc::string::String,
-    /// In hexadecimal, such as "04A1B2C3".
+    /// In hexadecimal, such as "04A1B2C3". A card of 125 kHz has up to twelve bytes.
     #[prost(string, tag = "3")]
     pub id: ::prost::alloc::string::String,
     /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own,
@@ -6951,6 +6951,9 @@ pub struct TagUseResult {
     /// cards it is how often a field came near.
     #[prost(uint32, tag = "1")]
     pub asked: u32,
+    /// Another key was at the reader too when this ended, so nobody got a number.
+    #[prost(bool, tag = "2")]
+    pub is_crowded: bool,
 }
 /// Writes a card or a key onto the blank that is held to the device. It loses what it had.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]

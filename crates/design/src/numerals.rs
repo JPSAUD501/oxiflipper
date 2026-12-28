@@ -4,9 +4,9 @@
 
 use crate::{
     Drawing,
-    canvas::Canvas,
+    canvas::{Area, Canvas},
     drawing,
-    frame::Fit,
+    frame::{Fit, Ink},
     letters::Align,
     theme::{Face, Room},
 };
@@ -476,6 +476,31 @@ impl Canvas<'_> {
                 }
             }
             left += drawing.width() + GAP;
+        }
+    }
+
+    /// A number in one of the sizes of one line, hollow: a line around each of its digits. The lines of two of them are
+    /// one. They are ours with every theme, because nobody knows the form of others.
+    pub(crate) fn outline_number(&mut self, text: &str, size: Size, x: i32, y: i32) {
+        let times = size.times();
+        let is_whole = text.chars().all(|character| numeral(character).is_some());
+        if !is_whole || x < 0 || x + times * numerals_width(text) > self.width() {
+            self.worsen(Fit::Broken);
+        }
+        for ink in [Ink::Dark, Ink::Clear] {
+            let mut left = x;
+            for drawing in text.chars().filter_map(numeral) {
+                for (column, row) in drawing.dots() {
+                    let dot = Area::new(left + times * column, y + times * row, times, times);
+                    if ink == Ink::Dark {
+                        self.fill(dot.inset(-1, 0), ink);
+                        self.fill(dot.inset(0, -1), ink);
+                    } else {
+                        self.fill(dot, ink);
+                    }
+                }
+                left += times * (drawing.width() + GAP);
+            }
         }
     }
 }

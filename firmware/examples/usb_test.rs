@@ -71,6 +71,7 @@ mod time;
 #[expect(dead_code, reason = "the other drivers use the rest")]
 mod turns;
 #[path = "../src/usb.rs"]
+#[expect(dead_code, reason = "only the key to log in looks whether its packet was taken")]
 mod usb;
 
 use arena::Arena;
@@ -277,7 +278,7 @@ async fn echo(bench: &Bench, port: &mut Serial<'_>, guest: &Guest<'_>) -> Result
 }
 
 /// What the computer cannot see.
-fn about(bench: &Bench, packet: &[u8]) -> Option<String<48>> {
+fn about(bench: &Bench, packet: &[u8]) -> Option<String<64>> {
     let mut answer = String::new();
     let _: core::fmt::Result = match packet {
         b"p" => {

@@ -12,6 +12,7 @@ png = "0.18.1"
 oxiflipper-animations.workspace = true
 oxiflipper-app.workspace = true
 oxiflipper-apps.workspace = true
+oxiflipper-archive.workspace = true
 oxiflipper-area-badusb = { path = "../../areas/badusb" }
 oxiflipper-area-files = { path = "../../areas/files" }
 oxiflipper-area-home = { path = "../../areas/home" }
@@ -45,6 +46,7 @@ oxiflipper-signal.workspace = true
 oxiflipper-stage.workspace = true
 oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
+oxiflipper-theme.workspace = true
 oxiflipper-ui.workspace = true
 oxiflipper-update.workspace = true
 oxiflipper-updating.workspace = true

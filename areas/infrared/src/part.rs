@@ -43,6 +43,11 @@ pub(crate) trait Scenes {
     fn arrow(area: &mut Infrared, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step;
     fn ok(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step;
 
+    /// OK was held, where that is a key of its own.
+    fn held(area: &mut Infrared, around: &mut Around<'_, '_, Options>) -> Step {
+        Self::ok(area, around)
+    }
+
     /// What a key does on the keyboard. A part without one says nothing here, and has none of its code.
     fn types(_: &mut Infrared, _: Touch, _: bool, _: &Around<'_, '_, Options>) -> Option<Step> {
         None
@@ -72,7 +77,7 @@ impl Goal {
     const fn part(self) -> Option<u8> {
         Some(match self {
             Self::Leave => return None,
-            Self::Root(_) | Self::Options(_) | Self::Remote | Self::Keys(_) => Remote::PART,
+            Self::Root(_) | Self::Options(_) | Self::Remote | Self::Rest | Self::Keys(_) => Remote::PART,
             Self::Kinds | Self::Learn => Learning::PART,
             Self::Learned => Saving::PART,
             Self::Universal(_) | Self::Library(_) | Self::Tried { .. } => Universal::PART,
@@ -95,9 +100,10 @@ impl Infrared {
             Screen::Kinds { .. } | Screen::SetIt | Screen::Learn { .. } => Learning::PART,
             // A program gets its answer from the part that heard it. It is for the person from the first key on.
             Screen::Learned { .. } if self.gave.operation.is_some() => self.on,
-            Screen::Learned { .. } | Screen::Names { .. } | Screen::Writing(Write::New(_) | Write::Learned, _) => {
-                Saving::PART
-            }
+            Screen::Learned { .. }
+            | Screen::Names { .. }
+            | Screen::SavedSome
+            | Screen::Writing(Write::New(_) | Write::Learned, _) => Saving::PART,
             Screen::Universal { .. }
             | Screen::Library { .. }
             | Screen::Trying { .. }
@@ -195,7 +201,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
             Screen::Sending { .. } | Screen::Trying { .. } => Says::Signal(Signal::Sending),
             _ if area.is_sending() => Says::SendingWhileHeld,
             Screen::Learn { .. } => Says::Signal(Signal::Working),
-            Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } => {
+            Screen::Learned { .. } | Screen::Sent { is_stopped: false } | Screen::Done { .. } | Screen::SavedSome => {
                 Says::Signal(Signal::Done)
             }
             Screen::NoneWorked { .. } => Says::Signal(Signal::Attention),
@@ -233,6 +239,8 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
             step
         } else if touch == Touch::Press(Key::Back) {
             area.back()
+        } else if is_ok && touch == Touch::Hold(Key::Ok) {
+            S::held(area, around)
         } else if is_ok {
             S::ok(area, around)
         } else {
@@ -277,7 +285,7 @@ impl<S: Scenes> Door<Infrared> for Part<S> {
                 *is_sending = false;
             }
             Screen::Learn { sent: sent @ Sent::Now, .. } => *sent = Sent::Nothing,
-            Screen::Root { waits: waits @ None, .. } => *waits = Some(false),
+            Screen::Root { waits: None, .. } => area.nothing_waits(),
             Screen::Naming { is_looked_up: is_looked_up @ false, .. } => *is_looked_up = true,
             Screen::Options { is_looking: is_looking @ true, .. } => *is_looking = false,
             Screen::Learn { .. } if area.keys.count() > 0 => {

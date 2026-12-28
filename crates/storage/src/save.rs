@@ -20,9 +20,16 @@ pub struct Save<'v, B> {
     shape: Shape,
     name: &'v str,
     target: Target,
+    kept: Kept,
     size: u64,
     /// Whether what comes after it goes in pieces again.
     in_pieces: bool,
+}
+
+/// The clusters that are of the file by now, and the last of them.
+struct Kept {
+    chain: Chain,
+    last: u32,
 }
 
 enum Target {
@@ -38,7 +45,8 @@ impl<B: Blocks> Storage<B> {
         let result = self.save_target(&shape, path).await;
         let (name, target) = self.end(result).await?;
         let in_pieces = core::mem::take(&mut self.in_pieces);
-        Ok(Save { storage: self, shape, name, target, size: 0, in_pieces })
+        let kept = Kept { chain: Chain::NONE, last: 0 };
+        Ok(Save { storage: self, shape, name, target, kept, size: 0, in_pieces })
     }
 
     async fn save_target<'v>(&mut self, shape: &Shape, path: &'v str) -> Result<(&'v str, Target), Error> {
@@ -83,7 +91,7 @@ impl<B: Blocks> Save<'_, B> {
                 self.size = size;
                 return Ok(());
             }
-            let (block, _) = self.storage.new_room(&self.shape, 0, at, BLOCK as u64).await?;
+            let (block, _) = self.room(at, BLOCK as u64).await?;
             self.storage.store_begun(block).await?;
             at += BLOCK as u64;
             bytes = others;
@@ -91,7 +99,7 @@ impl<B: Blocks> Save<'_, B> {
         let (mut whole, rest) = bytes.split_at(bytes.len() / BLOCK * BLOCK);
         while !whole.is_empty() {
             let wanted = whole.len() as u64;
-            let (block, left) = self.storage.new_room(&self.shape, 0, at, wanted).await?;
+            let (block, left) = self.room(at, wanted).await?;
             let count = whole.len().min(usize::try_from(left).unwrap_or(usize::MAX));
             let (now, others) = whole.split_at(count);
             self.storage.fill(block, 0, Bytes::These(now)).await?;
@@ -120,6 +128,21 @@ impl<B: Blocks> Save<'_, B> {
         self.size
     }
 
+    /// Makes a file of what there is until now, and goes on with it. From then on, only what comes after that goes when this
+    /// is dropped. It does nothing while the last cluster has room left.
+    ///
+    /// What is not kept is of no file yet. On a card that is pulled out, nobody ever gives it back, so whoever saves something
+    /// large does this now and then, in a place where nobody takes the half of it for the whole.
+    pub async fn keep(mut self) -> Result<Self, Error> {
+        if self.size > 0 && self.size.is_multiple_of(self.shape.cluster()) {
+            let result = self.place().await;
+            self.kept = self.storage.end(result).await?;
+            let (Target::New(span, _) | Target::Over(span, _)) = self.target;
+            self.target = Target::Over(span, Chain::NONE);
+        }
+        Ok(self)
+    }
+
     /// The file is there.
     pub async fn finish(mut self) -> Result<(), Error> {
         let result = self.finish_inside().await;
@@ -129,21 +152,32 @@ impl<B: Blocks> Save<'_, B> {
     }
 
     async fn finish_inside(&mut self) -> Result<(), Error> {
-        let (storage, shape) = (&mut *self.storage, &self.shape);
-        storage.mounted()?;
+        self.storage.mounted()?;
         let waiting = (self.size % BLOCK as u64) as usize;
         if waiting > 0 {
             let at = self.size - waiting as u64;
-            let (block, _) = storage.new_room(shape, 0, at, waiting as u64).await?;
-            storage.begun[waiting..].fill(0);
-            storage.store_begun(block).await?;
+            let (block, _) = self.room(at, waiting as u64).await?;
+            self.storage.begun[waiting..].fill(0);
+            self.storage.store_begun(block).await?;
         }
-        storage.trim(shape, shape.clusters_for(self.size)).await?;
-        let chain = storage.loose.chain;
+        self.place().await.map(drop)
+    }
+
+    async fn room(&mut self, at: u64, wanted: u64) -> Result<(u32, u64), Error> {
+        let kept = u64::from(self.kept.chain.count) * self.shape.cluster();
+        self.storage.new_room(&self.shape, self.kept.last, at - kept, wanted).await
+    }
+
+    /// Decides that the file has all that there is of it, and gives its clusters.
+    async fn place(&mut self) -> Result<Kept, Error> {
+        let (storage, shape) = (&mut *self.storage, &self.shape);
+        storage.trim(shape, shape.clusters_for(self.size) - self.kept.chain.count).await?;
+        let last = if storage.loose.last == 0 { self.kept.last } else { storage.loose.last };
+        let chain = storage.attach(shape, self.kept.chain, self.kept.last).await?;
         match self.target {
             Target::Over(span, before) => {
                 storage.plan_place(&span, chain, self.size, self.size, true).await?;
-                storage.decide(before)
+                storage.decide(before)?;
             }
             Target::New(span, short) => {
                 let (mut head, mut stream) = storage.new_entry(shape, NEW_FILE);
@@ -151,9 +185,10 @@ impl<B: Blocks> Save<'_, B> {
                 let sum = storage.name_sum(shape, self.name).await?;
                 let set = NewSet::new(shape, self.name, head, stream, short, sum);
                 storage.plan_set(&span, &set).await?;
-                storage.decide(Chain::NONE)
+                storage.decide(Chain::NONE)?;
             }
         }
+        Ok(Kept { chain, last })
     }
 }
 

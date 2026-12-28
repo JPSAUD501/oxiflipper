@@ -1,0 +1,305 @@
+// SPDX-License-Identifier: GPL-3.0-only
+
+//! From a package on the card to the updater and back, on a device that is made up.
+
+#[path = "../../update/tests/common/mod.rs"]
+mod common;
+
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::task::{Context, Poll};
+
+use common::{Boot, Chip as Flash, Cut, Flipper, ours, package, package_of_another, theirs};
+use oxiflipper_packages::{
+    Agreed, Last, OnCard, Outcome, Place, Ports, RadioStack, Settings, Stayed, Weighed, Yes, hand_over, last, settle,
+    weigh,
+};
+use oxiflipper_ports::{
+    Charge, Desk, Permit, Slot,
+    machine::{Chip, Deed, Machine, Told, Trouble},
+    serve,
+};
+use oxiflipper_pretend::{Device, Tasks};
+use oxiflipper_rescue::{PAGE, POINTER, Page};
+use oxiflipper_storage::{Fault, Storage};
+use oxiflipper_update::{Files as _, LAST, Part, Problem, Reason, Step, UNTOLD, Workspace};
+use oxiflipper_updating::Reader;
+
+/// It ends when it is told to install, and nothing else here asks it for anything.
+#[derive(Default)]
+struct Pretend {
+    deeds: RefCell<Vec<Deed>>,
+}
+
+const THERE: [u8; 6] = [1, 20, 0, 0, 0, 3];
+
+impl Machine for Pretend {
+    fn chip(&self) -> Chip {
+        Chip { target: 7, end: Page::COUNT, options: [0; 128], radio: Some(THERE) }
+    }
+
+    fn poll_do(&self, _: &mut Context<'_>, what: &Deed, _: &mut dyn FnMut(u32, u32)) -> Poll<Result<Told, Trouble>> {
+        self.deeds.borrow_mut().push(*what);
+        Poll::Pending
+    }
+
+    fn give_up(&self) {}
+}
+
+struct Given;
+impl Permit for Given {}
+
+struct Room {
+    device: Device,
+    machine: Pretend,
+    flipper: Flipper,
+    desk: Desk,
+}
+
+const UNSIGNED: Agreed = Agreed { other_options: false, unsigned: true };
+
+impl Room {
+    fn new(flash: &[u8]) -> Self {
+        let device = Device::new();
+        let (chip, card) = (Flash::new(flash, &device.card), device.card.clone());
+        let flipper = Flipper { chip, card, ..Flipper::new(flash) };
+        Self { device, machine: Pretend::default(), flipper, desk: Desk::new() }
+    }
+
+    fn put(&self, name: &str, package: &BTreeMap<String, Vec<u8>>) -> Place {
+        self.flipper.put(name, package);
+        Place::whole(&format!("update/{name}/update.fuf")).expect("a place")
+    }
+
+    /// As long as the device takes for all of it. None when it is still at it then, as when it was told to end.
+    fn run<T>(&self, work: impl AsyncFnOnce(Ports<'_>) -> T) -> Option<T> {
+        let done = Cell::new(None);
+        {
+            let mut tasks = Tasks::new();
+            tasks.add(async {
+                let storage = RefCell::new(Storage::new(self.device.card.clone()));
+                let sheet = Box::leak(Box::default());
+                serve(async || storage.borrow_mut(), &[&self.desk], sheet, &self.device.clock).await
+            });
+            let ports = Ports {
+                card: &self.desk,
+                clock: &self.device.clock,
+                battery: &self.device.battery,
+                machine: &self.machine,
+                parts: &[],
+            };
+            let done = &done;
+            tasks.add(async move {
+                // One that is gone says so to whoever asks for a file.
+                _ = Slot::new(ports.card).mount().await;
+                done.set(Some(work(ports).await));
+            });
+            tasks.settle();
+            tasks.run_for(&self.device.clock, 10_000);
+        }
+        done.take()
+    }
+
+    fn weigh(&self, place: &Place) -> Weighed {
+        let written = self.device.card.written();
+        let weighed = self.run(async |ports| {
+            let card = &mut OnCard::new(ports.card, None);
+            weigh(card, ports, place, &mut Box::new(Workspace::new()), async |_, _| {}).await
+        });
+        assert_eq!(self.device.card.written(), written, "something was written");
+        weighed.expect("it ends").expect("a card that is read")
+    }
+
+    /// None when the device ended.
+    fn hand_over(&self, weighed: &Weighed, agreed: Agreed) -> Option<Stayed> {
+        self.run(async |ports| {
+            hand_over(ports, weighed, Yes { permit: &Given, agreed, by_program: false, reader: Reader::default() })
+                .await
+        })
+    }
+
+    /// What the person is told at a start, who then knows it.
+    fn start(&self, settings: Settings) -> Option<Last> {
+        self.run(async |ports| {
+            let card = &mut OnCard::new(ports.card, None);
+            settle(card, settings).await.expect("a card that is written");
+            // As the first screen does it.
+            if card.delete(UNTOLD).await.is_err() {
+                return None;
+            }
+            last(card, ports.machine.chip()).await.expect("a card that is read")
+        })
+        .expect("it ends")
+    }
+}
+
+fn problem(step: Step, reason: Reason, part: Part) -> Option<Problem> {
+    Some(step.problem(reason).with(part))
+}
+
+#[test]
+fn all_that_speaks_against_a_package_is_known_before_anything_is_written() {
+    let room = Room::new(&ours(2, 2 * PAGE));
+    let whole = package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "new")]).files();
+    let description = String::from_utf8(whole["update.fuf"].clone()).expect("a text");
+    let with = |file: &str, bytes: &[u8]| {
+        let mut files = whole.clone();
+        files.insert(file.to_owned(), bytes.to_vec());
+        files
+    };
+    let said = |from: &str, to: &str| with("update.fuf", description.replace(from, to).as_bytes());
+    let mut torn = whole["firmware.dfu"].clone();
+    torn[5000] ^= 1;
+    let mut without = whole.clone();
+    without.remove("resources.tar.gz");
+    let too_long = package(Some(&ours(3, usize::from(Page::THEME.start - Page::FIRMWARE) * PAGE + 1)), &[]).files();
+    let radio = b"a radio stack";
+    let sum = oxiflipper_rescue::Crc::of(radio).to_le_bytes().map(|byte| format!("{byte:02X}")).join(" ");
+    let other = |text: &str| {
+        text.replace("Radio: \n", "Radio: radio.bin\n")
+            .replace("Radio version: 00 00 00 00 00 00", "Radio version: 01 0D 03 00 00 03")
+            .replace("Radio CRC: 00 00 00 00", &format!("Radio CRC: {sum}"))
+    };
+    let mut with_radio = with("update.fuf", other(&description).as_bytes());
+    with_radio.insert("radio.bin".to_owned(), radio.to_vec());
+    let only = other(&description).replace("Firmware: firmware.dfu", "Firmware: ");
+    let mut only_radio = with_radio.clone();
+    only_radio.insert("update.fuf".to_owned(), only.replace("resources.tar.gz", "").into_bytes());
+
+    let refused = [
+        ("model", said("Target: 7", "Target: 18"), problem(Step::Package, Reason::OtherModel(18), Part::Description)),
+        ("old", said("Version: 2", "Version: 1"), problem(Step::Package, Reason::TooOld(1), Part::Description)),
+        ("half", said("Target: 7\n", ""), problem(Step::Package, Reason::NotWhole, Part::Description)),
+        ("torn", with("firmware.dfu", &torn), problem(Step::Check, Reason::Damaged, Part::Firmware)),
+        ("without", without, problem(Step::Check, Reason::NotWhole, Part::Resources)),
+        ("long", too_long, problem(Step::Check, Reason::Outside, Part::Firmware)),
+        ("radio", only_radio, problem(Step::Bluetooth, Reason::Outside, Part::Radio)),
+    ];
+    for (name, files, expected) in refused {
+        let weighed = room.weigh(&room.put(name, &files));
+        assert_eq!(weighed.against.problem, expected, "{name}");
+        assert!(matches!(room.hand_over(&weighed, UNSIGNED), Some(Stayed::Against(_))), "{name}");
+    }
+
+    // The rest of a package with another radio stack is as good as any.
+    let weighed = room.weigh(&room.put("with radio", &with_radio));
+    assert_eq!(weighed.package.radio, RadioStack::Stays { there: Some(THERE), brings: [1, 13, 3, 0, 0, 3] });
+    assert!(!weighed.against.stops(UNSIGNED));
+
+    // Three things at once: other option bytes, a low battery and no room.
+    let many: Vec<_> = (0..300).map(|number| (format!("apps/{number}.txt"), "a")).collect();
+    let many: Vec<_> = many.iter().map(|(name, text)| (name.as_str(), *text)).collect();
+    room.device.card.put("large", &vec![1; 8 << 20]);
+    let mut full = package(Some(&ours(3, 2 * PAGE)), &many).files();
+    let options = |bytes: &str| [bytes; 128].join(" ");
+    let (one, all) = (options("01"), options("FF"));
+    let lines = format!("OB reference: {one}\nOB mask: {all}\nOB write mask: {all}\n");
+    full.entry("update.fuf".to_owned()).or_default().extend(lines.into_bytes());
+    room.device.battery.set(Charge { percent: Some(29), is_charging: false });
+    let weighed = room.weigh(&room.put("full", &full));
+    let against = weighed.against;
+    assert_eq!((against.battery, against.has_other_options), (Some(29), true));
+    assert!(matches!(against.problem, Some(Problem { reason: Reason::NoRoom(1..), .. })), "{against:?}");
+    assert!(room.machine.deeds.borrow().is_empty());
+}
+
+#[test]
+fn an_install_needs_the_battery_and_a_yes_to_all_and_is_told_once_after_it() {
+    let new = ours(3, 2 * PAGE);
+    let mut room = Room::new(&ours(2, 2 * PAGE));
+    let place = room.put("new", &package(Some(&new), &[("apps/snake.txt", "new")]).files());
+    assert_eq!(room.start(Settings::Kept), None);
+    let weighed = room.weigh(&place);
+
+    assert!(matches!(room.hand_over(&weighed, Agreed::default()), Some(Stayed::Against(_))));
+    // The person looked at it for a long time.
+    room.device.battery.set(Charge { percent: Some(20), is_charging: false });
+    assert!(
+        matches!(room.hand_over(&weighed, UNSIGNED), Some(Stayed::Against(against)) if against.battery == Some(20))
+    );
+    assert_eq!(room.device.card.file(POINTER), None);
+    room.device.battery.set(Charge { percent: Some(20), is_charging: true });
+    assert_eq!(room.hand_over(&weighed, UNSIGNED), None);
+    assert_eq!(*room.machine.deeds.borrow(), [Deed::Install]);
+
+    room.flipper.is_asked = true;
+    assert_eq!(room.flipper.boot(), Boot::Updater);
+    room.flipper.update().expect("an update");
+    assert!(room.flipper.chip.has_firmware(&new));
+    // The new version cannot read what the one of before kept, which only it can say.
+    let last = room.start(Settings::Lost).expect("it is told");
+    assert_eq!((last.result, last.folder.as_str()), (Some(Outcome::Done), "update/new"));
+    assert_eq!(last.problem, Some(Step::Restore.problem(Reason::Damaged)));
+    assert!(last.asked.is_some_and(|asked| !asked.by_program));
+    assert_eq!(room.start(Settings::Kept), None, "it is told twice");
+}
+
+#[test]
+fn another_firmware_goes_the_same_way() {
+    let new = theirs(4, 210 * PAGE);
+    let mut room = Room::new(&ours(2, 2 * PAGE));
+    let place = room.put("mntm", &package_of_another(&new).files());
+    let weighed = room.weigh(&place);
+    assert!(weighed.against.has_no_updater);
+    assert!(matches!(room.hand_over(&weighed, UNSIGNED), Some(Stayed::Against(_))));
+    room.put("ours", &package(None, &[("apps/snake.txt", "new")]).files());
+    let weighed = room.weigh(&place);
+    assert_eq!(room.hand_over(&weighed, UNSIGNED), None);
+    room.flipper.is_asked = true;
+    assert_eq!(room.flipper.boot(), Boot::Updater);
+    room.flipper.update().expect("an update");
+    assert!(room.flipper.chip.has(&new));
+}
+
+#[test]
+fn a_cut_while_it_is_handed_over_leaves_the_firmware_and_is_told() {
+    let old = ours(2, 2 * PAGE);
+    let files = package(Some(&ours(3, 2 * PAGE)), &[]).files();
+    let (mut writes, mut were_told) = (0, 0);
+    loop {
+        let mut room = Room::new(&old);
+        let weighed = room.weigh(&room.put("new", &files));
+        room.device.card.fail_after(writes, Fault::Gone);
+        let is_over = room.hand_over(&weighed, UNSIGNED).is_none();
+        room.device.card.heal();
+        // The word beside the clock went with the power.
+        assert_eq!(room.flipper.boot(), Boot::Firmware, "after {writes} writes");
+        let last = room.start(Settings::Kept);
+        if let Some(last) = &last {
+            assert_eq!((last.result, last.folder.as_str()), (Some(Outcome::Failed), "update/new"));
+            were_told += 1;
+        }
+        assert_eq!(room.device.card.file(POINTER), None, "after {writes} writes");
+        assert_eq!(room.start(Settings::Kept), None, "it is told twice");
+        assert!(room.flipper.chip.has_firmware(&old));
+        if is_over {
+            assert!(last.is_some(), "nobody says that it did not begin");
+            break;
+        }
+        writes += 1;
+    }
+    assert!(writes > 5 && were_told > 0, "{writes} writes, told {were_told} times");
+}
+
+#[test]
+fn how_it_ended_is_written_before_the_new_firmware_can_start() {
+    let files = package(Some(&ours(3, 2 * PAGE)), &[("apps/snake.txt", "new")]).files();
+    let update = |cut_after: Option<usize>| {
+        let mut flipper = Flipper::new(&ours(2, 2 * PAGE));
+        flipper.put("new", &files);
+        flipper.ask("new");
+        if let Some(writes) = cut_after {
+            flipper.chip.cut_after(writes, Cut::Before);
+        }
+        _ = flipper.update();
+        flipper
+    };
+    // The last write is the note that the firmware is whole, and nothing on the card may still have to follow it.
+    let writes = update(None).chip.power.writes;
+    let mut flipper = update(Some(writes - 1));
+    assert!(flipper.chip.was_cut());
+    let last = flipper.card.file(LAST).expect("a word of the updater");
+    let last = String::from_utf8_lossy(&last);
+    assert!(last.contains("Result: done"), "{last}");
+    assert_eq!(flipper.boot(), Boot::Updater);
+}

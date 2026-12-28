@@ -41,7 +41,8 @@ const FED_WITHIN: Duration = Duration::from_millis(500);
 
 impl<'b> IButton<'b> {
     /// `ear` is for the keys that talk by themselves, and its DMA is for all of it. The places in its rings are how many
-    /// edges of such a key fit while nobody listens: 64 last for 5 ms.
+    /// edges of such a key fit while nobody comes. They have one every 62 us, so to hear them 64 places last for 4 ms, and
+    /// a key that the device is itself is cut off when a picture takes longer than that to draw. 512 last for 30 ms.
     pub fn new(wire: Wire<'b>, ear: signals::Ear<'b>) -> Self {
         Self { host: None, talker: None, feed: None, wire, ear }
     }
@@ -84,17 +85,17 @@ impl Contact for IButton<'_> {
         host.slot(Slot { low, look, rest }).await
     }
 
-    async fn be<K: Answering + Send>(&mut self, _permit: &impl Permit, key: &mut K) -> Infallible {
+    async fn be(&mut self, _permit: &dyn Permit, key: &mut (dyn Answering + Send)) -> Infallible {
         self.end();
         self.feed = None;
         ibutton::be_key(self.wire.reborrow(), key).await
     }
 
-    async fn talk(&mut self, _permit: &impl Permit, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
+    async fn talk(&mut self, _permit: &dyn Permit, mut pulses: &mut dyn Iterator<Item = Pulse>) -> Result<(), Late> {
         self.end();
         self.feed = None;
         let Wire { contact, timer, pull, .. } = self.wire.reborrow();
-        ibutton::talk(timer, self.ear.dma.reborrow(), contact, pull, pulses).await.map_err(|_| Late)
+        ibutton::talk(timer, self.ear.dma.reborrow(), contact, pull, &mut pulses).await.map_err(|_| Late)
     }
 
     fn ear(&mut self) -> &mut dyn Ear {

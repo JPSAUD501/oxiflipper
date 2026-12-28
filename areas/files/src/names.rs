@@ -149,6 +149,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         (".picopass", of_mod(Both("PicoPass badge", "Crachá PicoPass"), Icon::Badge, "PicoPass")),
         (".mag", of_mod(Both("Magnetic stripe", "Tarja magnética"), Icon::Badge, "Magspoof")),
         (".ir", kind(Both("Infrared remote", "Controle remoto"), Icon::Remote)),
+        (".xr", of_mod(Both("Infrared remote", "Controle remoto"), Icon::Remote, "XRemote")),
         (".wav", of_mod(Both("Sound", "Som"), Icon::Sound, "WAV Player")),
         (".fuf", kind(Both("Firmware", "Firmware"), Icon::Update)),
         (".oxi", kind(Both("Mod", "Mod"), Icon::App)),
@@ -169,7 +170,7 @@ pub fn kind_of(path: &str) -> Option<Kind> {
         return Some(kind(Both("Typed script", "Script de teclado"), Icon::Keyboard));
     }
     if is_in("infrared/remote/") && ends_with(path, ".txt") {
-        return Some(of_mod(Both("Map of a remote", "Mapa de controle"), Icon::Remote, "XRemote"));
+        return Some(of_mod(Both("Map of a remote", "Mapa de controle"), Icon::Remote, "IR Remote"));
     }
     if is_in("subghz/remote/") && ends_with(path, ".txt") {
         return Some(of_mod(Both("Map of a remote", "Mapa de controle"), Icon::Remote, "Sub-GHz Remote"));
@@ -186,10 +187,13 @@ pub fn kind_of(path: &str) -> Option<Kind> {
 /// The ends of the names of all files of the same thing: see [`Thing`](oxiflipper_ui::Thing).
 pub fn parts_of(path: &str) -> Kinds {
     const CARD: &[&str] = &[".nfc", ".shd"];
+    const BADGE: &[&str] = &[".rfid", ".shd"];
     const RECORDING: &[&str] = &[".ask.raw", ".psk.raw"];
     const LOGIN: &[&str] = &["key.u2f", "cnt.u2f"];
     Kinds::of(if ends_with(path, ".nfc") {
         CARD
+    } else if ends_with(path, ".rfid") {
+        BADGE
     } else if RECORDING.iter().any(|end| ends_with(path, end)) {
         RECORDING
     } else if is_login(path) {

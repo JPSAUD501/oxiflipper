@@ -8,7 +8,7 @@
 use core::convert::Infallible;
 use core::future::{Future, poll_fn};
 use core::pin::pin;
-use core::sync::atomic::{AtomicU32, Ordering};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use core::task::Poll;
 
 use oxiflipper_ibutton::{
@@ -18,7 +18,7 @@ use oxiflipper_ibutton::{
 use oxiflipper_ports::{self as ports, Answering, Clock, Contact, Hold, Listening, Stop, contact::Pull};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::{Decoder as _, Encoder, Level, Pulse, Repeat};
-use oxiflipper_ui::{Permit, Told};
+use oxiflipper_ui::Permit;
 
 use crate::{
     Bench, End, Found, Seen, Shelf, What, Which,
@@ -72,10 +72,10 @@ struct Feed {
 }
 
 impl Feed {
-    fn look(&mut self, contact: &impl Contact, tell: Tell<'_>) {
+    async fn look(&mut self, contact: &impl Contact, tell: Tell<'_>) {
         let is_missing = contact.fault().is_some();
         if core::mem::replace(&mut self.is_missing, is_missing) != is_missing {
-            tell(Told::Found(Found::Unfed(is_missing)));
+            tell.fact(Found::Unfed(is_missing)).await;
         }
     }
 }
@@ -189,22 +189,22 @@ struct Watch {
 impl Watch {
     const NEW: Self = Self { seen: Seen::Nothing, since: None };
 
-    fn see(&mut self, seen: Seen, tell: Tell<'_>) {
+    async fn see(&mut self, seen: Seen, tell: Tell<'_>) {
         if self.seen != seen {
             self.seen = seen;
-            tell(Told::Found(Found::Seen(seen)));
+            tell.fact(Found::Seen(seen)).await;
         }
     }
 
-    fn hear(&mut self, heard: Heard, now: u64, tell: Tell<'_>) {
+    async fn hear(&mut self, heard: Heard, now: u64, tell: Tell<'_>) {
         match heard {
             Heard::Nothing => {
                 self.since = None;
-                self.see(Seen::Nothing, tell);
+                self.see(Seen::Nothing, tell).await;
             }
             Heard::Unknown | Heard::Wrong(_) => {
                 if now >= *self.since.get_or_insert(now) + PUZZLED {
-                    self.see(Seen::Something, tell);
+                    self.see(Seen::Something, tell).await;
                 }
             }
             Heard::Part(_) | Heard::Whole(_) => self.since = None,
@@ -227,11 +227,11 @@ pub(crate) async fn read<C: Contact>(
         Which::After(_) | Which::This(_) => read_one(contact, clock, shelf, which, tell).await,
     };
     if rom.is_some_and(|rom| !rom.is_right()) {
-        tell(Told::Found(Found::Wrong(rom?)));
+        tell.fact(Found::Wrong(rom?)).await;
         return None;
     }
     let at = rom.and_then(|rom| keys.place(rom)).map_or(1, |at| at as u8 + 1);
-    tell(Told::Found(Found::Key { key, at, of: keys.count.max(1) as u8 }));
+    tell.fact(Found::Key { key, at, of: keys.count.max(1) as u8 }).await;
     Some(key)
 }
 
@@ -242,13 +242,13 @@ async fn read_any<C: Contact>(contact: &mut C, clock: &dyn Clock, shelf: &mut Sh
     let mut host = Host::new(Reading::new(&mut shelf.memory));
     loop {
         reading(contact, &mut host, &mut watch, tell).await;
-        feed.look(contact, tell);
+        feed.look(contact, tell).await;
         let heard = *host.outcome().unwrap_or(&Heard::Nothing);
         if let Some((rom, key)) = trouble.judge(heard, host.job().read()) {
             let keys = if host.job().is_crowded() { Keys::find(contact).await } else { Keys::NONE };
             return (Some(rom), key, keys);
         }
-        watch.hear(heard, clock.now(), tell);
+        watch.hear(heard, clock.now(), tell).await;
         if matches!(heard, Heard::Nothing | Heard::Unknown)
             && let Some(key) = listen(contact, clock).await
         {
@@ -270,7 +270,7 @@ async fn read_one<C: Contact>(
     let (mut watch, mut feed) = (Watch::NEW, Feed::default());
     loop {
         let keys = Keys::find(contact).await;
-        feed.look(contact, tell);
+        feed.look(contact, tell).await;
         let wanted = match which {
             Which::This(rom) => keys.has(rom).then_some(rom),
             Which::After(rom) => {
@@ -280,7 +280,7 @@ async fn read_one<C: Contact>(
             Which::Any => None,
         };
         let Some(wanted) = wanted else {
-            watch.hear(Heard::Nothing, clock.now(), tell);
+            watch.hear(Heard::Nothing, clock.now(), tell).await;
             clock.sleep(PAUSE).await;
             continue;
         };
@@ -305,13 +305,11 @@ async fn read_one<C: Contact>(
 
 /// One try, which says so as soon as there is a memory to wait for.
 async fn reading<C: Contact>(contact: &mut C, host: &mut Host<Reading<'_>>, watch: &mut Watch, tell: Tell<'_>) {
-    let each = |reading: &Reading<'_>| {
-        if reading.key().is_some_and(|key| key.model.memory().is_some()) {
-            watch.see(Seen::Reading, tell);
-        }
-        true
-    };
-    talk(contact, host, each).await;
+    let has_no_memory = |reading: &Reading<'_>| reading.key().is_none_or(|key| key.model.memory().is_none());
+    if !talk(contact, host, has_no_memory).await {
+        watch.see(Seen::Reading, tell).await;
+        talk(contact, host, |_| true).await;
+    }
 }
 
 /// Hears the same key of Cyfral or Metakom twice. Neither says anything that could be checked.
@@ -347,7 +345,7 @@ pub(crate) async fn look<C: Contact>(contact: &mut C, clock: &dyn Clock, tell: T
     let mut feed = Feed::default();
     loop {
         let now = number(contact).await;
-        feed.look(contact, tell);
+        feed.look(contact, tell).await;
         // Two keys at once say something that neither of them has, and always the same.
         let is_sure = match now {
             Some(rom) if rom.is_right() => true,
@@ -361,7 +359,7 @@ pub(crate) async fn look<C: Contact>(contact: &mut C, clock: &dyn Clock, tell: T
         let is_away = clock.now() >= last + AWAY;
         if (is_sure && told != now) || (is_away && told.is_some()) {
             told = now.filter(|_| is_sure);
-            tell(Told::Found(Found::There(told)));
+            tell.fact(Found::There(told)).await;
         }
         clock.sleep(PAUSE).await;
     }
@@ -374,16 +372,16 @@ pub(crate) async fn search<C: Contact>(contact: &mut C, clock: &dyn Clock, secon
     let (mut is_first, mut feed) = (true, Feed::default());
     loop {
         let now = Keys::find(contact).await;
-        feed.look(contact, tell);
+        feed.look(contact, tell).await;
         for rom in now.all() {
             if !there.has(*rom) && (rom.is_right() || before.has(*rom)) {
                 there.add(*rom);
-                tell(Told::Found(Found::Device { rom: *rom, is_there: true }));
+                tell.fact(Found::Device { rom: *rom, is_there: true }).await;
             }
         }
         while let Some(rom) = there.all().iter().copied().find(|rom| !now.has(*rom) && !before.has(*rom)) {
             there.remove(rom);
-            tell(Told::Found(Found::Device { rom, is_there: false }));
+            tell.fact(Found::Device { rom, is_there: false }).await;
         }
         before = now;
         if !is_first {
@@ -410,18 +408,18 @@ pub(crate) async fn be<C: Contact>(
     let is_wanted = || end.is_none_or(|end| clock.now() < end);
     match key {
         Key::Dallas(key) => {
-            let served = AtomicU32::new(0);
+            let (times, is_crowded) = (AtomicU32::new(0), AtomicBool::new(false));
             let memory = shelf.memory.get_mut(..memory_of(Key::Dallas(key).protocol())).unwrap_or_default();
             let slave = Slave::new(key, memory).ok_or(ProblemCode::Failed)?;
-            let mut answers = Answers { slave, served: &served };
+            let mut answers = Answers { slave, times: &times, is_crowded: &is_crowded };
             let watching = async {
-                let mut told = 0;
+                let mut told = (0, false);
                 while is_wanted() {
                     clock.sleep(TELLS).await;
-                    let now = served.load(Ordering::Relaxed);
+                    let now = (times.load(Ordering::Relaxed), is_crowded.load(Ordering::Relaxed));
                     if now != told {
                         told = now;
-                        tell(Told::Found(Found::Asked(now)));
+                        tell.fact(Found::Asked { times: now.0, is_crowded: now.1 }).await;
                     }
                 }
             };
@@ -444,10 +442,11 @@ async fn say<C: Contact>(
     contact.talk(permit, &mut pulses).await.map_err(|ports::Late| ProblemCode::Failed.into())
 }
 
-/// A key that counts how often somebody got its number.
+/// A key that counts how often somebody got its number, and knows whether it is alone.
 struct Answers<'a> {
     slave: Slave<'a>,
-    served: &'a AtomicU32,
+    times: &'a AtomicU32,
+    is_crowded: &'a AtomicBool,
 }
 
 impl Answering for Answers<'_> {
@@ -457,10 +456,19 @@ impl Answering for Answers<'_> {
 
     fn rose(&mut self, low: u32) -> Option<Hold> {
         let hold = self.slave.rose(low);
-        if self.slave.news() == Some(Served::Identified) {
-            self.served.fetch_add(1, Ordering::Relaxed);
+        match self.slave.news() {
+            Some(Served::Identified) => {
+                self.times.fetch_add(1, Ordering::Relaxed);
+                self.is_crowded.store(false, Ordering::Relaxed);
+            }
+            Some(Served::Crowded) => self.is_crowded.store(true, Ordering::Relaxed),
+            Some(Served::Changed) | None => {}
         }
         hold
+    }
+
+    fn missed(&mut self) {
+        self.slave.missed();
     }
 
     fn is_fast(&self) -> bool {
@@ -497,8 +505,8 @@ async fn comes<C: Contact>(contact: &mut C, clock: &dyn Clock) -> Option<Rom> {
     }
 }
 
-fn over(end: End, tell: Tell<'_>) -> Done {
-    tell(Told::Found(Found::Ended(end)));
+async fn over(end: End, tell: Tell<'_>) -> Done {
+    tell.fact(Found::Ended(end)).await;
     match end {
         End::Copied(_) | End::MemoryCopied | End::Same => Ok(()),
         End::NoKey => Err(ProblemCode::NotFound.into()),
@@ -511,14 +519,14 @@ impl<C: Contact> Bench<'_, C> {
     /// The key to write to, when it is the one that was meant.
     async fn target(&mut self, wanted: Option<Rom>, stop: &Stop, tell: Tell<'_>) -> Done<Result<Rom, End>> {
         let had = stop.race(|| comes(self.contact, self.clock)).await?;
-        Feed::default().look(self.contact, tell);
+        Feed::default().look(self.contact, tell).await;
         let Some(had) = had else { return Ok(Err(End::NoKey)) };
         // With a second one there, both would be written.
         let is_alone = stop.race(|| Keys::find(self.contact)).await?.count < 2;
         if !is_alone || wanted.is_some_and(|wanted| wanted != had) {
             return Ok(Err(End::Other));
         }
-        tell(Told::Found(Found::Had(had)));
+        tell.fact(Found::Had(had)).await;
         Ok(Ok(had))
     }
 
@@ -536,12 +544,12 @@ impl<C: Contact> Bench<'_, C> {
         let key = stop.race(|| self.load(what, opening, tell)).await??;
         let Key::Dallas(Dallas { model, rom }) = key else { return Err(ProblemCode::Unsupported.into()) };
         let had = match self.target(wanted, stop, tell).await? {
-            Ok(had) if had == rom => return over(End::Same, tell),
+            Ok(had) if had == rom => return over(End::Same, tell).await,
             Ok(had) => had,
-            Err(end) => return over(end, tell),
+            Err(end) => return over(end, tell).await,
         };
         for round in 0..ROUNDS {
-            tell(Told::Progress { done: round, total: ROUNDS });
+            tell.progress(round, ROUNDS);
             for blank in model.blanks().chunks(1) {
                 if stop.is_stopped() {
                     return Err(Fail::Stopped);
@@ -549,20 +557,20 @@ impl<C: Contact> Bench<'_, C> {
                 let mut host = Host::new(Writing::new(rom, blank));
                 talk(self.contact, &mut host, |_| true).await;
                 let now = match host.outcome() {
-                    Some(Written::As(blank)) => return over(End::Copied(*blank), tell),
+                    Some(Written::As(blank)) => return over(End::Copied(*blank), tell).await,
                     Some(Written::Refused(now)) => Some(*now),
                     Some(Written::Gone) | None => stop.race(|| comes(self.contact, self.clock)).await?,
                 };
                 match now {
-                    None => return over(End::NoKey, tell),
-                    Some(now) if now == rom => return over(End::Same, tell),
+                    None => return over(End::NoKey, tell).await,
+                    Some(now) if now == rom => return over(End::Same, tell).await,
                     // A broken number is what became of this one. A right one is another key.
-                    Some(now) if now != had && now.is_right() => return over(End::Other, tell),
+                    Some(now) if now != had && now.is_right() => return over(End::Other, tell).await,
                     Some(_) => {}
                 }
             }
         }
-        over(End::NoChange, tell)
+        over(End::NoChange, tell).await
     }
 
     /// Writes the memory. It stops between two parts, and what was written until then stays.
@@ -581,14 +589,14 @@ impl<C: Contact> Bench<'_, C> {
             return Err(ProblemCode::Unsupported.into());
         }
         let had = match self.target(wanted, stop, tell).await? {
-            Ok(had) if matches!(key, Key::Dallas(key) if key.rom == had) => return over(End::Same, tell),
+            Ok(had) if matches!(key, Key::Dallas(key) if key.rom == had) => return over(End::Same, tell).await,
             Ok(had) => had,
-            Err(end) => return over(end, tell),
+            Err(end) => return over(end, tell).await,
         };
         let copying = Image::new(key, &self.shelf.memory).and_then(|image| Copying::new(image, had));
-        let Some(copying) = copying else { return over(End::OtherKind, tell) };
+        let Some(copying) = copying else { return over(End::OtherKind, tell).await };
         let mut host = Host::new(copying);
-        tell(Told::Progress { done: 0, total });
+        tell.progress(0, total);
         let (mut written, mut away) = (0, None);
         loop {
             let each = |copying: &Copying<'_>| {
@@ -597,20 +605,20 @@ impl<C: Contact> Bench<'_, C> {
                     return true;
                 }
                 (written, away) = (now, None);
-                tell(Told::Progress { done: now as u32, total });
+                tell.progress(now as u32, total);
                 !stop.is_stopped()
             };
             if !talk(self.contact, &mut host, each).await {
                 return Err(Fail::Stopped);
             }
             let is_other = match host.outcome() {
-                Some(Copied::Whole) => return over(End::MemoryCopied, tell),
-                Some(Copied::Refused) => return over(End::NoChange, tell),
+                Some(Copied::Whole) => return over(End::MemoryCopied, tell).await,
+                Some(Copied::Refused) => return over(End::NoChange, tell).await,
                 Some(Copied::Other(_)) => true,
                 Some(Copied::Nothing | Copied::Part) | None => false,
             };
             if away.replace(is_other) != Some(is_other) {
-                tell(Told::Found(Found::Away { is_other }));
+                tell.fact(Found::Away { is_other }).await;
             }
             stop.race(|| self.clock.sleep(PAUSE)).await?;
             host.again();

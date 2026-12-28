@@ -11,7 +11,7 @@ use oxiflipper_ibutton::{Image, KINDS, Key, KeyReader, LARGEST, Memory};
 use oxiflipper_ports::{Clock, Contact, Files, Folder, Path, Stop, Stopped};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_storage::Error as CardError;
-use oxiflipper_ui::{Ending, Language, Permit, Told, Work as _, card_code, first_free};
+use oxiflipper_ui::{Ending, Language, Permit, Work as _, card_code, first_free};
 
 use crate::{
     Edit, Found, NAMES, New, Offered, WINDOW, What, Work, pins,
@@ -59,7 +59,7 @@ pub(crate) enum Fail {
 pub(crate) type Done<T = ()> = Result<T, Fail>;
 
 /// Where to say what was found on the way.
-pub(crate) type Tell<'t> = &'t mut dyn FnMut(Told<Found>);
+pub(crate) type Tell<'t> = &'t oxiflipper_app::Tell<'t, Found>;
 
 impl From<Stopped> for Fail {
     fn from(Stopped: Stopped) -> Self {
@@ -161,7 +161,7 @@ impl<C: Contact> Bench<'_, C> {
                 let part = memory.get(from..).filter(|part| !part.is_empty()).ok_or(ProblemCode::Invalid)?;
                 let mut bytes = [0; WINDOW];
                 bytes.iter_mut().zip(part).for_each(|(place, byte)| *place = *byte);
-                tell(Told::Found(Found::Bytes { from: from as u32, bytes }));
+                tell.fact(Found::Bytes { from: from as u32, bytes }).await;
             }
             Work::Names { names, kind } => {
                 let made = names.name(kind_name(*kind), self.clock.date(), self.clock.now());
@@ -171,14 +171,14 @@ impl<C: Contact> Bench<'_, C> {
                 for (at, number) in numbers.iter_mut().enumerate() {
                     *number = self.free_number(at, names.language()).await?;
                 }
-                tell(Told::Found(Found::Names(Offered { made, numbers })));
+                tell.fact(Found::Names(Offered { made, numbers })).await;
             }
             Work::Save { what, path, is_numbered } => {
                 let key = self.load(what, opening, tell).await?;
                 let free;
                 let path = if self.is_there(path).await? {
                     free = self.free_path(path).await?;
-                    tell(Told::Found(Found::Taken(free.clone())));
+                    tell.fact(Found::Taken(free.clone())).await;
                     if !is_numbered {
                         return Err(ProblemCode::Exists.into());
                     }
@@ -288,7 +288,7 @@ impl<C: Contact> Bench<'_, C> {
                 if path.as_str() == DRAFT {
                     self.shelf.drafted = Some(key);
                 }
-                tell(Told::Found(Found::Opened { key, revision }));
+                tell.fact(Found::Opened { key, revision }).await;
                 return Ok((key, revision));
             }
             ControlFlow::Break(Err(error)) => Some(error),
@@ -298,7 +298,7 @@ impl<C: Contact> Bench<'_, C> {
             },
         };
         let error = error.ok_or(ProblemCode::Damaged)?;
-        tell(Told::Found(Found::Broken(error.into())));
+        tell.fact(Found::Broken(error.into())).await;
         Err(match error.fault {
             Fault::Unknown | Fault::OtherVersion(_) => ProblemCode::Unsupported,
             _ => ProblemCode::Damaged,
@@ -320,13 +320,13 @@ impl<C: Contact> Bench<'_, C> {
         self.shelf.drafted = None;
         let is_kept = self.write(&Line::of(DRAFT), key).await.is_ok();
         self.shelf.drafted = is_kept.then_some(key);
-        tell(Told::Found(Found::Kept(is_kept)));
+        tell.fact(Found::Kept(is_kept)).await;
     }
 
     /// Writes all of the file, with what is on the shelf.
     async fn save(&mut self, path: &Line, key: Key, tell: Tell<'_>) -> Done {
         let revision = self.write(path, key).await?;
-        tell(Told::Found(Found::Saved { key, revision }));
+        tell.fact(Found::Saved { key, revision }).await;
         Ok(())
     }
 

@@ -7,7 +7,7 @@ use oxiflipper_modules::Listed;
 use oxiflipper_ports::{Battery, Card, Charge, Clock, Permit, machine::Machine};
 use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::{Error, Stamp};
-use oxiflipper_update::Files as _;
+use oxiflipper_update::{Files as _, UNTOLD};
 use oxiflipper_updating::{ASKED, Reader, Rest, Speed};
 
 use crate::{OnCard, Place, VERSION, known_speed, path};
@@ -15,9 +15,9 @@ use crate::{OnCard, Place, VERSION, known_speed, path};
 /// With less than this many percent and no cable the power could end in the middle.
 const ENOUGH: u8 = 30;
 /// Long enough for the last picture to get to the display, which keeps it over the restart.
-const LAST_PICTURE: u64 = 500;
+pub(crate) const LAST_PICTURE: u64 = 500;
 /// A device that is still here after this did not start again.
-const RESTART: u64 = 5_000;
+pub(crate) const RESTART: u64 = 5_000;
 
 /// The parts of the device that this needs.
 #[derive(Clone, Copy)]
@@ -66,6 +66,8 @@ pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>
     let Stamp { year, month, day, hour, minute, .. } = word.date;
     let by = if word.by_program { "program" } else { "person" };
     let (before, wants) = word.wants.map_or(("", ""), |wants| ("\nFor: ", wants));
+    // Whoever asks for this one is past the end of the last one.
+    let _ = card.delete(UNTOLD).await;
     // An update that nobody can say more about is still an update.
     let speed = match word.speed {
         None => known_speed(card).await.unwrap_or_default(),
@@ -88,7 +90,7 @@ pub async fn leave_word(card: &mut OnCard<'_, '_>, place: &Place, word: Word<'_>
     if there[..count] == *pointer.as_str().as_bytes() { Ok(()) } else { Err(Error::Damaged) }
 }
 
-async fn save(card: &mut OnCard<'_, '_>, name: &str, text: &str) -> Result<(), Error> {
+pub(crate) async fn save(card: &mut OnCard<'_, '_>, name: &str, text: &str) -> Result<(), Error> {
     let mut saving = card.files.save(path(name)?).await?;
     saving.write(text.as_bytes()).await?;
     saving.finish().await

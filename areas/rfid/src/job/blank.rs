@@ -145,6 +145,14 @@ pub async fn copy(
     Ok(())
 }
 
+/// Raises the field to write in it, once the chip has forgotten what it was doing and has woken up again.
+async fn raise<'c>(coil: &'c mut dyn Coil, clock: &dyn Clock, permit: &'c Permit) -> Blanking<'c> {
+    clock.sleep(Writing::HALT.into()).await;
+    let blanking = Blanking::new(coil, permit, WRITING.field());
+    clock.sleep(Writing::WAKE.into()).await;
+    blanking
+}
+
 /// Writes the gaps at 125 kHz and reads the card back. A card that answers that same field is read with the field never
 /// dropping; one that answers another, such as the phase-coded cards, is read in the field that it needs once the write
 /// is over.
@@ -158,7 +166,7 @@ async fn write_and_read(
     let mut reader = Reader::new(demod);
     let mut buffer = [Pulse::low(0); ROOM];
     {
-        let mut blanking = Blanking::new(coil, permit, WRITING.field());
+        let mut blanking = raise(coil, clock, permit).await;
         blanking.write(&mut { gaps }).await.map_err(|_| Trouble::Late)?;
         if demod == WRITING {
             let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));
@@ -214,7 +222,7 @@ async fn established_lock(
     let Some(mut answer) = maybe_em4305.then(|| em4305::Answer::new(card)).flatten() else {
         return Ok(false);
     };
-    let mut blanking = Blanking::new(coil, permit, WRITING.field());
+    let mut blanking = raise(coil, clock, permit).await;
     blanking.write(&mut em4305::ask()).await.map_err(|_| Trouble::Late)?;
     let mut buffer = [Pulse::low(0); ROOM];
     let end = clock.now().saturating_add(u64::from(Reader::SETTLE + Reader::PATIENCE));
@@ -352,8 +360,8 @@ pub async fn unlock(
     Ok(())
 }
 
-/// Sends the gaps at 125 kHz and listens for the chip to answer the direct read, which proves it has no password. The
-/// field stays on from the gaps into the listening, so the answer is not missed.
+/// Whether the chip answers the direct read that these gaps end with, which proves it has no password. It answers until
+/// it has no field, so it is left without one, and says its card again to whoever listens next.
 async fn prove(
     gaps: &mut impl Iterator<Item = Pulse>,
     open: &mut Open,
@@ -361,7 +369,21 @@ async fn prove(
     clock: &dyn Clock,
     permit: &Permit,
 ) -> Result<bool, Trouble> {
-    let mut blanking = Blanking::new(coil, permit, WRITING.field());
+    let is_answered = ask(gaps, open, coil, clock, permit).await;
+    clock.sleep(Writing::HALT.into()).await;
+    is_answered
+}
+
+/// Sends the gaps at 125 kHz and listens. The field stays on from the gaps into the listening, so the answer is not
+/// missed.
+async fn ask(
+    gaps: &mut impl Iterator<Item = Pulse>,
+    open: &mut Open,
+    coil: &mut dyn Coil,
+    clock: &dyn Clock,
+    permit: &Permit,
+) -> Result<bool, Trouble> {
+    let mut blanking = raise(coil, clock, permit).await;
     blanking.write(gaps).await.map_err(|_| Trouble::Late)?;
     let mut buffer = [Pulse::low(0); ROOM];
     let end = clock.now().saturating_add(u64::from(Writing::READ_BACK));

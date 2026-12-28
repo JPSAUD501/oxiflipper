@@ -10,6 +10,7 @@ use embassy_futures::select::{Either3, select, select3};
 use embassy_stm32::{
     Peri, bind_interrupts, interrupt,
     interrupt::InterruptExt,
+    pac::{self, usb::vals::Stat},
     peripherals::{PA11, PA12, USB},
     usb,
 };
@@ -195,4 +196,9 @@ pub async fn card_reader<R>(
     let mut plugged = Plugged::new(stage.wires).await;
     let (device, reader) = CardReader::start(plugged.driver(), &mut room, identity, cards);
     during(&mut Running { device, users: stage.users }, pin!(job(reader))).await
+}
+
+/// Whether the computer took what was in this endpoint, for one that keeps a single packet.
+pub fn is_empty(endpoint: usize) -> bool {
+    pac::USB.epr(endpoint).read().stat_tx() != Stat::Valid
 }

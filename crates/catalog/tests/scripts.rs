@@ -43,7 +43,7 @@ struct Room {
     hardware: Hardware,
     jobs: Runner<OfScript, InScript, 2>,
     desks: [Desk; 2],
-    images: ImageSlot,
+    images: ImageSlot<'static>,
     ending: Cell<Option<Ending>>,
     console: Console,
 }

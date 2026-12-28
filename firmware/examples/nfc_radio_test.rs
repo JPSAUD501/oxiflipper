@@ -5,6 +5,9 @@
 //! chip. It is on the wires of the firmware. While it is a card, the display is drawn, a serial port talks and the clock of
 //! the tasks rings all the time. More cards, whole ones, are in nfc_test.rs.
 //!
+//! Then the parts of the area do with a tag what a person does, over the antenna that the firmware lends them. They are only
+//! in it when `cargo modules --example nfc_radio_test` built it.
+//!
 //! Its field comes on when OK is pressed, and never by itself.
 
 #![no_std]
@@ -12,6 +15,7 @@
 #![allow(dead_code, unfulfilled_lint_expectations, reason = "it takes the files of the firmware, and not all in them")]
 
 use core::{
+    mem::MaybeUninit,
     pin::pin,
     sync::atomic::{AtomicU32, Ordering::Relaxed},
 };
@@ -27,7 +31,9 @@ use oxiflipper_design::{Frame as Picture, Key};
 use oxiflipper_header::{Line, Parts};
 use oxiflipper_nfc::{Card, Checksum, Cycles, Frame, Heard, Listen, Reader, Receive, Reply, Send, Step, Technology, a};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
+use oxiflipper_ports::Pool;
 use oxiflipper_st25r3916::{Fault, Guise};
+use oxiflipper_ui::Permit;
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -62,10 +68,21 @@ mod interrupts;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
+#[path = "nfc_radio_test/parts.rs"]
+mod parts;
 #[path = "../src/placed.rs"]
 mod placed;
+#[path = "../src/ports"]
+mod ports {
+    pub mod antenna;
+    pub mod clock;
+    pub mod near;
+    pub mod random;
+}
 #[path = "../src/power.rs"]
 mod power;
 #[path = "../src/radios/mod.rs"]
@@ -76,6 +93,8 @@ mod random;
 mod report;
 #[path = "../src/restart.rs"]
 mod restart;
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/second_core.rs"]
 mod second_core;
 #[path = "../src/secrets.rs"]
@@ -103,6 +122,7 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+use arena::Arena;
 use bench::Bench;
 use board::Board;
 use header::{
@@ -110,6 +130,7 @@ use header::{
     serial::{Port, Which},
 };
 use keys::Keys;
+use ports::{antenna::Antenna, near};
 use radios::{
     nfc::{self, Clock, Nfc, nfc},
     nfc_card,
@@ -163,10 +184,13 @@ fn LCD() {
 fn main() -> ! {
     let board = Board::take();
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    // A shell takes most of the stack while it is made, so this comes before the tasks need it.
+    let permits = parts::permits(arena);
     interrupt::LCD.set_priority(interrupts::TASKS);
     let tasks = EXECUTOR.start(interrupt::LCD);
-    let screen = (board.display, board.identity.panel, &shared.display_and_card);
-    tasks.spawn(defmt::unwrap!(walk(&shared.bench, board.keys, screen)));
+    tasks.spawn(defmt::unwrap!(walk(shared, (arena, permits), board.keys, (board.display, board.identity.panel))));
     loop {
         asm::wfi();
     }
@@ -186,6 +210,20 @@ macro_rules! chip {
             interrupt: $bench.nfc_or_rfid.reborrow(),
             line: $bench.line_2.reborrow(),
             line_interrupt: &mut $bench.line_2_interrupt,
+        }
+    };
+}
+
+/// And what it has to be a card.
+macro_rules! wires {
+    ($bench:expr, $rings:expr) => {
+        nfc_card::Parts {
+            timer: $bench.timer_2.reborrow(),
+            dma: Dma {
+                first: $bench.dma2_channel_1.reborrow(),
+                second: $bench.dma2_channel_2.reborrow(),
+                rings: $rings.reborrow(),
+            },
         }
     };
 }
@@ -315,9 +353,9 @@ fn checked(bytes: &[u8], checksum: Checksum) -> Frame {
 /// A picture every 10 ms, and with each as long without a turn for any task as the display takes on the chip for one, and
 /// 1 ms to draw it. Its bus takes no time in the emulator.
 #[embassy_executor::task]
-async fn draw(screen: Screen) {
+async fn draw(screen: Screen, bus: &'static Turns<DisplayAndCard>) {
     const A_PICTURE: u32 = 64 * 3000;
-    let (wires, panel, bus) = screen;
+    let (wires, panel) = screen;
     let mut display = defmt::unwrap!(display::Display::start(wires, bus, panel).await);
     loop {
         defmt::unwrap!(display.show(bus.take().await, &Picture::new()));
@@ -326,7 +364,7 @@ async fn draw(screen: Screen) {
     }
 }
 
-type Screen = (display::Wires, Panel, &'static Turns<DisplayAndCard>);
+type Screen = (display::Wires, Panel);
 
 /// It says one line after the other.
 #[embassy_executor::task]
@@ -347,20 +385,24 @@ async fn count() {
     }
 }
 
+/// For DMA. The second core does not run here, so this is in its memory, and the stack has more.
+#[unsafe(link_section = ".beyond")]
+static mut RINGS: MaybeUninit<[[AtomicU32; 512]; 2]> = MaybeUninit::uninit();
+
 #[embassy_executor::task]
-async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires, screen: Screen) {
+async fn walk(shared: &'static Shared, own: (&'static Arena, [Permit; 2]), wires: keys::Wires, screen: Screen) {
+    let (arena, permits) = own;
     let mut findings = Findings;
     let mut keys = Keys::new(wires);
-    let memory: Option<&'static mut _> = cortex_m::singleton!(
-        : [[AtomicU32; 512]; 2] = [const { [const { AtomicU32::new(0) }; 512] }; 2]
-    );
-    let rings = &mut Rings::new(defmt::unwrap!(memory));
-    let bench = &mut *bench.take().await;
+    // SAFETY: nothing else names it, and there is one of this task, once.
+    let memory = unsafe { (&raw mut RINGS).as_mut_unchecked() };
+    let rings = &mut Rings::new(memory.write([const { [const { AtomicU32::new(0) }; 512] }; 2]));
+    let bench = &mut *shared.bench.take().await;
     let read = reads(bench, &mut findings, &mut keys).await;
     findings.check("the trouble of the chip as a reader", read.map_or_else(digit, |()| 0), 0);
     // SAFETY: this is a task of the executor, which never goes.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    tasks.spawn(defmt::unwrap!(draw(screen)));
+    tasks.spawn(defmt::unwrap!(draw(screen, &shared.display_and_card)));
     tasks.spawn(defmt::unwrap!(talk()));
     tasks.spawn(defmt::unwrap!(count()));
     let answered = answers(bench, rings, &mut findings, &mut keys).await;
@@ -369,6 +411,13 @@ async fn walk(bench: &'static Turns<Bench>, wires: keys::Wires, screen: Screen) 
     const MICROSECONDS: u32 = 7_000;
     let longest = LONGEST.load(Relaxed) / 64;
     findings.check("the longest step in microseconds", longest, longest.min(MICROSECONDS));
+
+    // It is only for tasks that go on in one executor.
+    let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
+    tasks.spawn(defmt::unwrap!(ports::random::run(random, &shared.random)));
+    let parts = near::Parts { chip: chip!(bench), wires: wires!(bench, rings), urgent: &mut bench.urgent, random };
+    let antenna = defmt::unwrap!(Antenna::new(parts, arena), "there is no memory for the antenna");
+    parts::works((arena, permits), antenna, random, &mut findings, &mut keys).await;
     findings.end();
 }
 
@@ -449,17 +498,7 @@ async fn answers(
     let clock = Clock::new();
     let mut chip = Disguise {
         radio: nfc(chip!(bench), clock),
-        wires: nfc_card::Wires::new(
-            nfc_card::Parts {
-                timer: bench.timer_2.reborrow(),
-                dma: Dma {
-                    first: bench.dma2_channel_1.reborrow(),
-                    second: bench.dma2_channel_2.reborrow(),
-                    rings: rings.reborrow(),
-                },
-            },
-            clock,
-        ),
+        wires: nfc_card::Wires::new(wires!(bench, rings), clock),
         urgent: &mut bench.urgent,
     };
 

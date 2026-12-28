@@ -38,6 +38,7 @@ oxiflipper-area-scripts = { path = "../../areas/scripts" }
 oxiflipper-area-settings = { path = "../../areas/settings" }
 oxiflipper-area-subghz = { path = "../../areas/subghz" }
 oxiflipper-area-update = { path = "../../areas/update" }
+oxiflipper-ports.workspace = true
 oxiflipper-ui.workspace = true
 
 [dev-dependencies]
@@ -48,6 +49,7 @@ oxiflipper-app.workspace = true
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-bluetooth = { path = "../../protocols/bluetooth" }
 oxiflipper-bundle = { path = "../../tools/bundle" }
+oxiflipper-archive.workspace = true
 # The tests go over what is only begun, too.
 oxiflipper-catalog = { path = ".", features = ["begun"] }
 oxiflipper-choices.workspace = true
@@ -65,8 +67,7 @@ oxiflipper-modules.workspace = true
 oxiflipper-nfc = { path = "../../protocols/nfc" }
 oxiflipper-old-settings.workspace = true
 oxiflipper-packages.workspace = true
-oxiflipper-packs = { path = "../packs" }
-oxiflipper-ports.workspace = true
+oxiflipper-packs.workspace = true
 oxiflipper-pretend.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-rescue.workspace = true

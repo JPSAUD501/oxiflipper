@@ -1,0 +1,1067 @@
+RFID: a T5577 that says all of its blocks, and an EM4305.
+
+The T5577 of the model only took what upstream writes. This one also does what the data sheet (DS70005357B) says of the
+rest: a block that is asked for alone, a block that it goes on to send once it was written, a command that it refuses, the
+one that sets it back, a chip that is silent until it hears its password, and the mark in front of each round. A new one has
+the configuration of the factory, 00088040.
+
+"em4305" lays an EM4305 on the antenna (its data sheet, version 6.0): "blank", or up to 16 words, and read back it is what
+the chip has. A command is answered once, and then the chip says its words again.
+
+diff --git a/qemu/hw/arm/flipper/em4305.c b/qemu/hw/arm/flipper/em4305.c
+new file mode 100644
+--- /dev/null
++++ b/qemu/hw/arm/flipper/em4305.c
+@@ -0,0 +1,298 @@
++/*
++ * EM4305 (EM4205/4305 data sheet, version 6.0): the other writable 125 kHz
++ * tag, for the virtual RFID field
++ *
++ * Downlink: a command opens with a field stop of 40 field clocks (Tc) or
++ * more.  After it each bit takes 32 Tc: the field stays on for a 1, and goes
++ * off for a while in the second half of a 0.  Where the last bits are ones,
++ * nothing but the time ends the command.  It is a 0, three bits and their
++ * even parity: login (with 45 bits), write a word (a place of 7 bits and
++ * 45), read a word (a place), and all numbers go from their lowest bit.  The
++ * 45 bits are four bytes with an even parity each, the parities of their
++ * columns, and a 0.
++ *
++ * Uplink: words 5 to the last word read, from the lowest bit, in the way
++ * that word 4 says.  A command is answered first, once: 0000 1010, and the
++ * word if one was asked for, or 0000 0001 for one that the chip refuses.
++ *
++ * Not modelled: the disable command, reader talk first, the pigeon mode and
++ * delayed on; the protect command (words 14 and 15 are what they are set
++ * to); how long the chip takes to write; any way to send but Manchester and
++ * bi-phase, which are all that it has.  crates/pretend/src/chip.rs of
++ * Oxiflipper does the same, on a computer.
++ *
++ * Copyright (c) 2026, the Oxiflipper contributors
++ * SPDX-License-Identifier: BSD-3-Clause
++ */
++#include "qemu/osdep.h"
++#include "qemu/error-report.h"
++#include "flipper.h"
++
++#define EM_GAP_MIN      4       /* Tc: a shorter dip is no gap */
++#define EM_GAP_MAX      128     /* Tc: a longer one powers the tag down */
++#define EM_STOP         40      /* Tc: from here on a gap opens a command */
++#define EM_BIT          32      /* Tc */
++#define EM_LATE         8       /* Tc: a gap that comes no later than this ... */
++#define EM_PASSWORD     2       /* word */
++#define EM_CONFIG       4       /* word */
++#define EM_LOCKS_READ   (1u << 18)
++#define EM_LOCKS_WRITE  (1u << 20)
++
++void em4305_blank(EM4305 *t)
++{
++    memset(t, 0, sizeof(*t));
++    t->word[EM_CONFIG] = 8 << 14 | 2 << 6 | (32 / 2 - 1);
++}
++
++static bool em_odd(const uint8_t *b, int n, int step)
++{
++    int sum = 0;
++
++    for (int i = 0; i < n; i++) {
++        sum += b[i * step];
++    }
++    return sum & 1;
++}
++
++/* the 45 bits of a word; false when a parity is wrong */
++static bool em_data(const uint8_t *b, uint32_t *word)
++{
++    *word = 0;
++    for (int row = 0; row < 4; row++) {
++        if (em_odd(b + 9 * row, 9, 1)) {
++            return false;
++        }
++        for (int i = 0; i < 8; i++) {
++            *word |= (uint32_t)b[9 * row + i] << (8 * row + i);
++        }
++    }
++    for (int i = 0; i < 8; i++) {
++        if (em_odd(b + i, 5, 9)) {
++            return false;
++        }
++    }
++    return !b[44];
++}
++
++static void em_say(EM4305 *t, bool yes, const uint32_t *word)
++{
++    static const uint8_t is_yes[8] = { 0, 0, 0, 0, 1, 0, 1, 0 };
++    static const uint8_t is_no[8] = { 0, 0, 0, 0, 0, 0, 0, 1 };
++    uint8_t *b = t->reply;
++
++    memcpy(b, yes ? is_yes : is_no, 8);
++    t->nreply = 8;
++    if (!yes || !word) {
++        return;
++    }
++    b += 8;
++    for (int row = 0; row < 4; row++) {
++        for (int i = 0; i < 8; i++) {
++            b[9 * row + i] = (*word >> (8 * row + i)) & 1;
++        }
++        b[9 * row + 8] = em_odd(b + 9 * row, 8, 1);
++    }
++    for (int i = 0; i < 8; i++) {
++        b[36 + i] = em_odd(b + i, 4, 9);
++    }
++    b[44] = 0;
++    t->nreply += 45;
++}
++
++/* how many bits the command has that starts so: 0 for none yet, -1 for no
++ * command at all */
++static int em_length(const EM4305 *t)
++{
++    const uint8_t *b = t->bits;
++
++    if (t->nbits && b[0]) {
++        return -1;
++    }
++    if (t->nbits < 5) {
++        return 0;
++    }
++    if (em_odd(b, 5, 1)) {
++        return -1;
++    }
++    switch (b[1] << 2 | b[2] << 1 | b[3]) {
++    case 1:                             /* login */
++        return 5 + 45;
++    case 2:                             /* write a word */
++        return 5 + 7 + 45;
++    case 4:                             /* read a word */
++        return 5 + 7;
++    default:
++        return -1;
++    }
++}
++
++static void em_command(EM4305 *t)
++{
++    const uint8_t *b = t->bits;
++    uint32_t config = t->word[EM_CONFIG], data;
++    int at = b[5] | b[6] << 1 | b[7] << 2 | b[8] << 3;
++    bool is_place = !em_odd(b + 5, 7, 1);
++
++    if (b[3]) {
++        t->known = em_data(b + 5, &data) && data == t->word[EM_PASSWORD];
++        em_say(t, t->known, NULL);
++    } else if (b[2]) {
++        bool yes = is_place && em_data(b + 12, &data) && at != 1 && at < 14 &&
++                   (t->known || !(config & EM_LOCKS_WRITE)) &&
++                   !((t->word[14] | t->word[15]) >> at & 1);
++
++        if (yes) {
++            t->word[at] = data;
++            info_report("flipper-zero: EM4305 word %d <- %08X", at, data);
++        }
++        em_say(t, yes, NULL);
++    } else {
++        bool yes = is_place && at != EM_PASSWORD &&
++                   (at < 2 || t->known || !(config & EM_LOCKS_READ));
++
++        em_say(t, yes, &t->word[yes ? at : 0]);
++    }
++}
++
++/* one more bit: true when the tag sends something else from now on */
++static bool em_push(EM4305 *t, bool bit)
++{
++    int length;
++
++    if (!t->cmd) {
++        return false;
++    }
++    t->bits[t->nbits++] = bit;
++    length = em_length(t);
++    if (length < 0) {
++        t->cmd = false;
++    } else if (length == t->nbits) {
++        t->cmd = false;
++        em_command(t);
++        return true;
++    }
++    return false;
++}
++
++/* the field was on until now, for so long: as many bits are ones */
++static bool em_ones(EM4305 *t, int64_t ones)
++{
++    bool changed = false;
++
++    for (; t->cmd && t->ones < ones; t->ones++) {
++        changed |= em_push(t, true);
++    }
++    return changed;
++}
++
++bool em4305_field(EM4305 *t, bool on, int64_t now, int64_t tc_ns)
++{
++    int64_t d;
++    bool changed;
++
++    if (on == t->on) {
++        return false;
++    }
++    d = (now - t->since) / tc_ns;
++    t->on = on;
++    if (!on) {
++        t->on_start = t->since;
++        t->since = now;
++        return em_ones(t, (d - EM_BIT / 2) / EM_BIT);
++    }
++    if (d < EM_GAP_MIN) {
++        t->since = t->on_start;
++        return false;
++    }
++    t->since = now;
++    t->ones = 0;
++    if (d > EM_GAP_MAX) {               /* unpowered: start over */
++        changed = t->nreply;
++        t->nreply = 0;
++        t->known = false;
++        t->cmd = false;
++        return changed;
++    }
++    if (d >= EM_STOP) {
++        t->cmd = true;
++        t->nbits = 0;
++        return false;
++    }
++    return em_push(t, false);
++}
++
++int64_t em4305_deadline(const EM4305 *t, int64_t tc_ns)
++{
++    return t->cmd && t->on ?
++           t->since + (EM_BIT * (t->ones + 1) + EM_LATE) * tc_ns : -1;
++}
++
++bool em4305_poll(EM4305 *t, int64_t now, int64_t tc_ns)
++{
++    if (!t->cmd || !t->on) {
++        return false;
++    }
++    return em_ones(t, ((now - t->since) / tc_ns - EM_LATE) / EM_BIT);
++}
++
++/* ------------------------------------------------------------- uplink */
++
++typedef struct {
++    int32_t *dur;
++    int n, max, from;                   /* from: what loops starts there */
++    bool level, full;
++} EmFrame;
++
++static void em_put(EmFrame *f, bool level, int cycles)
++{
++    int32_t us = level ? 8 * cycles : -8 * cycles;
++
++    if (f->n > f->from && (f->dur[f->n - 1] > 0) == level) {
++        f->dur[f->n - 1] += us;
++    } else if (f->n == f->max) {
++        f->full = true;
++    } else {
++        f->dur[f->n++] = us;
++    }
++}
++
++static void em_bit(EmFrame *f, bool bit, int rate, bool is_biphase)
++{
++    if (!is_biphase) {
++        em_put(f, bit, rate / 2);
++        em_put(f, !bit, rate / 2);
++        return;
++    }
++    f->level = !f->level;
++    em_put(f, f->level, rate / 2);
++    if (!bit) {
++        f->level = !f->level;
++    }
++    em_put(f, f->level, rate / 2);
++}
++
++int em4305_frame(const EM4305 *t, int32_t *dur, int max, int *from)
++{
++    uint32_t config = t->word[EM_CONFIG];
++    int rate = 2 * ((config & 0x3F) + 1), last = (config >> 14) & 0xF;
++    int way = (config >> 6) & 0xF;
++    EmFrame f = { .dur = dur, .max = max };
++
++    *from = 0;
++    if ((way != 1 && way != 2) || last < 5) {
++        return 0;
++    }
++    for (int i = 0; i < t->nreply; i++) {
++        em_bit(&f, t->reply[i], rate, way == 2);
++    }
++    *from = f.from = f.n;
++    /* twice, because bi-phase may end one pass at the other level */
++    for (int pass = 0; pass < 2; pass++) {
++        for (int at = 5; at <= last; at++) {
++            for (int i = 0; i < 32; i++) {
++                em_bit(&f, (t->word[at] >> i) & 1, rate, way == 2);
++            }
++        }
++    }
++    return f.full ? -1 : f.n;
++}
+diff --git a/qemu/hw/arm/flipper/flipper.h b/qemu/hw/arm/flipper/flipper.h
+--- a/qemu/hw/arm/flipper/flipper.h
++++ b/qemu/hw/arm/flipper/flipper.h
+@@ -383,9 +383,14 @@
+     bool pushed;                 /* this gap's opening pushed a bit */
+     int nbits;
+     uint8_t bits[72];
++    uint8_t mode;                /* what it sends: T5_... */
++    uint8_t page, at;            /* ... and the block of T5_BLOCK */
+ } T5577;
+-#define T5577_DEFAULT_CONFIG 0x000880E8  /* Manchester RF/32, blocks 1-7, ST */
++enum { T5_REGULAR, T5_BLOCK, T5_SILENT };
++#define T5577_DEFAULT_CONFIG 0x00088040  /* Manchester RF/32, blocks 1-2 */
+ void t5577_blank(T5577 *t);
++/* the field came on: it sends its card, or waits for its password */
++void t5577_reset(T5577 *t);
+ /* the field went on or off: true when page 0 changed (a new frame) */
+ bool t5577_field(T5577 *t, bool on, int64_t now, int64_t tc_ns);
+ /* when to poll: a command can close with the field still on (-1: none) */
+@@ -394,6 +399,25 @@
+ /* what the comparator sees of the tag: +high/-low µs at 125 kHz, at most
+  * max of them (-1: more; 0: silent); *psk for a PSK modulation */
+ int t5577_frame(const T5577 *t, int32_t *dur, int max, bool *psk);
++
++/* an EM4305 in the 125 kHz field (em4305.c): the same functions */
++typedef struct EM4305 {
++    uint32_t word[16];
++    bool on;
++    int64_t since, on_start;
++    bool known;                  /* it was given its password */
++    bool cmd;                    /* receiving a command */
++    int64_t ones;                /* bits since the last gap */
++    int nbits, nreply;
++    uint8_t bits[64];
++    uint8_t reply[64];           /* what it says once, before its words */
++} EM4305;
++void em4305_blank(EM4305 *t);
++bool em4305_field(EM4305 *t, bool on, int64_t now, int64_t tc_ns);
++int64_t em4305_deadline(const EM4305 *t, int64_t tc_ns);
++bool em4305_poll(EM4305 *t, int64_t now, int64_t tc_ns);
++/* ... of which what is before *from comes only once */
++int em4305_frame(const EM4305 *t, int32_t *dur, int max, int *from);
+ 
+ OBJECT_DECLARE_SIMPLE_TYPE(FlipperRfidState, FLIPPER_RFID)
+ struct FlipperRfidState {
+@@ -405,6 +429,7 @@
+     char *tag_str;
+     uint32_t tag_str_len;        /* ... with its NUL, in a saved state */
+     int len, pos;
++    int from;                    /* the frame loops to here */
+     bool psk;                    /* a PSK tag: answers a PSK-mode read only */
+     uint32_t field_hz;           /* the reader's field, 0 = off */
+     bool psk_mode;               /* the reader drives the PSK way */
+@@ -431,6 +456,7 @@
+     char *tx_last;               /* the latest capture file */
+     /* a T5577 instead of a fixed tag: written through the field's gaps */
+     T5577 *t5;
++    EM4305 *em;                  /* or an EM4305: only one of the two */
+     int64_t t5_tc_ns;            /* the field clock, as last seen */
+     QEMUTimer *t5_timer;         /* a command can end with the field on */
+     /* The T5577's time is the firmware's: how long its field was on or off
+diff --git a/qemu/hw/arm/flipper/flipper_rfid.c b/qemu/hw/arm/flipper/flipper_rfid.c
+--- a/qemu/hw/arm/flipper/flipper_rfid.c
++++ b/qemu/hw/arm/flipper/flipper_rfid.c
+@@ -33,6 +33,7 @@
+  * 0-7 as hex words).  The reader's gaps in its field are the T5577's
+  * downlink, so the firmware's writes land in its blocks, and the tag then
+  * answers as its block 0 says (t5577.c); "t5577" reads the blocks back.
++ * "em4305" does the same with an EM4305 and its 16 words (em4305.c).
+  *
+  * Copyright (c) 2026, Kara Zajac
+  * SPDX-License-Identifier: BSD-3-Clause
+@@ -81,7 +82,7 @@
+ 
+     if (rfid_answers(s)) {
+         if (s->pos >= s->len) {
+-            s->pos = 0;
++            s->pos = s->from;
+         }
+         return s->tag[s->pos++];
+     }
+@@ -184,24 +185,29 @@
+ 
+ static void rfid_restart(FlipperRfidState *s);
+ 
+-/* the T5577 in the field is the tag: its frame, from its blocks */
++/* the chip in the field is the tag: its frame, from its blocks */
+ static void rfid_t5_reload(FlipperRfidState *s)
+ {
+     g_autofree int32_t *dur = g_new0(int32_t, RFID_MAX_EDGES);
+     bool psk = false;
+-    int n = t5577_frame(s->t5, dur, RFID_MAX_EDGES, &psk);
++    int from = 0;
++    int n = s->t5 ? t5577_frame(s->t5, dur, RFID_MAX_EDGES, &psk)
++                  : em4305_frame(s->em, dur, RFID_MAX_EDGES, &from);
+ 
+     if (n < 0) {
+-        warn_report("flipper-zero: the T5577's configuration %08X makes a "
+-                    "frame too long to model; it stays silent", s->t5->blk[0]);
++        warn_report("flipper-zero: the tag's configuration %08X makes a "
++                    "frame too long to model; it stays silent",
++                    s->t5 ? s->t5->blk[0] : s->em->word[4]);
+         n = 0;
++        from = 0;
+     }
+     g_free(s->tag);
+     s->tag = n ? g_steal_pointer(&dur) : NULL;
+     s->len = n;
++    s->from = from;
+     s->psk = psk;
+     g_free(s->tag_str);
+-    s->tag_str = g_strdup("t5577");
++    s->tag_str = g_strdup(s->t5 ? "t5577" : "em4305");
+     rfid_restart(s);
+ }
+ 
+@@ -224,12 +230,19 @@
+  */
+ #define T5_SLACK_NS (2 * SCALE_MS)
+ 
++static int64_t rfid_t5_deadline(FlipperRfidState *s)
++{
++    return s->t5 ? t5577_deadline(s->t5, s->t5_tc_ns)
++                 : em4305_deadline(s->em, s->t5_tc_ns);
++}
++
+ static void rfid_t5_field(FlipperRfidState *s, uint32_t field)
+ {
+     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+     int64_t deadline;
+-
+-    if (!s->t5) {
++    bool changed;
++
++    if (!s->t5 && !s->em) {
+         return;
+     }
+     if (field) {
+@@ -248,10 +261,12 @@
+         s->t5_edge_ran = wb55_cpu_ran_ns();
+     }
+     s->t5_edge_ns = now;
+-    if (t5577_field(s->t5, field != 0, now - s->t5_skew, s->t5_tc_ns)) {
++    changed = s->t5 ? t5577_field(s->t5, field != 0, now - s->t5_skew, s->t5_tc_ns)
++                    : em4305_field(s->em, field != 0, now - s->t5_skew, s->t5_tc_ns);
++    if (changed) {
+         rfid_t5_reload(s);
+     }
+-    deadline = t5577_deadline(s->t5, s->t5_tc_ns);
++    deadline = rfid_t5_deadline(s);
+     if (deadline >= 0) {
+         timer_mod(s->t5_timer, deadline + s->t5_skew);
+     } else {
+@@ -272,12 +287,14 @@
+     FlipperRfidState *s = opaque;
+     int64_t now = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL);
+     int64_t ran = wb55_cpu_ran_ns();
+-
+-    if (!s->t5) {
++    int64_t deadline;
++    bool changed;
++
++    if (!s->t5 && !s->em) {
+         return;
+     }
+     if (s->dwt && ran >= 0 && s->t5_edge_ran >= 0 && !wb55_cpu_asleep()) {
+-        int64_t over = t5577_deadline(s->t5, s->t5_tc_ns);
++        int64_t over = rfid_t5_deadline(s);
+         int64_t need = over < 0 ? 0 : over - (s->t5_edge_ns - s->t5_skew)
+                                       - (ran - s->t5_edge_ran);
+ 
+@@ -286,8 +303,14 @@
+             return;
+         }
+     }
+-    if (t5577_poll(s->t5, now - s->t5_skew, s->t5_tc_ns)) {
++    changed = s->t5 ? t5577_poll(s->t5, now - s->t5_skew, s->t5_tc_ns)
++                    : em4305_poll(s->em, now - s->t5_skew, s->t5_tc_ns);
++    if (changed) {
+         rfid_t5_reload(s);
++    }
++    deadline = rfid_t5_deadline(s);     /* an EM4305: for its next bit */
++    if (deadline >= 0) {
++        timer_mod(s->t5_timer, MAX(deadline + s->t5_skew, now + s->t5_tc_ns));
+     }
+ }
+ 
+@@ -398,9 +421,12 @@
+     s->tag = n ? g_steal_pointer(&dur) : NULL;
+     s->tag_str = n ? g_strdup(value) : NULL;
+     s->len = n;
++    s->from = 0;
+     s->psk = psk;
+-    g_free(s->t5);                      /* a fixed tag takes the T5577's place */
++    g_free(s->t5);                      /* a fixed tag takes a chip's place */
+     s->t5 = NULL;
++    g_free(s->em);
++    s->em = NULL;
+     timer_del(s->t5_timer);
+     rfid_restart(s);
+ }
+@@ -423,38 +449,79 @@
+     return g_string_free(out, false);
+ }
+ 
++/* "blank" leaves the words as they are; false when it says no words */
++static bool rfid_chip_words(const char *what, const char *value, uint32_t *word,
++                            int max, Error **errp)
++{
++    g_auto(GStrv) parts = g_strsplit_set(value, " ,;:\t", -1);
++    int n = 0;
++
++    for (int i = 0; strcmp(value, "blank") && parts[i]; i++) {
++        uint64_t v;
++
++        if (!*parts[i]) {
++            continue;
++        }
++        if (n == max || qemu_strtou64(parts[i], NULL, 16, &v) < 0 ||
++            v > UINT32_MAX) {
++            error_setg(errp, "%s: blank, none, or up to %d hex words, the "
++                       "first one first, not '%s'", what, max, parts[i]);
++            return false;
++        }
++        word[n++] = v;
++    }
++    return true;
++}
++
+ static void rfid_set_t5577(Object *obj, const char *value, Error **errp)
+ {
+     FlipperRfidState *s = FLIPPER_RFID(obj);
+-    g_auto(GStrv) parts = g_strsplit_set(value, " ,;:\t", -1);
+     T5577 t;
+-    int n = 0;
+ 
+     t5577_blank(&t);
+     if (!strcmp(value, "none")) {
+         rfid_set_tag(obj, "none", errp);    /* no tag at all */
+         return;
+     }
+-    if (strcmp(value, "blank") && *value) {
+-        for (int i = 0; parts[i]; i++) {
+-            uint64_t v;
+-
+-            if (!*parts[i]) {
+-                continue;
+-            }
+-            if (n == 8 || qemu_strtou64(parts[i], NULL, 16, &v) < 0 ||
+-                v > UINT32_MAX) {
+-                error_setg(errp, "t5577: blank, none, or up to 8 blocks as hex "
+-                           "words (block 0 first), not '%s'", parts[i]);
+-                return;
+-            }
+-            t.blk[n++] = v;
+-        }
+-    }
+-    g_free(s->t5);
++    if (!rfid_chip_words("t5577", value, t.blk, 8, errp)) {
++        return;
++    }
++    t5577_reset(&t);
++    rfid_set_tag(obj, "none", errp);
+     s->t5 = g_memdup2(&t, sizeof(t));
+     s->t5->on = s->field_hz != 0;
+     s->t5->since = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->t5_skew;
++    rfid_t5_reload(s);
++}
++
++static char *rfid_get_em4305(Object *obj, Error **errp)
++{
++    FlipperRfidState *s = FLIPPER_RFID(obj);
++    GString *out = g_string_new(NULL);
++
++    for (int i = 0; s->em && i < 16; i++) {
++        g_string_append_printf(out, "%s%08X", i ? " " : "", s->em->word[i]);
++    }
++    return g_string_free(out, false);
++}
++
++static void rfid_set_em4305(Object *obj, const char *value, Error **errp)
++{
++    FlipperRfidState *s = FLIPPER_RFID(obj);
++    EM4305 t;
++
++    em4305_blank(&t);
++    if (!strcmp(value, "none")) {
++        rfid_set_tag(obj, "none", errp);
++        return;
++    }
++    if (!rfid_chip_words("em4305", value, t.word, 16, errp)) {
++        return;
++    }
++    rfid_set_tag(obj, "none", errp);
++    s->em = g_memdup2(&t, sizeof(t));
++    s->em->on = s->field_hz != 0;
++    s->em->since = qemu_clock_get_ns(QEMU_CLOCK_VIRTUAL) - s->t5_skew;
+     rfid_t5_reload(s);
+ }
+ 
+@@ -654,6 +721,11 @@
+         "A T5577 in the field instead of a fixed tag, which the firmware can "
+         "write: \"blank\" (factory), or blocks 0-7 as hex words; reads back "
+         "the blocks (empty: no T5577)");
++    object_property_add_str(obj, "em4305", rfid_get_em4305, rfid_set_em4305);
++    object_property_set_description(obj, "em4305",
++        "An EM4305 in the field instead of a fixed tag, which the firmware "
++        "can write: \"blank\" (factory), or words 0-15 in hex; reads back the "
++        "words (empty: no EM4305)");
+     object_property_add_str(obj, "tag", rfid_get_tag, rfid_set_tag);
+     object_property_set_description(obj, "tag",
+         "The tag in the field: what COMP1 sees, one frame of +high/-low µs "
+@@ -696,7 +768,7 @@
+ 
+ static const VMStateDescription vmstate_t5577 = {
+     .name = "t5577",
+-    .version_id = 1,
++    .version_id = 2,
+     .minimum_version_id = 1,
+     .fields = (const VMStateField[]) {
+         VMSTATE_UINT32_ARRAY(blk, T5577, 8),
+@@ -710,6 +782,59 @@
+         VMSTATE_BOOL(pushed, T5577),
+         VMSTATE_INT32(nbits, T5577),
+         VMSTATE_UINT8_ARRAY(bits, T5577, 72),
++        VMSTATE_UINT8_V(mode, T5577, 2),
++        VMSTATE_UINT8_V(page, T5577, 2),
++        VMSTATE_UINT8_V(at, T5577, 2),
++        VMSTATE_END_OF_LIST()
++    }
++};
++
++static const VMStateDescription vmstate_em4305 = {
++    .name = "em4305",
++    .version_id = 1,
++    .minimum_version_id = 1,
++    .fields = (const VMStateField[]) {
++        VMSTATE_UINT32_ARRAY(word, EM4305, 16),
++        VMSTATE_BOOL(on, EM4305),
++        VMSTATE_INT64(since, EM4305),
++        VMSTATE_INT64(on_start, EM4305),
++        VMSTATE_BOOL(known, EM4305),
++        VMSTATE_BOOL(cmd, EM4305),
++        VMSTATE_INT64(ones, EM4305),
++        VMSTATE_INT32(nbits, EM4305),
++        VMSTATE_INT32(nreply, EM4305),
++        VMSTATE_UINT8_ARRAY(bits, EM4305, 64),
++        VMSTATE_UINT8_ARRAY(reply, EM4305, 64),
++        VMSTATE_END_OF_LIST()
++    }
++};
++
++static bool rfid_em_needed(void *opaque)
++{
++    FlipperRfidState *s = opaque;
++
++    return s->em != NULL;
++}
++
++static int rfid_em_pre_load(void *opaque)
++{
++    FlipperRfidState *s = opaque;
++
++    if (!s->em) {
++        s->em = g_new0(EM4305, 1);
++    }
++    return 0;
++}
++
++static const VMStateDescription vmstate_rfid_em4305 = {
++    .name = "flipper-rfid/em4305",
++    .version_id = 1,
++    .minimum_version_id = 1,
++    .needed = rfid_em_needed,
++    .pre_load = rfid_em_pre_load,
++    .fields = (const VMStateField[]) {
++        VMSTATE_INT32(from, FlipperRfidState),
++        VMSTATE_STRUCT_POINTER(em, FlipperRfidState, vmstate_em4305, EM4305),
+         VMSTATE_END_OF_LIST()
+     }
+ };
+@@ -719,7 +844,7 @@
+ {
+     FlipperRfidState *s = opaque;
+ 
+-    return s->t5 != NULL && s->t5_skew != 0;
++    return (s->t5 != NULL || s->em != NULL) && s->t5_skew != 0;
+ }
+ 
+ static const VMStateDescription vmstate_rfid_t5_skew = {
+@@ -792,8 +917,11 @@
+     s->tag = NULL;
+     g_free(s->tag_str);
+     s->tag_str = NULL;
++    s->from = 0;
+     g_free(s->t5);
+     s->t5 = NULL;
++    g_free(s->em);
++    s->em = NULL;
+     if (s->tx) {
+         g_array_free(s->tx, true);
+         s->tx = NULL;
+@@ -806,6 +934,7 @@
+ {
+     FlipperRfidState *s = opaque;
+     T5577 *t = s->t5;
++    EM4305 *em = s->em;
+ 
+     s->t5_edge_cpu = -1;                /* (the CPU's time is this process's) */
+     s->t5_edge_ran = -1;
+@@ -813,7 +942,11 @@
+         s->tag_str[s->tag_str_len - 1] = 0;
+     }
+     if (s->pos < 0 || s->pos > s->len || s->t5_tc_ns <= 0 ||
+-        (t && (t->nbits < 0 || t->nbits > (int)sizeof(t->bits)))) {
++        s->from < 0 || (s->from && s->from >= s->len) || (t && em) ||
++        (t && (t->nbits < 0 || t->nbits > (int)sizeof(t->bits) ||
++               t->mode > T5_SILENT || t->page > 1 || t->at > 7)) ||
++        (em && (em->nbits < 0 || em->nbits >= (int)sizeof(em->bits) ||
++                em->nreply < 0 || em->nreply > (int)sizeof(em->reply)))) {
+         return -EINVAL;
+     }
+     for (int i = 0; i < s->len; i++) {
+@@ -864,6 +997,7 @@
+     },
+     .subsections = (const VMStateDescription * const []) {
+         &vmstate_rfid_t5577,
++        &vmstate_rfid_em4305,
+         &vmstate_rfid_t5_skew,
+         NULL
+     }
+diff --git a/qemu/hw/arm/flipper/meson.build b/qemu/hw/arm/flipper/meson.build
+--- a/qemu/hw/arm/flipper/meson.build
++++ b/qemu/hw/arm/flipper/meson.build
+@@ -35,6 +35,7 @@
+   'flipper_rfid.c',
+   'flipper_ibutton.c',
+   't5577.c',
++  'em4305.c',
+   'flipper_enclave.c',
+   'flipper_zero.c',
+   'flipper_wires.c',
+diff --git a/qemu/hw/arm/flipper/t5577.c b/qemu/hw/arm/flipper/t5577.c
+--- a/qemu/hw/arm/flipper/t5577.c
++++ b/qemu/hw/arm/flipper/t5577.c
+@@ -20,10 +20,16 @@
+  * follow the firmware's own encoders, whose conventions its T5577 write
+  * requests rely on: Manchester sends a bit's value then its inverse; FSK
+  * sends whole subcarrier cycles with the phase carried over (fsk_osc);
+- * PSK1 is an RF/2 subcarrier whose phase flips where the data changes.  Not
+- * modelled: the sequence terminator (the firmware's decoders ignore it),
+- * AOR, the POR delay, direct access reads, test mode and page 1's
+- * analogue settings.
++ * PSK1 is an RF/2 subcarrier whose phase flips where the data changes.
++ *
++ * A direct access (an opcode, [the password,] a 0 and a block address) and a
++ * write leave it sending that one block until a command or the field's end
++ * says otherwise; one that it does not take, back to its card (DS70005357B,
++ * 4.11 and table 5-1).  With the sequence terminator Manchester and FSK have
++ * four bit periods before each round, a 1 and one without modulation, twice
++ * (4.7).  Not modelled: the 0 that comes before the first round, the start
++ * marker of the extended mode, the POR delay, the time to program, test mode
++ * and page 1's analogue settings.
+  *
+  * Copyright (c) 2026, Kara Zajac
+  * SPDX-License-Identifier: BSD-3-Clause
+@@ -39,13 +45,43 @@
+ #define T5_CLOSE        200     /* Tc: longer, the command is over */
+ #define T5_MAX_CYCLES   (1 << 20)
+ 
++#define CFG_ST          0x00000008
+ #define CFG_PWD         0x00000010
++#define CFG_AOR         0x00000200
+ #define CFG_X_MODE      0x00020000
+ 
+ void t5577_blank(T5577 *t)
+ {
+     memset(t, 0, sizeof(*t));
+     t->blk[0] = T5577_DEFAULT_CONFIG;
++    t->p1[1] = 0xE0150A48;              /* who made it, and which one it is */
++    t->p1[2] = 0x12345678;
++}
++
++void t5577_reset(T5577 *t)
++{
++    uint32_t waits = CFG_PWD | CFG_AOR;
++
++    t->mode = (t->blk[0] & waits) == waits ? T5_SILENT : T5_REGULAR;
++    t->page = 0;
++    t->at = 0;
++}
++
++/* a command it does not take: back to its card, if it was not silent */
++static void t5_go_on(T5577 *t, int page)
++{
++    if (t->mode != T5_SILENT) {
++        t->mode = T5_REGULAR;
++        t->page = page;
++        t->at = 0;
++    }
++}
++
++static void t5_only(T5577 *t, int page, int at)
++{
++    t->mode = T5_BLOCK;
++    t->page = page;
++    t->at = at;
+ }
+ 
+ static uint32_t t5_word(const uint8_t *b)
+@@ -58,51 +94,76 @@
+     return v;
+ }
+ 
+-/* a whole command is in: act on it; true when page 0 changed */
++static void t5_write(T5577 *t, int page, int addr, uint32_t data, bool lock)
++{
++    uint32_t *blk = page ? t->p1 : t->blk;
++
++    if (page && addr != 3) {            /* 1 and 2 are traceability data */
++        t5_go_on(t, page);
++        return;
++    }
++    t5_only(t, page, addr);
++    if (!page && t->lock & (1 << addr)) {
++        info_report("flipper-zero: T5577 write refused: block %d is locked", addr);
++        return;
++    }
++    blk[addr] = data;
++    if (!page && lock) {
++        t->lock |= 1 << addr;
++    }
++    info_report("flipper-zero: T5577 page %d block %d <- %08X%s", page, addr,
++                data, !page && lock ? " (and locked)" : "");
++}
++
++static void t5_act(T5577 *t)
++{
++    const uint8_t *b = t->bits;
++    int n = t->nbits, i = 2, page;
++    bool open = !(t->blk[0] & CFG_PWD);
++
++    if (n < 2) {
++        return;
++    }
++    page = b[1];
++    if (!b[0]) {
++        if (n == 2 && !page) {
++            t5577_reset(t);
++        } else {                        /* 01 test mode, or not for it */
++            t5_go_on(t, 0);
++        }
++        return;
++    }
++    if (!open && n >= 34) {
++        open = t5_word(b + 2) == t->blk[7];
++        i = 34;
++    }
++    if (open && i == 34 && n == i) {
++        t->mode = T5_REGULAR;           /* it waited for its password */
++        t->page = 0;
++    } else if (open && n == i + 4 && !b[i]) {
++        t5_only(t, page, b[i + 1] << 2 | b[i + 2] << 1 | b[i + 3]);
++    } else if (open && n == i + 36) {
++        t5_write(t, page, b[i + 33] << 2 | b[i + 34] << 1 | b[i + 35],
++                 t5_word(b + i + 1), b[i]);
++    } else {
++        if (n >= 38) {
++            info_report("flipper-zero: T5577 write refused: %s", open ?
++                        "a password that the tag does not have" :
++                        "not the password of the tag");
++        }
++        t5_go_on(t, page);
++    }
++}
++
++/* a whole command is in: act on it; true when it sends something else now */
+ static bool t5_command(T5577 *t)
+ {
+-    const uint8_t *b = t->bits;
+-    int n = t->nbits, i = 2, page, addr;
+-    bool pwd_mode = t->blk[0] & CFG_PWD, lock;
+-    uint32_t data;
+-
+-    if (n < 2 || !b[0]) {
+-        return false;                   /* 00 reset, 01 test mode */
+-    }
+-    page = b[1];
+-    if (n == 70) {                      /* with the password */
+-        if (pwd_mode && t5_word(b + 2) != t->blk[7]) {
+-            info_report("flipper-zero: T5577 write refused: wrong password");
+-            return false;
+-        }
+-        i = 34;
+-    } else if (n != 38) {
+-        return false;                   /* a read of a page, or not modelled */
+-    } else if (pwd_mode) {
+-        info_report("flipper-zero: T5577 write refused: the tag wants a password");
+-        return false;
+-    }
+-    lock = b[i];
+-    data = t5_word(b + i + 1);
+-    addr = b[i + 33] << 2 | b[i + 34] << 1 | b[i + 35];
+-    if (page) {
+-        if (addr == 3) {                /* 1 and 2 are traceability data */
+-            t->p1[3] = data;
+-            info_report("flipper-zero: T5577 page 1 block 3 <- %08X", data);
+-        }
+-        return false;
+-    }
+-    if (t->lock & (1 << addr)) {
+-        info_report("flipper-zero: T5577 write refused: block %d is locked", addr);
+-        return false;
+-    }
+-    t->blk[addr] = data;
+-    if (lock) {
+-        t->lock |= 1 << addr;
+-    }
+-    info_report("flipper-zero: T5577 block %d <- %08X%s", addr, data,
+-                lock ? " (and locked)" : "");
+-    return true;
++    T5577 was = *t;
++
++    t5_act(t);
++    return was.mode != t->mode || was.page != t->page || was.at != t->at ||
++           memcmp(was.blk, t->blk, sizeof(t->blk)) ||
++           memcmp(was.p1, t->p1, sizeof(t->p1));
+ }
+ 
+ bool t5577_field(T5577 *t, bool on, int64_t now, int64_t tc_ns)
+@@ -142,8 +203,11 @@
+     }
+     t->since = now;
+     if (d > T5_GAP_MAX) {               /* unpowered: start over */
++        uint8_t mode = t->mode, page = t->page;
++
+         t->cmd = false;
+-        return false;
++        t5577_reset(t);
++        return mode != t->mode || page != t->page;
+     }
+     if (!t->cmd && t->prev_on >= T5_POWERED) {
+         t->cmd = true;                  /* a start gap */
+@@ -197,6 +261,39 @@
+     for (int i = 0; i < nb; i++) {
+         t5_add(c, b[i], rate / 2);
+         t5_add(c, !b[i], rate - rate / 2);
++    }
++}
++
++/* as t5_fsk, once and from the start of a wave */
++static void t5_fsk_once(T5Cycles *c, const uint8_t *b, int nb, int rate, int f0,
++                        int f1)
++{
++    int phase = 0;
++
++    for (int i = 0; i < nb; i++) {
++        int p = b[i] ? f1 : f0;
++
++        for (; phase < rate; phase += p) {
++            t5_add(c, 1, p / 2);
++            t5_add(c, 0, p - p / 2);
++        }
++        phase -= rate;
++    }
++}
++
++/* the sequence terminator: a 1 and a bit without modulation, twice */
++static void t5_terminator(T5Cycles *c, int rate, int f0, int f1)
++{
++    static const uint8_t one[1] = { 1 };
++
++    for (int i = 0; i < 2; i++) {
++        if (f0) {
++            t5_fsk_once(c, one, 1, rate, f0, f1);
++            t5_add(c, 0, rate);
++        } else {
++            t5_manchester(c, one, 1, rate);
++            t5_add(c, 1, rate);
++        }
+     }
+ }
+ 
+@@ -292,12 +389,18 @@
+     }
+ }
+ 
++static bool t5577_is_extended(uint32_t cfg)
++{
++    int mk = cfg >> 28;
++
++    return (cfg & CFG_X_MODE) && (mk == 6 || mk == 9);
++}
++
+ static int t5577_rate(uint32_t cfg)
+ {
+     static const int basic[8] = { 8, 16, 32, 40, 50, 64, 100, 128 };
+-    int mk = cfg >> 28;
+-
+-    if ((cfg & CFG_X_MODE) && (mk == 6 || mk == 9)) {
++
++    if (t5577_is_extended(cfg)) {
+         return 2 * ((cfg >> 18) & 0x3F) + 2;
+     }
+     return basic[(cfg >> 18) & 7];
+@@ -309,17 +412,44 @@
+     int mod = (cfg >> 12) & 0x1F, rate = t5577_rate(cfg);
+     int maxblk = (cfg >> 5) & 7, cf = (int[]){ 2, 4, 8, 2 }[(cfg >> 10) & 3];
+     int first = maxblk ? 1 : 0, last = maxblk, nb = 0, n = 0;
++    bool st = (cfg & CFG_ST) && !t5577_is_extended(cfg);
++    static const int fsk[4][2] = { { 5, 8 }, { 10, 8 }, { 8, 5 }, { 8, 10 } };
+     uint8_t bits[8 * 32];
+     T5Cycles c = { 0 };
+     size_t step;
+ 
++    *psk = mod >= 1 && mod <= 3;
++    if (t->mode == T5_SILENT) {
++        return 0;
++    }
++    if (t->mode == T5_BLOCK) {
++        first = last = t->at;
++    } else if (t->page) {
++        first = 1;
++        last = 2;
++    }
+     for (int blk = first; blk <= last; blk++) {
++        uint32_t v = !t->page ? t->blk[blk] : blk < 4 ? t->p1[blk] : 0;
++
++        if (t->page && !blk) {          /* it is the same in both pages */
++            v = t->blk[0];
++        }
+         for (int i = 31; i >= 0; i--) {
+-            bits[nb++] = (t->blk[blk] >> i) & 1;
+-        }
+-    }
+-    *psk = mod >= 1 && mod <= 3;
++            bits[nb++] = (v >> i) & 1;
++        }
++    }
++    if (st && mod >= 4 && mod <= 7) {
++        const int *f = fsk[mod - 4];
++
++        t5_terminator(&c, rate, f[0], f[1]);
++        t5_fsk_once(&c, bits, nb, rate, f[0], f[1]);
++        mod = -1;                       /* it is all there */
++    } else if (st && mod == 8) {
++        t5_terminator(&c, rate, 0, 0);
++    }
+     switch (mod) {
++    case -1:
++        break;
+     case 0x00:
+         t5_direct(&c, bits, nb, rate);
+         break;

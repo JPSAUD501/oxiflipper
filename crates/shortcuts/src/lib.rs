@@ -74,12 +74,13 @@ pub const MENU: [Place; 9] = [
 ];
 
 /// The areas by the names that people know from elsewhere.
-pub const TECHNICAL: [Place; 6] = [
+pub const TECHNICAL: [Place; 7] = [
     place("nfc", Both("NFC", "NFC"), Icon::Card),
     place("rfid", Both("RFID 125 kHz", "RFID 125 kHz"), Icon::Badge),
     place("ibutton", Both("iButton", "iButton"), Icon::Contact),
     place("infrared", Both("Infrared", "Infravermelho"), Icon::Remote),
     place("subghz", Both("Sub-GHz", "Sub-GHz"), Icon::Radio),
+    place("badusb", Both("BadUSB", "BadUSB"), Icon::Keyboard),
     Place { name: "gpio", words: Both("GPIO", "GPIO"), icon: Icon::Pins, screen: "pins" },
 ];
 

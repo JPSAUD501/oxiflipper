@@ -31,6 +31,8 @@ pub struct Held {
     /// A bit that some protocols turn over from one press to the next, so that a TV does not take two for one that is
     /// held.
     is_toggled: bool,
+    /// The last thing that was heard is over.
+    pub(crate) is_silent: bool,
 }
 
 /// The file with what was learned and is not saved yet.
@@ -71,6 +73,7 @@ impl Default for Held {
             on_card: OnCard::NOTHING,
             session: 0,
             is_toggled: false,
+            is_silent: false,
         }
     }
 }

@@ -77,7 +77,7 @@ fn found(give: Give<'_>) {
     give("something", read(Seen::Something));
     give("unfed", Ibutton { is_unfed: true, ..read(Seen::Nothing) });
     give("", Ibutton::new(Began::Read, Screen::Kinds { selected: 0 }));
-    give("", new(Key::Dallas(Dallas::of(broken())), Screen::Unsure { rom: broken() }));
+    give("", new(Key::Dallas(Dallas::of(broken())), Screen::Unsure));
 
     let search = |going| Ibutton::new(Began::Pins, Screen::Search { selected: 0, going });
     give("", search(Some(None)));
@@ -100,6 +100,7 @@ fn found(give: Give<'_>) {
     give("cyfral", new(Key::Cyfral(Cyfral([0x3A, 0x7C])), Screen::Found { selected: 0 }));
     give("", new(ds1996(), Screen::Menu { selected: 0 }));
     give("cyfral", new(Key::Cyfral(Cyfral([0x3A, 0x7C])), Screen::Menu { selected: 0 }));
+    give("one-of-two", Ibutton { place: (1, 2), ..new(ds1996(), Screen::Menu { selected: 0 }) });
 
     give("", saved(GATE, ds1990(), Screen::Opening { then: Then::Ready }));
     give("", saved(GATE, ds1990(), Screen::Ready));
@@ -107,6 +108,8 @@ fn found(give: Give<'_>) {
     let using = || saved(GATE, ds1990(), Screen::Using { seconds: 0, is_all: false });
     give("", using());
     give("asked", Ibutton { served: 1, ..using() });
+    give("crowded", Ibutton { is_crowded: true, ..using() });
+    give("", saved(GATE, ds1990(), Screen::CutOff { seconds: 0, is_all: false }));
     give("", Ibutton::new(Began::File, Screen::Linked));
     let broken_file = |why| saved(GATE, ds1990(), Screen::Broken { why, is_still_there: false });
     let error = |line, flaw| Wrong { line, flaw };
@@ -133,7 +136,7 @@ fn kept(give: Give<'_>) {
     let offered = |numbers| Some(Offered { made: made.clone(), numbers });
     let names = |selected, offered| Screen::Names { selected, names: NewNames::START, offered };
     give("", new(ds1990(), names(0, offered([1, 1, 1, 1]))));
-    give("numbers", new(ds1990(), names(4, offered([2, 1, 1, 12]))));
+    give("numbers", new(ds1990(), names(4, offered([12, 2, 1, 1]))));
     give("reading", new(ds1990(), names(0, None)));
     let keyboard = || Keyboard::new(Alphabet::File, LONGEST);
     give("", new(ds1990(), Screen::Naming { keyboard: keyboard().with_suggestion(made.as_str()) }));
@@ -146,6 +149,7 @@ fn kept(give: Give<'_>) {
     give("again", saved(GATE, ds1990(), Screen::Saved { is_new: false }));
     let not = |why| new(ds1990(), Screen::NotSaved { why, keep: Some(keep()) });
     give("", not(ProblemCode::Failed));
+    give("in-use", not(ProblemCode::Exists));
     let edit = Keep::Edit { edit: Edit::Number { bytes: Piece::NOTHING, as_typed: true }, line: None };
     give("changed", saved(GATE, ds1996(), Screen::NotSaved { why: ProblemCode::Changed, keep: Some(edit) }));
 }

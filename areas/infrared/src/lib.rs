@@ -274,6 +274,8 @@ impl Area for Infrared {
             // Nothing was listened to, and what was heard before is there.
             (Screen::Learn { .. }, Keys::Learned(learned)) if learned.count() > 0 => self.go(Goal::Learned),
             (Screen::Learn { .. }, _) => self.go(self.from),
+            // The name that was typed is nowhere else.
+            (Screen::Typing { .. }, _) => return false,
             _ => self.back(),
         };
         !matches!(step, Step::Leave)

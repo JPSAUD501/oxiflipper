@@ -37,7 +37,7 @@ use oxiflipper_parts::{
     identity::Panel,
     keys::Contacts,
 };
-use oxiflipper_ports::{Files as OnCard, Folder, ImageSlot, Path};
+use oxiflipper_ports::{Files as OnCard, Folder, Path};
 use oxiflipper_protocol::oxi::{DiskLend, JobFound, ProblemCode, Request, ScreenContent};
 use oxiflipper_ui::{
     App as _, BadCard, Ending, Order, Permit, Place, SdCard, Settings, Shell, Ticket, Told, Work as _,
@@ -421,13 +421,13 @@ async fn work_in_front(bench: &'static Bench, desk: OwnDesk, disk: &'static OwnD
 }
 
 async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk) {
-    let (card, images) = (desk.card(), ImageSlot::new());
+    let card = desk.card();
     loop {
         let (running, task) = bench.jobs.next().await;
         let Some((place, Held::Files(mut held))) = task.held else { defmt::panic!("it is of the files") };
         let tell = running.tell();
         let (clock, stop, tell) = (&Ticking, running.stop(), &tell);
-        let worker = Worker { card, images: &images, clock, stop, tell };
+        let worker = Worker { card, images: None, clock, stop, tell };
         let lends = Lends { clock, stop, tell, disk };
         let (work, permit) = (&task.work, task.permit.as_ref());
         let does = async {

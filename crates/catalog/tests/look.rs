@@ -9,12 +9,12 @@ use std::task::{Context, Poll, Waker};
 use oxiflipper_app::{Job, Needs, News, Progress, Runner, Why};
 use oxiflipper_area_look::{self as look, Bench, Tools};
 use oxiflipper_catalog::{Found, Work};
-use oxiflipper_design::{Key, Turn};
+use oxiflipper_design::{Canvas, Frame, Icon, Key, Moment, Turn, theme::Theme};
 use oxiflipper_ports::{Desk, Files, Slot, serve};
-use oxiflipper_pretend::Tasks;
+use oxiflipper_pretend::{Tasks, ThemePages, ThemeShop};
 use oxiflipper_protocol::oxi::{JobFound, LookCheckResultWhy, LookThemes, LookUse, ProblemCode, Request};
 use oxiflipper_storage::Storage;
-use oxiflipper_theme::{Block, Header, Kind, PREPARED, Summary};
+use oxiflipper_theme::{Block, Header, Kind, PREPARED, Summary, ThemeName, Wardrobe};
 use oxiflipper_ui::{Ending, Language, Order, Permit, SdCard, Told, Work as _};
 
 use crate::device;
@@ -32,7 +32,8 @@ struct Todo {
 /// What lives in a `static` of the firmware.
 struct Room {
     device: oxiflipper_pretend::Device,
-    desks: [Desk; 2],
+    desks: [Desk; 3],
+    wardrobe: Wardrobe<ThemePages>,
     jobs: Runner<Todo, look::Found, 2>,
     /// How the last work ended, unless it was stopped.
     ended: Cell<Option<Result<(), ProblemCode>>>,
@@ -40,9 +41,11 @@ struct Room {
 
 impl Room {
     fn new() -> Self {
+        let device = oxiflipper_pretend::Device::new();
         Self {
-            device: oxiflipper_pretend::Device::new(),
-            desks: [Desk::new(), Desk::new()],
+            wardrobe: Wardrobe::new(device.theme_pages.clone(), ThemeName::default()),
+            device,
+            desks: [Desk::new(), Desk::new(), Desk::new()],
             jobs: Runner::new(),
             ended: Cell::new(None),
         }
@@ -81,16 +84,29 @@ async fn works(room: &Room) {
         let (running, Todo { work, permit }) = room.jobs.next().await;
         let (stop, tell) = (running.stop(), running.tell::<look::Found>());
         let mut files = Files::new(&room.desks[0]);
-        let tools = Tools { files: &mut files, bench: &mut bench, backlight: &room.device.backlight };
+        let (backlight, wardrobe) = (&room.device.backlight, &room.wardrobe);
+        let tools = Tools { files: &mut files, bench: &mut bench, backlight, wardrobe };
         let job = || stop.race(|| look::work(&work, permit.as_ref(), tools, &tell));
         let ended = running.run(&room.device.clock, job).await;
         room.ended.set(ended.and_then(Result::ok));
     }
 }
 
+/// The task that has the pages of the theme.
+async fn keeps_the_theme(room: &Room) {
+    let shop = ThemeShop::new(&room.desks[2], room.device.theme_pages.clone());
+    loop {
+        room.wardrobe.choice().await;
+        // Whoever waits for it hears how it went.
+        _ = room.wardrobe.fetch(&shop).await;
+    }
+}
+
 /// All that is not the device.
 struct World<'r> {
     room: &'r Room,
+    /// What the screens are drawn with.
+    worn: Option<Theme<'static>>,
     tasks: Tasks<'r>,
     jobs: u32,
     /// How many more steps the tasks take before all of them stand still.
@@ -122,6 +138,10 @@ impl World<'_> {
             self.begin(order);
         }
         loop {
+            self.room.wardrobe.dress(|theme| {
+                self.worn = theme;
+                device.shell.wear(theme);
+            });
             if let Some(number) = jobs.front()
                 && !device.shell.wants(number)
             {
@@ -142,6 +162,7 @@ impl World<'_> {
                     },
                 );
             }
+            self.room.wardrobe.choose(&device.shell.settings.look.theme);
             if !goes_on {
                 break;
             }
@@ -155,16 +176,12 @@ impl<'r> Stage<'r> {
         let mut tasks = Tasks::new();
         tasks.add(async {
             let storage = RefCell::new(Storage::new(room.device.card.clone()));
-            serve(
-                async || storage.borrow_mut(),
-                &[&room.desks[0], &room.desks[1]],
-                Box::leak(Box::default()),
-                &room.device.clock,
-            )
-            .await
+            let sheet = Box::leak(Box::default());
+            serve(async || storage.borrow_mut(), &room.desks.each_ref(), sheet, &room.device.clock).await
         });
         tasks.add(works(room));
-        let mut world = World { room, tasks, jobs: 0, steps: usize::MAX };
+        tasks.add(keeps_the_theme(room));
+        let mut world = World { room, worn: None, tasks, jobs: 0, steps: usize::MAX };
         world.mount();
         let mut device = Device::new(System::default(), Turn::Landscape, Language::English);
         device.shell.sd_card(SdCard::Ready { serial: 1, has_trash: false });
@@ -199,6 +216,14 @@ impl<'r> Stage<'r> {
     fn theme(&self) -> &str {
         self.device.shell.settings.look.theme.as_str()
     }
+
+    /// How many dots the folder has on the screens, when a theme has one.
+    fn folder(&self) -> Option<usize> {
+        let theme = self.world.worn?;
+        let mut frame = Frame::new();
+        let canvas = Canvas::new(&mut frame, Turn::Landscape, Moment::default()).in_theme(Some(&theme));
+        Some(canvas.icon(Icon::Folder).dots().count())
+    }
 }
 
 #[test]
@@ -216,12 +241,13 @@ fn a_theme_is_prepared_once_and_without_what_is_wrong_in_it() {
     let block = Block { kind: Kind::Icon, name: name.len() as u8, bytes: 2 + 20 };
     let rows = [0xFF, 0b1100_0000].repeat(10);
     assert_eq!(blocks, [&block.write()[..], name, &[10, 10], &rows].concat());
+    assert_eq!(stage.folder(), Some(81), "the screens have it");
 
     // The files are the same, so it is there at once.
     let written = room.device.card.written();
     stage.read();
     stage.press(&[Key::Back, Key::Up, Key::Ok]);
-    assert_eq!(stage.theme(), "");
+    assert_eq!((stage.theme(), stage.folder()), ("", None));
     stage.read();
     stage.press(&[Key::Down, Key::Ok]);
     assert_eq!((stage.device.screen().as_str(), stage.theme()), ("look.themes", "Rain"));
@@ -239,6 +265,7 @@ fn a_theme_is_prepared_once_and_without_what_is_wrong_in_it() {
     assert_eq!(summary, Summary { icons: 2, unused: 2, ..Summary::default() });
     let has = |name: &[u8]| blocks.windows(name.len()).any(|there| there == name);
     assert!(has(b"Oxi/Folder") && !has(b"Archive/dir_10px"));
+    assert_eq!(stage.folder(), Some(1));
 }
 
 /// Does something after this many steps of a theme that is being prepared. Says whether it was still going on.
@@ -254,7 +281,9 @@ fn interrupted(steps: usize, interrupt: impl Fn(&Room, &mut Stage<'_>)) -> bool 
         return false;
     }
     interrupt(&room, &mut stage);
-    assert_eq!(stage.theme(), "", "after {steps} steps");
+    // It is there whole when it no longer needed the card, and else the one before is.
+    let is = if stage.device.screen() == "look.theme.used" { ("Rain", Some(81)) } else { ("", None) };
+    assert_eq!((stage.theme(), stage.folder()), is, "after {steps} steps");
     // The file may be whole already. If it is not, there is nothing of it.
     if room.prepared().is_none() {
         assert_eq!(room.device.card.names(RAIN), names, "after {steps} steps");
@@ -284,10 +313,35 @@ fn a_card_that_is_pulled_out_leaves_the_theme_before() {
             stage.device.shell.sd_card(SdCard::Missing);
             stage.world.steps = usize::MAX;
             stage.device.wait_and(100, &mut |device| stage.world.run(device));
-            assert_eq!(stage.device.screen(), "sdcard.gone", "after {steps} steps");
+            let is_there = stage.folder().is_some();
+            let screen = if is_there { "look.theme.used" } else { "sdcard.gone" };
+            assert_eq!(stage.device.screen(), screen, "after {steps} steps");
         })
     });
     assert!(pulls.count() > 5, "it was never pulled out halfway");
+}
+
+#[test]
+fn a_theme_that_does_not_get_to_the_screens_says_why() {
+    let room = Room::with_rain();
+    let mut stage = Stage::new(&room);
+    stage.open("look.themes");
+    room.device.theme_pages.cut_after(3);
+    stage.press(&[Key::Down, Key::Ok]);
+    assert_eq!((stage.device.screen().as_str(), stage.theme()), ("look.theme.failed", ""));
+    room.device.theme_pages.restart();
+    stage.press(&[Key::Ok]);
+    assert_eq!((stage.device.screen().as_str(), stage.folder()), ("look.themes", Some(81)));
+
+    // Somebody else changed the prepared file, and that makes no sense. It is made again.
+    let path = format!("{RAIN}/{PREPARED}");
+    let whole = room.device.card.file(&path).expect("it was prepared");
+    room.device.card.put(&path, &whole[..whole.len() - 1]);
+    stage.world.mount();
+    stage.read();
+    assert_eq!(stage.ask(&Request::LookUse(LookUse { name: "Rain" })), Ok(()));
+    assert_eq!(room.device.card.file(&path), Some(whole));
+    assert_eq!((stage.theme(), stage.folder()), ("Rain", Some(81)));
 }
 
 #[test]

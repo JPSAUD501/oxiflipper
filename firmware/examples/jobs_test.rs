@@ -114,6 +114,8 @@ mod urgent;
 mod usb;
 #[path = "../src/voice.rs"]
 mod voice;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
@@ -168,6 +170,7 @@ mod areas {
     use crate::{
         REPORT,
         bench::Bench,
+        header::serial::Which,
         made_up::{
             System, Work,
             jobs::{Found, Work as Job},
@@ -191,6 +194,11 @@ mod areas {
     pub type Running<'f> = oxiflipper_foreman::Running<'f, Areas, FACTS>;
 
     const REMOTE: u32 = 433_920_000;
+
+    /// Nobody chooses a port here.
+    pub fn waits_for_modules_on(_: &App) -> Option<Which> {
+        None
+    }
 
     pub async fn work(running: &Running<'_>, order: &Order<Work>, given: &mut Given) -> Ending {
         let Work::Trial(job) = &order.work else { return Ending::Failed(ProblemCode::Unsupported) };

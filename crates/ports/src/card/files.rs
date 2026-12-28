@@ -369,6 +369,13 @@ impl Saving<'_> {
         Ok(())
     }
 
+    /// Makes a file of what there is until now, as far as it fills clusters of the card. That stays when this is dropped, so it
+    /// is for something large in a place where nobody takes the half of it for the whole: what is not kept would stay taken
+    /// on a card that is pulled out, and no file would have it.
+    pub async fn keep(&mut self) -> Result<(), Error> {
+        wait(self.card, Ask::Keep).await.map(drop)
+    }
+
     /// Makes a file again from the one that exists, with what changed in it.
     pub async fn write_pieces<'a>(
         &mut self,

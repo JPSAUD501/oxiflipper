@@ -14,6 +14,7 @@ use std::{
 };
 
 use oxiflipper_app::{Job, Needs, News, Runner};
+use oxiflipper_archive::WINDOW;
 use oxiflipper_area_files::{self as area, Found as Fact, Worker};
 use oxiflipper_area_scripts::{Found as OfScript, Uses, Work as InScripts};
 use oxiflipper_catalog::{Found, Work};
@@ -24,8 +25,7 @@ use oxiflipper_protocol::oxi::{
     Effect, FileCopy, FileDelete, JobFound, OnTaken, ProblemCode, Request, ScreenContent, ScreenRow,
 };
 use oxiflipper_storage::{BLOCK, Block, Blocks, Fault, Storage};
-use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Target, Told};
-use oxiflipper_update::Workspace;
+use oxiflipper_ui::{App as _, Arrow, Ending, Language, Order, Permit, SdCard, Target, Told, Waited};
 
 use crate::device;
 
@@ -54,7 +54,7 @@ struct World {
 struct Desks {
     card: Desk,
     of_image: Desk,
-    images: ImageSlot,
+    images: ImageSlot<'static>,
 }
 
 impl Desks {
@@ -85,7 +85,7 @@ async fn does(
         0 => worker.look(work, held).await,
         1 => worker.run_errand(work, held, permit).await,
         2 => worker.run_job(work, permit).await,
-        _ => worker.run_unpacking(work, permit, &mut Box::new(Workspace::new())).await,
+        _ => worker.run_unpacking(work, permit, &mut Box::new([0; WINDOW])).await,
     }
 }
 
@@ -173,7 +173,7 @@ impl World {
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
                 let Desks { card, images, .. } = &desks;
-                let worker = Worker { card, images, clock, stop: running.stop(), tell: &tell };
+                let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
                 ending.set(running.run(clock, || does(part, &worker, work, held, order.permit.as_ref())).await);
             });
             tasks.add(async {
@@ -233,6 +233,7 @@ impl Port {
             return asked;
         }
         self.wait(LOADS_MS);
+        assert_eq!(self.device.shell.waited(), Some(Waited::There));
         self.device.ask(number, request, None)
     }
 
@@ -337,27 +338,29 @@ fn a_program_reads_a_long_folder_whole() {
 
 #[test]
 fn what_goes_to_the_trash_comes_back() {
-    let mut port = Port::new(&[("nfc/Casa.nfc", b"card"), ("nfc/Work.nfc", b"other")]);
-    port.choose("nfc");
-    port.choose("Casa.nfc");
+    let mut port =
+        Port::new(&[("lfrfid/Casa.rfid", b"card"), ("lfrfid/Casa.shd", b"shadow"), ("lfrfid/Work.rfid", b"other")]);
+    port.choose("lfrfid");
+    port.choose("Casa.rfid");
     port.choose("Delete");
     assert_eq!(port.screen(), "files.delete");
     port.choose("To trash");
-    assert_eq!((port.screen().as_str(), port.names("nfc")), ("files.deleted", vec!["Work.nfc".to_owned()]));
+    assert_eq!((port.screen().as_str(), port.names("lfrfid")), ("files.deleted", vec!["Work.rfid".to_owned()]));
     port.wait(1500);
     // On what took its place.
-    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Work.nfc"));
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Work.rfid"));
 
     port.press(Key::Back);
     port.choose("More");
     port.choose("Trash");
-    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.trash", "Casa.nfc"));
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.trash", "Casa.rfid"));
     port.press(Key::Ok);
     port.choose("Restore");
     assert_eq!(port.screen(), "files.trash.back");
     port.wait(1500);
-    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.nfc"));
-    assert_eq!(port.world.hardware.card.file("nfc/Casa.nfc").as_deref(), Some(&b"card"[..]));
+    assert_eq!((port.screen().as_str(), port.selected().as_str()), ("files.list", "Casa.rfid"));
+    assert_eq!(port.world.hardware.card.file("lfrfid/Casa.rfid").as_deref(), Some(&b"card"[..]));
+    assert_eq!(port.world.hardware.card.file("lfrfid/Casa.shd").as_deref(), Some(&b"shadow"[..]));
 }
 
 /// The code for the question, and then that of the copy, is on a card that is out. The person goes on from where they
@@ -712,7 +715,8 @@ fn copy_with_the_card_out(files: &[(&str, &[u8])], to: &str) -> Port {
         card.fail_after(120, Fault::Gone);
         let (running, ()) = runner.next().await;
         let tell = running.tell();
-        let worker = Worker { card: &desks.card, images: &desks.images, clock, stop: running.stop(), tell: &tell };
+        let Desks { card, images, .. } = &desks;
+        let worker = Worker { card, images: Some(images), clock, stop: running.stop(), tell: &tell };
         let mut held = area::Held::default();
         ending.set(running.run(clock, || does(part, &worker, work, &mut held, order.permit.as_ref())).await);
     });

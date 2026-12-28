@@ -46,7 +46,7 @@ pub use list::{LIST, Line, Lines};
 pub use problem::{Part, Problem, Reason, Step};
 pub use progress::{COMPARE_PAGE, PUT_KILOBYTE, SAVE, WRITE_PAGE};
 pub use run::{End, LAST, PICTURES, UNTOLD, has_firmware, run};
-pub use settings::{BACKUP, SETTINGS, restore_settings, save_settings};
+pub use settings::{BACKUP, SETTINGS, check_settings, restore_settings, save_settings};
 pub use there::has_files;
 pub use trash::Trash;
 pub use work::{Desk, Workspace};

@@ -28,12 +28,16 @@ pub struct AtPins {
     pub keys: Vec<HeldKey>,
     /// The keys are taken away after so many more pulls.
     pub leaves_after: Option<usize>,
+    /// The ones that were taken away like that.
+    pub taken: Vec<HeldKey>,
     /// A reader asks the device for its number that often.
     pub asks: usize,
     /// What a reader got.
     pub read: Vec<Rom>,
     /// What went out by itself.
     pub said: Vec<Pulse>,
+    /// What talks by itself runs dry after so many more pulses, as if something had held up the processor.
+    pub late_after: Option<usize>,
     /// Why there are no 5 V.
     pub fault: Option<Fault>,
     is_key: bool,
@@ -73,6 +77,10 @@ impl HeldKey {
         let Key::Dallas(key) = self.slave.key() else { unreachable!("it was made of one") };
         key.rom
     }
+
+    pub const fn memory(&self) -> &[u8] {
+        self.slave.memory()
+    }
 }
 
 impl Answering for HeldKey {
@@ -99,6 +107,10 @@ impl Answering for HeldKey {
         hold
     }
 
+    fn missed(&mut self) {
+        self.slave.missed();
+    }
+
     fn is_fast(&self) -> bool {
         self.slave.is_fast()
     }
@@ -120,9 +132,12 @@ fn pull(keys: &mut [&mut dyn Answering], Pull { low, look, .. }: Pull) -> bool {
     look >= is_low_for && !(from..to).contains(&look)
 }
 
-fn run<J: Job>(host: &mut Host<J>, key: &mut impl Answering) {
+/// A reader talks to the key that the device is, and to all that are held to the same pins.
+fn run<J: Job>(host: &mut Host<J>, key: &mut dyn Answering, held: &mut [HeldKey]) {
     while let Some(slot) = host.slot() {
-        let is_high = pull(&mut [&mut *key], Pull { low: slot.low, look: slot.look, rest: slot.rest });
+        let mut keys: Vec<&mut dyn Answering> = vec![key];
+        keys.extend(held.iter_mut().map(|key| key as _));
+        let is_high = pull(&mut keys, Pull { low: slot.low, look: slot.look, rest: slot.rest });
         host.saw(if is_high { Level::High } else { Level::Low });
     }
 }
@@ -162,7 +177,7 @@ impl Contact for Contacts {
             match left.checked_sub(1) {
                 Some(less) => *left = less,
                 None => {
-                    pins.keys.clear();
+                    pins.taken = std::mem::take(&mut pins.keys);
                     pins.leaves_after = None;
                 }
             }
@@ -171,13 +186,13 @@ impl Contact for Contacts {
         pull(&mut keys, now)
     }
 
-    async fn be<K: Answering + Send>(&mut self, _: &impl Permit, key: &mut K) -> Infallible {
+    async fn be(&mut self, _: &dyn Permit, key: &mut (dyn Answering + Send)) -> Infallible {
         let _being = self.be_key();
         poll_fn(|_| {
             let mut pins = self.pins();
             for _ in 0..std::mem::take(&mut pins.asks) {
                 let mut host = Host::new(Exchange::new(Speed::Regular).send(&[0x33]).read(8));
-                run(&mut host, key);
+                run(&mut host, key, &mut pins.keys);
                 let got = host.outcome().and_then(Option::as_ref).expect("it answers");
                 pins.read.push(Rom(*got.first_chunk().expect("eight bytes")));
             }
@@ -186,10 +201,14 @@ impl Contact for Contacts {
         .await
     }
 
-    async fn talk(&mut self, _: &impl Permit, pulses: &mut impl Iterator<Item = Pulse>) -> Result<(), Late> {
+    async fn talk(&mut self, _: &dyn Permit, pulses: &mut dyn Iterator<Item = Pulse>) -> Result<(), Late> {
         let _being = self.be_key();
-        self.pins().said.extend(pulses.take(200));
-        pending().await
+        let late_after = self.pins().late_after.take();
+        self.pins().said.extend(pulses.take(late_after.unwrap_or(200)));
+        match late_after {
+            Some(_) => Err(Late),
+            None => pending().await,
+        }
     }
 
     fn ear(&mut self) -> &mut dyn ports::Ear {

@@ -47,8 +47,8 @@ def end_when_stopped() -> None:
 class Trial:
     """A program that runs, for as long as this is open. `emulator` is a folder that scripts/emulator/setup.sh made, and
     `given` are options of its `run`. `flash` is what the chip had before, from `off`, `card` is the image of an SD card, and
-    keeps what is written to it, `keys` are the ones in the slots of the chip that the factory leaves empty, and `parts` are
-    options of QEMU.
+    keeps what is written to it, `keys` are the ones in slots of the chip, in the place of what the factory puts there or in
+    one that it leaves empty, and `parts` are options of QEMU.
 
     It counts instructions, 16 ns for each, so what a program finds does not depend on how busy this computer is. One that
     talks to somebody out here needs the time of the wall instead: then `counts` is off."""
