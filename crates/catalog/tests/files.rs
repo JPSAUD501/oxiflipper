@@ -214,11 +214,8 @@ fn a_folder_with_more_than_there_is_room_for_is_whole_and_in_order() {
 
 #[test]
 fn what_goes_to_the_trash_comes_back() {
-    let mut port = Port::new(&[
-        ("lfrfid/Casa.rfid", b"card"),
-        ("lfrfid/Casa.shd", b"shadow"),
-        ("lfrfid/Work.rfid", b"other"),
-    ]);
+    let mut port =
+        Port::new(&[("lfrfid/Casa.rfid", b"card"), ("lfrfid/Casa.shd", b"shadow"), ("lfrfid/Work.rfid", b"other")]);
     port.choose("lfrfid");
     port.choose("Casa.rfid");
     port.choose("Delete");
