@@ -184,7 +184,7 @@ class Cards(Trial):
     def words(self) -> dict[str, int]:
         return self.until(lambda _: True, "the report").words
 
-    def read(self, reader: str) -> str:
+    def read(self, reader: str, key: bytes = KEY) -> str:
         import fe_nfc_reader
 
         if reader == "ntag":
@@ -200,7 +200,7 @@ class Cards(Trial):
         try:
             link.on()
             if reader == "ulc":
-                key = "\n".join(f"Page {44 + at}: {KEY[at * 4 :][:4].hex(' ')}" for at in range(4))
+                key = "\n".join(f"Page {44 + at}: {key[at * 4 :][:4].hex(' ')}" for at in range(4))
                 return fe_nfc_reader.read_ulc(link, key)[0]
             return getattr(fe_nfc_reader, f"read_{reader}")(link)[0]
         except (RuntimeError, fe_nfc_reader.Silence) as trouble:
@@ -233,7 +233,7 @@ def made(kind: str, uid: bytes) -> tuple[str, str]:
     return whole, whole
 
 
-def given(reader: str, card: str) -> str:
+def given(reader: str, card: str, key: bytes = KEY) -> str:
     """What a reader gets of the example, where that is not what it gets of the emulator's own card."""
     # What no reader is told, and what this kind of card does not have.
     hidden = {"ulc": ("signature", "counter", "tearing"), "vicinity": ("pwd-",)}.get(reader, ())
@@ -241,7 +241,7 @@ def given(reader: str, card: str) -> str:
     if reader == "ntag":
         lines[-2] = "mem 00 00 00 00"  # Nobody reads a password.
     elif reader == "ulc":
-        lines[-4:] = [f"mem {KEY[at * 4 :][:4].hex(' ')}" for at in range(4)]  # The reader keeps the key that was right.
+        lines[-4:] = [f"mem {key[at * 4 :][:4].hex(' ')}" for at in range(4)]  # The reader keeps the key that was right.
     elif reader == "felica":
         blocks = [at for at, line in enumerate(lines) if line.startswith("mem")]
         lines[blocks[22]] = f"mem {bytes(18).hex(' ')}"  # The key, in place of which there are zeros.

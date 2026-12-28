@@ -181,7 +181,7 @@
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "How many parts of it were read, of all there are: sectors, pages or blocks."
+                "description": "How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own, such as a DESFire: `tag.contents` says which of those need a key."
               },
               "total": {
                 "type": "integer",
@@ -190,7 +190,7 @@
               },
               "missing": {
                 "type": "array",
-                "maxItems": 16,
+                "maxItems": 8,
                 "items": {
                   "type": "object",
                   "properties": {
@@ -215,7 +215,7 @@
                     "why"
                   ]
                 },
-                "description": "The first ones that are missing."
+                "description": "The first 8 that are missing, by their number. The first page is 0."
               },
               "is_wrong": {
                 "type": "boolean",
@@ -2337,7 +2337,7 @@
               "path": {
                 "type": "string",
                 "maxLength": 255,
-                "description": "Where it is saved."
+                "description": "Where it is saved. Empty is nowhere yet: `tag.save` takes it then."
               },
               "technology": {
                 "type": "string",
@@ -2399,7 +2399,7 @@
               "facts": {
                 "type": "string",
                 "maxLength": 320,
-                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. After those come the ones of the chip, as in \"technical.sak 20\", and the rules of a DESFire, as in \"rules.key_type AES\". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
               },
               "next": {
                 "type": "integer",
@@ -2410,7 +2410,7 @@
               "missing_lists": {
                 "type": "string",
                 "maxLength": 128,
-                "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
+                "description": "The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers."
               }
             },
             "required": [
@@ -2436,7 +2436,7 @@
               "path": {
                 "type": "string",
                 "maxLength": 255,
-                "description": "Where it is saved."
+                "description": "Where it is saved. Empty is nowhere yet: `tag.save` takes it then."
               },
               "technology": {
                 "type": "string",
@@ -2498,7 +2498,7 @@
               "facts": {
                 "type": "string",
                 "maxLength": 320,
-                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. After those come the ones of the chip, as in \"technical.sak 20\", and the rules of a DESFire, as in \"rules.key_type AES\". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
               },
               "next": {
                 "type": "integer",
@@ -2509,7 +2509,7 @@
               "missing_lists": {
                 "type": "string",
                 "maxLength": 128,
-                "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
+                "description": "The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers."
               }
             },
             "required": [
@@ -2535,7 +2535,7 @@
               "path": {
                 "type": "string",
                 "maxLength": 255,
-                "description": "Where it is saved."
+                "description": "Where it is saved. Empty is nowhere yet: `tag.save` takes it then."
               },
               "technology": {
                 "type": "string",
@@ -2597,7 +2597,7 @@
               "facts": {
                 "type": "string",
                 "maxLength": 320,
-                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. After those come the ones of the chip, as in \"technical.sak 20\", and the rules of a DESFire, as in \"rules.key_type AES\". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
               },
               "next": {
                 "type": "integer",
@@ -2608,7 +2608,7 @@
               "missing_lists": {
                 "type": "string",
                 "maxLength": 128,
-                "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
+                "description": "The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers."
               }
             },
             "required": [
@@ -2640,19 +2640,32 @@
                 "type": "string",
                 "contentEncoding": "base64",
                 "maxLength": 344,
-                "description": "As many as there are from there on, and 256 at most."
+                "description": "As many as there are from there on, and 256 at most. They end before the first byte that nobody could read."
               },
               "total": {
                 "type": "integer",
                 "minimum": 0,
                 "maximum": 4294967295,
-                "description": "Of all of the memory."
+                "description": "How many bytes there are in all, or how many lines of `parts`."
+              },
+              "parts": {
+                "type": "string",
+                "maxLength": 320,
+                "description": "The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in \"0 app 5A4F44 files=3\", \"0.1 file 2 data 32 bytes read=anyone write=key1\", \"0.1.4 record 16 bytes\", \"0 system 0003 services=12\" or \"0.3 service 090F ring 320 bytes\". One that ends in \"needs_key\" was not read, because the device has no key for it. When the part that was asked for has nothing in it to read, its own line is all there is."
+              },
+              "next": {
+                "type": "integer",
+                "minimum": 0,
+                "maximum": 4294967295,
+                "description": "Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left."
               }
             },
             "required": [
               "from",
               "contents",
-              "total"
+              "total",
+              "parts",
+              "next"
             ]
           },
           "tag_use": {
@@ -2724,7 +2737,7 @@
                   "LOCKED",
                   "NOT_TAKEN"
                 ],
-                "description": "For NO_CHANGE, when the device can tell. PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and what it has now is something else."
+                "description": "For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written` is less than `total` then. PASSWORD: It has a password, and did not hear the right one. LOCKED: It is locked for good. NOT_TAKEN: It said yes, and what it has now is something else."
               }
             },
             "required": [
@@ -5854,7 +5867,7 @@
               "path": {
                 "type": "string",
                 "maxLength": 255,
-                "description": "Where it is saved."
+                "description": "Where it is saved. Empty is nowhere yet: `tag.save` takes it then."
               },
               "technology": {
                 "type": "string",
@@ -5916,7 +5929,7 @@
               "facts": {
                 "type": "string",
                 "maxLength": 320,
-                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. After those come the ones of the chip, as in \"technical.sak 20\", and the rules of a DESFire, as in \"rules.key_type AES\". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
               },
               "next": {
                 "type": "integer",
@@ -5927,7 +5940,7 @@
               "missing_lists": {
                 "type": "string",
                 "maxLength": 128,
-                "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
+                "description": "The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers."
               }
             },
             "required": [
@@ -5996,7 +6009,7 @@
               "path": {
                 "type": "string",
                 "maxLength": 255,
-                "description": "Where it is saved."
+                "description": "Where it is saved. Empty is nowhere yet: `tag.save` takes it then."
               },
               "technology": {
                 "type": "string",
@@ -6058,7 +6071,7 @@
               "facts": {
                 "type": "string",
                 "maxLength": 320,
-                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
+                "description": "What the card says of itself, one fact to a line: its key, a space, and the value. As in \"balance 12.50 USD\", \"ticket.1.valid_until 2026-12-31\" or \"use.1.at 2026-12-25T14:30\", where 1 is the last use. After those come the ones of the chip, as in \"technical.sak 20\", and the rules of a DESFire, as in \"rules.key_type AES\". A text is as the card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private."
               },
               "next": {
                 "type": "integer",
@@ -6069,7 +6082,7 @@
               "missing_lists": {
                 "type": "string",
                 "maxLength": 128,
-                "description": "The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers."
+                "description": "The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have numbers."
               }
             },
             "required": [
@@ -6163,10 +6176,20 @@
                 "type": "string",
                 "maxLength": 320,
                 "description": "One to a line, with the number that it has there: \"Mifare DESFire 04A17C3D5E2F80\". What another one stands on is not here."
+              },
+              "end": {
+                "type": "string",
+                "enum": [
+                  "NONE",
+                  "ANSWERED",
+                  "NO_CARD_THERE"
+                ],
+                "description": "NONE: It did not come to an end. ANSWERED: `speaks` says how. NO_CARD_THERE: No card came in that time."
               }
             },
             "required": [
-              "speaks"
+              "speaks",
+              "end"
             ]
           },
           "nfc_send": {

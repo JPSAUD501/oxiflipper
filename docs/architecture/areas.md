@@ -169,8 +169,9 @@ How it is written:
 Where to cut:
 
 - **By what a person sets out to do, and where they pause.** Infrared has six parts: to use a remote, to learn one, to find one that is lost, to change one, to save, and what only a program asks for. Reading a script and typing it are in one part, so the key that says yes to it waits for nothing. A script that is paused goes on after the list was open, because where it stopped is in the area and in its `Held`.
+- **By what it is about, when that is still too much.** NFC is also cut by the family of the card, and there one job can need [two parts](modules.md#a-job-that-needs-two-parts), one after the other.
 - **What saves or erases is in the part where the person asked for it.** Then no loading is between the key and the card.
-- **What a program gets is given by the part that found it.** The screen that says how it went belongs to whoever did the work, and nothing is loaded to say it.
+- **What a program gets is given by the part that found it.** The screen that says how it went belongs to whoever did the work, and nothing is loaded to say it. A card of NFC that was used does not do this yet: its menu comes back, from another part.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes. The picture of a screen, the reader of a file and the protocols are in each part of infrared, about 55 KB of it. So two parts that become one save a file on the card and no memory.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.

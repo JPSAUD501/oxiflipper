@@ -22,8 +22,11 @@ const LOCK_CONDITION: &str = "Lock PPL";
 /// Only in our files, for a tag that rings. Momentum does not ask a tag for it, and skips lines that it does not know.
 const EAS: &str = "EAS";
 
+/// Only in our files, for a tag whose answers got lost.
+const LOST: &str = "SLIX data not complete";
+
 /// The keys of the passwords, in their order, and then the others.
-const KEYS: [&str; 13] = [
+const KEYS: [&str; 14] = [
     "Password Read",
     "Password Write",
     "Password Privacy",
@@ -37,9 +40,10 @@ const KEYS: [&str; 13] = [
     LOCK_EAS,
     LOCK_CONDITION,
     EAS,
+    LOST,
 ];
 
-const LINES: usize = 19;
+const LINES: usize = 20;
 
 /// What the file has for a signature that nobody read.
 const NO_SIGNATURE: [u8; 32] = [0; 32];
@@ -102,7 +106,8 @@ impl<'a> Saving<'a> {
             15 => (true, Line::Comment("SLIX Lock Bits")),
             16 => (true, Line::Field(LOCK_EAS, Data::Switch(slix.is_eas_locked))),
             17 => (is_slix2, Line::Field(LOCK_CONDITION, Data::Switch(slix.is_condition_locked))),
-            _ => (slix.has_eas, Line::Field(EAS, Data::Switch(true))),
+            18 => (slix.has_eas, Line::Field(EAS, Data::Switch(true))),
+            _ => (slix.has_lost, Line::Field(LOST, Data::Switch(true))),
         };
         is_there.then_some(line)
     }
@@ -177,6 +182,7 @@ impl Load for Loading<'_> {
             LOCK_EAS => self.slix.is_eas_locked = switch(value)?,
             LOCK_CONDITION => self.slix.is_condition_locked = switch(value)?,
             EAS => self.slix.has_eas = switch(value)?,
+            LOST => self.slix.has_lost = switch(value)?,
             _ => self.slix.passwords[at] = value.bytes().all()?,
         }
         Ok(true)

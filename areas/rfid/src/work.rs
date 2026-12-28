@@ -7,9 +7,18 @@ use oxiflipper_protocol::oxi::{Effect, TagCopyResultEnd};
 use oxiflipper_rfid::{Card, Demodulation, Wave, t5577::Password};
 use oxiflipper_signal::Carrier;
 use oxiflipper_tags::{Chip, Copied, Free, Hearing, Wanted, Wrong};
-use oxiflipper_ui::{Needs, Stays};
+use oxiflipper_ui::{Needs, NewNames, Stays};
 
 use crate::Draft;
+
+/// What a new recording is called, before the endings of its halves.
+#[derive(Clone, PartialEq, Eq, Debug, Stays)]
+#[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
+pub enum Stem {
+    New(NewNames),
+    /// A program said so, with the folder.
+    Given(Line),
+}
 
 /// A short run of bytes with no heap, for a number that a program gives.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default, Stays)]
@@ -163,6 +172,8 @@ pub enum Work {
     /// This one waits now, or none does. The device notes it for itself: nothing that the person saved changes, so
     /// nobody is asked.
     Draft { draft: Option<Draft> },
+    /// Says nothing. A program wants the facts of the card in hand, which the area has.
+    Tell,
     /// Finds the name of the country of an animal on the SD card.
     Country { code: u16 },
     /// Listens until there is a card that can be believed.
@@ -201,8 +212,8 @@ pub enum Work {
     Unlock { there: Option<Card>, first: First, and_known: bool },
     /// Gives the recordings from this one on, as many as a screen has room for.
     Recordings { first: u16 },
-    /// Makes the halves of a new recording, each of `seconds`. A free "Record N" when the stem is none.
-    Record { stem: Option<Line>, seconds: u64, ways: Ways },
+    /// Makes the halves of a new recording, each of `seconds`.
+    Record { stem: Stem, seconds: u64, ways: Ways },
     /// Records one way into this file, in the place of what it had, until somebody stops it. What came until then stays.
     Follow { way: Demodulation, path: Line },
     /// Plays a file again and again, until `seconds` pass or it is stopped. 0 seconds is until it is stopped.
@@ -221,6 +232,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Open { .. }
             | Self::Waits
             | Self::Draft { .. }
+            | Self::Tell
             | Self::Country { .. }
             | Self::Names { .. }
             | Self::Suggest
@@ -249,6 +261,7 @@ impl oxiflipper_ui::Work for Work {
             Self::Open { .. }
             | Self::Waits
             | Self::Draft { .. }
+            | Self::Tell
             | Self::Country { .. }
             | Self::Names { .. }
             | Self::Save { .. }
@@ -266,6 +279,7 @@ impl oxiflipper_ui::Work for Work {
         match self {
             Self::Open { .. } => "rfid.open",
             Self::Waits | Self::Draft { .. } => "rfid.draft",
+            Self::Tell => "rfid.facts",
             Self::Country { .. } => "rfid.country",
             Self::Listen { .. } => "rfid.read",
             Self::Look => "rfid.look",
@@ -323,8 +337,8 @@ pub enum Found {
     /// Another card came before anything was written.
     Another,
     Free(Free),
-    /// Something has the name already, and this number makes it free. Nothing was saved.
-    Taken(u8),
+    /// Something has the name already, and this one is free. Nothing was saved.
+    Taken(Line),
     /// Where the new file is.
     Saved(Line),
     Password(u32),

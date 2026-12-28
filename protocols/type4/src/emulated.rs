@@ -137,7 +137,7 @@ impl<'r, 'a> Emulated<'r, 'a> {
             self.tag.memory[usize::from(self.tag.known)..usize::from(length)].fill(0);
             self.tag.known = length;
         }
-        self.tag.length = length;
+        (self.tag.length, self.tag.is_length_told) = (length, true);
         self.has_changed = true;
         Status::DONE
     }

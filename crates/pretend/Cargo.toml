@@ -33,6 +33,7 @@ oxiflipper-files.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-link.workspace = true
+oxiflipper-protocol.workspace = true
 oxiflipper-rfid = { path = "../../protocols/rfid" }
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-weather = { path = "../../protocols/weather" }

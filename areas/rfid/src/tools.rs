@@ -10,7 +10,7 @@ use oxiflipper_tags::{Chosen, Doors, Menu, Menus};
 use oxiflipper_ui::{Around, At, Both, Change, Choice, Ending, Route, Shown, Sight, Spot, Step, To, Told};
 
 use crate::{
-    Done, Found, Half, InHand, Kind, Options, Recording, Rfid, Ways, Work, bytes_of,
+    Done, Found, Half, InHand, Kind, Options, Recording, Rfid, Stem, Ways, Work, bytes_of,
     card::{numbers, with_number, wrong},
     rest::Does,
     screen::{Hand, Place, Screen, Then},
@@ -149,7 +149,7 @@ impl Rfid {
                 around.options.kind = kind;
                 self.begin_new(kind)
             }
-            Place::RecordReady => self.open_screen(Screen::Record { percent: 0 }),
+            Place::RecordReady => self.open_screen(Screen::Record { names: self.names, percent: 0 }),
             Place::Recording(row) => {
                 let Some(recording) = self.hand.recording() else { return Change::Stay.into() };
                 match recording_menu(recording).at(row) {
@@ -241,7 +241,7 @@ impl Rfid {
                     None => Change::Stay.into(),
                 },
                 Screen::Recorded { problem: Some(_) } => {
-                    self.screen = Screen::Record { percent: 0 };
+                    self.screen = Screen::Record { names: self.names, percent: 0 };
                     Change::Opened.into()
                 }
                 _ => Change::Stay.into(),
@@ -282,7 +282,7 @@ impl Rfid {
             }
             Screen::Numbers { is_saving: true, .. } => Work::Keep { path: hand?.path.clone()?, card: self.draft? },
             Screen::Recordings(recordings) => Work::Recordings { first: recordings.wants()? },
-            Screen::Record { .. } => Work::Record { stem: None, seconds: 0, ways: Ways::Both },
+            Screen::Record { names, .. } => Work::Record { stem: Stem::New(*names), seconds: 0, ways: Ways::Both },
             Screen::Sending { half, .. } => Work::Send { path: self.hand.recording()?.file(*half), seconds: 0 },
             Screen::Analyzing => Work::Analyze { recording: self.hand.recording()?.clone() },
             Screen::Running { work, done: false } => work.clone(),
@@ -334,7 +334,7 @@ impl Rfid {
                 Change::Keys.into()
             }
             (Work::Record { .. }, Told::Progress { done, total }) => {
-                if let Screen::Record { percent } = &mut self.screen {
+                if let Screen::Record { percent, .. } = &mut self.screen {
                     *percent = (u64::from(done) * 100 / u64::from(total.max(1))).min(100) as u8;
                 }
                 Change::Progress.into()

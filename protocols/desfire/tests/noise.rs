@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use common::{NUMBER, Read, Script, case, chip, read, save_again};
 use oxiflipper_nfc::air::Harm;
 use oxiflipper_nfc::blocks::{Application, Message, Work};
+use oxiflipper_nfc::file::NO_ROOM;
 use oxiflipper_nfc::{Frame, a};
 use proptest::prelude::*;
 
@@ -72,7 +73,7 @@ fn check(name: &str, read: &Read, room: usize) -> Result<(), TestCaseError> {
         .map(|(scope, _)| scope)
         .collect();
     prop_assert!(file.contains("Not Read"), "{}", file);
-    for line in file.lines().filter(|line| !line.contains("Not Read")) {
+    for line in file.lines().filter(|line| !line.contains("Not Read") && !line.ends_with(NO_ROOM)) {
         let line = line.replacen(" Part: ", ": ", 1);
         let is_known = whole.lines().any(|other| other.starts_with(&line));
         prop_assert!(is_known || unknown.iter().any(|scope| line.starts_with(scope)), "{}", line);

@@ -10,15 +10,16 @@ publish.workspace = true
 [dependencies]
 embassy-sync.workspace = true
 oxiflipper-app.workspace = true
-oxiflipper-known-cards = { path = "../../protocols/cards" }
-oxiflipper-design.workspace = true
 oxiflipper-desfire = { path = "../../protocols/desfire" }
+oxiflipper-design.workspace = true
 oxiflipper-emv = { path = "../../protocols/emv" }
 oxiflipper-felica = { path = "../../protocols/felica" }
 oxiflipper-files.workspace = true
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
+oxiflipper-known-cards = { path = "../../protocols/cards" }
 oxiflipper-ndef = { path = "../../protocols/ndef" }
 oxiflipper-nfc = { path = "../../protocols/nfc" }
+oxiflipper-nxp = { path = "../../protocols/nxp" }
 oxiflipper-ports.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-signal.workspace = true

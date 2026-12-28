@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_stays::Stays;
+
 use crate::Protocol;
 
 const ROOTS: [Protocol; 5] =
@@ -17,14 +19,14 @@ const ROOTS: [Protocol; 5] =
 /// First the protocols that stand on none are tried in a circle, until one is there and all others had their turn after
 /// it. Then come those that stand on what was found. The first of these can go on with the session of its parent, with
 /// [`Session::then`](crate::Session::then), when that was the last one to talk to the card.
-#[derive(Clone, PartialEq, Eq, Default, Debug)]
+#[derive(Clone, PartialEq, Eq, Default, Debug, Stays)]
 pub struct Scan {
     stage: Stage,
     /// A bit for each protocol, by its place in [`Protocol::ALL`].
     found: u16,
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Stays)]
 enum Stage {
     Root {
         at: usize,

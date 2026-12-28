@@ -27,6 +27,8 @@ pub trait Nfc {
     async fn start(&mut self, work: Work<'_>);
     /// How the work ended, when it did. [`Work::Field`] and [`Work::Emulate`] never do.
     fn ended(&mut self) -> Option<Result<(), CardTrouble>>;
+    /// Why the work did not end yet, for a command that waits no longer.
+    fn why_late(&self) -> CardTrouble;
     /// Ends all of it, and the field goes off.
     async fn stop(&mut self);
 
@@ -108,6 +110,9 @@ pub enum Kind {
     Desfire,
     Slix,
     St25tb,
+    Ntag4xx,
+    Type4,
+    Emv,
 }
 
 impl Kind {
@@ -123,6 +128,9 @@ impl Kind {
             Self::Desfire => "Mifare DESFire",
             Self::Slix => "Slix",
             Self::St25tb => "St25tb",
+            Self::Ntag4xx => "NTAG 4xx",
+            Self::Type4 => "Type 4 Tag",
+            Self::Emv => "EMV",
         }
     }
 
@@ -131,14 +139,14 @@ impl Kind {
         match self {
             Self::Iso14443_4a | Self::Ultralight => Some(Self::Iso14443_3a),
             Self::Iso14443_4b => Some(Self::Iso14443_3b),
-            Self::Desfire => Some(Self::Iso14443_4a),
+            Self::Desfire | Self::Ntag4xx | Self::Type4 | Self::Emv => Some(Self::Iso14443_4a),
             Self::Slix => Some(Self::Iso15693_3),
             Self::Iso14443_3a | Self::Iso14443_3b | Self::Iso15693_3 | Self::Felica | Self::St25tb => None,
         }
     }
 
     fn can_emulate(self) -> bool {
-        !matches!(self, Self::Iso14443_3b | Self::Iso14443_4b | Self::Desfire | Self::St25tb)
+        !matches!(self, Self::Iso14443_3b | Self::Iso14443_4b | Self::Desfire | Self::St25tb | Self::Emv)
     }
 }
 
@@ -177,8 +185,10 @@ pub struct Ultralight<'a> {
     pub uid: &'a [u8],
     pub atqa: [u8; 2],
     pub sak: u8,
-    /// Those that were read, and how many there are.
-    pub pages: &'a [[u8; PAGE]],
+    /// The first ones.
+    pub pages: [[u8; PAGE]; 4],
+    /// How many were read, and how many there are.
+    pub read: u16,
     pub page_count: u16,
     pub counters: [Counter; 3],
     pub has_counters: Counters,
@@ -189,8 +199,8 @@ pub struct Ultralight<'a> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Counter {
     pub count: u32,
-    /// Whether the last change of it came to its end.
-    pub tearing: u8,
+    /// Whether the last change of it came to its end, from a chip that says so.
+    pub tearing: Option<u8>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -286,7 +296,7 @@ enum Takes {
     Nothing,
     Word(fn(&str) -> bool),
     /// All words up to the next key.
-    Words(fn(&str) -> bool),
+    Words(fn(&str) -> Result<(), Why>),
 }
 
 const APDU: Action = Action {
@@ -305,7 +315,7 @@ const APDU: Action = Action {
             word: Some("data"),
             about: "apdu payloads in format p1 p2 p3",
             is_needed: true,
-            takes: Takes::Words(|text| payloads(text).is_some()),
+            takes: Takes::Words(|text| payloads(text).map(|_| ())),
         },
     ],
 };
@@ -423,7 +433,7 @@ const TECHNOLOGIES: [(&str, Technology); 6] = [
 const PROTOCOLS: [(&str, Protocol); 3] =
     [("4a", Protocol::Iso14443_4a), ("4b", Protocol::Iso14443_4b), ("15", Protocol::Iso15693_3)];
 const PROTOCOL_NAMES: [&str; 3] = ["Iso14443_4a", "Iso14443_4b", "Iso15693_3"];
-const KINDS: [(&str, Kind); 10] = [
+const KINDS: [(&str, Kind); 13] = [
     ("14_3a", Kind::Iso14443_3a),
     ("14_3b", Kind::Iso14443_3b),
     ("14_4a", Kind::Iso14443_4a),
@@ -434,6 +444,9 @@ const KINDS: [(&str, Kind); 10] = [
     ("des", Kind::Desfire),
     ("slix", Kind::Slix),
     ("st25", Kind::St25tb),
+    ("ntag4", Kind::Ntag4xx),
+    ("type4", Kind::Type4),
+    ("emv", Kind::Emv),
 ];
 
 fn one_of<T: Copy>(choices: &[(&str, T)], text: &str) -> Option<T> {
@@ -470,13 +483,22 @@ fn frame(text: &str) -> Option<Text<LONGEST_FRAME>> {
     Some(frame)
 }
 
-fn payloads(text: &str) -> Option<Text<PAYLOADS>> {
-    let (mut payloads, mut words) = (Text::EMPTY, Arguments::new(text));
-    while let Some(word) = words.word() {
-        payloads.push(u8::try_from(word.len() / 2).ok()?).then_some(())?;
-        push_word(word, &mut payloads)?;
+fn payloads(text: &str) -> Result<Text<PAYLOADS>, Why> {
+    let words = || {
+        let mut words = Arguments::new(text);
+        core::iter::from_fn(move || words.word())
+    };
+    let is_hex = |word: &str| word.len().is_multiple_of(2) && word.bytes().all(|digit| digit.is_ascii_hexdigit());
+    if words().next().is_none() || !words().all(is_hex) {
+        return Err(Why::BadValue);
     }
-    (!payloads.bytes().is_empty()).then_some(payloads)
+    let mut payloads = Text::EMPTY;
+    for word in words() {
+        let size = u8::try_from(word.len() / 2).map_err(|_| Why::TooLong)?;
+        payloads.push(size).then_some(()).ok_or(Why::TooLong)?;
+        push_word(word, &mut payloads).ok_or(Why::TooLong)?;
+    }
+    Ok(payloads)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -489,6 +511,8 @@ pub enum Why {
     Twice,
     NoValue,
     BadValue,
+    /// There is no room for all of it.
+    TooLong,
     KeysMissing,
 }
 
@@ -533,23 +557,24 @@ impl Action {
         let Some(at) = self.keys.iter().position(is_it) else {
             return fault(if name == "h" { Why::Help } else { Why::UnknownKey }, "");
         };
-        let (value, is_right) = match (&self.keys[at].takes, arguments) {
+        let right = |is_right: bool| if is_right { Ok(()) } else { Err(Why::BadValue) };
+        let (value, checked) = match (&self.keys[at].takes, arguments) {
             (Takes::Word(_) | Takes::Words(_), None) => return fault(Why::NotInGroup, ""),
             _ if found[at].is_some() => return fault(Why::Twice, ""),
-            (Takes::Nothing, _) => ("", true),
+            (Takes::Nothing, _) => ("", Ok(())),
             (Takes::Word(is_right), Some(arguments)) => match arguments.word() {
-                Some(value) => (value, is_right(value)),
+                Some(value) => (value, right(is_right(value))),
                 None => return fault(Why::NoValue, ""),
             },
-            (Takes::Words(is_right), Some(arguments)) => {
+            (Takes::Words(check), Some(arguments)) => {
                 let rest = arguments.rest();
                 let (value, rest) = rest.split_at(rest.find('-').unwrap_or(rest.len()));
                 *arguments = Arguments::new(rest);
-                (value, is_right(value))
+                (value, check(value))
             }
         };
         found[at] = Some(value);
-        if is_right { Ok(()) } else { fault(Why::BadValue, value) }
+        checked.or_else(|why| fault(why, value))
     }
 
     fn say_help(&self, page: &mut Page<'_>) {
@@ -766,16 +791,16 @@ fn say_card(card: &Ultralight<'_>, page: &mut Page<'_>) {
     spaced(&[card.atqa[1], card.atqa[0]], page);
     page.text("  \nSAK:");
     spaced(&[card.sak], page);
-    page.text("\nPages Read: ").number(card.pages.len() as u64).text("/").number(card.page_count.into());
-    if card.pages.len() != usize::from(card.page_count) {
+    page.text("\nPages Read: ").number(card.read.into()).text("/").number(card.page_count.into());
+    if card.read != card.page_count {
         page.text("\nPassword-protected pages!");
     }
     for (number, counter) in card.counters.iter().enumerate() {
         page.text("\nCounter ").number(number as u64).text(": ").number(counter.count.into());
     }
-    let byte = |number: usize, at: usize| card.pages.get(number).map_or(0, |bytes| bytes[at]);
-    page.text("\r\nBCC0: ").hex(&[byte(0, 3)]).text("\r\nBCC1: ").hex(&[byte(2, 0)]).text("\r\n");
-    say_container(card.pages.get(3).copied().unwrap_or_default(), page);
+    let [first, _, third, container] = card.pages;
+    page.text("\r\nBCC0: ").hex(&first[3..]).text("\r\nBCC1: ").hex(&third[..1]).text("\r\n");
+    say_container(container, page);
 }
 
 fn say_counters(card: &Ultralight<'_>, page: &mut Page<'_>) {
@@ -788,8 +813,11 @@ fn say_counters(card: &Ultralight<'_>, page: &mut Page<'_>) {
     for (number, counter) in card.counters.iter().enumerate().skip(first) {
         page.text("Counter [").number(number as u64).text("]: ");
         say_spaced(&counter.count.to_le_bytes()[..3], page);
-        page.text(" Value: ").number(counter.count.into()).text("\r\nTearing [").number(number as u64);
-        page.text("]: [").hex(&[counter.tearing]).text("] ").text(if counter.tearing == 0xbd { "(ok)" } else { "" });
+        page.text(" Value: ").number(counter.count.into());
+        if let Some(tearing) = counter.tearing {
+            page.text("\r\nTearing [").number(number as u64).text("]: [").hex(&[tearing]).text("] ");
+            page.text(if tearing == 0xbd { "(ok)" } else { "" });
+        }
         page.text(if number == 2 { "" } else { "\r\n" });
     }
 }
@@ -989,7 +1017,7 @@ impl<N: Nfc> NfcCommands<N> {
             }
             Dumping::Scans { until } | Dumping::Reads { until } => match self.nfc.ended() {
                 None if now < *until => return Next::At(now + LOOK_EVERY),
-                None => Err(CardTrouble::Timeout),
+                None => Err(self.nfc.why_late()),
                 Some(ended) => ended,
             },
         };
@@ -1118,6 +1146,9 @@ fn say_fault(action: Option<&Action>, why: Why, key: &[u8], value: &[u8], page: 
             Why::BadValue => {
                 page.text("Unable to parse value '").raw(value).text("' for key '").raw(key).text("'");
             }
+            Why::TooLong => {
+                say("Too much for key '", "': 255 bytes in a payload, and 512 in all with one more for each");
+            }
             Why::KeysMissing => say("Some required keys missing", ""),
         }
         page.text("\r\n\x1b[0m");
@@ -1195,6 +1226,8 @@ impl<N: Nfc> Commands for NfcCommands<N> {
         match run {
             Run::Fails { .. } => Effect::Open,
             Run::Scan { .. } | Run::Page { bytes: None, .. } | Run::Info(_) => Effect::Listens,
+            // The card counts a wrong key, and some lock themselves after a few.
+            Run::Dump { key: Some(_), .. } => Effect::WritesTag,
             Run::Dump { .. } => Effect::Changes,
             Run::Field { .. } | Run::Emulate { .. } => Effect::Sends,
             // Nobody knows what the bytes do to the card.
@@ -1283,7 +1316,7 @@ impl<N: Nfc> Commands for NfcCommands<N> {
 /// What a line that is right wants.
 fn run(action: &'static Action, found: [Option<&str>; MOST_KEYS]) -> Run {
     let read = match (action.name, found) {
-        ("apdu", [protocol, Some(text), ..]) => payloads(text).map(|payloads| Run::Apdu {
+        ("apdu", [protocol, Some(text), ..]) => payloads(text).ok().map(|payloads| Run::Apdu {
             protocol: protocol.and_then(|text| one_of(&PROTOCOLS, text)),
             tried: 0,
             payloads,

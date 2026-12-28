@@ -93,7 +93,7 @@ class Bench(bridge.Bench):
     def tell(self, line: str) -> str:
         """What no key can do."""
         number = self.report()["done"] + 1
-        self.leave((self.at + SIZE, line.encode() + b"\0"), (self.at, number.to_bytes(4, "little")))
+        self.write([(self.at + SIZE, line.encode() + b"\0"), (self.at, number.to_bytes(4, "little"))])
         self.wait(lambda: self.report()["done"] == number)
         report = self.report()
         return report["answer"] if report["done"] == number else "it does not answer"

@@ -8,7 +8,7 @@ use common::{NUMBER, Read, Script, case, chip, read, save_again};
 use oxiflipper_emv::Reading;
 use oxiflipper_nfc::air::Harm;
 use oxiflipper_nfc::blocks::{Application, Message, Work};
-use oxiflipper_nfc::{Frame, a};
+use oxiflipper_nfc::{Card, Frame, Reply, a};
 use proptest::prelude::*;
 
 const NAMES: [&str; 4] = [
@@ -116,6 +116,129 @@ fn tags() -> impl Strategy<Value = Vec<u8>> {
             [tag, &[0x81, inner.len().min(255) as u8], &inner].concat()
         })
     })
+}
+
+/// A list of one application, and then what the commands after it get, whatever they are.
+fn listed(answers: &[Vec<u8>]) -> Anything {
+    let list = vec![0x61, 9, 0x4F, 7, 0xA0, 0, 0, 0, 3, 0x10, 0x10, 0x90, 0];
+    Anything([list].iter().chain(answers).cloned().collect(), 0)
+}
+
+const REFUSED: [u8; 2] = [0x6A, 0x83];
+
+#[test]
+fn a_list_that_there_is_no_room_for_is_missing() {
+    for (files, is_whole) in [(64, true), (68, false)] {
+        let options = [&[0x77, files + 2, 0x94, files][..], &vec![0; files.into()], &[0x90, 0]].concat();
+        let answers = [vec![vec![0x90, 0], options], vec![REFUSED.to_vec(); 60]].concat();
+        let mut card = chip(NUMBER, listed(&answers));
+        let read = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+        assert_eq!((read.result, read.card.is_whole()), (Some(Ok(())), is_whole), "{files} bytes");
+    }
+}
+
+#[test]
+fn an_application_that_there_is_no_room_for_is_missing() {
+    for (count, is_whole) in [(6, true), (7, false)] {
+        let entries = (0..count).flat_map(|last| [0x61, 7, 0x4F, 5, 0xA0, 0, 0, 0, last]);
+        let list = entries.chain([0x90, 0]).collect();
+        let mut card = chip(NUMBER, Anything([vec![list], vec![REFUSED.to_vec(); 200]].concat(), 0));
+        let read = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+        assert_eq!((read.result, read.card.is_whole()), (Some(Ok(())), is_whole), "{count} applications");
+    }
+}
+
+/// Without a status it does not say no.
+#[test]
+fn an_answer_that_was_cut_is_a_loss() {
+    for (last, is_whole) in [(&REFUSED[..], true), (&REFUSED[..1], false)] {
+        let answers = [vec![vec![0x90, 0]; 2], vec![last.to_vec(); 60]].concat();
+        let mut card = chip(NUMBER, listed(&answers));
+        let read = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+        assert_eq!(read.card.is_whole(), is_whole);
+    }
+}
+
+/// Knows its application only the first time that it is chosen.
+struct Forgetful(Script, u8);
+
+impl Application for Forgetful {
+    fn chosen(&mut self) {
+        self.0.chosen();
+        self.1 += 1;
+    }
+
+    fn command(&mut self, command: &[u8], answer: &mut Message) -> Work {
+        if self.1 > 1 {
+            answer.extend(&REFUSED);
+            return Work::Done;
+        }
+        self.0.command(command, answer)
+    }
+
+    fn resume(&mut self, _: &mut Message) -> Work {
+        Work::Silence
+    }
+}
+
+#[test]
+fn an_application_that_does_not_open_again_is_a_loss() {
+    for lost in 0..60 {
+        let mut card = chip(NUMBER, Forgetful(Script::of(&case(NAMES[0])), 0));
+        let mut at = 0;
+        // As often as a block is asked for, so the card is chosen again.
+        let harm = |_: &Frame| {
+            at += 1;
+            if (lost..lost + 4).contains(&at) { Harm::Lose } else { Harm::None }
+        };
+        let read = read(Reading::new(), &mut [&mut card], 5000, harm);
+        // One that was refused before anybody saw it open says nothing.
+        if read.card.is_whole() && read.card.number().is_some() {
+            assert_same(NAMES[0], &read);
+        }
+    }
+}
+
+/// Both make up a new number each time that they get a field, so nothing but the number tells them apart.
+#[test]
+fn two_phones_never_become_one() {
+    for moves in 0..60 {
+        let number = |last| a::Identity { uid: a::Uid::Four([8, 0, 0, last]), ..NUMBER };
+        let mut first = chip(number(1), Script::of(&case(NAMES[0])));
+        let mut second = chip(number(2), Script::of(&case(NAMES[3])));
+        let mut phones = Phones { all: [&mut first, &mut second], left: moves };
+        let read = read(Reading::new(), &mut [&mut phones], 5000, |_| Harm::None);
+        assert_eq!((read.result, read.card.is_whole()), (Some(Ok(())), true));
+        let is_second = read.file.as_ref().is_some_and(|file| file.contains("UID: 08 00 00 02\n"));
+        assert_same(NAMES[if is_second { 3 } else { 0 }], &read);
+    }
+}
+
+fn assert_same(name: &str, reading: &Read) {
+    let mut card = chip(NUMBER, Script::of(&case(name)));
+    let whole = read(Reading::new(), &mut [&mut card], 5000, |_| Harm::None);
+    assert!(reading.card.number() == whole.card.number(), "it has another number");
+    assert!(reading.card.payments() == whole.card.payments(), "it has other payments");
+}
+
+/// The first one is taken away after that many frames, and the other one is there as soon as the field was off.
+struct Phones<'a> {
+    all: [&'a mut dyn Card; 2],
+    left: usize,
+}
+
+impl Card for Phones<'_> {
+    fn heard(&mut self, frame: &Frame) -> Reply<'_> {
+        if self.left == 0 {
+            return self.all[1].heard(frame);
+        }
+        self.left -= 1;
+        self.all[0].heard(frame)
+    }
+
+    fn field_lost(&mut self) {
+        self.all.iter_mut().for_each(|phone| phone.field_lost());
+    }
 }
 
 proptest! {

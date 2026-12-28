@@ -8,10 +8,11 @@ use core::ops::ControlFlow;
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
 use oxiflipper_files::{Change, Data, Header, Line as Written, Place, Update};
-use oxiflipper_ports::{Files, Saving};
+use oxiflipper_ports::{Clock, Files, Saving};
 use oxiflipper_rfid::{COUNTRY_KINDS, Card, CountryReader, t5577::Password};
 use oxiflipper_storage::{Error, Place as From};
 use oxiflipper_tags::Wanted;
+use oxiflipper_ui::first_free;
 
 use super::{ASSETS, CARDS, PASSWORD_FIELD, Trouble, place, read_card, revision};
 use crate::card::wrong;
@@ -63,30 +64,25 @@ pub async fn country(code: u16, files: &mut Files<'_>, tell: &Tell<'_, Found>) -
     Ok(())
 }
 
-/// Looks for the first number that no card has, for each name that the screen offers.
-pub async fn names(wanted: &Wanted, files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    let mut free = [1; Wanted::COUNT];
-    for (row, number) in free.iter_mut().enumerate() {
-        *number = first_free(wanted, row, files).await?;
+/// Makes the names that the screen offers, and then looks for those that no card has.
+pub async fn names(
+    wanted: &Wanted,
+    files: &mut Files<'_>,
+    clock: &dyn Clock,
+    tell: &Tell<'_, Found>,
+) -> Result<(), Trouble> {
+    let first = wanted.first(clock);
+    tell.fact(Found::Free(first.clone())).await;
+    let free = wanted.free(first.clone(), async |name| exists(files, file_of(name).as_str()).await).await?;
+    if free != first {
+        tell.fact(Found::Free(free)).await;
     }
-    tell.fact(Found::Free(free)).await;
     Ok(())
 }
 
-/// The lowest number from one on whose name no card in the folder has.
-async fn first_free(wanted: &Wanted, row: usize, files: &mut Files<'_>) -> Result<u8, Trouble> {
-    for number in 1..=u8::MAX {
-        let file = file_of(wanted.name(row, number).as_str());
-        if !exists(files, file.as_str()).await? {
-            return Ok(number);
-        }
-    }
-    Ok(u8::MAX)
-}
-
 /// Prepares a file, and never in the place of another one. It gives the saving and where it will be, so that the caller
-/// tells [`Found::Saved`] only once the file is finished. `None` when the name was taken, and the number that frees it
-/// was told instead.
+/// tells [`Found::Saved`] only once the file is finished. `None` when the name was taken, and one that is free was told
+/// instead.
 pub async fn save<'f>(
     name: &str,
     card: &Card,
@@ -99,13 +95,12 @@ pub async fn save<'f>(
     if exists(files, file_of(name.as_str()).as_str()).await? {
         match by {
             Saved::Person => {
-                tell.fact(Found::Taken(free_number(name.as_str(), files).await?)).await;
+                tell.fact(Found::Taken(free(name.as_str(), files).await?)).await;
                 return Ok(None);
             }
             Saved::Program { numbered: false } => return Err(Error::Exists.into()),
             Saved::Program { numbered: true } => {
-                let number = free_number(name.as_str(), files).await?;
-                name = Line::from_format(format_args!("{} {number}", name.as_str()));
+                name = free(name.as_str(), files).await?;
             }
         }
     }
@@ -142,16 +137,10 @@ pub async fn edit(
     Ok(())
 }
 
-/// The number that makes this name free, for [`save`] to say when it is taken.
-async fn free_number(name: &str, files: &mut Files<'_>) -> Result<u8, Trouble> {
-    for number in 2..=u8::MAX {
-        let numbered = Line::from_format(format_args!("{name} {number}"));
-        let file = file_of(numbered.as_str());
-        if !exists(files, file.as_str()).await? {
-            return Ok(number);
-        }
-    }
-    Ok(u8::MAX)
+/// The next name after this one that no card has.
+async fn free(name: &str, files: &mut Files<'_>) -> Result<Line, Trouble> {
+    let free = first_free(name, async |name| exists(files, file_of(name).as_str()).await).await?;
+    free.ok_or(Trouble::Card(Error::Exists))
 }
 
 /// Changes the card of a file, and keeps its other lines, such as the password, as they were. It is there once the

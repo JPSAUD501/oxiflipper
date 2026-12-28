@@ -75,6 +75,7 @@ impl Nfc for Far<'_, '_> {
                 NfcRequest::Send { technology, frame, gap, within: listen.within, receive: listen.receive }
             }
             Step::Reset(time) => NfcRequest::Reset(time),
+            Step::Wait(_) => return Err(Refusal::NotPossible),
             Step::Over => return Ok(Came::Silence),
         };
         self.ask(GROUP, request, |answer| {

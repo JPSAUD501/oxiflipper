@@ -49,7 +49,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Waits => stop.race(|| draft::look(files, tell)).await,
         Work::Draft { draft } => finish(stop.race(|| draft::keep(*draft, files)).await).await,
         Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
-        Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, tell)).await,
+        Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, clock, tell)).await,
         Work::Save { name, card, password, by } => {
             let save = stop.race(|| files_group::save(name.as_str(), card, *password, *by, files, tell)).await;
             let done = saved(save, tell).await;
@@ -61,6 +61,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Edit { path, revision, number, as_typed } => {
             stop.race(|| files_group::edit(path.as_str(), *revision, number, *as_typed, files, tell)).await
         }
+        Work::Tell => Ok(Ok(())),
         Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
         Work::Use { what, seconds } => {
             stop.while_wanted(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
@@ -107,9 +108,11 @@ pub async fn work_tools(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<
         Work::Kinds => Ok(Ok(())),
         Work::Recordings { first } => stop.race(|| files_group::recordings(*first, files, tell)).await,
         Work::Record { stem, seconds, ways } => {
-            Ok(hearing::record(stem.as_ref(), *seconds, *ways, coil, clock, files, stop, tell).await)
+            Ok(hearing::record(stem, *seconds, *ways, coil, clock, files, stop, tell).await)
         }
+        Work::Follow { way, path } => Ok(hearing::follow(*way, path.as_str(), coil, clock, files, stop, tell).await),
         Work::Analyze { recording } => stop.race(|| hearing::analyze(recording, files, tell)).await,
+        Work::Waves { path } => stop.race(|| hearing::waves(path.as_str(), files, tell)).await,
         Work::Send { path, seconds } => {
             Ok(sending::send(path.as_str(), *seconds, coil, clock, files, permit, stop, tell).await)
         }

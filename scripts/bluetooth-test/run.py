@@ -100,7 +100,7 @@ class Flipper(Program):
         """Leaves the pairings of another firmware for ours, which puts them in its store."""
         at, _ = self.memory()
         at += 2 * (LONGEST_FILE + 4)
-        self.leave((at + REPORT.size, data), (at + REPORT.size - 4, len(data).to_bytes(4, "little")))
+        self.write([(at + REPORT.size, data), (at + REPORT.size - 4, len(data).to_bytes(4, "little"))])
         self.wait(lambda _: self.file() == data)
 
     def second_core(self) -> dict:

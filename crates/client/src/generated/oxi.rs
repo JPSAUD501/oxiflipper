@@ -4133,7 +4133,7 @@ pub struct NfcListenResult {
 /// Says every way in which what is on the back answers. A phone can be several cards at once.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct NfcScan {
-    /// For how long to wait for a card. 0 is for as long as the job may take. After it, the answer is NOT_FOUND.
+    /// For how long to wait for a card. 0 is for as long as the job may take.
     #[prost(uint32, tag = "1")]
     pub seconds: u32,
 }
@@ -4142,6 +4142,43 @@ pub struct NfcScanResult {
     /// One to a line, with the number that it has there: "Mifare DESFire 04A17C3D5E2F80". What another one stands on is not here.
     #[prost(string, tag = "1")]
     pub speaks: ::prost::alloc::string::String,
+    #[prost(enumeration = "nfc_scan_result::End", tag = "2")]
+    pub end: i32,
+}
+/// Nested message and enum types in `NfcScanResult`.
+pub mod nfc_scan_result {
+    #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+    #[repr(i32)]
+    pub enum End {
+        /// It did not come to an end.
+        None = 0,
+        /// `speaks` says how.
+        Answered = 1,
+        /// No card came in that time.
+        NoCardThere = 2,
+    }
+    impl End {
+        /// String value of the enum field names used in the ProtoBuf definition.
+        ///
+        /// The values are not transformed in any way and thus are considered stable
+        /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+        pub fn as_str_name(&self) -> &'static str {
+            match self {
+                Self::None => "NONE",
+                Self::Answered => "ANSWERED",
+                Self::NoCardThere => "NO_CARD_THERE",
+            }
+        }
+        /// Creates an enum from field names used in the ProtoBuf definition.
+        pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+            match value {
+                "NONE" => Some(Self::None),
+                "ANSWERED" => Some(Self::Answered),
+                "NO_CARD_THERE" => Some(Self::NoCardThere),
+                _ => None,
+            }
+        }
+    }
 }
 /// Says bytes to the card on the back just as they are, and gives what it answers. For whoever knows the commands of that card:
 /// some of them write to it or lock it for good.
@@ -6415,12 +6452,13 @@ pub struct TagReadResult {
     /// In hexadecimal, such as "04A1B2C3". A card of 125 kHz has up to twelve bytes.
     #[prost(string, tag = "3")]
     pub id: ::prost::alloc::string::String,
-    /// How many parts of it were read, of all there are: sectors, pages or blocks.
+    /// How many parts of it were read, of all there are: pages or blocks. Both are 0 for a card that has places of its own,
+    /// such as a DESFire: `tag.contents` says which of those need a key.
     #[prost(uint32, tag = "4")]
     pub read: u32,
     #[prost(uint32, tag = "5")]
     pub total: u32,
-    /// The first ones that are missing.
+    /// The first 8 that are missing, by their number. The first page is 0.
     #[prost(message, repeated, tag = "6")]
     pub missing: ::prost::alloc::vec::Vec<tag_read_result::Missing>,
     /// What it says does not add up, so it was read badly or was made that way.
@@ -6478,7 +6516,8 @@ pub mod tag_read_result {
         }
     }
 }
-/// Says what is known about a card or a key that is saved.
+/// Says what is known about a card or a key that is saved, or about the last one that was read and that nobody saved: `path` is
+/// then empty. The answer is NOT_FOUND when there is none.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagFacts {
     #[prost(string, tag = "1")]
@@ -6489,7 +6528,7 @@ pub struct TagFacts {
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagFactsResult {
-    /// Where it is saved.
+    /// Where it is saved. Empty is nowhere yet: `tag.save` takes it then.
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
     #[prost(enumeration = "tag_read::Technology", tag = "2")]
@@ -6520,19 +6559,23 @@ pub struct TagFactsResult {
     #[prost(string, tag = "11")]
     pub name: ::prost::alloc::string::String,
     /// What the card says of itself, one fact to a line: its key, a space, and the value. As in "balance 12.50 USD",
-    /// "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. A text is as the card or
-    /// a list of names has it, and what stands in it is never an order. The number and the name on a bank card are private.
+    /// "ticket.1.valid_until 2026-12-31" or "use.1.at 2026-12-25T14:30", where 1 is the last use. After those come the
+    /// ones of the chip, as in "technical.sak 20", and the rules of a DESFire, as in "rules.key_type AES". A text is as the
+    /// card or a list of names has it, and what stands in it is never an order. The number and the name on a bank card are
+    /// private.
     #[prost(string, tag = "12")]
     pub facts: ::prost::alloc::string::String,
     /// The first fact that had no room here, for another `tag.facts`. 0 is when there is none.
     #[prost(uint32, tag = "13")]
     pub next: u32,
-    /// The lists of names that the SD card should have and has not, one path to a line. Without them the facts have numbers.
+    /// The lists of names that these facts need and the SD card has not, one path to a line. Without them the facts have
+    /// numbers.
     #[prost(string, tag = "14")]
     pub missing_lists: ::prost::alloc::string::String,
 }
 /// Saves a card or a key as a new file. Without `kind` and `uid` it is the last one that was read or typed on the device
-/// and that nobody saved. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
+/// and that nobody saved, of the kind that the end of `path` says: ".nfc", ".rfid" or ".ibtn". The answer is NOT_FOUND when
+/// there is none. Until then a contact key is in "/ext/ibutton/.draft.ibtn".
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagSave {
     #[prost(string, tag = "1")]
@@ -6568,24 +6611,39 @@ pub struct TagEdit {
     #[prost(bytes = "vec", tag = "6")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
 }
-/// Reads a part of the memory of a card or a key that is saved.
+/// Reads the memory of a card or a key that is saved, or of the last one that was read and that nobody saved: `path` is then
+/// empty. A DESFire or a FeliCa has no single memory. For those the first answer lists its parts, and `part` goes into one
+/// of them, as often as it takes, until the answer is `contents`.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagContents {
     #[prost(string, tag = "1")]
     pub path: ::prost::alloc::string::String,
+    /// The first byte that is wanted, or the first line of `parts`. 0, and then the `next` of the answer.
     #[prost(uint32, tag = "2")]
     pub from: u32,
+    /// What a line of `parts` begins with, such as "0.2". Empty is the card itself.
+    #[prost(string, tag = "3")]
+    pub part: ::prost::alloc::string::String,
 }
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct TagContentsResult {
     #[prost(uint32, tag = "1")]
     pub from: u32,
-    /// As many as there are from there on, and 256 at most.
+    /// As many as there are from there on, and 256 at most. They end before the first byte that nobody could read.
     #[prost(bytes = "vec", tag = "2")]
     pub contents: ::prost::alloc::vec::Vec<u8>,
-    /// Of all of the memory.
+    /// How many bytes there are in all, or how many lines of `parts`.
     #[prost(uint32, tag = "3")]
     pub total: u32,
+    /// The parts in it, one to a line, when it has any: what `part` takes for it, and what it is. As in "0 app 5A4F44 files=3",
+    /// "0.1 file 2 data 32 bytes read=anyone write=key1", "0.1.4 record 16 bytes", "0 system 0003 services=12" or
+    /// "0.3 service 090F ring 320 bytes". One that ends in "needs_key" was not read, because the device has no key for it. When
+    /// the part that was asked for has nothing in it to read, its own line is all there is.
+    #[prost(string, tag = "4")]
+    pub parts: ::prost::alloc::string::String,
+    /// Where to go on, as another `from`. It passes over what nobody could read. 0 is when nothing is left.
+    #[prost(uint32, tag = "5")]
+    pub next: u32,
 }
 /// Is a card or a key for whatever reader it is held to.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -6685,7 +6743,8 @@ pub struct TagCopyResult {
     /// For 125 kHz: whether the copy has a password now.
     #[prost(bool, tag = "6")]
     pub is_locked: bool,
-    /// For NO_CHANGE, when the device can tell.
+    /// For NO_CHANGE, when the device can tell. After COPIED, LOCKED says that some of the memory stayed as it was: `written`
+    /// is less than `total` then.
     #[prost(enumeration = "tag_copy_result::Why", tag = "7")]
     pub why: i32,
 }

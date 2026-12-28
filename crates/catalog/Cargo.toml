@@ -77,6 +77,7 @@ oxiflipper-storage.workspace = true
 oxiflipper-subghz = { path = "../../protocols/subghz" }
 oxiflipper-theme.workspace = true
 oxiflipper-trash = { path = "../trash" }
+oxiflipper-type4 = { path = "../../protocols/type4" }
 oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 oxiflipper-update.workspace = true

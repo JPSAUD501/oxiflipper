@@ -7,9 +7,10 @@ use oxiflipper_design::{Alphabet, Dial, Keyboard, Line, Scroll, Text};
 use oxiflipper_protocol::oxi::{ProblemCode, TagCopyResultEnd};
 use oxiflipper_rfid::{Card, Protocol};
 use oxiflipper_tags::{Broken, Chip, Copied, Copying, Doors, Flaw, Hearing, Naming, Reader, Ready, There, Wrong};
+use oxiflipper_ui::NewNames;
 
 use crate::{
-    Done, Draft, First, Half, Hand, Home, InHand, Kind, Place, Raw, Recording, Rfid, Unlocked, Ways, What, Work,
+    Done, Draft, First, Half, Hand, Home, InHand, Kind, Place, Raw, Recording, Rfid, Stem, Unlocked, Ways, What, Work,
     Written,
     card::{with_number, wrong},
     screen::{Part, Purpose, Recordings, Screen, Then},
@@ -53,7 +54,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     give("use", saved(Screen::At(Place::Found(1))));
     give("animal", of(pet.clone(), Screen::At(Place::Found(2))));
     give("", read(Screen::At(Place::More(0))));
-    let naming = |row| Screen::Naming { naming: Naming::on_row(row), is_known: true, saving: None };
+    let naming =
+        |row| Screen::Naming { naming: Naming::on_row(row, "EM4100 25-12-2026 14.32"), is_known: true, saving: None };
     give("", read(naming(0)));
     give("type", read(naming(4)));
     give("", read(naming(6)));
@@ -157,8 +159,8 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
     let one = |has, screen| Rfid::new(Hand::Recording(recording("Gravação 1", has)), screen);
     let both = [true, true];
     give("", nothing(Screen::At(Place::RecordReady)));
-    give("", nothing(Screen::Record { percent: 30 }));
-    give("second", nothing(Screen::Record { percent: 70 }));
+    give("", nothing(Screen::Record { names: NewNames::START, percent: 30 }));
+    give("second", nothing(Screen::Record { names: NewNames::START, percent: 70 }));
     give("", one(both, Screen::Recorded { problem: None }));
     for (words, code) in [("slow", ProblemCode::TooLong), ("failed", ProblemCode::Failed)] {
         give(words, nothing(Screen::Recorded { problem: Some(code) }));
@@ -183,7 +185,7 @@ pub(crate) fn all(give: &mut dyn FnMut(&'static str, Rfid)) -> Option<()> {
         ("sending", Work::Send { path: raw, seconds: 0 }),
         ("copying", Work::Copy { card: fob, there: None, old: None, new: None, path: None, from: None }),
         ("unlocking", Work::Unlock { there: None, first: First::of([]), and_known: true }),
-        ("recording", Work::Record { stem: None, seconds: 0, ways: Ways::Both }),
+        ("recording", Work::Record { stem: Stem::New(NewNames::START), seconds: 0, ways: Ways::Both }),
         ("looking", Work::Analyze { recording: recording("Gravação 1", both) }),
         ("saving", Work::Edit { path: Line::of(OFFICE), revision: 0, number: Raw::default(), as_typed: false }),
     ] {

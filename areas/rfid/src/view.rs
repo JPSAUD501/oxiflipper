@@ -7,7 +7,7 @@ use oxiflipper_rfid::Demodulation;
 use oxiflipper_tags::{
     self as tags, Menu, Menus, Reading, Tag, show_found, show_ready, show_saved, show_use, show_ways,
 };
-use oxiflipper_ui::{Area, Both, Shown, Sight, Target, words::common};
+use oxiflipper_ui::{Area, Both, NewNames, Shown, Sight, Target, words::common};
 
 use crate::{
     Draft, Home, InHand, Listen, Options, Rfid, Work, folder_of,
@@ -81,7 +81,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
             let ways = WAYS.map(|(words, listen)| tags::Way { words, is_used: listen == area.listen });
             show_ways(&ways, *selected, to, language);
         }
-        Screen::Naming { naming, .. } => naming.show(&area.wanted(language), to),
+        Screen::Naming { naming, .. } => naming.show(&area.wanted(NewNames::of(sight.settings)), to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
         Screen::Use { reader, .. } => show_use(InHand::SORT, *reader, name.as_str(), to, language),
         Screen::Details { scroll, .. } => {

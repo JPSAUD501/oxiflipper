@@ -36,6 +36,7 @@ oxiflipper-area-files = { path = "../areas/files" }
 oxiflipper-area-infrared = { path = "../areas/infrared" }
 oxiflipper-area-login = { path = "../areas/login" }
 oxiflipper-area-look = { path = "../areas/look" }
+oxiflipper-area-nfc = { path = "../areas/nfc" }
 oxiflipper-area-rfid = { path = "../areas/rfid" }
 oxiflipper-area-update = { path = "../areas/update" }
 oxiflipper-bluetooth = { path = "../protocols/bluetooth" }
@@ -104,6 +105,7 @@ oxiflipper-firmware-modules = { path = "modules" }
 oxiflipper-hash.workspace = true
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
+oxiflipper-kit.workspace = true
 oxiflipper-protocol.workspace = true
 oxiflipper-qrcode = { path = "../apps/qrcode" }
 oxiflipper-rfid = { path = "../protocols/rfid" }

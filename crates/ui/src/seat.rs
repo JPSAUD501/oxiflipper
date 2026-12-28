@@ -166,6 +166,17 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
         Ok(())
     }
 
+    /// Brings the code of this part, whatever screen is on, for somebody who is about to ask it for something.
+    pub fn turn_to(&mut self, part: u8, memory: &mut M) -> Result<(), Lack> {
+        if self.code.is_some() && self.part == part {
+            return Ok(());
+        }
+        self.rest();
+        self.part = part;
+        self.code = Some(load(LINE as u8, part, memory)?);
+        Ok(())
+    }
+
     /// Gives up the code, and says whether there was any.
     pub fn rest(&mut self) -> bool {
         let Some(code) = &self.code else { return false };
@@ -269,6 +280,8 @@ pub trait Screens<R: Registry> {
     fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()>;
     fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode>;
     fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>>;
+    /// See [`Area::is_meant`].
+    fn is_meant(&self, request: &Request<'_>) -> bool;
     fn card(&self) -> &'static Card;
     /// The one that has the screen that is on.
     fn part(&self) -> PartId;
@@ -322,6 +335,10 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
 
     fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
         self.at_work().and_then(|(code, area, _)| code.takes(area, request))
+    }
+
+    fn is_meant(&self, request: &Request<'_>) -> bool {
+        self.room.area.is_meant(request)
     }
 
     fn card(&self) -> &'static Card {
