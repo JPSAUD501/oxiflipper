@@ -23,7 +23,7 @@ pub(crate) const LEADS: &[(Lead, u8)] = &[
     (Lead::Entry("repair"), Group::Repair as u8),
     (Lead::Operation(Operation::UpdateCheck), Group::Install as u8),
     (Lead::Operation(Operation::UpdateInstall), Group::Install as u8),
-    (Lead::Operation(Operation::DeviceRecovery), Group::Install as u8),
+    (Lead::Operation(Operation::DeviceRecovery), Group::Repair as u8),
     (Lead::Operation(Operation::SettingsSave), Group::Backup as u8),
     (Lead::Operation(Operation::SettingsRestore), Group::Backup as u8),
     (Lead::Operation(Operation::UpdateRepair), Group::Repair as u8),

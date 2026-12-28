@@ -33,7 +33,6 @@ pub(crate) async fn install(job: &mut Job<'_, Update>) -> Ending {
     let asker = asker(job.permit, *program);
     match (job.work, space) {
         (Work::WaitForCable, _) => area::wait_for_cable(*device, job.stop).await,
-        (Work::Recovery(which), _) => area::recover(*which, *device, asker, &job.tell).await,
         (work, Some(space)) => apart(|| area::install(work, *device, asker, space, job.stop, &job.tell)).await,
         (_, None) => NO_SPACE,
     }
@@ -52,6 +51,11 @@ pub(crate) async fn backup(job: &mut Job<'_, Update>) -> Ending {
 }
 
 pub(crate) async fn repair(job: &mut Job<'_, Update>) -> Ending {
-    let UpdatePorts { device, space: Some(space), program } = &mut job.ports else { return NO_SPACE };
-    apart(|| area::repair(job.work, *device, asker(job.permit, *program), space, job.stop, &job.tell)).await
+    let UpdatePorts { device, space, program } = &mut job.ports;
+    let asker = asker(job.permit, *program);
+    match (job.work, space) {
+        (Work::Recovery(which), _) => area::recover(*which, *device, asker, &job.tell).await,
+        (work, Some(space)) => apart(|| area::repair(work, *device, asker, space, job.stop, &job.tell)).await,
+        (_, None) => NO_SPACE,
+    }
 }

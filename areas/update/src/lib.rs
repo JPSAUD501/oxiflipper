@@ -344,13 +344,13 @@ enum Item {
 /// its works, because a device has no room for all of them at once.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
-    /// What only reads the card.
+    /// What only reads the card, and what is to know about an update that did not work.
     Look,
     /// From the question to the restart.
     Install,
     /// The copies of the settings.
     Backup,
-    /// The files that came with this version.
+    /// The files that came with this version, and the ways to leave it when even those do not help.
     Repair,
 }
 
@@ -375,6 +375,8 @@ impl Update {
             | Screen::More { .. }
             | Screen::Versions { .. }
             | Screen::Pages(_)
+            | Screen::Failed(_)
+            | Screen::Problem { .. }
             | Screen::Help { .. } => Group::Look,
             Screen::Unknown { .. }
             | Screen::Battery
@@ -383,11 +385,7 @@ impl Update {
             | Screen::Check { .. }
             | Screen::Going { .. }
             | Screen::Stopped(_)
-            | Screen::Install { .. }
-            | Screen::Failed(_)
-            | Screen::Problem { .. }
-            | Screen::Recovery(_)
-            | Screen::NotRestarted(_) => Group::Install,
+            | Screen::Install { .. } => Group::Install,
             Screen::Backups { .. }
             | Screen::Save { .. }
             | Screen::Saved
@@ -403,7 +401,9 @@ impl Update {
             | Screen::Repaired { .. }
             | Screen::PartsMissing
             | Screen::RepairStopped
-            | Screen::NotRepaired(_) => Group::Repair,
+            | Screen::NotRepaired(_)
+            | Screen::Recovery(_)
+            | Screen::NotRestarted(_) => Group::Repair,
         }
     }
 

@@ -178,7 +178,6 @@ impl Update {
                 });
                 self.ready()
             }
-            (Work::Recovery(which), _) => Screen::NotRestarted(*which),
             // It said nothing that a screen could show, so the shell stops it there.
             _ => return Change::Stay.into(),
         };
@@ -201,6 +200,9 @@ impl Update {
     }
 
     fn over_repair(&mut self, work: &Work) -> Step {
+        if let Work::Recovery(which) = work {
+            return self.to(Screen::NotRestarted(*which));
+        }
         let (Work::Repair { replaces }, Some(End::Repaired(done)), Screen::Repairing { names, .. }) =
             (work, self.end, &mut self.screen)
         else {

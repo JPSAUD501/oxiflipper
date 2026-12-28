@@ -155,6 +155,15 @@ impl Update {
             Screen::Help { scroll } => {
                 to.view("help", &View::new(say(HELP), Content::Page(Page::new(say(HELP_TEXT), scroll))));
             }
+            Screen::Failed(_) => {
+                let (action, more) = (Some(Action::press(say(common::TRY_AGAIN))), Some(say(common::DETAILS)));
+                let body = words::still_here(self.here(), say(AS_IT_WAS), language);
+                let content = message(Picture::Icon(Icon::Warning), say(NOT_INSTALLED), body.as_str());
+                to.view("failed", &View { action, more, ..View::new("", content) });
+            }
+            Screen::Problem { trouble, scroll, before } => {
+                self.show_problem(to, trouble, scroll, *before, language);
+            }
             _ => {}
         }
     }
@@ -166,7 +175,6 @@ impl Update {
         let name = package.map_or("", |package| package.name.as_str());
         // Without a title there is room for all that a person wants to know when something went wrong.
         let view = |icon, heading: Both, body: &'static str| View::new("", message(icon, say(heading), body));
-        let close = Some(Action::press(say(CLOSE)));
         let trash = self.trash_key(sight.has(crate::TRASH), sight.card());
         match &self.screen {
             Screen::Unknown { selected } => {
@@ -242,31 +250,6 @@ impl Update {
                 let draw = |canvas: &mut Canvas<'_>| draw_on(canvas, heading, left.as_str(), rest.bar, language);
                 let content = Content::Journey(Journey { heading, body: left.as_str(), percent: rest.bar });
                 to.view("install", &View { drawn: Some(&draw), ..View::new("", content) });
-            }
-            Screen::Failed(_) => {
-                let (action, more) = (Some(Action::press(say(common::TRY_AGAIN))), Some(say(common::DETAILS)));
-                let body = words::still_here(self.here(), say(AS_IT_WAS), language);
-                let content = message(Picture::Icon(Icon::Warning), say(NOT_INSTALLED), body.as_str());
-                to.view("failed", &View { action, more, ..View::new("", content) });
-            }
-            Screen::Problem { trouble, scroll, before } => {
-                self.show_problem(to, trouble, scroll, *before, language);
-            }
-            Screen::Recovery(Recovery::Chip) => {
-                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
-                to.view("computer", &View::new(say(FROM_COMPUTER), content));
-            }
-            Screen::Recovery(Recovery::Ours) => {
-                let content = message(Picture::Icon(Icon::Tools), say(BLUE_LIGHT), say(RECOVERY_KEYS));
-                to.view("recovery", &View::new(say(RECOVERY), content));
-            }
-            Screen::NotRestarted(which) => {
-                let (name, title) = match which {
-                    Recovery::Chip => ("computer.failed", FROM_COMPUTER),
-                    Recovery::Ours => ("recovery.failed", RECOVERY),
-                };
-                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
-                to.view(name, &View { action: close, ..View::new(say(title), content) });
             }
             _ => {}
         }
@@ -401,6 +384,22 @@ impl Update {
                 };
                 let content = message(Picture::Icon(Icon::Warning), heading, body);
                 to.view("repair.failed", &View { action: close, ..View::new(say(REPAIR_FILES), content) });
+            }
+            Screen::Recovery(Recovery::Chip) => {
+                let content = message(Picture::Icon(Icon::Usb), say(CONNECT), say(TO_LEAVE));
+                to.view("computer", &View::new(say(FROM_COMPUTER), content));
+            }
+            Screen::Recovery(Recovery::Ours) => {
+                let content = message(Picture::Icon(Icon::Tools), say(BLUE_LIGHT), say(RECOVERY_KEYS));
+                to.view("recovery", &View::new(say(RECOVERY), content));
+            }
+            Screen::NotRestarted(which) => {
+                let (name, title) = match which {
+                    Recovery::Chip => ("computer.failed", FROM_COMPUTER),
+                    Recovery::Ours => ("recovery.failed", RECOVERY),
+                };
+                let content = message(Picture::Icon(Icon::Warning), say(DID_NOT_START), say(NOTHING_CHANGED));
+                to.view(name, &View { action: close, ..View::new(say(title), content) });
             }
             _ => {}
         }
