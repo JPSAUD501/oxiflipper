@@ -78,6 +78,15 @@ impl Report {
         }
     }
 
+    /// What its sensor sent, as it came. A page has a text instead.
+    pub(crate) const fn data(&self) -> Option<u64> {
+        match self {
+            Self::Weather(reading) => Some(reading.data),
+            Self::Tire(tire) => Some(tire.data),
+            Self::Page(_) => None,
+        }
+    }
+
     /// Whether both are from one sensor, or are one page that was sent twice.
     pub(crate) fn is_from_same(&self, other: &Self, repeats: Repeats) -> bool {
         match (self, other) {

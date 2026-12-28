@@ -12,6 +12,7 @@ use oxiflipper_area_subghz::{
 use oxiflipper_catalog as catalog;
 use oxiflipper_design::{Color, Key, Line, Turn};
 use oxiflipper_ports::{Band, Barred, Region};
+use oxiflipper_pretend::Small;
 use oxiflipper_protocol::oxi::{
     JobFound, ProblemCode, Request, ScreenContent, SignalSend, SubghzCreate, SubghzEdit, SubghzFacts, SubghzKeep,
     SubghzKinds, SubghzKindsResult, SubghzListen, SubghzRecord, SubghzReport, SubghzSave, SubghzSend, SubghzStepDoes,
@@ -27,13 +28,15 @@ use oxiflipper_weather::{Reading, Sensor};
 
 mod device;
 
-use device::{Device, System};
+type Device = device::Device<Small>;
+type System = catalog::System<Small>;
 
 const GATE: &str = "/ext/subghz/Gate.sub";
 const TAPE: &str = "/ext/subghz/Bell.sub";
 const SENSOR: &str = "/ext/subghz/Garden.sub";
 
 struct Port {
+    memory: Small,
     device: Device,
     air: Air,
 }
@@ -58,6 +61,8 @@ struct Air {
     barred: Option<Barred>,
     /// What every file says, when it is not the one of [`opened`].
     code: Option<(Code, Meaning)>,
+    /// How often the card was brought to what was heard.
+    settled: u32,
     /// How what goes on goes on, whenever the screen makes another one of it.
     changed: Vec<How>,
 }
@@ -142,6 +147,7 @@ impl Air {
             Work::Save { what: What::New { model, numbers }, name } => {
                 self.made.push((*model, *numbers, name.as_str().to_owned()));
             }
+            Work::Settle { .. } => self.settled += 1,
             Work::ReadOwn => {
                 for name in &self.own {
                     let name = Name::new(name).expect("it is short");
@@ -165,8 +171,9 @@ impl Air {
 
 impl Port {
     fn new() -> Self {
-        let device = Device::new(System::default(), Turn::Landscape, Language::English);
-        Self { device, air: Air::default() }
+        let memory = Small::default();
+        let device = Device::new(System::new(memory.clone()), Turn::Landscape, Language::English);
+        Self { memory, device, air: Air::default() }
     }
 
     fn open(name: &str, file: Option<&str>) -> Self {
@@ -180,7 +187,12 @@ impl Port {
     }
 
     fn wait(&mut self, milliseconds: u32) {
-        self.device.wait_and(milliseconds, &mut |device| self.air.run(device));
+        self.device.wait_and(milliseconds, &mut |device| {
+            if let Some(how) = self.memory.news(device.now) {
+                device.shell.arrived(how);
+            }
+            self.air.run(device);
+        });
     }
 
     fn press_for(&mut self, key: Key, milliseconds: u32) {
@@ -336,6 +348,55 @@ fn what_was_heard_stays_until_the_person_leaves() {
     port.press_for(Key::Ok, 50);
     assert_eq!(port.device.screen(), "subghz.listen");
     assert!(port.rows() > 2 && port.air.going.is_none(), "both are there, and nothing listens");
+}
+
+/// There is room for the code of one part, and the list, one of its rows and its name are in three. While the next one is
+/// on its way nobody listens, and what was heard before is in none of them.
+#[test]
+fn what_was_heard_waits_for_code_that_comes_late_or_not_at_all() {
+    let mut port = Port::open("subghz.listen", None);
+    let listens = |port: &Port| {
+        let work = port.air.going.as_ref().map(|order| &order.work);
+        matches!(work, Some(catalog::Work::Subghz(Work::Listen(_))))
+    };
+    port.memory.most_codes(1);
+    port.memory.takes(1_000);
+    port.find(heard(0, 0x3F01));
+    port.find(heard(1, 0x0B52));
+    port.wait(1_000);
+    port.press_for(Key::Ok, 50);
+    assert_eq!((port.device.screen().as_str(), listens(&port)), ("opening", false));
+    // This one is in no hurry to be pressed: it is for a screen that is not there yet.
+    port.press_for(Key::Ok, 50);
+    port.wait(1_000);
+    assert_eq!((port.device.screen().as_str(), listens(&port)), ("subghz.found", true));
+    port.find(Found::Opened(opened()));
+    port.find(heard(2, 0x77AA));
+
+    // The card is pulled out on the way back. Back is not stuck there, and OK tries again.
+    port.memory.has_card(false);
+    port.press_for(Key::Back, 50);
+    port.wait(1_500);
+    assert_eq!((port.device.screen().as_str(), listens(&port)), ("opening.no-card", false));
+    port.press_for(Key::Ok, 50);
+    assert_eq!(port.device.screen(), "opening.no-card");
+    port.memory.has_card(true);
+    port.press_for(Key::Ok, 50);
+    port.wait(1_500);
+    assert_eq!((port.device.screen().as_str(), port.rows(), listens(&port)), ("subghz.listen", 3, true));
+    assert_eq!(port.air.settled, 0, "to listen does that too");
+
+    // When the listening under it ended, the list still brings the card to what came meanwhile.
+    port.wait(1_000);
+    port.press_for(Key::Ok, 50);
+    port.wait(1_500);
+    port.find(heard(3, 0x0D0D));
+    port.find(Found::Full);
+    assert!(!listens(&port));
+    port.press_for(Key::Back, 50);
+    port.wait(1_500);
+    assert_eq!((port.device.screen().as_str(), port.air.settled, listens(&port)), ("subghz.listen", 1, false));
+    assert!(port.rows() > 4 && port.air.sent.is_empty());
 }
 
 #[test]

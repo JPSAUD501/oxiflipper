@@ -366,6 +366,28 @@ const fn kinds_before(maker: usize) -> usize {
     count
 }
 
+/// Where the kinds of each maker begin, and after the last one where they end.
+static FROM: [u8; MAKERS.len() + 1] = {
+    let mut from = [0; MAKERS.len() + 1];
+    let mut at = 0;
+    while at < from.len() {
+        from[at] = kinds_before(at) as u8;
+        at += 1;
+    }
+    from
+};
+
+/// The frequencies of all kinds, apart from the rest of them, because the part that looks for one has no recipes.
+static FREQUENCIES: [u32; kinds_before(MAKERS.len())] = {
+    let mut all = [0; kinds_before(MAKERS.len())];
+    let mut at = 0;
+    while at < all.len() {
+        all[at] = KINDS[at].frequency;
+        at += 1;
+    }
+    all
+};
+
 /// The kinds of all makers as a program gets them, one maker after the other. A list of them cannot be made in the area,
 /// which stays when these words go.
 static KINDS: [SubghzKind<'static>; kinds_before(MAKERS.len())] = {
@@ -425,7 +447,7 @@ impl Brand {
 
     /// Its kinds, as a program gets them.
     pub(crate) fn told(self) -> &'static [SubghzKind<'static>] {
-        let from = kinds_before(self.row());
+        let from = usize::from(FROM[self.row()]);
         KINDS.get(from..from + self.maker().recipes.len()).unwrap_or_default()
     }
 
@@ -446,8 +468,9 @@ impl Brand {
 
     /// The row of the kind that is closest to this frequency.
     pub(crate) fn near(self, hertz: u32) -> usize {
-        let recipes = self.maker().recipes.iter().enumerate();
-        recipes.min_by_key(|(_, recipe)| recipe.frequency.abs_diff(hertz)).map_or(0, |(row, _)| row)
+        let [from, to] = [0, 1].map(|next| usize::from(FROM[self.row() + next]));
+        let each = FREQUENCIES[from..to].iter().enumerate();
+        each.min_by_key(|(_, frequency)| frequency.abs_diff(hertz)).map_or(0, |(row, _)| row)
     }
 }
 

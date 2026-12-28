@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::num::NonZeroU32;
+
 use oxiflipper_design::Line;
 use oxiflipper_ports::codes::{
     BinRaw, Code, Codes, Debounce, Extra, Maker, Name, Pace, Preset, Protocol, Radio, Registers, Secret, Selection,
@@ -26,10 +28,12 @@ pub struct Held {
     bits: BinRaw,
     /// Where the last one went, from which the next goes on.
     last: u8,
+    /// Where the file of what was heard still has one that is not here any more, a bit for each place.
+    gone: [u8; Rows::MOST.div_ceil(8)],
     /// The file of what was heard has these, and not those of a listening before.
     pub(crate) is_on_card: bool,
     /// How fast the GPS turned out to speak.
-    pub(crate) gps_speed: Option<u32>,
+    pub(crate) gps_speed: Option<NonZeroU32>,
 }
 
 /// A [`Code`] or a [`Report`] with short numbers in the place of what many of them have. There are a hundred, so each
@@ -48,6 +52,8 @@ struct Item {
     protocol: Option<Protocol>,
     times: u8,
     mark: Mark,
+    /// What the file of what was heard does not have yet.
+    due: Due,
 }
 
 /// Its tuning in the lowest four bits, then the list that it is in, and whether it is saved.
@@ -102,18 +108,19 @@ impl When {
     }
 }
 
-/// An [`Extra`] whose maker is a number, or what a report is beside its key.
+/// An [`Extra`] whose maker is a number, or what a report is beside its key. Numbers are in bytes, so that there is no room
+/// lost before them.
 #[derive(Clone, Copy, PartialEq, Stays)]
 enum Slim {
     None,
-    Pace(Pace),
-    Maker(Option<u8>, Option<u32>),
-    Seed(Option<u32>),
+    Pace([u8; 4], Option<u8>),
+    Maker(Option<u8>, Option<[u8; 4]>),
+    Seed(Option<[u8; 4]>),
     Checksum(u8),
-    More(u32),
+    More([u8; 4]),
     FirstHalf([u8; 8]),
     Rest([u8; 8]),
-    Held(u32),
+    Held([u8; 4]),
     Long([u8; 14]),
     /// With what [`Reading::beside`] says.
     Weather(Sensor, [u8; 8]),
@@ -129,6 +136,32 @@ enum Slim {
     /// A part of the text of the page in the place that [`Item::bits`] says. Its first letters are in [`Item::key`], and
     /// zeros are after the last.
     Text([u8; Item::LETTERS - 8]),
+}
+
+/// What a place still needs on the card, in one byte, because there are a hundred: how strong it was, in dBm, and as a
+/// number over zero when it was there before.
+#[derive(Clone, Copy, PartialEq, Eq, Stays)]
+pub(crate) struct Due(i8);
+
+impl Due {
+    const NOTHING: Self = Self(0);
+    /// What was there is not there any more.
+    pub const GONE: Self = Self(i8::MAX);
+    const LEAST: i16 = -126;
+
+    fn heard(strength: Strength, is_new: bool) -> Self {
+        // A strength is in tenths.
+        let strength = (strength.0 / 10).clamp(Self::LEAST, -1) as i8;
+        Self(if is_new { strength } else { -strength })
+    }
+
+    pub const fn is_new(self) -> bool {
+        self.0 < 0
+    }
+
+    fn strength(self) -> Option<Strength> {
+        (self != Self::NOTHING && self != Self::GONE).then(|| Strength(-10 * i16::from(self.0.abs())))
+    }
 }
 
 /// One of the things that are held.
@@ -170,6 +203,7 @@ impl Item {
             protocol: None,
             times: 1,
             mark: Mark::new(tuning, moment.of),
+            due: Due::NOTHING,
         }
     }
 
@@ -199,7 +233,7 @@ impl Item {
         let first = first.iter().fold(0, |key, letter| key << 8 | u64::from(*letter));
         let mut last = [0; Self::LETTERS - 8];
         last.copy_from_slice(rest);
-        Self { key: first, bits: at as u8, slim: Slim::Text(last), ..self }
+        Self { key: first, bits: at as u8, slim: Slim::Text(last), due: Due::NOTHING, ..self }
     }
 
     /// Its letters, when it is a part of the text of this page.
@@ -226,6 +260,7 @@ impl Item {
         if let Some(before) = before {
             self.times = before.times.saturating_add(1);
             self.mark.0 |= before.mark.0 & Mark::SAVED;
+            self.due = before.due;
             if self.place().is_none() {
                 self.place = before.place;
             }
@@ -234,15 +269,22 @@ impl Item {
     }
 }
 
+/// As a call of its own it is written where it goes. Within [`Held::default`] it would be on the stack once more.
+#[inline(never)]
+fn nothing<T: Copy, const COUNT: usize>() -> [Option<T>; COUNT] {
+    [None; COUNT]
+}
+
 impl Default for Held {
     fn default() -> Self {
         Self {
-            items: [const { None }; _],
-            makers: [const { None }; _],
-            tunings: [const { None }; _],
+            items: nothing(),
+            makers: nothing(),
+            tunings: nothing(),
             own: None,
             bits: BinRaw::EMPTY,
             last: 0,
+            gone: [0; Rows::MOST.div_ceil(8)],
             is_on_card: false,
             gps_speed: None,
         }
@@ -333,6 +375,45 @@ impl Held {
         }
     }
 
+    /// The card has to know of it.
+    pub(crate) fn note(&mut self, at: u8, strength: Strength, is_again: bool) {
+        self.set_gone(at.into(), false);
+        if let Some(Some(item)) = self.items.get_mut(usize::from(at)) {
+            // It is new for as long as the card never had it.
+            item.due = Due::heard(strength, !is_again || item.due.is_new());
+        }
+    }
+
+    pub(crate) fn next_due(&self) -> Option<(u8, Due)> {
+        (0..Rows::MOST as u8).map(|at| (at, self.due(at))).find(|(_, due)| *due != Due::NOTHING)
+    }
+
+    fn due(&self, at: u8) -> Due {
+        let at = usize::from(at);
+        if self.gone.get(at / 8).is_some_and(|gone| gone & 1 << (at % 8) != 0) {
+            return Due::GONE;
+        }
+        self.items.get(at).copied().flatten().map_or(Due::NOTHING, |item| item.due)
+    }
+
+    fn set_gone(&mut self, at: usize, is_gone: bool) {
+        if let Some(gone) = self.gone.get_mut(at / 8) {
+            *gone = *gone & !(1 << (at % 8)) | u8::from(is_gone) << (at % 8);
+        }
+    }
+
+    pub(crate) fn settled(&mut self, at: u8) {
+        self.set_gone(at.into(), false);
+        if let Some(Some(item)) = self.items.get_mut(usize::from(at)) {
+            item.due = Due::NOTHING;
+        }
+    }
+
+    /// How strong it was, while the card does not know that yet.
+    pub(crate) fn strength(&self, at: u8) -> Option<Strength> {
+        self.due(at).strength()
+    }
+
     /// Forgets all that was heard, in its place, because all of it at once is too much for a stack.
     pub(crate) fn empty(&mut self) {
         self.items.fill(None);
@@ -340,6 +421,7 @@ impl Held {
         self.tunings.fill(None);
         self.own = None;
         self.bits = BinRaw::EMPTY;
+        self.gone.fill(0);
         (self.last, self.is_on_card) = (0, false);
     }
 
@@ -357,6 +439,7 @@ impl Held {
             |item: &Item| !item.is_text() && matches!(self.tunings.get(item.mark.tuning()), Some(Some((_, None))));
         let at = self.items.iter().position(|item| item.as_ref().is_some_and(is_own))?;
         self.free(at);
+        self.set_gone(at, true);
         Some(at as u8)
     }
 
@@ -490,6 +573,7 @@ impl Held {
         }
         let oldest = self.oldest(of)?;
         self.free(oldest);
+        self.set_gone(oldest, true);
         Some(oldest as u8)
     }
 
@@ -550,6 +634,7 @@ impl Held {
         let before = self.items.iter().position(|item| item.is_some_and(|item| item.is_bits()));
         if let Some(before) = before {
             self.items[before] = None;
+            self.set_gone(before, true);
             found(Found::Forgotten(before as u8));
         }
         let place = self.place(when_full, moment.of, found);
@@ -573,9 +658,10 @@ impl Held {
         };
         let gone = (0..self.items.len()).find(is_it)?;
         let other = self.items[gone].take()?;
+        self.set_gone(gone, true);
         let (old, new) = if other.when.0 < item.when.0 { (other, item) } else { (item, other) };
         let joined = new.after(Some(old));
-        self.items[into] = Some(Item { times: old.times.saturating_add(new.times), ..joined });
+        self.items[into] = Some(Item { times: old.times.saturating_add(new.times), due: item.due, ..joined });
         if usize::from(self.last) == gone {
             self.last = at;
         }
@@ -622,7 +708,7 @@ impl Held {
     fn slim(&mut self, extra: &Extra) -> Slim {
         match *extra {
             Extra::None => Slim::None,
-            Extra::Pace(pace) => Slim::Pace(pace),
+            Extra::Pace(Pace { pulse, guard }) => Slim::Pace(pulse.to_le_bytes(), guard),
             Extra::Maker(Maker { name, seed }) => {
                 let place = |name| self.makers.iter().position(|other| other.is_none_or(|other| other == name));
                 let at = name.and_then(|name| place(name).map(|at| (at, name)));
@@ -630,14 +716,14 @@ impl Held {
                     self.makers[at] = Some(name);
                 }
                 // Without room for the name, it is looked for again when somebody wants to know.
-                Slim::Maker(at.map(|(at, _)| at as u8), seed)
+                Slim::Maker(at.map(|(at, _)| at as u8), seed.map(u32::to_le_bytes))
             }
-            Extra::Seed(seed) => Slim::Seed(seed),
+            Extra::Seed(seed) => Slim::Seed(seed.map(u32::to_le_bytes)),
             Extra::Checksum(checksum) => Slim::Checksum(checksum),
-            Extra::More(more) => Slim::More(more),
+            Extra::More(more) => Slim::More(more.to_le_bytes()),
             Extra::FirstHalf(half) => Slim::FirstHalf(half.to_le_bytes()),
             Extra::Rest(rest) => Slim::Rest(rest.to_le_bytes()),
-            Extra::Held(held) => Slim::Held(held),
+            Extra::Held(held) => Slim::Held(held.to_le_bytes()),
             Extra::Long(long) => Slim::Long(long),
         }
     }
@@ -645,17 +731,17 @@ impl Held {
     fn extra(&self, slim: Slim) -> Extra {
         match slim {
             Slim::None => Extra::None,
-            Slim::Pace(pace) => Extra::Pace(pace),
+            Slim::Pace(pulse, guard) => Extra::Pace(Pace { pulse: u32::from_le_bytes(pulse), guard }),
             Slim::Maker(at, seed) => {
                 let name = at.and_then(|at| self.makers.get(usize::from(at)).copied().flatten());
-                Extra::Maker(Maker { name, seed })
+                Extra::Maker(Maker { name, seed: seed.map(u32::from_le_bytes) })
             }
-            Slim::Seed(seed) => Extra::Seed(seed),
+            Slim::Seed(seed) => Extra::Seed(seed.map(u32::from_le_bytes)),
             Slim::Checksum(checksum) => Extra::Checksum(checksum),
-            Slim::More(more) => Extra::More(more),
+            Slim::More(more) => Extra::More(u32::from_le_bytes(more)),
             Slim::FirstHalf(half) => Extra::FirstHalf(u64::from_le_bytes(half)),
             Slim::Rest(rest) => Extra::Rest(u64::from_le_bytes(rest)),
-            Slim::Held(held) => Extra::Held(held),
+            Slim::Held(held) => Extra::Held(u32::from_le_bytes(held)),
             Slim::Long(long) => Extra::Long(long),
             // A code has none of these.
             Slim::Weather(..) | Slim::Tire(_) | Slim::Page { .. } | Slim::Text(_) => Extra::None,

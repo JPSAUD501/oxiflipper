@@ -11,27 +11,10 @@ use oxiflipper_storage::Stamp;
 
 use super::air::{News, OnCard, There, tune};
 use super::{Trouble, card, place, read, secret};
-use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting, Stream};
+use crate::{Burst, Found, Gives, Hearing, Kind, Meaning, Opened, Setting};
 
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
-pub async fn follow(
-    from: &Stream,
-    gives: Gives,
-    files: &mut Files<'_>,
-    clock: &dyn Clock,
-    radio: &mut dyn Radio,
-    cipher: &mut dyn Cipher,
-    codes: &mut dyn Codes,
-    tell: &Tell<'_, Found>,
-) -> Result<(), Trouble> {
-    match from {
-        Stream::Air(setting) => air(setting, gives, files, clock, radio, cipher, codes, tell).await,
-        Stream::File(path) => file(path.as_str(), gives, files, cipher, codes, tell).await,
-    }
-}
-
-#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send`")]
-async fn air(
+#[allow(clippy::too_many_arguments, reason = "each is lent for itself, as in `send_file`")]
+pub async fn air(
     setting: &Setting,
     gives: Gives,
     files: &mut Files<'_>,
@@ -76,7 +59,7 @@ async fn air(
 }
 
 /// A recording as if it came now. First it says that there is one, of which nobody knows yet how long it is.
-async fn file(
+pub async fn file(
     path: &str,
     gives: Gives,
     files: &mut Files<'_>,
@@ -125,7 +108,7 @@ async fn file(
 /// Apart, so that the memory for the bits of an unknown signal is free again after it.
 async fn open(files: &mut Files<'_>, path: &str) -> Result<(Tuned, Place, oxiflipper_storage::File), Trouble> {
     let mut bits = BinRaw::EMPTY;
-    let (saved, file) = read(files, path, &mut bits).await?;
+    let (saved, file) = read(files, place(path)?, &mut bits).await?;
     match saved.signal {
         Signal::Raw(from) => Ok((saved.radio, from, file)),
         Signal::Code(_) | Signal::BinRaw => Err(Trouble::Invalid),

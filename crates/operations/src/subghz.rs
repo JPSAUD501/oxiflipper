@@ -9,7 +9,7 @@ use core::task::Poll;
 use oxiflipper_app::Needs;
 use oxiflipper_area_subghz::{
     Burst, Chosen, Fault, Found as Its, Gives, Held, How, Kind, Meaning, Modulation, Opened, Sending, Setting, Stream,
-    Tools, Watching, What, Which, Work, Wrong, facts, work,
+    Subghz, Tools, Watching, What, Which, Work, Wrong, does, facts, work,
 };
 use oxiflipper_cc1101::Frequency;
 use oxiflipper_chat::Trouble;
@@ -22,7 +22,7 @@ use oxiflipper_ports::codes::{Code, Extra, Fact, Key, Pace, Protocol};
 use oxiflipper_ports::{Antenna, Barred, Clock};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
-use oxiflipper_ui::{Ending, Language, Permit};
+use oxiflipper_ui::{Area as _, Ending, Language, Permit};
 
 use crate::{Doing, Found, Paper, Station, Takes, chat::Talk, keep, station::Came};
 
@@ -453,7 +453,11 @@ impl Doing<'_, Work> {
     pub async fn run(&self, tools: Tools<'_, Permit>, held: &mut Held) {
         let clock: &dyn Clock = tools.clock;
         self.go(clock, || async {
-            match work(&self.work, tools, held, self.stop(), &self.tell()).await {
+            // The last ones are those for programs, which say the most.
+            let Some(part) = (0..Subghz::PARTS).rev().find(|part| does(*part, &self.work)) else {
+                return Ending::Failed(ProblemCode::Unsupported);
+            };
+            match work(part, &self.work, tools, held, self.stop(), &self.tell()).await {
                 Ok(()) => Ending::Done,
                 Err(code) => Ending::Failed(code),
             }

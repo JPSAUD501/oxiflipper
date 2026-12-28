@@ -1,14 +1,14 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
 use core::iter;
+use core::num::NonZeroU32;
 
 use oxiflipper_app::Tell;
 use oxiflipper_gps::{Receiver, SPEEDS};
-use oxiflipper_ports::codes::Cipher;
-use oxiflipper_ports::{Barred, Clock, Files, Gps, Limits, Radio, Receiving, Region};
+use oxiflipper_ports::{Barred, Clock, Gps, Limits, Radio, Receiving, Region};
 
+use super::Trouble;
 use super::air::TENTH;
-use super::{Trouble, secrets};
 use crate::{Found, Held, Serial, Sky, Watching, Where};
 
 /// In milliseconds, as all here. A module speaks once a second, so a whole line of it comes in this time.
@@ -32,8 +32,8 @@ pub struct Watcher<'g> {
 
 impl<'g> Watcher<'g> {
     /// `known` is the speed that it had the last time.
-    pub fn new(gps: &'g mut dyn Gps, on: Serial, known: Option<u32>, now: u64) -> Self {
-        let speed = on.speed.or(known).unwrap_or(SPEEDS[0]);
+    pub fn new(gps: &'g mut dyn Gps, on: Serial, known: Option<NonZeroU32>, now: u64) -> Self {
+        let speed = on.speed.or(known.map(NonZeroU32::get)).unwrap_or(SPEEDS[0]);
         Self {
             gps: Receiving::new(gps, on.pins, speed),
             receiver: Receiver::new(),
@@ -50,8 +50,8 @@ impl<'g> Watcher<'g> {
     }
 
     /// The speed at which it is understood.
-    pub fn speed(&self, now: u64) -> Option<u32> {
-        self.is_heard(now).then_some(self.speed)
+    pub fn speed(&self, now: u64) -> Option<NonZeroU32> {
+        NonZeroU32::new(self.speed).filter(|_| self.is_heard(now))
     }
 
     fn is_heard(&self, now: u64) -> bool {
@@ -107,22 +107,15 @@ pub fn waits(region: &Region, radio: &dyn Radio) -> [u8; Region::BANDS] {
     })
 }
 
-/// Says how it goes with the GPS and the radio outside. A program also hears what else the radio needs.
-#[allow(clippy::too_many_arguments, reason = "each is a part of the device")]
+/// Says how it goes with the GPS and the radio outside.
 pub async fn watch(
     how: &Watching,
-    files: &mut Files<'_>,
     clock: &dyn Clock,
     radio: &mut dyn Radio,
     gps: &mut dyn Gps,
-    cipher: &mut dyn Cipher,
     held: &mut Held,
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
-    if how.seconds.is_some() {
-        tell.fact(Found::Region(radio.region())).await;
-        tell.fact(Found::Tables(secrets::tables(files, cipher).await)).await;
-    }
     let began = clock.now();
     let mut watcher = how.gps.map(|on| Watcher::new(gps, on, held.gps_speed, began));
     let mut had_module = None;
