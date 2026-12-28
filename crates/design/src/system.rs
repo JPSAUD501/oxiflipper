@@ -217,9 +217,10 @@ const TRACK: Drawing = drawing!("#####" "#...#" "#####");
 
 impl Lock<'_> {
     pub fn draw(&self, canvas: &mut Canvas<'_>) {
-        // Between the time and the words. Over a picture there is less, or the line around them leaves no room for the date.
-        let air = if self.behind.is_some() { 3 } else { 5 };
         let portrait = canvas.is_portrait();
+        // Between the time and the words. Over a picture there is less, or the line around them leaves no room for the date,
+        // and upright, or the dolphin lies on the time.
+        let air = if self.behind.is_some() || portrait { 3 } else { 5 };
         let whole = canvas.area();
         let mut area = whole;
         if self.status.is_some() {

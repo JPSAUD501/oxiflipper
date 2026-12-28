@@ -62,7 +62,7 @@ fn heard(at: u8, protocol: Option<Protocol>, tail: u16, strength: i16) -> Heard 
 fn sensed(mut area: Subghz) -> Subghz {
     let page = "Fogo no galpao 3, Rua das Flores 120";
     for (at, report) in [weather(), cold(), tire(), paged(page)].into_iter().enumerate() {
-        let maker = if let Report::Page(_) = report { Name::new(&page[..Name::LONGEST]) } else { None };
+        let maker = if let Report::Page(_) = report { Name::new(page[..Name::LONGEST].trim_end()) } else { None };
         let heard = Heard { gist: report.gist(), maker, ..heard(at as u8, None, 0, -520 - 90 * at as i16) };
         area.rows.hear(&heard, Of::Air);
     }

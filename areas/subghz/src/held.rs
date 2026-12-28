@@ -498,7 +498,7 @@ impl Held {
             (gist, code.maker().name.filter(|name| *name != Name::UNKNOWN))
         } else if let Some(report) = self.report(at.into()) {
             let text = if let Report::Page(page) = &report { page.text.as_str().trim_start() } else { "" };
-            let start = &text[..text.floor_char_boundary(Name::LONGEST)];
+            let start = text[..text.floor_char_boundary(Name::LONGEST)].trim_end();
             (report.gist(), Name::new(start).filter(|_| !start.is_empty()))
         } else {
             (Gist::Unknown { tail: self.tail_of_bits() }, None)

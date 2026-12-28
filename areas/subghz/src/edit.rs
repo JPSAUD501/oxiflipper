@@ -24,7 +24,7 @@ use crate::{
 const BUTTONS: Both = Both("Buttons", "Botões");
 const RENAME: Both = Both("Rename", "Renomear");
 const FAVORITE: Both = Both("Favorite", "Favorito");
-const MOVE_TO: Both = Both("Move to", "Levar para");
+const MOVE_TO: Both = Both("Move to", "Mover para");
 const WHERE: Both = Both("Where", "Onde");
 const NOW: Both = Both("Now", "Agora");
 const MOVES: Both = Both("Moves", "Anda");

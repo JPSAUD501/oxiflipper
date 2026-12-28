@@ -8,7 +8,7 @@ use crate::Tag;
 const READ_AGAIN: Both = Both("Read again", "Ler de novo");
 const RENAME: Both = Both("Rename", "Renomear");
 const FAVORITE: Both = Both("Favorite", "Favorito");
-const MOVE_TO: Both = Both("Move to", "Levar para");
+const MOVE_TO: Both = Both("Move to", "Mover para");
 const DELETE: Both = Both("Delete", "Apagar");
 
 /// Which menu of a thing.

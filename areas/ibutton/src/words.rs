@@ -39,7 +39,7 @@ pub(crate) const AGAIN: Both = Both("Read again", "Ler de novo");
 pub(crate) const NUMBER: Both = Both("Number", "Número");
 pub(crate) const RENAME: Both = Both("Rename", "Renomear");
 pub(crate) const FAVORITE: Both = Both("Favorite", "Favorito");
-pub(crate) const MOVE_TO: Both = Both("Move to", "Levar para");
+pub(crate) const MOVE_TO: Both = Both("Move to", "Mover para");
 pub(crate) const DELETE: Both = Both("Delete", "Apagar");
 
 pub(crate) const SAVE_AS: Both = Both("Save as", "Salvar como");
