@@ -14,6 +14,7 @@ pub mod cipher;
 pub mod clock;
 pub mod coil;
 pub mod contact;
+pub mod curve;
 pub mod device;
 #[expect(dead_code, reason = "nobody starts it yet")]
 pub mod disk;
@@ -22,7 +23,6 @@ pub mod emitter;
 pub mod files;
 pub mod gps;
 pub mod key_cable;
-pub mod key_chip;
 pub mod key_pins;
 pub mod keyboard;
 pub mod links;

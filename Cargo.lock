@@ -2959,12 +2959,14 @@ name = "oxiflipper-firmware-modules"
 version = "0.1.0"
 dependencies = [
  "embassy-futures",
+ "oxiflipper-area-login",
  "oxiflipper-badusb",
  "oxiflipper-design",
  "oxiflipper-files",
  "oxiflipper-infrared",
  "oxiflipper-ports",
  "oxiflipper-signal",
+ "oxiflipper-u2f",
  "oxiflipper-ui",
 ]
 

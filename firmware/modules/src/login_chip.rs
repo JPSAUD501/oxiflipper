@@ -1,40 +1,49 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! What the security key needs of the chip: random numbers, the keys that nobody can read, and signatures.
-
-use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_area_login::job::KeyChip;
-use oxiflipper_ports::{KeySlot, Keys, NoCipher, Permit, Random};
+use oxiflipper_ports::{Clock, KeySlot, Keys, NoCipher, Permit, Random};
 use oxiflipper_u2f::{Chip, ChipFault, Slot};
 
-use crate::curve::PrivateKey;
+use crate::Begun;
 
-/// What was drawn ahead is full again after some milliseconds, unless the second core has the part that draws.
-const NUMBERS_WITHIN: Duration = Duration::from_secs(1);
-const LOOK_EVERY: Duration = Duration::from_millis(5);
+/// The curve P-256, whose code and table stay in the flash. It gives way to the other tasks again and again, so the firmware
+/// begins it in memory of its own, and a part only asks whether it is over.
+///
+/// What each gives is what [`Chip`] says of the one with its name.
+pub trait Curve {
+    fn public_key<'t>(&'t mut self, private: &'t [u8; 32]) -> Begun<'t, Result<[u8; 64], ChipFault>>;
 
-/// It never fills a slot. That is done once in the life of a device, and only when the person said yes.
-pub struct LoginChip<'p> {
-    keys: Keys<'p>,
-    random: &'p dyn Random,
+    fn sign<'t>(
+        &'t mut self,
+        private: &'t [u8; 32],
+        digest: &'t [u8; 32],
+        number: &'t [u8; 32],
+    ) -> Begun<'t, Result<Option<[u8; 64]>, ChipFault>>;
 }
 
-impl<'p> LoginChip<'p> {
-    pub const fn new(keys: Keys<'p>, random: &'p dyn Random) -> Self {
-        Self { keys, random }
-    }
+/// What was drawn ahead is full again after some milliseconds, unless the second core has the part that draws. Both are in
+/// milliseconds.
+const NUMBERS_WITHIN: u64 = 1_000;
+const LOOK_EVERY: u64 = 5;
+
+/// What the security key needs of the chip, over the ports: random numbers, the keys that nobody can read, and signatures.
+///
+/// It never fills a slot. That is done once in the life of a device, and only when the person said yes.
+pub struct LoginChip<'p> {
+    pub keys: Keys<'p>,
+    pub random: &'p dyn Random,
+    pub clock: &'p dyn Clock,
+    pub curve: &'p mut dyn Curve,
 }
 
 impl Chip for LoginChip<'_> {
     async fn random(&mut self, into: &mut [u8]) -> Result<(), ChipFault> {
-        let end = Instant::now() + NUMBERS_WITHIN;
-        while self.random.fill(into).is_err() {
-            if Instant::now() >= end {
-                return Err(ChipFault::Failed);
+        let drawing = async || {
+            while self.random.fill(into).is_err() {
+                self.clock.sleep(LOOK_EVERY).await;
             }
-            Timer::after(LOOK_EVERY).await;
-        }
-        Ok(())
+        };
+        self.clock.within(NUMBERS_WITHIN, drawing).await.ok_or(ChipFault::Failed)
     }
 
     async fn encrypt(&mut self, slot: Slot, iv: &[u8; 16], data: &mut [u8]) -> Result<(), ChipFault> {
@@ -48,8 +57,7 @@ impl Chip for LoginChip<'_> {
     }
 
     async fn public_key(&mut self, private: &[u8; 32]) -> Result<[u8; 64], ChipFault> {
-        let key = PrivateKey::new(private).ok_or(ChipFault::Failed)?;
-        Ok(key.public_key().await)
+        self.curve.public_key(private).await
     }
 
     async fn sign(
@@ -58,8 +66,7 @@ impl Chip for LoginChip<'_> {
         digest: &[u8; 32],
         number: &[u8; 32],
     ) -> Result<Option<[u8; 64]>, ChipFault> {
-        let key = PrivateKey::new(private).ok_or(ChipFault::Failed)?;
-        Ok(key.sign(digest, number).await)
+        self.curve.sign(private, digest, number).await
     }
 }
 

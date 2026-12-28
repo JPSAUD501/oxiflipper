@@ -25,12 +25,14 @@ doctest = false
 
 [dependencies]
 embassy-futures.workspace = true
+oxiflipper-area-login = { path = "../../areas/login" }
 oxiflipper-badusb = { path = "../../protocols/badusb" }
 oxiflipper-design.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-infrared = { path = "../../protocols/infrared" }
 oxiflipper-ports.workspace = true
 oxiflipper-signal.workspace = true
+oxiflipper-u2f = { path = "../../protocols/u2f" }
 oxiflipper-ui.workspace = true
 
 [lints]

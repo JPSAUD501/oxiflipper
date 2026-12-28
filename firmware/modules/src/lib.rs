@@ -14,7 +14,9 @@ pub mod door;
 pub mod entry;
 pub mod infrared;
 mod key_pins;
+mod login_chip;
 pub mod ports;
 
 pub use begun::Begun;
 pub use key_pins::KeyPins;
+pub use login_chip::{Curve, LoginChip};
