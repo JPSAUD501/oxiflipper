@@ -1,8 +1,12 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use oxiflipper_files::{Error, Part};
 use oxiflipper_signal::{Encoder, Pulse};
 
-use crate::{Code, Fact, Key, MakerKey, New, Owner, Press, Refused, Remote, Secret, Selection, Sending};
+use crate::{
+    BinRaw, BinRawFinder, Cipher, Code, Fact, Key, MakerKey, New, Owner, Press, Refused, Remote, Saved, Secret,
+    SecretReader, Secrets, Selection, Sending, Settings, SettingsReader, Strength, SubReader,
+};
 
 /// After a silence as long as this one, in microseconds, whoever listens calls [`Codes::silence`]. No code has a longer
 /// one inside, and upstream has nothing like it.
@@ -65,6 +69,32 @@ pub trait Codes {
 
     /// Says the same from its start. These remotes have no short way to say that a button is still held.
     fn again(&mut self);
+
+    /// As [`SubReader::read`]. Most works open a file, and what reads it is as large as a few protocols, so it is here for
+    /// the same reason as they are.
+    fn read(&self, reader: &mut SubReader<'_>, part: &Part<'_>) -> Result<bool, Error>;
+
+    /// As [`SubReader::finish`].
+    fn finish(&self, reader: SubReader<'_>) -> Result<Saved, Error>;
+
+    /// As [`SecretReader::read`].
+    fn read_secret(
+        &self,
+        reader: &mut SecretReader,
+        part: &Part<'_>,
+        cipher: &mut dyn Cipher,
+    ) -> Result<Option<Secrets>, Error>;
+
+    /// As [`SettingsReader::read`], with room for one preset at a time.
+    fn read_settings(
+        &self,
+        reader: &mut SettingsReader,
+        part: &Part<'_>,
+        settings: &mut Settings<32, 1>,
+    ) -> Result<(), Error>;
+
+    /// As [`BinRawFinder::hear`]. All that listens looks for them.
+    fn find_bits(&self, finder: &mut BinRawFinder<'_>, strength: Strength, found: &mut BinRaw) -> bool;
 }
 
 /// The pulses of what somebody is ready to say, for whoever sends them.

@@ -49,6 +49,8 @@ pub const fn icon_names(icon: Icon) -> &'static [&'static str] {
         Icon::Remote => &["Oxi/Remote", "Archive/ir_10px"],
         Icon::Tv => &["Oxi/Tv"],
         Icon::Air => &["Oxi/Air"],
+        Icon::Fan => &["Oxi/Fan"],
+        Icon::Projector => &["Oxi/Projector"],
         Icon::Light => &["Oxi/Light"],
         Icon::Card => &["Oxi/Card", "Archive/Nfc_10px"],
         Icon::Badge => &["Oxi/Badge"],

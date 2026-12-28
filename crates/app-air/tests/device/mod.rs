@@ -136,7 +136,7 @@ impl Radio for Chip {
     }
 
     fn listen(&mut self) -> (&mut dyn Ear, &mut dyn Meter) {
-        (&mut self.bench.device.ear, &mut self.meter)
+        (&mut self.bench.device.radio.ear, &mut self.meter)
     }
 
     fn has_module(&mut self) -> bool {
@@ -144,7 +144,7 @@ impl Radio for Chip {
     }
 
     fn emitter(&mut self) -> &mut dyn Emitter {
-        &mut self.bench.device.emitter
+        &mut self.bench.device.radio.emitter
     }
 }
 
@@ -194,13 +194,17 @@ impl World {
         clock.sleep(milliseconds).await;
     }
 
+    /// What went out by the radio and by the light. No test uses both.
     pub fn plays(&self) -> Vec<Play> {
-        self.device().emitter.plays()
+        let Device { emitter, radio, .. } = self.device();
+        [radio.emitter.plays(), emitter.plays()].concat()
     }
 
     /// Whether anything that the app began is still on.
     pub fn is_at_rest(&self) -> bool {
-        !self.device().emitter.is_sending() && !self.device().ear.is_listening()
+        let Device { emitter, ear, radio, .. } = self.device();
+        let is_sending = emitter.is_sending() || radio.emitter.is_sending();
+        !is_sending && !ear.is_listening() && !radio.ear.is_listening()
     }
 
     /// The app is there, does `script`, and stays. `person` moves the time and touches things meanwhile.

@@ -13,7 +13,7 @@ use embassy_futures::{
     select::{Either, select},
 };
 use oxiflipper_firmware_modules::{
-    Lent, LentContacts, LentTests,
+    Lent, LentTests,
     commands::{self as modules, Serves, Visit},
 };
 use oxiflipper_modules::Refusal;
@@ -37,15 +37,14 @@ use crate::{
         coil::{self, RfidCoil},
         contact::IButton,
         ear::InfraredEar,
-        emitter::{self, Lamp},
+        emitter::{self, Lamp, ModulePin},
         files::{self, OwnDesk},
+        key_pins::KeyPins,
         near,
         pins::Kept,
         power::Given,
         store::Store,
         tester::{Tester, Testing},
-        touch::Touch,
-        waits::{Place, size_of_wait},
         wires::{self, TwoWires},
     },
     power,
@@ -53,6 +52,7 @@ use crate::{
     shared::Shared,
     signals::{Dma, Ear, Lane, Rings, ibutton::Wire},
     speaker::Tones,
+    wait_room::{self, WaitRoom},
 };
 
 /// How many places the [`Rings`] of a receiver have. A signal of infrared with the shortest pulses, which are of 50 us,
@@ -88,8 +88,8 @@ pub struct Code {
 
 #[embassy_executor::task(name = "commands")]
 pub async fn run(code: Code, mut drivers: Drivers) {
-    let brings = async |wanted| match Place::<ROOM>::new(code.arena) {
-        Some(mut place) => place.begin(|| bring((code, &mut drivers), wanted)).await,
+    let brings = async |wanted| match WaitRoom::<ROOM>::new(code.arena) {
+        Some(mut room) => room.begin(|| bring((code, &mut drivers), wanted)).await,
         None => Absent::NoRoom,
     };
     code.calls.keep(brings).await
@@ -108,7 +108,7 @@ pub async fn keep_pins(calls: &'static Calls, shared: &'static Shared) {
 }
 
 /// What the drivers and the wait for the card take. Most of the time no command runs, so nobody keeps it for them.
-const ROOM: usize = size_of_wait(bring);
+const ROOM: usize = wait_room::size(bring);
 
 async fn bring((code, drivers): (Code, &mut Drivers), wanted: Wanted) -> Absent {
     // Nothing begins once the device ends, and the end waits for what goes on.
@@ -220,8 +220,8 @@ where
         Light::Inside => Lamp::Inside,
         Light::Module => Lamp::Module,
     };
-    let inside = &mut bench.infrared_out;
-    let mut emitter = emitter::InfraredLight::new(bench.timer_1.reborrow(), inside, None, &lane, &lamp);
+    let (inside, pin) = (&mut bench.infrared_out, ModulePin::Kept(&kept));
+    let mut emitter = emitter::InfraredLight::new(bench.timer_1.reborrow(), inside, pin, &lane, &lamp);
     let mut power = Given::to_person(shared);
     let light = InfraredLight { ear: &mut ear, emitter: &mut emitter, light: &light, power: &mut power };
     let drivers = InfraredDrivers { card, light: Some(light), pins: &mut &kept, clock: &Ticking };
@@ -278,9 +278,9 @@ async fn ibutton(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent {
         alarm: &mut bench.timer_1_round,
         pull: bench.nfc_or_rfid.reborrow(),
     };
-    let Some(mut touch) = Touch::new(IButton::new(wire, ear), code.arena) else { return Absent::NoRoom };
+    let Some(mut pins) = KeyPins::new(IButton::new(wire, ear), code.arena) else { return Absent::NoRoom };
     let mut power = Given::to_person(drivers.shared);
-    let (card, contact) = (drivers.desk.card(), &mut LentContacts(&mut touch));
+    let (card, contact) = (drivers.desk.card(), &mut (&mut pins as &mut dyn oxiflipper_firmware_modules::KeyPins));
     code.serve::<modules::Ibutton>(Some(ContactsDrivers { card, contact, power: &mut power, clock: &Ticking })).await
 }
 

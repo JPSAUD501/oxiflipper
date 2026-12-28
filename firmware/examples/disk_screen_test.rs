@@ -433,7 +433,7 @@ async fn in_front(bench: &Bench, mut desk: OwnDesk, disk: &OwnDisk) {
         let Some((place, Held::Files(mut held))) = task.held else { defmt::panic!("it is of the files") };
         let tell = running.tell();
         let (clock, stop, tell) = (&Ticking, running.stop(), &tell);
-        let worker = Worker { card, images: &images, clock, stop, tell };
+        let worker = Worker { card, images: Some(&images), clock, stop, tell };
         let lends = Lends { clock, stop, tell, disk };
         let (work, permit) = (&task.work, task.permit.as_ref());
         let does = async {

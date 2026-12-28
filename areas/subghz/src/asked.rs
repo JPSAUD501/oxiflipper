@@ -24,7 +24,7 @@ use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, Wrong,
 use crate::{
     Brand, Celsius, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Meaning, Model,
     Modulation, Module, Numbers, Of, Opened, Options, Origin, Page, Place, Problem, Radio, Repeats, Report, Reports,
-    STAY, Screen, Sheet, Sky, Strongest, Subghz, Way, What, WhenFull, Where, Which, Why, Work,
+    Screen, Sheet, Sky, Strongest, Subghz, Way, What, WhenFull, Where, Which, Why, Work,
     finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson},
@@ -135,7 +135,7 @@ impl Subghz {
                 self.listen_for_one(request.frequency, request.modulation, false, request.takes_sensors)?;
                 (Asked::Listen, "")
             }
-            Request::SubghzKeep(request) if const { has::<C>(Group::ToHear) } && request.from.is_empty() => {
+            Request::SubghzKeep(request) if const { has::<C>(Group::ToKeep) } && request.from.is_empty() => {
                 if request.which != 0 {
                     return Err(Wrong::value("which"));
                 }
@@ -143,7 +143,7 @@ impl Subghz {
                 self.listen_for_one(frequency, modulation, takes_unknown, takes_sensors)?;
                 (Asked::Keep { which: 0 }, request.path)
             }
-            Request::SubghzKeep(request) if const { has::<C>(Group::ToDecode) } && !request.from.is_empty() => {
+            Request::SubghzKeep(request) if const { has::<C>(Group::ToTake) } && !request.from.is_empty() => {
                 let SubghzKeep { frequency, modulation, takes_unknown, takes_sensors, .. } = *request;
                 if frequency != 0 || !modulation.is_empty() || takes_unknown || takes_sensors {
                     return Err(Wrong::value("from"));
@@ -162,15 +162,15 @@ impl Subghz {
                 self.radio.moves = CounterMoves::By(0);
                 (Asked::Tell { times: times.max(1) }, "")
             }
-            Request::SubghzFacts(request) if const { has::<C>(Group::ToSend) } => (Asked::Facts, request.path),
+            Request::SubghzFacts(request) if const { has::<C>(Group::ToRead) } => (Asked::Facts, request.path),
             Request::SubghzDecode(request) if const { has::<C>(Group::ToDecode) } => {
                 (Asked::Decode { which: u8::try_from(request.which).unwrap_or(u8::MAX) }, request.path)
             }
-            Request::SubghzSave(request) if const { has::<C>(Group::ToDecode) } => {
+            Request::SubghzSave(request) if const { has::<C>(Group::ToSave) } => {
                 self.opened = Some(described(request)?);
                 (Asked::Save, request.path)
             }
-            Request::SubghzRecord(request) if const { has::<C>(Group::ToHear) } => {
+            Request::SubghzRecord(request) if const { has::<C>(Group::ToRecord) } => {
                 let seconds = request.seconds;
                 if !(1..=LONGEST).contains(&seconds) {
                     return Err(Wrong::value("seconds"));
@@ -179,7 +179,7 @@ impl Subghz {
                 self.radio.above = None;
                 (Asked::Record { seconds }, request.path)
             }
-            Request::SubghzEdit(request) if const { has::<C>(Group::ToSend) } => {
+            Request::SubghzEdit(request) if const { has::<C>(Group::ToEdit) } => {
                 self.sheet = Sheet::Changes(changes(request)?);
                 (Asked::Edit, request.path)
             }
@@ -229,7 +229,7 @@ impl Subghz {
                 (watching.looks_outside, watching.seconds) = (true, Some(LOOKS));
                 (Asked::Status, "")
             }
-            Request::SubghzKinds(request) if const { has::<C>(Group::ToMake) } => {
+            Request::SubghzKinds(request) if const { has::<C>(Group::ToTeach) } => {
                 let brand = match request.maker {
                     "" => None,
                     name => Some(Brand::named(name).ok_or(ProblemCode::NotFound)?),
@@ -249,7 +249,7 @@ impl Subghz {
                 self.sheet = Sheet::New { given, free: None };
                 (Asked::Create { model, is_numbered: request.is_numbered }, request.path)
             }
-            Request::SubghzSteps(request) if const { has::<C>(Group::ToMake) } => {
+            Request::SubghzSteps(request) if const { has::<C>(Group::ToTeach) } => {
                 let way = match request.way {
                     "" => None,
                     name => Some(Course::way_named(name).ok_or(Wrong::value("way"))?),
@@ -257,7 +257,7 @@ impl Subghz {
                 (Asked::Steps { way }, request.path)
             }
             Request::SubghzRegion if const { has::<C>(Group::ToLook) } => (Asked::Region, ""),
-            Request::SubghzEncrypt(request) if const { has::<C>(Group::ToDecode) } => {
+            Request::SubghzEncrypt(request) if const { has::<C>(Group::ToEncrypt) } => {
                 let start = match request.iv {
                     [] => None,
                     all => Some(all.try_into().map_err(|_| Wrong::value("iv"))?),
@@ -313,18 +313,18 @@ impl Subghz {
                 Work::Send(self.sending(What::File(path), self.which, how))
             }
             Asked::Listen if const { has::<C>(Group::ToHear) } => Work::Listen(self.radio.listening),
-            Asked::Facts if const { has::<C>(Group::ToSend) } => Work::Open { what: What::File(path) },
+            Asked::Facts if const { has::<C>(Group::ToRead) } => Work::Open { what: What::File(path) },
             Asked::Decode { which } if const { has::<C>(Group::ToDecode) } => {
                 Work::Decode { what: What::File(path), opens: Some(which) }
             }
-            Asked::Save if const { has::<C>(Group::ToDecode) } => match self.opened.as_ref()? {
+            Asked::Save if const { has::<C>(Group::ToSave) } => match self.opened.as_ref()? {
                 Opened { frequency, modulation: Some(modulation), kind: Kind::Code { code, .. }, .. } => {
                     let radio = Tuned { frequency: *frequency, preset: modulation.preset(), position: None };
                     Work::Make { path, radio, code: *code }
                 }
                 _ => return None,
             },
-            Asked::Keep { which } if const { any::<C>(&[Group::ToHear, Group::ToDecode]) } => {
+            Asked::Keep { which } if const { any::<C>(&[Group::ToKeep, Group::ToTake]) } => {
                 let from = match &self.sheet {
                     Sheet::Tape(path) => Origin::Recording { path: path.clone(), which },
                     _ => Origin::Air(self.radio.listening),
@@ -338,10 +338,10 @@ impl Subghz {
                 }
                 _ => return None,
             },
-            Asked::Record { seconds } if const { has::<C>(Group::ToHear) } => {
+            Asked::Record { seconds } if const { has::<C>(Group::ToRecord) } => {
                 Work::RecordTo { how: self.radio.recording(None), path, seconds }
             }
-            Asked::Edit if const { has::<C>(Group::ToSend) } => match &self.sheet {
+            Asked::Edit if const { has::<C>(Group::ToEdit) } => match &self.sheet {
                 Sheet::Changes(to) => Work::Change { path, to: *to },
                 _ => return None,
             },
@@ -350,14 +350,14 @@ impl Subghz {
             Asked::Find if const { has::<C>(Group::ToLook) } => Work::Find(self.radio.finding),
             Asked::Repeat if const { has::<C>(Group::ToLook) } => Work::Repeat(self.radio.repeating()),
             Asked::Status if const { has::<C>(Group::ToLook) } => Work::Watch(self.radio.watching),
-            Asked::Kinds(brand) if const { has::<C>(Group::ToMake) } => Work::LookForKeys(brand),
+            Asked::Kinds(brand) if const { has::<C>(Group::ToTeach) } => Work::LookForKeys(brand),
             Asked::Create { model, is_numbered } if const { has::<C>(Group::ToMake) } => match &self.sheet {
                 Sheet::New { given, .. } => Work::Create { path, model, given: *given, is_numbered },
                 _ => return None,
             },
-            Asked::Steps { .. } if const { has::<C>(Group::ToMake) } => Work::Open { what: What::File(path) },
+            Asked::Steps { .. } if const { has::<C>(Group::ToTeach) } => Work::Open { what: What::File(path) },
             Asked::Region if const { has::<C>(Group::ToLook) } => Work::ReadRegion,
-            Asked::Encrypt { is_numbered } if const { has::<C>(Group::ToDecode) } => match &self.sheet {
+            Asked::Encrypt { is_numbered } if const { has::<C>(Group::ToEncrypt) } => match &self.sheet {
                 Sheet::Plain { from, start, .. } => {
                     Work::Encrypt { path, from: from.clone(), start: *start, is_numbered }
                 }
@@ -421,10 +421,10 @@ impl Subghz {
                 self.path = free.take().unwrap_or_else(|| self.path.clone());
                 self.sheet = self.lesson(None);
             }
-            (Asked::Encrypt { .. }, Sheet::Plain { free, .. }) if const { has::<C>(Group::ToDecode) } => {
+            (Asked::Encrypt { .. }, Sheet::Plain { free, .. }) if const { has::<C>(Group::ToEncrypt) } => {
                 self.path = free.take().unwrap_or_else(|| self.path.clone());
             }
-            (Asked::Steps { way }, _) if const { has::<C>(Group::ToMake) } => self.sheet = self.lesson(way),
+            (Asked::Steps { way }, _) if const { has::<C>(Group::ToTeach) } => self.sheet = self.lesson(way),
             (Asked::Find, _) if const { has::<C>(Group::ToLook) } => {
                 // The time was up while somebody was still at it.
                 let is_new = |now: &Strongest| self.finder.finds().next().is_none_or(|last| last.hertz != now.hertz);
@@ -470,7 +470,7 @@ impl Subghz {
             let missing = (0..brand.models().len() as u32).filter(|at| known & 1 << at == 0);
             self.sheet = Sheet::Missing(missing.map(|row| SubghzMissing { row }).collect());
         }
-        STAY
+        Change::Stay.into()
     }
 
     /// When nothing was made because something has that name, a program gets the one that is free.
@@ -497,26 +497,34 @@ impl Subghz {
 
     pub(crate) fn answer<C: Cut>(&self, asked: Asked) -> JobFound<'_> {
         match asked {
-            Asked::Send { .. } => JobFound::SignalSend(SignalSendResult { sent: self.sent }),
-            Asked::Tell { .. } => JobFound::SubghzSend(SubghzSendResult { sent: self.sent }),
-            Asked::Keep { .. } => {
+            Asked::Send { .. } if const { has::<C>(Group::ToSend) } => {
+                JobFound::SignalSend(SignalSendResult { sent: self.sent })
+            }
+            Asked::Tell { .. } if const { has::<C>(Group::ToSend) } => {
+                JobFound::SubghzSend(SubghzSendResult { sent: self.sent })
+            }
+            Asked::Keep { .. } if const { any::<C>(&[Group::ToKeep, Group::ToTake]) } => {
                 JobFound::SubghzKeep(SubghzKeepResult { signal: self.signal(), report: self.report() })
             }
-            Asked::Listen => {
+            Asked::Listen if const { has::<C>(Group::ToHear) } => {
                 JobFound::SubghzListen(SubghzListenResult { signal: self.signal(), report: self.report() })
             }
-            Asked::Facts => JobFound::SubghzFacts(SubghzFactsResult { signal: self.signal(), report: self.report() }),
-            Asked::Decode { .. } => {
+            Asked::Facts if const { has::<C>(Group::ToRead) } => {
+                JobFound::SubghzFacts(SubghzFactsResult { signal: self.signal(), report: self.report() })
+            }
+            Asked::Decode { .. } if const { has::<C>(Group::ToDecode) } => {
                 let count = self.rows.count(Of::Recording) as u32;
                 JobFound::SubghzDecode(SubghzDecodeResult { count, signal: self.signal(), report: self.report() })
             }
-            Asked::Save => JobFound::SubghzSave,
-            Asked::Record { .. } => JobFound::SubghzRecord(SubghzRecordResult {
+            Asked::Save if const { has::<C>(Group::ToSave) } => JobFound::SubghzSave,
+            Asked::Record { .. } if const { has::<C>(Group::ToRecord) } => JobFound::SubghzRecord(SubghzRecordResult {
                 milliseconds: self.samples.tenths.saturating_mul(100),
                 is_cut: self.samples.is_cut,
             }),
-            Asked::Edit => JobFound::SubghzEdit(SubghzEditResult { signal: self.signal() }),
-            Asked::Frequencies(_) => {
+            Asked::Edit if const { has::<C>(Group::ToEdit) } => {
+                JobFound::SubghzEdit(SubghzEditResult { signal: self.signal() })
+            }
+            Asked::Frequencies(_) if const { has::<C>(Group::ToLook) } => {
                 let lists = self.sheet.lists();
                 JobFound::SubghzFrequencies(SubghzFrequenciesResult {
                     mine: lists.map_or(&[], |lists| lists.all(List::Mine)),
@@ -524,7 +532,7 @@ impl Subghz {
                     has_ours: lists.is_none_or(|lists| lists.has_ours),
                 })
             }
-            Asked::Find => {
+            Asked::Find if const { has::<C>(Group::ToLook) } => {
                 let found = if let Sheet::Finds(finds) = &self.sheet { finds.all() } else { &[] };
                 let last = found.first();
                 JobFound::SubghzFind(SubghzFindResult {
@@ -533,12 +541,14 @@ impl Subghz {
                     found,
                 })
             }
-            Asked::Repeat => JobFound::SubghzRepeat(SubghzRepeatResult { sent: self.sent }),
-            Asked::Status => JobFound::SubghzStatus(self.status()),
-            Asked::Kinds(None) if const { has::<C>(Group::ToMake) } => {
+            Asked::Repeat if const { has::<C>(Group::ToLook) } => {
+                JobFound::SubghzRepeat(SubghzRepeatResult { sent: self.sent })
+            }
+            Asked::Status if const { has::<C>(Group::ToLook) } => JobFound::SubghzStatus(self.status()),
+            Asked::Kinds(None) if const { has::<C>(Group::ToTeach) } => {
                 JobFound::SubghzKinds(SubghzKindsResult::Makers(SubghzMakers { makers: Brand::TOLD }))
             }
-            Asked::Kinds(Some(brand)) if const { has::<C>(Group::ToMake) } => {
+            Asked::Kinds(Some(brand)) if const { has::<C>(Group::ToTeach) } => {
                 let missing = if let Sheet::Missing(missing) = &self.sheet { missing.all() } else { &[] };
                 let kinds = brand.told();
                 JobFound::SubghzKinds(SubghzKindsResult::OfMaker(SubghzMakerKinds { kinds, missing }))
@@ -547,19 +557,21 @@ impl Subghz {
                 let (path, signal, lesson) = (self.path.as_str(), self.signal(), self.told_lesson());
                 JobFound::SubghzCreate(SubghzCreateResult { path, signal, lesson })
             }
-            Asked::Steps { .. } if const { has::<C>(Group::ToMake) } => {
+            Asked::Steps { .. } if const { has::<C>(Group::ToTeach) } => {
                 JobFound::SubghzSteps(SubghzStepsResult { lesson: self.told_lesson() })
             }
-            Asked::Region => {
+            Asked::Region if const { has::<C>(Group::ToLook) } => {
                 let (country, bands) = match &self.sheet {
                     Sheet::Bands { country, bands } => (str::from_utf8(country).unwrap_or(""), bands.all()),
                     _ => ("", &[][..]),
                 };
                 JobFound::SubghzRegion(SubghzRegionResult { country, limits: self.limits(), bands })
             }
-            Asked::Encrypt { .. } => JobFound::SubghzEncrypt(SubghzEncryptResult { path: self.path.as_str() }),
+            Asked::Encrypt { .. } if const { has::<C>(Group::ToEncrypt) } => {
+                JobFound::SubghzEncrypt(SubghzEncryptResult { path: self.path.as_str() })
+            }
             // Another part does it.
-            Asked::Kinds(_) | Asked::Create { .. } | Asked::Steps { .. } => JobFound::Unknown,
+            _ => JobFound::Unknown,
         }
     }
 

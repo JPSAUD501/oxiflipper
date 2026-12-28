@@ -12,8 +12,8 @@ use crate::{
     Infrared, Options, Reason, Trouble,
     act::Offer,
     button::{Kind, Reader},
-    keys::{Keys, Purpose},
-    screen::{Asked, Goal, Heading, Naming, Screen, Source, Write},
+    keys::{Keys, Purpose, Slot},
+    screen::{Again, Asked, Goal, Heading, Naming, Screen, Source, Write},
     words,
 };
 
@@ -64,7 +64,7 @@ impl Infrared {
                 to.view(name, &View::new(Name(title.as_str()), Content::Loading(sight.say(words))));
             }
             Screen::Problem { heading, trouble, again, .. } => {
-                self.see_problem(heading, *trouble, again.is_some(), to, sight);
+                self.see_problem(heading, *trouble, again.as_ref(), to, sight);
             }
             Screen::Why { trouble, scroll, .. } => {
                 let title = self.title(sight.language());
@@ -103,15 +103,18 @@ impl Infrared {
         let save = if is_saved { save.commits() } else { save };
         let row = |at: usize, show: Give<'_>| {
             let name = match (self.offer(what, at), what, &self.keys) {
-                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => learned.say_new(own, reader(sight)),
+                (Some(Offer::Own), Naming::New(own), Keys::Learned(learned)) => {
+                    learned.say(Slot::More(own), reader(sight))
+                }
                 (Some(Offer::Button(button)), ..) => button.say(reader(sight)),
                 (Some(Offer::Climate(climate)), ..) => climate.say(reader(sight)),
+                (Some(Offer::NoName), ..) => return show(Row::new(sight.say(words::NO_NAME), save)),
                 _ => {
                     let open = Action::press(sight.say(common::OPEN));
                     return show(Row::new(sight.say(words::TYPE_IT), open).icon(Icon::Keyboard));
                 }
             };
-            show(Row::new(Name(name.as_str()), save).icon(Icon::Remote));
+            show(Row::new(Name(name.as_str()), save));
         };
         let title = if is_saved { words::RENAME } else { words::WHICH_BUTTON };
         let list = list(self.offer_count(what), selected, &row);
@@ -159,9 +162,7 @@ impl Infrared {
         let row = |at: usize, show: Give<'_>| {
             let name = offers().nth(at);
             show(match &name {
-                Some(name) => {
-                    Row::new(Name(name.as_str()), Action::press(sight.say(words::SAVE)).commits()).icon(Icon::Remote)
-                }
+                Some(name) => Row::new(Name(name.as_str()), Action::press(sight.say(words::SAVE)).commits()),
                 None => {
                     Row::new(sight.say(words::TYPE_IT), Action::press(sight.say(common::OPEN))).icon(Icon::Keyboard)
                 }
@@ -170,8 +171,16 @@ impl Infrared {
         to.view("name", &View::new(title, Content::List(list(offers().count() + 1, selected, &row))));
     }
 
-    fn see_problem(&self, heading: &Heading, trouble: Trouble, is_again: bool, to: &mut Shown<'_>, sight: &See<'_>) {
+    fn see_problem(
+        &self,
+        heading: &Heading,
+        trouble: Trouble,
+        again: Option<&Again>,
+        to: &mut Shown<'_>,
+        sight: &See<'_>,
+    ) {
         let is_missing = self.is_library_missing();
+        let is_damaged = matches!(heading, Heading::Damaged(_));
         let (title, heading) = match heading {
             Heading::Words(words) => (self.title(sight.language()), Line::of(words.of(sight.language()))),
             Heading::Damaged(at) => {
@@ -184,26 +193,33 @@ impl Infrared {
                 (self.keys.say(at, reader(sight)), heading)
             }
         };
-        let body = match trouble.reason {
+        let body = match (trouble.reason, again) {
             _ if is_missing => words::UPDATE_BRINGS_IT,
-            // The heading says it.
-            Reason::Damaged => Both("", ""),
-            reason => reason.words(),
+            _ if is_damaged => words::LEARN_AGAIN,
+            (_, Some(Again::Save(Write::New(_) | Write::Learned, _))) => words::STILL_HERE,
+            (_, Some(Again::Name(..))) => words::CHOOSE_ANOTHER,
+            // The heading says it, or OK does.
+            (Reason::Damaged, _) | (_, Some(Again::Send { .. })) => words::NOTHING,
+            (reason, _) => reason.words(),
         };
-        let action = match () {
-            () if is_again => Some(Action::press(sight.say(common::TRY_AGAIN)).commits()),
-            () if is_missing => Some(Action::press(sight.say(common::CLOSE))),
-            () if trouble.reason == Reason::PinInUse => Some(Action::press(sight.say(words::USE_HERE))),
-            () if trouble.line.is_some() => Some(Action::press(sight.say(common::DETAILS))),
-            () => None,
+        let action = match again {
+            Some(Again::Save(..)) => Some(Action::press(sight.say(common::TRY_AGAIN)).commits()),
+            Some(Again::Send { .. }) => Some(Action::press(sight.say(common::TRY_AGAIN)).sends()),
+            Some(Again::Name(..)) => Some(Action::press(sight.say(words::TYPE_IT))),
+            None if is_damaged => Some(Action::press(sight.say(words::LEARN))),
+            None if is_missing => Some(Action::press(sight.say(common::CLOSE))),
+            None if trouble.reason == Reason::PinInUse => Some(Action::press(sight.say(words::USE_HERE))),
+            None if trouble.line.is_some() => Some(Action::press(sight.say(common::DETAILS))),
+            None => None,
         };
+        let more = is_damaged.then(|| sight.say(common::DETAILS));
         let holder = self.held_by.as_str();
         let body = match trouble.reason {
             Reason::PinInUse if !holder.is_empty() => Line::from_format(format_args!("{}: {holder}", sight.say(body))),
             _ => Line::of(sight.say(body)),
         };
         let content = message(Icon::Warning, heading.as_str(), body.as_str());
-        to.view("problem", &View { action, ..View::new(Name(title.as_str()), content) });
+        to.view("problem", &View { action, more, ..View::new(Name(title.as_str()), content) });
     }
 }
 

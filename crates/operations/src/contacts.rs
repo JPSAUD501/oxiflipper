@@ -1,33 +1,18 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::cell::{Cell, RefCell};
-use core::future::{Future, poll_fn};
-use core::pin::pin;
-use core::task::Poll;
-
 use oxiflipper_app::Needs;
-use oxiflipper_area_ibutton::{Bench, End, Found as Its, New, Shelf, What, Which, Work};
+use oxiflipper_area_ibutton::{Bench, End, Found as Touched, New, Shelf, What, Which, Work};
 use oxiflipper_console::Effect;
 use oxiflipper_device::contacts::{self, ContactCommands, Contacts, KeyKind, NotWritten, Run};
 use oxiflipper_ibutton::{Cyfral, Dallas, Key, Metakom, Model, Protocol, Rom};
 use oxiflipper_ports::{Card, Clock, Contact, Files, Permit, Power, Supply};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{Ending, Told};
+use oxiflipper_ui::Ending;
 
 use crate::{
     Calls, Takes,
     station::{self, Came},
 };
-
-/// What a command prints of what the job finds.
-#[derive(Clone, Copy)]
-enum Touched {
-    /// It was read.
-    Key(Key),
-    /// It is on the bus.
-    There(Rom),
-    Ended(End),
-}
 
 type Station<'s> = station::Station<'s, Work, Touched>;
 type Doing<'s> = station::Doing<'s, Work, Touched>;
@@ -127,7 +112,7 @@ impl Contacts for ContactsDoor<'_> {
     async fn found(&mut self) -> Option<[u8; 8]> {
         loop {
             match self.station.news().await {
-                Came::Fact(Touched::There(rom)) => return Some(rom.0),
+                Came::Fact(Touched::Device { rom, is_there: true }) => return Some(rom.0),
                 Came::Fact(_) | Came::Progress(_) => {}
                 Came::Over(ending) => {
                     self.station.failed(ending);
@@ -143,7 +128,7 @@ impl Contacts for ContactsDoor<'_> {
 
     fn read(&mut self) -> Option<contacts::Key> {
         loop {
-            if let Touched::Key(key) = self.look()? {
+            if let Touched::Key { key, .. } = self.look()? {
                 self.work = None;
                 let kind = KINDS.iter().find(|(_, protocol)| *protocol == key.protocol())?.0;
                 let mut bytes = [0; 8];
@@ -210,10 +195,6 @@ impl Drop for Powered<'_> {
     }
 }
 
-/// As many as a search tells at once, and one more.
-const WAITING: usize = 17;
-
-/// The area tells all that it finds at once, so it waits here for the command.
 async fn do_job<C: Contact>(doing: &Doing<'_>, mut bench: Bench<'_, C>, power: &mut dyn Power, clock: &dyn Clock) {
     /// No area counts so far, so nothing of a screen is taken for ours.
     const NO_OPENING: u32 = u32::MAX;
@@ -225,73 +206,7 @@ async fn do_job<C: Contact>(doing: &Doing<'_>, mut bench: Bench<'_, C>, power: &
                 _ => None,
             };
             let permit = doing.permit().filter(|_| !matches!(doing.work, Work::Search { .. }));
-            let waiting = Waiting::default();
-            let mut say = |told| {
-                if let Told::Found(found) = told {
-                    waiting.put(&found);
-                }
-            };
-            let mut work = pin!(bench.run(&doing.work, NO_OPENING, permit, doing.stop(), &mut say));
-            let mut ending = None;
-            let tell = doing.tell::<Touched>();
-            let mut telling = pin!(async {
-                loop {
-                    tell.fact(poll_fn(|_| waiting.take().map_or(Poll::Pending, Poll::Ready)).await).await;
-                    waiting.is_told();
-                }
-            });
-            poll_fn(|cx| {
-                if ending.is_none()
-                    && let Poll::Ready(now) = work.as_mut().poll(cx)
-                {
-                    ending = Some(now);
-                }
-                let _: Poll<core::convert::Infallible> = telling.as_mut().poll(cx);
-                match ending {
-                    Some(ending) if waiting.is_empty() => Poll::Ready(ending),
-                    _ => Poll::Pending,
-                }
-            })
-            .await
+            bench.run(&doing.work, NO_OPENING, permit, doing.stop(), &doing.tell()).await
         })
         .await;
-}
-
-/// What was found and is not told yet.
-#[derive(Default)]
-struct Waiting {
-    all: RefCell<[Option<Touched>; WAITING]>,
-    /// One is on its way.
-    is_telling: Cell<bool>,
-}
-
-impl Waiting {
-    fn put(&self, found: &Its) {
-        let touched = match found {
-            Its::Key { key, .. } => Touched::Key(*key),
-            Its::Device { rom, is_there: true } => Touched::There(*rom),
-            Its::Ended(end) => Touched::Ended(*end),
-            _ => return,
-        };
-        let mut all = self.all.borrow_mut();
-        if let Some(place) = all.iter_mut().find(|place| place.is_none()) {
-            *place = Some(touched);
-        }
-    }
-
-    fn take(&self) -> Option<Touched> {
-        let mut all = self.all.borrow_mut();
-        let first = all[0].take();
-        all.rotate_left(1);
-        self.is_telling.set(first.is_some());
-        first
-    }
-
-    fn is_told(&self) {
-        self.is_telling.set(false);
-    }
-
-    fn is_empty(&self) -> bool {
-        !self.is_telling.get() && self.all.borrow()[0].is_none()
-    }
 }

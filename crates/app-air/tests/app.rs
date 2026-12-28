@@ -77,7 +77,7 @@ fn back_and_the_lock_end_a_signal_in_the_middle_of_a_pulse() {
             },
             |air, wait| {
                 wait(100);
-                assert!(world.device().emitter.is_sending());
+                assert!(world.device().radio.emitter.is_sending());
                 if is_locked {
                     air.lock(true);
                 } else {
@@ -135,7 +135,7 @@ fn who_needs_the_radio_more_takes_it_and_the_app_hears_so() {
             wait(0);
             assert!(world.is_at_rest());
             wait(1_000);
-            assert!(world.device().ear.is_listening());
+            assert!(world.device().radio.ear.is_listening());
         },
     );
     assert_eq!(*world.log.borrow(), ["Lost(SubGhz, InUse(Other))"]);
@@ -173,15 +173,15 @@ fn a_remote_only_sends_a_step_that_is_in_its_file() {
 #[test]
 fn an_app_that_is_slow_to_take_what_it_hears_loses_nothing() {
     let world = World::new();
-    let all: Vec<Pulse> = (0..200).map(|at| Pulse::new((at % 2 == 0).into(), 300 + at)).collect();
+    let all: Vec<Pulse> = (0..199).map(|at| Pulse::new((at % 2 == 0).into(), 300 + at)).collect();
     world.app(
         async |hand, _| {
             assert_eq!(ask(hand, OnAir::ListenRaw { on: ON, silence: 5_000 }).await, Ok(()));
         },
         |air, wait| {
             wait(10);
-            world.device().ear.give(all.clone());
-            world.device().ear.give_silence();
+            world.device().radio.ear.give(all.clone());
+            world.device().radio.ear.give_silence();
             // It hears nothing under the lock, and goes on after it.
             wait(10);
             air.lock(true);
@@ -189,7 +189,7 @@ fn an_app_that_is_slow_to_take_what_it_hears_loses_nothing() {
             assert!(world.is_at_rest());
             air.lock(false);
             wait(10);
-            assert!(world.device().ear.is_listening());
+            assert!(world.device().radio.ear.is_listening());
         },
     );
     let rows = [&all[..128], &all[128..]].map(|row| format!("Pulses(SubGhz, {row:?})"));

@@ -33,7 +33,10 @@ pub async fn run_commands(
     let Ports { mut files, ear, out, pins, clock } = ports;
     let result = match work {
         Work::Packs => stop.race(|| saving::remotes(&mut files, PACKS, tell)).await,
-        Work::Follow { hear_as } => stop.race(|| follow(ear, *hear_as, held, tell)).await,
+        Work::Follow { hear_as } => {
+            let Some(ear) = ear else { return Ending::Stopped };
+            stop.race(|| follow(ear, *hear_as, held, tell)).await
+        }
         Work::Send { what, how, from } => match out {
             Some(out) => {
                 let unlit = Unlit { out, from: *from, pins, clock };

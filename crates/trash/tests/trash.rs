@@ -4,6 +4,7 @@
 
 use std::cell::{Cell, RefCell};
 
+use oxiflipper_archive::WINDOW;
 use oxiflipper_ports::{Desk, Files, Slot, Stop, serve};
 use oxiflipper_pretend::{Device, Tasks};
 use oxiflipper_storage::{Error, Fault, Stamp, Storage};
@@ -11,7 +12,6 @@ use oxiflipper_trash::{
     Back, Between, End, MOST, Measured, Over, Put, Watch, Who, clear, copy, empty, measure, merge, pack, page, put,
     read, restore, totals, unpack, unpacked_size,
 };
-use oxiflipper_update::Workspace;
 
 const NOW: Stamp = Stamp { year: 2026, month: 12, day: 25, hour: 14, minute: 30, second: 0 };
 const ROOM: u64 = 1 << 20;
@@ -244,7 +244,7 @@ fn an_archive_is_there_whole_or_not_at_all() {
         ("zeros.tar", &in_the_zeros),
     ]);
     let unpack = |archive: &str, to: &str| {
-        let (stop, mut space) = (Stop::new(), Box::new(Workspace::new()));
+        let (stop, mut space) = (Stop::new(), Box::new([0; WINDOW]));
         room.run(async |files| {
             unpack(
                 Between::One(files),
@@ -278,7 +278,7 @@ fn the_packed_archives_of_momentum_open_and_damaged_ones_leave_nothing() {
     wrong[GZIP.len() - 8] ^= 1;
     let files = [("a.TAR.GZ", GZIP), ("a.tgz", GZIP), ("a.ths", HEATSHRINK), ("wrong.tgz", &wrong)];
     let room = Room::new(&[&files[..], &[("cut.ths", &HEATSHRINK[..5000])]].concat());
-    let mut space = Box::new(Workspace::new());
+    let mut space = Box::new([0; WINDOW]);
     let mut unpack = |archive: &str, to: &str| {
         let stop = Stop::new();
         room.run(async |files| {
@@ -310,7 +310,7 @@ fn what_was_packed_comes_out_as_it_was() {
     let long = format!("notes/{}/{}.txt", "folder é".repeat(8), "n".repeat(60));
     let files = [("notes/one.txt", &[7; 600][..]), ("notes/none.txt", b""), (&*long, b"deep"), (".trash/1/x", b"-")];
     let room = Room::new(&files);
-    let (stop, mut space) = (Stop::new(), Box::new(Workspace::new()));
+    let (stop, mut space) = (Stop::new(), Box::new([0; WINDOW]));
     let pack = |from: &str, to: &str| {
         room.run(async |files| {
             pack(Between::One(files), from, to, Watch { stop: &stop, each: &mut |_| {}, has_begun: &Cell::new(false) })

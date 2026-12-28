@@ -89,6 +89,7 @@ mod ports {
     pub mod ear;
     pub mod emitter;
     pub mod files;
+    pub mod pins;
     pub mod radio;
 }
 #[path = "../src/placed.rs"]
@@ -169,7 +170,7 @@ fn LCD() {
 
 struct Parts {
     shared: &'static Shared,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     mailbox: Peri<'static, IPCC>,
     keys: keys::Wires,
     factory: Option<identity::Region>,
@@ -203,9 +204,7 @@ fn take_apart() -> (Parts, cortex_m::peripheral::SCB) {
     let seat = cage::start(&mut core, memory_protection);
     calendar::start(services.clock, services.saved);
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = shared));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)));
-    (Parts { shared, keeper, mailbox, keys, factory: identity.region, seat }, core)
+    (Parts { shared, card, mailbox, keys, factory: identity.region, seat }, core)
 }
 
 /// Everything that a trial of one deed needs, but the app itself.
@@ -265,11 +264,18 @@ async fn apart<F: Future>(make: impl FnOnce() -> F) -> F::Output {
     poll_fn(|cx| go_on(work.as_mut(), cx)).await
 }
 
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
+
 #[embassy_executor::task]
 async fn run(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, keeper, mailbox, keys, factory, seat } = parts;
+    let Parts { shared, card, mailbox, keys, factory, seat } = parts;
+    let keeper = keeper(card, shared);
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
     let ports::files::Desks { mut guest, mut asked, .. } = platform::card::start(tasks, keeper, &Ticking);

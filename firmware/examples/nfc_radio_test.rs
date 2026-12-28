@@ -83,7 +83,6 @@ mod ports {
     pub mod clock;
     pub mod near;
     pub mod random;
-    pub mod waits;
 }
 #[path = "../src/power.rs"]
 mod power;

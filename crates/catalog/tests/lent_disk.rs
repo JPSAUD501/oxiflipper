@@ -12,7 +12,7 @@ use oxiflipper_app::{Job, Needs, News, Runner, Why};
 use oxiflipper_area_files::{Found as Fact, Lends, Work as Do, Worker};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ports::{Desk, ImageSlot, Slot, disk::End, serve};
+use oxiflipper_ports::{Desk, Slot, disk::End, serve};
 use oxiflipper_pretend::{Device as Hardware, Files, Tasks};
 use oxiflipper_protocol::oxi::{DiskLend, DiskLendResultState, JobFound, ProblemCode, Request, ScreenContent};
 use oxiflipper_storage::Storage;
@@ -37,13 +37,13 @@ impl Seat {
     async fn work(&self, hardware: &Hardware) {
         // Without a card the work says so itself.
         let _ = Slot::new(&self.desk).mount().await;
-        let (images, disk) = (ImageSlot::new(), RefCell::new(hardware.disk.clone()));
+        let disk = RefCell::new(hardware.disk.clone());
         loop {
             let (running, (order, part, mut held)) = self.runner.next().await;
             let Work::Files(work) = &order.work else { panic!("nothing else has any work") };
             let (tell, clock) = (running.tell(), &hardware.clock);
             let (stop, tell, disk) = (running.stop(), &tell, &disk);
-            let worker = Worker { card: &self.desk, images: &images, clock, stop, tell };
+            let worker = Worker { card: &self.desk, images: None, clock, stop, tell };
             let lends = Lends { clock, stop, tell, disk };
             let permit = order.permit.as_ref();
             let ending = match (&mut held, part) {

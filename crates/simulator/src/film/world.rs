@@ -12,6 +12,7 @@ use std::task::{Context, Poll, Waker};
 
 use oxiflipper_animations::{self as animations, Piece, Tools as PlayTools};
 use oxiflipper_app::{Job, Needs, News, Runner, Why};
+use oxiflipper_archive::WINDOW;
 use oxiflipper_area_badusb as badusb;
 use oxiflipper_area_files as files;
 use oxiflipper_area_home as home;
@@ -25,6 +26,7 @@ use oxiflipper_area_update as update;
 use oxiflipper_bundle::{Parts, image, updater};
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_codes::{Code, Codes as _, Extra, Pace, Protocol, Saying, Secret};
+use oxiflipper_design::theme::Theme;
 use oxiflipper_ears::Listener;
 use oxiflipper_infrared::{Message, Signal};
 use oxiflipper_packages::{Asker, Own, Ports as PackagePorts};
@@ -34,7 +36,7 @@ use oxiflipper_ports::{
     mods::{self, Mods},
     serve,
 };
-use oxiflipper_pretend::{self as pretend, HeldKey, Tasks};
+use oxiflipper_pretend::{self as pretend, HeldKey, Tasks, ThemePages, ThemeShop};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode};
 use oxiflipper_rescue::{PAGE, Page};
 use oxiflipper_rfid::Card;
@@ -42,6 +44,7 @@ use oxiflipper_shortcuts::{Brought, List, bring, each, edit};
 use oxiflipper_signal::{Pulse, Repeat};
 use oxiflipper_storage::{Error, Stamp, Storage};
 use oxiflipper_subghz::Engine;
+use oxiflipper_theme::{ThemeName, Wardrobe};
 use oxiflipper_ui::{
     Arrival, Condition, Date, Ending, NewNames, Order, Place, SdCard, Target, Ticket, Told, Work as _, card_code,
 };
@@ -88,7 +91,7 @@ macro_rules! facts {
     };
 }
 
-facts! { badusb Badusb files Files infrared Infrared look Look rfid Rfid subghz Subghz update Update }
+facts! { badusb Badusb files Files ibutton Ibutton infrared Infrared look Look rfid Rfid subghz Subghz update Update }
 
 impl From<Piece> for Fact {
     fn from(piece: Piece) -> Self {
@@ -117,9 +120,10 @@ struct Mounted {
 /// What lives in a `static` of the firmware.
 pub struct Room {
     pub device: pretend::Device,
-    desks: [Desk; 3],
+    desks: [Desk; 4],
+    wardrobe: Wardrobe<ThemePages>,
     /// The disk image that is open, and what its files are read through.
-    images: ImageSlot,
+    images: ImageSlot<'static>,
     of_image: Desk,
     jobs: Runner<Todo, Fact, 4>,
     /// From the works that do not wait for somebody to look.
@@ -141,8 +145,9 @@ impl Room {
         device.clock.set_date(NOW);
         put(&device.card, card, "")?;
         Ok(Self {
+            wardrobe: Wardrobe::new(device.theme_pages.clone(), ThemeName::default()),
             device,
-            desks: [Desk::new(), Desk::new(), Desk::new()],
+            desks: [const { Desk::new() }; 4],
             images: ImageSlot::new(),
             of_image: Desk::new(),
             jobs: Runner::new(),
@@ -172,7 +177,7 @@ impl Room {
 
     /// The task that has the drivers.
     async fn work(&self) {
-        let mut memory = Box::new(Memory::default());
+        let mut memory = Box::new(Memory::new());
         loop {
             let (running, Todo { order, part, mut held }) = self.jobs.next().await;
             let place = order.place;
@@ -214,12 +219,12 @@ impl Room {
             }
             (Work::Files(work), Some(Held::Files(held))) => {
                 let tell = running.tell();
-                let worker = files::Worker { card: desk, images: &self.images, clock, stop, tell: &tell };
+                let worker = files::Worker { card: desk, images: Some(&self.images), clock, stop, tell: &tell };
                 match part {
                     0 => worker.look(&work, held).await,
                     1 => worker.run_errand(&work, held, permit.as_ref()).await,
                     2 => worker.run_job(&work, permit.as_ref()).await,
-                    _ => worker.run_unpacking(&work, permit.as_ref(), &mut memory.space).await,
+                    _ => worker.run_unpacking(&work, permit.as_ref(), &mut memory.window).await,
                 }
             }
             (Work::Subghz(work), Some(Held::Subghz(held))) => {
@@ -249,7 +254,8 @@ impl Room {
                     let sender = ports::Sender::new(&mut emitter, permit, stop);
                     infrared::Out { sender, light: &self.light, power: &mut power, permit }
                 });
-                let ports = infrared::Ports { files: Files::new(desk), ear: &mut ear, out, pins: &mut pins, clock };
+                let ports =
+                    infrared::Ports { files: Files::new(desk), ear: Some(&mut ear), out, pins: &mut pins, clock };
                 let tell = running.tell();
                 match part {
                     0 => infrared::run(&work, ports, held, stop, &tell).await,
@@ -269,13 +275,8 @@ impl Room {
                 let mut contact = self.device.contacts.clone();
                 let shelf = &mut memory.shelf;
                 let mut bench = ibutton::Bench { contact: &mut contact, files: Files::new(desk), clock, shelf };
-                let mut tell = |told: Told<_>| {
-                    if let Some(told) = told.of(|found| Some(Found::Ibutton(found))) {
-                        say(told);
-                    }
-                };
                 let (opening, permit) = (order.place.opening, permit.as_ref());
-                bench.run(&work, opening, permit, stop, &mut tell).await
+                bench.run(&work, opening, permit, stop, &running.tell()).await
             }
             (Work::Badusb(work), Some(Held::Badusb(held))) => {
                 let (files, tell) = (Files::new(desk), running.tell());
@@ -293,7 +294,8 @@ impl Room {
             }
             (Work::Look(work), _) => {
                 let (files, bench) = (&mut Files::new(desk), &mut memory.bench);
-                let tools = look::Tools { files, bench, backlight: &self.device.backlight };
+                let tools =
+                    look::Tools { files, bench, backlight: &self.device.backlight, fitting: self.wardrobe.fitting() };
                 let tell = running.tell();
                 let done = stop.race(|| look::work(&work, permit.as_ref(), tools, &tell)).await;
                 done.map_or(Ending::Stopped, ended)
@@ -321,14 +323,28 @@ impl Room {
 }
 
 /// Of the task that does the works, for those that need much.
-#[derive(Default)]
 struct Memory {
+    window: [u8; WINDOW],
     shelf: Shelf,
     bench: Bench,
     space: Workspace,
     stage: animations::Bench,
     codes: Engine,
     ears: Listener,
+}
+
+impl Memory {
+    fn new() -> Self {
+        Self {
+            window: [0; WINDOW],
+            shelf: Shelf::default(),
+            bench: Bench::default(),
+            space: Workspace::default(),
+            stage: animations::Bench::default(),
+            codes: Engine::default(),
+            ears: Listener::default(),
+        }
+    }
 }
 
 /// Copies a folder of the computer to the card.
@@ -358,6 +374,8 @@ pub enum Restart {
 
 pub struct World<'r> {
     room: &'r Room,
+    /// What the screens are drawn with.
+    worn: Option<Theme<'static>>,
     tasks: Tasks<'r>,
     /// How many works there were.
     jobs: u32,
@@ -381,6 +399,7 @@ impl<'r> World<'r> {
     pub fn new(room: &'r Room) -> Self {
         let mut world = Self {
             room,
+            worn: None,
             tasks: Tasks::new(),
             jobs: 0,
             writing: None,
@@ -404,7 +423,8 @@ impl<'r> World<'r> {
         self.tasks.add(async move {
             let pretend::Device { card, clock, .. } = &room.device;
             let storage = RefCell::new(Storage::new(Slow::new(card.clone(), clock.clone())));
-            let desks = [&room.desks[0], &room.desks[1], &room.desks[2], &room.of_image];
+            let [works, shell, favorites, theme] = &room.desks;
+            let desks = [works, shell, favorites, theme, &room.of_image];
             serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), clock).await
         });
         self.tasks.add(async move {
@@ -413,6 +433,14 @@ impl<'r> World<'r> {
             serve(async || storage.borrow_mut(), &desks, Box::leak(Box::default()), &room.device.clock).await
         });
         self.tasks.add(room.work());
+        self.tasks.add(async move {
+            let shop = ThemeShop::new(&room.desks[3], room.device.theme_pages.clone());
+            loop {
+                room.wardrobe.choice().await;
+                // The work that waits for it says how it went.
+                _ = room.wardrobe.fetch(&shop).await;
+            }
+        });
     }
 
     /// The device was off, so nothing goes on any more. What it was doing is dropped where it was.
@@ -452,6 +480,7 @@ impl<'r> World<'r> {
 
     /// Says how things are, as the firmware does at its start.
     pub fn greet(&mut self, shell: &mut Shell) {
+        shell.wear(self.worn);
         self.condition(shell);
         if self.is_card_in { self.mount(shell) } else { shell.sd_card(SdCard::Missing) }
     }
@@ -475,9 +504,20 @@ impl<'r> World<'r> {
             has_mounted(mounted, shell);
         }
         self.write_favorites(shell);
+        self.dress(shell);
         while self.step(shell) {
+            self.dress(shell);
             self.tasks.settle();
         }
+    }
+
+    /// The theme that the settings say, once it is there.
+    fn dress(&mut self, shell: &mut Shell) {
+        self.room.wardrobe.choose(&shell.settings.look.theme);
+        self.room.wardrobe.dress(|theme| {
+            self.worn = theme;
+            shell.wear(theme);
+        });
     }
 
     /// Says what came of the work that goes on, and begins the next. It says whether there was anything to do.

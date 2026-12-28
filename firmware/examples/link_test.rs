@@ -33,6 +33,7 @@ use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals::IPCC}
 use embassy_sync::{blocking_mutex::raw::CriticalSectionRawMutex, signal::Signal};
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_app::{End, Job, Needs, News, Runner, Runners, Why};
+use oxiflipper_archive::WINDOW;
 use oxiflipper_bluetooth::{Address, Name, information};
 use oxiflipper_card::State;
 use oxiflipper_design::{Key, Turn};
@@ -46,12 +47,11 @@ use oxiflipper_parts::{
 use oxiflipper_ports::{Answer, Ask, Card, Chosen, Desk, Images, Links, Path, Permit, Pool};
 use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
-use oxiflipper_storage::{Error, Stamp};
+use oxiflipper_storage::Stamp;
 use oxiflipper_ui::{
     self as ui, Area, Door, Ending, Language, NotHere, Order, PartId, SdCard, Settings, Shell, Stays, Told, Work as _,
     oxi::{ProblemCode, ScreenSays},
 };
-use oxiflipper_update::Workspace;
 use oxiflipper_updating::Reader;
 use panic_probe as _;
 
@@ -134,6 +134,7 @@ mod ports {
     pub mod ear;
     pub mod emitter;
     pub mod files;
+    pub mod key_pins;
     pub mod links;
     pub mod machine;
     pub mod near;
@@ -142,11 +143,9 @@ mod ports {
     pub mod random;
     pub mod store;
     pub mod tester;
-    pub mod touch;
     pub mod unpacking;
     pub mod update;
     pub mod updating;
-    pub mod waits;
     pub mod wires;
 }
 #[path = "../src/power.rs"]
@@ -184,6 +183,8 @@ mod turns;
 mod urgent;
 #[path = "../src/usb.rs"]
 mod usb;
+#[path = "../src/wait_room.rs"]
+mod wait_room;
 #[path = "../src/watch.rs"]
 mod watch;
 
@@ -343,7 +344,7 @@ fn main() -> ! {
 struct Parts {
     shared: &'static Shared,
     identity: &'static Identity,
-    keeper: &'static card::Keeper,
+    card: board::Card,
     display: display::Wires,
     keys: keys::Wires,
     mailbox: Peri<'static, IPCC>,
@@ -365,9 +366,7 @@ fn take_apart() -> Parts {
     log::take_up_to(calendar::system().log_level());
     let shared: &Shared = defmt::unwrap!(cortex_m::singleton!(: Shared = board.shared));
     let identity: &Identity = defmt::unwrap!(cortex_m::singleton!(: Identity = board.identity));
-    let keeper: &card::Keeper =
-        defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(board.card.detect, shared)));
-    Parts { shared, identity, keeper, display: board.display, keys: board.keys, mailbox: board.mailbox }
+    Parts { shared, identity, card: board.card, display: board.display, keys: board.keys, mailbox: board.mailbox }
 }
 
 /// Nobody sets anything while this runs, so the store has all of it.
@@ -383,12 +382,19 @@ impl Chosen for Settled {
     fn restored(&self) {}
 }
 
+/// Made in the first task, because only what shares its executor may share this.
+#[inline(never)]
+fn keeper(card: board::Card, shared: &'static Shared) -> &'static card::Keeper {
+    defmt::unwrap!(cortex_m::singleton!(: card::Keeper = card::keeper(card.detect, shared)))
+}
+
 /// The first task, which starts the others: what they share is only made for one executor.
 #[embassy_executor::task]
 async fn begin(parts: Parts) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
-    let Parts { shared, identity, keeper, display, keys, mailbox } = parts;
+    let Parts { shared, identity, card, display, keys, mailbox } = parts;
+    let keeper = keeper(card, shared);
     tasks.spawn(defmt::unwrap!(calendar::run()));
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
@@ -408,7 +414,7 @@ async fn begin(parts: Parts) {
     ));
     tasks.spawn(defmt::unwrap!(machine::run(machine)));
     let updating: &Updating = defmt::unwrap!(cortex_m::singleton!(: Updating = Updating::new(
-            Updates::new(machine, Chosens { store, chosen: &Settled }, arena), arena)));
+            Updates::new(machine, Chosens { store, chosen: &Settled }, arena, &[]), arena)));
     tasks.spawn(defmt::unwrap!(updating::run(updating, asked)));
 
     let own: &Own = defmt::unwrap!(cortex_m::singleton!(: Own = Own::new(shared, identity, arena)));
@@ -585,21 +591,6 @@ impl ui::Memory for InProgram {
     }
 }
 
-/// Nothing on this card is in a disk image.
-struct NoImages;
-
-impl Card for NoImages {
-    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
-        Poll::Ready(Err(Error::NotFound))
-    }
-
-    fn give_up(&self) {}
-}
-
-impl Images for NoImages {
-    fn put(&self, _: Path<'_>) {}
-}
-
 /// Does what the screens and the programs want, one job after the other.
 #[embassy_executor::task]
 async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links, arena: &'static Arena) {
@@ -614,14 +605,14 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
             match &order.work {
                 Work::Files(work) => {
                     let (card, stop, tell) = (desk.card(), running.stop(), &running.tell());
-                    let worker = oxiflipper_area_files::Worker { card, images: &NoImages, clock: &Ticking, stop, tell };
+                    let worker = oxiflipper_area_files::Worker { card, images: None, clock: &Ticking, stop, tell };
                     match part {
                         0 => worker.look(work, held).await,
                         1 => worker.run_errand(work, held, permit).await,
                         2 => worker.run_job(work, permit).await,
                         // It is as large as the window of a packed archive.
-                        _ => match Kept::new(arena, || const { Workspace::new() }) {
-                            Some(mut space) => worker.run_unpacking(work, permit, &mut space).await,
+                        _ => match Kept::new(arena, || [0; WINDOW]) {
+                            Some(mut window) => worker.run_unpacking(work, permit, &mut window).await,
                             None => Ending::Failed(ProblemCode::Busy),
                         },
                     }

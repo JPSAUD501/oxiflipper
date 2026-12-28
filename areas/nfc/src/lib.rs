@@ -11,7 +11,9 @@
 
 use oxiflipper_design::{Alphabet, Icon, Key, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step};
 use oxiflipper_protocol::oxi::{NfcLogResult, Operation, ProblemCode, Reply, Request};
-use oxiflipper_tags::{Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted};
+use oxiflipper_tags::{
+    Broken, Chosen, Doors, Hearing, Menu, Menus, Naming, Pressed, Reader, Tag, Wanted, needs_another,
+};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Door, End, Ending, Entry, Errand, Kinds, Language, Lead,
     Nature, NewNames, NoOptions, Pick, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Target, Thing,
@@ -969,6 +971,11 @@ impl Nfc {
     fn touch_screen<C: Cut>(&mut self) -> Step {
         let again = self.opens_again();
         match &mut self.screen {
+            Screen::Saved { name, problem: Some(code) } if const { has::<C>(Group::Names) } && needs_another(*code) => {
+                let naming = Naming::typing(name.as_str());
+                self.turn_screen(Screen::Naming { naming, is_known: false, saving: None });
+                Change::Opened.into()
+            }
             Screen::Saved { name, problem: Some(_) } if const { has::<C>(Group::Names) } => {
                 let saving = Some(name.clone());
                 self.turn_screen(Screen::Naming { naming: Naming::default(), is_known: true, saving });

@@ -2,7 +2,8 @@
 
 //! Does the [`Work`] of the area over the coil and the files of the device.
 //!
-//! - `files` is what only reads and writes the SD card: a card file, the countries, the names, the recordings.
+//! - `draft` keeps the card that was read and not saved.
+//! - `files_group` is what only reads and writes the SD card: a card file, the countries, the names, the recordings.
 //! - `hearing` raises the field to listen: a card is read, looked for, recorded or found in a recording.
 //! - `sending` makes the device a card for a reader, from a card in hand or a recording.
 //! - `blank` writes a T5577 or an EM4305 and reads it back: a copy, a password, an unlock.
@@ -22,6 +23,7 @@ use oxiflipper_ui::{Permit, Work as _, card_code};
 use crate::{Found, Work};
 
 mod blank;
+mod draft;
 mod files_group;
 mod hearing;
 mod sending;
@@ -44,10 +46,17 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
     let files = &mut files;
     let done = match work {
         Work::Open { path } => stop.race(|| files_group::open(path.as_str(), files, tell)).await,
+        Work::Waits => stop.race(|| draft::look(files, tell)).await,
+        Work::Draft { draft } => finish(stop.race(|| draft::keep(*draft, files)).await).await,
         Work::Country { code } => stop.race(|| files_group::country(*code, files, tell)).await,
         Work::Names { wanted } => stop.race(|| files_group::names(wanted, files, clock, tell)).await,
         Work::Save { name, card, password, by } => {
-            saved(stop.race(|| files_group::save(name.as_str(), card, *password, *by, files, tell)).await, tell).await
+            let save = stop.race(|| files_group::save(name.as_str(), card, *password, *by, files, tell)).await;
+            let done = saved(save, tell).await;
+            if let Ok(Ok(true)) = done {
+                draft::is_saved(card, files).await;
+            }
+            done.map(|done| done.map(drop))
         }
         Work::Edit { path, revision, number, as_typed } => {
             stop.race(|| files_group::edit(path.as_str(), *revision, number, *as_typed, files, tell)).await
@@ -55,7 +64,7 @@ pub async fn work(work: &Work, ports: Ports<'_>, stop: &Stop, tell: &Tell<'_, Fo
         Work::Tell => Ok(Ok(())),
         Work::Listen { way } => stop.race(|| hearing::listen(*way, coil, clock, tell)).await,
         Work::Use { what, seconds } => {
-            stop.race(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
+            stop.while_wanted(|| sending::use_card(what, *seconds, coil, clock, files, permit, tell)).await
         }
         _ => return Err(ProblemCode::Unsupported),
     };
@@ -218,20 +227,21 @@ async fn finish(ready: Result<Result<Option<Saving<'_>>, Trouble>, Stopped>) -> 
 }
 
 /// A save that says where the new file is only once it is whole: a stop before that leaves the card as it was and tells
-/// nothing. `None` is a name that was taken, which already told the number that frees it.
+/// nothing. `None` is a name that was taken, which already told the number that frees it. Whether it was saved is what
+/// it gives.
 async fn saved(
     ready: Result<Result<Option<(Saving<'_>, Line)>, Trouble>, Stopped>,
     tell: &Tell<'_, Found>,
-) -> Result<Result<(), Trouble>, Stopped> {
+) -> Result<Result<bool, Trouble>, Stopped> {
     Ok(match ready? {
         Ok(Some((saving, path))) => match saving.finish().await {
             Ok(()) => {
                 tell.fact(Found::Saved(path)).await;
-                Ok(())
+                Ok(true)
             }
             Err(error) => Err(Trouble::Card(error)),
         },
-        Ok(None) => Ok(()),
+        Ok(None) => Ok(false),
         Err(trouble) => Err(trouble),
     })
 }

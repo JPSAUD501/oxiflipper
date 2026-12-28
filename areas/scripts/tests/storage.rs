@@ -23,7 +23,7 @@ struct Room {
     card: Desk,
     slot: Desk,
     of_image: Desk,
-    images: ImageSlot,
+    images: ImageSlot<'static>,
     ending: Cell<Option<Ending>>,
     console: Console,
 }

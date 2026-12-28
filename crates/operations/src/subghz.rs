@@ -8,8 +8,8 @@ use core::task::Poll;
 
 use oxiflipper_app::Needs;
 use oxiflipper_area_subghz::{
-    Burst, Chosen, Fault, Found as Its, Gives, Held, How, Kind, Meaning, Modulation, Opened, Sending, Setting, Stream,
-    Tools, Watching, What, Which, Work, Wrong, facts, work_commands,
+    Burst, Chosen, Fault, Found as Its, Gives, Held, How, Kind, Meaning, Modulation, Opened, Remembers, Sending,
+    Setting, Stream, Tools, Watching, What, Which, Work, Wrong, facts, work_commands,
 };
 use oxiflipper_cc1101::Frequency;
 use oxiflipper_chat::{Chat, Trouble};
@@ -20,7 +20,6 @@ use oxiflipper_device::subghz::{
     SimpleKey, SubGhz, SubGhzCommands,
 };
 use oxiflipper_ports::codes::{Cipher, Code, Codes, Extra, Fact, Key, Pace, Protocol};
-use oxiflipper_ports::ears::Ears;
 use oxiflipper_ports::{Antenna, Barred, Card, Clock, Copies, Files, Gps, Packets, Radio as Air, Random};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
@@ -58,7 +57,7 @@ pub struct SubGhzDrivers<'d, R: Air + Packets> {
     pub gps: &'d mut dyn Gps,
     pub cipher: &'d mut dyn Cipher,
     pub codes: &'d mut dyn Codes,
-    pub ears: &'d mut dyn Ears,
+    pub ears: &'d mut dyn Remembers,
     pub random: &'d dyn Random,
     pub clock: &'d dyn Clock,
     /// How the device is called, for the others in a chat.

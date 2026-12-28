@@ -9,7 +9,7 @@ use std::rc::Rc;
 
 use oxiflipper_ports::{self as ports, Blanking, Heard, Late, Loading, Reading};
 use oxiflipper_pretend::{Device, Em4305, T5577, Tasks, Write, run};
-use oxiflipper_rfid::{Card, Demodulation, Protocol, Reader, em4305, t5577};
+use oxiflipper_rfid::{Card, Demodulation, Facts, InstaFob, Noralsy, Protocol, Reader, em4305, t5577};
 use oxiflipper_signal::Pulse;
 
 /// As the one of the shell: nobody outside here can make one.
@@ -122,7 +122,7 @@ fn the_device_is_a_card_at_the_pace_of_the_reader() {
     let task = tasks.add(async move {
         let permit = Yes;
         let mut loading = Loading::new(&mut coil, &permit);
-        loading.load(&mut card.encoder()).await.expect("it keeps up");
+        loading.load(&mut card.encoder()).await;
     });
 
     tasks.run_for(&device.clock, 500);
@@ -141,6 +141,30 @@ fn the_device_is_a_card_at_the_pace_of_the_reader() {
     assert_eq!(device.coil.loaded(), loaded, "nothing goes out once the reader is gone");
     tasks.drop(task);
     assert!(!device.coil.is_energized(), "the field is let go after it");
+}
+
+#[test]
+fn a_reader_that_comes_and_goes_costs_no_pulse() {
+    let device = Device::new();
+    let card = a_card();
+    let mut tasks = Tasks::new();
+    let mut coil = device.coil.clone();
+    tasks.add(async move {
+        let permit = Yes;
+        let mut loading = Loading::new(&mut coil, &permit);
+        let mut pulses = card.encoder();
+        let mut known = false;
+        while let Some(now) = loading.load_until_reader(&mut pulses, known).await {
+            known = now;
+        }
+    });
+    for is_near in [false, true, false, true, false, true] {
+        device.coil.set_reader(is_near);
+        tasks.run_for(&device.clock, 137);
+    }
+    let loaded = device.coil.loaded();
+    let whole = loaded.len() - 1;
+    assert_eq!(loaded[..whole], a_card().encoder().take(whole).collect::<Vec<_>>());
 }
 
 /// A blank of one of the two pretend chips, written as the card and then read back from the chip itself (not from pulses
@@ -183,6 +207,29 @@ fn a_held_t5577_blank_takes_the_card_and_is_read_back() {
     let gaps: Vec<Pulse> = image.write(None, None).expect("it fits").collect();
     let read = written_and_read(T5577::blank(), Demodulation::Ask, gaps).expect("the blank was read back");
     assert_eq!((read.protocol(), read.data()), (Protocol::Em4100, card.data()));
+}
+
+/// These two chips say where their code starts, with a mark that is no bits.
+#[test]
+fn a_card_with_a_mark_is_written_and_read_back_and_says_that_it_is_open() {
+    let cards = [
+        Facts::Noralsy(Noralsy { digits: 0x123_4567, year: 0x23 }),
+        Facts::InstaFob(InstaFob { mark: InstaFob::MARK, number: 0x1234_5678 }),
+    ];
+    for card in cards.iter().map(|facts| Card::of(facts).expect("a valid card")) {
+        let protocol = card.protocol();
+        let image = card.t5577().expect("it is a T5577");
+        let gaps: Vec<Pulse> = image.write(None, None).expect("it fits").collect();
+        let read = written_and_read(T5577::blank(), Demodulation::Ask, gaps).expect("the blank was read back");
+        assert_eq!((read.protocol(), read.data()), (protocol, card.data()));
+
+        let mut blocks = [0; 8];
+        blocks[..image.blocks().len()].copy_from_slice(image.blocks());
+        let open = || t5577::Open::new(&card).expect("a T5577");
+        assert!(answers_direct_read(T5577::new(blocks), open(), t5577::ask().collect()), "{protocol:?}");
+        let locked = T5577::new(blocks).with_password(0x5124_3648);
+        assert!(!answers_direct_read(locked, open(), t5577::ask().collect()), "{protocol:?}");
+    }
 }
 
 #[test]

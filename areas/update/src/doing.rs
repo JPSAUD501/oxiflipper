@@ -18,7 +18,7 @@ mod look;
 mod repair;
 mod restore;
 
-pub use install::install;
+pub use install::{install, recover, wait_for_cable};
 pub use look::look;
 pub(crate) use repair::MOST_CHANGED;
 pub use repair::repair;
@@ -28,8 +28,8 @@ pub use restore::restore;
 const BACKUPS: Folder = Folder::new("backup");
 
 /// Does a work to its end, or until it is told to stop. There is one [`Workspace`], and it is lent for as long as this
-/// goes on. A device that has no room for all of this at once takes the one of the four
-/// that has the screen which wants it.
+/// goes on. A device that lends it only to who needs it, or that has no room for all of this at once, calls the one that
+/// this calls.
 pub async fn work(
     work: &Work,
     ports: Ports<'_>,
@@ -46,9 +46,9 @@ pub async fn work(
         | Work::Page { .. }
         | Work::Backups
         | Work::Save { .. } => look(work, ports, asker, stop, tell).await,
-        Work::WaitForCable | Work::Check { .. } | Work::Install { .. } | Work::Recovery(_) => {
-            install(work, ports, asker, space, stop, tell).await
-        }
+        Work::WaitForCable => wait_for_cable(ports, stop).await,
+        Work::Check { .. } | Work::Install { .. } => install(work, ports, asker, space, stop, tell).await,
+        Work::Recovery(which) => recover(*which, ports, asker, tell).await,
         Work::Restore { .. } => restore(work, ports, asker, space, stop, tell).await,
         Work::Repair { .. } => repair(work, ports, asker, space, stop, tell).await,
     }

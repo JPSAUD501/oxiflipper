@@ -5,9 +5,9 @@
 
 use oxiflipper_design::{
     About, Action, Alphabet, Area, Axis, Battery, Button, Bytes, Canvas, Commands, Content, Dial, Dialing, Drawing,
-    Face, Fixture, Gauge, Graph, Ground, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, Line, List, Mark, Marks,
-    Message, Moment, Motion, Name, Pad, Page, Panel, Past, Picture, Portrait, Progress, Question, Reading, Row, Scroll,
-    Side, Status, Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
+    Face, Fixture, Gauge, Graph, Ground, Hold, Icon, Ink, Key, Keyboard, LONGEST, Launch, Launcher, Line, List, Mark,
+    Marks, Message, Moment, Motion, Name, Pad, Page, Panel, Past, Picture, Portrait, Progress, Question, Reading, Row,
+    Scroll, Side, Status, Style, Tabs, Text, Touch, Turn, Typewriter, TypewriterWords, View, Weight,
     brand::MARK,
     system::{Lock, Prompt, Who},
 };
@@ -29,6 +29,8 @@ const START: Moment = Moment {
     motion: Motion::Less,
     past: Past::NOTHING,
 };
+/// What came in has arrived.
+const SETTLED: Moment = Moment { age: 800, ..START };
 /// OK is on its way to what a held one does.
 const HOLDING: Moment = Moment { ok_down_for: 300, ..START };
 
@@ -36,6 +38,17 @@ const HOLDING: Moment = Moment { ok_down_for: 300, ..START };
 const HELD: Moment = Moment { ok_held_for: Some(480), ..START };
 
 pub const PIECES: &[Extreme] = &[
+    ("hold-a-card", SETTLED, |canvas, language| holding(canvas, language, Picture::Hold(Hold::Card))),
+    ("hold-to-a-reader", SETTLED, |canvas, language| holding(canvas, language, Picture::Hold(Hold::Reader))),
+    ("hold-a-key", SETTLED, |canvas, language| holding(canvas, language, Picture::Hold(Hold::Key))),
+    ("hold-to-a-reader-for-keys", SETTLED, |canvas, language| {
+        holding(canvas, language, Picture::Hold(Hold::KeyReader));
+    }),
+    ("holding-to-a-reader", SETTLED, |canvas, language| holding(canvas, language, Picture::Holding(Hold::Reader))),
+    ("holding-a-key", SETTLED, |canvas, language| holding(canvas, language, Picture::Holding(Hold::Key))),
+    ("holding-to-a-reader-for-keys", SETTLED, |canvas, language| {
+        holding(canvas, language, Picture::Holding(Hold::KeyReader));
+    }),
     ("dial-of-a-clock", START, |canvas, language| {
         let dial = Dial::new("07:00").with_words(&["AM", "PM"], 0);
         dialing(canvas, say(language, "Alarm", "Alarme"), &dial, "", "", say(language, "Save", "Salvar"));
@@ -379,6 +392,21 @@ fn portrait(canvas: &mut Canvas<'_>, language: Language, level: u8, face: Face) 
 
 /// The place of a name that no style has room for beside others.
 const LONG: usize = 9;
+
+/// Where to hold it, with the least words that go with it.
+fn holding(canvas: &mut Canvas<'_>, language: Language, picture: Picture<'_>) {
+    let (heading, body) = match picture {
+        Picture::Hold(Hold::Reader | Hold::KeyReader) => {
+            (say(language, "Press OK", "Aperte OK"), say(language, "Then hold it to the reader", "E encoste no leitor"))
+        }
+        Picture::Holding(Hold::Reader | Hold::KeyReader) => {
+            (say(language, "On", "Ativo"), say(language, "Hold it to the reader", "Encoste no leitor"))
+        }
+        _ => (say(language, "Hold it here", "Encoste aqui"), ""),
+    };
+    let title = say(language, "Where to hold it", "Onde encostar");
+    View::new(title, Content::Message(Message { picture, heading, body, progress: None })).draw(canvas);
+}
 
 fn menu(canvas: &mut Canvas<'_>, language: Language, style: Style, selected: usize) {
     launcher(language, style, 12, selected).draw(canvas);

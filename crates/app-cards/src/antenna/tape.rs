@@ -126,9 +126,9 @@ impl<H: Host> AppCards<'_, H> {
         }
         while !fifo.is_over() {
             fifo.filled().await;
-            let loaded = loading.load(&mut from_fn(|| fifo.pop())).await;
-            if has_end {
-                loaded?;
+            let holes = loading.load(&mut from_fn(|| fifo.pop())).await;
+            if has_end && holes > 0 {
+                return Err(Late);
             }
             yield_now().await;
         }

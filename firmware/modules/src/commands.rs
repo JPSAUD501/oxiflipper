@@ -14,7 +14,10 @@ use oxiflipper_ui::Ending;
 
 #[cfg(feature = "code")]
 use crate::entry::Head;
-use crate::ports::{Lent, LentContacts, LentTests};
+use crate::{
+    KeyPins,
+    ports::{Lent, LentTests},
+};
 
 /// A family of commands, as the firmware knows it.
 pub trait Family {
@@ -69,7 +72,7 @@ families! {
     RfidWrites, "rfid-write-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_writes;
     RfidActs, "rfid-act-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_acts;
     RfidRaw, "rfid-raw-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_raw;
-    Ibutton, "ibutton-commands.mod", for<'d> Option<ContactsDrivers<'d, LentContacts<'d>>>, serve_contacts;
+    Ibutton, "ibutton-commands.mod", for<'d> Option<ContactsDrivers<'d, &'d mut (dyn KeyPins + 'd)>>, serve_contacts;
     Nfc, "nfc-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc;
     NfcScan, "nfc-scan-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc_scan;
     NfcPages, "nfc-pages-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc_pages;

@@ -156,7 +156,7 @@ impl Drop for Loaded {
 }
 
 impl<A: Works> Module<A> {
-    /// The memory for one work of this part. There is none when others do its works.
+    /// The memory for one work of this part.
     pub fn room(&self) -> Option<Layout> {
         self.loaded.head().room()
     }

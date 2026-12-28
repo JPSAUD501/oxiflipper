@@ -102,7 +102,7 @@ async fn serve(
             }
             None => (&mut deaf as &mut dyn Ear, None),
         };
-        let ports = Ports { files, ear, out, pins, clock };
+        let ports = Ports { files, ear: Some(ear), out, pins, clock };
         let (stop, tell) = (doing.stop(), &doing.tell());
         doing.go(clock, || works(&doing.work, ports, &mut held, stop, tell)).await;
     };

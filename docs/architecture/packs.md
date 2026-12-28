@@ -46,11 +46,12 @@ A pack has hundreds of files, and a start may read none of them. So its letters 
 [`Wardrobe`](../../crates/theme/src/wardrobe.rs) decides what the screens have:
 
 - **The name that the person chose is in the settings, and the flash only has what it looks like.** When the two do not agree, the screens have ours until the card with the chosen one is there. A card with other packs changes nothing.
+- **A theme is tried on before it is chosen.** The settings get its name once the screens have it. Until its file was checked whole and the flash is ours to write, the one of before stays on the screens. With Back, a damaged file or a card that is pulled out, the one of before counts again. There is room for one theme only, so when the new one was already being written, the one of before comes from the card once more, and the screens have ours until then. A card on which that one was never prepared does not have it, and then it has to be chosen again.
 - **Whole, or ours.** The first piece has the sum of all the others and is written last. So after a loss of power, and with a bit that changed, everything is ours, and the theme comes from the card again.
-- **It writes only when the flash does not have the theme that was chosen,** which is after a choice, after another firmware took the pages, or after an update whose icons are others. An erase stops the processor for some 22 ms. So it waits until no key was pressed for two seconds and nothing goes on whose time counts, and starts again when that begins in the middle. Until it is there, the screens have ours.
+- **It writes only when the flash does not have the theme that was chosen,** which is after a choice, after another firmware took the pages, or after an update whose icons are others. An erase stops the processor for some 22 ms. So it waits until nothing goes on whose time counts, and starts again when that begins in the middle. A theme that comes back with a card also waits until no key was pressed for two seconds. One that the person just chose does not: they wait for it, and a key is held for longer than an erase.
 - **A pack that has too many letters goes without some of its faces.** Those of the keys and of the battery go first, and the letters of lists last. The three of WatchDogs and its icons take 4.5 KB.
 
-[`theme-test`](../../scripts/theme-test/run.py) takes the power away while a theme is written, in the emulator.
+[`theme-test`](../../scripts/theme-test/run.py) takes the power away while a theme is written, in the emulator. [`look-test`](../../scripts/look-test/run.py) chooses themes there with the keys, on the screens and with the drivers of the firmware. It stops that at any moment with Back and by pulling the card out, and looks at the animations of a pack, at the light, and at what is said when somebody else has the card or the flash.
 
 ## Read in pieces
 
@@ -99,7 +100,7 @@ A pack comes from anywhere. What is wrong hides nothing else, and always has an 
 | Name of an animation | 64 bytes | that entry is left out |
 | Entry of the list with a wrong or a missing line | | that entry is left out |
 | Any other number | 255, or 65,535 seconds | as large as it can be |
-| Letters | the memory that there is | whoever reads the file decides. All of it is checked once, and no letter can be wrong after that |
+| Letters | 3,584 bytes for each file, 20 KB of the flash for all, and at least one letter as high as a row of ours | that file is left out. All of it is checked once, and no letter can be wrong after that |
 
 Momentum wants the lines of both text files in one order, and drops the rest of the list at the first that is not. We take them in any order.
 

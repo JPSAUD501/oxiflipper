@@ -325,11 +325,6 @@ impl Subghz {
 
     pub(crate) fn show_details(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let about = self.screen().about().unwrap_or(About::File);
-        match self.screen() {
-            Screen::Position(about) => return self.show_position(about, to, sight),
-            Screen::Places(about) => return self.show_places(about, to, sight),
-            _ => {}
-        }
         let title = self.title_of(about, sight);
         let name = Name(title.as_str());
         match (self.facts(), self.screen()) {

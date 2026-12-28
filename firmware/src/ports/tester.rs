@@ -9,12 +9,12 @@ use oxiflipper_device::bluetooth::{Bluetooth, NotTested, Test, Version};
 use oxiflipper_firmware_modules::{Begun, Tests};
 use oxiflipper_second_core::{Channel, Kind, Pattern, Speed, Test as Trial, Use};
 
-use super::waits::{Place, largest, size_of_wait};
 use crate::{
     arena::Arena,
     bluetooth::{Order, State},
     calendar,
     platform::roles::{Hold, Roles, Standing},
+    wait_room::{WaitRoom, larger, size},
 };
 
 /// The name that whoever wants the radio meanwhile reads.
@@ -137,13 +137,13 @@ impl Bluetooth for Tester {
 /// The same for the commands of the cable, whose code comes from the SD card.
 pub struct Testing<'b> {
     tester: &'b mut Tester,
-    place: Place<'b, ROOM>,
+    room: WaitRoom<'b, LARGEST>,
 }
 
 impl<'b> Testing<'b> {
     /// None when there is no memory for a wait.
     pub fn new(tester: &'b mut Tester, arena: &'b Arena) -> Option<Self> {
-        Some(Self { tester, place: Place::new(arena)? })
+        Some(Self { tester, room: WaitRoom::new(arena)? })
     }
 }
 
@@ -153,8 +153,8 @@ impl Tests for Testing<'_> {
     }
 
     fn version(&mut self) -> Begun<'_, Option<Version>> {
-        let Self { tester, place } = self;
-        place.begin(|| version(tester, ()))
+        let Self { tester, room } = self;
+        room.begin(|| version(tester, ()))
     }
 
     fn has_company(&self) -> bool {
@@ -162,8 +162,8 @@ impl Tests for Testing<'_> {
     }
 
     fn begin(&mut self, test: Test) -> Begun<'_, Result<(), NotTested>> {
-        let Self { tester, place } = self;
-        place.begin(|| begin(tester, test))
+        let Self { tester, room } = self;
+        room.begin(|| begin(tester, test))
     }
 
     fn goes_on(&self) -> bool {
@@ -175,13 +175,13 @@ impl Tests for Testing<'_> {
     }
 
     fn end(&mut self) -> Begun<'_, u32> {
-        let Self { tester, place } = self;
-        place.begin(|| end(tester, ()))
+        let Self { tester, room } = self;
+        room.begin(|| end(tester, ()))
     }
 }
 
 /// What the largest of the three waits takes.
-const ROOM: usize = largest(&[size_of_wait(version), size_of_wait(begin), size_of_wait(end)]);
+const LARGEST: usize = larger(size(version), larger(size(begin), size(end)));
 
 async fn version(tester: &mut Tester, (): ()) -> Option<Version> {
     tester.version().await

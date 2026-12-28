@@ -33,6 +33,9 @@ pub(crate) const NOT_USED: Both = Both("Not used", "Não deu para usar");
 pub(crate) const NOT_READ: Both = Both("Not read", "Não leu");
 pub(crate) const NOTHING: Both = Both("It is not a theme", "Não é um tema");
 pub(crate) const GONE: Both = Both("It is not on the card any more", "Ele saiu do cartão");
+pub(crate) const DAMAGED: Both = Both("A file of it is damaged", "Tem defeito");
+pub(crate) const NOT_KEPT: Both = Both("The device did not keep it", "Não guardou");
+pub(crate) const CARD_IN_USE: Both = Both("Card in use", "Cartão em uso");
 
 pub(crate) const UNUSED: Both = Both("Unused", "Sem uso");
 pub(crate) const MORE_LEFT: Both = Both("And more", "E mais");

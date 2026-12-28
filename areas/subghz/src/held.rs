@@ -12,9 +12,11 @@ use oxiflipper_storage::Stamp;
 use oxiflipper_ui::Stays;
 
 use oxiflipper_ports::ears::pages::{Call, Function, Speed};
-use oxiflipper_ports::ears::weather::{Reading, Sensor, Tire, TireSensor};
+use oxiflipper_ports::ears::weather::{Sensor, Tire, TireSensor};
 
-use crate::{Found, Gist, Goes, Heard, Listening, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows};
+use crate::{
+    Again, Found, Gist, Goes, Heard, Listening, Modulation, Of, Page, Repeats, Report, WhenFull, Where, heard::Rows,
+};
 
 /// What was heard, whole, for the work that says, saves or sends it. The screen has the place of each.
 #[derive(Stays)]
@@ -122,7 +124,7 @@ enum Slim {
     Rest([u8; 8]),
     Held([u8; 4]),
     Long([u8; 14]),
-    /// With what [`Reading::beside`] says.
+    /// With what [`Reading::beside`](oxiflipper_ports::ears::weather::Reading::beside) says.
     Weather(Sensor, [u8; 8]),
     Tire(TireSensor),
     /// Its text is in other places of the list, in their order, because a list has few pages with a long text, and only one
@@ -147,6 +149,8 @@ impl Due {
     const NOTHING: Self = Self(0);
     /// What was there is not there any more.
     pub const GONE: Self = Self(i8::MAX);
+    /// It is still there, with other numbers, and nobody heard it since.
+    const CHANGED: Self = Self(i8::MIN);
     const LEAST: i16 = -126;
 
     fn heard(strength: Strength, is_new: bool) -> Self {
@@ -156,11 +160,12 @@ impl Due {
     }
 
     pub const fn is_new(self) -> bool {
-        self.0 < 0
+        self.0 < 0 && self.0 != Self::CHANGED.0
     }
 
     fn strength(self) -> Option<Strength> {
-        (self != Self::NOTHING && self != Self::GONE).then(|| Strength(-10 * i16::from(self.0.abs())))
+        let has_one = ![Self::NOTHING, Self::GONE, Self::CHANGED].contains(&self);
+        has_one.then(|| Strength(-10 * i16::from(self.0.abs())))
     }
 }
 
@@ -303,29 +308,39 @@ impl Held {
     const TUNINGS: usize = 16;
     const OWN: usize = 2;
 
-    pub fn get(&self, at: u8) -> Option<(Kept<'_>, Radio, Stamp)> {
+    pub fn get(&self, at: u8, again: Again) -> Option<(Kept<'_>, Radio, Stamp)> {
         let item = self.items.get(usize::from(at))?.as_ref()?;
-        let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
-        let position = item.place().map(Where::in_file);
-        let preset = match modulation {
-            HeardWith::Ours(modulation) => modulation.preset(),
-            HeardWith::Own(at) => Preset::Custom((*self.own.get(usize::from(at))?)?),
-        };
-        let radio = Radio { frequency, preset, position };
+        let radio = self.radio(item)?;
         let when = item.when.stamp();
         let kept = match item.protocol {
             None if item.is_bits() => Kept::Bits(&self.bits),
-            None => Kept::Report { report: self.report(at.into())?, when },
+            None => Kept::Report { report: self.report(at.into(), again)?, when },
             Some(_) => Kept::Code(self.code(at.into())?),
         };
         Some((kept, radio, when))
     }
 
-    fn report(&self, at: usize) -> Option<Report> {
+    /// The same for a code alone.
+    pub(crate) fn whole(&self, at: u8) -> Option<(Code, Radio, Stamp)> {
+        let (item, code) = ((*self.items.get(usize::from(at))?)?, self.code(at.into())?);
+        Some((code, self.radio(&item)?, item.when.stamp()))
+    }
+
+    /// How the radio was set for it.
+    fn radio(&self, item: &Item) -> Option<Radio> {
+        let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
+        let preset = match modulation {
+            HeardWith::Ours(modulation) => modulation.preset(),
+            HeardWith::Own(at) => Preset::Custom((*self.own.get(usize::from(at))?)?),
+        };
+        Some(Radio { frequency, preset, position: item.place().map(Where::in_file) })
+    }
+
+    fn report(&self, at: usize, again: Again) -> Option<Report> {
         let item = self.items.get(at)?.as_ref()?;
         Some(match item.slim {
             Slim::Weather(sensor, beside) => {
-                Report::Weather(Reading::again(sensor, item.bits, item.key, u64::from_le_bytes(beside)))
+                Report::Weather(again(sensor, item.bits, item.key, u64::from_le_bytes(beside)))
             }
             Slim::Tire(sensor) => Report::Tire(Tire { sensor, data: item.key }),
             Slim::Page { speed, function, is_cut, is_damaged } => {
@@ -394,6 +409,15 @@ impl Held {
 
     pub(crate) fn next_due(&self) -> Option<(u8, Due)> {
         (0..Rows::MOST as u8).map(|at| (at, self.due(at))).find(|(_, due)| *due != Due::NOTHING)
+    }
+
+    /// The same without what only another part can bring to the card: what is no code, and with `saves_all` what is new.
+    pub(crate) fn next_code_due(&self, saves_all: bool) -> Option<(u8, Due)> {
+        let is_one = |at: u8, due: Due| {
+            let is_left = saves_all && due.is_new() && !self.is_saved(at);
+            due == Due::GONE || due != Due::NOTHING && !is_left && self.code(at.into()).is_some()
+        };
+        (0..Rows::MOST as u8).map(|at| (at, self.due(at))).find(|(at, due)| is_one(*at, *due))
     }
 
     fn due(&self, at: u8) -> Due {
@@ -515,26 +539,39 @@ impl Held {
     }
 
     /// What a list says about this one.
-    pub(crate) fn heard(&self, codes: &dyn Codes, at: u8, strength: Strength) -> Option<Heard> {
-        let item = self.items.get(usize::from(at))?.as_ref()?;
-        let (gist, maker) = if let Some(code) = self.code(at.into()) {
-            let gist = Gist::Remote { protocol: code.protocol(), tail: tail(codes, &code) };
-            (gist, code.maker().name.filter(|name| *name != Name::UNKNOWN))
-        } else if let Some(report) = self.report(at.into()) {
-            let text = if let Report::Page(page) = &report { page.text.as_str().trim_start() } else { "" };
-            let start = text[..text.floor_char_boundary(Name::LONGEST)].trim_end();
-            (report.gist(), Name::new(start).filter(|_| !start.is_empty()))
+    pub(crate) fn heard(&self, codes: &dyn Codes, again: Again, at: u8, strength: Strength) -> Option<Heard> {
+        let is_of = if let Some(code) = self.code(at.into()) {
+            of_code(codes, &code)
+        } else if let Some(report) = self.report(at.into(), again) {
+            of_report(&report)
         } else {
-            (Gist::Unknown { tail: self.tail_of_bits() }, None)
+            self.of_bits()
         };
-        Some(Heard { at, gist, maker, strength, times: item.times, is_saved: item.mark.is_saved(), is_again: false })
+        self.says(at.into(), is_of, strength)
     }
 
-    /// The counter of a remote that was sent from here goes on from where it is now.
+    /// The same for who knows what is in this place, with the name that it has in the list.
+    fn says(&self, at: usize, (gist, maker): (Gist, Option<Name>), strength: Strength) -> Option<Heard> {
+        let item = self.items.get(at)?.as_ref()?;
+        let (times, is_saved) = (item.times, item.mark.is_saved());
+        Some(Heard { at: at as u8, gist, maker, strength, times, is_saved, is_again: false })
+    }
+
+    /// Who made it is known now, or it was found out how it is meant.
     pub fn change(&mut self, at: u8, code: &Code) {
         let slim = self.slim(code.extra());
         if let Some(Some(item)) = self.items.get_mut(usize::from(at)) {
             *item = Item { slim, ..item.with(code) };
+        }
+    }
+
+    /// The counter of a remote that was sent from here goes on from where it is now, and the card has to know of it.
+    pub(crate) fn move_on(&mut self, at: u8, code: &Code) {
+        self.change(at, code);
+        if let Some(Some(item)) = self.items.get_mut(usize::from(at))
+            && item.due == Due::NOTHING
+        {
+            item.due = Due::CHANGED;
         }
     }
 
@@ -566,21 +603,16 @@ impl Held {
         let slim = self.slim(code.extra());
         self.items[at] = Some(Item { slim, ..Item::new(moment, tuning).with(code) }.after(before));
         self.last = at as u8;
-        let heard = self.heard(codes, at as u8, moment.strength)?;
-        found(Found::Heard(Heard {
-            // It may be one that had no room above.
-            maker: code.maker().name.filter(|name| *name != Name::UNKNOWN),
-            is_again: same.is_some(),
-            ..heard
-        }));
+        let heard = self.says(at, of_code(codes, code), moment.strength)?;
+        found(Found::Heard(Heard { is_again: same.is_some(), ..heard }));
         Some(at as u8)
     }
 
     /// Where the sensor that said this has its place, or the same page.
-    fn place_of(&self, report: &Report, repeats: Repeats, of: Of) -> Option<usize> {
+    fn place_of(&self, again: Again, report: &Report, repeats: Repeats, of: Of) -> Option<usize> {
         (0..Rows::MOST).find(|at| {
             self.items[*at].is_some_and(|item| item.mark.is_of(of))
-                && self.report(*at).is_some_and(|other| report.is_from_same(&other, repeats))
+                && self.report(*at, again).is_some_and(|other| report.is_from_same(&other, repeats))
         })
     }
 
@@ -593,8 +625,8 @@ impl Held {
 
     /// Makes room for the text of this one. Gives the place of the oldest thing in the list when that had to go, and there
     /// may be another one to go then.
-    pub(crate) fn make_room_for(&mut self, report: &Report, repeats: Repeats, of: Of) -> Option<u8> {
-        if self.has_room_for(report) || self.place_of(report, repeats, of).is_some() {
+    pub(crate) fn make_room_for(&mut self, again: Again, report: &Report, repeats: Repeats, of: Of) -> Option<u8> {
+        if self.has_room_for(report) || self.place_of(again, report, repeats, of).is_some() {
             return None;
         }
         let oldest = self.oldest(of)?;
@@ -641,16 +673,16 @@ impl Held {
     /// The same as [`Held::keep`], for a report. What a sensor says takes the place of what it said before.
     pub(crate) fn keep_report(
         &mut self,
-        codes: &dyn Codes,
+        again: Again,
         report: Report,
         moment: &Moment,
         repeats: Repeats,
         when_full: WhenFull,
         found: &mut dyn FnMut(Found),
     ) -> Option<u8> {
-        let same = self.place_of(&report, repeats, moment.of);
+        let same = self.place_of(again, &report, repeats, moment.of);
         let before = same.and_then(|at| self.items[at]);
-        let report = match same.and_then(|at| self.report(at)) {
+        let report = match same.and_then(|at| self.report(at, again)) {
             Some(earlier) => report.after(&earlier),
             None => report,
         };
@@ -673,7 +705,7 @@ impl Held {
         if let (Report::Page(page), None) = (&report, same) {
             self.put_text(at as u8, page.text.as_str());
         }
-        let heard = self.heard(codes, at as u8, moment.strength)?;
+        let heard = self.says(at, of_report(&report), moment.strength)?;
         found(Found::Heard(Heard { is_again: same.is_some(), ..heard }));
         Some(at as u8)
     }
@@ -685,7 +717,7 @@ impl Held {
     }
 
     /// There are new bits, in the place of those before.
-    pub fn keep_bits(&mut self, codes: &dyn Codes, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
+    pub fn keep_bits(&mut self, moment: &Moment, when_full: WhenFull, found: &mut dyn FnMut(Found)) {
         let before = self.items.iter().position(|item| item.is_some_and(|item| item.is_bits()));
         if let Some(before) = before {
             self.items[before] = None;
@@ -696,7 +728,7 @@ impl Held {
         let Some((at, tuning)) = place.zip(self.tuning(moment)) else { return found(Found::Full) };
         self.items[at] = Some(Item::new(moment, tuning));
         self.last = at as u8;
-        if let Some(heard) = self.heard(codes, at as u8, moment.strength) {
+        if let Some(heard) = self.says(at, self.of_bits(), moment.strength) {
             found(Found::Heard(heard));
         }
     }
@@ -753,9 +785,9 @@ impl Held {
         Some(Code::new(item.protocol?, item.bits.into(), item.key)?.with(self.extra(item.slim)))
     }
 
-    fn tail_of_bits(&self) -> u16 {
+    fn of_bits(&self) -> (Gist, Option<Name>) {
         let bytes = self.bits.blocks().next().map_or(&[][..], |(_, bytes)| bytes);
-        bytes.iter().take(2).fold(0, |tail, byte| tail << 8 | u16::from(*byte))
+        (Gist::Unknown { tail: bytes.iter().take(2).fold(0, |tail, byte| tail << 8 | u16::from(*byte)) }, None)
     }
 
     fn tuning(&mut self, moment: &Moment) -> Option<u8> {
@@ -815,6 +847,19 @@ impl Held {
 fn serial(codes: &dyn Codes, code: &Code) -> Option<(u64, u8)> {
     let remote = codes.remote(code, &Secret::None).filter(|_| code.protocol().is_rolling())?;
     Some((remote.serial, remote.button))
+}
+
+/// What a list says of a remote, and who made it.
+fn of_code(codes: &dyn Codes, code: &Code) -> (Gist, Option<Name>) {
+    let gist = Gist::Remote { protocol: code.protocol(), tail: tail(codes, code) };
+    (gist, code.maker().name.filter(|name| *name != Name::UNKNOWN))
+}
+
+/// The same of a report. A page has the start of its text in the place of a maker.
+fn of_report(report: &Report) -> (Gist, Option<Name>) {
+    let text = if let Report::Page(page) = report { page.text.as_str().trim_start() } else { "" };
+    let start = text[..text.floor_char_boundary(Name::LONGEST)].trim_end();
+    (report.gist(), Name::new(start).filter(|_| !start.is_empty()))
 }
 
 /// The end of what tells it from the others of its kind.

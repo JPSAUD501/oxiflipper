@@ -576,7 +576,7 @@ impl Files {
 }
 
 impl Card for &'static Files {
-    type Blocks = sd::Card<Socket>;
+    type Blocks = oxiflipper_ports::Disk<'static, sd::Card<Socket>>;
     type Guard<'a> = oxiflipper_card::Files<'static, CriticalSectionRawMutex, Socket>;
     type Format = oxiflipper_card::Formatting<'static, CriticalSectionRawMutex, Socket, card::Device>;
 

@@ -2,7 +2,7 @@
 
 //! What each screen looks like, but for those of the other part.
 
-use oxiflipper_design::{Action, Content, Detail, Icon, Label, Line, List, Message, Name, Picture, Row, View};
+use oxiflipper_design::{Action, Content, Detail, Hold, Icon, Label, Line, List, Message, Name, Picture, Row, View};
 use oxiflipper_rfid::Demodulation;
 use oxiflipper_tags::{
     self as tags, Menu, Menus, Reading, Tag, show_found, show_ready, show_saved, show_use, show_ways,
@@ -10,18 +10,20 @@ use oxiflipper_tags::{
 use oxiflipper_ui::{Area, Both, NewNames, Shown, Sight, Target, words::common};
 
 use crate::{
-    Home, InHand, Listen, Options, Rfid, folder_of,
+    Draft, Home, InHand, Listen, Options, Rfid, Work, folder_of,
     screen::{Place, Screen},
 };
 
 const READ_CARD: Both = Both("Read a card", "Ler cartão");
 const SAVED_ONES: Both = Both("Saved ones", "Os salvos");
-const TOOLS: Both = Both("Card tools", "Mais usos");
-const LAST_CARD: Both = Both("Card not saved", "Cartão não salvo");
+const UNSAVED: Both = Both("Unsaved", "Não salvo");
+const NEW: Both = Both("New", "Novo");
+const UNLOCK: Both = Both("Unlock", "Destravar");
+const RECORDINGS: Both = Both("Recordings", "Gravações");
 
-const ANYTHING: Both = Both("125 kHz", "125 kHz");
-const MOST_125: Both = Both("Most cards", "A maioria");
-const INDALA: Both = Both("Indala, Keri", "Indala, Keri");
+const ANYTHING: Both = Both("Any card", "Todos");
+const MOST_125: Both = Both("EM/HID/FDX", "EM/HID/FDX");
+const INDALA: Both = Both("Indala/Keri", "Indala/Keri");
 
 /// How a reading may listen.
 pub(crate) const WAYS: [(Both, Listen); 3] =
@@ -32,8 +34,24 @@ pub(crate) const TO_BACK: Both = Both("Hold it to the back", "Encoste atrás");
 pub(crate) const HOLD_STILL: Both = Both("Hold it still", "Não tire");
 pub(crate) const DONE: Both = Both("Done", "Pronto");
 pub(crate) const SENDING: Both = Both("Sending", "Enviando");
-pub(crate) const TO_READER: Both = Both("Hold it to the reader", "Encoste no leitor");
+pub(crate) const TO_READER: Both = Both("Its back to the reader", "Costas no leitor");
 pub(crate) const WORKING: Both = Both("Working", "Agindo");
+
+/// What a program does with the card, in the words that the person knows from doing it.
+const fn acts(work: &Work) -> (Picture<'static>, Both, Both) {
+    let hears = Picture::Receiving(Icon::Card);
+    match work {
+        Work::Use { .. } => (Picture::Holding(Hold::Reader), Both("On", "Ativo"), TO_READER),
+        Work::Send { .. } => (Picture::Holding(Hold::Reader), SENDING, TO_READER),
+        Work::Listen { .. } => (hears, Both("Reading", "Lendo"), HOLD_STILL),
+        Work::Record { .. } => (hears, Both("Recording", "Gravando"), HOLD_STILL),
+        Work::Copy { .. } => (Picture::Emitting(Icon::Card), Both("Copying", "Copiando"), HOLD_STILL),
+        Work::Unlock { .. } => (Picture::Emitting(Icon::Lock), Both("Trying passwords", "Tentando senhas"), HOLD_STILL),
+        Work::Analyze { .. } => (Picture::Icon(Icon::Eye), Both("Looking", "Procurando"), Both("", "")),
+        Work::Save { .. } | Work::Edit { .. } => (Picture::Icon(Icon::Card), Both("Saving", "Salvando"), Both("", "")),
+        _ => (Picture::Icon(Icon::Card), WORKING, Both("", "")),
+    }
+}
 
 pub(crate) fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Message<'a> {
     Message { picture, heading, body, progress: None }
@@ -65,7 +83,7 @@ pub(crate) fn show(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Options>) 
         }
         Screen::Naming { naming, .. } => naming.show(&area.wanted(NewNames::of(sight.settings)), to),
         Screen::Saved { name, problem } => show_saved(name.as_str(), *problem, to, language),
-        Screen::Use { reader, .. } => show_use(*reader, name.as_str(), to, language),
+        Screen::Use { reader, .. } => show_use(InHand::SORT, *reader, name.as_str(), to, language),
         Screen::Details { scroll, .. } => {
             if let Some(hand) = area.hand.card() {
                 hand.facts(language).show(name.as_str(), folder_of(hand), scroll, to, language);
@@ -84,15 +102,13 @@ pub(crate) fn show_any(area: &Rfid, to: &mut Shown<'_>, sight: &Sight<'_, Option
             to.view(area.opens_as(), &View::new(Name(name.as_str()), Content::Loading(sight.say(common::OPENING))));
         }
         Screen::Running { work, done } => {
-            let sending = matches!(work, crate::Work::Use { .. } | crate::Work::Send { .. });
             let content = if *done && area.has_failed() {
                 Content::Message(message(Picture::Icon(Icon::Warning), sight.say(common::FAILED), ""))
             } else if *done {
                 Content::Message(message(Picture::Icon(Icon::Check), sight.say(DONE), ""))
-            } else if sending {
-                Content::Message(message(Picture::Emitting(Icon::Card), sight.say(SENDING), sight.say(TO_READER)))
             } else {
-                Content::Message(message(Picture::Receiving(Icon::Card), sight.say(WORKING), ""))
+                let (picture, heading, body) = acts(work);
+                Content::Message(message(picture, sight.say(heading), sight.say(body)))
             };
             let back = (!*done).then(|| sight.say(common::STOP));
             to.view("running", &View { back, ..View::new(sight.say(Rfid::CARD.title), content) });
@@ -111,25 +127,25 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
     match place {
         Place::Home(selected) => {
             let open = Action::press(sight.say(common::OPEN));
-            let waiting = area.hand.card().filter(|hand| hand.path.is_none());
-            let waiting_name = waiting.map(|hand| hand.name());
+            let kind = area.waiting.draft().map(|Draft { card, .. }| InHand::new(card).kind()).unwrap_or_default();
+            let rows = Home::rows(area.waits());
             let row = |at: usize, show: &mut dyn FnMut(Row<'_>)| {
-                let (words, icon) = match Home::ALL.get(at) {
-                    Some(Home::Read) => (READ_CARD, Icon::Read),
-                    Some(Home::Saved) => (SAVED_ONES, Icon::Folder),
-                    Some(Home::Tools) => (TOOLS, Icon::Tools),
-                    // The card that waits, not saved, opens again from here.
-                    None => {
-                        if let Some(name) = &waiting_name {
-                            let detail = Detail::Text(sight.say(LAST_CARD).into());
-                            show(Row::new(Name(name.as_str()), open).icon(Icon::Card).detail(detail));
-                        }
-                        return;
-                    }
+                let Some(row) = rows.get(at) else { return };
+                let (words, icon) = match row {
+                    Home::Waiting => (UNSAVED, Icon::Card),
+                    Home::Read => (READ_CARD, Icon::Read),
+                    Home::Saved => (SAVED_ONES, Icon::Folder),
+                    Home::New => (NEW, Icon::Plus),
+                    Home::Unlock => (UNLOCK, Icon::Lock),
+                    Home::Recordings => (RECORDINGS, Icon::File),
                 };
-                show(Row::new(sight.say(words), open).icon(icon));
+                let detail = match row {
+                    Home::Waiting => Detail::Text(Name(kind.as_str()).into()),
+                    _ => Detail::None,
+                };
+                show(Row::new(sight.say(words), open).icon(icon).detail(detail));
             };
-            let content = list(area.home_rows(), selected, &row);
+            let content = list(rows.len(), selected.at(area.waits()), &row);
             to.view("home", &View::new(sight.say(Rfid::CARD.title), content));
         }
         Place::Found(selected) => {
@@ -137,7 +153,7 @@ fn show_place(area: &Rfid, place: Place, name: &str, to: &mut Shown<'_>, sight: 
                 show_found(hand, selected, to, language);
             }
         }
-        Place::Ready => show_ready(Icon::Card, name, to, language),
+        Place::Ready => show_ready(InHand::SORT, name, to, language),
         Place::More(selected) | Place::Edit(selected) => {
             let Some(hand) = area.hand.card() else { return };
             let (view, menu) = match place {

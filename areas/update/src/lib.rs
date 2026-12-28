@@ -10,14 +10,16 @@
 #![forbid(unsafe_code)]
 
 use oxiflipper_design::{Drawing, Icon, Key, Line, Scroll, Signal, Text, Touch, leap, step};
-use oxiflipper_packages::{self as packages, Last, Outcome, Package, Packages, Place, VERSION, Version};
+use oxiflipper_packages::{
+    self as packages, Against, Agreed, Last, Outcome, Package, Packages, Place, RadioStack, VERSION, Version,
+};
 use oxiflipper_protocol::oxi::{
     JobFound, Operation, ProblemCode, Request, SettingsRestoreResult, SettingsSaveResult, UpdateCheckResult,
     UpdateInstallResult, UpdateLastResult, UpdateListResult, UpdateProblem, UpdateRepairResult,
 };
 use oxiflipper_ui::{
-    Area, Around, At, Card, CardProblem, CardTrouble, Change, Ending, Entry, Errand, Kinds, Language, Nature,
-    NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
+    Area, Around, At, Card, CardProblem, CardTrouble, Change, Door, Ending, Entry, Errand, Kinds, Language, Lead,
+    Nature, NoOptions, Returned, Route, Says, SdCard, Shown, Sight, Spot, Stays, Step, Thing, To, Told, Wrong,
 };
 use oxiflipper_update::{Part, Problem, Reason, Repaired, Restored, Step as Stage};
 use oxiflipper_updating::{Reader, Rest, Speed};
@@ -25,13 +27,14 @@ use oxiflipper_updating::{Reader, Rest, Speed};
 mod doing;
 mod draw;
 mod guests;
+mod part;
 mod scenes;
 mod show;
 mod words;
 mod work;
 
 use doing::MOST_CHANGED;
-pub use doing::{install, look, repair, restore, work};
+pub use doing::{install, look, recover, repair, restore, wait_for_cable, work};
 pub use guests::INSTALLS;
 pub use work::{Found, Recovery, Work};
 
@@ -49,6 +52,8 @@ pub struct Update {
     is_picked: bool,
     /// All of it was read, and it can be installed: the KB that its files take.
     fits: Option<u32>,
+    /// All of what speaks against it, when something does.
+    against: Option<Against>,
     /// There was an update before, so there is something to tell about it.
     has_last: bool,
     last: Option<Last>,
@@ -92,6 +97,8 @@ enum Screen {
     },
     Battery,
     Refused(Trouble),
+    /// The package is of another firmware, and none of ours is there that has what installs it.
+    NoUpdater,
     /// For a program that only wants to know.
     Check {
         percent: u8,
@@ -101,13 +108,13 @@ enum Screen {
         rest: Rest,
         /// When the first of it was read, and how many KB that was.
         began: Option<(u32, u32)>,
-        may_be_unsigned: bool,
+        agreed: Agreed,
         reader: Reader,
     },
     Stopped(Option<Trouble>),
     Install {
         rest: Rest,
-        may_be_unsigned: bool,
+        agreed: Agreed,
         reader: Reader,
     },
     Failed(Trouble),
@@ -219,8 +226,8 @@ impl Slide {
 /// What a work found, as far as nothing else keeps it.
 #[derive(Clone, Copy, Stays)]
 enum End {
-    Refused(Problem),
-    BatteryIsLow,
+    Against(Against),
+    NotBegun(Problem),
     Saved { bytes: u32 },
     Restored(Restored),
     Repaired(Repaired),
@@ -333,8 +340,8 @@ enum Item {
     Help,
 }
 
-/// Some of the screens, with the works that they start. A device that has no room for the whole area at once takes one of
-/// these at a time, and each has a function of its own that draws it and one that does its works.
+/// The screens of one part, with the works that they start. Each has a function of its own that draws it and one that does
+/// its works, because a device has no room for all of them at once.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Group {
     /// What only reads the card, and the copy of the settings.
@@ -377,6 +384,7 @@ impl Update {
             Screen::Unknown { .. }
             | Screen::Battery
             | Screen::Refused(_)
+            | Screen::NoUpdater
             | Screen::Check { .. }
             | Screen::Going { .. }
             | Screen::Stopped(_)
@@ -406,6 +414,7 @@ impl Update {
             chosen: None,
             is_picked: false,
             fits: None,
+            against: None,
             has_last: false,
             last: None,
             end: None,
@@ -482,8 +491,8 @@ impl Update {
         let _ = words::UNSIGNED.of(self.language).chars().all(|letter| text.push(letter));
     }
 
-    fn going(may_be_unsigned: bool, reader: Reader) -> Screen {
-        Screen::Going { rest: Rest::default(), began: None, may_be_unsigned, reader }
+    fn going(agreed: Agreed, reader: Reader) -> Screen {
+        Screen::Going { rest: Rest::default(), began: None, agreed, reader }
     }
 
     fn to(&mut self, screen: Screen) -> Step {
@@ -530,9 +539,12 @@ impl Update {
     fn back(&mut self) -> Step {
         match &self.screen {
             Screen::Ready { .. } => self.back_from_package(),
-            Screen::Unknown { .. } | Screen::Battery | Screen::Refused(_) | Screen::Stopped(_) | Screen::Failed(_) => {
-                self.back_to_package()
-            }
+            Screen::Unknown { .. }
+            | Screen::Battery
+            | Screen::Refused(_)
+            | Screen::NoUpdater
+            | Screen::Stopped(_)
+            | Screen::Failed(_) => self.back_to_package(),
             Screen::Problem { before, trouble, .. } => {
                 let trouble = trouble.clone();
                 let screen = match before {
@@ -589,10 +601,11 @@ impl Update {
             }
             Screen::Unknown { selected: 0 } => self.back_to_package(),
             Screen::Ready { .. } | Screen::Unknown { .. } | Screen::Battery | Screen::Stopped(_) => {
-                self.to(Self::going(true, reader))
+                // The page said that nobody signed it, and that the options stay when it expects others.
+                self.to(Self::going(Agreed { unsigned: true, other_options: true }, reader))
             }
             Screen::Refused(trouble) if trouble.is_final() => self.back(),
-            Screen::Refused(_) => self.to(Screen::Describe),
+            Screen::Refused(_) | Screen::NoUpdater => self.to(Screen::Describe),
             // The one that did not work may still be on the card, and then its page offers it again.
             Screen::Failed(_) => {
                 if self.chosen.is_none() {
@@ -653,6 +666,15 @@ impl Update {
             | Screen::NotRestarted(_) => self.back(),
             _ => Change::Stay.into(),
         }
+    }
+
+    fn keeps_radio(&self) -> bool {
+        self.chosen.as_ref().is_some_and(|package| package.radio != RadioStack::AsItIs)
+    }
+
+    /// The battery stops it too, beside what the screen is about.
+    fn is_battery_low(&self) -> bool {
+        self.against.is_some_and(|against| against.battery.is_some())
     }
 
     /// The key that leads to the trash, on a screen that is about something in it or that would have room without it.
@@ -799,13 +821,21 @@ impl Update {
                 Some(reason) => Screen::Refused(description(reason).into()),
                 None => self.ready(),
             },
-            (Work::Install { .. }, Some(End::Refused(problem)))
+            (Work::Install { .. }, Some(End::NotBegun(problem))) => Screen::Stopped(Some(problem.into())),
+            (Work::Install { .. }, Some(End::Against(Against { problem: Some(problem), .. })))
                 if matches!(problem.reason, Reason::CardRead | Reason::CardWrite) =>
             {
                 Screen::Stopped(Some(problem.into()))
             }
-            (Work::Check { .. } | Work::Install { .. }, Some(End::Refused(problem))) => Screen::Refused(problem.into()),
-            (Work::Install { .. }, Some(End::BatteryIsLow)) => Screen::Battery,
+            (_, Some(End::Against(Against { problem: Some(problem), .. }))) => Screen::Refused(problem.into()),
+            (_, Some(End::Against(Against { has_no_updater: true, .. }))) => Screen::NoUpdater,
+            (Work::Install { .. }, Some(End::Against(against))) => {
+                if against.battery.is_some() {
+                    Screen::Battery
+                } else {
+                    self.ready()
+                }
+            }
             (Work::Check { .. } | Work::WaitForCable, _) => {
                 let news = self.chosen.as_ref().and_then(|package| package.news.map(|language| (package, language)));
                 self.said = news.map_or_else(Text::default, |(package, language)| {
@@ -877,6 +907,15 @@ impl Update {
         {
             return Step::Card(trouble);
         }
+        // Other things have the memory, and only the person can close them.
+        if code == ProblemCode::TooManyOpen {
+            self.not_opened = Some(code);
+            return match work {
+                Work::Restore { .. } => self.back_to(Screen::backups()),
+                Work::Repair { .. } => self.back_to(Screen::Repair),
+                _ => self.back_to_package(),
+            };
+        }
         let screen = match (work, code) {
             (Work::Describe { .. } | Work::Check { .. } | Work::Install { .. }, ProblemCode::NotFound) => {
                 Screen::Refused(description(Reason::NotWhole).into())
@@ -925,8 +964,8 @@ impl Update {
             (_, Found::Package(package)) => self.chosen = Some(package),
             (_, Found::Fits { kilobytes }) => self.fits = Some(kilobytes),
             // It is the same work, and nothing stops it from here on.
-            (Work::Install { may_be_unsigned, reader, .. }, Found::Installing(rest)) => {
-                self.screen = Screen::Install { rest, may_be_unsigned: *may_be_unsigned, reader: *reader };
+            (Work::Install { agreed, reader, .. }, Found::Installing(rest)) => {
+                self.screen = Screen::Install { rest, agreed: *agreed, reader: *reader };
                 // The same scene goes on, so nothing in it begins again.
                 return Change::Progress.into();
             }
@@ -977,8 +1016,11 @@ impl Update {
                     *place = Some(name);
                 }
             }
-            (_, Found::Refused(problem)) => self.end = Some(End::Refused(problem)),
-            (_, Found::BatteryIsLow) => self.end = Some(End::BatteryIsLow),
+            (_, Found::Against(against)) => {
+                self.against = Some(against);
+                self.end = Some(End::Against(against));
+            }
+            (_, Found::NotBegun(problem)) => self.end = Some(End::NotBegun(problem)),
             (_, Found::Restored(restored)) => self.end = Some(End::Restored(restored)),
             (_, Found::Repaired(done)) => self.end = Some(End::Repaired(done)),
             (_, Found::Installing(_) | Found::Unnamed | Found::HasLast) => {}
@@ -1066,10 +1108,30 @@ impl Area for Update {
         ],
         guests: &[&INSTALLS],
     };
+    const PARTS: u8 = part::COUNT;
+    const LEADS: &'static [(Lead, u8)] = part::LEADS;
     type Options = NoOptions;
     type Work = Work;
     type Found = Found;
     type Held = ();
+
+    fn part(&self) -> u8 {
+        self.group() as u8
+    }
+
+    fn retreat(&mut self, _: &mut Around<'_, '_, NoOptions>) -> bool {
+        let step = match &self.screen {
+            Screen::Check { .. } | Screen::Going { .. } => self.back_to_package(),
+            Screen::Restore { .. } => self.back_to(Screen::backups()),
+            Screen::Repairing { .. } => self.back_to_more(Item::Repair),
+            _ => self.back(),
+        };
+        !matches!(step, Step::Leave)
+    }
+
+    fn code(part: u8) -> &'static dyn Door<Self> {
+        part::door(part)
+    }
 
     fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, NoOptions>) -> Option<()> {
         self.is_whole = false;
@@ -1116,6 +1178,7 @@ impl Area for Update {
                 (Says::Signal(Signal::Done), false)
             }
             Screen::Refused(_)
+            | Screen::NoUpdater
             | Screen::Stopped(Some(_))
             | Screen::Failed(_)
             | Screen::Battery
@@ -1130,10 +1193,7 @@ impl Area for Update {
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        match self.not_opened {
-            Some(code) => show::not_opened(to, code, sight.language()),
-            None => self.draw(to, sight),
-        }
+        Self::code(self.part()).show(self, to, sight);
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, NoOptions>) -> Step {
@@ -1192,8 +1252,8 @@ impl Area for Update {
             Screen::Battery => Work::WaitForCable,
             Screen::Describe => Work::Describe { place: chosen()? },
             Screen::Check { .. } => Work::Check { place: chosen()? },
-            Screen::Going { may_be_unsigned, reader, .. } | Screen::Install { may_be_unsigned, reader, .. } => {
-                Work::Install { place: chosen()?, may_be_unsigned: *may_be_unsigned, reader: *reader }
+            Screen::Going { agreed, reader, .. } | Screen::Install { agreed, reader, .. } => {
+                Work::Install { place: chosen()?, agreed: *agreed, reader: *reader }
             }
             Screen::Ready { is_there: false, .. } => Work::News { place: chosen()?, language: self.language },
             Screen::Ending { .. } => Work::Last,
@@ -1232,7 +1292,7 @@ impl Area for Update {
         self.end = None;
         match (work, &mut self.screen) {
             (Work::Look, _) => (self.packages, self.chosen) = (Packages::default(), None),
-            (Work::Check { .. } | Work::Install { .. }, _) => self.fits = None,
+            (Work::Check { .. } | Work::Install { .. }, _) => (self.fits, self.against) = (None, None),
             (Work::News { .. }, Screen::Ready { text, .. }) => *text = Text::default(),
             (_, Screen::Backups { backups, .. }) => *backups = Backups::default(),
             (_, Screen::Pages(slide)) => (slide.filled, slide.text) = (0, Text::default()),
@@ -1298,7 +1358,9 @@ impl Area for Update {
             }
             Request::UpdateInstall(asked) => {
                 self.is_about(place(asked.path, around)?);
-                Self::going(asked.may_be_unsigned, Reader::of(around.settings()))
+                // The answer to the check says which options the package expects.
+                let agreed = Agreed { unsigned: asked.may_be_unsigned, other_options: true };
+                Self::going(agreed, Reader::of(around.settings()))
             }
             Request::UpdateRepair(asked) => Screen::repairing(asked.replaces_changed),
             Request::UpdateLast => Screen::Ending { is_new: false },
@@ -1318,12 +1380,18 @@ impl Area for Update {
 
     fn found(&self) -> JobFound<'_> {
         let has_other_options = self.chosen.as_ref().is_some_and(|package| package.has_other_options);
-        let keeps_radio = self.chosen.as_ref().is_some_and(|package| package.radios.is_some());
+        let keeps_radio = self.keeps_radio();
         let trouble = match &self.screen {
             Screen::Refused(trouble) | Screen::Stopped(Some(trouble)) | Screen::Failed(trouble) => Some(trouble),
             _ => None,
         };
-        let problem = trouble.map(|trouble| for_program(&trouble.problem, trouble.code.as_str()));
+        let problem = match (trouble, &self.screen) {
+            (Some(trouble), _) => Some(for_program(&trouble.problem, trouble.code.as_str())),
+            (None, Screen::NoUpdater) => {
+                Some(UpdateProblem { step: "package", reason: "no-updater", file: "updater.bin", code: "" })
+            }
+            _ => None,
+        };
         match (self.asked, &self.end) {
             (Some(Operation::UpdateList), _) => JobFound::UpdateList(UpdateListResult {
                 version: self.here(),
@@ -1347,7 +1415,7 @@ impl Area for Update {
             }
             (Some(Operation::UpdateInstall), _) => JobFound::UpdateInstall(UpdateInstallResult {
                 problem,
-                is_battery_low: matches!(self.screen, Screen::Battery),
+                is_battery_low: self.is_battery_low(),
                 keeps_radio,
             }),
             (Some(Operation::UpdateRepair), Some(End::Repaired(Repaired { back, changed, parts, parts_missing }))) => {

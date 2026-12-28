@@ -1280,6 +1280,39 @@ fn an_open_file_never_becomes_another() {
     }
 }
 
+/// The power goes after each block of a long save that keeps what it has.
+#[test]
+fn a_power_cut_takes_no_more_of_a_long_save_than_what_was_not_kept() {
+    for (name, image) in cards() {
+        let cluster = look(&image).unwrap().cluster;
+        let whole = text(23, 5 * cluster + 700);
+        for writes in 0.. {
+            let (ram, mut files) = mounted(image.clone());
+            ram.fail_after(writes, Fault::Gone);
+            let saved = run(async {
+                let mut save = files.save("dir/long").await?;
+                for part in whole.chunks(cluster) {
+                    save.write(part).await?;
+                    save = save.keep().await?;
+                }
+                save.finish().await
+            });
+            ram.heal();
+            if saved.is_ok() {
+                run(files.unmount()).unwrap();
+                assert_eq!(clean(&ram, name).view["/dir/long"].as_ref(), Some(&whole));
+                break;
+            }
+            let (ram, mut files) = mounted(ram.image());
+            run(files.unmount()).unwrap();
+            let look = look(&ram.image()).unwrap_or_else(|error| panic!("{name} cut {writes}: {error}"));
+            assert!(look.lost.len() <= 1, "{name} cut {writes}: {} clusters that no file has", look.lost.len());
+            let Some(Some(kept)) = look.view.get("/dir/long") else { continue };
+            assert!(whole.starts_with(kept) && kept.len().is_multiple_of(cluster), "{name} cut {writes}");
+        }
+    }
+}
+
 #[test]
 fn a_save_can_read_the_file_that_it_replaces() {
     let (ram, mut files) = mounted(cards().next().unwrap().1);

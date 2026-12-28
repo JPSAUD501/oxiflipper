@@ -189,6 +189,10 @@ impl Task {
             (Self::Unpack, ProblemCode::Invalid | ProblemCode::Damaged) => {
                 Both("The archive is damaged. Nothing has changed", "O pacote está com defeito. Nada mudou")
             }
+            // The file, or the disk image that it is in.
+            (Self::Copy | Self::Move { .. } | Self::Pack, ProblemCode::Damaged) => {
+                Both("It is damaged. Nothing has changed", "Está com defeito. Nada mudou")
+            }
             (Self::Copy | Self::Move { is_copy: true, .. } | Self::Unpack | Self::Pack, ProblemCode::Changed) => {
                 Both("This is another card. Nothing has changed", "Este é outro cartão. Nada mudou")
             }
@@ -219,7 +223,8 @@ impl Task {
 }
 
 const LEFT_IN_TRASH: Both = Both("What is left is still in the trash", "O que sobrou segue na lixeira");
-const IN_USE: (Both, Both) = (
+/// What did not happen because of it, and what to do.
+pub const IN_USE: (Both, Both) = (
     Both("It is open somewhere else", "Está aberto em outro lugar"),
     Both("Close it there and try again", "Feche lá e tente de novo"),
 );

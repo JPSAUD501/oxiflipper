@@ -15,7 +15,6 @@ use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_ports::Stop;
-use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Area, Door, Ending, Permit};
 
 use crate::commands::{Serves, Visit};
@@ -45,12 +44,9 @@ pub struct Job<'j, A: Works> {
     pub tell: Tell<'j, A::Found>,
 }
 
-/// How a work ended that only says what went wrong. Whoever stopped it knows that it did.
-pub fn ended(done: Result<(), ProblemCode>) -> Ending {
-    match done {
-        Ok(()) => Ending::Done,
-        Err(code) => Ending::Failed(code),
-    }
+/// How a work ended, also one that only says what went wrong.
+pub fn ended(done: impl Into<Ending>) -> Ending {
+    done.into()
 }
 
 type Doing = dyn Future<Output = Ending>;
@@ -121,24 +117,13 @@ impl Head {
         }
     }
 
-    /// Of a part that has only screens.
-    pub const fn screens<A: Area, const NUMBER: u8>() -> Self {
-        Self {
-            size: 0,
-            align: 1,
-            panics: &PANICS,
-            door: door::<A, NUMBER> as fn() -> &'static dyn Door<A> as *const (),
-            begin: ptr::null(),
-        }
-    }
-
     pub fn tell_panics_to(&self, whom: Panicked) {
         self.panics.0.set(whom);
     }
 
-    /// The memory that a work of this part needs, whichever it is. There is none for a part that does no work.
+    /// The memory that a work of this part needs, whichever it is.
     pub fn room(&self) -> Option<Layout> {
-        if self.begin.is_null() { None } else { Layout::from_size_align(self.size, self.align).ok() }
+        Layout::from_size_align(self.size, self.align).ok()
     }
 
     /// The code of the screens.

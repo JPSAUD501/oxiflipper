@@ -62,9 +62,9 @@ oxiflipper-link = { path = "crates/link" }
 oxiflipper-modules = { path = "crates/modules" }
 oxiflipper-old-settings = { path = "crates/old-settings" }
 oxiflipper-oracle = { path = "tools/oracle/compare" }
+oxiflipper-pack = { path = "tools/modules" }
 oxiflipper-packages = { path = "crates/packages" }
 oxiflipper-packs = { path = "crates/packs" }
-oxiflipper-pack = { path = "tools/modules" }
 oxiflipper-parts = { path = "crates/parts" }
 oxiflipper-pictures = { path = "crates/pictures" }
 oxiflipper-player = { path = "crates/player" }

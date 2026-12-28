@@ -20,14 +20,14 @@ use oxiflipper_ports::{
     self as ports, Antenna, Barred, Copies, Desk, Files, Limits, Radio as _, SerialPins, Slot, serve,
 };
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_protocol::oxi::{Effect, ProblemCode};
+use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 use oxiflipper_signal::Pulse;
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_subghz::{
     BinRaw, Cipher, Code, Codes, Engine, Extra, Key, Learning, Maker, MakerKey, Name, New, Owner, Pace, Protocol,
     Remote, Saying, Secret, Selection, Signal, Step, Strength, SubReader,
 };
-use oxiflipper_ui::{Area as _, NewNames};
+use oxiflipper_ui::{Area as _, Lead, NewNames};
 use oxiflipper_weather::Sensor;
 
 const SETTING: Setting = Setting {
@@ -123,24 +123,22 @@ impl Room {
 
 /// One whose screens open over the list, and that listens meanwhile.
 fn part_over_the_list() -> u8 {
-    let settle = Work::Settle { saves_all: false };
-    (0..Subghz::PARTS).find(|part| does(*part, &LISTEN) && !does(*part, &settle)).expect("there is one")
+    let open = Work::Open { what: What::Heard(0) };
+    (0..Subghz::PARTS).find(|part| does(*part, &LISTEN) && does(*part, &open)).expect("there is one")
 }
 
-/// The part of the area that does it. For a program that is one of the last, with more to say, and a file is opened by
-/// the one that lists them.
+/// The part of the area that does it. A program has parts of its own, with more to say, and a file is opened by the one
+/// that lists them.
 fn part_of(work: &Work) -> u8 {
-    if let Work::Open { what: What::File(_) } = work {
-        return part_of(&Work::List { folder: Text::default() });
-    }
-    let is_asked = matches!(
-        work,
-        Work::Listen(Listening { ends_with_first: true, .. })
-            | Work::Decode { opens: Some(_), .. }
-            | Work::Watch(Watching { seconds: Some(_), .. })
-    );
-    let mut parts = (0..Subghz::PARTS).filter(|part| does(*part, work));
-    if is_asked { parts.next_back() } else { parts.next() }.expect("one of them does it")
+    let asked = match work {
+        Work::Open { what: What::File(_) } => return part_of(&Work::List { folder: Text::default() }),
+        Work::Listen(Listening { ends_with_first: true, .. }) => Operation::SubghzListen,
+        Work::Decode { opens: Some(_), .. } => Operation::SubghzDecode,
+        Work::Watch(Watching { seconds: Some(_), .. }) => Operation::SubghzStatus,
+        _ => return (0..Subghz::PARTS).find(|part| does(*part, work)).expect("one of them does it"),
+    };
+    let lead = Subghz::LEADS.iter().find(|(lead, _)| matches!(lead, Lead::Operation(operation) if *operation == asked));
+    lead.expect("a program can ask for it").1
 }
 
 impl<'r> Stage<'r> {
@@ -202,6 +200,16 @@ impl<'r> Stage<'r> {
     fn stop(&mut self, why: Why) -> Vec<Found> {
         self.room.jobs.stop(1, why);
         self.end().1
+    }
+
+    /// Ends a listening, and then what the area does by itself: the card gets what it does not have yet.
+    fn stop_listening(&mut self) -> Vec<Found> {
+        let mut found = self.stop(Why::Person);
+        if found.contains(&Found::IsDue(true)) {
+            found.append(&mut self.does(Work::Settle { saves_all: false }).1);
+        }
+        found.retain(|found| !matches!(found, Found::IsDue(_)));
+        found
     }
 
     fn does(&mut self, work: Work) -> (Result<(), ProblemCode>, Vec<Found>) {
@@ -373,9 +381,9 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     let kept = format!("/ext/subghz/Autosave/{kept}");
     assert_eq!(stage.does(send(&kept, How::Times(1))), (Ok(()), vec![Found::Sent(1)]));
     let plays = room.device.radio.emitter.plays();
-    // The last two are both silence, and are one now.
-    let (sent, last) = (&plays[0].pulses, pulses.len() - 2);
-    assert_eq!((sent.len(), &sent[..last]), (last + 1, &pulses[..last]));
+    let sent = &plays[0].pulses;
+    // The last two are both silence, and nothing ended it.
+    assert_eq!(*sent, pulses[..pulses.len() - 2]);
 
     // With the sound and the pin on, it goes to both.
     let copies = Copies { on_speaker: true, on_pin: true };
@@ -534,7 +542,7 @@ fn a_modulation_of_the_person_goes_with_what_is_heard_with_it() {
     stage.give(&pressed(&remote(7)));
     stage.run_for(1_000);
     stage.give(&nexus(0x781B_1F39));
-    let found = stage.stop(Why::Person);
+    let found = stage.stop_listening();
     let [Found::Heard(gate), Found::Heard(sensor)] = &found[..] else { panic!("{found:?}") };
     assert_eq!(stage.does(save(What::Heard(gate.at), "Gate")).0, Ok(()));
     let long_name = "A thermometer with a long name";
@@ -731,7 +739,7 @@ fn a_sensor_has_one_row_with_what_it_says_now_and_its_file_opens() {
     stage.give(&nexus(0x781B_1F39));
     stage.run_for(40_000);
     stage.give(&nexus(0x780C_DF2D));
-    let found = stage.stop(Why::Person);
+    let found = stage.stop_listening();
     let [Found::Heard(first), Found::Heard(now)] = &found[..] else { panic!("{found:?}") };
     let gist = |hundredths, percent| Gist::Weather {
         sensor: Sensor::NexusTh,
@@ -774,7 +782,7 @@ fn the_text_of_a_page_is_there_in_the_list_in_its_file_and_the_next_time() {
         stage.give(&case.pulses("pulses").into_iter().map(pulse).collect::<Vec<_>>());
         stage.run_for(2_000);
     }
-    let found = stage.stop(Why::Person);
+    let found = stage.stop_listening();
     let [Found::Heard(letters), Found::Heard(text), Found::Heard(again)] = &found[..] else { panic!("{found:?}") };
     assert_eq!((again.at, again.times), (text.at, 2), "the network says it twice");
 

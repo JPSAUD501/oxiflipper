@@ -169,6 +169,7 @@ How it is written:
 - **`LEADS`** says what leads to a part that is not the first one: an entry, an end of a file name, an operation. An operation that names a file goes to the part of that file, unless it has a line of its own. The errands that the area does and the kinds of tags that it reads are only there. The device goes by this and by the cards, which are always in flash, so it never loads a part to hear that it is the wrong one. Two areas that say the same do not compile.
 - **`Lead::Kind`** is the name of a kind of card, tag or key. An operation can be about one that is in no file, such as writing a number that a program knows, and then this name says whose it is. The part is still the one of the operation. A kind that nobody names is of the first area that does the operation.
 - **To go to a scene of another part** is to put that scene in the area, as to any other. The code changes, the room does not, so what was read in one is there in the other.
+- **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
 - **`retreat`** goes back to the scene before. It is for Back while the code of this scene is on its way or does not come, so it is of the area and not of a door, and runs without the code of either. One that says no is left. An area that `is_unsaved` is not: Back stays there until the code comes.
 - **The works are cut like the scenes.** Each part has its own function that does them, with only the ports that these use, and whoever runs a work takes the one that its ticket says.
 
@@ -179,7 +180,6 @@ Where to cut:
 - **What saves or erases is in the part where the person asked for it.** Then no loading is between the key and the card.
 - **What a program gets is given by the part that found it.** The screen that says how it went belongs to whoever did the work, and nothing is loaded to say it. A card of NFC that was used does not do this yet: its menu comes back, from another part.
 - **Whatever two parts both lead to is in both.** A part is asked for nothing but its own scenes. The picture of a screen, the reader of a file and the protocols are in each part of infrared, about 55 KB of it. So two parts that become one save a file on the card and no memory.
-- **What every part would bring along again is behind a port.** There is one file system, with whoever has the card. The files inside a disk image go through the same one, by the port [`Images`](../../crates/ports/src/card/image.rs), because a second one in a part takes more than half of its room.
 
 What is never in a part is what answers while no area is open: the guests of the card, the switches of `lasting`, and `does`. `areas/parts` is where parts are repaired.
 

@@ -2,7 +2,7 @@
 
 //! The part that saves: what was learned, also some time ago, or what worked of a library, gets a name and is a remote.
 
-use oxiflipper_design::{Touch, step};
+use oxiflipper_design::{Action, Icon, Name, Touch, View, step};
 use oxiflipper_protocol::oxi::{ProblemCode, Request};
 use oxiflipper_ui::{Around, At, Change, Language, Shown, Step};
 
@@ -12,7 +12,8 @@ use crate::{
     keys::{Keys, Learned},
     part::Scenes,
     screen::{Goal, Naming, Screen, Source, Write},
-    show::{See, see_typing},
+    show::{See, message, see_typing},
+    words,
     work::{To, Work},
 };
 
@@ -38,6 +39,12 @@ impl Scenes for Saving {
                 area.see_names(*source, *selected, is_ready.then_some(made), *taken, to, sight);
             }
             Screen::Typing { what, keyboard } => see_typing(*what, keyboard, to, sight),
+            Screen::SavedSome => {
+                let title = area.title(sight.language());
+                let content = message(Icon::Check, sight.say(words::SAVED), sight.say(words::THE_REST));
+                let action = Some(Action::press(sight.say(words::LEARN)));
+                to.view("done", &View { action, ..View::new(Name(title.as_str()), content) });
+            }
             _ => area.see_any(to, sight),
         }
     }
@@ -57,6 +64,7 @@ impl Scenes for Saving {
         match &area.screen {
             Screen::Learned { .. } => area.ok_learned(),
             Screen::Names { .. } => area.takes_name(around.settings().language),
+            Screen::SavedSome => area.reopen(Goal::Rest),
             _ => area.ok_any(),
         }
     }

@@ -8,17 +8,17 @@ use oxiflipper_design::{
     Act, Action, Canvas, Content, Detail, Details, Fact, Icon, Journey, Line, List, Message, Name, Page, Picture,
     Progress, Question, Row, Scroll, Text, View,
 };
+use oxiflipper_packages::{Last, Outcome, Package, RadioStack};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{
     Both, Language, NoOptions, Shown, Sight,
     words::{card, common},
 };
-use oxiflipper_update::Reason;
+use oxiflipper_update::{Reason, Step};
 use oxiflipper_updating::{CHECKING, INSTALLING, SAFE_TO_STOP, draw_on, draw_scene, time_left, time_needed};
 
 use crate::{
-    Before, BeforePages, COPY, Group, Item, Last, Names, Outcome, Package, Recovery, Screen, Slide, Trouble, Update,
-    draw, packages,
+    Before, BeforePages, COPY, Item, Names, Recovery, Screen, Slide, Trouble, Update, draw, packages,
     words::{self, *},
 };
 
@@ -30,17 +30,8 @@ fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> Content
 }
 
 impl Update {
-    pub(crate) fn draw(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
-        match self.group() {
-            Group::Look => self.draw_look(to, sight),
-            Group::Install => self.draw_install(to, sight),
-            Group::Restore => self.draw_restore(to, sight),
-            Group::Repair => self.draw_repair(to, sight),
-        }
-    }
-
-    /// The screens of [`Group::Look`].
-    pub fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Look`](crate::Group::Look).
+    pub(crate) fn draw_look(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let title = say(UPDATE);
         let stop = Some(say(common::STOP));
@@ -103,6 +94,9 @@ impl Update {
                 let in_trash = words::in_trash(thrown, language);
                 let body = match thrown {
                     _ if is_without => say(NO_FILES),
+                    _ if last.and_then(|last| last.problem).is_some_and(|problem| problem.step == Step::Restore) => {
+                        say(SETTINGS_LOST)
+                    }
                     0 => say(AS_BEFORE),
                     _ => in_trash.as_str(),
                 };
@@ -209,8 +203,8 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::Install`].
-    pub fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Install`](crate::Group::Install).
+    pub(crate) fn draw_install(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let package = self.chosen.as_ref();
         let name = package.map_or("", |package| package.name.as_str());
@@ -249,7 +243,7 @@ impl Update {
                     Reason::CardRead | Reason::CardWrite => (card::NOT_READ, say(card::TRY_ANOTHER)),
                     _ => (DAMAGED, say(COPY_AGAIN)),
                 };
-                let body = words::still_here(self.here(), body, language);
+                let body = self.still_here(body, language);
                 let content = message(Picture::Icon(Icon::Warning), say(heading), body.as_str());
                 let action = Some(match trash {
                     Some(_) => Action::press(say(TRASH)),
@@ -257,6 +251,12 @@ impl Update {
                     None => Action::press(say(common::TRY_AGAIN)),
                 });
                 to.view("refused", &View { action, more: Some(say(common::DETAILS)), ..View::new("", content) });
+            }
+            Screen::NoUpdater => {
+                let body = self.still_here(say(PUT_OURS_BESIDE), language);
+                let content = message(Picture::Icon(Icon::Warning), say(NO_UPDATER), body.as_str());
+                let action = Some(Action::press(say(common::TRY_AGAIN)));
+                to.view("no-updater", &View { action, ..View::new("", content) });
             }
             Screen::Check { percent } => {
                 let (heading, left) = (say(CHECKING), say(CHANGES_NOTHING));
@@ -316,8 +316,8 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::Restore`].
-    pub fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Restore`](crate::Group::Restore).
+    pub(crate) fn draw_restore(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let say = |words: Both| sight.say(words);
         let close = Some(Action::press(say(CLOSE)));
         match &self.screen {
@@ -345,8 +345,8 @@ impl Update {
         }
     }
 
-    /// The screens of [`Group::Repair`].
-    pub fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
+    /// The screens of [`Repair`](crate::Group::Repair).
+    pub(crate) fn draw_repair(&self, to: &mut Shown<'_>, sight: &Sight<'_, NoOptions>) {
         let (say, language) = (|words: Both| sight.say(words), sight.language());
         let stop = Some(say(common::STOP));
         let close = Some(Action::press(say(CLOSE)));
@@ -419,7 +419,7 @@ impl Update {
             Some(Ordering::Less) => [OLDER.of(language), time],
             Some(Ordering::Greater) => [NOTHING_LOST.of(language), time],
         };
-        let radio = package.radios.map_or("", |_| BLUETOOTH.of(language));
+        let radio = if self.keeps_radio() { BLUETOOTH.of(language) } else { "" };
         let chip = if package.has_other_options { CHIP_STAYS.of(language) } else { "" };
         let mut text = Text::default();
         for line in lines.into_iter().chain([radio, chip]).filter(|line| !line.is_empty()) {
@@ -427,6 +427,15 @@ impl Update {
             let _ = between.chars().chain(line.chars()).all(|letter| text.push(letter));
         }
         text
+    }
+
+    /// What to do now, after what a person wants to know first: that nothing is lost, or that the battery stops it too.
+    fn still_here(&self, then: &str, language: Language) -> Line {
+        if self.is_battery_low() {
+            words::and_battery(then, language)
+        } else {
+            words::still_here(self.here(), then, language)
+        }
     }
 
     fn show_problem(&self, to: &mut Shown<'_>, trouble: &Trouble, scroll: &Scroll, before: Before, language: Language) {
@@ -438,8 +447,13 @@ impl Update {
             (None, None) => ("", ""),
         };
         let reason = words::reason(&trouble.problem, TARGET, language);
-        let radios = self.chosen.as_ref().and_then(|package| package.radios);
-        let radios = radios.map_or_else(Line::default, |radios| words::radios(radios.there, radios.brings, language));
+        let radios = match self.chosen.as_ref().map(|package| package.radio) {
+            Some(RadioStack::Stays { there, brings }) => words::radios(there, brings, language),
+            Some(RadioStack::AsItIs) | None => Line::default(),
+        };
+        let battery = self.against.and_then(|against| against.battery);
+        let battery = battery.map_or_else(Line::default, |percent| words::too_low(percent, language));
+        let has_other_options = self.chosen.as_ref().is_some_and(|package| package.has_other_options);
         let mut facts = Facts::new(language);
         facts.add(STEP, words::step(trouble.problem.step).of(language));
         facts.add(REASON, reason.as_str());
@@ -447,6 +461,8 @@ impl Update {
         facts.add(FOLDER, folder);
         facts.add(MADE_BY, UNKNOWN.of(language));
         facts.add(BLUETOOTH_PART, radios.as_str());
+        facts.add(CHIP_OPTIONS, if has_other_options { SETTINGS_STAY.of(language) } else { "" });
+        facts.add(BATTERY_PART, battery.as_str());
         let content = Content::Details(Details { facts: facts.all(), scroll });
         if name.is_empty() {
             to.view("problem", &View::new(common::DETAILS.of(language), content));

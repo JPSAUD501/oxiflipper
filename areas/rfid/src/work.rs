@@ -9,6 +9,8 @@ use oxiflipper_signal::Carrier;
 use oxiflipper_tags::{Chip, Copied, Free, Hearing, Wanted, Wrong};
 use oxiflipper_ui::{Needs, NewNames, Stays};
 
+use crate::Draft;
+
 /// What a new recording is called, before the endings of its halves.
 #[derive(Clone, PartialEq, Eq, Debug, Stays)]
 #[allow(clippy::large_enum_variant, reason = "it is read at once, and there is no heap to put the path in")]
@@ -165,6 +167,11 @@ impl Recording {
 pub enum Work {
     /// Gives the card of a file, or which halves a recording has.
     Open { path: Line },
+    /// Gives the card that was read and not saved, if there is one.
+    Waits,
+    /// This one waits now, or none does. The device notes it for itself: nothing that the person saved changes, so
+    /// nobody is asked.
+    Draft { draft: Option<Draft> },
     /// Says nothing. A program wants the facts of the card in hand, which the area has.
     Tell,
     /// Finds the name of the country of an animal on the SD card.
@@ -223,6 +230,8 @@ impl oxiflipper_ui::Work for Work {
     fn effect(&self) -> Effect {
         match self {
             Self::Open { .. }
+            | Self::Waits
+            | Self::Draft { .. }
             | Self::Tell
             | Self::Country { .. }
             | Self::Names { .. }
@@ -250,6 +259,8 @@ impl oxiflipper_ui::Work for Work {
             | Self::Follow { .. }
             | Self::Send { .. } => Needs::RFID,
             Self::Open { .. }
+            | Self::Waits
+            | Self::Draft { .. }
             | Self::Tell
             | Self::Country { .. }
             | Self::Names { .. }
@@ -267,6 +278,7 @@ impl oxiflipper_ui::Work for Work {
     fn name(&self) -> &'static str {
         match self {
             Self::Open { .. } => "rfid.open",
+            Self::Waits | Self::Draft { .. } => "rfid.draft",
             Self::Tell => "rfid.facts",
             Self::Country { .. } => "rfid.country",
             Self::Listen { .. } => "rfid.read",

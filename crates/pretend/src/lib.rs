@@ -72,7 +72,7 @@ pub use near::Near;
 pub use parts::Parts;
 pub use radio::Radio;
 pub use tasks::{Pause, Tasks, run};
-pub use theme::ThemePages;
+pub use theme::{ThemePages, ThemeShop};
 pub use things::{Backlight, Battery, Beacons, Person, Random, Said, Speaker, Store};
 
 /// All the parts of a device, with a card that has a file system and no files.
@@ -103,18 +103,22 @@ pub struct Device {
     pub speaker: Speaker,
     pub links: Links,
     pub bench: Bench,
+    pub theme_pages: ThemePages,
 }
 
 impl Device {
     pub fn new() -> Self {
-        let (clock, card, ear, store) = (Clock::new(), Card::new(), Ear::new(), Store::new());
-        let random = Random::new();
+        let (clock, card, lane, store) = (Clock::new(), Card::new(), air::Lane::default(), Store::new());
+        let (ear, random) = (Ear::new(lane.clone()), Random::new());
         Self {
             parts: Parts::new(card.clone()),
             card,
             contacts: Contacts::new(ear.clone()),
             ear,
-            emitter: Emitter::new(clock.clone()),
+            // What the timer behind the infrared light can make.
+            emitter: Emitter::new(clock.clone(), lane, |carrier| {
+                (10_000..=1_000_000).contains(&carrier.frequency) && (1..=1_000_000).contains(&carrier.duty)
+            }),
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),
@@ -125,7 +129,7 @@ impl Device {
             person: Person::new(),
             battery: Battery::new(),
             disk: Disk::new(),
-            cable: Cable::new(),
+            cable: Cable::new(clock.clone()),
             machine: Machine::new(clock.clone()),
             beacons: Beacons::new(store.clone()),
             store,
@@ -134,6 +138,7 @@ impl Device {
             speaker: Speaker::new(),
             links: Links::new(),
             bench: Bench::new(clock.clone()),
+            theme_pages: ThemePages::new(),
             clock,
         }
     }

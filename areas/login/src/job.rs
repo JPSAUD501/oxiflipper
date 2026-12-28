@@ -9,7 +9,7 @@ use core::task::{Context, Poll};
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_ports::{Asking, Clock, Files, Folder, KeyCable, NoneLeft, Path, Permit, Plugged, Random, Stop};
+use oxiflipper_ports::{Asking, CableLost, Clock, Files, Folder, KeyCable, Path, Permit, Plugged, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_u2f::{
@@ -25,6 +25,10 @@ const QUIET: u64 = 5000;
 /// How often it looks whether the card is still there. A starting point.
 const STILL_THERE: u64 = 2000;
 
+/// How long a computer that is there may take to find the key, in milliseconds. Before that, nobody is told to plug in a
+/// cable that is in. A starting point: on the device it is most of a second.
+const FINDS_IT: u64 = 2500;
+
 /// The chip, for the one thing that is done once in the life of a device.
 pub trait KeyChip: Chip {
     /// Sees to it that [`Slot::Own`](oxiflipper_u2f::Slot::Own) has a key: puts one there, made at random and for good,
@@ -38,7 +42,6 @@ pub struct Parts<'p, C> {
     pub files: Files<'p>,
     pub chip: &'p mut C,
     pub clock: &'p dyn Clock,
-    pub random: &'p dyn Random,
     /// It has room for the longest message, so it is not a part of any stack.
     pub hid: &'p mut Hid,
     pub asking: &'p Asking,
@@ -76,7 +79,7 @@ pub async fn make(
 }
 
 async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Found>) {
-    let Parts { cable, files, chip, clock, random, hid, asking } = parts;
+    let Parts { cable, files, chip, clock, hid, asking } = parts;
     let mut card = OnCard(files);
     if !insists && let Some(user) = cable.user() {
         return tell.fact(Found::Taken(user)).await;
@@ -86,11 +89,10 @@ async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Foun
             Err(trouble) => trouble,
             Ok((token, certificate)) => {
                 let mut channel = [0; 4];
-                // It is no secret, only another one than the last time, which the date is too.
-                hid.restart(match random.fill(&mut channel) {
-                    Ok(()) => u32::from_le_bytes(channel),
-                    Err(NoneLeft) => seconds(clock.date()),
-                });
+                if let Err(fault) = chip.random(&mut channel).await {
+                    return tell.fact(of(Trouble::Chip(fault))).await;
+                }
+                hid.restart(u32::from_le_bytes(channel));
                 let cable = match Plugged::new(cable, insists) {
                     Err(user) => return tell.fact(Found::Taken(user)).await,
                     Ok(cable) => cable,
@@ -99,8 +101,10 @@ async fn go_on<C: Chip>(parts: Parts<'_, C>, insists: bool, tell: &Tell<'_, Foun
                     Talk { cable, card: &mut card, chip: &mut *chip, clock, hid: &mut *hid, asking, tell, token };
                 match talk.go_on(certificate).await {
                     // The one that is in now has its own key.
-                    Trouble::OtherCard => continue,
-                    trouble => of(trouble),
+                    Over::Trouble(Trouble::OtherCard) => continue,
+                    Over::Trouble(trouble) => of(trouble),
+                    Over::Lost(CableLost::Taken(user)) => Found::Taken(user),
+                    Over::Lost(CableLost::NoRoom) => Found::Broken(Broken::Chip),
                 }
             }
         };
@@ -146,8 +150,15 @@ struct Talk<'t, 'p, C> {
     token: Token,
 }
 
+/// Why it does not go on.
+enum Over {
+    Trouble(Trouble<Error>),
+    Lost(CableLost),
+}
+
 /// What can happen while it waits.
 enum Event {
+    Lost(CableLost),
     /// A computer came or went away.
     Change,
     Packet(Packet),
@@ -169,8 +180,9 @@ enum Asked {
 
 impl<C: Chip> Talk<'_, '_, C> {
     /// Goes on until something is wrong, and gives what.
-    async fn go_on(mut self, certificate: Certificate) -> Trouble<Error> {
-        let mut is_here = poll_fn(|cx| Poll::Ready(self.cable.poll_change(cx, false).is_ready())).await;
+    async fn go_on(mut self, certificate: Certificate) -> Over {
+        let mut is_here = self.cable.has_cable()
+            && self.clock.within(FINDS_IT, || poll_fn(|cx| self.cable.poll_change(cx, false))).await.is_some();
         self.tell.fact(Found::Open { logins: self.token.count(), certificate, is_here }).await;
         let mut asked = Asked::Nothing;
         let mut refused: Option<(Site, u64)> = None;
@@ -198,6 +210,7 @@ impl<C: Chip> Talk<'_, '_, C> {
             }
 
             match event {
+                Event::Lost(why) => return Over::Lost(why),
                 Event::Change => {
                     is_here = !is_here;
                     if !is_here {
@@ -217,7 +230,7 @@ impl<C: Chip> Talk<'_, '_, C> {
                     }
                 }
                 Event::Packet(packet) => match self.answer(&packet, now).await {
-                    Err(trouble) => return trouble,
+                    Err(trouble) => return Over::Trouble(trouble),
                     Ok(Heard::Nothing) => {}
                     Ok(Heard::Message { is_done }) => {
                         if is_done {
@@ -246,7 +259,7 @@ impl<C: Chip> Talk<'_, '_, C> {
                     if now >= looks_at {
                         looks_at = now + STILL_THERE;
                         if !self.card.is_there().await {
-                            return Trouble::Card(Error::Gone);
+                            return Over::Trouble(Trouble::Card(Error::Gone));
                         }
                     }
                 }
@@ -255,6 +268,9 @@ impl<C: Chip> Talk<'_, '_, C> {
     }
 
     fn poll(&mut self, cx: &mut Context<'_>, is_here: bool, wakes_at: Option<u64>) -> Poll<Event> {
+        if let Poll::Ready(why) = self.cable.poll_lost(cx) {
+            return Poll::Ready(Event::Lost(why));
+        }
         if self.cable.poll_change(cx, is_here).is_ready() {
             return Poll::Ready(Event::Change);
         }
