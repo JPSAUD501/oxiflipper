@@ -5,7 +5,7 @@ import * as gpio from "oxiflipper/gpio";
 import * as gui from "oxiflipper/gui";
 import * as widget from "oxiflipper/gui/widget";
 
-const highest = 2048;
+const highest = 2500;
 const pin = gpio.get("pc0");
 pin.init({ direction: "in", inMode: "analog" });
 

@@ -25,7 +25,7 @@ export type Data = string | number | readonly number[] | Bytes;
 export declare function write(...data: Data[]): Promise<void>;
 
 /**
- * One letter for each byte, or undefined when nothing came in time.
+ * One letter for each byte, or undefined when nothing came in time. `length` is 512 at most.
  *
  * Here and below, no `timeout` waits for ever. It counts in milliseconds, from the call.
  */

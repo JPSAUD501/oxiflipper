@@ -120,7 +120,6 @@ export const modules: Record<string, Module> = {
   },
   i2c: {
     exports: { momentum: "isDeviceReady write read writeRead", waits: "isDeviceReady write read writeRead" },
-    Options: { momentum: "", ours: "speed" },
   },
   math: {
     exports: {

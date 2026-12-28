@@ -48,7 +48,7 @@ gpio.get(7).init({ direction: "out", inMode: "analog" }); // error 2353
 serial.setup("usart", 9600, { dataBits: "6" }); // error 2769
 serial.setup("usart", 9600, { dataBits: "9", parity: "even" }); // error 2769
 serial.setup("lpuart", 9600, { stopBits: "1.5" }); // error 2769
-await i2c.isDeviceReady(0x20, 1, { speed: 50000 }); // error 2322
+await i2c.write(0x20, "text"); // error 2345
 await spi.acquire({ mode: 4 }); // error 2322
 await badusb.press("a", "b"); // error 2345
 await badusb.press(); // error 2345

@@ -37,7 +37,7 @@ export interface Pin {
   init(mode: Mode): void;
   write(high: boolean): void;
   read(): boolean;
-  /** In millivolts, up to 2048. Needs `inMode: "analog"`. */
+  /** In millivolts, in steps of 10, up to 2500. Needs `inMode: "analog"`. */
   readAnalog(): number;
   /** The level changed, and is this now. Needs `inMode: "interrupt"`. */
   interrupt(): Contract<boolean>;

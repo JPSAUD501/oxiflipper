@@ -357,7 +357,7 @@ interface Pin {
   init(mode: Mode): void;
   write(high: boolean): void;
   read(): boolean;
-  /** In millivolts, up to 2048. Needs `inMode: "analog"`. */
+  /** In millivolts, in steps of 10, up to 2500. Needs `inMode: "analog"`. */
   readAnalog(): number;
   /** The level changed, and is this now. Needs `inMode: "interrupt"`. */
   interrupt(): Contract<boolean>;
@@ -904,32 +904,23 @@ function makeWith(properties: Properties, elements?: readonly Element[]): Widget
 
 Chips on two wires: SDA on pin 15, SCL on pin 16.
 
-An address is the one of the data sheet, of 7 bits, shifted by one to the left: 0x68 is written `0x68 << 1`. An odd
-one is refused. Times are in milliseconds, and 1 when they are left out.
+An address is the one of the data sheet, of 7 bits, shifted by one to the left: 0x68 is written `0x68 << 1`. No chip
+answers at an odd one. Times are in milliseconds, and 1 when they are left out. One call gives at most 258 bytes and
+reads at most 256.
 
 Told in another place: [`Bytes`](#bytes).
 
 ```ts
 type Data = readonly number[] | Bytes;
 
-interface Options {
-  /** In Hz. 100000 when it is left out. Oxiflipper only. */
-  speed?: 100000 | 400000;
-}
-
 /** Whether a chip answers at this address. */
-function isDeviceReady(address: number, timeout?: number, options?: Options): Promise<boolean>;
+function isDeviceReady(address: number, timeout?: number): Promise<boolean>;
 
 /** Gives false when no chip took it. */
-function write(address: number, data: Data, timeout?: number, options?: Options): Promise<boolean>;
+function write(address: number, data: Data, timeout?: number): Promise<boolean>;
 
 /** Gives undefined when no chip answered. */
-function read(
-  address: number,
-  length: number,
-  timeout?: number,
-  options?: Options,
-): Promise<ArrayBuffer | undefined>;
+function read(address: number, length: number, timeout?: number): Promise<ArrayBuffer | undefined>;
 
 /** Writes, such as the number of a register, and reads without letting go of the wires. */
 function writeRead(
@@ -937,7 +928,6 @@ function writeRead(
   data: Data,
   length: number,
   timeout?: number,
-  options?: Options,
 ): Promise<ArrayBuffer | undefined>;
 ```
 
@@ -1060,7 +1050,7 @@ type Data = string | number | readonly number[] | Bytes;
 function write(...data: Data[]): Promise<void>;
 
 /**
- * One letter for each byte, or undefined when nothing came in time.
+ * One letter for each byte, or undefined when nothing came in time. `length` is 512 at most.
  *
  * Here and below, no `timeout` waits for ever. It counts in milliseconds, from the call.
  */
