@@ -11,8 +11,8 @@ use oxiflipper_ports::disk::{End, Passed, State, User};
 use oxiflipper_protocol::oxi::{DiskLendResult, DiskLendResultState, ProblemCode};
 use oxiflipper_trash::split;
 use oxiflipper_ui::{
-    Arrival, Both, By, Ending, Guest, Language, Rank, Says, Shown, Stays, Told,
-    options::{Described, Setting, Unset},
+    Arrival, Both, Ending, Guest, Language, NoOptions, Rank, Says, Shown, Stays, Told,
+    options::{Described, Plain, Table},
     words::{card, common},
 };
 
@@ -42,15 +42,17 @@ pub struct Options {
 }
 
 impl oxiflipper_ui::Options for Options {
-    fn each(&self, _: &mut dyn FnMut(&Setting<'_>)) {}
+    fn value(&self, _: usize) -> Option<Plain<'_>> {
+        None
+    }
 
-    fn set(&mut self, _: &str, _: Option<&str>, _: By) -> Result<(), Unset> {
-        Err(Unset::NotFound)
+    fn change(&mut self, _: usize, _: Plain<'_>) -> bool {
+        false
     }
 }
 
 impl Described for Options {
-    const ALL: &'static [Setting<'static>] = &[];
+    const TABLE: &'static Table = NoOptions::TABLE;
 }
 
 #[derive(Clone, Stays)]

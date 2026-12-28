@@ -31,8 +31,8 @@ use oxiflipper_design::{Icon, Text, Touch};
 use oxiflipper_ports::bench::{self, Refused};
 use oxiflipper_protocol::oxi::{Operation, ProblemCode, Request};
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, Wrong, options,
-    options::{Choice, Number},
+    Area, Around, Both, Card, Change, Door, Entry, Lead, Shown, Sight, Stays, Step, To, Wrong, choice, options,
+    options::Number,
 };
 
 use page::{Page, Then};
@@ -61,23 +61,10 @@ pub enum Bias {
     Seventh,
 }
 
-impl Choice for Bias {
-    const ALL: &'static [Self] = &[Self::Ninth, Self::Seventh];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Ninth => "1_9",
-            Self::Seventh => "1_7",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::Ninth => Both("1/9", "1/9"),
-            Self::Seventh => Both("1/7", "1/7"),
-        }
-    }
-}
+choice!(Bias {
+    Ninth = "1_9" Both("1/9", "1/9"),
+    Seventh = "1_7" Both("1/7", "1/7"),
+});
 
 const TITLE: Both = Both("Developer", "Técnico");
 const GOT_IT: Both = Both("Got it", "Entendi");

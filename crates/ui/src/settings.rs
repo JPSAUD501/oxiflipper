@@ -9,33 +9,16 @@ use oxiflipper_protocol::oxi::ActorWay;
 use oxiflipper_stays::Stays;
 
 use crate::{
+    by_place, choice,
     lock::{Code, Tries},
     options,
-    options::{Choice, Counts, Group, Groups, Listed, Number, Options, Setting, Unset, Value, all_of, give, read},
+    options::{
+        Counts, Group, Grouped, Groups, Kind, Listed, Number, Options, Page, Plain, Row, Setting, Table, Unset, Value,
+        table_of,
+    },
     words::{self, Both, Language, common},
     work::By,
 };
-
-/// Makes a [`Choice`] of an enum: the key and the words of each.
-macro_rules! choice {
-    ($name:ident { $($one:ident = $key:literal $words:expr,)* }) => {
-        impl Choice for $name {
-            const ALL: &'static [Self] = &[$(Self::$one),*];
-
-            fn key(self) -> &'static str {
-                match self {
-                    $(Self::$one => $key,)*
-                }
-            }
-
-            fn words(self) -> Both {
-                match self {
-                    $(Self::$one => $words,)*
-                }
-            }
-        }
-    };
-}
 
 /// Makes enums whose values are a [`Choice`]: the key and the words of each.
 macro_rules! choices {
@@ -47,7 +30,7 @@ macro_rules! choices {
             $($(#[$about])* $one,)*
         }
 
-        choice!($name { $($one = $key $words,)* });
+        $crate::choice!($name { $($one = $key $words,)* });
     )*};
 }
 
@@ -453,91 +436,76 @@ choice!(LogTime {
 
 pub(crate) const LOCK_AFTER: Both = Both("Lock after", "Bloquear em");
 
-impl Choice for Language {
-    const ALL: &'static [Self] = &Self::ALL;
+choice!(Language {
+    English = "en" same(Language::English.name()),
+    Portuguese = "pt-BR" same(Language::Portuguese.name()),
+});
 
-    fn key(self) -> &'static str {
-        match self {
-            Self::English => "en",
-            Self::Portuguese => "pt-BR",
-        }
-    }
-
-    fn words(self) -> Both {
-        same(self.name())
-    }
-}
-
-impl Choice for Turn {
-    const ALL: &'static [Self] = &Self::ALL;
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Landscape => "sideways",
-            Self::LeftHanded => "left_hand",
-            Self::Portrait => "upright",
-        }
-    }
-
-    fn words(self) -> Both {
-        words::turn(self)
-    }
-}
+choice!(Turn {
+    Landscape = "sideways" words::turn(Turn::Landscape),
+    LeftHanded = "left_hand" words::turn(Turn::LeftHanded),
+    Portrait = "upright" words::turn(Turn::Portrait),
+});
 
 /// The group of what every screen is shown with.
 const DEVICE: &str = "device";
-const LANGUAGE: &str = "language";
-const GRIP: &str = "grip";
-const HAND: &str = "left_handed";
-const SOUND: &str = "sound";
 
-const OF_DEVICE: &[Setting<'static>; 4] = &[
-    of_device::<Language>(LANGUAGE, words::LANGUAGE, "settings.language"),
-    of_device::<Turn>(GRIP, words::GRIP, "settings.display"),
-    of_device::<bool>(HAND, words::turn(Turn::LeftHanded), "settings.display"),
-    of_device::<bool>(SOUND, words::SOUND, "settings.sound"),
-];
+const OF_DEVICE: &Table = &Table {
+    page: Page::Each(&["settings.language", "settings.display", "settings.display", "settings.sound"]),
+    rows: &[
+        of_device("language", words::LANGUAGE, &Language::KIND),
+        of_device("grip", words::GRIP, &Turn::KIND),
+        of_device("left_handed", words::turn(Turn::LeftHanded), &Kind::Switch),
+        of_device("sound", words::SOUND, &Kind::Switch),
+    ],
+    first: &NewDevice,
+};
 
-const fn of_device<V: Value>(key: &'static str, words: Both, page: &'static str) -> Setting<'static> {
-    let (is_only_for_person, counts) = (false, Counts::AtOnce);
-    Setting { key, words, kind: V::KIND, is_only_for_person, page, counts, now: "", first: "" }
+const fn of_device(key: &'static str, words: Both, kind: &'static Kind) -> Row {
+    Row { key, words, kind, is_only_for_person: false, counts: Counts::AtOnce }
+}
+
+/// By the places in [`OF_DEVICE`].
+impl Options for Settings {
+    fn value(&self, at: usize) -> Option<Plain<'_>> {
+        match at {
+            0 => Some(self.language.plain()),
+            1 => Some(self.turn.plain()),
+            2 => Some(self.is_left_handed.plain()),
+            3 => self.sound.as_ref().map(Value::plain),
+            _ => None,
+        }
+    }
+
+    fn change(&mut self, at: usize, to: Plain<'_>) -> bool {
+        match (at, &mut self.sound) {
+            (0, _) => Value::from_plain(to).map(|to| self.language = to).is_some(),
+            (1, _) => Value::from_plain(to).map(|to| self.turn = to).is_some(),
+            (2, _) => Value::from_plain(to).map(|to| self.is_left_handed = to).is_some(),
+            (3, Some(sound)) => Value::from_plain(to).map(|to| *sound = to).is_some(),
+            _ => false,
+        }
+    }
+}
+
+/// What these are until somebody changes them.
+struct NewDevice;
+
+impl Options for NewDevice {
+    fn value(&self, at: usize) -> Option<Plain<'_>> {
+        [Language::English.plain(), Turn::Landscape.plain(), false.plain(), true.plain()].get(at).copied()
+    }
+
+    fn change(&mut self, _: usize, _: Plain<'_>) -> bool {
+        false
+    }
 }
 
 impl Settings {
-    fn each_of_device(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-        let [language, grip, hand, sound] = OF_DEVICE;
-        let to = &mut |setting: &Setting<'_>| to(DEVICE, setting);
-        give(language, &self.language, &Language::English, to);
-        give(grip, &self.turn, &Turn::Landscape, to);
-        give(hand, &self.is_left_handed, &false, to);
-        self.sound.iter().for_each(|now| give(sound, now, &true, to));
-    }
-
-    /// Gives the one with this name, such as "lock.after". Only its group is made into texts for that, so a list can
-    /// ask for each of its rows in every picture.
+    /// Gives the one with this name, such as "lock.after". Only that one is made into texts, so a list can ask for each of
+    /// its rows in every picture.
     pub fn find(&self, name: &str, to: &mut dyn FnMut(&Setting<'_>)) {
-        let Some((wanted, key)) = name.split_once('.') else { return };
-        let mut give = |setting: &Setting<'_>| {
-            if setting.key == key {
-                to(setting);
-            }
-        };
-        if wanted == DEVICE {
-            self.each_of_device(&mut |_, setting| give(setting));
-        } else if let Some((_, group)) = self.groups().into_iter().find(|(name, _)| *name == wanted) {
-            group.each(&mut give);
-        }
-    }
-
-    fn set_of_device(&mut self, key: &str, to: Option<&str>) -> Result<(), Unset> {
-        match (key, &mut self.sound) {
-            (LANGUAGE, _) => self.language = read(to, Language::English)?,
-            (GRIP, _) => self.turn = read(to, Turn::Landscape)?,
-            (HAND, _) => self.is_left_handed = read(to, false)?,
-            (SOUND, Some(sound)) => *sound = read(to, true)?,
-            _ => return Err(Unset::NotFound),
-        }
-        Ok(())
+        options::find(Self::GROUPS, self, name, to);
     }
 }
 
@@ -547,34 +515,31 @@ macro_rules! settings {
     ($($field:ident)*) => {
         impl Listed for Settings {
             const GROUPS: &'static [Group] = &[
-                Group { name: DEVICE, settings: OF_DEVICE },
-                $(Group { name: stringify!($field), settings: all_of(|all: &Self| &all.$field) },)*
+                Group { name: DEVICE, table: OF_DEVICE },
+                $(Group { name: stringify!($field), table: table_of(|all: &Self| &all.$field) },)*
             ];
         }
 
-        impl Settings {
-            fn groups(&self) -> [(&'static str, &dyn Options); <Self as Listed>::GROUPS.len() - 1] {
-                [$((stringify!($field), &self.$field),)*]
-            }
-        }
-
-        impl Groups for Settings {
-            fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
-                self.each_of_device(to);
-                for (name, group) in self.groups() {
-                    group.each(&mut |setting| to(name, setting));
-                }
+        impl Grouped for Settings {
+            fn group(&self, at: usize) -> Option<&dyn Options> {
+                by_place!(at { of_device => self, $($field => &self.$field,)* })
             }
 
-            fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
-                match name.split_once('.') {
-                    Some((DEVICE, key)) => self.set_of_device(key, to),
-                    $(Some((stringify!($field), key)) => self.$field.set(key, to, by),)*
-                    _ => Err(Unset::NotFound),
-                }
+            fn group_mut(&mut self, at: usize) -> Option<&mut dyn Options> {
+                by_place!(at { of_device => self, $($field => &mut self.$field,)* })
             }
         }
     };
+}
+
+impl Groups for Settings {
+    fn each(&self, to: &mut dyn FnMut(&'static str, &Setting<'_>)) {
+        options::each(Self::GROUPS, self, to);
+    }
+
+    fn set(&mut self, name: &str, to: Option<&str>, by: By) -> Result<(), Unset> {
+        options::set(Self::GROUPS, self, name, to, by)
+    }
 }
 
 settings! {

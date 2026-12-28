@@ -296,6 +296,15 @@ pub struct Shell<A: App> {
     power: Option<feel::Power>,
 }
 
+/// Something that happens in the app. The shell has one piece of code for all of them.
+type Event<'a, A> = &'a mut dyn FnMut(&mut A, &mut Device<'_>) -> Change;
+
+/// An [`Event`] of what takes what it needs with it, and so happens only once.
+fn once<A>(event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) -> impl FnMut(&mut A, &mut Device<'_>) -> Change {
+    let mut event = Some(event);
+    move |app, device| event.take().map_or(Change::Stay, |event| event(app, device))
+}
+
 impl<A: App> Shell<A> {
     pub fn new(app: A, settings: Settings) -> Self {
         Self::begun(app, settings, 0)
@@ -528,13 +537,17 @@ impl<A: App> Shell<A> {
 
     /// Does something in the app, with what it may change of the device.
     fn with<T>(&mut self, act: impl FnOnce(&mut A, &mut Device<'_>) -> T) -> T {
+        let (app, mut device) = self.apart();
+        act(app, &mut device)
+    }
+
+    /// It is there once, and not in each [`Shell::with`].
+    #[inline(never)]
+    fn apart(&mut self) -> (&mut A, Device<'_>) {
         let (goes, card, taken) = (self.goes(), self.card, self.kept_from_program());
         let Self { app, settings, favorites, home, condition, now, wish, said_to_work, turns, detail, .. } = self;
         let (condition, now, lets) = (condition.as_ref(), *now, said_to_work);
-        act(
-            app,
-            &mut Device { settings, favorites, home, condition, card, now, wish, lets, turns, detail, goes, taken },
-        )
+        (app, Device { settings, favorites, home, condition, card, now, wish, lets, turns, detail, goes, taken })
     }
 
     /// More about why the last thing that a program asked for did not begin, or its work failed, than the code says. The link
@@ -1142,13 +1155,13 @@ impl<A: App> Shell<A> {
             self.answered = None;
         }
         if is_heard {
-            self.go_on_in(is_locked, |app, device| app.heard(&work, told, device));
+            self.go_on_in(is_locked, &mut once(|app: &mut A, device| app.heard(&work, told, device)));
             self.forget_answer();
             if is_over {
                 self.tell_apart(work.effect());
             }
         } else if is_over && self.app.place() == place {
-            self.go_on_with(|app, device| app.stopped(&work, done, device));
+            self.go_on_with(&mut |app, device| app.stopped(&work, done, device));
         }
         self.forget_rest();
         // The mark of a key stays for its time after the command is over, and the same may have begun again since: with a
@@ -1158,7 +1171,7 @@ impl<A: App> Shell<A> {
         let is_here =
             |shell: &Self| shell.app.place() == place && shell.app.work().is_some_and(|now| is_same(&work, &now));
         if is_over && !is_mark && !is_another && is_here(self) && (is_locked || self.is_wanted(&work)) {
-            self.go_on_in(is_locked, A::stop);
+            self.go_on_in(is_locked, &mut A::stop);
             debug_assert!(!is_here(self), "its `stop` leaves {} there", work.name());
         }
         is_heard
@@ -1178,7 +1191,7 @@ impl<A: App> Shell<A> {
         let is_between = self.rest.is_some_and(|rest| rest.number() == Some(number));
         if is_going || is_between {
             self.rest = None;
-            self.go_on_with(A::stop);
+            self.go_on_with(&mut A::stop);
         }
         is_going || is_between
     }
@@ -1311,7 +1324,7 @@ impl<A: App> Shell<A> {
 
     /// The same, for the work that is on the screen itself, and for nothing else: how far it is, and that it failed.
     pub fn went_on(&mut self, event: impl FnOnce(&mut A) -> Change) {
-        self.go_on_with(|app, _| event(app));
+        self.go_on_with(&mut once(|app, _| event(app)));
     }
 
     /// What a key of the person did, by a program that takes its time to say so. The key is followed as if it was heard at
@@ -1325,12 +1338,12 @@ impl<A: App> Shell<A> {
         self.follow(change);
     }
 
-    fn go_on_with(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) {
+    fn go_on_with(&mut self, event: Event<'_, A>) {
         self.go_on_in(self.works_locked(), event);
     }
 
     /// `is_locked` is whether it is of the job of a program that goes on behind the lock.
-    fn go_on_in(&mut self, is_locked: bool, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) {
+    fn go_on_in(&mut self, is_locked: bool, event: Event<'_, A>) {
         if !self.is_covered() && !self.guests.is_on() {
             let change = self.change_by_itself(event);
             self.take_back(change);
@@ -1429,7 +1442,7 @@ impl<A: App> Shell<A> {
 
     /// The person did not do it, so no key from before may land on something else than it was meant for.
     #[inline(never)]
-    fn change_by_itself(&mut self, event: impl FnOnce(&mut A, &mut Device<'_>) -> Change) -> Change {
+    fn change_by_itself(&mut self, event: Event<'_, A>) -> Change {
         self.catch_up();
         let was_stopping = self.is_stopping();
         let title = |shown: &Option<Frame>| shown.as_ref().map(Frame::title);
@@ -1900,7 +1913,7 @@ impl<A: App> Shell<A> {
                     && !self.is_stopping() =>
             {
                 self.began = self.now;
-                self.change_by_itself(A::end);
+                self.change_by_itself(&mut A::end);
             }
             // The mark of a key stays for as long as it is down.
             Some(End::Mark(after)) if since(self.changed) >= after && !self.fingers.keys.is_down() => {

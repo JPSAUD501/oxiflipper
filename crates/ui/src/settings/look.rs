@@ -8,7 +8,7 @@ use oxiflipper_design::{Style, Text};
 use super::same;
 use crate::{
     options,
-    options::{Choice, Number, Rgb},
+    options::{Number, Rgb},
     words::{Both, common},
 };
 
@@ -17,7 +17,7 @@ options! {
     pub struct Look on "look" {
         /// The name of its folder, and empty for the original. It has to be prepared before it counts, so a program asks for
         /// it with "look.use".
-        pub theme: Text<64> = Text::default() => @person Both("Theme", "Tema"),
+        pub theme: Text<64> = Text::EMPTY => @person Both("Theme", "Tema"),
         pub menu: Menu = Menu::Tabs => Both("Menu", "Menu"),
         /// Of the animations, in percent.
         pub speed: Number<25, 300, 25> = Number::near(100) => Both("Speed", "Velocidade"),

@@ -120,7 +120,7 @@ pub mod things {
 
     options! {
         pub struct Options {
-            pub label: Text<32> = Text::default() => Both("Label", "Etiqueta"),
+            pub label: Text<32> = Text::EMPTY => Both("Label", "Etiqueta"),
             pub is_long: bool = false => Both("Long", "Longa"),
         }
     }
@@ -810,7 +810,7 @@ pub mod radio {
     options! {
         pub struct Options {
             /// What the beacon says.
-            pub label: Text<32> = Text::default() => Both("Label", "Etiqueta"),
+            pub label: Text<32> = Text::EMPTY => Both("Label", "Etiqueta"),
         }
     }
 

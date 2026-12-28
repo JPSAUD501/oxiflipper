@@ -10,8 +10,8 @@
 use oxiflipper_design::{Icon, Line, Text, Touch};
 use oxiflipper_protocol::oxi::Operation;
 use oxiflipper_ui::{
-    Area, Around, Both, Card, Choice, Door, Entry, Errand, Kinds, Lead, NewNames, Pick, Route, Shown, Sight, Stays,
-    Step, Title, To as Opens, options,
+    Area, Around, Both, Card, Door, Entry, Errand, Kinds, Lead, NewNames, Pick, Route, Shown, Sight, Stays, Step,
+    Title, To as Opens, choice, options,
 };
 
 mod act;
@@ -75,25 +75,11 @@ pub enum SendFrom {
     Automatic,
 }
 
-impl Choice for SendFrom {
-    const ALL: &'static [Self] = &[Self::Inside, Self::Pin2, Self::Automatic];
-
-    fn key(self) -> &'static str {
-        match self {
-            Self::Inside => "inside",
-            Self::Pin2 => "pin_2",
-            Self::Automatic => "automatic",
-        }
-    }
-
-    fn words(self) -> Both {
-        match self {
-            Self::Inside => Both("Inside", "Interno"),
-            Self::Pin2 => Both("Pin 2", "Pino 2"),
-            Self::Automatic => Both("Automatic", "Automático"),
-        }
-    }
-}
+choice!(SendFrom {
+    Inside = "inside" Both("Inside", "Interno"),
+    Pin2 = "pin_2" Both("Pin 2", "Pino 2"),
+    Automatic = "automatic" Both("Automatic", "Automático"),
+});
 
 impl Options {
     const fn through(&self, takes_over: bool) -> Through {

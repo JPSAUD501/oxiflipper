@@ -341,7 +341,7 @@ options! {
         shows: bool = true => Both("Shows", "Mostra"),
         kind: Turn = Turn::Portrait => Both("Kind", "Tipo"),
         contrast: Number<-8, 8, 2> = Number::near(3) => Both("Contrast", "Contraste"),
-        name: Text<16> = Text::of("Portão da casa") => Both("Shown as", "Aparece como"),
+        name: Text<16> = Text::EMPTY => Both("Shown as", "Aparece como"),
         color: Rgb = Rgb([0xff, 0x80, 0]) => Both("Color", "Cor"),
         pairs: bool = false => @person Both("Pairs", "Pareia"),
     }
@@ -373,7 +373,7 @@ fn every_setting_can_be_given_back_as_it_was_read() {
             // What it says that it can be, it can be.
             let ends = match kind {
                 Kind::Switch => vec!["on".to_owned(), "off".to_owned()],
-                Kind::Choice(give) => (0..).map_while(give).map(|(choice, _)| choice.to_owned()).collect(),
+                Kind::Choice(names) => names.iter().map(|(choice, _)| (*choice).to_owned()).collect(),
                 Kind::Number { least, most, step } => {
                     [least, least + step, most].into_iter().map(|number| number.to_string()).collect()
                 }

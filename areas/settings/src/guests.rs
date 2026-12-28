@@ -245,8 +245,8 @@ fn said(kind: Kind, value: &str, language: Language) -> &str {
     match kind {
         Kind::Switch if value == "on" => IS_ON.of(language),
         Kind::Switch if value == "off" => OFF.of(language),
-        Kind::Choice(each) => {
-            (0..).map_while(each).find(|(key, _)| *key == value).map_or(value, |(_, words)| words.of(language))
+        Kind::Choice(names) => {
+            names.iter().find(|(key, _)| *key == value).map_or(value, |(_, words)| words.of(language))
         }
         Kind::Text { .. } if value.is_empty() => ORIGINAL.of(language),
         _ => value,

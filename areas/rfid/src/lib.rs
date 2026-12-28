@@ -54,7 +54,7 @@ options! {
         /// The type of the last card that was typed in.
         pub kind: Kind = Kind(Protocol::Em4100) => Both("New card", "Cartão novo"),
         /// Eight digits, or nothing.
-        pub password: Text<8> = Text::default() => Both("Last password", "Última senha"),
+        pub password: Text<8> = Text::EMPTY => Both("Last password", "Última senha"),
     }
 }
 
