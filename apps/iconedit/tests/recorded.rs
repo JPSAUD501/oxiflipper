@@ -42,7 +42,7 @@ fn rows(bitmap: Bitmap<'_>) -> String {
 
 /// The frames of this case, with the open one.
 fn album(case: &Case) -> Album {
-    let mut album = Album::default();
+    let mut album = Album::NEW;
     album.clear(size(case));
     for (at, frame) in case.all("frame").enumerate() {
         if at > 0 {
@@ -72,7 +72,7 @@ fn tool(name: &str) -> Tool {
 fn a_shape_has_the_same_dots() {
     for (start, tool, first) in [("line ", Tool::Line, "first"), ("circle ", Tool::Circle, "center")] {
         for case in cases(start) {
-            let mut album = Album::default();
+            let mut album = Album::NEW;
             album.clear(size(case));
             tool.draw(dot(case, first), dot(case, "second"), &mut |dot| album.set(dot, true));
             assert_eq!(rows(album.current()), case.get("rows"), "{}", case.name());
@@ -83,7 +83,7 @@ fn a_shape_has_the_same_dots() {
 #[test]
 fn the_same_keys_draw_the_same() {
     for case in cases("keys ") {
-        let mut album = Album::default();
+        let mut album = Album::NEW;
         album.clear(size(case));
         let mut pen = Pen::new(tool(case.get("tool")), album.size());
         for letter in case.get("keys").chars() {
@@ -142,7 +142,8 @@ fn a_file_has_the_same_in_it() {
         let album = album(case);
         let frames = if case.name().contains("animation") { Frames::All } else { Frames::One(album.open()) };
         let format = format(case.name());
-        let saved = target(&album, case.get("name"), format, frames).save(&mut slot, &mut Own::default(), false);
+        let mut own = Own::NONE;
+        let saved = target(&album, case.get("name"), format, frames).save(&mut slot, &mut own, false);
         saved.unwrap_or_else(|trouble| panic!("{}: {trouble:?}", case.name()));
 
         let file = String::from_utf8(case.quoted("file")).expect("a name");
@@ -209,7 +210,7 @@ fn is_black(color: Color) -> bool {
 fn open_bytes(name: &str, bytes: &[u8], rule: fn(Color) -> bool) -> (Album, Opened) {
     let mut slot = Slot::new(Card::In(&[]));
     slot.put(name, bytes);
-    let mut album = Album::default();
+    let mut album = Album::NEW;
     let opened = read(&mut slot, name, &mut album, rule).unwrap_or_else(|fault| panic!("{name}: {fault:?}"));
     (album, opened)
 }
@@ -222,6 +223,36 @@ fn a_file_of_any_kind_opens_with_the_same_dots() {
         assert_eq!(rows(album.current()), case.get("rows"), "{}", case.name());
         assert_eq!(opened.is_whole, !case.name().contains("cut short"), "{}", case.name());
     }
+}
+
+/// Its last rows are those from 28 KB before, which is further than there is memory for.
+#[test]
+fn a_png_that_copies_from_far_back_opens() {
+    let mut noise = 1_u32;
+    let mut pixels = Vec::new();
+    for _ in 0..56 * 128 {
+        noise = noise.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+        let light = if noise >> 30 & 1 == 1 { 0x80 } else { 0 };
+        pixels.extend(noise.to_be_bytes()[..3].iter().map(|part| part & 0x7F | light));
+        pixels.push(0xFF);
+    }
+    pixels.extend_from_within(..8 * 128 * 4);
+    let mut file = Vec::new();
+    let mut encoder = png::Encoder::new(&mut file, 128, 64);
+    encoder.set_color(png::ColorType::Rgba);
+    encoder.set_compression(png::Compression::High);
+    encoder.set_filter(png::Filter::NoFilter);
+    encoder.write_header().expect("a head").write_image_data(&pixels).expect("rows");
+    assert!(file.len() < pixels.len() - 3000, "nothing is copied");
+
+    let (album, opened) = open_bytes("some file", &file, is_dark);
+    assert!(opened.is_whole);
+    let is_dark = |dot: &[u8]| is_dark(Color { red: dot[0], green: dot[1], blue: dot[2], alpha: dot[3] });
+    let theirs = pixels.chunks(128 * 4).map(|row| {
+        let row = (0..).zip(row.chunks(4)).filter(|(_, dot)| is_dark(dot)).fold(0_u128, |row, (x, _)| row | 1 << x);
+        format!("{row:x}")
+    });
+    assert_eq!(rows(album.current()), theirs.collect::<Vec<_>>().join(" "));
 }
 
 #[test]
@@ -252,7 +283,7 @@ fn an_animation_that_momentum_saved_opens_from_any_of_its_frames() {
         slot.put(&name, &case.find("text").map_or_else(|| case.hex("bytes"), |_| case.quoted("text")));
     }
     let case = cases("save png animation walk")[0];
-    let mut album = Album::default();
+    let mut album = Album::NEW;
     let opened = read(&mut slot, "walk/A_walk_1.png", &mut album, is_dark).expect("it opens");
     assert_eq!((opened.is_folder, opened.is_whole, opened.is_ours), (true, true, true));
     assert_eq!((album.count(), album.open(), album.rate), (3, 1, 7));

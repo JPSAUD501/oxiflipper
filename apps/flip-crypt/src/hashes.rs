@@ -4,7 +4,8 @@
 
 use core::{array, fmt::Write as _};
 
-use md5::{Digest as _, Md5};
+use md2::{Digest as _, Md2};
+use oxiflipper_hash::{Md5, Sha1};
 
 use crate::{bytes::Bytes, method::Method, sha2};
 
@@ -13,10 +14,18 @@ pub fn hash(method: Method, key: &[u8; 16], text: &[u8], out: &mut Bytes) -> Opt
     match method {
         Method::Blake2s => out.hex(&blake2s(text)),
         Method::Fnv1a => write!(out, "0x{:08x}", fnv_1a(text)).ok()?,
-        Method::Md2 => out.hex(&md2::Md2::digest(text)),
-        Method::Md5 => out.hex(&Md5::digest(text)),
+        Method::Md2 => out.hex(&Md2::digest(text)),
+        Method::Md5 => {
+            let mut hash = Md5::new();
+            hash.add(text);
+            out.hex(&hash.sum());
+        }
         Method::Murmur3 => write!(out, "{}", murmur_3(text)).ok()?,
-        Method::Sha1 => out.hex(&sha1::Sha1::digest(text)),
+        Method::Sha1 => {
+            let mut hash = Sha1::new();
+            hash.update(text);
+            out.hex(&hash.finish());
+        }
         Method::Sha224 => out.hex(&sha2::sha224(text)),
         Method::Sha256 => out.hex(&sha2::sha256(text)),
         Method::Sha384 => out.hex(&sha2::sha384(text)),

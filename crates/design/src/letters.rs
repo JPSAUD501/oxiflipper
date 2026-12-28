@@ -10,7 +10,7 @@ use core::fmt::Write as _;
 use crate::{
     canvas::{Area, Canvas},
     frame::{Fit, WIDTH, digest},
-    line::{Line, Text},
+    line::{Line, Text, cut},
     theme::{Face, Room},
 };
 
@@ -382,7 +382,7 @@ impl<'a> ExactLine<'a> {
 
     /// The line of a text that [`Exactly::cut`] found.
     pub fn cut(text: &'a str, Cut { end, next }: Cut, goes_on: bool) -> Self {
-        let line = &text[..end];
+        let line = cut(text, ..end);
         // The end of a line in the text itself is between the two.
         if next != Some(end) {
             return Self { goes_on, ..Self::of(line) };
@@ -582,7 +582,7 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
         let from = text.len() - rest.len();
         let end = line_end(rest, room, weight, at);
         let sign = if at == Break::Words { "" } else { sign_at(rest, end) };
-        let (line, after) = rest.split_at(end);
+        let (line, after) = (cut(rest, ..end), cut(rest, end..));
         rest = after_spaces(after);
         Some(Piece { from, line: line.trim_ascii_end().trim_end_matches(JOINED), sign })
     })
@@ -590,12 +590,12 @@ fn lines_of(text: &str, room: i32, weight: Weight, at: Break) -> impl Iterator<I
 
 /// The text without the spaces at its start. It is asked of each line, and a text can have thousands of them.
 pub(crate) fn after_spaces(text: &str) -> &str {
-    &text[past_spaces(text, 0)..]
+    cut(text, past_spaces(text, 0)..)
 }
 
 /// Where the first letter that is no space comes, from this place on.
 fn past_spaces(text: &str, mut at: usize) -> usize {
-    while let Some(b' ' | b'\t'..=b'\r') = text.as_bytes().get(at) {
+    while matches!(text.as_bytes().get(at), Some(b' ' | b'\t'..=b'\r')) {
         at += 1;
     }
     at
@@ -606,12 +606,12 @@ fn without_air(text: &str) -> &str {
     let is_seen = |byte: &u8| !matches!(byte, b' ' | b'\n');
     let from = text.as_bytes().iter().position(is_seen).unwrap_or(text.len());
     let end = text.as_bytes().iter().rposition(is_seen).map_or(from, |last| last + 1);
-    &text[from..end]
+    cut(text, from..end)
 }
 
 /// What says how a name goes on when a line of it ends here.
 fn sign_at(text: &str, end: usize) -> &'static str {
-    let (line, after) = (text[..end].trim_ascii_end(), after_spaces(&text[end..]));
+    let (line, after) = (cut(text, ..end).trim_ascii_end(), after_spaces(cut(text, end..)));
     if after.is_empty() {
         return "";
     }
@@ -653,7 +653,7 @@ fn line_end(text: &str, room: i32, weight: Weight, at: Break) -> usize {
     }
     if at != Break::Words {
         let sign = sign_at(text, end);
-        if !sign.is_empty() && weight.width(text[..end].trim_ascii_end()) + 1 + weight.width(sign) > room {
+        if !sign.is_empty() && weight.width(cut(text, ..end).trim_ascii_end()) + 1 + weight.width(sign) > room {
             // Whatever it needs there has the same width.
             end = weight.end_within(text, room - 1 - weight.width(sign));
         }
@@ -680,7 +680,7 @@ pub(crate) fn fits(label: Label<'_>, room: i32, lines: i32, weight: Weight) -> b
 pub(crate) fn splits_word(text: &str, room: i32, weight: Weight) -> bool {
     let (mut width, mut spaces) = (-1, 0);
     text.chars().any(|letter| {
-        if matches!(letter, ' ' | '\n' | JOINED) {
+        if letter.is_ascii_whitespace() || letter == JOINED {
             // At the end of a word nobody sees them.
             spaces += weight.width_of(letter) + 1;
         } else {
@@ -702,7 +702,7 @@ fn longest_end(text: &str, room: i32, lines: i32, weight: Weight) -> &str {
         (width <= room * lines).then_some(at)
     });
     let from = longest.last().unwrap_or(text.len());
-    let mut ends = text[from..].char_indices().map(|(at, _)| &text[from + at..]);
+    let mut ends = cut(text, from..).char_indices().map(|(at, _)| cut(text, from + at..));
     ends.find(|end| count_lines(end, room, weight) <= lines).unwrap_or_default()
 }
 
@@ -782,7 +782,7 @@ pub(crate) fn shortened(text: &str, room: i32, weight: Weight) -> Line {
 
 /// As much of the beginning as fits in one line.
 fn start_of(text: &str, room: i32, weight: Weight) -> &str {
-    text[..weight.end_within(text, room)].trim_ascii_end()
+    cut(text, ..weight.end_within(text, room)).trim_ascii_end()
 }
 
 /// The end of a name that has only this line. It gets more than half, because it may be a number and what kind of file
@@ -793,11 +793,12 @@ fn end_of(text: &str, room: i32, weight: Weight) -> &str {
     // No letter takes less than two dots, so a word that fits is no longer than this.
     let near = text.char_indices().rev().take(room.max(0) as usize);
     let last_word = near.take_while(|(_, letter)| !is_break(*letter)).last();
-    let last_word = last_word.map(|(at, _)| at).filter(|at| text[..*at].ends_with(BREAKS)).map(|at| &text[at..]);
-    let is_whole = text[..text.len() - end.len()].ends_with(BREAKS);
+    let last_word = last_word.map(|(at, _)| at).filter(|at| cut(text, ..*at).ends_with(BREAKS));
+    let last_word = last_word.map(|at| cut(text, at..));
+    let is_whole = cut(text, ..text.len() - end.len()).ends_with(BREAKS);
     match word_in(end) {
         _ if is_whole => end,
-        Some(length) => &text[text.len() - length..],
+        Some(length) => cut(text, text.len() - length..),
         None => last_word.filter(|word| !word.is_empty() && weight.width(word) <= room * 3 / 4).unwrap_or(end),
     }
 }
@@ -895,7 +896,7 @@ impl Canvas<'_> {
         for (Piece { from, line, sign }, row) in lines().skip(first as usize).zip(0..most) {
             let place = Area { y: area.y + row * LINE, height: LINE, ..area };
             if row + 1 == most && first < over {
-                let cut = [start_of(&text[from..], area.width - more(weight), weight), MORE, ""];
+                let cut = [start_of(cut(text, from..), area.width - more(weight), weight), MORE, ""];
                 self.write_row(if most == 1 { [line, sign, MORE] } else { cut }, place, align, weight);
                 self.worsen(Fit::Shortened);
                 // `first` is not there yet, so this is under 100.
@@ -918,7 +919,7 @@ impl Canvas<'_> {
         // says that they are too many.
         let mut pieces = [Piece::default(); TOO_MANY];
         let mut lay_out = |at| {
-            let lines = lines_of(&text[from..], area.width, weight, at);
+            let lines = lines_of(cut(text, from..), area.width, weight, at);
             pieces[..=most.max(0) as usize].iter_mut().zip(lines).map(|(place, piece)| *place = piece).count() as i32
         };
         let mut count = lay_out(rule.breaks());
@@ -968,9 +969,10 @@ impl Canvas<'_> {
                 let end = end_of(text, room, weight);
                 let start = start_of(text, room - weight.width(end) - 1, weight);
                 // At the end of a word, when that does not cost much.
-                let word =
-                    start.rfind(BREAKS).filter(|at| 2 * at >= start.len() && !text[start.len()..].starts_with(BREAKS));
-                write(self, [word.map_or(start, |at| &start[..at]), MORE, end]);
+                let word = start
+                    .rfind(BREAKS)
+                    .filter(|at| 2 * at >= start.len() && !cut(text, start.len()..).starts_with(BREAKS));
+                write(self, [word.map_or(start, |at| cut(start, ..at)), MORE, end]);
                 return 1;
             }
             (Rule::Name, _) => (most - most / 2 - 1, most / 2),
@@ -981,9 +983,9 @@ impl Canvas<'_> {
             if at < before {
                 write(self, ["", line, ""]);
             } else {
-                let line = start_of(&text[from..], room, weight);
+                let line = start_of(cut(text, from..), room, weight);
                 write(self, [line, MORE, ""]);
-                rest = &text[from + line.len()..];
+                rest = cut(text, from + line.len()..);
             }
         }
         let end = longest_end(rest, area.width, after, weight);
@@ -1034,7 +1036,7 @@ impl Canvas<'_> {
         };
         let mut before = ' ';
         for (at, letter) in line.line.char_indices() {
-            let after = line.line[at + letter.len_utf8()..].chars().next().unwrap_or(' ');
+            let after = cut(line.line, at + letter.len_utf8()..).chars().next().unwrap_or(' ');
             if letter == ' ' && (before == ' ' || after == ' ') {
                 write('␣');
             } else {

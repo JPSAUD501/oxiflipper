@@ -5,7 +5,7 @@ use oxiflipper_kit::Both;
 pub struct Words {
     /// What OK does, and what else can be done, under the file.
     pub change: &'static str,
-    pub hold: &'static str,
+    pub menu: &'static str,
     pub save: &'static str,
     pub cancel: &'static str,
     pub type_bytes: &'static str,
@@ -20,10 +20,10 @@ pub struct Words {
 
 pub const WORDS: &Both<Words> = &Both {
     english: Words {
-        change: "change",
-        hold: "Hold: menu",
-        save: "save",
-        cancel: "Back: cancel",
+        change: "Change",
+        menu: "Menu",
+        save: "Save",
+        cancel: "Cancel",
         type_bytes: "New hex",
         type_text: "New text",
         bytes_title: "New bytes from here",
@@ -34,10 +34,10 @@ pub const WORDS: &Both<Words> = &Both {
         go_to_address: "Address",
     },
     portuguese: Words {
-        change: "mudar",
-        hold: "Segure: menu",
-        save: "salvar",
-        cancel: "Voltar: anula",
+        change: "Mudar",
+        menu: "Menu",
+        save: "Salvar",
+        cancel: "Cancelar",
         type_bytes: "Hex novo",
         type_text: "Texto novo",
         bytes_title: "Novos bytes daqui",

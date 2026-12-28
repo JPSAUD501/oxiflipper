@@ -4,7 +4,7 @@
 
 use oxiflipper_design::Line;
 use oxiflipper_files::{Data, Line as FileLine, header};
-use oxiflipper_kit::{Files, Over, read_lines, save_lines};
+use oxiflipper_kit::{Files, Language, Over, name_of, read_lines, save_lines};
 use oxiflipper_subghz::{Preset, Radio};
 
 const FILE: &str = "settings.txt";
@@ -73,6 +73,7 @@ const COMBINATIONS: usize = 15;
 pub struct Settings {
     frequency: usize,
     preset: usize,
+    /// Which of the [`COMBINATIONS`] sends it, from 1 on, or 0 for none of them.
     combination: usize,
 }
 
@@ -106,7 +107,7 @@ impl Settings {
                 }
                 "FlipBoard" => {
                     let number: usize = field.value.numbers().one()?;
-                    find(&mut settings.combination, number.checked_sub(1).filter(|at| *at < COMBINATIONS));
+                    find(&mut settings.combination, Some(number).filter(|number| *number <= COMBINATIONS));
                 }
                 _ => {}
             }
@@ -121,7 +122,7 @@ impl Settings {
         let lines = [
             FileLine::Field("Frequency", Data::Number(radio.frequency)),
             FileLine::Field("Preset", Data::Text(radio.preset.name())),
-            FileLine::Field("FlipBoard", Data::Number(self.combination as u32 + 1)),
+            FileLine::Field("FlipBoard", Data::Number(self.combination as u32)),
         ];
         let _ = save_lines(files, FILE, Over::Itself, header("Music to Sub-GHz", 1).into_iter().chain(lines));
     }
@@ -130,7 +131,7 @@ impl Settings {
         let (place, count) = match setting {
             Setting::Frequency => (&mut self.frequency, FREQUENCIES.len()),
             Setting::Modulation => (&mut self.preset, PRESETS.len()),
-            Setting::Keys => (&mut self.combination, COMBINATIONS),
+            Setting::Keys => (&mut self.combination, COMBINATIONS + 1),
         };
         *place = (*place + if goes_back { count - 1 } else { 1 }) % count;
     }
@@ -139,30 +140,35 @@ impl Settings {
         Radio { frequency: FREQUENCIES[self.frequency], preset: PRESETS[self.preset].0, position: None }
     }
 
-    pub fn megahertz(&self) -> Line {
+    pub fn megahertz(&self, language: Language) -> Line {
         let kilohertz = FREQUENCIES[self.frequency] / 1000;
-        Line::from_format(format_args!("{}.{:03}", kilohertz / 1000, kilohertz % 1000))
+        language.number(format_args!("{}.{:03}", kilohertz / 1000, kilohertz % 1000))
     }
 
     pub const fn modulation(&self) -> &'static str {
         PRESETS[self.preset].1
     }
 
-    /// The name that the FlipBoard app looks for, without its ending.
-    pub fn name(&self) -> Line {
-        Line::from_format(format_args!("Flip{}", self.combination + 1))
+    /// The name of the recording, without its ending: that of its song, or the one that the FlipBoard app looks for when
+    /// keys of a FlipBoard send it.
+    pub fn name(&self, song: &str) -> Line {
+        if self.combination > 0 {
+            return Line::from_format(format_args!("Flip{}", self.combination));
+        }
+        let file = name_of(song, "");
+        Line::from_format(format_args!("{}", file.rsplit_once('.').map_or(file, |(name, _)| name)))
     }
 
-    /// The keys, as `1+2+4`.
-    pub fn keys(&self) -> Line {
+    /// The keys, as `1+2+4`, when it is for any.
+    pub fn keys(&self) -> Option<Line> {
         let mut keys = Line::default();
         for (key, letter) in ['1', '2', '3', '4'].into_iter().enumerate() {
-            if (self.combination + 1) >> key & 1 == 1 {
+            if self.combination >> key & 1 == 1 {
                 let _ = keys.as_str().is_empty() || keys.push('+');
                 keys.push(letter);
             }
         }
-        keys
+        (self.combination > 0).then_some(keys)
     }
 }
 

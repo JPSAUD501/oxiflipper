@@ -11,7 +11,7 @@ pub mod unit;
 
 use oxiflipper_design::{Action, Canvas, Content, Detail, Key as Button, Line, List, Row, Touch, View, step};
 use oxiflipper_keypad::{
-    Base, CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, SWAP, keep, kept, last_card,
+    Base, CLEAR, Cap, ERASE, Keypad, Layout, Look, Number, Pad, Pressed, SWAP, keep, kept, last_card, read_number,
 };
 use oxiflipper_kit::{About, App, Both, Card, Change, Group, Language, License, Origin, Scene, Step, With};
 
@@ -256,7 +256,7 @@ impl MultiConverter {
             return (Value::Text(from.text(self.whole())), Value::Text(to.text(self.whole())));
         }
         let typed = if self.typed.as_str().is_empty() { "0" } else { self.typed.as_str() };
-        let value = typed.parse().unwrap_or(0.0);
+        let value = read_number(typed).unwrap_or(0.0);
         let to = match self.from.convert(value, self.to) {
             Ok(value) => Number::new(value).map_or(Value::Words(words.too_cold), Value::Number),
             Err(unit::BelowAbsoluteZero) => Value::Words(words.too_cold),
@@ -379,21 +379,24 @@ impl App for MultiConverter {
         let to = Side { name: self.to.name().of(language), value: to };
         let full = if let Unit::Base(_) = self.from { words.full_base } else { words.full };
         let note = self.is_full.then_some(full);
-        let look = |key| self.look(key, words);
+        let look = |key| match (key, language) {
+            (Key::Point, Language::Portuguese) => Look::Says(","),
+            _ => self.look(key, words),
+        };
         let selected = if let Look::Says(face) = look(self.keypad.at) { face } else { self.pad().face(self.keypad.at) };
         let title = Line::from_format(format_args!(
             "{} [{selected}] {} {} = {} {}{}{}",
             words.title,
-            from.value.text(i32::MAX).as_str(),
+            from.value.text(i32::MAX, false, language).as_str(),
             from.name,
-            to.value.text(i32::MAX).as_str(),
+            to.value.text(i32::MAX, false, language).as_str(),
             to.name,
             if note.is_some() { ". " } else { "" },
             note.unwrap_or_default(),
         ));
         let picture = |canvas: &mut Canvas<'_>| {
             let room = self.keypad.draw(canvas, self.pad(), &look);
-            draw(&mut canvas.part(room), &from, &to, note);
+            draw(&mut canvas.part(room), &from, &to, note, language);
         };
         show(&View::new(title.as_str(), Content::Drawing(&picture)));
     }

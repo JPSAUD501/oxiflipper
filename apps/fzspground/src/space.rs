@@ -95,11 +95,16 @@ impl Planet {
 }
 
 impl Space {
-    pub fn new(options: &Options, random: &mut Random) -> Self {
-        let mut space =
-            Self { planets: [None; _], rocks: [None; _], pieces: [None; _], trail: [[0; _]; _], grid: 0.0, waited: 0 };
-        space.place_planets(options, random);
-        space
+    /// It has no planets either.
+    pub const EMPTY: Self =
+        Self { planets: [None; _], rocks: [None; _], pieces: [None; _], trail: [[0; _]; _], grid: 0.0, waited: 0 };
+
+    /// Everything but the planets is as in the beginning again.
+    pub fn clear(&mut self) {
+        self.rocks.fill(None);
+        self.pieces.fill(None);
+        self.trail.as_flattened_mut().fill(0);
+        (self.grid, self.waited) = (0.0, 0);
     }
 
     /// Each planet has a part of the width for itself, and any height.
@@ -244,8 +249,7 @@ mod tests {
             options.gravity.set(case.get("gravity").parse().expect("a number"));
             options.debris.set(0);
             let mut random = Random::new(1);
-            let mut space = Space::new(&options, &mut random);
-            space.planets = [None; _];
+            let mut space = Space::EMPTY;
             for (place, planet) in space.planets.iter_mut().zip(case.get("planets").split(", ").map(numbers)) {
                 let [x, y, radius] = planet[..] else { panic!("{}", case.name()) };
                 *place = Some(Planet { place: Vector { x, y }, radius: radius as i32 });
@@ -277,8 +281,7 @@ mod tests {
     fn two_asteroids_that_meet_both_break() {
         let options = Options::FIRST;
         let mut random = Random::new(1);
-        let mut space = Space::new(&options, &mut random);
-        space.planets = [None; _];
+        let mut space = Space::EMPTY;
         let rock = |x: f32, speed: f32| Body { place: Vector { x, y: 30.0 }, speed: Vector { x: speed, y: 0.0 } };
         (space.rocks[3], space.rocks[7]) = (Some(rock(40.0, 20.0)), Some(rock(60.0, -20.0)));
         for _ in 0..30 {

@@ -32,22 +32,26 @@ pub fn count_signals(kept: &Kept) -> usize {
 }
 
 /// `300 °C`.
-fn with_unit(signal: &Signal, amount: Amount, words: &Words) -> Line {
-    let gap = if signal.unit.is_empty() { "" } else { " " };
-    let number = words.language.number(amount.rounded(PLACES));
-    Line::from_format(format_args!("{}{gap}{}", number.as_str(), signal.unit.as_str()))
+struct WithUnit<'a>(&'a Signal, Amount, Language);
+
+impl fmt::Display for WithUnit<'_> {
+    fn fmt(&self, to: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let Self(signal, amount, language) = self;
+        to.write_str(language.number(amount.rounded(PLACES)).as_str())?;
+        to.write_str(if signal.unit.is_empty() { "" } else { " " })?;
+        to.write_str(signal.unit.as_str())
+    }
 }
 
 /// `300 °C, over 205`.
 fn told(signal: &Signal, amount: Amount, words: &Words) -> Line {
-    let value = with_unit(signal, amount, words);
+    let value = WithUnit(signal, amount, words.language);
     let (side, limit) = match signal.side(amount) {
-        Side::Within => return value,
+        Side::Within => return Line::from_format(format_args!("{value}")),
         Side::Under => (words.under, signal.least),
         Side::Over => (words.over, signal.most),
     };
-    let limit = words.language.number(limit);
-    Line::from_format(format_args!("{}, {side} {}", value.as_str(), limit.as_str()))
+    Line::from_format(format_args!("{value}, {side} {}", words.language.number(limit).as_str()))
 }
 
 impl CanTools {
@@ -98,17 +102,17 @@ impl CanTools {
             Screen::Messages { selected } => show_messages(&self.kept, *selected, words, show),
             Screen::Values { message, selected } => show_values(&self.kept, message, *selected, words, show),
             Screen::Log { selected } => {
-                if let Some(log) = &self.log {
+                if let Some(log) = self.log.open() {
                     show_log(&self.kept, log, *selected, words, show);
                 }
             }
             Screen::LogCounts(scroll) => {
-                if let Some(log) = &self.log {
+                if let Some(log) = self.log.open() {
                     show_counts(log, scroll, words, show);
                 }
             }
             Screen::LogSignal { at, scroll } => {
-                if let (Some(log), Some(signal)) = (&self.log, self.kept.signals().nth(*at)) {
+                if let (Some(log), Some(signal)) = (self.log.open(), self.kept.signals().nth(*at)) {
                     show_log_signal(log, *at, signal, scroll, words, show);
                 }
             }
@@ -241,7 +245,7 @@ fn show_log(kept: &Kept, log: &Reading, selected: usize, words: &Words, show: &m
             return show(match log.state {
                 State::Running => Row::fact(words.reading, "").detail(Detail::News(percent.as_str().into())),
                 State::Stopped => Row::of(Action::press(words.go_on)).detail(Detail::Text(percent.as_str().into())),
-                State::Over => {
+                State::Over | State::Closed => {
                     let row = Row::new(words.messages, Action::press(words.open));
                     row.detail(Detail::Text(count.as_str().into()))
                 }
@@ -288,9 +292,9 @@ fn show_log_signal(
     let Some(seen) = log.seen(at) else { return tell(&[Fact::new(words.messages, "0")]) };
     let value = |Sample { raw, time }| {
         let tenths = (time + 50_000) / 100_000;
-        let value = with_unit(signal, signal.amount(raw), words);
+        let value = WithUnit(signal, signal.amount(raw), words.language);
         let point = words.language.point();
-        Line::from_format(format_args!("{} {} {}{point}{} s", value.as_str(), words.at, tenths / 10, tenths % 10))
+        Line::from_format(format_args!("{value} {} {}{point}{} s", words.at, tenths / 10, tenths % 10))
     };
     let (last, least, most) = (value(seen.last), value(seen.least), value(seen.most));
     let count = |count: u32| Line::from_format(format_args!("{count}"));

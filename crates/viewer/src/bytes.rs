@@ -2,7 +2,7 @@
 
 //! Four bytes in a row, as Momentum's HEX Viewer has them: where they are, what they are, and the letters they would be.
 
-use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Line, Weight};
+use oxiflipper_design::{Align, Area, Canvas, Ink, LINE, Line, Weight, cut};
 use oxiflipper_kit::{Ask, Both, Bytes, Language};
 
 use crate::{document::Document, pager::Flow};
@@ -98,7 +98,7 @@ pub fn draw_bytes(
         }
         let place = address(start, document.size());
         let place = place.as_str();
-        canvas.write(&place[place.len() - digits..], 0, y, Align::Left, Weight::Regular);
+        canvas.write(place.get(place.len() - digits..).unwrap_or(place), 0, y, Align::Left, Weight::Regular);
         for (at, byte) in document.bytes(start, start.saturating_add(BYTES)).iter().enumerate() {
             let pointed = pointer.filter(|(pointer, _)| *pointer == start + at as u32);
             let byte = pointed.and_then(|(_, changed)| changed).unwrap_or(*byte);
@@ -119,9 +119,8 @@ pub fn draw_bytes(
 /// Each digit has a place of its own, so the columns are straight.
 fn draw_hex(canvas: &mut Canvas<'_>, byte: u8, x: i32, y: i32) {
     let hex = Line::from_format(format_args!("{byte:02X}"));
-    let (first, second) = hex.as_str().split_at(1);
-    canvas.write(first, x, y, Align::Left, Weight::Regular);
-    canvas.write(second, x + DIGIT, y, Align::Left, Weight::Regular);
+    canvas.write(cut(hex.as_str(), ..1), x, y, Align::Left, Weight::Regular);
+    canvas.write(cut(hex.as_str(), 1..), x + DIGIT, y, Align::Left, Weight::Regular);
 }
 
 fn draw_letter(canvas: &mut Canvas<'_>, byte: u8, x: i32, y: i32) {

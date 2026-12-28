@@ -16,6 +16,7 @@ use oxiflipper_design::{
 };
 use oxiflipper_kit::{
     About, Answer, App, Ask, Both, Card, Change, Group, Language, License, Origin, Scene, Step, Trouble, With,
+    try_again,
 };
 
 use lists::{Kind, Lists, Problem, Task};
@@ -248,11 +249,11 @@ impl App for Tasks {
         },
     ];
 
-    fn open(_file: Option<&str>, with: &mut With<'_>) -> Self {
-        let mut new =
-            Self { lists: Lists::default(), kind: Kind::ToDo, selected: 0, screen: Screen::List, asked: None };
-        new.load(with);
-        new
+    const CLOSED: Option<Self> =
+        Some(Self { lists: Lists::EMPTY, kind: Kind::ToDo, selected: 0, screen: Screen::List, asked: None });
+
+    fn begin(&mut self, _file: Option<&str>, with: &mut With<'_>) {
+        self.load(with);
     }
 
     fn show(&self, language: Language, show: &mut dyn FnMut(&View<'_>)) {
@@ -273,14 +274,14 @@ impl App for Tasks {
                 show(&View::new(words.delete_question, Content::Question(question)));
             }
             Screen::NotRead(Problem::Card(trouble)) => {
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 show(&View { action, ..View::new(words.title, Content::Message(trouble.message(language))) });
             }
             Screen::NotRead(Problem::TooLong) => {
                 show(&View::new(words.title, message(words.too_long, words.too_long_body)));
             }
             Screen::NotSaved(trouble) => {
-                let action = Some(Action::press(words.try_again));
+                let action = Some(try_again(language));
                 show(&View { action, ..View::new(words.not_saved, Content::Message(trouble.message(language))) });
             }
             Screen::NoRoom => show(&View::new(words.title, message(words.no_room, words.no_room_body))),
