@@ -19,10 +19,10 @@ use oxiflipper_ports::{
     serve,
 };
 use oxiflipper_pretend::{Device, Tasks};
-use oxiflipper_rescue::{PAGE, POINTER, Page};
+use oxiflipper_rescue::{Journal, PAGE, POINTER, Page, State};
 use oxiflipper_storage::{Fault, Storage};
 use oxiflipper_update::{LAST, Part, Problem, Reason, Step, Workspace};
-use oxiflipper_updating::Reader;
+use oxiflipper_updating::{ASKED, Reader};
 
 /// It ends when it is told to install, and nothing else here asks it for anything.
 #[derive(Default)]
@@ -117,10 +117,11 @@ impl Room {
     }
 
     /// What the person is told at a start, who then knows it.
-    fn start(&self) -> Option<Last> {
+    fn start(&mut self) -> Option<Last> {
+        let journal = Journal::read(&mut self.flipper.chip);
         self.run(async |ports| {
             let card = &mut OnCard::new(ports.card, None);
-            let last = untold(card).await.expect("a card that is read");
+            let last = untold(card, journal.state()).await.expect("a card that is read");
             told(card).await.expect("a card that is written");
             last
         })
@@ -272,6 +273,41 @@ fn a_cut_while_it_is_handed_over_leaves_the_firmware_and_is_told() {
         writes += 1;
     }
     assert!(writes > 5 && were_told > 0, "{writes} writes, told {were_told} times");
+}
+
+/// The new firmware runs then, and nobody may hear that the update failed.
+#[test]
+fn a_card_that_goes_while_the_files_are_put_in_is_told_as_that() {
+    let new = ours(3, 2 * PAGE);
+    let files = package(Some(&new), &[("apps/snake.txt", "new")]).files();
+    let (mut without_files, mut done) = (0, 0);
+    for writes in 0.. {
+        let mut room = Room::new(&ours(2, 2 * PAGE));
+        let weighed = room.weigh(&room.put("new", &files));
+        assert_eq!(room.hand_over(&weighed, UNSIGNED), None);
+        // The new firmware is another version.
+        let asked = String::from_utf8(room.device.card.file(ASKED).expect("it was asked for")).expect("a text");
+        let from = asked.lines().find(|line| line.starts_with("From: ")).expect("a version");
+        room.device.card.put(ASKED, asked.replace(from, "From: 0.0.0").as_bytes());
+        room.device.card.fail_after(writes, Fault::Gone);
+        _ = room.flipper.update();
+        room.device.card.heal();
+        let is_over = room.device.card.file(POINTER).is_none();
+        let state = *Journal::read(&mut room.flipper.chip).state();
+        if !matches!(state, State::Files(_) | State::Trying(_)) {
+            continue;
+        }
+        assert!(room.flipper.chip.has_firmware(&new));
+        let last = room.start().expect("it is told");
+        let expected = if let State::Files(_) = state { Outcome::WithoutFiles } else { Outcome::Done };
+        assert_eq!(last.result, Some(expected), "after {writes} writes");
+        assert_eq!(room.start(), None, "it is told twice");
+        if is_over {
+            break;
+        }
+        *if expected == Outcome::Done { &mut done } else { &mut without_files } += 1;
+    }
+    assert!(without_files > 0 && done > 0, "{without_files} without files, {done} done");
 }
 
 #[test]

@@ -9,11 +9,12 @@ use core::{alloc::Layout, mem::MaybeUninit};
 
 use oxiflipper_packages::{Last, OnCard, Place, Ports, Stayed, Weighed, Yes, hand_over, told, untold, weigh};
 use oxiflipper_ports::Card;
+use oxiflipper_rescue::{Journal, Page, Torn};
 use oxiflipper_storage::Error;
 use oxiflipper_update::Workspace;
 
 use super::{battery::Kept, clock::Ticking, machine::Machine};
-use crate::arena::Arena;
+use crate::{arena::Arena, flash};
 
 /// As the [`Machine`], it is for one job at a time.
 pub struct Updates {
@@ -56,7 +57,9 @@ impl Updates {
 
     /// How the last update ended, when nobody told the person yet.
     pub async fn untold(&self, card: &dyn Card) -> Result<Option<Last>, Error> {
-        untold(&mut OnCard::new(card, None)).await
+        let mut read = |page: Page, from: usize, into: &mut [u8]| flash::look(page, from, into).map_err(|_| Torn);
+        let journal = Journal::read_with(&mut read);
+        untold(&mut OnCard::new(card, None), journal.state()).await
     }
 
     /// The person knows it now.
