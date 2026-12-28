@@ -481,7 +481,7 @@ fn the_list_of_files_opens_on_the_last_one_and_has_only_what_can_be_added() {
     assert_eq!(port.device.screen(), "find.file");
     // It is known after all of this was closed, too.
     port.press(&[Key::Back, Key::Back, Key::Back, Key::Back]);
-    assert_eq!(port.device.screen(), "home.favorites");
+    assert_eq!(port.device.screen(), "home.read");
     port.device.shell.open("find", None).expect("there is such a screen");
     port.wait(1000);
     open(&mut port);

@@ -709,7 +709,7 @@ fn a_program_connects_and_the_computer_stays_for_the_next_thing() {
 
     // It is over as soon as the program says so, or a minute after the last thing.
     assert_eq!(port.done(&Request::ComputerLeave), Ending::Done);
-    assert_eq!((port.device.screen().as_str(), port.world.parts.computer.role()), ("home.favorites", None));
+    assert_eq!((port.device.screen().as_str(), port.world.parts.computer.role()), ("home.read", None));
     assert_eq!(port.done(&Request::ComputerConnect(ComputerConnect::default())), Ending::Done);
     port.wait(59_000);
     assert_eq!(port.device.screen(), "computer.connected");
