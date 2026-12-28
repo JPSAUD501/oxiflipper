@@ -26,6 +26,12 @@ const KEY: &str = include_str!("../../../protocols/findmy/tests/keys/test_ef1dc2
 const OTHER: &str = "\nPublic key: AQIDBAUGBwgJCgsMDQ4PEBESExQVFhcYGRobHA==\n";
 const ADDRESS: Address = Address([0xEF, 0x1D, 0xC2, 0xBD, 0xB1, 0x2C]);
 
+/// By its path from the card on.
+fn has_folder(card: &oxiflipper_pretend::Card, folder: &str) -> bool {
+    let (above, name) = folder.rsplit_once('/').unwrap_or(("", folder));
+    name.is_empty() || has_folder(card, above) && card.names(above).iter().any(|there| there == name)
+}
+
 /// All of the device that has no screen.
 struct Room {
     parts: oxiflipper_pretend::Device,
@@ -141,7 +147,13 @@ impl World<'_> {
             let ending = match &order.work {
                 Work::Files(files::Work::List { folder, show, .. }) => {
                     let folder = folder.as_str().trim_start_matches("/ext").trim_start_matches('/');
-                    let mut names = self.room.parts.card.names(folder);
+                    let card = &self.room.parts.card;
+                    if !has_folder(card, folder) {
+                        let gone = Ending::Failed(ProblemCode::NotFound);
+                        device.shell.tell(order.number, Told::Over(gone));
+                        continue;
+                    }
+                    let mut names = card.names(folder);
                     names.retain(|name| show.files.have(name));
                     names.sort();
                     let rows =
@@ -397,6 +409,23 @@ fn the_address_shows_only_after_the_person_asks_for_it() {
     assert_eq!(shown(&mut port), "Hidden");
     port.press(&[Key::Ok]);
     assert_eq!(shown(&mut port), "EF:1D:C2:BD:B1:2C");
+}
+
+/// The two folders where it would begin are gone.
+#[test]
+fn a_picker_begins_in_the_nearest_folder_that_is_there() {
+    let room = Room::new(&[("Bag.keys", KEY)]);
+    let mut port = Port::new(&room);
+    port.press(&[Key::Ok, Key::Ok]);
+    port.wait(500);
+    assert_eq!(port.device.screen(), "files.pick");
+    port.device.shell.look(0).lend(|screen| {
+        let ScreenContent::Rows(rows) = screen.content else { panic!("it is a list") };
+        let is_the_file = |text: &str| text.starts_with("Bag");
+        assert!(rows.rows.iter().any(|row| row.text.is_some_and(|text| is_the_file(text.text))), "{:?}", rows.rows);
+    });
+    port.press(&[Key::Back]);
+    assert_eq!(port.device.screen(), "find.source", "it is the first folder now, and Back leaves it");
 }
 
 #[test]
