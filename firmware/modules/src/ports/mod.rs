@@ -25,7 +25,7 @@ pub use badusb::BadusbPorts;
 pub use computer::ComputerPorts;
 pub use diagnostics::DiagnosticsPorts;
 pub use files::FilesPorts;
-pub use find::{FindPorts, Keeps};
+pub use find::FindPorts;
 pub use ibutton::IbuttonPorts;
 pub use login::LoginPorts;
 pub use look::LookPorts;

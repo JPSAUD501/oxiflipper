@@ -1,110 +1,95 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Whoever keeps the beacon. It goes on with no screen, behind the lock and after a restart, so it is of no area that is
-//! open: the device has one of these for as long as it is on.
+//! Between the card and the device. The device goes on with the beacon by itself, and this reads the files that it comes
+//! from and keeps the one that Momentum goes by. So nothing of it has to be there while no screen is about the beacon.
 
 use core::{fmt::Write as _, ops::ControlFlow};
 
-use oxiflipper_bluetooth::{Beacon, Name};
+use oxiflipper_bluetooth::Name;
 use oxiflipper_design::{Line, Text};
-use oxiflipper_files::Writer;
-use oxiflipper_findmy::{Battery, Network, PublicKey, Seconds, Signal, State, Strength, Tag};
-use oxiflipper_ports::{self as ports, Beacons, Card, Clock, Files, Folder, LastingYes, Path, Silent};
-use oxiflipper_protocol::oxi::{
-    FindNetwork, FindState, FindStateBattery, FindStateOwner, FindStateSilence, ProblemCode, Reply, Request,
+use oxiflipper_files::Place;
+use oxiflipper_findmy::{PublicKey, Signal, State, Tag};
+use oxiflipper_hash::Crc32;
+use oxiflipper_ports::{
+    Card, Clock, Files, Folder, LastingYes, Path, Unkept,
+    finding::{Finding, How, KEYS, KeyRecord, Owner},
 };
+use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::{Error, Stamp};
-use oxiflipper_ui::{By, Ending, Permit, card_code, options::Number};
+use oxiflipper_ui::{Ending, Permit, card_code};
 
 use crate::{
-    Options,
-    work::{Found, New, Owner, Put, Source, Standing, Work, Wrong, sort, with},
+    beacon,
+    work::{Found, New, Put, Source, Standing, Work, Wrong, sort, with},
 };
 
 const FOLDER: Folder = Folder::new("apps_data/findmy");
 const STATE: &str = "findmy_state.txt";
 /// Where a file goes that has the name of ours and is of another kind.
 const NOT_OURS: &str = "findmy_state.old.txt";
-/// How long each key of several is used.
-const TURN_MINUTES: u8 = 15;
+/// The store of the device has room for the keys once it wrote down what came before them.
+const STORE_TRIES: u8 = 50;
+const STORE_WAIT: u64 = 100;
 
 /// What of the device it needs.
 #[derive(Clone, Copy)]
 pub struct Parts<'p> {
     pub card: &'p dyn Card,
     pub clock: &'p dyn Clock,
-    pub battery: &'p dyn ports::Battery,
-    pub beacons: &'p dyn Beacons,
+    pub finding: &'p dyn Finding,
 }
 
-/// Whoever has it calls [`Keeper::tend`] when the device starts, when a card comes in, when the battery changes, after
-/// anything else here, and once a minute.
+/// Whoever has it calls [`Keeper::tend`] at first and from time to time.
 pub struct Keeper<'p> {
     parts: Parts<'p>,
-    /// `is_on` is of the person alone.
-    state: State,
-    /// How many keys the file has that [`State::keys`] names.
-    keys: u32,
-    /// Which of them is in use.
-    key: Option<u32>,
-    on: Option<(Owner, LastingYes)>,
-    /// What the port was told last. Until it is told anything, the one that the device kept goes on.
-    told: Option<Option<Beacon>>,
-    kept: Kept,
-    /// The one that was there before, on its way to a file of its own.
-    old: Option<Tag>,
-    /// The file that somebody read last.
-    file: Line,
-    /// The file that has the old one now, for the program that put another one in its place.
-    replaced: Line,
+    /// What the card has, once somebody looked.
+    there: Option<There>,
+    /// The file that was read last, when the card does not say so yet.
+    last: Option<Line>,
+    /// What the card had set, until it is told.
+    how: Option<How>,
+    /// The first keys of the file that was read last.
+    keys: [PublicKey; KEYS],
 }
 
-/// What the card has of the state.
-#[derive(Clone, Copy, Default)]
-struct Kept {
-    /// There was a card since the device started.
-    is_read: bool,
-    /// Something is not as the file has it.
-    is_changed: bool,
-    /// Who has the settings said how often and how strong, so that counts over what a card has.
-    has_options: bool,
-    /// Whether it is on was decided here, so that counts over what a card has.
-    has_switch: bool,
-    /// The file there is of another kind or version.
+struct There {
+    /// As it is in the file. Of several keys the tag is the first one, which stands for all of them.
+    state: State,
+    /// Of the keys that the file names, or 0.
+    keys_sum: u32,
+    /// The file is of another kind or version.
     is_not_ours: bool,
 }
 
+/// What is in a file of keys, beside the first ones of them.
+#[derive(Clone, Copy)]
+struct KeyFile {
+    first: PublicKey,
+    count: u32,
+    sum: u32,
+}
+
 impl<'p> Keeper<'p> {
-    /// `is_left_on` says that the device goes on by itself with the beacon that the person left on, before there is a card.
-    /// Then it is on here too, and stays as it is until a card says whose signal it is.
-    pub fn new(parts: Parts<'p>, is_left_on: bool) -> Self {
-        Self {
-            parts,
-            state: State { is_on: is_left_on, ..State::default() },
-            keys: 0,
-            key: None,
-            on: is_left_on.then(|| (Owner::Person, LastingYes::that_was_kept())),
-            told: None,
-            kept: Kept { has_switch: is_left_on, ..Kept::default() },
-            old: None,
-            file: Line::default(),
-            replaced: Line::default(),
-        }
+    pub const fn new(parts: Parts<'p>) -> Self {
+        Self { parts, there: None, last: None, how: None, keys: [PublicKey([0; 28]); KEYS] }
     }
 
     pub fn standing(&self) -> Standing {
+        let finds = self.parts.finding.finds();
+        let there = self.there.as_ref().map(|there| &there.state);
+        let on_card = there.and_then(|state| state.last.as_ref().or(state.keys.as_ref()));
         Standing {
-            tag: self.state.tag,
-            keys: if self.state.tag.is_some() { self.keys.max(1) } else { 0 },
-            owner: self.on.as_ref().map(|(owner, _)| owner.clone()),
-            silent: self.parts.beacons.silent(),
-            file: self.file.clone(),
+            tag: finds.tag,
+            keys: if finds.tag.is_some() { finds.keys } else { 0 },
+            owner: finds.owner,
+            silent: self.parts.finding.silent(),
+            file: self.last.clone().or_else(|| on_card.map(|path| Line::of(path.as_str()))).unwrap_or_default(),
         }
     }
 
     /// Does one of the works. Two have no end by themselves and give none: [`Work::Watch`], for which there is
-    /// [`Watching`], and [`Work::Beacon`], which is over with [`Keeper::ends`]. That one comes here again whenever the
-    /// shell changes it. `who` is the name of the program that has the link, for what a program chose on the screen.
+    /// [`Watching`], and [`Work::Beacon`]. `who` is the name of the program that has the link, for what a program chose on
+    /// the screen.
     pub async fn work(
         &mut self,
         work: &Work,
@@ -114,153 +99,224 @@ impl<'p> Keeper<'p> {
     ) -> Option<Ending> {
         let done = match (work, permit) {
             (Work::Watch, _) => return None,
-            (Work::Read { path }, _) => {
-                self.file = path.clone();
-                let read = self.read(path.as_str()).await.map(tell);
-                return Some(read.map_or_else(Ending::Failed, |()| Ending::Done));
-            }
             (Work::Beacon { every, strength }, Some(permit)) => {
-                self.pace(*every, *strength);
-                let begun = self.begin(permit, who);
-                tell(Found::Standing(self.standing()));
+                let begun = beacon::begin(self.parts.finding, *every, *strength, permit, who);
                 return begun.err().map(Ending::Failed);
             }
-            (Work::Save(new), Some(permit)) => self.save(new, permit).await,
-            (Work::Put(put), Some(permit)) => self.put(put, permit).await,
+            (Work::Read { path }, _) => {
+                self.last = Some(path.clone());
+                self.read(path.as_str()).await.map(&mut *tell)
+            }
+            (Work::Save(new), Some(permit)) => self.save(new, permit).await.map(|_| ()),
+            (Work::Put(put), Some(permit)) => {
+                self.put(put, permit).await.map(|replaced| tell(Found::Replaced(replaced)))
+            }
+            (Work::Agree, _) => self.agree().await.map_err(card_code),
             (Work::Save(_) | Work::Put(_) | Work::Beacon { .. }, None) => Err(ProblemCode::Refused),
         };
-        tell(Found::Standing(self.standing()));
+        self.how.take().map(Found::How).map(&mut *tell);
+        if !matches!(work, Work::Read { .. }) {
+            tell(Found::Standing(self.standing()));
+        }
         Some(done.map_or_else(Ending::Failed, |()| Ending::Done))
     }
 
-    /// Does what has to be done from time to time: it reads what was kept, says how the battery is, goes on to the next
-    /// key and keeps what changed. When the card had options that this did not know yet, it gives them, and they go to
-    /// the settings of the device.
-    pub async fn tend(&mut self) -> Option<Options> {
-        let is_new = !self.kept.is_read && self.fetch().await.is_ok();
-        self.go_on_to_the_next_key().await;
-        self.send();
-        // Without a card it goes on from memory, and the next time writes it.
-        let _ = self.keep().await;
-        is_new.then(|| Options {
-            every: Number::near(self.state.every.get().into()),
-            strength: Number::near(self.state.strength.get().into()),
-            show_address: self.state.shows_address,
-        })
+    /// Looks at the card the first time, and writes there what changed. When the card had options that count here, it gives
+    /// them, and they go to the settings of the device as [`Options`](crate::Options). Without a card the next time does it.
+    pub async fn tend(&mut self) -> Option<How> {
+        let _ = self.agree().await;
+        self.how.take()
     }
 
-    /// The options, whenever they may be others. They count at once.
-    pub fn set(&mut self, options: &Options) {
-        self.options_are(options.show_address != self.state.shows_address);
-        self.state.shows_address = options.show_address;
-        self.pace(options.every, options.strength);
-    }
-
-    fn pace(&mut self, every: Number<1, 10>, strength: Number<0, 6>) {
-        let number = |number: i32| u32::try_from(number).ok();
-        let every = number(every.get()).and_then(Seconds::new).unwrap_or_default();
-        let strength = number(strength.get()).and_then(Strength::new).unwrap_or_default();
-        self.options_are((every, strength) != (self.state.every, self.state.strength));
-        (self.state.every, self.state.strength) = (every, strength);
-        self.send();
-    }
-
-    const fn options_are(&mut self, others: bool) {
-        self.kept.is_changed |= others;
-        self.kept.has_options |= others;
-    }
-
-    /// Whether it can be on for whoever this is. `who` is the name of the program. One that is on goes on, whatever keeps
-    /// it silent and also without a finder tag, because that may only be for a while.
-    pub fn can_begin(&self, by: By, who: &str) -> Result<(), ProblemCode> {
-        match &self.on {
-            Some((Owner::Agent(other), _)) if by == By::Agent && other.as_str() != who => Err(ProblemCode::Busy),
-            Some(_) => Ok(()),
-            None if self.state.tag.is_none() => Err(ProblemCode::Invalid),
-            None => match self.parts.beacons.silent() {
-                Some(Silent::NoStack | Silent::CannotDoIt) => Err(ProblemCode::Failed),
-                Some(Silent::InUse) | None => Ok(()),
-            },
+    async fn agree(&mut self) -> Result<(), Error> {
+        if self.there.is_none() {
+            return self.look().await;
         }
-    }
-
-    /// The switch is on: for the person until somebody turns it off, or for a program until it lets go. It is the same
-    /// call when the person makes the one of a program theirs.
-    fn begin(&mut self, permit: &Permit, who: &str) -> Result<(), ProblemCode> {
-        self.can_begin(permit.by(), who)?;
-        let owner = if permit.by() == By::Agent { Owner::Agent(Text::of(who)) } else { Owner::Person };
-        if matches!(self.on, Some((Owner::Person, _))) || self.on.as_ref().is_some_and(|(now, _)| *now == owner) {
-            return Ok(());
+        let has_last = self.last.is_none();
+        if self.parts.finding.finds().is_ahead || !has_last {
+            self.write_down().await?;
         }
-        if owner == Owner::Person {
-            self.switch(true);
-        }
-        self.on = Some((owner, LastingYes::from_permit(permit)));
-        self.send();
         Ok(())
     }
 
-    /// Whoever does [`Work::Beacon`] says so when the shell does not want it any more. `comes_back` is
-    /// [`Shell::goes_on`](oxiflipper_ui::Shell::goes_on): while the device turns off the switch of the person is still on,
-    /// and what the card has stays as it is.
-    pub fn ends(&mut self, comes_back: bool) {
-        self.on = None;
-        if !comes_back && self.state.is_on {
-            self.switch(false);
-        }
-        self.send();
-    }
-
-    /// The switch of the person.
-    const fn switch(&mut self, is_on: bool) {
-        self.state.is_on = is_on;
-        (self.kept.is_changed, self.kept.has_switch) = (true, true);
-    }
-
-    /// Whether the person has it on, so it comes back after a restart. Whoever has the shell tells it with
-    /// [`Shell::was_on`](oxiflipper_ui::Shell::was_on), at the start and once a card was read. The device keeps the beacon
-    /// by this, each time that this did something.
-    pub fn was_on(&self) -> bool {
-        self.state.is_on
-    }
-
-    /// Puts another finder tag in the place of the one that is there. Until all of the new one is there, the old one goes
-    /// on.
-    async fn save(&mut self, new: &New, _: &Permit) -> Result<(), ProblemCode> {
-        let before = (self.state, self.keys, self.key, self.old, self.kept);
-        let replaced = self.state.tag.filter(|tag| *tag != new.tag());
-        let file = match (replaced, self.state.keys) {
-            (Some(_), Some(keys)) => Some(Line::of(keys.as_str())),
-            (Some(tag), None) => {
-                self.old = Some(tag);
-                Some(Line::from_format(format_args!("{}/{}", oxiflipper_findmy::FOLDER, name_of(&tag).as_str())))
-            }
-            (None, _) => None,
+    /// Reads what the card has. When somebody changed it since both agreed, the tag there counts, and how it is sent. The
+    /// switch there only counts for a device that has no tag yet.
+    async fn look(&mut self) -> Result<(), Error> {
+        let Parts { finding, card, .. } = self.parts;
+        let mut files = Files::new(card);
+        let mut room = [0; 1024];
+        let length = match files.open(FOLDER.path(STATE)?).await {
+            Ok(mut file) => files.read(&mut file, 0, &mut room).await?,
+            Err(Error::NotFound) => 0,
+            Err(error) => return Err(error),
         };
-        (self.state.tag, self.key) = (Some(new.tag()), None);
-        (self.state.keys, self.keys) = match new {
-            New::Tag(_) => (None, 1),
-            New::Keys { path, count, .. } => (Some(Name::new(path.as_str())), *count),
+        let text = room.get(..length).unwrap_or(&[]);
+        let read = State::read(text).ok();
+        let (is_not_ours, state) = (length > 0 && read.is_none(), read.unwrap_or_default());
+        let keys = match state.keys.as_ref().and_then(|path| on_card(path.as_str())) {
+            Some(path) => self.keys_in(path).await.ok().and_then(Result::ok),
+            None => None,
         };
-        // A card that comes later does not turn it on.
-        (self.kept.is_changed, self.kept.has_switch) = (true, true);
-        self.go_on_to_the_next_key().await;
-        match self.keep().await {
-            // It is written once there is a card.
-            Ok(()) | Err(Error::Gone) => {
-                self.send();
-                self.replaced = file.filter(|_| self.old.is_none()).unwrap_or_default();
-                Ok(())
+        let keys_sum = keys.map_or(0, |keys| keys.sum);
+        let sum = Crc32::of(text) ^ keys_sum;
+        self.there = Some(There { state, keys_sum, is_not_ours });
+
+        let ours = finding.finds();
+        // When its file with several keys is gone, the ones that the device has go on.
+        let has_tag = state.tag.is_some() && (state.keys.is_none() || keys.is_some());
+        if read.is_some() && ours.card != Some(sum) && (has_tag || ours.tag.is_none()) {
+            if !ours.is_ahead {
+                let State { every, strength, shows_address, .. } = state;
+                let how = How { every, strength, shows_address };
+                finding.set(how);
+                self.how = Some(how);
             }
-            Err(error) => {
-                (self.state, self.keys, self.key, self.old, self.kept) = before;
-                Err(card_code(error))
+            if let Some(tag) = state.tag {
+                self.spread(&state, keys).await?;
+                if !self.hand_over(tag, keys, sum).await {
+                    return Err(Error::InUse);
+                }
+                if ours.tag.is_none() && state.is_on {
+                    finding.begin(Owner::Person, &LastingYes::that_was_kept());
+                }
             }
         }
+
+        let ours = finding.finds();
+        let is_same = !is_not_ours && *self.next().text(&mut [0; 1024]) == *text;
+        if !is_same && (ours.is_ahead || self.last.is_some() || ours.tag.is_some() && !is_not_ours) {
+            return self.write_down().await;
+        }
+        if !is_not_ours {
+            finding.agrees(sum);
+        }
+        Ok(())
+    }
+
+    /// What the card is to have.
+    fn next(&self) -> State {
+        let finds = self.parts.finding.finds();
+        let there = self.there.as_ref().map(|there| there.state).unwrap_or_default();
+        State {
+            is_on: finds.is_on,
+            every: finds.how.every,
+            strength: finds.how.strength,
+            shows_address: finds.how.shows_address,
+            tag: if there.keys.is_some() { there.tag } else { finds.tag },
+            keys: there.keys,
+            last: self.last.as_ref().map(|path| Name::new(path.as_str())).or(there.last),
+        }
+    }
+
+    async fn write_down(&mut self) -> Result<(), Error> {
+        let keys_sum = self.there.as_ref().map_or(0, |there| there.keys_sum);
+        let sum = self.write(&self.next(), keys_sum).await?;
+        self.parts.finding.agrees(sum);
+        Ok(())
+    }
+
+    /// The state on the card is the old one or the new one, and never a part of it. It gives the sum of what is there now.
+    async fn write(&mut self, state: &State, keys_sum: u32) -> Result<u32, Error> {
+        let mut files = Files::new(self.parts.card);
+        if self.there.as_ref().is_some_and(|there| there.is_not_ours) {
+            files.replace(FOLDER.path(STATE)?, FOLDER.path(NOT_OURS)?).await?;
+        }
+        let mut room = [0; 1024];
+        let text = state.text(&mut room);
+        let mut saving = files.save(FOLDER.path(STATE)?).await?;
+        saving.write(text).await?;
+        saving.finish().await?;
+        self.there = Some(There { state: *state, keys_sum, is_not_ours: false });
+        self.last = None;
+        Ok(Crc32::of(text) ^ keys_sum)
+    }
+
+    /// Puts another finder tag in the place of the one that is there, and gives the file that has the old one now. Until all
+    /// of the new one is there, the old one goes on.
+    async fn save(&mut self, new: &New, _: &Permit) -> Result<Line, ProblemCode> {
+        if self.there.is_none() {
+            self.look().await.map_err(card_code)?;
+        }
+        let (path, keys) = match new {
+            New::Tag(_) => (None, None),
+            New::Keys { path, .. } => {
+                let place = on_card(path.as_str()).ok_or(ProblemCode::NotFound)?;
+                let keys = self.keys_in(place).await.map_err(card_code)?.map_err(|_| ProblemCode::Invalid)?;
+                (Some(Name::new(path.as_str())), Some(keys))
+            }
+        };
+        let before = self.next();
+        let mut replaced = Line::default();
+        match (before.keys, before.tag) {
+            (Some(keys), Some(_)) if Some(keys) != path => replaced = Line::of(keys.as_str()),
+            (None, Some(tag)) if tag != new.tag() => {
+                let name = name_of(&tag);
+                self.set_aside(&tag, name.as_str()).await.map_err(card_code)?;
+                replaced = Line::from_format(format_args!("{}/{}", oxiflipper_findmy::FOLDER, name.as_str()));
+            }
+            _ => {}
+        }
+        let state = State { tag: Some(new.tag()), keys: path, ..before };
+        self.spread(&state, keys).await.map_err(card_code)?;
+        let sum = self.write(&state, keys.map_or(0, |keys| keys.sum)).await.map_err(card_code)?;
+        if self.hand_over(new.tag(), keys, sum).await { Ok(replaced) } else { Err(ProblemCode::Failed) }
+    }
+
+    async fn set_aside(&mut self, tag: &Tag, name: &str) -> Result<(), Error> {
+        let line = nrf_line(tag, self.parts.clock.date());
+        let mut files = Files::new(self.parts.card);
+        let mut saving = files.save(FOLDER.path(name)?).await?;
+        saving.write(line.as_str().as_bytes()).await?;
+        saving.finish().await
+    }
+
+    /// From here on the device sends this one. The keys are those that [`Keeper::keys_in`] read last.
+    async fn hand_over(&mut self, tag: Tag, keys: Option<KeyFile>, sum: u32) -> bool {
+        let Parts { finding, clock, .. } = self.parts;
+        let count = keys.map_or(1, |keys| keys.count);
+        if count > 1 {
+            let keys = self.keys.get(..count as usize).unwrap_or(&self.keys);
+            let mut tries = 0;
+            while let Err(why) = finding.keep_keys(keys) {
+                tries += 1;
+                if why == Unkept::Never || tries == STORE_TRIES {
+                    return false;
+                }
+                clock.sleep(STORE_WAIT).await;
+            }
+        }
+        finding.replace(tag, count, sum);
+        true
+    }
+
+    /// When there are more keys than the device keeps, it finds each of them here.
+    async fn spread(&mut self, state: &State, keys: Option<KeyFile>) -> Result<(), Error> {
+        let Some(keys) = keys.filter(|keys| keys.count as usize > KEYS) else { return Ok(()) };
+        let Some(path) = state.keys.as_ref().and_then(|path| on_card(path.as_str())) else { return Ok(()) };
+        let mut files = Files::new(self.parts.card);
+        let mut file = files.open(path).await?;
+        let mut saving = files.save(FOLDER.path(KeyRecord::FILE)?).await?;
+        let mut from = Some(Place::START);
+        while let Some(place) = from {
+            let mut records = [0; 16 * KeyRecord::LENGTH];
+            let mut length = 0;
+            let read = saving.read_text(&mut file, place, |part| {
+                let Some(Ok(key)) = PublicKey::in_part(&part) else { return ControlFlow::Continue(()) };
+                let Some(room) = records.get_mut(length..length + KeyRecord::LENGTH) else {
+                    return ControlFlow::Break(part.place);
+                };
+                room.copy_from_slice(&KeyRecord::of(&key, &keys.first));
+                length += KeyRecord::LENGTH;
+                ControlFlow::Continue(())
+            });
+            from = read.await?.break_value();
+            saving.write(records.get(..length).unwrap_or(&[])).await?;
+        }
+        saving.finish().await
     }
 
     /// Reads a file of keys or of nRF Connect. What is in it says which it is, and not its name.
-    pub async fn read(&mut self, path: &str) -> Result<Found, ProblemCode> {
+    async fn read(&mut self, path: &str) -> Result<Found, ProblemCode> {
         const DOES_NOT_OPEN: Found = Found::Wrong(Wrong::DoesNotOpen);
         let Some(place) = on_card(path) else { return Ok(DOES_NOT_OPEN) };
         let mut files = Files::new(self.parts.card);
@@ -279,71 +335,20 @@ impl<'p> Keeper<'p> {
             let name = path.rsplit('/').next().unwrap_or(path);
             return Ok(Signal::in_file(name, start).map_or_else(|fault| Found::Wrong(fault.into()), sort));
         }
-        let keys = match self.keys_in(place).await {
+        let KeyFile { first, count, .. } = match self.keys_in(place).await {
             Ok(Ok(keys)) => keys,
             Ok(Err(wrong)) => return Ok(Found::Wrong(wrong)),
             Err(error) => return Err(card_code(error)),
         };
-        Ok(match (Line::whole(path), keys) {
+        Ok(match (Line::whole(path), count) {
             (None, _) => DOES_NOT_OPEN,
-            (Some(_), (first, 1)) => Found::New(New::Tag(Tag::of_key(&first))),
-            (Some(path), (first, count)) => Found::New(New::Keys { path, count, first }),
+            (Some(_), 1) => Found::New(New::Tag(Tag::of_key(&first))),
+            (Some(path), _) => Found::New(New::Keys { path, count, first }),
         })
     }
 
-    /// What a program that asked for one of these by name hears, once it was done. To save is a work of the area, and
-    /// [`turn`](crate::turn) does the other two.
-    pub fn answer(&self, request: &Request<'_>, give: &mut dyn FnMut(Reply<'_>)) -> Result<(), ProblemCode> {
-        match request {
-            Request::FindRead => self.say("", &mut |state| give(Reply::FindRead(state))),
-            Request::FindStart => self.say("", &mut |state| give(Reply::FindStart(state))),
-            Request::FindStop => self.say("", &mut |state| give(Reply::FindStop(state))),
-            Request::FindSave(_) => self.say(self.replaced.as_str(), &mut |state| give(Reply::FindSave(state))),
-            _ => return Err(ProblemCode::Unsupported),
-        }
-        Ok(())
-    }
-
-    fn say(&self, old: &str, give: &mut dyn FnMut(FindState<'_>)) {
-        let standing = self.standing();
-        let (owner, program) = match &standing.owner {
-            None => (FindStateOwner::Nobody, ""),
-            Some(Owner::Person) => (FindStateOwner::Person, ""),
-            Some(Owner::Agent(name)) => (FindStateOwner::Agent, name.as_str()),
-        };
-        let network = standing.tag.as_ref().map(Tag::network);
-        let address = standing.tag.as_ref().map(Tag::address);
-        give(FindState {
-            has_tag: standing.tag.is_some(),
-            owner,
-            program,
-            silence: match standing.silent {
-                None => FindStateSilence::Nothing,
-                Some(Silent::NoStack) => FindStateSilence::NoBluetooth,
-                Some(Silent::CannotDoIt) => FindStateSilence::Cannot,
-                Some(Silent::InUse) => FindStateSilence::InUse,
-            },
-            network: match network {
-                None => FindNetwork::NotSaid,
-                Some(Network::Apple) => FindNetwork::Apple,
-                Some(Network::Samsung) => FindNetwork::Samsung,
-                Some(Network::Tile) => FindNetwork::Tile,
-            },
-            address: address.as_ref().map_or(&[], |address| &address.0),
-            battery: match (network, self.level()) {
-                (Some(Network::Apple), Battery::Full) => FindStateBattery::Full,
-                (Some(Network::Apple), Battery::Medium) => FindStateBattery::Medium,
-                (Some(Network::Apple), Battery::Low) => FindStateBattery::Low,
-                (Some(Network::Apple), Battery::Critical) => FindStateBattery::Critical,
-                _ => FindStateBattery::Unsaid,
-            },
-            keys: standing.keys,
-            old,
-        });
-    }
-
     /// Reads what a program wants there, and saves it.
-    async fn put(&mut self, put: &Put, permit: &Permit) -> Result<(), ProblemCode> {
+    async fn put(&mut self, put: &Put, permit: &Permit) -> Result<Line, ProblemCode> {
         let found = match &put.from {
             Source::File(path) => self.read(path.as_str()).await?,
             Source::Key(key) => Found::New(New::Tag(Tag::of_key(key))),
@@ -353,172 +358,35 @@ impl<'p> Keeper<'p> {
             (Found::New(new), _) => new,
             (Found::Unsure(signal), Some(network)) => with(signal, network).map_err(|_| ProblemCode::Invalid)?,
             (Found::Wrong(Wrong::DoesNotOpen), _) => return Err(ProblemCode::NotFound),
-            (Found::Unsure(_) | Found::Wrong(_) | Found::Standing(_), _) => return Err(ProblemCode::Invalid),
+            _ => return Err(ProblemCode::Invalid),
         };
         self.save(&new, permit).await
     }
 
-    fn level(&self) -> Battery {
-        // When the gauge does not know, nothing says that it is low.
-        Battery::of_percent(self.parts.battery.charge().percent.unwrap_or(100))
-    }
-
-    /// Sends what there is to send now, when that is another thing than before.
-    fn send(&mut self) {
-        // Nobody knows the finder tag yet, or any more, and what the device kept is right as it is.
-        if self.on.is_some() && self.state.tag.is_none() {
-            return;
-        }
-        let state = State { is_on: self.on.is_some(), ..self.state };
-        let beacon = state.beacon(self.level());
-        if self.told == Some(beacon) {
-            return;
-        }
-        match (&beacon, &self.on) {
-            (Some(beacon), Some((_, yes))) => self.parts.beacons.send(beacon, yes),
-            _ => self.parts.beacons.rest(),
-        }
-        self.told = Some(beacon);
-    }
-
-    /// Reads what was kept. What was decided since the device started, before there was a card, counts over it.
-    async fn fetch(&mut self) -> Result<(), Error> {
-        let mut files = Files::new(self.parts.card);
-        let mut text = [0; 1024];
-        let there = match files.open(FOLDER.path(STATE)?).await {
-            Ok(mut file) => {
-                let length = files.read(&mut file, 0, &mut text).await?;
-                State::read(text.get(..length).unwrap_or(&[]))
-            }
-            Err(Error::NotFound) => Ok(State::default()),
-            Err(error) => return Err(error),
-        };
-        self.kept.is_read = true;
-        let Ok(there) = there else {
-            self.kept.is_not_ours = true;
-            return Ok(());
-        };
-        let ours = self.state;
-        if !self.kept.has_options {
-            let State { every, strength, shows_address, .. } = there;
-            self.state = State { every, strength, shows_address, ..self.state };
-        }
-        if ours.tag.is_some() {
-            self.old = there.tag.filter(|tag| there.keys.is_none() && Some(*tag) != ours.tag);
-            return Ok(());
-        }
-        (self.state.tag, self.state.keys, self.keys) = (there.tag, there.keys, 1);
-        if let (Some(path), "") = (&there.keys, self.file.as_str()) {
-            self.file = Line::of(path.as_str());
-        }
-        if let Some(path) = &there.keys
-            && let Some(place) = on_card(path.as_str())
-            && let Ok(Ok((_, count))) = self.keys_in(place).await
-        {
-            self.keys = count;
-        }
-        if there.tag.is_none() {
-            return Ok(());
-        }
-        if self.kept.has_switch {
-            self.kept.is_changed |= ours.is_on != there.is_on;
-        } else if there.is_on {
-            self.state.is_on = true;
-            self.on = Some((Owner::Person, LastingYes::that_was_kept()));
-        }
-        Ok(())
-    }
-
-    /// Writes what changed. The state on the card is the old one or the new one, and never a part of it.
-    async fn keep(&mut self) -> Result<(), Error> {
-        if !self.kept.is_changed && self.old.is_none() {
-            return Ok(());
-        }
-        if !self.kept.is_read {
-            self.fetch().await?;
-        }
-        let mut files = Files::new(self.parts.card);
-        if let Some(old) = &self.old {
-            let line = nrf_line(old, self.parts.clock.date());
-            let name = name_of(old);
-            let mut saving = files.save(FOLDER.path(name.as_str())?).await?;
-            saving.write(line.as_str().as_bytes()).await?;
-            saving.finish().await?;
-            self.old = None;
-        }
-        if self.kept.is_not_ours {
-            files.replace(FOLDER.path(STATE)?, FOLDER.path(NOT_OURS)?).await?;
-            self.kept.is_not_ours = false;
-        }
-        // Its longest line is the path of a file.
-        let mut text = [0; 768];
-        let length = self.state.lines(|lines| Writer::new(lines).fill(&mut text));
-        let mut saving = files.save(FOLDER.path(STATE)?).await?;
-        saving.write(text.get(..length).unwrap_or(&[])).await?;
-        saving.finish().await?;
-        self.kept.is_changed = false;
-        Ok(())
-    }
-
-    /// Of a file with several keys, the one whose turn it is. When the file is not there, the one in use goes on.
-    async fn go_on_to_the_next_key(&mut self) {
-        let Some(path) = self.state.keys.filter(|_| self.keys > 1) else { return };
-        let turn = turn_of(self.parts.clock.date()) % self.keys;
-        if self.key == Some(turn) {
-            return;
-        }
-        if let Some(place) = on_card(path.as_str())
-            && let Ok(Some(key)) = self.key_in(place, turn).await
-        {
-            (self.state.tag, self.key) = (Some(Tag::of_key(&key)), Some(turn));
-        }
-    }
-
-    /// The first key of a file, and how many it has.
-    async fn keys_in(&mut self, path: Path<'_>) -> Result<Result<(PublicKey, u32), Wrong>, Error> {
-        let (mut first, mut count) = (None, 0);
-        let wrong = self
-            .each_key(path, |key| {
-                let key = key?;
-                first.get_or_insert(key);
-                count += 1;
-                Ok(())
-            })
-            .await?;
-        Ok(match (wrong, first) {
-            (Some(wrong), _) => Err(wrong),
-            (None, None) => Err(Wrong::Format),
-            (None, Some(first)) => Ok((first, count)),
-        })
-    }
-
-    /// The key of a file that comes after so many others.
-    async fn key_in(&mut self, path: Path<'_>, after: u32) -> Result<Option<PublicKey>, Error> {
-        let (mut found, mut count) = (None, 0);
-        self.each_key(path, |key| {
-            if count == after {
-                found = key.ok();
-            }
-            count += 1;
-            Ok(())
-        })
-        .await?;
-        Ok(found)
-    }
-
-    /// Gives the keys of a file one by one, until `each` does not want any more.
-    async fn each_key(
-        &mut self,
-        path: Path<'_>,
-        mut each: impl FnMut(Result<PublicKey, Wrong>) -> Result<(), Wrong>,
-    ) -> Result<Option<Wrong>, Error> {
+    /// Goes through the keys of a file, and has the first ones at hand after it.
+    async fn keys_in(&mut self, path: Path<'_>) -> Result<Result<KeyFile, Wrong>, Error> {
+        let (mut count, mut sum) = (0, Crc32::new());
         let mut files = Files::new(self.parts.card);
         let mut file = files.open(path).await?;
-        let read = files.read_text(&mut file, oxiflipper_files::Place::START, |part| {
-            let Some(key) = PublicKey::in_part(&part) else { return ControlFlow::Continue(()) };
-            each(key.map_err(Wrong::from)).map_or_else(ControlFlow::Break, ControlFlow::Continue)
+        let read = files.read_text(&mut file, Place::START, |part| {
+            let key = match PublicKey::in_part(&part) {
+                None => return ControlFlow::Continue(()),
+                Some(Err(fault)) => return ControlFlow::Break(fault.into()),
+                Some(Ok(key)) => key,
+            };
+            sum.add(&key.0);
+            if let Some(room) = self.keys.get_mut(count) {
+                *room = key;
+            }
+            count += 1;
+            ControlFlow::Continue(())
         });
-        Ok(read.await?.break_value())
+        if let ControlFlow::Break(wrong) = read.await? {
+            return Ok(Err(wrong));
+        }
+        let [first, ..] = self.keys;
+        let count = u32::try_from(count).unwrap_or(u32::MAX);
+        Ok(if count == 0 { Err(Wrong::Format) } else { Ok(KeyFile { first, count, sum: sum.sum() }) })
     }
 }
 
@@ -536,13 +404,6 @@ impl Watching {
         self.0 = Some(standing.clone());
         Some(standing)
     }
-}
-
-/// Which turn of a quarter of an hour it is. A day has 96 of them, and here it has 97: with 24 keys each would otherwise
-/// have the same hours every day, and whoever stands on the way to work would hear the same one again and again.
-fn turn_of(date: Stamp) -> u32 {
-    let days = (u32::from(date.year) * 12 + u32::from(date.month)) * 31 + u32::from(date.day);
-    days * 97 + u32::from(date.hour) * 4 + u32::from(date.minute / TURN_MINUTES)
 }
 
 /// A place anywhere on the card.

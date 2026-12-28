@@ -41,8 +41,8 @@ pub use list::Listed;
 pub use login_chip::{Curve, LoginChip};
 pub use oxiflipper_area_infrared::Ports as InfraredPorts;
 pub use ports::{
-    Antenna, BadusbPorts, ComputerPorts, DiagnosticsPorts, FilesPorts, FindPorts, IbuttonPorts, Keeps, LoginPorts,
-    LookPorts, ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts,
+    Antenna, BadusbPorts, ComputerPorts, DiagnosticsPorts, FilesPorts, FindPorts, IbuttonPorts, LoginPorts, LookPorts,
+    ModsPorts, NfcPorts, PinsPorts, RfidPorts, SubghzPorts, UpdatePorts,
 };
 
 parts! {

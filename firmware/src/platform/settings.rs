@@ -3,18 +3,33 @@
 //! The settings that a card brings: those of Momentum, once, and the files that both firmwares change. What counts when is
 //! decided in `crates/choices`, and here is when the card is read: each time that one is there, after something was chosen
 //! that belongs into a file, and when somebody changed the files, who calls [`Choices::read_again`].
+//!
+//! The beacon by which the person finds the device goes on beside that, whatever the card is doing.
 
 use embassy_executor::Spawner;
-use embassy_futures::select::{Either, select};
-use embassy_time::Timer;
+use embassy_futures::{
+    join::join,
+    select::{Either, select},
+};
+use embassy_time::{Duration, Ticker, Timer};
 use oxiflipper_card::Seen;
 use oxiflipper_choices::{Choices, Said, Why};
-use oxiflipper_ports::Files;
+use oxiflipper_ports::{Battery as _, Clock as _, Files};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::Error;
 
-use super::{region::Country, trash};
-use crate::{card::Keeper, log, ports::files::OwnDesk};
+use super::{beacon::Finder, region::Country, trash};
+use crate::{
+    card::Keeper,
+    log,
+    ports::{battery, clock::Ticking, files::OwnDesk},
+};
+
+/// The beacon, and what reads and writes its files.
+pub struct Beacon {
+    pub finder: &'static Finder<'static>,
+    pub desk: OwnDesk,
+}
 
 /// Reads each card from here on, and tells the country what file it has. Whoever has the shell gave it what the store has
 /// before that, with [`Choices::bring_back`], and then calls [`Choices::turn`] each time that the shell did something, and
@@ -25,12 +40,31 @@ pub fn start(
     desk: OwnDesk,
     choices: &'static Choices,
     country: &'static Country,
+    beacon: Beacon,
 ) {
-    tasks.spawn(defmt::unwrap!(run(choices, keeper, desk, country)));
+    tasks.spawn(defmt::unwrap!(run(choices, keeper, desk, country, beacon)));
 }
 
 #[embassy_executor::task]
-async fn run(choices: &'static Choices, keeper: &'static Keeper, mut desk: OwnDesk, country: &'static Country) {
+async fn run(
+    choices: &'static Choices,
+    keeper: &'static Keeper,
+    desk: OwnDesk,
+    country: &'static Country,
+    beacon: Beacon,
+) {
+    join(each_minute(beacon), each_card(choices, keeper, desk, country)).await;
+}
+
+async fn each_minute(Beacon { finder, mut desk }: Beacon) {
+    let mut minutes = Ticker::every(Duration::from_secs(60));
+    loop {
+        finder.round(Ticking.date(), battery::Kept.charge().percent, &mut Files::new(desk.card())).await;
+        minutes.next().await;
+    }
+}
+
+async fn each_card(choices: &Choices, keeper: &'static Keeper, mut desk: OwnDesk, country: &Country) {
     let mut listener = defmt::unwrap!(keeper.listen());
     let mut news = listener.next().await;
     loop {

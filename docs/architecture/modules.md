@@ -34,7 +34,7 @@ A new area also goes in the `Cargo.toml` beside it, and nothing else has to know
 - **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
 - **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
 - **An `if` around an `.await` cuts nothing.** The compiler keeps the code of every future that an `async` function may wait for, also where the condition is known to be false. The same `if` in a plain function does cut. So [`only!`](../../areas/nfc/src/part.rs) asks the future from a plain function, and what a part of NFC does not know stays out of it.
-- **What goes on without its screens is not in a part.** The beacon of Find works after a restart and with nothing open, so what keeps it is in flash, and the part only asks how far it is.
+- **What goes on without its screens is not in a part.** The beacon of Find works after a restart and with nothing open, so what sends it is in flash, with the next keys in the store of the device. What reads and writes its files is in the part, [and only there for a moment](areas.md#what-goes-on-without-its-area).
 - **Memory that a work needs only for a moment is lent,** and as an `Option`: the 34 KB behind which an archive is unpacked, or a package checked, are more than a part could keep to itself. A part that has them beside it has to be smaller by as much, and the budget does not count that.
 
 ## A job that needs two parts

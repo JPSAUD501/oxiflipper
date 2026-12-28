@@ -101,16 +101,16 @@ When the quick panel, the lock or something of an agent comes over a screen, wha
 - **What the work gives again goes away first.** The shell tells the area with `begins` whenever a work begins, the first time too. `areas/files` empties its list there, or each file would be in it twice. What comes only once stays, such as the keys of a remote that were learned.
 - **What is half done belongs to the work,** and is gone with it. So whoever does it makes that new for each job, as `Hearing` in `areas/infrared`, and never puts it in `Held`.
 
-## A keeper
+## What goes on without its area
 
-The beacon of [`areas/find`](../../areas/find/src/keeper.rs) goes on behind the lock and after a restart. It is a switch [beside the screen](#beside-the-screen), and the work of that switch has a keeper: a value that the device has one of, and that knows the ports and no screen. It says what goes out, for how long, and what is in the file. The shell says whether it is on and whose it is, and the screen of the area reads how it is with a work of its own, for as long as it is there.
+The beacon of [`areas/find`](../../areas/find/src/lib.rs) goes on behind the lock, after a restart and without a card. It is a switch [beside the screen](#beside-the-screen), and what goes on is cut in two. The device has [`Finding`](../../crates/ports/src/finding.rs) in its flash and all that it takes in its own store: the tag, whose it is, how it is sent and the next keys. The [`Keeper`](../../areas/find/src/keeper.rs) is in the part of the area, and there for as long as a work of it: it reads the files of a person and keeps the one that Momentum goes by. The shell says whether the beacon is on and whose it is.
 
-- A `Permit` is for one work, so a keeper makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on.
-- The device keeps the beacon in its own store and goes on with it before there is a card. So the keeper is told at its making that one was left on. Whoever has it asks `was_on`, tells the shell, and keeps that answer each time after the keeper did something. A card that has no finder tag, or whose switch says something else, does not turn that beacon off: it may be another card, and only the person takes back what they turned on.
+- **The keys last for good.** A file can have several, each for a quarter of an hour. The store has room for the first 32 of them. With no more than that, nothing else is needed, ever. When there are more, the area writes them once to `apps_data/findmy/keys.bin`, all of one length, and the device reads the one whose turn it is. So with 672 keys nobody hears one twice in a week, also when nobody opens the area for a year. Without that card it goes round the 32 of the store, which takes eight hours, and it never falls silent.
+- A `Permit` is for one work, so whoever begins the beacon makes a [`LastingYes`](../../crates/ports/src/beacon.rs) of it, and the port asks for that. After a restart it comes from what the person left on.
+- **The switch of the device counts over the one of a card.** It may be another card, and only the person takes back what they turned on. The switch in a file only counts for a device that has no tag yet, such as one that had Momentum until now. Any other change that somebody made to the file counts, once the area looks at it: the device keeps the sum of what both agreed on last.
 - When an app has the beacon, or the second core cannot send one, the switch stays where the person put it. The screen says that it is paused and why, and it goes on by itself.
 - What an agent turned on is over with its link, with Back, and with the lock when no program may work there. To make it last takes a key of the device: the switch, turned by the person as well.
-- A program turns it on and off without a screen, with `find.start` and `find.stop`. They go through `Shell::turn_for_program`, so the mark, the row and Back are the same as for a key.
-- Whoever has the keeper calls it from time to time. It waits for nothing by itself, so a test moves the clock and asks.
+- A program turns it on and off without a screen, with `find.start` and `find.stop`. They go through `Shell::turn_for_program`, so the mark, the row and Back are the same as for a key. Neither needs the part of the area, and `find.read` does not either.
 
 The 5 V of `areas/pins` do not go through there yet: they last as long as the work that gives them, with no mark and no row.
 
