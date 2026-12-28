@@ -26,7 +26,7 @@ pub async fn air(
     tell: &Tell<'_, Found>,
 ) -> Result<(), Trouble> {
     let frequency = setting.frequency;
-    let preset = card::preset_of(&setting.modulation, files).await?;
+    let preset = card::preset_of(&setting.modulation, files, codes).await?;
     let used = radio.tune(&listening(setting, &preset, frequency))?;
     let tuned = Tuned { frequency, preset, position: None };
     let mut hearing = Hearing::new(codes, Selection::ALL);

@@ -149,6 +149,8 @@ impl Due {
     const NOTHING: Self = Self(0);
     /// What was there is not there any more.
     pub const GONE: Self = Self(i8::MAX);
+    /// It is still there, with other numbers, and nobody heard it since.
+    const CHANGED: Self = Self(i8::MIN);
     const LEAST: i16 = -126;
 
     fn heard(strength: Strength, is_new: bool) -> Self {
@@ -158,11 +160,12 @@ impl Due {
     }
 
     pub const fn is_new(self) -> bool {
-        self.0 < 0
+        self.0 < 0 && self.0 != Self::CHANGED.0
     }
 
     fn strength(self) -> Option<Strength> {
-        (self != Self::NOTHING && self != Self::GONE).then(|| Strength(-10 * i16::from(self.0.abs())))
+        let has_one = ![Self::NOTHING, Self::GONE, Self::CHANGED].contains(&self);
+        has_one.then(|| Strength(-10 * i16::from(self.0.abs())))
     }
 }
 
@@ -307,13 +310,7 @@ impl Held {
 
     pub fn get(&self, at: u8, again: Again) -> Option<(Kept<'_>, Radio, Stamp)> {
         let item = self.items.get(usize::from(at))?.as_ref()?;
-        let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
-        let position = item.place().map(Where::in_file);
-        let preset = match modulation {
-            HeardWith::Ours(modulation) => modulation.preset(),
-            HeardWith::Own(at) => Preset::Custom((*self.own.get(usize::from(at))?)?),
-        };
-        let radio = Radio { frequency, preset, position };
+        let radio = self.radio(item)?;
         let when = item.when.stamp();
         let kept = match item.protocol {
             None if item.is_bits() => Kept::Bits(&self.bits),
@@ -321,6 +318,22 @@ impl Held {
             Some(_) => Kept::Code(self.code(at.into())?),
         };
         Some((kept, radio, when))
+    }
+
+    /// The same for a code alone.
+    pub(crate) fn whole(&self, at: u8) -> Option<(Code, Radio, Stamp)> {
+        let (item, code) = ((*self.items.get(usize::from(at))?)?, self.code(at.into())?);
+        Some((code, self.radio(&item)?, item.when.stamp()))
+    }
+
+    /// How the radio was set for it.
+    fn radio(&self, item: &Item) -> Option<Radio> {
+        let (frequency, modulation) = (*self.tunings.get(item.mark.tuning())?)?;
+        let preset = match modulation {
+            HeardWith::Ours(modulation) => modulation.preset(),
+            HeardWith::Own(at) => Preset::Custom((*self.own.get(usize::from(at))?)?),
+        };
+        Some(Radio { frequency, preset, position: item.place().map(Where::in_file) })
     }
 
     fn report(&self, at: usize, again: Again) -> Option<Report> {
@@ -396,6 +409,15 @@ impl Held {
 
     pub(crate) fn next_due(&self) -> Option<(u8, Due)> {
         (0..Rows::MOST as u8).map(|at| (at, self.due(at))).find(|(_, due)| *due != Due::NOTHING)
+    }
+
+    /// The same without what only another part can bring to the card: what is no code, and with `saves_all` what is new.
+    pub(crate) fn next_code_due(&self, saves_all: bool) -> Option<(u8, Due)> {
+        let is_one = |at: u8, due: Due| {
+            let is_left = saves_all && due.is_new() && !self.is_saved(at);
+            due == Due::GONE || due != Due::NOTHING && !is_left && self.code(at.into()).is_some()
+        };
+        (0..Rows::MOST as u8).map(|at| (at, self.due(at))).find(|(at, due)| is_one(*at, *due))
     }
 
     fn due(&self, at: u8) -> Due {
@@ -535,11 +557,21 @@ impl Held {
         Some(Heard { at: at as u8, gist, maker, strength, times, is_saved, is_again: false })
     }
 
-    /// The counter of a remote that was sent from here goes on from where it is now.
+    /// Who made it is known now, or it was found out how it is meant.
     pub fn change(&mut self, at: u8, code: &Code) {
         let slim = self.slim(code.extra());
         if let Some(Some(item)) = self.items.get_mut(usize::from(at)) {
             *item = Item { slim, ..item.with(code) };
+        }
+    }
+
+    /// The counter of a remote that was sent from here goes on from where it is now, and the card has to know of it.
+    pub(crate) fn move_on(&mut self, at: u8, code: &Code) {
+        self.change(at, code);
+        if let Some(Some(item)) = self.items.get_mut(usize::from(at))
+            && item.due == Due::NOTHING
+        {
+            item.due = Due::CHANGED;
         }
     }
 

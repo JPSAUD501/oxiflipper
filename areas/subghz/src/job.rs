@@ -92,21 +92,18 @@ type Done = Result<Result<(), Trouble>, Stopped>;
 
 impl<P: Permit> Doing<'_, '_, P> {
     async fn listen<const SETTLES: bool>(&mut self, how: &Listening) -> Done {
-        let Self { tools: Tools { files, names, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         let heard = stop
-            .race(|| {
-                air::listen::<SETTLES>(how, *names, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell)
-            })
+            .race(|| air::listen::<SETTLES>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell))
             .await;
         heard.map(|heard| heard.map(|_| ()))
     }
 
     /// Until one comes, which it opens.
     async fn catch(&mut self, how: &Listening) -> Done {
-        let Self { tools: Tools { files, names, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         let caught = async || {
-            let at = air::listen::<false>(how, *names, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell)
-                .await?;
+            let at = air::listen::<false>(how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell).await?;
             match at {
                 Some(at) => card::open_heard(at, files, *cipher, *codes, ears.again(), held, tell).await,
                 None => Ok(()),
@@ -116,12 +113,10 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn catch_to(&mut self, path: &str, how: &Listening) -> Done {
-        let Self { tools: Tools { files, names, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
+        let Self { tools: Tools { files, clock, radio, gps, cipher, codes, ears, .. }, held, stop, tell } = self;
         card::finish(
-            stop.race(|| {
-                air::catch_to(path, how, *names, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell)
-            })
-            .await,
+            stop.race(|| air::catch_to(path, how, files, *clock, *radio, *gps, *cipher, *codes, *ears, held, tell))
+                .await,
         )
         .await
     }
@@ -157,7 +152,7 @@ impl<P: Permit> Doing<'_, '_, P> {
 
     async fn remove(&mut self, at: u8) -> Done {
         let Self { tools: Tools { files, .. }, held, stop, tell } = self;
-        stop.race(|| settle::remove(at, files, held, tell)).await
+        stop.race(|| settle::remove(at, files, held, tell)).await.map(Ok)
     }
 
     async fn look_back(&mut self) -> Done {
@@ -166,8 +161,8 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn find(&mut self, how: &Finding) -> Done {
-        let Self { tools: Tools { files, clock, radio, .. }, stop, tell, .. } = self;
-        stop.race(|| find::find(how, files, *clock, *radio, tell)).await
+        let Self { tools: Tools { files, clock, radio, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| find::find(how, files, *clock, *radio, *codes, tell)).await
     }
 
     async fn repeat(&mut self, how: &Repeating) -> Done {
@@ -270,7 +265,7 @@ impl<P: Permit> Doing<'_, '_, P> {
         if let Ok(Ok(())) = done {
             held.saved(at);
             // It is saved in any case, and at worst the list offers it once more.
-            let _ = log::keep(files, held, ears.again(), at, Some(name)).await;
+            let _ = log::keep_name(files, held, at, name).await;
         }
         done
     }
@@ -367,8 +362,8 @@ impl<P: Permit> Doing<'_, '_, P> {
     }
 
     async fn read_own(&mut self) -> Done {
-        let Self { tools: Tools { files, .. }, stop, tell, .. } = self;
-        stop.race(|| card::read_own(files, tell)).await
+        let Self { tools: Tools { files, codes, .. }, stop, tell, .. } = self;
+        stop.race(|| card::read_own(files, *codes, tell)).await
     }
 
     async fn read_lists(&mut self) -> Done {

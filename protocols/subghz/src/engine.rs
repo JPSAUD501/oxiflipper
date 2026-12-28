@@ -7,8 +7,8 @@ use crate::protocols;
 use crate::receiver::Receiver;
 use crate::sender::Sender;
 use crate::{
-    Cipher, Code, Codes, Extra, Fact, Key, Maker, MakerKey, New, Owner, Press, Refused, Remote, Saved, Secret,
-    SecretReader, Secrets, Selection, Sending, SubReader,
+    BinRaw, BinRawFinder, Cipher, Code, Codes, Extra, Fact, Key, Maker, MakerKey, New, Owner, Press, Refused, Remote,
+    Saved, Secret, SecretReader, Secrets, Selection, Sending, Settings, SettingsReader, Strength, SubReader,
 };
 
 /// Knows how each protocol does it. It has room for all of them to listen, and for one code that it says.
@@ -134,6 +134,19 @@ impl Codes for Engine {
         cipher: &mut dyn Cipher,
     ) -> Result<Option<Secrets>, Error> {
         reader.read(part, cipher)
+    }
+
+    fn read_settings(
+        &self,
+        reader: &mut SettingsReader,
+        part: &Part<'_>,
+        settings: &mut Settings<32, 1>,
+    ) -> Result<(), Error> {
+        reader.read(part, settings)
+    }
+
+    fn find_bits(&self, finder: &mut BinRawFinder<'_>, strength: Strength, found: &mut BinRaw) -> bool {
+        finder.hear(strength, found)
     }
 }
 

@@ -61,9 +61,9 @@ pub use heard::Of;
 use heard::Rows;
 pub use held::{HeardWith, Hearing, Held, Kept, Moment};
 pub use job::{
-    Tools, begins, chooses, counts, decodes_for_program, does, finds, hears, hears_for_program, learns,
+    Tools, begins, chooses, counts, decodes_for_program, does, fails, finds, hears, hears_for_program, learns,
     looks_for_program, looks_inside, makes, makes_for_program, names, names_recording, opens, records, searches,
-    sends_for_program, sets, teaches, tells, work, work_commands,
+    sends_for_program, sets, settles, teaches, tells, work, work_commands,
 };
 pub use lessons::Course;
 use lessons::Does;
@@ -93,8 +93,6 @@ const ENDING: &str = ".sub";
 const DRAFT: &str = "/ext/subghz/.draft.sub";
 /// What was heard, for the same reason.
 const HEARD: &str = "/ext/subghz/.heard";
-
-const STAY: Step = Step::Here(Change::Stay);
 
 #[derive(Stays)]
 pub struct Subghz {
@@ -140,8 +138,10 @@ pub struct Subghz {
     /// A time before this one heard some of the list, maybe somewhere else.
     has_older: bool,
     goes_next: Option<Goes>,
-    /// Something was heard under a screen of another part, and the card has to know of it.
+    /// The card does not have all of the list.
     is_due: bool,
+    /// Nobody sends right now, so the card can get that while the person wants to listen.
+    rests: bool,
     /// What the repeater heard goes out now.
     repeats_now: bool,
     /// Nobody watches the GPS and the radio outside for this screen any more.
@@ -288,6 +288,7 @@ impl Subghz {
             has_older: false,
             goes_next: None,
             is_due: false,
+            rests: false,
             repeats_now: false,
             is_unwatched: false,
             why: None,
@@ -447,8 +448,8 @@ impl Subghz {
             }
             Group::Saved if const { has::<C>(Group::Saved) } => self.press_folder(touch),
             Group::Options | Group::Frequency | Group::Radio | Group::Lists => self.press_page::<C>(around),
-            Group::Trouble => self.press_trouble(around.options),
-            _ => STAY,
+            Group::Trouble if const { has::<C>(Group::Trouble) } => self.press_trouble(around.options),
+            _ => Change::Stay.into(),
         }
     }
 
@@ -456,7 +457,9 @@ impl Subghz {
     fn arrow<C: Cut>(&mut self, key: Key, touch: Touch, around: &mut Around<'_, '_, Options>) -> Option<Step> {
         let is_press = matches!(touch, Touch::Press(_));
         match (self.screen(), key) {
-            (Screen::Listen { .. }, _) if const { has::<C>(Group::List) } && self.log.is_to_come() => Some(STAY),
+            (Screen::Listen { .. }, _) if const { has::<C>(Group::List) } && self.log.is_to_come() => {
+                Some(Change::Stay.into())
+            }
             (Screen::Listen { is_on: true }, _) if const { has::<C>(Group::List) } && self.rows.count(Of::Air) == 0 => {
                 match key {
                     // Whoever comes back listens anew, and has the options again.
@@ -478,11 +481,11 @@ impl Subghz {
             }
             (Screen::Record, Key::Down) if is_press => Some(self.go(Screen::RecordOptions)),
             (Screen::Analyzer { is_on }, _) if const { has::<C>(Group::Finder) } => {
-                Some(if is_press { self.turn_finder(is_on, key) } else { STAY })
+                Some(if is_press { self.turn_finder(is_on, key) } else { Change::Stay.into() })
             }
             (Screen::Repeater { is_on }, _) => match key {
                 Key::Down if is_press && !is_on => Some(self.go(Screen::RepeaterOptions)),
-                _ => Some(STAY),
+                _ => Some(Change::Stay.into()),
             },
             // It has many steps, so it goes on while the key is down.
             (Screen::FinderOptions, Key::Left | Key::Right)
@@ -494,7 +497,7 @@ impl Subghz {
                 self.change_repeater(key, around.options)
             }
             (Screen::Position(about), _) if const { has::<C>(Group::Details) } => {
-                Some(if is_press { self.turn_position(about, key) } else { STAY })
+                Some(if is_press { self.turn_position(about, key) } else { Change::Stay.into() })
             }
             (Screen::Details(_) | Screen::Places(_) | Screen::Fault | Screen::Bands, _) => {
                 self.scroll.touch(touch);
@@ -644,15 +647,18 @@ impl Subghz {
                 self.was_taught(work, failure)
             }
             Work::Settle { .. } if const { has::<C>(Group::Settles) } => {
-                self.is_due = false;
-                failure.and_then(|code| self.card_trouble(code)).unwrap_or(Change::Moved.into())
+                (self.is_due, self.rests) = (false, false);
+                let Some(code) = failure else { return Change::Moved.into() };
+                // It would fail again after the next signal.
+                self.quiet();
+                self.card_trouble(code).unwrap_or(Change::Moved.into())
             }
             Work::Recall if const { has::<C>(Group::Recalls) } => {
                 if failure.is_some() || ending == Ending::Stopped {
                     self.rows.forget_all(Of::Air);
                 }
                 if ending == Ending::Stopped {
-                    return STAY;
+                    return Change::Stay.into();
                 }
                 self.log = if failure.is_some() { Log::NotKept } else { Log::Kept };
                 let count = self.rows.count(Of::Air);
@@ -677,7 +683,7 @@ impl Subghz {
                 }
                 Change::Moved.into()
             }
-            Work::Remove(at) if const { has::<C>(Group::Settles) } => {
+            Work::Remove(at) if const { has::<C>(Group::Removes) } => {
                 if ending != Ending::Stopped {
                     self.forget(*at);
                 }
@@ -690,14 +696,14 @@ impl Subghz {
                 Change::Stay.into()
             }
             Work::Find(_) if const { has::<C>(Group::Finder) } => match failure {
-                _ if self.screen() != (Screen::Analyzer { is_on: true }) => STAY,
+                _ if self.screen() != (Screen::Analyzer { is_on: true }) => Change::Stay.into(),
                 Some(code) => self.fail_instead(Problem::radio(self.why.as_ref(), code)),
                 None => self.end_search(),
             },
             Work::Repeat(_) if const { has::<C>(Group::Repeater) } => self.repeated(failure),
             Work::Watch(_) if const { any::<C>(&[Group::Radio, Group::Details]) } => {
                 self.is_unwatched = true;
-                STAY
+                Change::Stay.into()
             }
             Work::Roll { .. } if const { has::<C>(Group::New) } => self.was_rolled(failure),
             Work::LookForNames { .. } if const { has::<C>(Group::Names) } => {
@@ -711,7 +717,7 @@ impl Subghz {
             Work::List { .. } if const { has::<C>(Group::Saved) } => self.was_listed(failure),
             Work::ReadRegion if const { has::<C>(Group::Radio) } => {
                 if self.sheet.region().is_none() {
-                    self.sheet = Sheet::NO_REGION;
+                    self.sheet = Sheet::no_region();
                 }
                 Change::Moved.into()
             }

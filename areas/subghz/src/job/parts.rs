@@ -87,7 +87,6 @@ parts! { on:
     /// The list of what is heard.
     hears as Hears {
         Work::Listen(how) => on.listen::<true>(how),
-        Work::Settle { saves_all } => on.settle(*saves_all),
         Work::Remove(at) => on.remove(*at),
     }
     /// One of that list.
@@ -209,6 +208,16 @@ parts! { on:
         Work::ReadRegion => on.read_region(),
         Work::ReadLists => on.read_lists(),
         Work::ChangeLists(edit) => on.change_lists(*edit),
+    }
+    /// Brings the card to all of the list.
+    settles as Settles {
+        Work::Settle { saves_all } => on.settle(*saves_all),
+        Work::Remove(at) => on.remove(*at),
+        Work::LookBack => on.look_back(),
+    }
+    /// What went wrong, and what to do about it.
+    fails as Fails {
+        Work::Listen(how) => on.listen::<false>(how),
     }
 }
 

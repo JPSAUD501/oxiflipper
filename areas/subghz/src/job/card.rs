@@ -548,6 +548,7 @@ async fn open_lists(files: &mut Files<'_>) -> Result<Option<File>, Trouble> {
 /// left out, because nobody could tell the two apart.
 async fn own_presets(
     files: &mut Files<'_>,
+    codes: &dyn Codes,
     mut is_last: impl AsyncFnMut(Name, Registers) -> bool,
 ) -> Result<(), Trouble> {
     let Some(mut file) = open_lists(files).await? else { return Ok(()) };
@@ -558,7 +559,7 @@ async fn own_presets(
         // One after the other, because there is no room for all of them.
         let next = files.read_text(&mut file, from, |part| {
             // What is wrong is only about one line.
-            let _ = reader.read(&part, &mut settings);
+            let _ = codes.read_settings(&mut reader, &part, &mut settings);
             let next = Place { offset: part.end(), line: part.place.line + 1 };
             settings.take_preset().map_or(ControlFlow::Continue(()), |own| ControlFlow::Break((own, next)))
         });
@@ -570,21 +571,21 @@ async fn own_presets(
     }
 }
 
-pub async fn read_own(files: &mut Files<'_>, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
-    own_presets(files, async |name, _| {
+pub async fn read_own(files: &mut Files<'_>, codes: &dyn Codes, tell: &Tell<'_, Found>) -> Result<(), Trouble> {
+    own_presets(files, codes, async |name, _| {
         tell.fact(Found::Own(name)).await;
         false
     })
     .await
 }
 
-pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>) -> Result<Preset, Trouble> {
+pub async fn preset_of(modulation: &Chosen, files: &mut Files<'_>, codes: &dyn Codes) -> Result<Preset, Trouble> {
     let name = match modulation {
         Chosen::Ours(modulation) => return Ok(modulation.preset()),
         Chosen::Own(name) => name,
     };
     let mut found = None;
-    own_presets(files, async |other, registers| {
+    own_presets(files, codes, async |other, registers| {
         if other == *name {
             found = Some(Preset::Custom(registers));
         }

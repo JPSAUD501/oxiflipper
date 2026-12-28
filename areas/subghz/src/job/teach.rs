@@ -46,7 +46,7 @@ pub async fn learn(
             let preset = preset_in(place(path.as_str())?, files).await?;
             Tuner::with(&how.setting, preset, held, tell).await?
         }
-        None => Tuner::new(&how.setting, files, held, tell).await?,
+        None => Tuner::new(&how.setting, files, codes, held, tell).await?,
     };
     loop {
         let used = tuner.go(radio, frequency).await?;

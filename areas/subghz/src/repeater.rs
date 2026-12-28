@@ -8,7 +8,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Step, words::common};
 
 use crate::{
-    For, Of, Options, Problem, STAY, Screen, Subghz, Why,
+    For, Of, Options, Problem, Screen, Subghz, Why,
     listen::{long, short},
     pages::next,
     words,
@@ -35,9 +35,9 @@ impl Subghz {
                 self.way.top_mut().screen = Screen::Repeater { is_on: true };
                 Change::Moved.into()
             }
-            Screen::Repeater { .. } => STAY,
+            Screen::Repeater { .. } => Change::Stay.into(),
             _ if self.row() == 1 => self.go(Screen::Frequency(For::Listening)),
-            _ => self.change_repeater(Key::Right, options).unwrap_or(STAY),
+            _ => self.change_repeater(Key::Right, options).unwrap_or(Change::Stay.into()),
         }
     }
 
@@ -60,7 +60,7 @@ impl Subghz {
     /// It is over without the person.
     pub(crate) fn repeated(&mut self, failure: Option<ProblemCode>) -> Step {
         if self.screen() != (Screen::Repeater { is_on: true }) {
-            return STAY;
+            return Change::Stay.into();
         }
         let Some(code) = failure else { return self.end_repeater() };
         let has_heard = self.rows.count(Of::Repeated) > 0;

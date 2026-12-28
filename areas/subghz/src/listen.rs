@@ -11,7 +11,7 @@ use oxiflipper_ui::{Around, Both, Change, Shown, Sight, Step, Wish, settings::Se
 
 use crate::{
     About, Chosen, Gist, Goes, Gps, Heard, HearsFrom, Hertz, Listening, Log, Modulation, Of, Options, Place, Radio,
-    STAY, Samples, Screen, Subghz, What, heard,
+    Samples, Screen, Subghz, What, heard,
     make::NEW,
     part::{Cut, Group, has},
     record::seconds,
@@ -147,7 +147,7 @@ impl Subghz {
     /// that was made here since then stays.
     pub(crate) fn begins_with(&mut self, first: u32, options: &mut Options) -> Step {
         let Some(first) = Hertz::new(first / 1_000 * 1_000).filter(|first| *first != options.begin_with) else {
-            return STAY;
+            return Change::Stay.into();
         };
         (options.begin_with_last, options.begin_with) = (false, first);
         // Whoever comes from a frequency that was found or chosen listens there.
@@ -258,8 +258,8 @@ impl Subghz {
     pub(crate) fn press_heard<C: Cut>(&mut self, touch: Touch, around: &mut Around<'_, '_, Options>) -> Step {
         let row = self.row();
         match self.screen() {
-            Screen::Signals if const { !has::<C>(Group::Start) } => STAY,
-            Screen::Found | Screen::Removed if const { !has::<C>(Group::Found) } => STAY,
+            Screen::Signals if const { !has::<C>(Group::Start) } => Change::Stay.into(),
+            Screen::Found | Screen::Removed if const { !has::<C>(Group::Found) } => Change::Stay.into(),
             Screen::Signals => match self.signals().nth(row) {
                 None => Change::Stay.into(),
                 Some(Signals::Listen) => {
@@ -292,7 +292,7 @@ impl Subghz {
                 self.way.pop();
                 self.begin_list()
             }
-            Screen::Listen { .. } if self.log.is_to_come() => STAY,
+            Screen::Listen { .. } if self.log.is_to_come() => Change::Stay.into(),
             Screen::Found => match self.choices().nth(row) {
                 Some(Choice::Save) => self.go_names(About::Heard),
                 Some(Choice::Send) => {

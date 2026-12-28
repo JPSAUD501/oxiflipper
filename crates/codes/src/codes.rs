@@ -4,8 +4,8 @@ use oxiflipper_files::{Error, Part};
 use oxiflipper_signal::{Encoder, Pulse};
 
 use crate::{
-    Cipher, Code, Fact, Key, MakerKey, New, Owner, Press, Refused, Remote, Saved, Secret, SecretReader, Secrets,
-    Selection, Sending, SubReader,
+    BinRaw, BinRawFinder, Cipher, Code, Fact, Key, MakerKey, New, Owner, Press, Refused, Remote, Saved, Secret,
+    SecretReader, Secrets, Selection, Sending, Settings, SettingsReader, Strength, SubReader,
 };
 
 /// After a silence as long as this one, in microseconds, whoever listens calls [`Codes::silence`]. No code has a longer
@@ -84,6 +84,17 @@ pub trait Codes {
         part: &Part<'_>,
         cipher: &mut dyn Cipher,
     ) -> Result<Option<Secrets>, Error>;
+
+    /// As [`SettingsReader::read`], with room for one preset at a time.
+    fn read_settings(
+        &self,
+        reader: &mut SettingsReader,
+        part: &Part<'_>,
+        settings: &mut Settings<32, 1>,
+    ) -> Result<(), Error>;
+
+    /// As [`BinRawFinder::hear`]. All that listens looks for them.
+    fn find_bits(&self, finder: &mut BinRawFinder<'_>, strength: Strength, found: &mut BinRaw) -> bool;
 }
 
 /// The pulses of what somebody is ready to say, for whoever sends them.

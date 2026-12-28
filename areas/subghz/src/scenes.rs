@@ -637,10 +637,10 @@ pub(crate) fn each(give: &mut dyn FnMut(&'static str, Subghz)) {
     (gone.radio.module, gone.has_module) = (Module::Outside, Some(false));
     give("no-module", on_row(gone, 6));
     give("", in_region(blank(Screen::Region)));
-    give("not-set", with(blank(Screen::Region), Sheet::NO_REGION));
+    give("not-set", with(blank(Screen::Region), Sheet::no_region()));
     give("beyond", on_row(in_region(blank(Screen::Region)), 2));
     give("", in_region(blank(Screen::Bands)));
-    give("not-set", with(blank(Screen::Bands), Sheet::NO_REGION));
+    give("not-set", with(blank(Screen::Bands), Sheet::no_region()));
     let mut used_up = in_region(blank(Screen::Bands));
     if let Sheet::Region { waits, .. } = &mut used_up.sheet {
         waits[0] = 12;

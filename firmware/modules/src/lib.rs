@@ -103,6 +103,8 @@ parts! {
         18, "subghz-agent-decode.mod", |job| subghz::decodes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         19, "subghz-agent-new.mod", |job| subghz::makes_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
         20, "subghz-agent-look.mod", |job| subghz::looks_for_program(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        21, "subghz-kept.mod", |job| subghz::settles(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
+        22, "subghz-trouble.mod", |job| subghz::fails(job.work, job.ports.tools(job.permit, job.change), job.held, job.stop, &job.tell);
     }
     Update, for<'p> UpdatePorts<'p> {
         0, "update.mod", |job| ports::update::look(job);

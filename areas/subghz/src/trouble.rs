@@ -203,7 +203,7 @@ impl Subghz {
             Screen::Folder if self.sheet.folder().is_none() => self.end_list(),
             Screen::Names(About::New) if !self.has_numbers() => return self.leave(),
             Screen::Names(_) if self.offered().is_none() => self.set_offered(Offered::default()),
-            Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::NO_REGION,
+            Screen::Region | Screen::Bands if self.sheet.region().is_none() => self.sheet = Sheet::no_region(),
             Screen::Lists | Screen::Own(_) | Screen::Frequency(_) | Screen::AllFrequencies(_)
                 if self.sheet.lists().is_none() =>
             {

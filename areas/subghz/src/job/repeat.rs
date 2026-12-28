@@ -52,13 +52,13 @@ pub async fn repeat(
     if let Some(over) = how.hop {
         // Where it may not send there is nothing to repeat.
         let may_send = |frequency| radio.may_send(frequency, how.limits).is_ok();
-        if stop.race(|| catcher.hop(over, files, may_send)).await.is_err() {
+        if stop.race(|| catcher.hop(over, files, codes, may_send)).await.is_err() {
             return Ok(());
         }
     }
     radio.may_send(catcher.frequency, how.limits)?;
 
-    let Ok(tuner) = stop.race(|| Tuner::new(&how.setting, files, held, tell)).await else { return Ok(()) };
+    let Ok(tuner) = stop.race(|| Tuner::new(&how.setting, files, codes, held, tell)).await else { return Ok(()) };
     let mut tuner = tuner?;
     let mut echo = Echo { code: None, until: 0 };
     let sent = Cell::new(0);

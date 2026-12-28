@@ -24,7 +24,7 @@ use oxiflipper_ui::{Both, Change, Choice as _, Shown, Sight, Stays, Step, option
 use crate::{
     Brand, Celsius, Changes, Chosen, CounterMoves, ENDING, Given, Hertz, How, Kind, List, ListEdit, Meaning, Model,
     Modulation, Module, Numbers, Of, Opened, Options, Origin, Page, Place, Problem, Radio, Repeats, Report, Reports,
-    STAY, Screen, Sheet, Sky, Strongest, Subghz, Way, What, WhenFull, Where, Which, Why, Work,
+    Screen, Sheet, Sky, Strongest, Subghz, Way, What, WhenFull, Where, Which, Why, Work,
     finder::{self, Find},
     job::said_seed,
     lessons::{Course, Lesson},
@@ -467,7 +467,7 @@ impl Subghz {
             let missing = (0..brand.models().len() as u32).filter(|at| known & 1 << at == 0);
             self.sheet = Sheet::Missing(missing.map(|row| SubghzMissing { row }).collect());
         }
-        STAY
+        Change::Stay.into()
     }
 
     /// When nothing was made because something has that name, a program gets the one that is free.

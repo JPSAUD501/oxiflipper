@@ -106,11 +106,11 @@ impl Subghz {
     }
 
     /// Makes the name, once it is known what the thing is.
-    pub(crate) fn look_for_names(&self, about: About) -> Option<Work> {
+    pub(crate) fn look_for_names<C: Cut>(&self, about: About) -> Option<Work> {
         if self.offered().is_some() {
             return None;
         }
-        if about == About::New {
+        if const { has::<C>(Group::New) } && about == About::New {
             let kind = self.making().map(|(model, _)| model.recipe().protocol.name()).filter(|_| self.radio.names_kind);
             return Some(Work::LookForNames { word: kind.map_or(GATE, |kind| Both(kind, kind)).into(), when: None });
         }
