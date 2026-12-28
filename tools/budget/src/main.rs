@@ -138,6 +138,7 @@ fn too_large(now: &Measure) -> Vec<(Gate, String)> {
     let firmware = [
         ("flash", image.flash, FLASH),
         ("stack", image.stack.all().bytes, image.room),
+        ("stack of the card", image.card.0.bytes, image.card.1),
         ("memory from the start", image.memory, always),
     ]
     .map(|(what, takes, most)| (FIRMWARE, format!("The {what} of the firmware"), takes, most));

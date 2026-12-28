@@ -38,6 +38,7 @@ pub struct Stack {
     /// What the deepest way takes in each function, and where it goes from there.
     steps: HashMap<u64, (u64, Option<u64>)>,
     called: HashSet<u64>,
+    calls: HashMap<u64, Vec<u64>>,
 }
 
 impl Stack {
@@ -51,7 +52,9 @@ impl Stack {
                 frame.ends_in.retain(|call| *call != function.address);
             }
         }
-        let called = frames.values().flat_map(|frame| frame.calls.iter().chain(&frame.ends_in).copied()).collect();
+        let all = |frame: &Frame| frame.calls.iter().chain(&frame.ends_in).copied().collect();
+        let calls: HashMap<u64, Vec<u64>> = frames.iter().map(|(address, frame)| (*address, all(frame))).collect();
+        let called = calls.values().flatten().copied().collect();
         let mut walk = Walk {
             frames: &frames,
             order: HashMap::new(),
@@ -62,7 +65,7 @@ impl Stack {
         for function in &program.functions {
             walk.visit(function.address);
         }
-        Self { depths: walk.depths, steps: walk.steps, called }
+        Self { depths: walk.depths, steps: walk.steps, called, calls }
     }
 
     pub fn from(&self, address: u64) -> Depth {
@@ -85,6 +88,20 @@ impl Stack {
     /// Whether another function calls it by its address, and not only through a pointer.
     pub fn is_called(&self, address: u64) -> bool {
         self.called.contains(&address)
+    }
+
+    /// Whether there is a way from one function to another, without calls through a pointer.
+    pub fn leads_to(&self, from: u64, to: u64) -> bool {
+        let (mut open, mut seen) = (vec![from], HashSet::new());
+        while let Some(address) = open.pop() {
+            if address == to {
+                return true;
+            }
+            if seen.insert(address) {
+                open.extend(self.calls.get(&address).into_iter().flatten());
+            }
+        }
+        false
     }
 }
 

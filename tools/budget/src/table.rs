@@ -35,6 +35,12 @@ pub fn write(now: &Measure, before: Option<&Measure>) -> String {
         deep("on either, the interrupts", image.stack.interrupts, old.map(|old| old.stack.interrupts)),
         deep("or the part of the start without them", image.stack.alone, old.map(|old| old.stack.alone)),
         deep("on that, a panic", image.stack.panic, old.map(|old| old.stack.panic)),
+        limited(
+            "Stack of the card, with the interrupts",
+            depth(image.card.0, old.map(|old| old.card.0)),
+            image.card.0.bytes,
+            image.card.1,
+        ),
         row(["Largest future", &cell(image.future, old.map(|old| old.future)), "", ""]),
         String::new(),
         row(["Part from the card", "Memory", "At most", "Left", "Stack", "A work"]),
@@ -99,7 +105,9 @@ pub fn ways(ways: &Ways) -> String {
         Some(stack) => format!("The stack takes {} bytes of {room}.", depth(stack, None)),
         None => format!("There are {room} bytes for the stack."),
     };
-    let mut lines = vec![all, String::new()];
+    let (card, most) = ways.card;
+    let card = format!("The one of the card takes {} bytes of {}.", depth(card, None), number(most));
+    let mut lines = vec![all, card, String::new()];
     for (title, ways) in &ways.groups {
         lines.extend([format!("## {title}"), String::new()]);
         for way in ways {
