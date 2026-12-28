@@ -40,7 +40,7 @@ pub use bin_raw::{BinRaw, BinRawFinder, BinRawSender};
 pub use code::{Code, Extra, Maker, Name, Pace};
 pub use codes::{Codes, SILENCE, Saying};
 pub use fact::{Action, Alert, Channel, Device, Event, Fact, Model, PinKey, Serial, State, Switch, Switches};
-pub use file::{Edit, Position, Radio, RadioReader, Saved, Signal, SubReader};
+pub use file::{Edit, Lines, Position, Radio, RadioReader, Saved, Signal, SubReader, lines};
 pub use keys::{Cipher, Learning, MakerKey, SecretReader, Secrets};
 pub use last::{Feedback, Hidden, LastSettings, LastSettingsReader, Repeater};
 pub use owner::{Lock, Needs, Owner, Search, Secret};

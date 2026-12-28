@@ -129,7 +129,7 @@ impl Asteroids {
                 }
                 Change::Stay
             }
-            Touch::Repeat(_) | Touch::Hold(_) => Change::Stay,
+            Touch::Repeat(_) | Touch::Hold(_) | Touch::Letter(_) => Change::Stay,
         }
     }
 

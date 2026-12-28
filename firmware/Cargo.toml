@@ -79,6 +79,9 @@ oxiflipper-whole.workspace = true
 ecdsa = { version = "0.17", default-features = false, features = ["algorithm"] }
 embedded-hal = "1.0.0"
 heapless = "0.9.4"
+oxiflipper-area-badusb = { path = "../areas/badusb" }
+oxiflipper-area-pins = { path = "../areas/pins" }
+oxiflipper-badusb = { path = "../protocols/badusb" }
 oxiflipper-barcode = { path = "../apps/barcode" }
 oxiflipper-chat.workspace = true
 oxiflipper-counter = { path = "../apps/counter" }
@@ -87,6 +90,7 @@ oxiflipper-felica = { path = "../protocols/felica" }
 oxiflipper-ears.workspace = true
 oxiflipper-files.workspace = true
 oxiflipper-firmware-modules = { path = "modules" }
+oxiflipper-hash.workspace = true
 oxiflipper-infrared = { path = "../protocols/infrared" }
 oxiflipper-iso15693 = { path = "../protocols/iso15693" }
 oxiflipper-protocol.workspace = true

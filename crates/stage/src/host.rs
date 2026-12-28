@@ -642,7 +642,7 @@ impl Host {
 
     /// Whether the picture says that this touch makes the device act on something else.
     fn meaning(&self, touch: Touch, is_ok: bool) -> Option<Meaning> {
-        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        let key = touch.key()?;
         // The shell already waited for a long name to go by.
         let moment = Moment { age: 1_000_000, ..Moment::default() };
         let mut frame = Frame::new();

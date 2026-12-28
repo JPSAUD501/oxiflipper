@@ -139,7 +139,7 @@ impl<A: App> Shell<A> {
             if self.refused.is_some() {
                 return Err(ProblemCode::StoppedByPerson);
             }
-            if self.lent.is_some() || self.scene.is_some() {
+            if self.lent.is_some() || self.scene.is_some() || self.works_locked() {
                 return Err(ProblemCode::Busy);
             }
             self.app.place_for_picture().ok_or(ProblemCode::Full)?

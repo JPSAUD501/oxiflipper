@@ -195,14 +195,7 @@ impl Doing<'_, Work> {
                     waiting.put(&found);
                 }
             };
-            let mut work = pin!(async {
-                match &self.work {
-                    copy @ Work::Copy { .. } => {
-                        bench.run_copying(copy, NO_OPENING, permit, self.stop(), &mut say).await
-                    }
-                    work => bench.run(work, NO_OPENING, permit, self.stop(), &mut say).await,
-                }
-            });
+            let mut work = pin!(bench.run(&self.work, NO_OPENING, permit, self.stop(), &mut say));
             let mut ending = None;
             let tell = self.tell::<Touched>();
             let mut telling = pin!(async {

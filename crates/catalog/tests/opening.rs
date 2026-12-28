@@ -12,28 +12,25 @@ use oxiflipper_app::{Job, Needs, News, Runner};
 use oxiflipper_area_files as files;
 use oxiflipper_area_home as home;
 use oxiflipper_area_subghz as subghz;
-use oxiflipper_catalog::{Found, Held, Work};
+use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Line, Turn};
-use oxiflipper_ports::{Desk, Files, Slot, mods::Mods, serve};
+use oxiflipper_ports::{Desk, Files, ImageSlot, Slot, mods::Mods, serve};
 use oxiflipper_pretend::{Device as Hardware, Small, Tasks};
 use oxiflipper_protocol::oxi::{Effect, ProblemCode, Request, ScreenContent, SignalSend};
 use oxiflipper_storage::{Stamp, Storage};
-use oxiflipper_subghz::{Code, Protocol};
+use oxiflipper_subghz::{Code, Engine, Protocol, Secret};
 use oxiflipper_ui::{By, Ending, Language, Order, Target, Told, Waited};
-use oxiflipper_update::Workspace;
 
 mod device;
 mod shelf;
 
-use device::Device;
+use device::{Device, Held, System};
 use shelf::Pretend;
-
-type System = oxiflipper_catalog::System<Small>;
 
 const GATE: &str = "/ext/subghz/Gate.sub";
 
 struct Port {
-    device: Device<Small>,
+    device: Device,
     world: World,
 }
 
@@ -74,7 +71,7 @@ impl World {
     }
 
     /// What goes on after every key and every tick: code comes, and then a screen wants something.
-    fn run(&mut self, device: &mut Device<Small>) {
+    fn run(&mut self, device: &mut Device) {
         if let Some(how) = self.memory.news(device.now) {
             device.shell.arrived(how);
         }
@@ -97,7 +94,7 @@ impl World {
         }
     }
 
-    fn begin(&mut self, order: &Order<Work>, device: &mut Device<Small>) {
+    fn begin(&mut self, order: &Order<Work>, device: &mut Device) {
         let (told, ending) = match &order.work {
             Work::Home(work) => {
                 let mut told = Vec::new();
@@ -110,20 +107,17 @@ impl World {
             }
             Work::Files(work) => {
                 let mut held = device.shell.lend(order.place).expect("nobody else has it");
-                let told = self.work_on_files(order, work, &mut held);
+                let told = self.work_on_files(device.part, order, work, &mut held);
                 device.shell.give_back(order.place, held);
                 told
             }
             Work::Subghz(subghz::Work::Open { .. }) => {
                 let code = Code::new(Protocol::Princeton, 24, 0x5C_3F01).expect("it fits");
-                let kind = subghz::Kind::Code { code, means: subghz::Meaning::default(), mode: 0 };
-                let opened = subghz::Opened {
-                    frequency: 433_920_000,
-                    modulation: Some(subghz::Modulation::Am650),
-                    place: None,
-                    kind,
-                    when: Stamp::EARLIEST,
-                };
+                let means = subghz::Meaning::read(&Engine::default(), &code, &Secret::None);
+                let kind = subghz::Kind::Code { code, means, mode: 0 };
+                let modulation = Some(subghz::Modulation::Am650);
+                let when = Stamp::EARLIEST;
+                let opened = subghz::Opened { frequency: 433_920_000, modulation, place: None, kind, when };
                 (vec![Found::Subghz(subghz::Found::Opened(opened))], Ending::Done)
             }
             Work::Subghz(subghz::Work::Send(sending)) => {
@@ -146,9 +140,15 @@ impl World {
         device.shell.tell(order.number, Told::Over(ending));
     }
 
-    fn work_on_files(&self, order: &Order<Work>, work: &files::Work, held: &mut Held<Small>) -> (Vec<Found>, Ending) {
+    fn work_on_files(
+        &self,
+        part: u8,
+        order: &Order<Work>,
+        work: &files::Work,
+        held: &mut Held,
+    ) -> (Vec<Found>, Ending) {
         let Held::Files(held) = held else { panic!("it is of the files") };
-        let clock = &self.hardware.clock;
+        let (clock, images) = (&self.hardware.clock, &ImageSlot::new());
         let runner = Runner::<(), files::Found, 4>::new();
         runner
             .start(Job { number: order.number, effect: Effect::Reads, needs: Needs::NOTHING, work: () })
@@ -164,9 +164,12 @@ impl World {
                 Slot::new(&self.desks[0]).mount().await.expect("a card");
                 let (running, ()) = runner.next().await;
                 let tell = running.tell();
-                let worker = files::Worker { card: &self.desks[0], clock, stop: running.stop(), tell: &tell };
-                let mut space = Box::new(Workspace::new());
-                ending.set(running.run(clock, || worker.run(work, held, order.permit.as_ref(), &mut space)).await);
+                let worker = files::Worker { card: &self.desks[0], images, clock, stop: running.stop(), tell: &tell };
+                let does = async || match part {
+                    0 => worker.look(work, held).await,
+                    _ => worker.run_errand(work, held, order.permit.as_ref()).await,
+                };
+                ending.set(running.run(clock, does).await);
             });
             tasks.add(async {
                 loop {

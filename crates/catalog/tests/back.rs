@@ -169,8 +169,8 @@ impl App for Stage {
     fn lasting(&self, beside: Beside) -> Option<Wanted> {
         let path = Line::of(if beside == Beside::Beacon { "/ext/beacon" } else { "/ext/power" });
         let what = infrared::What::Named { path, name: Default::default() };
-        let how = infrared::How::Held;
-        let work = Work::Infrared(infrared::Work::Send { what, how, from: infrared::Through::Inside });
+        let work =
+            Work::Infrared(infrared::Work::Send { what, how: infrared::How::Held, from: infrared::Through::Inside });
         beside.lasts().then_some(Wanted::MadeUp(Box::new(work)))
     }
 

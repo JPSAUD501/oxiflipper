@@ -232,7 +232,7 @@ impl<S: Scenery> App for Watch<S> {
                     self.screen = Screen::Watching { hint: Some(with.now.wrapping_add(HINT)) };
                     Change::Moved
                 }
-                Touch::Hold(_) | Touch::Repeat(_) | Touch::Release(_) => Change::Stay,
+                Touch::Hold(_) | Touch::Repeat(_) | Touch::Release(_) | Touch::Letter(_) => Change::Stay,
             },
             Screen::Choosing { selected } => self.choose(selected, touch, is_ok, with),
             Screen::Problem(_) => Change::Stay,

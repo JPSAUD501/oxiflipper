@@ -167,7 +167,7 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 | QR Code | 45,891 | 71,680 | 15,512 | 10,665 |
 | Barcode | 62,598 | 81,920 | 36,576 | 16,667 |
 
-**An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 112 KB, so one app fits at a time, with room for a module beside most of them.
+**An app of ours is much larger, and that is the price of the wall.** Momentum's apps can call more than 2,600 functions of the firmware directly, with nothing between them. Ours bring their own copy of what they use of `kit` and `design`, both languages, a desk, and a stack that is large enough for the deepest call. The arena has 136 KB, so one app fits at a time, with room for a module beside most of them.
 
 **The stack of the tasks is what is short.** All of them share 14 KB, and the compiler puts what a future waits for into whoever waits, with the room of all kinds of work at once. [`apart`](../../crates/sandbox/src/apart.rs) keeps such work in calls of its own. The deepest way through an app takes 12.7 KB, read from the instructions. Whoever adds a kind of work that waits for the card puts it apart, too.
 

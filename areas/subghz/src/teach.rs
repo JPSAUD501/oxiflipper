@@ -18,7 +18,9 @@ use crate::{
     finder::NOTHING_YET,
     lessons::{Course, Does, Ear, Lesson, Task, Whose},
     make::{CHOOSE, KEYS_ARE_THERE, NO_KEYS, NOT_ON_CARD},
-    name_of, words,
+    name_of,
+    part::{Cut, Group, has},
+    words,
 };
 
 const WHAT_DO_YOU_HAVE: Both = Both("What do you have?", "O que você tem?");
@@ -39,11 +41,13 @@ pub(crate) struct Stage {
     at: u8,
     /// What the old remote said, once it was heard.
     seed: Option<NonZeroU32>,
+    /// The step where the person says which one the old remote is, while this one sends that.
+    asks_at: Option<u8>,
 }
 
 impl Stage {
     pub const fn first(lesson: Lesson) -> Self {
-        Self { lesson, at: 0, seed: None }
+        Self { lesson, at: 0, seed: None, asks_at: None }
     }
 
     pub fn task(self) -> &'static Task {
@@ -60,13 +64,19 @@ impl Stage {
 
     /// None after the last one.
     pub fn next(self) -> Option<Self> {
-        let next = Self { at: self.at + 1, ..self };
-        (usize::from(next.at) < self.lesson.tasks().len()).then_some(next)
+        self.on(self.at + 1)
     }
 
     /// None before the first one.
     pub fn before(self) -> Option<Self> {
-        Some(Self { at: self.at.checked_sub(1)?, ..self })
+        self.on(self.at.checked_sub(1)?)
+    }
+
+    fn on(self, at: u8) -> Option<Self> {
+        let sends_old = |task: &Task| matches!(task.does, Does::Sends(Whose::Old, _));
+        let before = self.lesson.tasks().get(..=usize::from(at))?;
+        let asks_at = before.iter().rposition(|task| !sends_old(task)).filter(|asks| *asks != usize::from(at));
+        Some(Self { at, asks_at: asks_at.map(|at| at as u8), ..self })
     }
 }
 
@@ -176,10 +186,9 @@ impl Subghz {
 
     /// The old remote was chosen for the steps after it, and another page took its place since.
     pub(crate) fn check_old(&mut self) {
-        let Screen::Teach(mut stage) = self.screen() else { return };
-        while let (Does::Sends(Whose::Old, _), None, Some(before)) = (stage.does(), self.sheet.old(), stage.before()) {
-            stage = before;
-            self.way.replace(Screen::Teach(stage));
+        let Screen::Teach(stage) = self.screen() else { return };
+        if let (Some(at), None) = (stage.asks_at, self.sheet.old()) {
+            self.way.replace(Screen::Teach(Stage { at, asks_at: None, ..stage }));
         }
     }
 
@@ -218,10 +227,10 @@ impl Subghz {
     }
 
     /// What the step does by itself.
-    pub(crate) fn stage_work(&self, stage: Stage) -> Option<Work> {
+    pub(crate) fn stage_work<C: Cut>(&self, stage: Stage) -> Option<Work> {
         let lesson = stage.lesson;
         match stage.does() {
-            Does::Hears(ear) if self.way.top().sent == Sent::Nothing => {
+            Does::Hears(ear) if const { has::<C>(Group::Learns) } && self.way.top().sent == Sent::Nothing => {
                 // The old remote sends as the new one does.
                 let opened = self.facts()?;
                 let setting = Setting {
@@ -236,7 +245,7 @@ impl Subghz {
                 };
                 Some(Work::Learn(Learning { setting, wants }))
             }
-            Does::Chooses if self.sheet.copies().is_none() => {
+            Does::Chooses if const { has::<C>(Group::LooksForCopies) } && self.sheet.copies().is_none() => {
                 Some(Work::Others { maker: lesson.course(), path: self.path.clone() })
             }
             _ => None,
@@ -308,7 +317,7 @@ impl Subghz {
                         show(Row::new(sight.say(lesson.words()), choose));
                     }
                 };
-                let list = List { count: self.count(), selected: self.row(), row: &row, empty: None };
+                let list = List { count: self.teach_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("teach.how", &View::new(sight.say(WHAT_DO_YOU_HAVE), Content::List(list)));
             }
             Screen::TeachWarning(lesson) => {

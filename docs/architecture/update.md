@@ -135,7 +135,7 @@ Two areas ask for one: `areas/update`, and `areas/parts` for [what is missing on
 
 **Files can be put back** from the package of the version in use, for as long as it is on the card. What is missing comes back at once, and so does a part of the firmware that is not as it should be. What is different asks first, because it may be the person's, and then theirs goes to the trash.
 
-**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With its 36 KB of work, its state and what waits, it takes about 112 KB. That is all of the [arena](modules.md#memory) as it is today, so the area can only come from the card once the arena is larger. Until then no firmware shows it.
+**The area comes in four parts,** because only one is in memory at a time: looking, installing, restoring and repairing. Checking a package and unpacking it are two steps for the same reason, and the second one unpacks with 32 KB behind it, which is as far back as an archive may point. The largest part is the one that installs. With its 36 KB of work, its state and what waits, it takes about 112 KB. The [arena](modules.md#memory) has 136 KB, so it fits, with 24 KB left for what works beside it. No firmware shows the area yet, because none loads a part from the card.
 
 ## The parts on the card
 
@@ -171,7 +171,7 @@ A package is a folder, as Momentum's is. `cargo bundle` makes one in `target/bun
 - `updater.bin`, which any firmware for the Flipper can start.
 - `firmware.dfu`, with the resident part, an empty journal and the firmware in one piece. A computer that writes it to a device with no way on brings everything back.
 - `update.fuf`, which describes the others.
-- `resources.tar.gz`, the files for the card: what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes, an example of a remote and the samples for Sub-GHz in `target/card`, so `cargo bundle --files target/card` has them.
+- `resources.tar.gz`, the files for the card: the [parts of the firmware](modules.md) that are not in its flash, what is in [`assets/card`](../../assets/card), such as the examples of scripts, and with `--files FOLDER` also what is in there. `cargo libraries` puts the universal remotes, an example of a remote and the samples for Sub-GHz in `target/card`, so `cargo bundle --files target/card` has them.
 - `news.en.txt` and `news.pt.txt`, from `assets/news`, and `splash.bin` with `--pictures FILE`.
 
 `cargo firmware` still makes a program for the start of the flash, which a debug probe can write and which has no recovery. A package has no signature yet, so it says that it is whole and not who made it.

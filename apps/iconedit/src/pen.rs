@@ -93,7 +93,7 @@ impl Pen {
                 let count = if side > FAR && self.repeats > PATIENCE { STRIDE } else { 1 };
                 self.step(key, count, album)
             }
-            Touch::Hold(_) | Touch::Release(_) => false,
+            Touch::Hold(_) | Touch::Release(_) | Touch::Letter(_) => false,
         }
     }
 

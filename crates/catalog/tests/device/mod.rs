@@ -5,28 +5,27 @@
 use oxiflipper_area_home as home;
 use oxiflipper_catalog::{Found, Work};
 use oxiflipper_design::{Key, Text, Turn};
-use oxiflipper_pretend::Heap;
+use oxiflipper_pretend::Small;
 use oxiflipper_protocol::oxi::{ProblemCode, Request, ScreenContent, ScreenRow};
-use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Memory, Order, Settings, Shell, Ticket, Told, Yes};
+use oxiflipper_ui::{Beside, Condition, Date, Ending, Language, Order, Settings, Shell, Ticket, Told, Yes};
 
-#[allow(dead_code, reason = "see `Held`")]
-pub type System = oxiflipper_catalog::System<Heap>;
+pub type System = oxiflipper_catalog::System<Small>;
 #[allow(
     dead_code,
     reason = "each file of tests is a program of its own, and not all of them do work that keeps things"
 )]
-pub type Held = oxiflipper_catalog::Held<Heap>;
+pub type Held = oxiflipper_catalog::Held<Small>;
 
-pub struct Device<M: Memory = Heap> {
-    pub shell: Shell<oxiflipper_catalog::System<M>>,
+pub struct Device {
+    pub shell: Shell<System>,
     /// In milliseconds.
     pub now: u32,
     /// The part of its area whose code does the last thing that was wanted.
     pub part: u8,
 }
 
-impl<M: Memory> Device<M> {
-    pub fn new(system: oxiflipper_catalog::System<M>, turn: Turn, language: Language) -> Self {
+impl Device {
+    pub fn new(system: System, turn: Turn, language: Language) -> Self {
         let settings = Settings::new(language, turn);
         let mut shell = Shell::of_scene(system, settings);
         shell.condition = Some(Condition {
@@ -81,23 +80,23 @@ impl<M: Memory> Device<M> {
         Some(self.whole(order))
     }
 
-    fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
-        self.part = order.work.part.part;
-        self.shell.whole(order).expect("its screen is on")
-    }
-
-    /// What is to go on beside the screen.
+    /// What is to begin beside it.
     #[allow(dead_code, reason = "see `order`")]
     pub fn order_beside(&mut self, begin: impl FnMut(Beside, &Ticket) -> Option<u32>) -> Option<Order<Work>> {
         let order = self.shell.order_beside(begin)?;
         Some(self.whole(order))
     }
 
-    /// Another value for a work that goes on.
+    /// What a job that goes on is to go on with, once.
     #[allow(dead_code, reason = "see `order`")]
     pub fn change(&mut self, number: u32) -> Option<Order<Work>> {
         let order = self.shell.change(number)?;
         Some(self.whole(order))
+    }
+
+    fn whole(&mut self, order: Order<Ticket>) -> Order<Work> {
+        self.part = order.work.part.part;
+        self.shell.whole(order).expect("its screen is on")
     }
 
     /// The link takes what a program asks for.

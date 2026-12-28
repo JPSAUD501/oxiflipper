@@ -1,26 +1,21 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! Puts the loader on trial: files that are not of this build, modules that work at once, and the memory after them.
-//! `cargo modules --example module_test` builds it, and scripts/module-test/run.py runs it in the emulator.
+//! Puts the loader on trial: files that are not of this build, parts that a person opens and that do their works, and the
+//! memory after them. `cargo modules --example module_test` builds it, and scripts/module-test/run.py runs it in the
+//! emulator.
 //!
-//! There is no driver of the card and none of infrared yet. So the files are in flash, and signals only go to memory.
+//! The shell is the one of the device, with two areas that are on the card. The files of the parts that are opened are in
+//! flash here, and whatever the works would do on the outside only goes to memory.
 
 #![no_std]
 #![no_main]
 
-use core::{
-    alloc::Layout,
-    cell::RefCell,
-    future::{Future, poll_fn},
-    pin::Pin,
-    task::{Context, Poll, ready},
-};
+use core::{alloc::Layout, future::Future};
 
 use cortex_m::asm;
 use defmt_rtt as _;
 use embassy_executor::InterruptExecutor;
 use embassy_futures::{
-    join::join,
     select::{Either, select},
     yield_now,
 };
@@ -28,19 +23,10 @@ use embassy_stm32::{
     interrupt,
     interrupt::{InterruptExt, Priority},
 };
-use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Canvas, Frame, Key, Moment, Touch, Turn};
-use oxiflipper_firmware_modules::{
-    badusb::BadUsb,
-    door::Door,
-    entry::Entry,
-    infrared::Infrared as Remote,
-    ports::{Files, Infrared, Lost, Ports, Unread},
-};
-use oxiflipper_infrared::{Decoder, Encoder, Message, Protocol};
-use oxiflipper_modules::{Bytes, HEADER, Refusal};
-use oxiflipper_signal::{Carrier, Decoder as _, Pulse};
-use oxiflipper_ui::Change;
+use embassy_time::{Duration, Instant};
+use oxiflipper_firmware_modules::{LIST, Listed};
+use oxiflipper_hash::sha256;
+use oxiflipper_modules::{ALIGN, Bytes, Refusal};
 use panic_probe as _;
 
 #[path = "../src/arena.rs"]
@@ -48,48 +34,58 @@ mod arena;
 #[path = "../src/clock.rs"]
 #[expect(dead_code, reason = "it has no date to put back")]
 mod clock;
+#[path = "module_test/device.rs"]
+mod device;
 #[path = "../src/loader.rs"]
 mod loader;
+#[path = "module_test/outside.rs"]
+mod outside;
 #[path = "trial/report.rs"]
 mod report;
-#[expect(dead_code, reason = "nobody asks who has it here")]
+#[path = "../src/rooms.rs"]
+mod rooms;
 #[path = "../src/semaphore.rs"]
+#[expect(dead_code, reason = "nobody asks who has it here")]
 mod semaphore;
+#[path = "module_test/store.rs"]
+mod store;
 #[path = "../src/time.rs"]
 mod time;
 
 use arena::Arena;
-use loader::{Module, Open};
+use device::{Bench, Device, Done};
 use report::Findings;
+use store::Store;
 
 mod made {
     include!(concat!(env!("OUT_DIR"), "/modules.rs"));
 }
 
-const REMOTE: &str = "Filetype: IR signals file
-Version: 1
-#
-name: Power
-type: parsed
-protocol: NEC
-address: 04 00 00 00
-command: 08 00 00 00
-#
-name: Volume up
-type: parsed
-protocol: RC6
-address: 00 00 00 00
-command: 10 00 00 00
-#
-name: Fan
-type: raw
-frequency: 36000
-duty_cycle: 0.330000
-data: 9000 4500 560 560 560 1690 560 39000 9000 2250 560
-";
-/// What `Fan` has in that file.
-const FAN: [u32; 11] = [9000, 4500, 560, 560, 560, 1690, 560, 39000, 9000, 2250, 560];
-const SCRIPT: &str = "REM It opens the notes\nDELAY 500\nGUI r\nSTRING notepad\nENTER\nNOTHING LIKE THIS\nSTRING Hi\n";
+/// Those that the trial opens. The flash has no room for all that there are.
+static FILES: [(&str, &[u8]); 3] = [file("badusb.mod"), file("badusb-script.mod"), file("pins.mod")];
+
+/// It is empty when `cargo modules` did not build this.
+const fn file(name: &'static str) -> (&'static str, &'static [u8]) {
+    const fn is_same(one: &[u8], other: &[u8]) -> bool {
+        match (one, other) {
+            ([], []) => true,
+            ([a, one @ ..], [b, other @ ..]) => *a == *b && is_same(one, other),
+            _ => false,
+        }
+    }
+    let mut at = 0;
+    while at < made::FILES.len() {
+        if is_same(made::FILES[at].0.as_bytes(), name.as_bytes()) {
+            return (name, made::FILES[at].1);
+        }
+        at += 1;
+    }
+    (name, &[])
+}
+
+pub fn opened() -> impl Iterator<Item = &'static Listed> {
+    LIST.iter().filter(|what| FILES.iter().any(|(name, _)| *name == what.file))
+}
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 
@@ -113,26 +109,79 @@ fn main() -> ! {
 
 #[embassy_executor::task]
 async fn run() {
+    let store = Store::new(defmt::unwrap!(Arena::take()));
+    let store: &'static Store = defmt::unwrap!(cortex_m::singleton!(: Store = store));
     let mut found = Findings;
-    let arena = defmt::unwrap!(Arena::take());
+    let arena = &store.arena;
     let all = arena.free();
-    found.check("bytes in the arena", all as u32, 112 * 1024);
-    let whole = defmt::unwrap!(Layout::from_size_align(all, 8).ok());
-    if let Some(block) = arena.block(whole) {
-        // In the emulator it starts as zeros, and on the chip as anything.
-        // SAFETY: the block has this many bytes, and nobody else has it.
-        unsafe { block.start().write_bytes(0xA5, all) };
-    }
-    refuse(&arena, &mut found).await;
+    // In the emulator it starts as zeros, and on the chip as anything.
+    spoil(arena);
+    refuse(arena, &mut found).await;
     found.check("bytes free after all that was refused", arena.free() as u32, all as u32);
-    use_some(&arena, &mut found).await;
-    found.check("bytes free after all modules", arena.free() as u32, all as u32);
-    found.is("they are in one piece", arena.block(whole).is_some());
+
+    let mut fresh = [[0; 32]; FILES.len()];
+    for (hash, what) in fresh.iter_mut().zip(opened()) {
+        *hash = just_loaded(arena, what).await;
+    }
+    let bench = defmt::unwrap!(cortex_m::singleton!(: Bench = Bench::new()));
+    select(bench.works(), use_all(store, bench, &mut found)).await;
+    store.forget();
+    found.check("bytes free after all parts", arena.free() as u32, all as u32);
+    let mut is_new = true;
+    for (hash, what) in fresh.iter().zip(opened()) {
+        is_new &= *hash == just_loaded(arena, what).await;
+    }
+    found.is("nothing of a part is left when it is loaded again", is_new);
     found.end();
 }
 
+/// Uses both areas with their code in flash, and then twice with their code from the files.
+async fn use_all(store: &'static Store, bench: &Bench, found: &mut Findings) {
+    // Beside a part, the arena has no room for these.
+    let room = defmt::unwrap!(cortex_m::singleton!(: device::Room = device::Room::uninit()));
+    let [wanted, done] = defmt::unwrap!(cortex_m::singleton!(: [Done; 2] = Default::default()));
+    let mut device = Device::new(room, store, bench);
+    device.does_all(wanted).await;
+    found.is("the script was typed from flash", wanted.typed.as_str() == "Hi 5\n");
+    found.is("the pin was high as long as OK was down", wanted.levels == [false, true, false]);
+    wanted.pictures.iter().for_each(|picture| found.keep(picture));
+
+    store.is_on_card.set(true);
+    for (types, drives, shows) in [
+        ("a part types the same", "a part drives the pin the same", "a part shows the same"),
+        ("it types the same again", "it drives the pin the same again", "it shows the same again"),
+    ] {
+        device.does_all(done).await;
+        found.is(types, done.typed == wanted.typed);
+        found.is(drives, done.levels == wanted.levels);
+        found.is(shows, done.pictures == wanted.pictures);
+        found.is("no part has room beside another one", store.is_full().await);
+        store.forget();
+        spoil(&store.arena);
+    }
+    found.check("parts that were loaded", store.loads.get(), 6);
+}
+
+/// Writes over all that is free.
+fn spoil(arena: &Arena) {
+    let left = Layout::from_size_align(arena.free(), ALIGN).ok().and_then(|all| arena.block(all));
+    if let Some(mut left) = left {
+        left.bytes().fill(0xA5);
+    }
+}
+
+/// What the memory of a part has before anybody used it. It is the only one in the arena.
+async fn just_loaded(arena: &Arena, what: &'static Listed) -> [u8; 32] {
+    let part = arena.load(&made::MANIFEST, what, &mut Stored::new(what)).await;
+    defmt::unwrap!(part.ok().map(drop), "{} is refused", what.file);
+    let room = defmt::unwrap!(made::MANIFEST.find(what.file).map(oxiflipper_modules::Listed::room));
+    // The first gap is where it was.
+    let place = Layout::from_size_align(room, ALIGN).ok().and_then(|room| arena.block(room));
+    sha256(&[defmt::unwrap!(place).bytes()])
+}
+
 /// A file that is there at once, however much of it is asked for, and may be damaged.
-struct Stored {
+pub struct Stored {
     file: &'static [u8],
     at: usize,
     /// It ends here. It may be after the end of the right file.
@@ -142,16 +191,16 @@ struct Stored {
 }
 
 impl Stored {
-    fn new(name: &str) -> Self {
-        let file = made::FILES.iter().find(|(other, _)| *other == name).map_or(&[][..], |(_, file)| file);
+    pub fn new(what: &Listed) -> Self {
+        let file = FILES.iter().find(|(name, _)| *name == what.file).map_or(&[][..], |(_, file)| file);
         Self { file, at: 0, end: file.len(), wrong: None }
     }
 }
 
 impl Bytes for Stored {
-    type Error = Unread;
+    type Error = ();
 
-    async fn read(&mut self, into: &mut [u8]) -> Result<usize, Unread> {
+    async fn read(&mut self, into: &mut [u8]) -> Result<usize, ()> {
         let count = into.len().min(self.end - self.at);
         for (place, at) in into[..count].iter_mut().zip(self.at..) {
             *place = self.file.get(at).copied().unwrap_or(0) ^ u8::from(self.wrong == Some(at));
@@ -162,54 +211,58 @@ impl Bytes for Stored {
 }
 
 /// What a person would be told, or 0 when it is good.
-async fn refusal(arena: &Arena, name: &str, mut file: Stored) -> u32 {
-    match arena.load(&made::MANIFEST, name, &mut file).await {
+async fn refusal(arena: &Arena, what: &'static Listed, mut file: Stored) -> u32 {
+    match arena.load(&made::MANIFEST, what, &mut file).await {
         Ok(_) => 0,
         Err(Refusal::Unknown) => 1,
         Err(Refusal::NoRoom) => 2,
-        Err(Refusal::OtherBuild) => 3,
+        Err(Refusal::OtherBuild(version)) => version.into_iter().fold(3, |all, part| all * 100 + u32::from(part)),
         Err(Refusal::Cut) => 4,
         Err(Refusal::Changed) => 5,
-        Err(Refusal::Unread(_)) => 6,
+        Err(Refusal::Unread(())) => 6,
     }
 }
 
 async fn refuse(arena: &Arena, found: &mut Findings) {
-    let name = "infrared";
-    let file = || Stored::new(name);
+    static NOWHERE: Listed = Listed { area: "badusb", number: 0, file: "nowhere.mod" };
+    /// Where the header has the number of the build.
+    const BUILD: usize = 8;
+
+    let what = &LIST[0];
+    let file = || Stored::new(what);
     let length = file().file.len();
-    found.check("the right file", refusal(arena, name, file()).await, 0);
-    found.check("a name that this build does not have", refusal(arena, "nfc", file()).await, 1);
+    found.check("a part that this build does not have", refusal(arena, &NOWHERE, file()).await, 1);
     let mut longest = Duration::MIN;
-    for (name, _) in made::FILES {
-        longest = longest.max(longest_wait(refusal(arena, name, Stored::new(name))).await);
+    for what in opened() {
+        let mut code = u32::MAX;
+        longest = longest.max(longest_wait(async { code = refusal(arena, what, Stored::new(what)).await }).await);
+        found.check(what.file, code, 0);
     }
-    found.is("while a module loads, all else waits for 1 ms at most", longest <= Duration::from_millis(1));
+    found.is("while a part loads, all else waits for 1 ms at most", longest <= Duration::from_millis(1));
     let stop = async {
         for _ in 0..20 {
             yield_now().await;
         }
     };
-    let stopped = select(refusal(arena, name, file()), stop).await;
+    let stopped = select(refusal(arena, what, file()), stop).await;
     found.is("loading stops halfway", matches!(stopped, Either::Second(())));
-    let other = Stored { wrong: Some(HEADER - 1), ..file() };
-    found.check("another build", refusal(arena, name, other).await, 3);
-    found.check("one byte more", refusal(arena, name, Stored { end: length + 1, ..file() }).await, 5);
+    let version = env!("CARGO_PKG_VERSION").split('.').filter_map(|part| part.parse().ok());
+    let version = version.fold(3, |all, part: u32| all * 100 + part);
+    let other = Stored { wrong: Some(BUILD), ..file() };
+    found.check("another build, with its version", refusal(arena, what, other).await, version);
+    found.check("one byte more", refusal(arena, what, Stored { end: length + 1, ..file() }).await, 5);
 
     let places = || (0..length).step_by(length / 41).chain([length - 1]);
+    let is_build = |at: &usize| (BUILD..BUILD + 16).contains(at);
     let (mut cut, mut changed) = (0, 0);
     for at in places() {
-        cut += u32::from(refusal(arena, name, Stored { end: at, ..file() }).await == 4);
-        changed += u32::from(refusal(arena, name, Stored { wrong: Some(at), ..file() }).await == 5);
+        cut += u32::from(refusal(arena, what, Stored { end: at, ..file() }).await == 4);
+        changed += u32::from(refusal(arena, what, Stored { wrong: Some(at), ..file() }).await == 5);
     }
+    defmt::assert!(!places().any(|at| is_build(&at)));
     let count = places().count() as u32;
     found.check("files that end too early", cut, count);
     found.check("files with one byte changed", changed, count);
-
-    let wide = defmt::unwrap!(Layout::from_size_align(arena.free() - 10_000, 8).ok());
-    let wide = arena.block(wide);
-    found.check("too little memory beside something else", refusal(arena, name, file()).await, 2);
-    drop(wide);
 }
 
 /// For how long this keeps everything else from its turn, at the longest.
@@ -224,241 +277,4 @@ async fn longest_wait(work: impl Future) -> Duration {
     })
     .await;
     longest.max(last.elapsed())
-}
-
-async fn use_some(arena: &Arena, found: &mut Findings) {
-    let logs = [const { RefCell::new(Log::new()) }; 2];
-    let [log, other_log] = &logs;
-    let mut cards = [const { Card::new() }; 3];
-    let [card, other_card, third_card] = &mut cards;
-    let (mut air, mut other_air, mut third_air) = (Air::new(log), Air::new(other_log), Air::new(other_log));
-
-    // What the same areas show when their code is in flash.
-    let ports = Ports { files: card, infrared: &mut air };
-    let mut remote = defmt::unwrap!(Open::from_flash(arena, Entry::of::<Remote>(), ports));
-    let wanted = walk(remote.door()).await;
-    drop(remote);
-    let ports = Ports { files: card, infrared: &mut air };
-    let mut script = defmt::unwrap!(Open::from_flash(arena, Entry::of::<BadUsb>(), ports));
-    next_screen(script.door()).await;
-    let wanted_script = picture(script.door());
-    drop(script);
-
-    let mut air = Air::new(log);
-    let module = load(arena, "infrared").await;
-    let first_start = module.start();
-    let mut remote = defmt::unwrap!(module.open(Ports { files: card, infrared: &mut air }));
-    let pictures = walk(remote.door()).await;
-    found.is("a remote from a module shows what it does from flash", pictures == wanted);
-    pictures.iter().for_each(|picture| found.keep(picture));
-
-    // A second module and a copy of the first beside it, all at work at once.
-    let module = load(arena, "badusb").await;
-    let mut script = defmt::unwrap!(module.open(Ports { files: other_card, infrared: &mut other_air }));
-    let module = load(arena, "infrared").await;
-    found.is("a second copy has a place of its own", module.start() != first_start);
-    let mut copy = defmt::unwrap!(module.open(Ports { files: third_card, infrared: &mut third_air }));
-    join(send_all(remote.door(), log), join(next_screen(script.door()), next_screen(copy.door()))).await;
-    found.is("a script from a second module, read meanwhile", picture(script.door()) == wanted_script);
-    found.keep(&picture(script.door()));
-    judge(found, &log.borrow());
-
-    // The first one goes, and the others do not notice.
-    drop(remote);
-    send_all(copy.door(), other_log).await;
-    judge(found, &other_log.borrow());
-    let module = load(arena, "infrared").await;
-    found.is("the place of the one that went is used again", module.start() == first_start);
-
-    // Back, in the middle of a signal.
-    let door = copy.door();
-    press(door, Key::Ok);
-    let before = other_log.borrow().count;
-    poll_fn(|context| match door.poll(context) {
-        Poll::Pending if other_log.borrow().count == before => Poll::Pending,
-        _ => Poll::Ready(()),
-    })
-    .await;
-    let (count, rests) = (other_log.borrow().count, other_log.borrow().rests);
-    press(door, Key::Back);
-    poll_fn(|context| Poll::Ready(door.poll(context).is_ready())).await;
-    Timer::after_millis(20).await;
-    found.check("times that Back put the light out", other_log.borrow().rests - rests, 1);
-    found.check("pulses after Back", (other_log.borrow().count - count) as u32, 0);
-}
-
-/// The list, a button that is being sent, and a key that was heard.
-async fn walk(door: &mut dyn Door) -> [Frame; 3] {
-    next_screen(door).await;
-    let list = picture(door);
-    press(door, Key::Ok);
-    let sending = picture(door);
-    press(door, Key::Back);
-    press(door, Key::Up);
-    press(door, Key::Ok);
-    next_screen(door).await;
-    let heard = picture(door);
-    press(door, Key::Back);
-    press(door, Key::Down);
-    [list, sending, heard]
-}
-
-/// Each button of the file, from the first on, and then the first is selected again.
-async fn send_all(door: &mut dyn Door, log: &RefCell<Log>) {
-    for _ in 0..3 {
-        press(door, Key::Ok);
-        next_screen(door).await;
-        log.borrow_mut().at += 1;
-        press(door, Key::Down);
-    }
-    press(door, Key::Down);
-}
-
-fn judge(found: &mut Findings, log: &Log) {
-    let [power, volume, fan] = &log.signals;
-    found.is("Power goes out as it is in the file", power.code() == Message::new(Protocol::Nec, 4, 8));
-    found.is("Volume up goes out as it is in the file", volume.code() == Message::new(Protocol::Rc6, 0, 0x10));
-    let lengths = fan.pulses().iter().map(|pulse| pulse.length());
-    found.is("Fan goes out as it is in the file", lengths.rev().take(FAN.len()).eq(FAN.into_iter().rev()));
-    found.check("the carrier of Fan", fan.carrier, 36_000);
-}
-
-fn picture(door: &dyn Door) -> Frame {
-    let mut frame = Frame::new();
-    door.show(&mut |view| view.draw(&mut Canvas::new(&mut frame, Turn::Landscape, Moment::default())));
-    frame
-}
-
-/// Lets an area work until that opens another screen.
-async fn next_screen(door: &mut dyn Door) {
-    while poll_fn(|context| door.poll(context)).await != Change::Opened {
-        yield_now().await;
-    }
-}
-
-fn press(door: &mut dyn Door, key: Key) {
-    let touch = Touch::Press(key);
-    let is_ok = picture(door).offers(touch);
-    door.touch(touch, is_ok);
-}
-
-async fn load<'a>(arena: &'a Arena, name: &str) -> Module<'a> {
-    let module = arena.load(&made::MANIFEST, name, &mut Stored::new(name)).await;
-    defmt::unwrap!(module.ok(), "{} is refused", name)
-}
-
-/// Files that take their time, so that whoever reads them has to wait and to be woken.
-struct Card {
-    waits: Option<Timer>,
-}
-
-impl Card {
-    const fn new() -> Self {
-        Self { waits: None }
-    }
-}
-
-impl Files for Card {
-    fn poll_read(
-        &mut self,
-        path: &str,
-        from: u32,
-        into: &mut [u8],
-        context: &mut Context<'_>,
-    ) -> Poll<Result<usize, Unread>> {
-        ready!(wait(&mut self.waits, 2, context));
-        let file = match path {
-            "infrared/tv.ir" => REMOTE,
-            "badusb/demo.txt" => SCRIPT,
-            _ => return Poll::Ready(Err(Unread::NoFile)),
-        };
-        let left = file.as_bytes().get(from as usize..).unwrap_or_default();
-        let count = left.len().min(into.len()).min(100);
-        into[..count].copy_from_slice(&left[..count]);
-        Poll::Ready(Ok(count))
-    }
-}
-
-/// The light and the receiver of a Flipper that nobody can see.
-struct Air<'a> {
-    waits: Option<Timer>,
-    /// What another remote sends to it.
-    other: Encoder,
-    log: &'a RefCell<Log>,
-}
-
-/// What went out.
-struct Log {
-    signals: [Sent; 3],
-    /// Which one is being sent. After the last one, only their number is kept.
-    at: usize,
-    count: usize,
-    rests: u32,
-}
-
-struct Sent {
-    pulses: [Pulse; 160],
-    count: usize,
-    carrier: u32,
-}
-
-impl Log {
-    const fn new() -> Self {
-        let signals = [const { Sent { pulses: [Pulse::low(0); _], count: 0, carrier: 0 } }; _];
-        Self { signals, at: 0, count: 0, rests: 0 }
-    }
-}
-
-impl Sent {
-    fn pulses(&self) -> &[Pulse] {
-        &self.pulses[..self.count]
-    }
-
-    fn code(&self) -> Option<Message> {
-        let mut decoder = Decoder::default();
-        let found = self.pulses().iter().find_map(|pulse| decoder.feed(*pulse));
-        found.or_else(|| decoder.silence()).map(|found| found.message)
-    }
-}
-
-impl<'a> Air<'a> {
-    fn new(log: &'a RefCell<Log>) -> Self {
-        let other = defmt::unwrap!(Message::new(Protocol::Samsung32, 0x0E, 0x0C));
-        Self { waits: None, other: Encoder::new(&other, false), log }
-    }
-}
-
-impl Infrared for Air<'_> {
-    fn poll_hear(&mut self, into: &mut [Pulse], context: &mut Context<'_>) -> Poll<Result<usize, Lost>> {
-        ready!(wait(&mut self.waits, 3, context));
-        let heard = into.iter_mut().zip(self.other.by_ref().take(5));
-        Poll::Ready(Ok(heard.map(|(place, pulse)| *place = pulse).count()))
-    }
-
-    fn poll_play(&mut self, carrier: Carrier, pulses: &[Pulse], context: &mut Context<'_>) -> Poll<usize> {
-        ready!(wait(&mut self.waits, 1, context));
-        let log = &mut *self.log.borrow_mut();
-        let pulses = &pulses[..pulses.len().min(8)];
-        if let Some(sent) = log.signals.get_mut(log.at) {
-            sent.carrier = carrier.frequency;
-            for pulse in pulses {
-                sent.pulses[sent.count] = *pulse;
-                sent.count += 1;
-            }
-        }
-        log.count += pulses.len();
-        Poll::Ready(pulses.len())
-    }
-
-    fn rest(&mut self) {
-        self.log.borrow_mut().rests += 1;
-        self.waits = None;
-    }
-}
-
-fn wait(waits: &mut Option<Timer>, milliseconds: u64, context: &mut Context<'_>) -> Poll<()> {
-    let timer = waits.get_or_insert_with(|| Timer::after_millis(milliseconds));
-    ready!(Pin::new(timer).poll(context));
-    *waits = None;
-    Poll::Ready(())
 }

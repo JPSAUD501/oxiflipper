@@ -7,6 +7,7 @@
 //!   new one. A program changes the speed when the hardware has all that it wrote, and that is at most two packets.
 //! - **A message leaves in one piece,** if it has at most [`MOST`] bytes. A device on RS-485 takes a pause of two bytes for
 //!   the end of a message.
+//! - **What the device says itself, through [`Own`], goes out between two messages of the computer,** as one of its own.
 //! - **RTS and DTR change one after the other,** as the program changed them, and as soon as the computer said so. A board
 //!   with an ESP chip starts its loader by that order.
 //! - **What is lost is counted,** also what nobody at the computer takes. Bytes from the computer wait there when the pins
@@ -17,6 +18,7 @@
 
 mod from_pin;
 mod line;
+mod own;
 mod tally;
 mod to_pin;
 
@@ -28,6 +30,7 @@ use oxiflipper_usb::{Driver, Raised, Serial, Signals};
 use from_pin::FromPin;
 pub use line::chosen;
 use line::line;
+pub use own::Own;
 pub use tally::{Lost, Tally};
 pub use to_pin::MOST;
 use to_pin::ToPin;
@@ -74,7 +77,9 @@ pub async fn run<'d, D: Driver<'d>>(
     mut raise: impl FnMut(Raised),
     how: &Bridge,
     tally: &Tally,
+    own: &Own,
 ) -> ! {
+    let _open = own.open(tally);
     let Serial { reader, writer, signals } = port;
     let signals = *signals;
     let lines = signals.follow_raised(|raised| {
@@ -94,7 +99,7 @@ pub async fn run<'d, D: Driver<'d>>(
         loop {
             let (hears, speaks) = wire.halves();
             let changed = async || until_other(&signals, how, asked).await;
-            match select(to_pin.pass(reader, speaks, &signals, changed), from_pin.pass(hears, writer)).await {
+            match select(to_pin.pass(reader, speaks, &signals, own, changed), from_pin.pass(hears, writer)).await {
                 Either::First(()) => {}
                 Either::Second(never) => never,
             }
