@@ -4,7 +4,7 @@
 //!
 //! - `air` is what uses the radio, and the look into a recording, which is the same with a file for an ear. What sends is
 //!   in a crate of its own, because a script does that too.
-//! - `follow` gives what comes to a command, and keeps nothing.
+//! - `commands` is what a command of a terminal asks for, and `follow` gives it what comes, and keeps nothing.
 //! - `teach` is what a new remote needs from the old one.
 //! - `find` looks for a frequency, `repeat` sends again what it hears, and `sky` listens to the GPS.
 //! - `report` is what is only about weather sensors, tires and pages.
@@ -25,8 +25,8 @@ use oxiflipper_transmit::{
 use oxiflipper_ui::{CardTrouble, NewNames, Words, card_code};
 
 use crate::{
-    Brand, Changes, Fault, Finding, Found, Given, Gives, Held, Learning, ListEdit, Listening, Model, Numbers, Recipe,
-    Recording, Remembers, Repeating, Sending, Setting, Watching, What, Work, Wrong,
+    Brand, Changes, Fault, Finding, Found, Given, Held, Learning, ListEdit, Listening, Model, Numbers, Recipe,
+    Recording, Remembers, Repeating, Sending, Watching, What, Work, Wrong,
 };
 
 /// Does the work only where `$is_here` is so, which is known when a part is built, and gives what it gave. An `if` around an
@@ -43,6 +43,7 @@ macro_rules! only {
 
 mod air;
 mod card;
+mod commands;
 mod find;
 mod follow;
 mod log;
@@ -54,6 +55,7 @@ mod settle;
 mod sky;
 mod teach;
 
+pub use commands::*;
 pub use parts::*;
 use settle::Called;
 pub(crate) use teach::said_seed;
@@ -313,22 +315,6 @@ impl<P: Permit> Doing<'_, '_, P> {
             let _ = self.open_file(&What::File(path)).await;
         }
         done
-    }
-
-    async fn follow(&mut self, setting: &Setting, gives: Gives) -> Done {
-        let Self { tools: Tools { files, clock, radio, cipher, codes, .. }, stop, tell, .. } = self;
-        stop.race(|| follow::air(setting, gives, files, *clock, *radio, *cipher, *codes, tell)).await
-    }
-
-    async fn follow_file(&mut self, path: &str, gives: Gives) -> Done {
-        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
-        stop.race(|| follow::file(path, gives, files, *cipher, *codes, tell)).await
-    }
-
-    async fn look_for_makers(&mut self) -> Done {
-        let Self { tools: Tools { files, cipher, codes, .. }, stop, tell, .. } = self;
-        let look = async || tell.fact(Found::Makers(secrets::makers(files, *cipher, *codes).await)).await;
-        stop.race(look).await.map(Ok)
     }
 
     async fn look_for_keys(&mut self, brand: Option<Brand>) -> Done {

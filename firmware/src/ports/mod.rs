@@ -21,6 +21,7 @@ pub mod buzzer;
 pub mod card_reader;
 pub mod cipher;
 pub mod clock;
+pub mod codes;
 pub mod coil;
 pub mod contact;
 pub mod curve;
@@ -37,6 +38,8 @@ pub mod keyboard;
 pub mod links;
 pub mod log;
 pub mod machine;
+#[expect(dead_code, reason = "whoever starts the tasks does not run the commands yet")]
+pub mod makers;
 pub mod mods;
 pub mod modules;
 pub mod near;

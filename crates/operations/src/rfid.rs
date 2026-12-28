@@ -55,7 +55,7 @@ async fn serve(
     works: impl AsyncFn(&Work, Ports<'_>, &Stop, &Tell<'_, Its>) -> Result<(), ProblemCode>,
 ) -> ! {
     let station = Station::new(&calls.turns);
-    let does = async |doing: station::Doing<'_, Work, Its>| {
+    let does = async |doing: &station::Doing<'_, Work, Its>| {
         let Some(RfidDrivers { card, coil, random, clock }) = &mut drivers else { return };
         let (files, clock) = (Files::new(*card), *clock);
         let ports = Ports { files, coil: &mut **coil, clock, random: *random, permit: doing.permit() };

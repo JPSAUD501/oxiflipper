@@ -3873,7 +3873,6 @@ dependencies = [
  "oxiflipper-console",
  "oxiflipper-design",
  "oxiflipper-device",
- "oxiflipper-ears",
  "oxiflipper-golden",
  "oxiflipper-ibutton",
  "oxiflipper-infrared",

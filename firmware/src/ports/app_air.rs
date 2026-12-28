@@ -9,8 +9,8 @@ use core::{
 };
 
 use embassy_futures::select::{Either, Either3, select, select3};
-use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_app_air::{Air, Opens, Parts, Rules, Vault};
+use embassy_time::{Duration, Timer};
+use oxiflipper_app_air::{Air, Parts, Rules};
 use oxiflipper_cc1101::Law;
 use oxiflipper_header::Pin;
 use oxiflipper_kit::{By, Missing, Refusal};
@@ -34,8 +34,6 @@ use crate::{
         spi::Wires,
         subghz::inside,
     },
-    second_core::Fault,
-    secrets::{Block, Cipher, Direction, Slot},
     shared::{Shared, Supply},
     signals::{Comparator, Dma, Lane, Rings, infrared},
     turns::Turn,
@@ -234,57 +232,5 @@ impl Parts for ForApps<'_> {
 
     fn chosen(&self) -> Antenna {
         (self.choices)().antenna
-    }
-}
-
-/// The key that the lists of the makers are encrypted with, in the place where upstream has it too. Nobody can read it, and
-/// what it opens stays in the memory of the firmware for as long as one signal takes.
-pub struct MakersKey(pub &'static Shared);
-
-/// The second core is off for a moment when the device starts and when Bluetooth changes its role.
-const ON_WITHIN: Duration = Duration::from_secs(2);
-const LOOK_EVERY: Duration = Duration::from_millis(20);
-
-impl Vault for MakersKey {
-    type Opened<'v> = BlockByBlock;
-
-    async fn open(&self) -> Option<BlockByBlock> {
-        let Self(shared) = self;
-        let slot = Slot::new(1)?;
-        let end = Instant::now() + ON_WITHIN;
-        loop {
-            match shared.secrets.open(&shared.second_core, slot, Direction::Decrypt, &[0; 16]).await {
-                Ok(cipher) => return Some(BlockByBlock { cipher, before: [0; 16] }),
-                Err(Fault::Off) if Instant::now() < end => Timer::after(LOOK_EVERY).await,
-                Err(fault) => {
-                    defmt::warn!("the keys of the makers are out of reach: {}", fault);
-                    return None;
-                }
-            }
-        }
-    }
-}
-
-/// The chip mixes each block with the one before it, and the lists begin anew where they want. So that is taken out again.
-pub struct BlockByBlock {
-    cipher: Cipher<'static>,
-    before: Block,
-}
-
-impl Opens for BlockByBlock {
-    fn decrypt(&mut self, block: [u32; 4]) -> [u32; 4] {
-        let mut bytes: Block = [0; 16];
-        bytes.as_chunks_mut().0.iter_mut().zip(block).for_each(|(bytes, word)| *bytes = word.to_be_bytes());
-        let mut opened = [bytes];
-        self.cipher.go_on(&mut opened);
-        let [opened] = opened;
-        let mut words = [0; 4];
-        let plain = opened.as_chunks().0.iter().zip(self.before.as_chunks().0);
-        words
-            .iter_mut()
-            .zip(plain)
-            .for_each(|(word, (new, old))| *word = u32::from_be_bytes(*new) ^ u32::from_be_bytes(*old));
-        self.before = bytes;
-        words
     }
 }

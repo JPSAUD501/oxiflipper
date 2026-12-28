@@ -4,7 +4,7 @@
 
 use oxiflipper_chat::{Around, Chat};
 use oxiflipper_design::Signal;
-use oxiflipper_ports::{Antenna, Clock, Limits, Packets, Person, Radio, Sign, Stop};
+use oxiflipper_ports::{Air, Antenna, Clock, Limits, Person, Sign, Stop};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_ui::{Ending, Permit};
 
@@ -32,11 +32,11 @@ impl Person for Notices<'_> {
 }
 
 impl Talk {
-    pub async fn run<R: Radio + Packets>(
+    pub async fn run(
         &self,
         chat: &Chat,
         turns: &Turns,
-        radio: &mut R,
+        radio: &mut dyn Air,
         permit: Option<&Permit>,
         stop: &Stop,
         clock: &dyn Clock,

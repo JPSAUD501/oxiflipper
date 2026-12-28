@@ -25,7 +25,7 @@ pub use card::{ASSETS, AUTOSAVE, SIGNALS, place, read, update};
 pub use keys::{KEYS, maker, owner, read_secrets, secret, table};
 pub use send::{
     Ended, How, OnCard, Out, Sending, Tools, Turns, What, Which, can_count, has_mode, late, play, press, ready, send,
-    ways_to_count, whole, with_seed,
+    send_told, ways_to_count, whole, with_seed,
 };
 
 /// Why it did not go out, or not to its end.

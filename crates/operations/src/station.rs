@@ -200,12 +200,12 @@ impl<'t, W: Does, F> Station<'t, W, F> {
     }
 
     /// Answers with these commands, and does their jobs one after the other, for as long as this is there.
-    pub async fn serve<C: Takes>(&self, calls: &Calls, commands: C, mut does: impl AsyncFnMut(Doing<'_, W, F>)) -> ! {
+    pub async fn serve<C: Takes>(&self, calls: &Calls, commands: C, mut does: impl AsyncFnMut(&Doing<'_, W, F>)) -> ! {
         let mut commands = Taking::new(self, commands);
         let work = async {
             loop {
                 let (running, Order { work, permit }) = self.jobs.next().await;
-                does(Doing { turns: self.turns, work, running, permit }).await;
+                does(&Doing { turns: self.turns, work, running, permit }).await;
             }
         };
         // Back stops the job at once, whatever the command line does meanwhile.

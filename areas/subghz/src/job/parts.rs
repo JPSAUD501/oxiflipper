@@ -10,7 +10,7 @@ use oxiflipper_protocol::oxi::ProblemCode;
 
 use super::{Doing, Tools};
 use crate::part::{self, Cut};
-use crate::{DRAFT, Found, Held, Origin, Sending, Stream, What, Work};
+use crate::{DRAFT, Found, Held, Origin, Sending, What, Work};
 
 macro_rules! works {
     ($on:ident: $(#[$doc:meta])* $name:ident { $($work:pat => $does:expr,)+ }) => {
@@ -245,18 +245,5 @@ parts! { on:
     teaches_for_program as TeachesForProgram {
         Work::LookForKeys(brand) => on.look_for_keys(*brand),
         Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_file(what),
-    }
-}
-
-works! { on:
-    /// What a command of a terminal asks for, which has no screen and is no part.
-    work_commands {
-        Work::Send(how) => on.send_file(how),
-        Work::Watch(how) => on.watch(how),
-        Work::Open { what: what @ (What::File(_) | What::Draft) } => on.open_any(what),
-        Work::Follow { from: Stream::Air(setting), gives } => on.follow(setting, *gives),
-        Work::Follow { from: Stream::File(path), gives } => on.follow_file(path.as_str(), *gives),
-        Work::LookForMakers => on.look_for_makers(),
-        Work::Encrypt { path, from, start, is_numbered } => on.encrypt(path, from.as_str(), *start, *is_numbered),
     }
 }

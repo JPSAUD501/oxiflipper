@@ -86,7 +86,7 @@ async fn serve(
 ) -> ! {
     let mut held = Held::default();
     let station = Station::new(&calls.turns);
-    let does = async |doing: station::Doing<'_, Work, Its>| {
+    let does = async |doing: &station::Doing<'_, Work, Its>| {
         let Some(InfraredDrivers { card, light, pins, clock }) = &mut drivers else { return };
         let (files, pins, clock) = (Files::new(*card), &mut **pins, *clock);
         let mut deaf = Deaf;

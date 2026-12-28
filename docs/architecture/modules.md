@@ -52,7 +52,7 @@ An area in which each thing fits in one part leaves `is_one_job` alone.
 
 ## The commands of the cable
 
-The code of the commands of a radio would be in the flash a second time, beside what the screens load, and it is needed only while someone types. So [each family of them is a part](../../firmware/modules/src/commands.rs) too, with its words and its job: infrared and NFC in three each, 125 kHz in four, iButton, Bluetooth, the speaker and the pins. In the flash stay the names and the help, which need no card, and a [small door](../../crates/operations/src/calls.rs): start, next line, stop.
+The code of the commands of a radio would be in the flash a second time, beside what the screens load, and it is needed only while someone types. So [each family of them is a part](../../firmware/modules/src/commands.rs) too, with its words and its job: infrared and NFC in three each, 125 kHz in four, Sub-GHz in five, iButton, Bluetooth, the speaker and the pins. In the flash stay the names and the help, which need no card, and a [small door](../../crates/operations/src/calls.rs): start, next line, stop.
 
 - **It is there only for its command.** A part comes when a line needs it. What it works with is free again before the next prompt, and its code goes as soon as anybody needs the memory. What the driver needs is with it, such as the rings of the DMA, so a cable that nobody types on costs nothing.
 - **It is placed twice when the person is asked.** First it only reads the line, so that nobody is asked about something that makes no sense, and it has no driver yet. Then it goes, and the question gets the memory. After the yes it comes back and does it.
@@ -60,6 +60,8 @@ The code of the commands of a radio would be in the flash a second time, beside 
 - **What stays set needs no part.** A pin that `gpio` set to an output is held by the firmware, and stays after its command.
 
 A future that is given to an `async` function and pinned in it is in memory twice. The commands wait for the job and for Ctrl+C at the same time, and with `select` of `embassy-futures`, which takes them where they are, infrared went from 36,816 to 16,896 bytes of work, and 125 kHz from 24,400 to 8,512.
+
+A future must also be built where it stays, because the arena has room for it and the stack may not. The compiler does that only when what the future captures is as aligned as the future: with four bytes less it puts the whole of it together on the stack and copies it, which was 14 KB for Sub-GHz, and it went over the end. So what a part's future captures is a reference, or a type that is aligned to eight, and [the door of the parts](../../firmware/modules/src/entry.rs) does not compile with less.
 
 ## How they are made
 

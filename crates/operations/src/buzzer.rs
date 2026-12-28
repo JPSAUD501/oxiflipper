@@ -33,7 +33,7 @@ pub struct BuzzerDrivers<'d> {
 /// The commands of the speaker, for as long as this is there. Without drivers they only read a line.
 pub async fn serve_buzzer(calls: &Calls, mut drivers: Option<BuzzerDrivers<'_>>) -> ! {
     let station = Station::new(&calls.turns);
-    let does = async |doing: station::Doing<'_, Tone, Infallible>| {
+    let does = async |doing: &station::Doing<'_, Tone, Infallible>| {
         let Some(BuzzerDrivers { speaker, clock }) = &mut drivers else { return };
         doing
             .go(*clock, || async {

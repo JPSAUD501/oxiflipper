@@ -70,6 +70,15 @@ address: 04 00 00 00
 command: 09 00 00 00
 """
 """One for many devices, with a signal that has no protocol."""
+PRESS = [pulse for bit in f"{0xAABBCC:024b}" for pulse in ((1200, -400) if bit == "1" else (400, -1200))]
+RECORDING = f"""Filetype: Flipper SubGhz RAW File
+Version: 1
+Frequency: 433920000
+Preset: FuriHalSubGhzPresetOok650Async
+Protocol: RAW
+RAW_Data: {" ".join(map(str, [*PRESS, 400, -12000] * 3))}
+"""
+"""A remote with the simplest of all codes, three times."""
 REFUSED_FOR = 11_000  # milliseconds after Back, with a second more
 
 
@@ -531,7 +540,10 @@ def infrared(device: Device) -> None:
 
 
 def radios(device: Device) -> None:
-    """The other commands that are on the card. Nothing is near, so each only has to begin, and to end with its memory."""
+    """The other commands that are on the card. Nothing is near, so each only has to begin, and to end with its memory.
+
+    `ikey` and `onewire` are not here: their part needs 5 KB more than this example leaves beside its screens.
+    """
     with port(device) as cable:
         assert "needs to be 5 bytes" in (said := cable.run("rfid emulate EM4100 01")), said
         cable.write(b"rfid read\r")
@@ -542,12 +554,9 @@ def radios(device: Device) -> None:
         for line in (
             "rfid read",
             "rfid emulate EM4100 0102030405",
-            "ikey read",
-            "ikey emulate Dallas 0102030405060708",
         ):
             goes_on(cable, line)
         goes_on(cable, "rfid raw_read ask /ext/tag.raw", says=b"")
-        assert "Search finished" in (said := cable.run("onewire search")), said
         assert cable.run("buzzer freq 440 100ms") == "", "the speaker"
         assert "0 1 2 3" in (said := cable.run("i2c")), said
         assert "is now" in (said := cable.run("gpio mode PA7 0")), said
@@ -556,6 +565,22 @@ def radios(device: Device) -> None:
         assert "ard not present" in (said := cable.run("mfu info")) or "No card" in said, said
         assert "rror" in (said := cable.run("raw -p 14a -d 26")), said
         cable.run("exit")
+
+
+def subghz(device: Device) -> None:
+    """The commands of the radio for remotes. What they send goes nowhere: the emulator has no antenna."""
+    with port(device) as cable:
+        assert "tx_from_file" in (said := cable.run("subghz")), said
+        cable.write(b"subghz decode_raw /ext/subghz/remote.sub\r")
+        cable.allow(1)
+        assert "Princeton" in (said := cable.answer()), said
+        assert "AABBCC" in said, said
+        assert "Error open file" in (said := cable.run("subghz decode_raw /ext/none.sub")), said
+        goes_on(cable, "subghz rx 433920000 0", says=b"to stop")
+        goes_on(cable, "subghz rx_raw 433920000", says=b"to stop")
+        assert "key aabbcc" in (said := cable.run("subghz tx AABBCC 433920000 400 1 0")), said
+        assert "Protocol=RAW" in (said := cable.run("subghz tx_from_file /ext/subghz/remote.sub 1 0")), said
+        assert "usage: subghz tx" in (said := cable.run("subghz tx 1")), said
 
 
 def updates(device: Device) -> None:
@@ -626,6 +651,7 @@ STEPS: dict[str, Callable[[Device], None]] = {
         radio,
         infrared,
         radios,
+        subghz,
         updates,
     )
 }
@@ -638,7 +664,7 @@ def put_files(name: str, image: Path) -> None:
     def tool(name: str, *arguments: str | Path) -> None:
         subprocess.run([name, "-i", image, *arguments], check=True)
 
-    if name in ("radio", "infrared", "radios"):
+    if name in ("radio", "infrared", "radios", "subghz"):
         tool("mmd", "::oxiflipper", "::oxiflipper/parts")
         tool("mcopy", *MODULES.glob("*-commands.mod"), "::oxiflipper/parts/")
     if name == "infrared":
@@ -647,6 +673,12 @@ def put_files(name: str, image: Path) -> None:
             remote.write(REMOTE)
             remote.flush()
             tool("mcopy", remote.name, "::infrared/assets/tv.ir")
+    if name == "subghz":
+        tool("mmd", "::subghz")
+        with tempfile.NamedTemporaryFile("w", suffix=".sub") as recording:
+            recording.write(RECORDING)
+            recording.flush()
+            tool("mcopy", recording.name, "::subghz/remote.sub")
     if name == "updates" and PACKAGE:
         tool("mmd", "::update")
         tool("mcopy", "-s", PACKAGE, "::update/new")

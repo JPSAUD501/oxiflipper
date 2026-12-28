@@ -6,9 +6,10 @@
 use core::future::Future;
 
 use oxiflipper_operations::{
-    BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, PinsDrivers, RfidDrivers, serve_bluetooth,
-    serve_buzzer, serve_contacts, serve_infrared, serve_infrared_files, serve_infrared_universal, serve_nfc,
-    serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes,
+    BuzzerDrivers, Calls, ContactsDrivers, InfraredDrivers, NfcDrivers, PinsDrivers, RfidDrivers, SubGhzDrivers,
+    serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared, serve_infrared_files, serve_infrared_universal,
+    serve_nfc, serve_nfc_pages, serve_nfc_scan, serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw,
+    serve_rfid_writes, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends,
 };
 use oxiflipper_ui::Ending;
 
@@ -33,6 +34,9 @@ pub trait Serves: Family + Sized {
 }
 
 /// The time that commands are there, for one line of the person or only to read it.
+///
+/// It is as [`Job`](crate::entry::Job) in its place.
+#[repr(align(8))]
 pub struct Visit<'v, F: Family> {
     pub calls: &'v Calls,
     pub drivers: F::Drivers<'v>,
@@ -73,6 +77,11 @@ families! {
     RfidActs, "rfid-act-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_acts;
     RfidRaw, "rfid-raw-commands.mod", for<'d> Option<RfidDrivers<'d>>, serve_rfid_raw;
     Ibutton, "ibutton-commands.mod", for<'d> Option<ContactsDrivers<'d, &'d mut (dyn KeyPins + 'd)>>, serve_contacts;
+    Subghz, "subghz-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz;
+    SubghzSends, "subghz-send-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_sends;
+    SubghzFiles, "subghz-file-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_files;
+    SubghzChat, "subghz-chat-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_chat;
+    SubghzKeys, "subghz-key-commands.mod", for<'d> Option<SubGhzDrivers<'d>>, serve_subghz_keys;
     Nfc, "nfc-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc;
     NfcScan, "nfc-scan-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc_scan;
     NfcPages, "nfc-pages-commands.mod", for<'d> Option<NfcDrivers<'d, Lent<'d>>>, serve_nfc_pages;

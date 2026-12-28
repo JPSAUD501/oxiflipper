@@ -12,6 +12,9 @@ use embassy_futures::{
     join::join_array,
     select::{Either, select},
 };
+use oxiflipper_app::Needs;
+use oxiflipper_app_air::Parts;
+use oxiflipper_cc1101::Law;
 use oxiflipper_firmware_modules::{
     Lent, LentTests,
     commands::{self as modules, Serves, Visit},
@@ -19,9 +22,10 @@ use oxiflipper_firmware_modules::{
 use oxiflipper_modules::Refusal;
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Calls, ContactsDrivers, Family, InfraredDrivers, InfraredLight, Light, NfcDrivers,
-    PinsDrivers, RfidDrivers, Wanted,
+    PinsDrivers, RfidDrivers, SubGhzDrivers, Wanted,
 };
-use oxiflipper_ports::Pool;
+use oxiflipper_parts::identity::Identity;
+use oxiflipper_ports::{Air, Antenna as From, Card, Pool};
 use oxiflipper_storage::Error;
 use oxiflipper_whole::Kind;
 
@@ -29,17 +33,20 @@ use crate::{
     arena::{Arena, Block},
     card::Keeper,
     loader::Loaded,
-    platform::{ending, rooms::OnCard},
+    platform::{ending, guise, rooms::OnCard},
     ports::{
         antenna::Antenna,
+        app_air::{Choices, ForApps},
         buzzer::Buzzer,
         clock::Ticking,
+        codes::Codes,
         coil::{self, RfidCoil},
         contact::IButton,
         ear::InfraredEar,
         emitter::{self, Lamp, ModulePin},
         files::{self, OwnDesk},
         key_pins::KeyPins,
+        makers::Makers,
         near,
         pins::Kept,
         power::Given,
@@ -75,6 +82,10 @@ pub struct Drivers {
     pub desk: OwnDesk,
     pub random: &'static Pool,
     pub tester: Tester,
+    pub identity: &'static Identity,
+    /// Where the device may send, whatever asks.
+    pub law: &'static Law,
+    pub choices: &'static dyn Fn() -> Choices,
 }
 
 /// Where their code comes from.
@@ -132,8 +143,13 @@ async fn bring((code, drivers): (Code, &mut Drivers), wanted: Wanted) -> Absent 
             Family::Buzzer => buzzer(code, drivers, wanted).await,
             Family::Pins => pins(code, wanted).await,
             Family::Bluetooth => bluetooth(code, drivers).await,
-            // In one part each they are far larger than the memory for it.
-            Family::Subghz | Family::NfcFiles => Absent::NotYet,
+            Family::Subghz => subghz::<modules::Subghz>(code, drivers, wanted).await,
+            Family::SubghzSends => subghz::<modules::SubghzSends>(code, drivers, wanted).await,
+            Family::SubghzFiles => subghz::<modules::SubghzFiles>(code, drivers, wanted).await,
+            Family::SubghzChat => subghz::<modules::SubghzChat>(code, drivers, wanted).await,
+            Family::SubghzKeys => subghz::<modules::SubghzKeys>(code, drivers, wanted).await,
+            // In one part they are far larger than the memory for it.
+            Family::NfcFiles => Absent::NotYet,
         }
     };
     match select(ending::begun(), serves).await {
@@ -298,6 +314,52 @@ where
     let near = &mut Lent(&mut antenna);
     let (card, random) = (drivers.desk.card(), drivers.random);
     code.serve::<F>(Some(NfcDrivers { card, near, random, clock: &Ticking, ticks: &Ticking })).await
+}
+
+async fn subghz<F>(code: Code, drivers: &mut Drivers, wanted: Wanted) -> Absent
+where
+    F: for<'d> modules::Family<Drivers<'d> = Option<SubGhzDrivers<'d>>> + Serves + 'static,
+{
+    if !wanted.begins {
+        return code.serve::<F>(None).await;
+    }
+    let Drivers { shared, desk, random, identity, law, choices, .. } = drivers;
+    let mut cipher = match wanted.family {
+        Family::SubghzKeys => match Makers::to_make(shared).await {
+            Some(cipher) => cipher,
+            None => return Absent::NoKey,
+        },
+        _ => Makers::to_read(shared).await,
+    };
+    let seen = guise::seen(identity);
+    let (card, random, name) = (desk.card(), *random, seen.name().unwrap_or("Flipper"));
+    let tools = SubGhzTools { card, cipher: &mut cipher, codes: &mut Codes::default(), random, name };
+    let Some(needs) = wanted.needs else { return tools.serve::<F>(code, None).await };
+    let from = if needs == Needs::SUBGHZ_OUTSIDE { From::Outside } else { From::Inside };
+    let Some(mut space) = code.rings::<SHORT>() else { return Absent::NoRoom };
+    let mut absent = Absent::Busy;
+    let mut parts = ForApps::new("Command line", shared, space.rings(), law, choices);
+    // Who needs the radio more gets it, and then this is over.
+    let _ = parts.radio(from, async |radio| absent = tools.serve::<F>(code, Some(radio)).await).await;
+    absent
+}
+
+struct SubGhzTools<'d> {
+    card: &'d dyn Card,
+    cipher: &'d mut Makers,
+    codes: &'d mut Codes,
+    random: &'d Pool,
+    name: &'d str,
+}
+
+impl<'d> SubGhzTools<'d> {
+    async fn serve<F>(self, code: Code, radio: Option<&'d mut (dyn Air + 'd)>) -> Absent
+    where
+        F: for<'a> modules::Family<Drivers<'a> = Option<SubGhzDrivers<'a>>> + Serves + 'static,
+    {
+        let Self { card, cipher, codes, random, name } = self;
+        code.serve::<F>(Some(SubGhzDrivers { card, radio, cipher, codes, random, clock: &Ticking, name })).await
+    }
 }
 
 async fn bluetooth(code: Code, drivers: &mut Drivers) -> Absent {

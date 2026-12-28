@@ -16,12 +16,12 @@ use oxiflipper_area_infrared::Light;
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_ears::Listener;
 use oxiflipper_operations::{
     Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, NfcDrivers,
     PinsDrivers, RfidDrivers, SubGhzDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared,
     serve_infrared_files, serve_infrared_universal, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan,
-    serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz,
+    serve_pins, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes, serve_subghz, serve_subghz_chat,
+    serve_subghz_files, serve_subghz_keys, serve_subghz_sends,
 };
 use oxiflipper_ports::{Clock, Desk, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
@@ -208,9 +208,9 @@ const HANDS: usize = 3;
 async fn bring(room: &Room) {
     let Room { calls, device, desks, .. } = room;
     let (card, clock, random) = (&desks[0], &device.clock, &device.random);
-    let (mut codes, mut ears) = (Engine::default(), Listener::default());
+    let mut codes = Engine::default();
     calls
-        .keep(async |Wanted { family, begins, .. }| -> Absent {
+        .keep(async |Wanted { family, needs, begins }| -> Absent {
             match family {
                 Family::Infrared | Family::InfraredUniversal | Family::InfraredFiles => {
                     let (mut ear, mut emitter) = (device.ear.clone(), device.emitter.clone());
@@ -230,19 +230,29 @@ async fn bring(room: &Room) {
                     let drivers = ContactsDrivers { card, contact: &mut contact, power: &mut power, clock };
                     serve_contacts(calls, begins.then_some(drivers)).await
                 }
-                Family::Subghz => {
+                Family::Subghz
+                | Family::SubghzSends
+                | Family::SubghzFiles
+                | Family::SubghzChat
+                | Family::SubghzKeys => {
+                    let mut radio = device.radio.clone();
                     let drivers = SubGhzDrivers {
                         card,
-                        radio: &mut device.radio.clone(),
-                        gps: &mut device.gps.clone(),
+                        radio: needs.map(|_| &mut radio as _),
                         cipher: &mut NoKeys,
                         codes: &mut codes,
-                        ears: &mut ears,
                         random,
                         clock,
                         name: "Lontra",
                     };
-                    serve_subghz(calls, begins.then_some(drivers)).await
+                    let drivers = begins.then_some(drivers);
+                    match family {
+                        Family::SubghzSends => serve_subghz_sends(calls, drivers).await,
+                        Family::SubghzFiles => serve_subghz_files(calls, drivers).await,
+                        Family::SubghzChat => serve_subghz_chat(calls, drivers).await,
+                        Family::SubghzKeys => serve_subghz_keys(calls, drivers).await,
+                        _ => serve_subghz(calls, drivers).await,
+                    }
                 }
                 Family::Pins => {
                     let drivers = PinsDrivers { wires: &mut device.header.wires.clone(), clock };

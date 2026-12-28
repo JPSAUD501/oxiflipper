@@ -61,7 +61,9 @@ pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared, serve_infrare
 pub use nfc::{NfcDrivers, serve_nfc, serve_nfc_files, serve_nfc_pages, serve_nfc_scan};
 pub use pins::{HeldPins, PinsDoor, PinsDrivers, serve_pins};
 pub use rfid::{RfidDrivers, serve_rfid, serve_rfid_acts, serve_rfid_raw, serve_rfid_writes};
-pub use subghz::{SubGhzDrivers, serve_subghz};
+pub use subghz::{
+    SubGhzDrivers, serve_subghz, serve_subghz_chat, serve_subghz_files, serve_subghz_keys, serve_subghz_sends,
+};
 pub use taking::Takes;
 pub use turns::{Host, Turns};
 

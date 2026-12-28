@@ -8,22 +8,23 @@ use core::task::Poll;
 
 use oxiflipper_app::Needs;
 use oxiflipper_area_subghz::{
-    Burst, Chosen, Fault, Found as Its, Gives, Held, How, Kind, Meaning, Modulation, Opened, Remembers, Sending,
-    Setting, Stream, Tools, Watching, What, Which, Work, Wrong, facts, work_commands,
+    Burst, Chosen, CommandJob, Fault, Found as Its, Gives, How, Kind, Meaning, Modulation, Opened, Sending, Setting,
+    Stream, Watching, What, Which, Work, Wrong, encrypts_for_command, facts, listens_for_command, looks_for_command,
+    sends_files_for_command, sends_for_command,
 };
 use oxiflipper_cc1101::Frequency;
 use oxiflipper_chat::{Chat, Trouble};
 use oxiflipper_console::Effect;
 use oxiflipper_design::Line;
 use oxiflipper_device::subghz::{
-    ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, Run,
-    SimpleKey, SubGhz, SubGhzCommands,
+    self as commands, ChatTrouble, Decoded, FileTrouble, Has, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain,
+    Pulse, Radio, Run, SimpleKey, SubGhz, SubGhzCommands,
 };
 use oxiflipper_ports::codes::{Cipher, Code, Codes, Extra, Fact, Key, Pace, Protocol};
-use oxiflipper_ports::{Antenna, Barred, Card, Clock, Copies, Files, Gps, Packets, Radio as Air, Random};
+use oxiflipper_ports::{Air, Antenna, Barred, Card, Clock, Copies, Files, Random};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
-use oxiflipper_ui::{Ending, Language, NewNames};
+use oxiflipper_ui::{Ending, Language, Permit};
 
 use crate::{
     Calls, Paper, Takes,
@@ -33,6 +34,8 @@ use crate::{
 };
 
 type Station<'s> = station::Station<'s, Task, Its>;
+type Doing<'s> = station::Doing<'s, Task, Its>;
+type Job<'j> = CommandJob<'j, Permit>;
 
 /// No screen has a chat, so that is no work of the area.
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
@@ -51,53 +54,104 @@ impl Does for Task {
 }
 
 /// What a job of these commands gets from the device.
-pub struct SubGhzDrivers<'d, R: Air + Packets> {
+pub struct SubGhzDrivers<'d> {
     pub card: &'d dyn Card,
-    pub radio: &'d mut R,
-    pub gps: &'d mut dyn Gps,
+    /// None for a command that needs none.
+    pub radio: Option<&'d mut dyn Air>,
     pub cipher: &'d mut dyn Cipher,
     pub codes: &'d mut dyn Codes,
-    pub ears: &'d mut dyn Remembers,
     pub random: &'d dyn Random,
     pub clock: &'d dyn Clock,
     /// How the device is called, for the others in a chat.
     pub name: &'d str,
 }
 
-/// The commands of the radio for remotes, for as long as this is there. Without drivers they only read a line.
-pub async fn serve_subghz<R: Air + Packets>(calls: &Calls, mut drivers: Option<SubGhzDrivers<'_, R>>) -> ! {
-    let mut held = Held::default();
-    let (station, chat) = (Station::new(&calls.turns), Chat::new());
-    let name = drivers.as_ref().map_or("", |drivers| drivers.name);
-    let does = async |doing: station::Doing<'_, Task, Its>| {
-        let Some(drivers) = &mut drivers else { return };
-        let SubGhzDrivers { card, radio, gps, cipher, codes, ears, random, clock, .. } = drivers;
-        let (files, clock) = (Files::new(*card), *clock);
-        match &doing.work {
-            Task::Area(work) => {
-                let tools = Tools {
-                    files,
-                    clock,
-                    radio: &mut **radio,
-                    gps: &mut **gps,
-                    cipher: &mut **cipher,
-                    codes: &mut **codes,
-                    ears: &mut **ears,
-                    random: *random,
-                    permit: doing.permit(),
-                    names: NewNames::START,
-                    change: &|| None,
-                };
-                let (stop, tell) = (doing.stop(), &doing.tell());
-                doing.go(clock, || async { ended(work_commands(work, tools, &mut held, stop, tell).await) }).await;
-            }
-            Task::Talk(talk) => {
-                let (permit, stop) = (doing.permit(), doing.stop());
-                doing.go(clock, || talk.run(&chat, &calls.turns, &mut **radio, permit, stop, clock)).await;
+/// Some of the commands, with the works of the area that they need.
+trait Works: Has {
+    async fn does(job: Job<'_>) -> Result<(), ProblemCode>;
+}
+
+macro_rules! works {
+    ($($commands:ident: $does:ident,)+) => {$(
+        impl Works for commands::$commands {
+            async fn does(job: Job<'_>) -> Result<(), ProblemCode> {
+                $does(job).await
             }
         }
+    )+};
+}
+
+works! {
+    Listens: listens_for_command,
+    Sends: sends_for_command,
+    SendsFiles: sends_files_for_command,
+    Encrypts: encrypts_for_command,
+    Talks: looks_for_command,
+}
+
+/// The commands that listen to remotes, for as long as this is there. Without drivers they only read a line.
+pub async fn serve_subghz(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::Listens>(calls, drivers).await
+}
+
+/// The same for those that send what is in no file.
+pub async fn serve_subghz_sends(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::Sends>(calls, drivers).await
+}
+
+/// The same for the one that sends a file.
+pub async fn serve_subghz_files(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::SendsFiles>(calls, drivers).await
+}
+
+/// The same for those that make a file with the keys of makers.
+pub async fn serve_subghz_keys(calls: &Calls, drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    serve::<commands::Encrypts>(calls, drivers).await
+}
+
+/// The same for the chat.
+pub async fn serve_subghz_chat(calls: &Calls, mut drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    let (station, chat) = (Station::new(&calls.turns), Chat::new());
+    let name = drivers.as_ref().map_or("", |drivers| drivers.name);
+    let does = async |doing: &Doing<'_>| {
+        let Some(drivers) = &mut drivers else { return };
+        let Task::Talk(talk) = &doing.work else { return drivers.do_area::<commands::Talks>(doing).await };
+        let (clock, stop, permit) = (drivers.clock, doing.stop(), doing.permit());
+        let Some(radio) = &mut drivers.radio else { return };
+        doing.go(clock, || talk.run(&chat, &calls.turns, &mut **radio, permit, stop, clock)).await;
     };
-    station.serve(calls, SubGhzCommands::new(SubGhzDoor::new(&station, &chat, name)), does).await
+    station.serve(calls, SubGhzCommands::<_, commands::Talks>::new(SubGhzDoor::new(&station, &chat, name)), does).await
+}
+
+async fn serve<W: Works>(calls: &Calls, mut drivers: Option<SubGhzDrivers<'_>>) -> ! {
+    let (station, chat) = (Station::new(&calls.turns), Chat::new());
+    let does = async |doing: &Doing<'_>| {
+        if let Some(drivers) = &mut drivers {
+            drivers.do_area::<W>(doing).await;
+        }
+    };
+    station.serve(calls, SubGhzCommands::<_, W>::new(SubGhzDoor::new(&station, &chat, "")), does).await
+}
+
+impl SubGhzDrivers<'_> {
+    /// Does what the area does.
+    async fn do_area<W: Works>(&mut self, doing: &Doing<'_>) {
+        let Task::Area(work) = &doing.work else { return };
+        let Self { card, radio, cipher, codes, random, clock, .. } = self;
+        let job = CommandJob {
+            work,
+            files: Files::new(*card),
+            clock: *clock,
+            radio: radio.as_mut().map(|radio| &mut **radio as &mut dyn oxiflipper_ports::Radio),
+            cipher: &mut **cipher,
+            codes: &mut **codes,
+            random: *random,
+            permit: doing.permit(),
+            stop: doing.stop(),
+            tell: &doing.tell(),
+        };
+        doing.go(*clock, || async { ended(W::does(job).await) }).await;
+    }
 }
 
 /// The radio for remotes, as the commands ask for it.
@@ -508,7 +562,7 @@ fn sign(found: Its) -> Option<Sign> {
     }
 }
 
-impl<S: SubGhz> Takes for SubGhzCommands<S> {
+impl<S: SubGhz, H: Has> Takes for SubGhzCommands<S, H> {
     fn needs(run: &Run) -> Option<Needs> {
         let radio = match run {
             Run::Usage { .. } | Run::DecodeFile { .. } | Run::Encrypt { .. } => return None,

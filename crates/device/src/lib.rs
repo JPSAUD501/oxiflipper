@@ -25,6 +25,19 @@
 #[cfg(test)]
 extern crate std;
 
+/// Waits for this, or gives nothing when it is not here. The compiler keeps the code of all that an `async` function waits
+/// for, whatever the condition around it says. In a plain function it does not.
+macro_rules! only {
+    ($is_here:expr, $work:expr) => {{
+        let mut work = core::pin::pin!($work);
+        core::future::poll_fn(|cx| {
+            use core::{future::Future as _, task::Poll};
+            if const { $is_here } { work.as_mut().poll(cx).map(Some) } else { Poll::Ready(None) }
+        })
+        .await
+    }};
+}
+
 mod about;
 mod commands;
 mod door;

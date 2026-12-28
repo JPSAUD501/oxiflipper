@@ -89,6 +89,7 @@ mod ports {
     pub mod ear;
     pub mod emitter;
     pub mod files;
+    pub mod makers;
     pub mod pins;
     pub mod radio;
 }
@@ -136,9 +137,10 @@ use board::Board;
 use cage::{Cage, Seat};
 use keys::Keys;
 use ports::{
-    app_air::{Asked, Choices, ForApps, MakersKey},
+    app_air::{Asked, Choices, ForApps},
     clock::Ticking,
     emitter::Lamp,
+    makers::MakersKey,
 };
 use radios::outside::Select;
 use report::Findings;

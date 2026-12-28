@@ -32,6 +32,10 @@ pub trait Part<const NUMBER: u8>: Works {
 }
 
 /// One work, and all that it is done with.
+///
+/// It takes part in its future with the alignment that all of that has. With less, the compiler puts the future together on
+/// the stack, as large as it is, and copies it from there to its place. A stack has no room for that.
+#[repr(align(8))]
 pub struct Job<'j, A: Works> {
     pub work: &'j A::Work,
     pub ports: A::Ports<'j>,
@@ -215,6 +219,7 @@ unsafe fn put<J, F: Future<Output = Ending> + 'static>(
     job: J,
     perform: fn(J) -> F,
 ) -> NonNull<Doing> {
+    const { assert!(align_of::<J>() >= align_of::<F>(), "it would go over the stack") };
     let place = place.cast::<F>();
     // SAFETY: the place is wide enough and nobody else's.
     unsafe { place.write(perform(job)) };

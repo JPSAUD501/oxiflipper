@@ -39,6 +39,14 @@ pub enum Family {
     RfidRaw,
     Ibutton,
     Subghz,
+    /// The commands of that area that send what is in no file.
+    SubghzSends,
+    /// The one that sends a file.
+    SubghzFiles,
+    /// The one that talks with others.
+    SubghzChat,
+    /// Those that make a file with the keys of makers.
+    SubghzKeys,
     Buzzer,
     Pins,
     Bluetooth,
@@ -77,6 +85,10 @@ impl Family {
             (Self::Rfid, _, Some("write")) => Self::RfidWrites,
             (Self::Rfid, _, Some("emulate")) => Self::RfidActs,
             (Self::Rfid, _, Some("raw_read" | "raw_emulate" | "raw_analyze")) => Self::RfidRaw,
+            (Self::Subghz, _, Some("tx" | "tx_carrier")) => Self::SubghzSends,
+            (Self::Subghz, _, Some("tx_from_file")) => Self::SubghzFiles,
+            (Self::Subghz, _, Some("chat")) => Self::SubghzChat,
+            (Self::Subghz, _, Some("encrypt_keeloq" | "encrypt_raw")) => Self::SubghzKeys,
             (Self::Nfc, "scanner", _) => Self::NfcScan,
             (Self::Nfc, "mfu", _) => Self::NfcPages,
             (Self::Nfc, "dump" | "emulate", _) => Self::NfcFiles,
@@ -106,6 +118,8 @@ pub enum Absent {
     NoRoom,
     /// This firmware has no file with it.
     NotYet,
+    /// The device never got the key that it asks for.
+    NoKey,
     /// Somebody else has the card, or took what the command had.
     Busy,
     /// The device turns off, or starts again.
@@ -127,6 +141,7 @@ impl Absent {
                 "\x1b[31mthere is no memory for this command now. Close what is open on the Flipper first\x1b[0m"
             }
             Self::NotYet => "\x1b[31mthis firmware cannot do that yet\x1b[0m",
+            Self::NoKey => "\x1b[31mthis Flipper does not have the key that these files are encrypted with\x1b[0m",
             Self::Busy => "\x1b[31msomething else on the Flipper has what this command needs. Try it again\x1b[0m",
             Self::Ends => "\x1b[31mthe Flipper is turning off\x1b[0m",
         }

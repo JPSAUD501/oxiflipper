@@ -569,7 +569,7 @@ pub struct PinsDrivers<'d> {
 /// themselves are with whoever [keeps](Turns::keep_pins) them.
 pub async fn serve_pins(calls: &Calls, mut drivers: Option<PinsDrivers<'_>>) -> ! {
     let station = Station::new(&calls.turns);
-    let does = async |doing: station::Doing<'_, Work, Its>| {
+    let does = async |doing: &station::Doing<'_, Work, Its>| {
         let Some(PinsDrivers { wires, clock }) = &mut drivers else { return };
         let (stop, tell) = (doing.stop(), &doing.tell());
         doing.go(*clock, || async { ended(look_for_chips(&mut **wires, *clock, stop, tell).await) }).await;

@@ -1,5 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
+use core::marker::PhantomData;
+
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Heard, Hears, List, Next, Page, Wrong};
 
 use crate::kept::{CTRL_C, Name, Text, is_stopped};
@@ -222,8 +224,57 @@ const REPEAT: u32 = 10;
 const TEXT: usize = 640;
 
 /// `subghz`.
-pub struct SubGhzCommands<S> {
+pub struct SubGhzCommands<S, H = All> {
     subghz: S,
+    has: PhantomData<H>,
+}
+
+/// Which of the words are there. What only the others do stays out of a program that has a part of them.
+pub trait Has {
+    /// `rx`, `rx_raw`, `rx_carrier` and `decode_raw`.
+    const LISTENS: bool = false;
+    /// `tx` and `tx_carrier`.
+    const SENDS: bool = false;
+    /// `tx_from_file`.
+    const SENDS_FILES: bool = false;
+    /// `chat`.
+    const TALKS: bool = false;
+    /// `encrypt_keeloq` and `encrypt_raw`.
+    const ENCRYPTS: bool = false;
+}
+
+pub struct All;
+impl Has for All {
+    const LISTENS: bool = true;
+    const SENDS: bool = true;
+    const SENDS_FILES: bool = true;
+    const TALKS: bool = true;
+    const ENCRYPTS: bool = true;
+}
+
+pub struct Listens;
+impl Has for Listens {
+    const LISTENS: bool = true;
+}
+
+pub struct Sends;
+impl Has for Sends {
+    const SENDS: bool = true;
+}
+
+pub struct SendsFiles;
+impl Has for SendsFiles {
+    const SENDS_FILES: bool = true;
+}
+
+pub struct Talks;
+impl Has for Talks {
+    const TALKS: bool = true;
+}
+
+pub struct Encrypts;
+impl Has for Encrypts {
+    const ENCRYPTS: bool = true;
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
@@ -295,9 +346,9 @@ pub enum Talk {
     Leaves,
 }
 
-impl<S: SubGhz> SubGhzCommands<S> {
+impl<S: SubGhz, H: Has> SubGhzCommands<S, H> {
     pub const fn new(subghz: S) -> Self {
-        Self { subghz }
+        Self { subghz, has: PhantomData }
     }
 
     /// Takes the radio, or says why it does not. What `sends` never does that with another radio than the one that was
@@ -523,6 +574,36 @@ impl<S: SubGhz> SubGhzCommands<S> {
         Next::Done
     }
 
+    async fn encrypt(&mut self, what: Plain, names: &str, iv: &[u8; 16], page: &mut Page<'_>) -> Next {
+        let mut names = Arguments::new(names);
+        let (from, to) = (names.word().unwrap_or_default(), names.word().unwrap_or_default());
+        match self.subghz.encrypt(what, from, to, iv).await {
+            Ok(()) => {}
+            Err(NotEncrypted::NotRead) => _ = page.text("Failed to load Keystore"),
+            Err(NotEncrypted::NotWritten) => _ = page.text("Failed to save Keystore"),
+        }
+        Next::Done
+    }
+
+    async fn chat(
+        &mut self,
+        radio: &mut Radio,
+        frequency: u32,
+        step: &mut Talk,
+        input: &mut Text<192>,
+        output: &mut Text<256>,
+        around: Around<'_, '_>,
+    ) -> Next {
+        if *step != Talk::Begins {
+            return self.talk(step, input, output, around.heard, around.now, around.page).await;
+        }
+        if !self.start_chat(radio, frequency, around.page).await {
+            return Next::Done;
+        }
+        *step = Talk::Joins;
+        Next::More
+    }
+
     async fn start_chat(&mut self, radio: &mut Radio, frequency: u32, page: &mut Page<'_>) -> bool {
         if !self.take(radio, frequency, true, page).await {
             return false;
@@ -715,7 +796,7 @@ fn device(arguments: &mut Arguments<'_>) -> Option<Radio> {
     }
 }
 
-impl<S: SubGhz> Commands for SubGhzCommands<S> {
+impl<S: SubGhz, H: Has> Commands for SubGhzCommands<S, H> {
     type Run = Run;
 
     const LIST: &'static List = &LIST;
@@ -807,47 +888,39 @@ impl<S: SubGhz> Commands for SubGhzCommands<S> {
     }
 
     async fn next(&mut self, run: &mut Run, around: Around<'_, '_>) -> Next {
-        match run {
+        let now = around.now;
+        let next = match run {
             Run::Usage { is_shown } => {
                 around.page.text(if *is_shown { DEBUG_USAGE } else { USAGE });
                 if *is_shown || !self.subghz.is_debug() {
                     return Next::Done;
                 }
                 *is_shown = true;
-                Next::More
+                return Next::More;
             }
             Run::Listen { radio, frequency, for_what, is_on, count } => {
-                self.listen(radio, *frequency, *for_what, is_on, count, around).await
+                only!(H::LISTENS, self.listen(radio, *frequency, *for_what, is_on, count, around))
             }
-            Run::DecodeFile { path, is_on, count } => self.decode_file(path.text(), is_on, count, around.page).await,
+            Run::DecodeFile { path, is_on, count } => {
+                only!(H::LISTENS, self.decode_file(path.text(), is_on, count, around.page))
+            }
             Run::SendKey { radio, frequency, key, is_on } => {
-                self.send_key(radio, *frequency, *key, is_on, around.now, around.page).await
+                only!(H::SENDS, self.send_key(radio, *frequency, *key, is_on, now, around.page))
             }
             Run::SendFile { path, repeat, radio, step } => {
-                self.send_file(path.text(), *repeat, *radio, step, around.now, around.page).await
+                only!(H::SENDS_FILES, self.send_file(path.text(), *repeat, *radio, step, now, around.page))
             }
-            Run::SendCarrier { frequency, is_on } => self.send_carrier(*frequency, is_on, around.page).await,
-            Run::Chat { radio, frequency, step: step @ Talk::Begins, .. } => {
-                if !self.start_chat(radio, *frequency, around.page).await {
-                    return Next::Done;
-                }
-                *step = Talk::Joins;
-                Next::More
+            Run::SendCarrier { frequency, is_on } => {
+                only!(H::SENDS, self.send_carrier(*frequency, is_on, around.page))
             }
-            Run::Chat { step, input, output, .. } => {
-                self.talk(step, input, output, around.heard, around.now, around.page).await
+            Run::Chat { radio, frequency, step, input, output } => {
+                only!(H::TALKS, self.chat(radio, *frequency, step, input, output, around))
             }
             Run::Encrypt { what, names, iv } => {
-                let mut names = Arguments::new(names.text());
-                let (from, to) = (names.word().unwrap_or_default(), names.word().unwrap_or_default());
-                match self.subghz.encrypt(*what, from, to, iv).await {
-                    Ok(()) => {}
-                    Err(NotEncrypted::NotRead) => _ = around.page.text("Failed to load Keystore"),
-                    Err(NotEncrypted::NotWritten) => _ = around.page.text("Failed to save Keystore"),
-                }
-                Next::Done
+                only!(H::ENCRYPTS, self.encrypt(*what, names.text(), iv, around.page))
             }
-        }
+        };
+        next.unwrap_or(Next::Done)
     }
 
     /// It can be dropped where it takes the radio or starts to send, so it ends all, whatever it knows of.

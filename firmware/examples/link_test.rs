@@ -44,7 +44,7 @@ use oxiflipper_parts::{
     identity::{Identity, Panel},
     keys::{BOUNCE, Contacts},
 };
-use oxiflipper_ports::{Answer, Ask, Card, Chosen, Desk, Images, Links, Path, Permit, Pool};
+use oxiflipper_ports::{Antenna, Chosen, Desk, Limits, Links, Permit, Pool};
 use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::Stamp;
@@ -117,6 +117,7 @@ mod platform {
     pub mod guise;
     pub mod link;
     pub mod plug;
+    pub mod region;
     pub mod roles;
     pub mod rooms;
     pub mod trash;
@@ -124,10 +125,12 @@ mod platform {
 #[path = "../src/ports"]
 mod ports {
     pub mod antenna;
+    pub mod app_air;
     pub mod battery;
     pub mod built;
     pub mod buzzer;
     pub mod clock;
+    pub mod codes;
     pub mod coil;
     pub mod contact;
     pub mod device;
@@ -137,9 +140,11 @@ mod ports {
     pub mod key_pins;
     pub mod links;
     pub mod machine;
+    pub mod makers;
     pub mod near;
     pub mod pins;
     pub mod power;
+    pub mod radio;
     pub mod random;
     pub mod store;
     pub mod tester;
@@ -204,11 +209,14 @@ use platform::{
     console::{Console, Doors, Memory},
     link::{Host, Sessions},
     plug,
+    region::Country,
     roles::Roles,
 };
 use ports::{
+    app_air::Choices,
     clock::Ticking,
     device::{Files, Own},
+    emitter::Lamp,
     files::{Desks, OwnDesk},
     links::Everybody,
     machine::{self, Machine},
@@ -217,6 +225,7 @@ use ports::{
     update::Updates,
     updating::{self, Updating},
 };
+use radios::outside::Select;
 use rooms::{Rooms, Shelves};
 use shared::Shared;
 
@@ -425,7 +434,22 @@ async fn begin(parts: Parts) {
     let code = platform::commands::Code { calls, shelves, arena, keeper };
     let random: &Pool = defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new()));
     tasks.spawn(defmt::unwrap!(ports::random::run(random, &shared.random)));
-    let drivers = platform::commands::Drivers { shared, store, desk: typed, random, tester: Tester::new(roles) };
+    let country: &Country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(identity.region)));
+    let drivers = platform::commands::Drivers {
+        shared,
+        store,
+        desk: typed,
+        random,
+        tester: Tester::new(roles),
+        identity,
+        law: country.law(),
+        choices: &|| Choices {
+            antenna: Antenna::Inside,
+            module: Select::Pin4 { has_amplifier: false },
+            lamp: Lamp::Inside,
+            limits: Limits::Region,
+        },
+    };
     tasks.spawn(defmt::unwrap!(platform::commands::run(code, drivers)));
     tasks.spawn(defmt::unwrap!(platform::commands::keep_pins(calls, shared)));
     let doors = Doors { own, files, updating, calls };

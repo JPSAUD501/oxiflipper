@@ -174,7 +174,7 @@ async fn serve<N: Near, H: Has>(
 ) -> ! {
     let station = Station::new(&calls.turns);
     let clock = drivers.as_ref().map(|drivers| drivers.clock);
-    let does = async |doing: station::Doing<'_, Nfc, Heard>| {
+    let does = async |doing: &station::Doing<'_, Nfc, Heard>| {
         let Some(NfcDrivers { card, near, random, clock, ticks }) = &mut drivers else { return };
         let (files, clock) = (Files::new(*card), *clock);
         let ports = Ports { files, near: &mut **near, clock, ticks: *ticks, random: *random };

@@ -34,7 +34,6 @@ oxiflipper-ultralight = { path = "../../protocols/ultralight" }
 
 [dev-dependencies]
 oxiflipper-catalog = { workspace = true, features = ["begun"] }
-oxiflipper-ears.workspace = true
 oxiflipper-golden.workspace = true
 oxiflipper-iso15693 = { path = "../../protocols/iso15693" }
 oxiflipper-pretend.workspace = true

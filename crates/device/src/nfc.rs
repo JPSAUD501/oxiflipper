@@ -1,10 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-use core::future::{Future as _, poll_fn};
 use core::marker::PhantomData;
-use core::pin::pin;
 use core::str::FromStr;
-use core::task::Poll;
 
 use oxiflipper_console::{Arguments, Around, Command, Commands, Effect, Hears, List, Next, Page, Wrong};
 
@@ -645,15 +642,6 @@ impl Has for Pages {
 pub struct WithFiles;
 impl Has for WithFiles {
     const FILES: bool = true;
-}
-
-/// Waits for this, or gives nothing when it is not here. The compiler keeps the code of all that an `async` function waits
-/// for, whatever the condition around it says. In a plain function it does not.
-macro_rules! only {
-    ($is_here:expr, $work:expr) => {{
-        let mut work = pin!($work);
-        poll_fn(|cx| if const { $is_here } { work.as_mut().poll(cx).map(Some) } else { Poll::Ready(None) }).await
-    }};
 }
 
 #[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]

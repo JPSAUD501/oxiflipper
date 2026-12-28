@@ -29,10 +29,10 @@ pub struct ContactsDrivers<'d, C: Contact> {
 pub async fn serve_contacts<C: Contact>(calls: &Calls, mut drivers: Option<ContactsDrivers<'_, C>>) -> ! {
     let mut shelf = Shelf::default();
     let station = Station::new(&calls.turns);
-    let does = async |doing: Doing<'_>| {
+    let does = async |doing: &Doing<'_>| {
         let Some(ContactsDrivers { card, contact, power, clock }) = &mut drivers else { return };
         let bench = Bench { contact: &mut **contact, files: Files::new(*card), clock: *clock, shelf: &mut shelf };
-        do_job(&doing, bench, &mut **power, *clock).await;
+        do_job(doing, bench, &mut **power, *clock).await;
     };
     station.serve(calls, ContactCommands::new(ContactsDoor::new(&station)), does).await
 }
