@@ -203,19 +203,25 @@ fn the_card_counts_when_another_firmware_wrote_it() {
 
 #[test]
 fn files_of_older_versions_are_taken_and_moved() {
-    let device = Device::new();
     // The first version had no keys.
     let devices = [5; 200];
     let sum = devices.iter().fold(0, |sum: u8, byte| sum.wrapping_add(*byte));
-    device.card.put(".config/bt.keys", &[&[0x18, 0, sum, 0, 0, 0, 0, 0], &devices[..]].concat());
-    with_shelf(&device, async |shelf, sheet| {
-        assert_eq!(shelf.open(Book::Phones, true, sheet).await, (Some(RootKeys::OF_EVERYONE), None));
-        assert_eq!((sheet[START], sheet[START + 199], sheet[START + 200]), (5, 5, 0));
-        shelf.write(Book::Phones).await.expect("a card");
-    });
-    assert_eq!(device.card.file(".config/bt.keys"), None);
-    let moved = device.card.file(HERE).expect("it is in the new place");
-    assert_eq!(Pairings::read(&moved).expect("a file").keys, RootKeys::OF_EVERYONE);
+    let file = [&[0x18, 0, sum, 0, 0, 0, 0, 0], &devices[..]].concat();
+    for (book, old, new) in [
+        (Book::Phones, ".config/bt.keys", HERE),
+        (Book::Remote, "apps/Tools/.bt_hid.keys", "apps_data/hid_ble/.bt_hid.keys"),
+    ] {
+        let device = Device::new();
+        device.card.put(old, &file);
+        with_shelf(&device, async |shelf, sheet| {
+            assert_eq!(shelf.open(book, true, sheet).await, (Some(RootKeys::OF_EVERYONE), None));
+            assert_eq!((sheet[START], sheet[START + 199], sheet[START + 200]), (5, 5, 0));
+            shelf.write(book).await.expect("a card");
+        });
+        assert_eq!(device.card.file(old), None);
+        let moved = device.card.file(new).expect("it is in the new place");
+        assert_eq!(Pairings::read(&moved).expect("a file").keys, RootKeys::OF_EVERYONE);
+    }
 }
 
 #[test]
