@@ -6,9 +6,15 @@ use core::cell::Cell;
 
 use oxiflipper_app::Tell;
 use oxiflipper_design::Line;
-use oxiflipper_ports::{Clock, HeldPins, Permit, Pin, Pins, Power, Pull, Sender, Supply};
+use oxiflipper_infrared::Signal;
+use oxiflipper_ports::{Clock, Drives, Fault, HeldPins, Permit, Pin, Pins, Power, Pull, Sender, Supply, Taken, Unsent};
+use oxiflipper_signal::Repeat;
 
-use crate::{Found, Reason, jobs::Result, work::Through};
+use crate::{
+    Found, Reason,
+    jobs::{Failure, Result},
+    work::Through,
+};
 
 /// What the emitter lights.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
@@ -38,11 +44,13 @@ pub(crate) struct Unlit<'p> {
 
 /// It can send until this is dropped.
 pub(crate) struct Lit<'p> {
-    pub sender: Sender<'p>,
+    sender: Sender<'p>,
     light: &'p Cell<Light>,
     pin: Option<HeldPins<'p>>,
-    /// Only when it was off before: what the person turned on stays on.
+    /// There is none for a light that needs no 5 V.
     power: Option<&'p mut dyn Power>,
+    /// Only when they were off before: what the person turned on stays on.
+    turns_off: bool,
 }
 
 impl<'p> Unlit<'p> {
@@ -52,29 +60,74 @@ impl<'p> Unlit<'p> {
             Through::Inside => (None, false),
             Through::Pin2 { is_powered, takes_over } => match HeldPins::take(pins, Pin::A7.bit(), takes_over) {
                 Ok(pin) => (Some(pin), is_powered),
-                Err(taken) => {
-                    tell.fact(Found::HeldBy(Line::of(taken.by.as_str()))).await;
-                    return Err(Reason::PinInUse.into());
-                }
+                Err(taken) => return Err(held_by(taken, tell).await),
             },
             Through::Automatic => (find(pins, clock, tell).await, true),
         };
-        let mut lit = Lit { sender, light, pin, power: None };
-        if lit.pin.is_some() {
+        let mut lit = Lit { sender, light, pin, power: None, turns_off: false };
+        if let Some(pin) = &mut lit.pin {
             light.set(Light::Module);
-            if is_powered && power.supply() != Supply::On {
-                lit.power.insert(power).turn_on(permit).await.map_err(Reason::NoPower)?;
+            // The module stays dark until a signal begins.
+            pin.drive(Pin::A7, Drives::Low, permit);
+            if is_powered {
+                lit.turns_off = power.supply() != Supply::On;
+                let power = lit.power.insert(power);
+                if lit.turns_off {
+                    power.turn_on(permit).await.map_err(Reason::NoPower)?;
+                }
             }
         }
         Ok(lit)
     }
 }
 
+impl Lit<'_> {
+    /// Sends it once, and then as often as it is wanted.
+    pub async fn play(
+        &mut self,
+        signal: &Signal<'_>,
+        is_toggled: bool,
+        mut is_wanted: impl FnMut() -> bool,
+        tell: &Tell<'_, Found>,
+    ) -> Result<()> {
+        let Self { sender, pin, power, .. } = self;
+        let mut codes = Repeat::new(signal.play(is_toggled), signal.least_sends(), || {
+            is_wanted() && fault(power.as_deref()).is_none()
+        });
+        let sent = sender.play(signal.carrier(), &mut codes).await;
+        if let Some(fault) = fault(power.as_deref()) {
+            return Err(Reason::NoPower(fault).into());
+        }
+        match sent {
+            Ok(()) => Ok(()),
+            Err(Unsent::Stopped) => Err(Failure::Stopped),
+            Err(Unsent::Late) => match pin.as_ref().and_then(HeldPins::lost) {
+                Some(taken) => Err(held_by(taken, tell).await),
+                None => Err(Reason::Late.into()),
+            },
+            Err(Unsent::Source(never)) => match never {},
+        }
+    }
+}
+
+/// Why the 5 V went away.
+fn fault(power: Option<&dyn Power>) -> Option<Fault> {
+    match power?.supply() {
+        Supply::Failed(fault) => Some(fault),
+        Supply::Off | Supply::Comes | Supply::On => None,
+    }
+}
+
+async fn held_by(taken: Taken, tell: &Tell<'_, Found>) -> Failure {
+    tell.fact(Found::HeldBy(Line::of(taken.by.as_str()))).await;
+    Reason::PinInUse.into()
+}
+
 impl Drop for Lit<'_> {
     fn drop(&mut self) {
         self.light.set(Light::Inside);
         self.pin = None;
-        if let Some(power) = &mut self.power {
+        if let Some(power) = self.power.as_mut().filter(|_| self.turns_off) {
             power.turn_off();
         }
     }

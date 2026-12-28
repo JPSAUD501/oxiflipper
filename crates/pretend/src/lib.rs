@@ -98,13 +98,17 @@ pub struct Device {
 
 impl Device {
     pub fn new() -> Self {
-        let (clock, card, ear) = (Clock::new(), Card::new(), Ear::new());
+        let (clock, card, lane) = (Clock::new(), Card::new(), air::Lane::default());
+        let ear = Ear::new(lane.clone());
         Self {
             parts: Parts::new(card.clone()),
             card,
             contacts: Contacts::new(ear.clone()),
             ear,
-            emitter: Emitter::new(clock.clone()),
+            // What the timer behind the infrared light can make.
+            emitter: Emitter::new(clock.clone(), lane, |carrier| {
+                (10_000..=1_000_000).contains(&carrier.frequency) && (1..=1_000_000).contains(&carrier.duty)
+            }),
             coil: Coil::new(clock.clone()),
             computer: Computer::new(clock.clone()),
             keyboard: Keyboard::new(clock.clone()),

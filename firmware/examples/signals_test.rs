@@ -18,6 +18,7 @@ use core::{
     cell::Cell,
     convert::Infallible,
     fmt::{self, Write},
+    future::poll_fn,
     ops::Deref,
     sync::atomic::{AtomicBool, AtomicI32, AtomicU8, AtomicU32, Ordering::Relaxed},
 };
@@ -33,7 +34,6 @@ use embassy_stm32::{
     interrupt,
     interrupt::InterruptExt,
     pac,
-    peripherals::PA7,
     spi::{Config, Spi},
 };
 use embassy_sync::{
@@ -51,8 +51,8 @@ use oxiflipper_ibutton::{self as touch, Dallas, Host, Job, LARGEST, Memory, Mode
 use oxiflipper_infrared::{Decoder, Found};
 use oxiflipper_parts::{identity::Panel, keys::Contacts};
 use oxiflipper_ports::{
-    self as port, Blanking, Contact as _, Late, Listening, Loading, Permit, Reading, Sender, Stop, Unsent,
-    codes::SILENCE as BETWEEN_CODES, contact::Pull,
+    self as port, Blanking, Contact as _, Late, Listening, Loading, Permit, Pin, Pins as _, Reading, Sender, Stop,
+    Unsent, codes::SILENCE as BETWEEN_CODES, contact::Pull,
 };
 use oxiflipper_rfid::{Card, Demodulation, Progress, Protocol, Reader, Writing};
 use oxiflipper_signal::{Carrier, Decoder as _, Encoder, Level, Pulse, Repeat, Source};
@@ -97,6 +97,7 @@ mod ports {
     pub mod contact;
     pub mod ear;
     pub mod emitter;
+    pub mod pins;
 }
 #[path = "../src/power.rs"]
 mod power;
@@ -133,10 +134,7 @@ mod watch;
 
 use bench::Bench;
 use board::Board;
-use header::{
-    five_volts,
-    owner::{Ask, Parts},
-};
+use header::five_volts;
 use interrupts::Interrupts;
 use keys::Keys;
 use ports::{
@@ -144,6 +142,7 @@ use ports::{
     contact::IButton,
     ear::InfraredEar,
     emitter::{InfraredLight, Lamp},
+    pins::{Kept, Shining},
 };
 use shared::{DisplayAndCard, Shared};
 use signals::{Dma, Ear, Lane, Rings, ibutton, infrared, subghz};
@@ -834,7 +833,7 @@ impl Source for Watched {
 
 /// Says whether all went out, how far the source was ahead at most, without the pulse that it was at, and how long a picture
 /// kept it waiting at most. Both are in microseconds.
-async fn send(light: &mut InfraredLight<'_>, permit: &Pressed, carrier: Carrier, pulses: Pulses) {
+async fn send(light: &mut InfraredLight<'_, '_>, permit: &Pressed, carrier: Carrier, pulses: Pulses) {
     let mut source = Watched::new(pulses);
     let sent = Sender::new(light, permit, &Stop::new()).play(carrier, &mut source).await;
     say(format_args!("{} {} {}\n", sent.is_ok(), source.furthest, REPORT.longest.load(Relaxed)));
@@ -842,8 +841,8 @@ async fn send(light: &mut InfraredLight<'_>, permit: &Pressed, carrier: Carrier,
 }
 
 macro_rules! light {
-    ($bench:expr, $a7:expr, $lane:expr, $lamp:expr) => {
-        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, $a7, $lane, $lamp)
+    ($bench:expr, $pins:expr, $lane:expr, $lamp:expr) => {
+        InfraredLight::new($bench.timer_1.reborrow(), &mut $bench.infrared_out, $pins, $lane, $lamp)
     };
 }
 
@@ -851,14 +850,13 @@ const USUAL: Carrier = Carrier { frequency: 38_000, duty: 330_000 };
 
 /// From the slowest carrier to the fastest, with pulses as short as any code has.
 async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
-    let ask = Ask::new("infrared", Parts::pin(oxiflipper_header::Pin::A7));
-    let loan = defmt::unwrap!(defmt::unwrap!(ask.lend().ok()).await.ok());
-    let mut a7 = defmt::unwrap!(loan.lend::<PA7>());
+    let pins = Kept::new("infrared", None);
+    defmt::unwrap!((&mut &pins).take(Pin::A7.bit(), false).ok());
     let lane = Lane::new(dma!(bench, rings));
     let lamp = Cell::new(Lamp::Inside);
     {
         let which = || lamp.get();
-        let mut light = light!(bench, Some(a7.pin()), &lane, &which);
+        let mut light = light!(bench, &pins, &lane, &which);
         for (frequency, duty) in [(10_000, 500_000), (38_000, 330_000), (56_000, 330_000), (1_000_000, 500_000)] {
             send(&mut light, &pressed().await, Carrier { frequency, duty }, Pulses::new(1000, 100, 900)).await;
         }
@@ -869,7 +867,9 @@ async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
         send(&mut light, &pressed().await, Carrier { frequency: 9_999, ..USUAL }, Pulses::new(100, 100, 900)).await;
     }
     OK.wait().await;
-    judge(!infrared::has_module(a7.pin()).await);
+    let mut module = poll_fn(|cx| pins.poll_light(cx)).await;
+    let a7 = defmt::unwrap!(module.as_mut().and_then(Shining::pin));
+    judge(!infrared::has_module(a7).await);
 }
 
 /// What a person does who teaches the device a remote and tries it: with pictures that take as long as nearly none, and
@@ -877,7 +877,8 @@ async fn send_infrared(bench: &mut Bench, rings: &mut Rings<'static>) {
 async fn learn_and_send(bench: &mut Bench, rings: &mut Rings<'static>) {
     let lane = Lane::new(dma!(bench, rings));
     let mut ear = InfraredEar::new(bench.timer_2.reborrow(), bench.infrared_in.reborrow(), &lane);
-    let mut light = light!(bench, None, &lane, &|| Lamp::Inside);
+    let pins = Kept::new("infrared", None);
+    let mut light = light!(bench, &pins, &lane, &|| Lamp::Inside);
     for letters in [900, PAGE.len()] {
         LETTERS.store(letters as u32, Relaxed);
         REPORT.longest.store(0, Relaxed);
@@ -1194,7 +1195,8 @@ async fn stop_halfway(bench: &mut Bench, rings: &mut Rings<'static>, large: &mut
         let was_dropped = match part {
             0 => {
                 let lane = Lane::new(dma!(bench, rings));
-                let mut light = light!(bench, None, &lane, &|| Lamp::Inside);
+                let pins = Kept::new("infrared", None);
+                let mut light = light!(bench, &pins, &lane, &|| Lamp::Inside);
                 is_dropped(Sender::new(&mut light, &Pressed, &Stop::new()).play(USUAL, &mut { MANY }), stop).await
             }
             1 => {

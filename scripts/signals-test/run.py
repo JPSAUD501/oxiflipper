@@ -185,9 +185,11 @@ class Turn:
 
 
 class Signals(Trial):
-    def __init__(self, firmware: Path, emulator: Path):
+    MARK, REPORT = MARK, Report
+
+    def __init__(self, firmware: Path, emulator: Path, **given: object):
         # A cable has 5 V of its own, so nobody would see them go off.
-        super().__init__(firmware, emulator, "--unplugged")
+        super().__init__(firmware, emulator, "--unplugged", **given)
         self.right = True
         self.trace = Path(os.environ["OXIFLIPPER_TIMER_TRACE"])
 
@@ -197,12 +199,12 @@ class Signals(Trial):
     def until(self, is_so: Callable[[Report], bool], what: str) -> Report:
         end = time.monotonic() + PATIENCE
         while time.monotonic() < end:
-            memory = self.after(MARK)
-            if memory and is_so(report := Report(memory)):
+            memory = self.after(self.MARK)
+            if memory and is_so(report := self.REPORT(memory)):
                 return report
             time.sleep(0.01)
         self.check()
-        last = Report(self.after(MARK))
+        last = self.REPORT(self.after(self.MARK))
         raise Stuck(f"{what} did not come, by {last.words}, after {last.said(max(0, last.said_length - 200))!r}")
 
     def check(self) -> None:

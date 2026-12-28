@@ -311,9 +311,9 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     let kept = format!("/ext/subghz/Autosave/{kept}");
     assert_eq!(stage.does(send(&kept, How::Times(1))), (Ok(()), vec![Found::Sent(1)]));
     let plays = room.device.radio.emitter.plays();
-    // The last two are both silence, and are one now.
-    let (sent, last) = (&plays[0].pulses, pulses.len() - 2);
-    assert_eq!((sent.len(), &sent[..last]), (last + 1, &pulses[..last]));
+    let sent = &plays[0].pulses;
+    // The last two are both silence, and nothing ended it.
+    assert_eq!(*sent, pulses[..pulses.len() - 2]);
 
     // Back stops it wherever it is.
     stage.start(send(&kept, How::Times(1)));
@@ -328,7 +328,7 @@ fn a_recording_is_whole_when_it_is_stopped_and_none_is_lost_to_the_next() {
     assert!(!cut.is_empty() && cut.len() < sent.len(), "{} of {}", cut.len(), sent.len());
 
     // It begins again while the key is down, and the last one goes to its end.
-    let length = pulses.iter().map(|pulse| u64::from(pulse.length())).sum::<u64>() / 1_000;
+    let length = sent.iter().map(|pulse| u64::from(pulse.length())).sum::<u64>() / 1_000;
     stage.start(send(&kept, How::Held));
     stage.run_for(length * 5 / 2);
     assert!(room.jobs.change(1, send(&kept, How::Times(1))));
