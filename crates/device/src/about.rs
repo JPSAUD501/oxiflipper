@@ -100,7 +100,7 @@ impl<D: Device, C: Card> Commands for AboutCommands<D, C> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, _: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, _: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(Run { line: 0 })
     }
 

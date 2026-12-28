@@ -6,18 +6,21 @@ use core::pin::pin;
 use core::task::Poll;
 
 use oxiflipper_app::Needs;
-use oxiflipper_area_ibutton::{Bench, End, Found as Its, New, What, Which, Work};
+use oxiflipper_area_ibutton::{Bench, End, Found as Its, New, Shelf, What, Which, Work};
 use oxiflipper_console::Effect;
 use oxiflipper_device::contacts::{self, ContactCommands, Contacts, KeyKind, NotWritten, Run};
 use oxiflipper_ibutton::{Cyfral, Dallas, Key, Metakom, Model, Protocol, Rom};
-use oxiflipper_ports::{Clock, Contact, Permit, Power, Supply};
+use oxiflipper_ports::{Card, Clock, Contact, Files, Permit, Power, Supply};
 use oxiflipper_ui::{Ending, Told};
 
-use crate::{Doing, Found, Station, Takes, station::Came};
+use crate::{
+    Calls, Takes,
+    station::{self, Came},
+};
 
 /// What a command prints of what the job finds.
 #[derive(Clone, Copy)]
-pub(crate) enum Touched {
+enum Touched {
     /// It was read.
     Key(Key),
     /// It is on the bus.
@@ -25,15 +28,38 @@ pub(crate) enum Touched {
     Ended(End),
 }
 
+type Station<'s> = station::Station<'s, Work, Touched>;
+type Doing<'s> = station::Doing<'s, Work, Touched>;
+
+/// What a job of these commands gets from the device.
+pub struct ContactsDrivers<'d, C: Contact> {
+    pub card: &'d dyn Card,
+    pub contact: &'d mut C,
+    pub power: &'d mut dyn Power,
+    pub clock: &'d dyn Clock,
+}
+
+/// The commands of the contacts for keys, for as long as this is there. Without drivers they only read a line.
+pub async fn serve_contacts<C: Contact>(calls: &Calls, mut drivers: Option<ContactsDrivers<'_, C>>) -> ! {
+    let mut shelf = Shelf::default();
+    let station = Station::new(&calls.turns);
+    let does = async |doing: Doing<'_>| {
+        let Some(ContactsDrivers { card, contact, power, clock }) = &mut drivers else { return };
+        let bench = Bench { contact: &mut **contact, files: Files::new(*card), clock: *clock, shelf: &mut shelf };
+        do_job(&doing, bench, &mut **power, *clock).await;
+    };
+    station.serve(calls, ContactCommands::new(ContactsDoor::new(&station)), does).await
+}
+
 /// The contacts for keys, as the commands ask for them.
-pub struct ContactsDoor<'s> {
-    station: &'s Station,
+struct ContactsDoor<'s> {
+    station: &'s Station<'s>,
     /// Done again until it did what was asked for.
     work: Option<Work>,
 }
 
 impl<'s> ContactsDoor<'s> {
-    pub const fn new(station: &'s Station) -> Self {
+    const fn new(station: &'s Station<'s>) -> Self {
         Self { station, work: None }
     }
 
@@ -47,8 +73,8 @@ impl<'s> ContactsDoor<'s> {
     fn look(&mut self) -> Option<Touched> {
         loop {
             match self.station.look()? {
-                Came::Fact(Found::Ibutton(touched)) => return Some(touched),
-                Came::Fact(_) | Came::Progress(_) => {}
+                Came::Fact(touched) => return Some(touched),
+                Came::Progress(_) => {}
                 Came::Over(Ending::Stopped) => return None,
                 Came::Over(_) => self.station.start(self.work.clone()?),
             }
@@ -91,7 +117,7 @@ impl Contacts for ContactsDoor<'_> {
     async fn found(&mut self) -> Option<[u8; 8]> {
         loop {
             match self.station.news().await {
-                Came::Fact(Found::Ibutton(Touched::There(rom))) => return Some(rom.0),
+                Came::Fact(Touched::There(rom)) => return Some(rom.0),
                 Came::Fact(_) | Came::Progress(_) => {}
                 Came::Over(ending) => {
                     self.station.failed(ending);
@@ -177,27 +203,27 @@ impl Drop for Powered<'_> {
 /// As many as a search tells at once, and one more.
 const WAITING: usize = 17;
 
-impl Doing<'_, Work> {
-    /// The area tells all that it finds at once, so it waits here for the command.
-    pub async fn run<C: Contact>(&self, mut bench: Bench<'_, C>, power: &mut dyn Power, clock: &dyn Clock) {
-        /// No area counts so far, so nothing of a screen is taken for ours.
-        const NO_OPENING: u32 = u32::MAX;
+/// The area tells all that it finds at once, so it waits here for the command.
+async fn do_job<C: Contact>(doing: &Doing<'_>, mut bench: Bench<'_, C>, power: &mut dyn Power, clock: &dyn Clock) {
+    /// No area counts so far, so nothing of a screen is taken for ours.
+    const NO_OPENING: u32 = u32::MAX;
 
-        self.go(clock, || async {
-            let _powered = match (&self.work, self.permit()) {
+    doing
+        .go(clock, || async {
+            let _powered = match (&doing.work, doing.permit()) {
                 (Work::Search { .. }, Some(permit)) => Some(Powered::turn_on(power, permit).await),
                 _ => None,
             };
-            let permit = self.permit().filter(|_| !matches!(self.work, Work::Search { .. }));
+            let permit = doing.permit().filter(|_| !matches!(doing.work, Work::Search { .. }));
             let waiting = Waiting::default();
             let mut say = |told| {
                 if let Told::Found(found) = told {
                     waiting.put(&found);
                 }
             };
-            let mut work = pin!(bench.run(&self.work, NO_OPENING, permit, self.stop(), &mut say));
+            let mut work = pin!(bench.run(&doing.work, NO_OPENING, permit, doing.stop(), &mut say));
             let mut ending = None;
-            let tell = self.tell::<Touched>();
+            let tell = doing.tell::<Touched>();
             let mut telling = pin!(async {
                 loop {
                     tell.fact(poll_fn(|_| waiting.take().map_or(Poll::Pending, Poll::Ready)).await).await;
@@ -219,7 +245,6 @@ impl Doing<'_, Work> {
             .await
         })
         .await;
-    }
 }
 
 /// What was found and is not told yet.

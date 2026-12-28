@@ -342,7 +342,7 @@ type Commands<'f> = (
     (
         ((AppCommands<Chip>, UpdateCommands<Chip>), (SecretCommands<Chip>, BuzzerCommands<Chip>)),
         (
-            ((PinCommands<Chip>, ContactCommands<Chip>), (RfidCommands<Chip>, InfraredCommands<Chip>)),
+            ((PinCommands<Chip, Chip>, ContactCommands<Chip>), (RfidCommands<Chip>, InfraredCommands<Chip>)),
             (BluetoothCommands<Chip>, (SubGhzCommands<Chip>, NfcCommands<Chip>)),
         ),
     ),
@@ -362,7 +362,7 @@ fn commands(files: Files<'_>) -> Commands<'_> {
             ),
             (
                 (
-                    (PinCommands::new(Chip), ContactCommands::new(Chip)),
+                    (PinCommands::new(Chip, Chip), ContactCommands::new(Chip)),
                     (RfidCommands::new(Chip), InfraredCommands::new(Chip)),
                 ),
                 (BluetoothCommands::new(Chip), (SubGhzCommands::new(Chip), NfcCommands::new(Chip))),

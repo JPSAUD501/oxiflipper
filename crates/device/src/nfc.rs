@@ -1157,7 +1157,7 @@ impl<N: Nfc> Commands for NfcCommands<N> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         if self.nfc.is_busy() {
             return Err(BUSY);
         }

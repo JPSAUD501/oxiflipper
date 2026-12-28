@@ -83,6 +83,8 @@ enum Now<R> {
         greeting: Greeting,
     },
     Types,
+    /// The arguments of this command are read, which can take a moment. They are still in the console.
+    Starts(&'static Command),
     /// Lists the commands, after the last one that is listed.
     Helps {
         last: &'static str,
@@ -186,9 +188,7 @@ impl<C: Commands> Shell<C> {
             self.console.drop_output();
             self.work(commands, now).await;
         }
-        while let Now::Types = self.now
-            && !self.heard.is_empty()
-        {
+        while self.has_line() {
             self.console.drop_output();
             self.work(commands, now).await;
             while let Now::Runs(run) = &self.now
@@ -212,6 +212,15 @@ impl<C: Commands> Shell<C> {
         self.heard.clear();
     }
 
+    /// Whether something that was sent is not begun yet.
+    fn has_line(&self) -> bool {
+        match self.now {
+            Now::Types => !self.heard.is_empty(),
+            Now::Starts(_) => true,
+            _ => false,
+        }
+    }
+
     async fn release(&mut self, commands: &mut C) {
         if self.kept.is_some() {
             commands.release().await;
@@ -232,7 +241,7 @@ impl<C: Commands> Shell<C> {
             }
             Now::Talks => return 0,
             Now::Greets { .. } | Now::Types | Now::Opens => return self.heard.put(bytes),
-            Now::Helps { .. } | Now::Asks { .. } => Hears::Stop,
+            Now::Starts(_) | Now::Helps { .. } | Now::Asks { .. } => Hears::Stop,
             Now::Runs(run) => C::hears(run),
         };
         if hears == Hears::All {
@@ -287,7 +296,7 @@ impl<C: Commands> Shell<C> {
     pub fn stop(&mut self, now: u64) {
         self.stopped_at = Some(now);
         self.is_releasing = true;
-        if let Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
+        if let Now::Starts(_) | Now::Helps { .. } | Now::Asks { .. } | Now::Runs(_) = self.now {
             (self.is_stopping, self.is_by_person) = (true, true);
             self.heard.clear();
         }
@@ -386,6 +395,10 @@ impl<C: Commands> Shell<C> {
                 None => *until = Some(now + SENT_WITHIN),
             },
             Now::Asks { .. } => return self.go_on_asking(now),
+            Now::Starts(command) => {
+                let command = *command;
+                self.go_on_starting(commands, command, now).await;
+            }
             Now::Runs(_) => return self.go_on(commands, now).await,
         }
         Work::Again
@@ -416,15 +429,12 @@ impl<C: Commands> Shell<C> {
         }
     }
 
-    /// Out of [`Shell::work`], so that the copies of the command that it makes are off the stack while one waits for the
-    /// card.
+    /// Out of [`Shell::work`], so that what it has on the stack is gone while a command waits for the card.
     #[inline(never)]
     fn start(&mut self, commands: &mut C, now: u64) {
-        let line = self.console.text();
-        let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
-        let mut arguments = Arguments::new(trim(rest));
+        let (name, mut arguments) = arguments_of(self.console.text());
         let Some(command) = self.console.find(Self::ALL, name) else {
-            let other = if self.console.within.is_none() { commands.other(name, trim(rest)) } else { None };
+            let other = if self.console.within.is_none() { commands.other(name, arguments.rest()) } else { None };
             return match other {
                 Some(run) => self.begin(run, now),
                 None => {
@@ -436,7 +446,7 @@ impl<C: Commands> Shell<C> {
         if command.is_alone && self.has_app {
             return self.done_with("this command cannot be run while an application is open");
         }
-        let run = match (command.name, command.opens) {
+        match (command.name, command.opens) {
             ("help" | "?", _) => {
                 let Some(name) = arguments.word() else {
                     self.now = Now::Helps { last: "" };
@@ -448,35 +458,40 @@ impl<C: Commands> Shell<C> {
                 for text in ["usage: ", command.name, " ", command.usage, "\r\n", command.about] {
                     self.console.say_text(text);
                 }
-                return self.done();
+                self.done();
             }
-            ("start_rpc_session", _) => {
-                self.now = Now::Opens;
-                return;
-            }
+            ("start_rpc_session", _) => self.now = Now::Opens,
             ("exit", None) if command.within == Some(EVERY) => {
                 self.console.within = None;
                 self.is_releasing = true;
-                return self.done();
+                self.done();
             }
-            _ => match commands.start(command, &mut arguments) {
-                Ok(run) => run,
-                Err(wrong) => {
-                    let left = arguments.rest().len();
-                    match wrong {
-                        Wrong::Argument(name, usage) => self.console.say_usage(name, usage, left),
-                        Wrong::Say(text) => self.console.say_text(text),
-                    }
-                    return self.done();
-                }
-            },
-        };
-        if let Some((inner, greeting)) = command.opens {
-            self.console.say_text(greeting);
-            self.console.within = Some(inner);
-            return self.done();
+            _ => self.now = Now::Starts(command),
         }
-        self.begin(run, now);
+    }
+
+    async fn go_on_starting(&mut self, commands: &mut C, command: &'static Command, now: u64) {
+        if self.is_stopping {
+            return self.done_early();
+        }
+        let mut arguments = arguments_of(self.console.text()).1;
+        // It stays so when this is dropped where it waits.
+        self.is_stopping = true;
+        let started = commands.start(command, &mut arguments).await;
+        self.is_stopping = false;
+        let left = arguments.rest().len();
+        match started {
+            Err(Wrong::Argument(name, usage)) => self.console.say_usage(name, usage, left),
+            Err(Wrong::Say(text)) => self.console.say_text(text),
+            Ok(run) => match command.opens {
+                Some((inner, greeting)) => {
+                    self.console.say_text(greeting);
+                    self.console.within = Some(inner);
+                }
+                None => return self.begin(run, now),
+            },
+        }
+        self.done();
     }
 
     /// Runs it, or asks the person first.
@@ -583,4 +598,10 @@ impl<C: Commands> Shell<C> {
         }
         Work::Again
     }
+}
+
+/// The name of the command in a line, and what comes after it.
+fn arguments_of(line: &str) -> (&str, Arguments<'_>) {
+    let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+    (name, Arguments::new(trim(rest)))
 }

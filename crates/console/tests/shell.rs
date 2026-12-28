@@ -54,7 +54,7 @@ impl Commands for Some {
 
     const LIST: &'static List = &COMMANDS;
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         Ok(match (command.name, command.within) {
             ("count", _) => Run::Count { next: 1, last: arguments.number().ok_or(Wrong::Argument("count", "<last>"))? },
             ("lamp", _) => Run::Lamp,

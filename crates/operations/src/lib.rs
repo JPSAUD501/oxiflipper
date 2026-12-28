@@ -7,20 +7,25 @@
 //! what the job finds into what the command prints. No reader and no sender is here.
 //!
 //! ```text
-//! console -> commands of an area -> its door -> Station -> the job of the area, over the ports
-//!                                                  |
-//!                                  Host: the shell and the runners of the device
+//! the command line -> Caller -> Meeting -> the commands of an area -> its door -> Station -> the job, over the ports
+//!                       |          |        `------------------- in a file of the card -------------------------'
+//!                     Turns <-> Host: the shell and the runners of the device
 //! ```
+//!
+//! The commands of an area, its door and its job are one future, `serve_infrared` and the others. It is not in the
+//! firmware but on the card, and [`Calls`] has what the two sides say to each other: a line goes there as text, and the
+//! answer comes back so. It is there twice for each command. First without a driver, only to read the line, because the
+//! person may have to say yes before anything begins and nobody has the memory meanwhile. Then with all that it needs.
 //!
 //! Only one command goes on at a time, and it takes its area as a [loan](oxiflipper_app::Loan) from the runners of the
 //! screens. So whoever comes second hears who has the radio, on both sides. While a command has something, the display
 //! shows that a program acts, and the Back that stops a paired program stops the command.
 //!
 //! The pins of the header are the one thing that stays when its command is over, and they are not only for commands: each
-//! program that sends the old messages has a [`PinsDoor`] of its own. [`Station::keep_pins`] keeps them so, the display
+//! program that sends the old messages has a [`PinsDoor`] of its own. [`Turns::keep_pins`] keeps them so, the display
 //! shows them for as long as somebody has any, and Back lets go of all of them.
 //!
-//! No screen tests the radio of the second core, so `bt` has no job. [`BluetoothDoor`] asks the driver itself.
+//! No screen tests the radio of the second core, so `bt` has no job. [`serve_bluetooth`] asks the driver itself.
 //!
 //! What a job finds goes to the command piece by piece. When the cable is slow the job waits for it, and nothing is
 //! gathered here.
@@ -30,43 +35,44 @@
 
 mod bluetooth;
 mod buzzer;
+mod calls;
 mod chat;
 mod contacts;
+mod errands;
 mod infrared;
+mod meeting;
 mod pins;
 mod rfid;
 mod station;
 mod subghz;
 mod taking;
+mod turns;
 
-pub use bluetooth::BluetoothDoor;
-pub use buzzer::BuzzerDoor;
-pub use chat::Talk;
-pub use contacts::ContactsDoor;
-pub use infrared::InfraredDoor;
-pub use pins::PinsDoor;
-pub use rfid::RfidDoor;
-pub use station::{Doing, Due, Host, Station};
-pub use subghz::SubGhzDoor;
-pub use taking::{Takes, Taking};
+pub use bluetooth::serve_bluetooth;
+pub use buzzer::{BuzzerDrivers, serve_buzzer};
+pub use calls::{Absent, Caller, Calls, Family, Wanted};
+pub use contacts::{ContactsDrivers, serve_contacts};
+pub use errands::Errands;
+pub use infrared::{InfraredDrivers, InfraredLight, serve_infrared};
+pub use pins::{HeldPins, PinsDoor, PinsDrivers, serve_pins};
+pub use rfid::{RfidDrivers, serve_rfid};
+pub use subghz::{SubGhzDrivers, serve_subghz};
+pub use taking::Takes;
+pub use turns::{Host, Turns};
 
 use core::fmt;
 
-use oxiflipper_area_ibutton as area_ibutton;
-use oxiflipper_area_infrared as area_infrared;
-use oxiflipper_area_pins as area_pins;
-use oxiflipper_area_rfid as area_rfid;
-use oxiflipper_area_subghz as area_subghz;
-use oxiflipper_console::Effect;
+use oxiflipper_area_infrared::Through;
+use oxiflipper_ports::Limits;
 use oxiflipper_ports::codes::Step;
-use oxiflipper_ports::{Limits, Tone};
-use oxiflipper_ui::{Ending, Work as _};
+use oxiflipper_protocol::oxi::ProblemCode;
+use oxiflipper_ui::Ending;
 
 /// What the person chose on the screens that a command follows too.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub struct Settings {
     /// Where the infrared light goes out.
-    pub infrared: area_infrared::Through,
+    pub infrared: Through,
     /// Of what is measured, such as the temperature of an animal.
     pub is_metric: bool,
     /// Whether they look for what is wrong with the device.
@@ -81,92 +87,26 @@ pub struct Settings {
     pub volume: u8,
 }
 
+impl Settings {
+    pub const USUAL: Self = Self {
+        infrared: Through::Inside,
+        is_metric: true,
+        is_debug: false,
+        limits: Limits::Region,
+        counter: Step::By(1),
+        is_silent: false,
+        volume: 100,
+    };
+}
+
 impl Default for Settings {
     fn default() -> Self {
-        Self {
-            infrared: area_infrared::Through::Inside,
-            is_metric: true,
-            is_debug: false,
-            limits: Limits::Region,
-            counter: Step::By(1),
-            is_silent: false,
-            volume: 100,
-        }
+        Self::USUAL
     }
 }
 
-/// A work of one of the areas.
-#[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
-pub(crate) enum Work {
-    Infrared(area_infrared::Work),
-    Rfid(area_rfid::Work),
-    Ibutton(area_ibutton::Work),
-    Subghz(area_subghz::Work),
-    Talk(Talk),
-    Tone(Tone),
-    Pins(area_pins::Work),
-}
-
-impl Work {
-    fn effect(&self) -> Effect {
-        match self {
-            Self::Infrared(work) => work.effect(),
-            Self::Rfid(work) => work.effect(),
-            Self::Ibutton(work) => work.effect(),
-            Self::Subghz(work) => work.effect(),
-            Self::Talk(_) => Effect::Sends,
-            Self::Tone(_) => Effect::Changes,
-            Self::Pins(work) => work.effect(),
-        }
-    }
-}
-
-/// What it finds.
-#[allow(clippy::large_enum_variant, reason = "there are only a few, and no heap for them")]
-pub(crate) enum Found {
-    Infrared(area_infrared::Found),
-    Rfid(area_rfid::Found),
-    Ibutton(contacts::Touched),
-    Subghz(area_subghz::Found),
-    Pins(area_pins::Found),
-    /// The last one of each job that nobody stopped.
-    Over(Ending),
-}
-
-impl From<Talk> for Work {
-    fn from(talk: Talk) -> Self {
-        Self::Talk(talk)
-    }
-}
-
-impl From<Tone> for Work {
-    fn from(tone: Tone) -> Self {
-        Self::Tone(tone)
-    }
-}
-
-macro_rules! areas {
-    ($($name:ident: $work:ty, $found:ty;)*) => {$(
-        impl From<$work> for Work {
-            fn from(work: $work) -> Self {
-                Self::$name(work)
-            }
-        }
-
-        impl From<$found> for Found {
-            fn from(found: $found) -> Self {
-                Self::$name(found)
-            }
-        }
-    )*};
-}
-
-areas! {
-    Infrared: area_infrared::Work, area_infrared::Found;
-    Rfid: area_rfid::Work, area_rfid::Found;
-    Ibutton: area_ibutton::Work, contacts::Touched;
-    Subghz: area_subghz::Work, area_subghz::Found;
-    Pins: area_pins::Work, area_pins::Found;
+pub(crate) fn ended(result: Result<(), ProblemCode>) -> Ending {
+    result.map_or_else(Ending::Failed, |()| Ending::Done)
 }
 
 /// Text that a command prints. What there is no room for is left out.

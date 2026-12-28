@@ -172,7 +172,7 @@ pub enum NotEncrypted {
     NotWritten,
 }
 
-const LIST: List =
+pub const LIST: List =
     List::These(&[Command::new("subghz", "<cmd> <args>", "Receives the signals of remotes, or sends them")
         .words(&[
             "chat",
@@ -721,7 +721,7 @@ impl<S: SubGhz> Commands for SubGhzCommands<S> {
     const LIST: &'static List = &LIST;
 
     /// What only listens has a frequency when none is said. What sends is told all of it.
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let is_debug = self.subghz.is_debug();
         let frequency = |arguments: &mut Arguments<'_>, name| {
             if arguments.is_empty() { Ok(COMMON) } else { arguments.number().ok_or(Wrong::Argument(name, FREQUENCY)) }

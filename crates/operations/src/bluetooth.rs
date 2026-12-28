@@ -3,24 +3,24 @@
 use oxiflipper_app::Needs;
 use oxiflipper_device::bluetooth::{Bluetooth, BluetoothCommands, NotTested, Run, Test, Version};
 
-use crate::{Station, Takes};
+use crate::{Calls, Takes};
 
-/// The radio of the second core, as the commands ask for it. `radio` is the driver of the device, which has the radio only
-/// for as long as a test goes on.
-pub struct BluetoothDoor<'s, B> {
-    station: &'s Station,
-    radio: B,
+/// The commands of the radio of the second core, for as long as this is there. No screen tests it, so there is no job, and
+/// `radio` is the driver of the device. It has the radio only for as long as a test goes on, so nothing is lent before.
+pub async fn serve_bluetooth(calls: &Calls, radio: &mut impl Bluetooth) -> ! {
+    let mut commands = BluetoothCommands::new(BluetoothDoor { calls, radio });
+    calls.meeting.serve(&mut commands).await
 }
 
-impl<'s, B> BluetoothDoor<'s, B> {
-    pub const fn new(station: &'s Station, radio: B) -> Self {
-        Self { station, radio }
-    }
+/// The radio of the second core, as the commands ask for it.
+struct BluetoothDoor<'c, B> {
+    calls: &'c Calls,
+    radio: &'c mut B,
 }
 
 impl<B: Bluetooth> Bluetooth for BluetoothDoor<'_, B> {
     fn can_test(&self) -> bool {
-        self.station.settings().is_debug && self.radio.can_test()
+        self.calls.turns.settings().is_debug && self.radio.can_test()
     }
 
     async fn version(&mut self) -> Option<Version> {

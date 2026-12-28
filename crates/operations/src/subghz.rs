@@ -12,23 +12,99 @@ use oxiflipper_area_subghz::{
     Tools, Watching, What, Which, Work, Wrong, facts, work_commands,
 };
 use oxiflipper_cc1101::Frequency;
-use oxiflipper_chat::Trouble;
+use oxiflipper_chat::{Chat, Trouble};
+use oxiflipper_console::Effect;
 use oxiflipper_design::Line;
 use oxiflipper_device::subghz::{
     ChatTrouble, Decoded, FileTrouble, Keys, Listening, Loaded, NoChat, NotEncrypted, Plain, Pulse, Radio, Run,
     SimpleKey, SubGhz, SubGhzCommands,
 };
-use oxiflipper_ports::codes::{Code, Extra, Fact, Key, Pace, Protocol};
-use oxiflipper_ports::{Antenna, Barred, Clock, Copies};
+use oxiflipper_ports::codes::{Cipher, Code, Codes, Extra, Fact, Key, Pace, Protocol};
+use oxiflipper_ports::ears::Ears;
+use oxiflipper_ports::{Antenna, Barred, Card, Clock, Copies, Files, Gps, Packets, Radio as Air, Random};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_signal::Level;
-use oxiflipper_ui::{Ending, Language, Permit};
+use oxiflipper_ui::{Ending, Language, NewNames};
 
-use crate::{Doing, Found, Paper, Station, Takes, chat::Talk, keep, station::Came};
+use crate::{
+    Calls, Paper, Takes,
+    chat::Talk,
+    ended, keep,
+    station::{self, Came, Does},
+};
+
+type Station<'s> = station::Station<'s, Task, Its>;
+
+/// No screen has a chat, so that is no work of the area.
+#[allow(clippy::large_enum_variant, reason = "there is only one, and no heap for it")]
+enum Task {
+    Area(Work),
+    Talk(Talk),
+}
+
+impl Does for Task {
+    fn effect(&self) -> Effect {
+        match self {
+            Self::Area(work) => oxiflipper_ui::Work::effect(work),
+            Self::Talk(_) => Effect::Sends,
+        }
+    }
+}
+
+/// What a job of these commands gets from the device.
+pub struct SubGhzDrivers<'d, R: Air + Packets> {
+    pub card: &'d dyn Card,
+    pub radio: &'d mut R,
+    pub gps: &'d mut dyn Gps,
+    pub cipher: &'d mut dyn Cipher,
+    pub codes: &'d mut dyn Codes,
+    pub ears: &'d mut dyn Ears,
+    pub random: &'d dyn Random,
+    pub clock: &'d dyn Clock,
+    /// How the device is called, for the others in a chat.
+    pub name: &'d str,
+}
+
+/// The commands of the radio for remotes, for as long as this is there. Without drivers they only read a line.
+pub async fn serve_subghz<R: Air + Packets>(calls: &Calls, mut drivers: Option<SubGhzDrivers<'_, R>>) -> ! {
+    let mut held = Held::default();
+    let (station, chat) = (Station::new(&calls.turns), Chat::new());
+    let name = drivers.as_ref().map_or("", |drivers| drivers.name);
+    let does = async |doing: station::Doing<'_, Task, Its>| {
+        let Some(drivers) = &mut drivers else { return };
+        let SubGhzDrivers { card, radio, gps, cipher, codes, ears, random, clock, .. } = drivers;
+        let (files, clock) = (Files::new(*card), *clock);
+        match &doing.work {
+            Task::Area(work) => {
+                let tools = Tools {
+                    files,
+                    clock,
+                    radio: &mut **radio,
+                    gps: &mut **gps,
+                    cipher: &mut **cipher,
+                    codes: &mut **codes,
+                    ears: &mut **ears,
+                    random: *random,
+                    permit: doing.permit(),
+                    names: NewNames::START,
+                    change: &|| None,
+                };
+                let (stop, tell) = (doing.stop(), &doing.tell());
+                doing.go(clock, || async { ended(work_commands(work, tools, &mut held, stop, tell).await) }).await;
+            }
+            Task::Talk(talk) => {
+                let (permit, stop) = (doing.permit(), doing.stop());
+                doing.go(clock, || talk.run(&chat, &calls.turns, &mut **radio, permit, stop, clock)).await;
+            }
+        }
+    };
+    station.serve(calls, SubGhzCommands::new(SubGhzDoor::new(&station, &chat, name)), does).await
+}
 
 /// The radio for remotes, as the commands ask for it.
-pub struct SubGhzDoor<'s> {
-    station: &'s Station,
+struct SubGhzDoor<'s> {
+    station: &'s Station<'s>,
+    chat: &'s Chat,
     name: &'s str,
     /// What came while the command only asked whether there is more.
     next: Option<Sign>,
@@ -47,24 +123,23 @@ enum Sign {
 }
 
 impl<'s> SubGhzDoor<'s> {
-    /// `name` is that of the device.
-    pub const fn new(station: &'s Station, name: &'s str) -> Self {
-        Self { station, name, next: None, pulses: None, strength: Cell::new(NOTHING), loaded: None }
+    const fn new(station: &'s Station<'s>, chat: &'s Chat, name: &'s str) -> Self {
+        Self { station, chat, name, next: None, pulses: None, strength: Cell::new(NOTHING), loaded: None }
     }
 
     /// Only one job goes on at a time.
     async fn start(&self, work: Work) {
         self.station.finish().await;
-        self.station.start(work);
+        self.station.start(Task::Area(work));
     }
 
     /// The next thing that the job found. At its end there is how it ended.
     async fn found(&self) -> Result<Its, Ending> {
         loop {
             match self.station.news().await {
-                Came::Fact(Found::Subghz(found)) => return Ok(found),
+                Came::Fact(found) => return Ok(found),
                 Came::Over(ending) => return Err(ending),
-                Came::Fact(_) | Came::Progress(_) => {}
+                Came::Progress(_) => {}
             }
         }
     }
@@ -73,9 +148,9 @@ impl<'s> SubGhzDoor<'s> {
     fn look(&self) -> Option<Its> {
         loop {
             match self.station.look()? {
-                Came::Fact(Found::Subghz(found)) => return Some(found),
+                Came::Fact(found) => return Some(found),
                 Came::Over(ending) => self.station.failed(ending),
-                Came::Fact(_) | Came::Progress(_) => {}
+                Came::Progress(_) => {}
             }
         }
     }
@@ -87,7 +162,7 @@ impl<'s> SubGhzDoor<'s> {
             return true;
         }
         let settings = self.station.settings();
-        self.station.start(Work::Send(Sending {
+        self.station.start(Task::Area(Work::Send(Sending {
             what,
             which: Which::Key(Key::Ok),
             how: How::Times(times),
@@ -96,12 +171,12 @@ impl<'s> SubGhzDoor<'s> {
             limits: settings.limits,
             antenna,
             copies: Copies::default(),
-        }));
+        })));
         loop {
             match self.station.news().await {
                 // It has all that it needs, and the first pulse is on its way.
-                Came::Progress(_) | Came::Fact(Found::Subghz(Its::Sent(_))) => return true,
-                Came::Fact(Found::Subghz(Its::Barred(_))) => return false,
+                Came::Progress(_) | Came::Fact(Its::Sent(_)) => return true,
+                Came::Fact(Its::Barred(_)) => return false,
                 Came::Over(ending) => {
                     self.station.failed(ending);
                     return true;
@@ -200,10 +275,10 @@ impl SubGhz for SubGhzDoor<'_> {
     async fn stop(&mut self) {
         // What was said last still goes out, as long as nobody stopped the radio.
         if self.station.goes_on() {
-            self.station.chat.leave().await;
+            self.chat.leave().await;
         }
         self.station.finish().await;
-        *self = Self::new(self.station, self.name);
+        *self = Self::new(self.station, self.chat, self.name);
     }
 
     async fn load_keys(&mut self) -> Keys {
@@ -362,10 +437,10 @@ impl SubGhz for SubGhzDoor<'_> {
     async fn start_chat(&mut self, radio: Radio, frequency: u32) -> Result<(), NoChat> {
         self.station.finish().await;
         let limits = self.station.settings().limits;
-        self.station.chat.renew();
-        self.station.start(Talk { hertz: frequency, from: antenna(radio), limits });
+        self.chat.renew();
+        self.station.start(Task::Talk(Talk { hertz: frequency, from: antenna(radio), limits }));
         let mut starts = pin!(async {
-            if !self.station.chat.starts().await {
+            if !self.chat.starts().await {
                 // How the job ended says why.
                 pending::<()>().await;
             }
@@ -383,16 +458,16 @@ impl SubGhz for SubGhzDoor<'_> {
     }
 
     fn say(&mut self, text: &[u8]) -> bool {
-        self.station.chat.say(text)
+        self.chat.say(text)
     }
 
     fn hear(&mut self, into: &mut [u8]) -> usize {
         self.station.pass_over();
-        self.station.chat.hear(into)
+        self.chat.hear(into)
     }
 
     fn chat_trouble(&mut self) -> Option<ChatTrouble> {
-        self.station.chat.trouble().map(|trouble| match trouble {
+        self.chat.trouble().map(|trouble| match trouble {
             Trouble::Barred(Barred::TimeUp { minutes }) => ChatTrouble::TimeUp { minutes },
             Trouble::Barred(_) => ChatTrouble::Restricted,
             Trouble::Lost => ChatTrouble::Lost,
@@ -448,19 +523,5 @@ impl<S: SubGhz> Takes for SubGhzCommands<S> {
             Radio::Inside => Needs::SUBGHZ,
             Radio::Outside => Needs::SUBGHZ_OUTSIDE,
         })
-    }
-}
-
-impl Doing<'_, Work> {
-    /// `tools` has the permit of this work. `held` is a room of the area, which this leaves as it is.
-    pub async fn run(&self, tools: Tools<'_, Permit>, held: &mut Held) {
-        let clock: &dyn Clock = tools.clock;
-        self.go(clock, || async {
-            match work_commands(&self.work, tools, held, self.stop(), &self.tell()).await {
-                Ok(()) => Ending::Done,
-                Err(code) => Ending::Failed(code),
-            }
-        })
-        .await;
     }
 }

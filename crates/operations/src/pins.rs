@@ -3,18 +3,25 @@
 use core::{
     cell::Cell,
     future::poll_fn,
+    ops::{Deref, DerefMut},
     task::{Context, Poll},
 };
 
 use oxiflipper_app::{Loan, Needs, Runners};
 use oxiflipper_area_pins::{Does as Task, Found as Its, Held as Registers, Until, WiredParts, Work, perform_wired};
 use oxiflipper_console::Effect;
-use oxiflipper_device::pins::{self as device, NotSet, PinCommands, PinMode, Pins, Run};
-use oxiflipper_ports::{self as ports, Clock, Drives, Pin, PinSet, Power, Pull, Supply, WakerSlot};
+use oxiflipper_device::pins::{self as device, Bus, NotSet, PinCommands, PinMode, Pins, Run};
+use oxiflipper_ports::{
+    self as ports, Card, Clock, DoorReader, Drives, Files, Pin, PinSet, Power, Pull, SerialBridge, SerialEar, Supply,
+    WakerSlot, Wires,
+};
 use oxiflipper_protocol::oxi::ProblemCode;
-use oxiflipper_ui::{App, Beside, Ending, Permit, Shell, Spot};
+use oxiflipper_ui::{App, Beside, Permit, Shell, Spot};
 
-use crate::{Doing, Found, Station, Takes, station::Came};
+use crate::{
+    Calls, Takes, Turns, ended,
+    station::{self, Came},
+};
 
 /// The command line, and the programs that can be connected at a time.
 const DOORS: usize = 4;
@@ -100,7 +107,7 @@ impl Door {
 }
 
 /// The pins of the header that the command line and the programs have. They stay so from one request to the next, beside
-/// the command that runs, and what is here is what they are to do. [`Station::keep_pins`] makes it so.
+/// the command that runs, and what is here is what they are to do. [`Turns::keep_pins`] makes it so.
 pub(crate) struct Board {
     kept: Cell<[Option<Kept>; EVERY]>,
     /// What the drivers have now, as [`Pin::bit`].
@@ -191,12 +198,12 @@ pub(crate) type Loans<'r> = [Option<Loan<'r>>; EVERY];
 
 /// The side of the shell: it says whether somebody may have a pin or 5 V, and shows what comes of it.
 pub(crate) fn look<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
-    station: &Station,
+    turns: &Turns,
     runners: &'r Runners<W, F, FACTS, SIDES>,
     loans: &mut Loans<'r>,
     shell: &mut Shell<A>,
 ) {
-    let board = &station.pins;
+    let board = &turns.pins;
     for (place, loan) in loans.iter_mut().enumerate() {
         loan.take_if(|_| board.is_free(place));
     }
@@ -216,7 +223,7 @@ pub(crate) fn look<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
                 door.go_to(Step::Done(Err(NotSet::NoPower)));
             }
             Step::Asked(Ask::Set(place, does)) => {
-                door.go_to(match lend(station, runners, loans, shell, Kept { door: number, does }, place) {
+                door.go_to(match lend(turns, runners, loans, shell, Kept { door: number, does }, place) {
                     Ok(()) => Step::Allowed(Ask::Set(place, does)),
                     Err(why) => Step::Done(Err(why)),
                 });
@@ -229,14 +236,14 @@ pub(crate) fn look<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
 }
 
 fn lend<'r, A: App, W, F, const FACTS: usize, const SIDES: usize>(
-    station: &Station,
+    turns: &Turns,
     runners: &'r Runners<W, F, FACTS, SIDES>,
     loans: &mut Loans<'r>,
     shell: &mut Shell<A>,
     kept: Kept,
     place: usize,
 ) -> Result<(), NotSet> {
-    let board = &station.pins;
+    let board = &turns.pins;
     let (Some((_, pin, needs)), Some(loan)) = (PINS.get(place), loans.get_mut(place)) else {
         return Err(NotSet::InUse);
     };
@@ -320,9 +327,9 @@ impl<P: ports::Pins> Drop for Hand<'_, P> {
     }
 }
 
-impl Station {
+impl Turns {
     /// Keeps the pins as the command line and the programs want them. It goes on forever, in a task of its own beside the
-    /// one that asks for [`Station::next`], because a pin stays as it is while other commands come and go.
+    /// one that keeps the commands, because a pin stays as it is while other commands come and go.
     ///
     /// Each of `hands` is a driver of its own, and has one pin at most. So another pin changes nothing about those that are
     /// driven already. With fewer than there are pins, whoever wants one more hears that it is in use.
@@ -407,24 +414,48 @@ impl Station {
 
 /// The pins of the header, for the command line or for one program. What it has is let go when this is dropped, so whoever
 /// has the session of a program has this with it.
-pub struct PinsDoor<'s> {
-    station: &'s Station,
+pub struct PinsDoor<'t>(HeldPins<'t>);
+
+/// What stands behind one door, for whoever only comes by.
+#[derive(Clone, Copy)]
+pub struct HeldPins<'t> {
+    turns: &'t Turns,
     number: usize,
 }
 
-impl<'s> PinsDoor<'s> {
+impl<'t> PinsDoor<'t> {
     /// There is none when the command line and three programs have one each.
-    pub fn open(station: &'s Station) -> Option<Self> {
-        let number = station.pins.doors.iter().position(|door| !door.is_open.replace(true))?;
-        Some(Self { station, number })
+    pub fn open(turns: &'t Turns) -> Option<Self> {
+        let number = turns.pins.doors.iter().position(|door| !door.is_open.replace(true))?;
+        Some(Self(HeldPins { turns, number }))
     }
 
+    pub(crate) const fn number(&self) -> usize {
+        self.0.number
+    }
+}
+
+impl<'t> Deref for PinsDoor<'t> {
+    type Target = HeldPins<'t>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for PinsDoor<'_> {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
+}
+
+impl HeldPins<'_> {
     fn door(&self) -> Option<&Door> {
-        self.station.pins.doors.get(self.number)
+        self.turns.pins.doors.get(self.number)
     }
 
     async fn ask(&self, ask: Ask) -> Result<bool, NotSet> {
-        let board = &self.station.pins;
+        let board = &self.turns.pins;
         let Some(door) = self.door() else { return Err(NotSet::InUse) };
         // Nobody waits for an answer that is late.
         let _asking = Asking(door);
@@ -436,7 +467,7 @@ impl<'s> PinsDoor<'s> {
             board.keeper.wake();
         } else {
             door.step.set(Step::Asked(ask));
-            self.station.wake_host();
+            self.turns.wake_host();
         }
         poll_fn(|cx| match door.step.get() {
             Step::Done(answer) => Poll::Ready(answer),
@@ -449,7 +480,7 @@ impl<'s> PinsDoor<'s> {
     }
 
     fn does(&self, number: usize) -> Option<Does> {
-        self.station.pins.of(number).filter(|kept| kept.door == self.number).map(|kept| kept.does)
+        self.turns.pins.of(number).filter(|kept| kept.door == self.number).map(|kept| kept.does)
     }
 }
 
@@ -470,9 +501,9 @@ impl Drop for PinsDoor<'_> {
     }
 }
 
-impl Pins for PinsDoor<'_> {
+impl Pins for HeldPins<'_> {
     fn is_debug(&self) -> bool {
-        self.station.settings().is_debug
+        self.turns.settings().is_debug
     }
 
     fn pin(&self, number: usize) -> Option<device::Pin> {
@@ -518,26 +549,71 @@ impl Pins for PinsDoor<'_> {
     }
 
     fn let_go(&mut self) {
-        let board = &self.station.pins;
+        let board = &self.turns.pins;
         for place in 0..EVERY {
             if self.does(place).is_some() {
                 board.keep(place, None);
             }
         }
         board.keeper.wake();
-        self.station.wake_host();
+        self.turns.wake_host();
     }
+}
 
+type Station<'s> = station::Station<'s, Work, Its>;
+
+/// What a job of these commands gets from the device.
+pub struct PinsDrivers<'d> {
+    pub card: &'d dyn Card,
+    pub power: &'d mut dyn Power,
+    pub wires: &'d mut dyn Wires,
+    pub bridge: &'d mut dyn SerialBridge,
+    pub ear: &'d mut dyn SerialEar,
+    pub reader: &'d mut dyn DoorReader,
+    pub clock: &'d dyn Clock,
+}
+
+/// The commands of the pins, for as long as this is there. Without drivers they do all but look for chips: the pins
+/// themselves are with whoever [keeps](Turns::keep_pins) them.
+pub async fn serve_pins(calls: &Calls, mut drivers: Option<PinsDrivers<'_>>) -> ! {
+    let mut held = Registers::default();
+    let station = Station::new(&calls.turns);
+    let does = async |doing: station::Doing<'_, Work, Its>| {
+        let Some(PinsDrivers { card, power, wires, bridge, ear, reader, clock }) = &mut drivers else { return };
+        let parts = WiredParts {
+            power: &mut **power,
+            wires: &mut **wires,
+            bridge: &mut **bridge,
+            ear: &mut **ear,
+            reader: &mut **reader,
+            files: Files::new(*card),
+            clock: *clock,
+            change: &|| None,
+        };
+        let permit = doing.permit().map(|permit| permit as &dyn ports::Permit);
+        let (stop, tell) = (doing.stop(), &doing.tell());
+        doing
+            .go(*clock, || async { ended(perform_wired(&doing.work, parts, &mut held, permit, stop, tell).await) })
+            .await;
+    };
+    let pins = HeldPins { turns: &calls.turns, number: calls.pins.get() };
+    station.serve(calls, PinCommands::new(pins, Chips(&station)), does).await
+}
+
+/// The wires of a bus, as a command asks for them.
+struct Chips<'s>(&'s Station<'s>);
+
+impl Bus for Chips<'_> {
     async fn find_chips(&mut self) -> Option<u128> {
-        self.station.start(Work { does: Task::FindChips, takes_over: false, until: Until::Once });
+        self.0.start(Work { does: Task::FindChips, takes_over: false, until: Until::Once });
         let mut chips = Some(0);
         loop {
-            match self.station.news().await {
-                Came::Fact(Found::Pins(Its::Chips(found))) => chips = Some(found),
-                Came::Fact(Found::Pins(Its::LinesLow)) => chips = None,
+            match self.0.news().await {
+                Came::Fact(Its::Chips(found)) => chips = Some(found),
+                Came::Fact(Its::LinesLow) => chips = None,
                 Came::Fact(_) | Came::Progress(_) => {}
                 Came::Over(ending) => {
-                    self.station.failed(ending);
+                    self.0.failed(ending);
                     return chips;
                 }
             }
@@ -545,23 +621,9 @@ impl Pins for PinsDoor<'_> {
     }
 }
 
-impl Takes for PinCommands<PinsDoor<'_>> {
+impl<P: Pins, B: Bus> Takes for PinCommands<P, B> {
     /// A pin stays after its command, so it is not lent for as long as that runs.
     fn needs(run: &Run) -> Option<Needs> {
         matches!(run, Run::Bus { .. }).then_some(Needs::I2C)
-    }
-}
-
-impl Doing<'_, Work> {
-    /// `parts` are those that a screen gets for the same work.
-    pub async fn run(&self, parts: WiredParts<'_>, held: &mut Registers, clock: &dyn Clock) {
-        let permit = self.permit().map(|permit| permit as &dyn ports::Permit);
-        self.go(clock, || async {
-            match perform_wired(&self.work, parts, held, permit, self.stop(), &self.tell()).await {
-                Ok(()) => Ending::Done,
-                Err(code) => Ending::Failed(code),
-            }
-        })
-        .await;
     }
 }

@@ -12,61 +12,37 @@ use std::{
 };
 
 use oxiflipper_app::Runners;
-use oxiflipper_area_ibutton::{Bench as Contacts, Shelf};
-use oxiflipper_area_infrared as infrared;
-use oxiflipper_area_pins as pins;
-use oxiflipper_area_rfid as rfid;
-use oxiflipper_area_subghz as subghz;
+use oxiflipper_area_infrared::Light;
 use oxiflipper_catalog::System;
 use oxiflipper_console::{self as console, Greeting, Trust};
 use oxiflipper_design::{Key, Turn};
-use oxiflipper_device::{
-    bluetooth::BluetoothCommands, buzzer::BuzzerCommands, contacts::ContactCommands, infrared::InfraredCommands,
-    pins::PinCommands, rfid::RfidCommands, subghz::SubGhzCommands,
-};
 use oxiflipper_ears::Listener;
 use oxiflipper_operations::{
-    BluetoothDoor, BuzzerDoor, ContactsDoor, Due, Host, InfraredDoor, PinsDoor, RfidDoor, Station, SubGhzDoor, Taking,
+    Absent, BuzzerDrivers, Caller, Calls, ContactsDrivers, Family, Host, InfraredDrivers, InfraredLight, PinsDrivers,
+    RfidDrivers, SubGhzDrivers, Wanted, serve_bluetooth, serve_buzzer, serve_contacts, serve_infrared, serve_pins,
+    serve_rfid, serve_subghz,
 };
-use oxiflipper_ports::{Clock as _, Desk, Files, Sender, Slot, WakerSlot, serve};
+use oxiflipper_ports::{Clock as _, Desk, Slot, WakerSlot, serve};
 use oxiflipper_pretend::{Device, Heap, Tasks};
 use oxiflipper_protocol::oxi::ProblemCode;
 use oxiflipper_storage::Storage;
 use oxiflipper_subghz::Engine;
-use oxiflipper_ui::{Ending, Language, NewNames, Settings, Shell, Told};
+use oxiflipper_ui::{Ending, Language, Settings, Shell, Told};
 
 use crate::{
     bluetooth::Tester,
     subghz::{KEYS, NoKeys},
 };
 
-type Of<C> = Taking<'static, C>;
-type All = (
-    Of<InfraredCommands<InfraredDoor<'static>>>,
-    (
-        Of<RfidCommands<RfidDoor<'static>>>,
-        (
-            Of<ContactCommands<ContactsDoor<'static>>>,
-            (
-                Of<SubGhzCommands<SubGhzDoor<'static>>>,
-                (
-                    Of<BuzzerCommands<BuzzerDoor<'static>>>,
-                    (Of<PinCommands<PinsDoor<'static>>>, Of<BluetoothCommands<BluetoothDoor<'static, Tester>>>),
-                ),
-            ),
-        ),
-    ),
-);
-
 pub struct Room {
     pub device: Device,
-    pub station: Station,
+    pub calls: Calls,
     pub tester: Tester,
     /// The jobs of the screens, which are none here.
     pub runners: Runners<(), (), 1, 1>,
     pub shell: RefCell<Shell<System<Heap>>>,
     desks: [Desk; 2],
-    light: Cell<infrared::Light>,
+    light: Cell<Light>,
     typed: RefCell<VecDeque<u8>>,
     is_in: Cell<bool>,
     news: WakerSlot,
@@ -85,7 +61,7 @@ impl Bench {
         let settings = Settings::new(Language::English, Turn::Landscape);
         let room: &'static Room = Box::leak(Box::new(Room {
             device: Device::new(),
-            station: Station::new(),
+            calls: Calls::new(),
             tester: Tester::default(),
             runners: Runners::new(),
             shell: RefCell::new(Shell::of_scene(System::default(), settings)),
@@ -108,10 +84,10 @@ impl Bench {
             )
             .await
         });
-        tasks.add(work(room));
+        tasks.add(bring(room));
         tasks.add(async move {
             let mut hands = [(); HANDS].map(|()| room.device.header.pins.another());
-            room.station.keep_pins(&mut hands, &room.device.header.power, &room.device.clock).await
+            room.calls.turns.keep_pins(&mut hands, &room.device.header.power, &room.device.clock).await
         });
         tasks.add(screens(room));
         tasks.add(cable(room));
@@ -225,74 +201,63 @@ impl Bench {
 /// How many pins there can be at once.
 const HANDS: usize = 3;
 
-/// The task that has the drivers.
-async fn work(room: &Room) {
-    let mut held = infrared::Held::default();
-    let mut shelf = Box::<Shelf>::default();
-    let mut signals = Box::<subghz::Held>::default();
+/// The task that has the drivers, and gives them to the commands that somebody wants.
+async fn bring(room: &Room) {
+    let Room { calls, device, desks, .. } = room;
+    let (card, clock, random) = (&desks[0], &device.clock, &device.random);
     let (mut codes, mut ears) = (Engine::default(), Listener::default());
-    let clock = &room.device.clock;
-    loop {
-        match room.station.next().await {
-            Due::Infrared(doing) => {
-                let mut ear = room.device.ear.clone();
-                let mut emitter = room.device.emitter.clone();
-                let oxiflipper_pretend::Header { mut pins, mut power, .. } = room.device.header.clone();
-                let out = doing.permit().map(|permit| infrared::Out {
-                    sender: Sender::new(&mut emitter, permit, doing.stop()),
-                    light: &room.light,
-                    power: &mut power,
-                    permit,
-                });
-                let ports =
-                    infrared::Ports { files: Files::new(&room.desks[0]), ear: &mut ear, out, pins: &mut pins, clock };
-                doing.run(ports, &mut held, clock).await;
+    calls
+        .keep(async |Wanted { family, begins, .. }| -> Absent {
+            match family {
+                Family::Infrared => {
+                    let (mut ear, mut emitter) = (device.ear.clone(), device.emitter.clone());
+                    let oxiflipper_pretend::Header { mut pins, mut power, .. } = device.header.clone();
+                    let light =
+                        InfraredLight { ear: &mut ear, emitter: &mut emitter, light: &room.light, power: &mut power };
+                    let drivers = InfraredDrivers { card, light: Some(light), pins: &mut pins, clock };
+                    serve_infrared(calls, begins.then_some(drivers)).await
+                }
+                Family::Ibutton => {
+                    let (mut contact, mut power) = (device.contacts.clone(), device.header.power.clone());
+                    let drivers = ContactsDrivers { card, contact: &mut contact, power: &mut power, clock };
+                    serve_contacts(calls, begins.then_some(drivers)).await
+                }
+                Family::Subghz => {
+                    let drivers = SubGhzDrivers {
+                        card,
+                        radio: &mut device.radio.clone(),
+                        gps: &mut device.gps.clone(),
+                        cipher: &mut NoKeys,
+                        codes: &mut codes,
+                        ears: &mut ears,
+                        random,
+                        clock,
+                        name: "Lontra",
+                    };
+                    serve_subghz(calls, begins.then_some(drivers)).await
+                }
+                Family::Pins => {
+                    let oxiflipper_pretend::Header { power, wires, bridge, ear, reader, .. } =
+                        &mut device.header.clone();
+                    let drivers = PinsDrivers { card, power, wires, bridge, ear, reader, clock };
+                    serve_pins(calls, begins.then_some(drivers)).await
+                }
+                Family::Buzzer => {
+                    let drivers = BuzzerDrivers { speaker: &mut device.speaker.clone(), clock };
+                    serve_buzzer(calls, begins.then_some(drivers)).await
+                }
+                Family::Rfid => {
+                    let drivers = RfidDrivers { card, coil: &mut device.coil.clone(), random, clock };
+                    serve_rfid(calls, begins.then_some(drivers)).await
+                }
+                Family::Bluetooth => serve_bluetooth(calls, &mut room.tester.clone()).await,
             }
-            Due::Ibutton(doing) => {
-                let mut contact = room.device.contacts.clone();
-                let files = Files::new(&room.desks[0]);
-                let bench = Contacts { contact: &mut contact, files, clock, shelf: &mut shelf };
-                doing.run(bench, &mut room.device.header.power.clone(), clock).await;
-            }
-            Due::Subghz(doing) => {
-                let tools = subghz::Tools {
-                    files: Files::new(&room.desks[0]),
-                    clock,
-                    radio: &mut room.device.radio.clone(),
-                    gps: &mut room.device.gps.clone(),
-                    cipher: &mut NoKeys,
-                    codes: &mut codes,
-                    ears: &mut ears,
-                    random: &room.device.random,
-                    permit: doing.permit(),
-                    names: NewNames::START,
-                    change: &|| None,
-                };
-                doing.run(tools, &mut signals).await;
-            }
-            Due::Talk(doing) => doing.run(&mut room.device.radio.clone(), clock).await,
-            Due::Pins(doing) => {
-                let oxiflipper_pretend::Header { power, wires, bridge, ear, reader, .. } =
-                    &mut room.device.header.clone();
-                let files = Files::new(&room.desks[0]);
-                let change = &|| None;
-                let parts = pins::WiredParts { power, wires, bridge, ear, reader, files, clock, change };
-                doing.run(parts, &mut pins::Held::default(), clock).await;
-            }
-            Due::Tone(doing) => doing.run(&mut room.device.speaker.clone(), clock).await,
-            Due::Rfid(doing) => {
-                let mut coil = room.device.coil.clone();
-                let files = Files::new(&room.desks[0]);
-                let random = &room.device.random;
-                let ports = rfid::Ports { files, coil: &mut coil, clock, random, permit: doing.permit() };
-                doing.run(ports, clock).await;
-            }
-        }
-    }
+        })
+        .await
 }
 
 async fn screens(room: &Room) {
-    let host = Host::new(&room.station, &room.runners);
+    let host = Host::new(&room.calls.turns, &room.runners);
     let mut has_power = false;
     loop {
         let now = room.device.clock.time();
@@ -326,29 +291,7 @@ fn turn_the_power(room: &Room, shell: &mut Shell<System<Heap>>, is_on: &mut bool
 }
 
 async fn cable(room: &'static Room) {
-    let station = &room.station;
-    let mut commands: All = (
-        Taking::new(station, InfraredCommands::new(InfraredDoor::new(station))),
-        (
-            Taking::new(station, RfidCommands::new(RfidDoor::new(station))),
-            (
-                Taking::new(station, ContactCommands::new(ContactsDoor::new(station))),
-                (
-                    Taking::new(station, SubGhzCommands::new(SubGhzDoor::new(station, "Lontra"))),
-                    (
-                        Taking::new(station, BuzzerCommands::new(BuzzerDoor::new(station))),
-                        (
-                            Taking::new(station, PinCommands::new(PinsDoor::open(station).expect("the first one"))),
-                            Taking::new(
-                                station,
-                                BluetoothCommands::new(BluetoothDoor::new(station, room.tester.clone())),
-                            ),
-                        ),
-                    ),
-                ),
-            ),
-        ),
-    );
+    let mut commands = Caller::new(&room.calls);
     let mut shell = console::Shell::new();
     shell.open(Greeting { drawing: "", firmware: "" }, Trust::Yes, room.device.clock.time());
     loop {
@@ -362,7 +305,7 @@ async fn cable(room: &'static Room) {
         room.typed.borrow_mut().drain(..taken);
         let work = {
             let mut work = pin!(shell.work(&mut commands, now));
-            let mut back = pin!(room.station.back());
+            let mut back = pin!(room.calls.turns.back());
             poll_fn(|cx| {
                 room.news.register(cx.waker());
                 if !room.is_in.get() || back.as_mut().poll(cx).is_ready() {
@@ -385,7 +328,7 @@ async fn cable(room: &'static Room) {
             Some(console::Work::Wait(until)) => until,
             Some(_) => panic!("nobody asks here"),
         };
-        let mut back = pin!(room.station.back());
+        let mut back = pin!(room.calls.turns.back());
         let is_back = poll_fn(|cx| {
             room.news.register(cx.waker());
             if back.as_mut().poll(cx).is_ready() {

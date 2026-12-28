@@ -74,7 +74,7 @@ impl<U: Updates> Commands for UpdateCommands<U> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         let work = arguments.one_of(&[("install", Work::Check), ("backup", Work::Backup), ("restore", Work::Restore)]);
         let work = work.filter(|_| !arguments.is_empty()).ok_or(USAGE)?;
         Ok(Run { work, path: Name::of(arguments.rest())?, step: Step::Begins })

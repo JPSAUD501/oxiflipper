@@ -76,7 +76,8 @@ impl List {
         found
     }
 
-    fn has(&self, one: &Command) -> bool {
+    /// Whether this command is one of them.
+    pub fn has(&self, one: &Command) -> bool {
         match self {
             Self::These(commands) => commands.iter().any(|it| (it.name, it.within) == (one.name, one.within)),
             Self::Both(first, second) => first.has(one) || second.has(one),
@@ -140,7 +141,9 @@ pub trait Commands {
 
     /// Reads the arguments. Nothing happens before the first [`Commands::next`], because it may not be allowed. A command
     /// that opens a command line does so when this has nothing against it, and never runs.
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong>;
+    ///
+    /// It can wait for the code of the command, and be dropped there. Then nothing began.
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong>;
 
     /// A line of the main command line with a name that is in no list, for commands that come and go while the device is
     /// on. None is that it is not known here either.
@@ -189,11 +192,11 @@ impl<A: Commands, B: Commands> Commands for (A, B) {
 
     const LIST: &'static List = &List::Both(A::LIST, B::LIST);
 
-    fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
+    async fn start(&mut self, command: &Command, arguments: &mut Arguments<'_>) -> Result<Self::Run, Wrong> {
         if A::LIST.has(command) {
-            self.0.start(command, arguments).map(Either::First)
+            self.0.start(command, arguments).await.map(Either::First)
         } else {
-            self.1.start(command, arguments).map(Either::Second)
+            self.1.start(command, arguments).await.map(Either::Second)
         }
     }
 

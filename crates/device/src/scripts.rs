@@ -53,7 +53,7 @@ impl<S: Scripts> Commands for ScriptCommands<S> {
 
     const LIST: &'static List = &LIST;
 
-    fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
+    async fn start(&mut self, _: &Command, arguments: &mut Arguments<'_>) -> Result<Run, Wrong> {
         if arguments.is_empty() {
             return Err(Wrong::Say("Usage:\r\njs <path>\r\n"));
         }
