@@ -2,7 +2,10 @@
 
 use oxiflipper_design::Text;
 use oxiflipper_modules::Listed;
-use oxiflipper_ports::{Battery, Card, Charge, Clock, Permit, machine::Machine};
+use oxiflipper_ports::{
+    Battery, Card, Charge, Clock, Permit,
+    machine::{Machine, Told, Trouble},
+};
 use oxiflipper_rescue::POINTER;
 use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_update::Files as _;
@@ -14,8 +17,9 @@ use crate::{OnCard, Place, VERSION, path};
 const ENOUGH: u8 = 30;
 /// Long enough for the last picture to get to the display, which keeps it over the restart.
 const LAST_PICTURE: u64 = 500;
-/// A device that is still here after this did not start again.
-const RESTART: u64 = 5_000;
+/// A device that is still here after this did not start again. It is longer than all that can hold a restart up: a card
+/// that is being formatted has a minute, the rest of the end about ten seconds, and a key that is down ten more.
+const RESTART: u64 = 90_000;
 
 /// The parts of the device that this needs.
 #[derive(Clone, Copy)]
@@ -82,10 +86,10 @@ async fn save(card: &mut OnCard<'_, '_>, name: &str, text: &str) -> Result<(), E
 
 /// Restarts the device with what `start` asks of it, once the picture that says so is on the display. It only comes back
 /// when nothing began, and then nobody finds an update that waits.
-pub async fn restart(card: &dyn Card, clock: &dyn Clock, start: impl Future) {
+pub async fn restart(card: &dyn Card, clock: &dyn Clock, start: impl Future<Output = Result<Told, Trouble>>) {
     clock.sleep(LAST_PICTURE).await;
-    // It is gone before there is an answer, or a little after it.
-    let _ = start.await;
-    clock.sleep(RESTART).await;
+    if start.await.is_ok() {
+        clock.sleep(RESTART).await;
+    }
     let _ = OnCard::new(card, None).delete(POINTER).await;
 }

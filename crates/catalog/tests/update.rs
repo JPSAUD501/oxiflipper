@@ -168,8 +168,13 @@ impl<'r> Stage<'r> {
         start(self.room, order);
         self.ended = None;
         // Longer than it waits for the device to start again.
-        self.wait(10_000);
-        self.ended.take().expect("it is over")
+        for _ in 0..100 {
+            self.wait(1_000);
+            if let Some(ending) = self.ended.take() {
+                return ending;
+            }
+        }
+        panic!("it goes on and on")
     }
 
     fn found(&self) -> JobFound<'_> {

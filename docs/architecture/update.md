@@ -125,7 +125,7 @@ Two areas ask for one: `areas/update`, and `areas/parts` for [what is missing on
 - **It does not begin below 30 percent without a cable.** A cut does no harm, but a device that is empty in the middle cannot go on.
 - **It asks before every package whether the person trusts it,** because none has a signature yet. A program has to say `may_be_unsigned`.
 - **It writes `update/.asked`:** which package, from which version, when, whether a person or a program wanted it, and for a repair which screen the person was on their way to (`For`). It also has the language and the way the device is held, for the updater. `update/.last` has none of it, so the screen after the restart reads both. When they are not about the same folder, as after an installation from the recovery, only `.last` counts.
-- **It takes `.fupdate` away** when the device is still there five seconds after it was told to restart, so that no update begins later that nobody expects.
+- **It takes `.fupdate` away** when the device cannot restart, or is still there a minute and a half after it was told to, so that no update begins later that nobody expects.
 
 ## What the person sees after it
 

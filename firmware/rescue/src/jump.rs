@@ -11,7 +11,7 @@ use cortex_m::{asm, interrupt, peripheral::SCB};
 use oxiflipper_rescue::{LARGEST_UPDATER, Mode, Page, Program};
 use stm32_metapac::{FLASH, SYSCFG, syscfg::vals::MemMode};
 
-use crate::{kept, pins};
+use crate::{Keys, clock::wait, kept, pins};
 
 /// Where every firmware for the Flipper puts an updater before it starts it.
 const MEMORY: *mut u8 = 0x2000_0000 as _;
@@ -67,7 +67,17 @@ pub fn run_rom() -> ! {
     unsafe { asm::bootload(VECTORS) }
 }
 
+/// As soon as the keys are up. OK would start ST's bootloader and Left the recovery, and either is often the key that led
+/// here. One that is stuck has ten seconds.
 pub fn restart(mode: Mode) -> ! {
     kept::set_mode(mode);
+    for _ in 0..500 {
+        let keys = Keys::read();
+        // A contact that opens is at rest after this.
+        wait(20_000);
+        if keys == Keys::default() {
+            break;
+        }
+    }
     SCB::sys_reset()
 }

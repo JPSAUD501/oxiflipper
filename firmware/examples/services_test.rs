@@ -199,8 +199,8 @@ fn main() -> ! {
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
     match start {
         // run.py resets the chip then, as Left and Back do.
-        0 => restart::restart(Mode::Rom),
-        1 => restart::restart(Mode::Normal),
+        0 => restart::at_once(Mode::Rom),
+        1 => restart::at_once(Mode::Normal),
         2 => _ = [1, 2, 3][black_box(7)],
         3 => _ = dig(&[start; 64]),
         4 => tasks.spawn(defmt::unwrap!(hang())),

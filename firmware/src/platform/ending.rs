@@ -93,7 +93,7 @@ pub async fn run(store: &'static Store, keeper: &'static Keeper, shared: &'stati
         Next::Recovery => Mode::Recovery,
         Next::Updater => Mode::Update,
     };
-    restart(mode)
+    restart(mode).await
 }
 
 struct Owners {
