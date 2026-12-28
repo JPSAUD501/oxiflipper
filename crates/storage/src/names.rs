@@ -64,11 +64,18 @@ pub(crate) fn is_plan(name: &str) -> bool {
 }
 
 /// The folder that a path is in, and its own name. `None` is the root, which is in nothing.
-// Bytes and not letters, because what looks for a letter from the end takes 400 bytes of the updater.
 #[inline(never)]
 pub fn split_path(path: &str) -> Option<(&str, &str)> {
     let path = path.trim_end_matches('/');
-    (!path.is_empty()).then(|| path.rsplit_once('/').unwrap_or(("", path)))
+    (!path.is_empty()).then(|| cut(path, b'/'))
+}
+
+/// What is before and after the last of a sign. Without one, all of it is after.
+// Bytes and not letters, because what looks for a letter from the end takes 400 bytes of the updater.
+#[inline(never)]
+fn cut(text: &str, sign: u8) -> (&str, &str) {
+    let after = text.bytes().rposition(|byte| byte == sign).map_or(0, |at| at + 1);
+    (text.get(..after.saturating_sub(1)).unwrap_or_default(), text.get(after..).unwrap_or_default())
 }
 
 /// The large form of a letter, as the exFAT specification recommends it and as Windows uses it for both systems.
@@ -279,7 +286,10 @@ pub(crate) const NUMBERED: u8 = 4;
 impl Short {
     pub fn new(name: &str) -> Self {
         // A name that starts with a dot has no ending.
-        let (stem, ending) = name.rsplit_once('.').filter(|(stem, _)| !stem.is_empty()).unwrap_or((name, ""));
+        let (stem, ending) = match cut(name, b'.') {
+            ("", _) => (name, ""),
+            both => both,
+        };
         let mut short = Self { letters: [b' '; 11], small: 0, whole: true, seed: sum(name) };
         let (first, last) = short.letters.split_at_mut(8);
         for (part, letters, flag) in [(stem, first, SMALL_NAME), (ending, last, SMALL_ENDING)] {
