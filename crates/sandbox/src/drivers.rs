@@ -8,6 +8,57 @@ use oxiflipper_kit::{
     nfc::{Frame, Step},
 };
 
+/// Which questions of an app get to the [`Drivers`]. All others are [not possible](Refusal::NotPossible), whatever is in
+/// them, and the firmware is without the code that reads them.
+#[derive(Clone, Copy, Debug)]
+pub struct Can {
+    pub air: bool,
+    pub nfc: Cards,
+    pub rfid: bool,
+    pub contact_key: bool,
+    pub wired: bool,
+    pub one_wire: bool,
+    pub bluetooth: bool,
+    pub computer: bool,
+}
+
+/// How much of 13.56 MHz there is.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Cards {
+    Nothing,
+    /// The device can be an NTAG for a phone, with [`NfcRequest::Be`], and no more.
+    Ntag,
+    All,
+}
+
+impl Can {
+    pub const NOTHING: Self = Self {
+        air: false,
+        nfc: Cards::Nothing,
+        rfid: false,
+        contact_key: false,
+        wired: false,
+        one_wire: false,
+        bluetooth: false,
+        computer: false,
+    };
+    pub const ALL: Self = Self {
+        air: true,
+        nfc: Cards::All,
+        rfid: true,
+        contact_key: true,
+        wired: true,
+        one_wire: true,
+        bluetooth: true,
+        computer: true,
+    };
+
+    /// Whether there is anything that an app could [keep sending](Drivers::keep_sending) with.
+    pub(crate) const fn sends(&self) -> bool {
+        !matches!(self, Self { air: false, nfc: Cards::Nothing | Cards::Ntag, rfid: false, contact_key: false, .. })
+    }
+}
+
 /// The radios, the readers, the cable and the pins, as whoever has their drivers gives them to an app. The app names what
 /// it wants as a value, and only what it may do, and what can be done at all, gets here.
 ///
@@ -20,6 +71,8 @@ use oxiflipper_kit::{
 ///
 /// What an answer has besides, as each message says, goes into `to`, which has room for the longest.
 pub trait Drivers {
+    const CAN: Can = Can::ALL;
+
     /// Ends all that the app does with this part, also what it listens to.
     fn stop(&mut self, _part: Part) -> impl Future<Output = ()> {
         async {}
@@ -96,4 +149,6 @@ pub trait Drivers {
 #[derive(Clone, Copy, Default, Debug)]
 pub struct NoDrivers;
 
-impl Drivers for NoDrivers {}
+impl Drivers for NoDrivers {
+    const CAN: Can = Can::NOTHING;
+}

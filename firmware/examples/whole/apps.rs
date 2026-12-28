@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-only
 
-//! The apps: the host of `src/platform/app.rs`, and the drivers that no app has through it yet. An app gets them by
-//! `Guest::with_drivers`, which asks each for its part of a call. Here one work asks them for everything.
+//! The apps: the host of `src/platform/app.rs`, and the drivers that no app has through it yet. Here one work asks each of
+//! them for everything.
 
 use core::{future::poll_fn, hint::black_box, sync::atomic::AtomicU32};
 
@@ -12,7 +12,7 @@ use oxiflipper_app_bluetooth::Who;
 use oxiflipper_app_cable::{AppComputer, AppLeader, NEWS};
 use oxiflipper_app_cards::{AppCards, Memory, Room as CardsRoom};
 use oxiflipper_app_nfc::{Desk, Held, Room as NfcRoom, Worker};
-use oxiflipper_calls::{Writer, answer_bluetooth};
+use oxiflipper_calls::{Writer, answer_bluetooth, put_news};
 use oxiflipper_ports::Files;
 use oxiflipper_sandbox::Drivers;
 
@@ -96,6 +96,8 @@ async fn ask(mut drivers: impl Drivers) {
         black_box(drivers.bluetooth(handed(), to).await.is_ok());
         black_box(drivers.keep_sending(handed()).await.is_ok());
         drivers.stop(handed()).await;
+        // The host is without this until somebody has news for it.
+        black_box(put_news(handed(), to));
     }
 }
 

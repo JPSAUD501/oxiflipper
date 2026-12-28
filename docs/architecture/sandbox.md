@@ -87,6 +87,8 @@ The plan was five. What an app can ask for grows with every area, and a call for
 
 **An app has no code for hardware that it never names.** Both messages carry what they are about as a [`Rest`](../../crates/calls/src/hardware.rs), which nobody reads who does not want it. As plain cases of `Request` and `Event` they put up to 7 KB in the package of an app that has no right to any. Whatever else crosses for one part of the hardware does it the same way.
 
+**A request to the hardware is only read where a driver can answer it.** [`Drivers::CAN`](../../crates/sandbox/src/drivers.rs) is a constant that says what there is. For all else the answer is `NotPossible` before the message is taken apart, and the code that reads it is not in the firmware. Of the apps that we ship only two need more than the screen and their files: they type, by cable and by Bluetooth, and they are an NTAG. So these are the only drivers that the firmware is to have, until an app comes that needs another. All others stay in the repository with their trials.
+
 **An app that explains a card is not open.** The firmware loads it, tells it `Explain` and nothing before that, and the answer is a few facts and no screen. The file with the card is the one that it may read, every request to the hardware is refused, and it is over with the answer. Only what the person allowed before is asked, and it needs the memory of an open app, so while one is open nobody is asked. [`explain.rs`](../../crates/sandbox/src/shelf/explain.rs) goes through them.
 
 **There is no right to send.** An app that listens to a radio says so with a right, and one that sends gets a key of the person for each signal. The firmware makes the event of a key, so it knows whether the person just pressed one, on which screen, and that it is not used up. The answer to a request to send goes by that. What the driver did not take uses no key, a key that repeats or comes up is still the same one, and a second signal, or a second lock that is for ever, waits for another. An app that wants more says so with `keep_sending`, which the same key may give. A setting for one yes for a session belongs in the same place. An app that says that it is sending is not believed either: the light for that only comes from whoever sends.
@@ -104,6 +106,10 @@ The plan was five. What an app can ask for grows with every area, and a call for
 [`shelf`](../../crates/sandbox/src/shelf/mod.rs) answers whoever asks about apps, behind the port [`Shelf`](../../crates/ports/src/mods.rs).
 
 **The list is a file, made again only when `apps` changed.** To make it the start of every package has to be read, which nobody waits for twice. So `/ext/.mods/list` has a line of one length for each, in the order of their names, and a hash of all paths, sizes and dates in `/ext/apps`. It has at most 512, and two files with one `id` are one app, the newer of them.
+
+**All of this is in the flash, and not on the card as a [part](modules.md).** There is not enough memory for it: what asks, installs and deletes takes 111 KB as a part, and what makes the list 74 KB, because a part shares nothing with the flash and brings its own files, hash and text. Beside the screen that asks, about 47 KB are left. The list and what the person allowed are also read each time that an app opens.
+
+**A newer version is placed before the one from before goes to the trash.** So there is one whatever goes wrong, and nothing has to be brought back. Where both want the same path, the new one has another name until the old one is gone.
 
 **One question at a time, and an order between them.** The screen comes first, and a program that asks while an app is open hears that it is busy. When the screen asks for something else, the person has left the app, so it closes and then the question is answered. Installing, deleting and putting back are done or not done: before the first change they can be stopped, and after it they go to their end.
 
@@ -204,7 +210,7 @@ Read from what the linker made, and for Momentum from the `firmware.elf` and the
 | | Oxiflipper | Momentum |
 | --- | --- | --- |
 | Flash, to load and run apps | 13,122 bytes | 7,036 bytes |
-| Flash, for the list, the rights, the trash, the shell around an app and its questions | About 125 KB | Not measured |
+| Flash, for that with the list, the rights, the trash and what an app asks for, without drivers and without the shell of the screens | About 135 KB | Not measured |
 | Flash, for the table of functions that apps call | None | 25,392 bytes |
 | RAM, always | 2.3 KB, of which 1,820 bytes are the questions of the two who can ask | 5 bytes |
 | RAM, while an app is open | 30 KB of the arena: 14,184 bytes for its screen and its questions, 7,640 for the task that waits for it, 5,736 for its sound, 2,776 for its messages | Not measured |

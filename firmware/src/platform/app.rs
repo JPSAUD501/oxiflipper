@@ -3,7 +3,7 @@
 //! Runs the app from the card that is open: its memory, its cage, and what it has of the device. What it may do and when
 //! it hears of what is decided in `oxiflipper_sandbox`, and the shell comes to it through [`Door`].
 //!
-//! An app has no radio and no pin yet. What brings them gives them to the app beside [`Body`]. They go back when [`Host`]
+//! An app has no radio and no pin yet. What brings them is in [`AppDrivers`], beside [`Body`]. They go back when [`Host`]
 //! drops what the app had, however it ended.
 
 use core::{
@@ -35,6 +35,7 @@ use oxiflipper_sandbox::{
 };
 use oxiflipper_services::{battery::Reading, glow, log::Level};
 
+use super::drivers::AppDrivers;
 use crate::{
     arena::Arena,
     cage::{Cage, Seat},
@@ -222,11 +223,13 @@ impl Machine for &'static Host {
                 .ok_or(TOO_BIG)?;
         let Sounds { voice, samples } = &*sounds;
         let body = Body::new(host);
-        let (id, allowed) = (opening.id(), opening.allowed());
+        let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
         let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
         let home = opening.home()?;
-        let mut guest =
-            Kept::new(host.arena, || Guest::new(cage, home, voice, hands, visit.screen())).ok_or(TOO_BIG)?;
+        let mut guest = Kept::new(host.arena, || {
+            Guest::new(cage, home, voice, hands, visit.screen()).with_drivers(AppDrivers, rights, rights)
+        })
+        .ok_or(TOO_BIG)?;
         let _opened = Opened::new(host, &visit);
         let world = Outside { around: &host.around, voice, body: &body };
         let app = apart(|| run(&mut guest, &visit, &world, opening.file(), u32::from_le_bytes(start)));
@@ -254,10 +257,14 @@ impl Machine for &'static Host {
         let numbers = host.shared.random.fill(&mut seed).await.is_ok().then(|| Numbers::new(seed));
         let screen = Kept::new(host.arena, Screen::new).ok_or(TOO_BIG)?;
         let (voice, body) = (Kept::new(host.arena, Voice::new).ok_or(TOO_BIG)?, Body::new(host));
-        let (id, allowed) = (opening.id(), opening.allowed());
+        let (id, allowed, rights) = (opening.id(), opening.allowed(), opening.rights());
         let hands = Hands { around: &host.around, body: &body, numbers, id, locks: host.locks, allowed };
         let home = opening.home()?;
-        let mut guest = Kept::new(host.arena, || Guest::new(cage, home, &*voice, hands, &screen)).ok_or(TOO_BIG)?;
+        // Of the same type as the one that is open, or the flash has all of it twice.
+        let mut guest = Kept::new(host.arena, || {
+            Guest::new(cage, home, &*voice, hands, &screen).with_drivers(AppDrivers, rights, rights)
+        })
+        .ok_or(TOO_BIG)?;
         let Likes { language, turn, .. } = (host.around.likes)();
         let now = Outside { around: &host.around, voice: &voice, body: &body }.now(language, turn);
         let mut hear = |fact: oxiflipper_design::Fact<'_>| facts.add(fact);

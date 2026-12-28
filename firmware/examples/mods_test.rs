@@ -88,6 +88,7 @@ mod placed;
 mod platform {
     pub mod app;
     pub mod card;
+    pub mod drivers;
 }
 #[path = "../src/ports"]
 mod ports {

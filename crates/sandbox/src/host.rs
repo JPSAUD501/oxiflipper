@@ -17,6 +17,7 @@ use crate::{
     apart::apart,
     ask::{Given, Kind, Refused, bytes_of},
     cage::Cage,
+    drivers::Drivers,
     files::Home,
     guest::{End, Guest, Now},
     secrets::Slots,
@@ -71,8 +72,8 @@ pub trait World {
 ///
 /// `file` is what the person opened it with, and `random` where its numbers start. What comes back is what the app wants to
 /// have opened after it, with its whole path: a file that it may read itself, and that may be gone.
-pub async fn run<C: Cage, S: Sound, D: Device + Slots>(
-    guest: &mut Guest<'_, C, Home<'_>, S, D>,
+pub async fn run<C: Cage, S: Sound, D: Device + Slots, H: Drivers>(
+    guest: &mut Guest<'_, C, Home<'_>, S, D, H>,
     visit: &Visit<'_>,
     world: &impl World,
     file: Option<&str>,
@@ -90,8 +91,8 @@ pub async fn run<C: Cage, S: Sound, D: Device + Slots>(
     end
 }
 
-struct Host<'a, 's, 'c, 'w, C, S, D, W> {
-    guest: &'a mut Guest<'s, C, Home<'c>, S, D>,
+struct Host<'a, 's, 'c, 'w, C, S, D, H, W> {
+    guest: &'a mut Guest<'s, C, Home<'c>, S, D, H>,
     visit: &'a Visit<'w>,
     world: &'a W,
     lit: Cell<u32>,
@@ -111,7 +112,7 @@ enum Due {
     Time,
 }
 
-impl<C: Cage, S: Sound, D: Device + Slots, W: World> Host<'_, '_, '_, '_, C, S, D, W> {
+impl<C: Cage, S: Sound, D: Device + Slots, H: Drivers, W: World> Host<'_, '_, '_, '_, C, S, D, H, W> {
     async fn run(mut self, file: Option<&str>, random: u32) -> Result<Option<Opens>, End> {
         let mut next = self.tell(Event::Open { file, random }, From::Itself).await?;
         loop {

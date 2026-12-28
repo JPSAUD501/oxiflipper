@@ -96,6 +96,11 @@ mod platform {
     pub mod comfort;
     pub mod condition;
     pub mod console;
+    #[cfg(feature = "apps")]
+    #[path = "../../examples/whole/drivers.rs"]
+    pub mod drivers;
+    #[cfg(not(feature = "apps"))]
+    pub mod drivers;
     pub mod ending;
     pub mod factory_keys;
     pub mod guise;

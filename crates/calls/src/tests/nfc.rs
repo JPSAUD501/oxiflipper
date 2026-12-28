@@ -9,7 +9,7 @@ use oxiflipper_kit::{
 };
 
 use super::{as_bytes, news_as_bytes};
-use crate::{Families, NfcRequest, Reader, Request, Rest, Wave, read_facts};
+use crate::{Families, NfcRequest, Reader, Request, Rest, Wave, read_facts, read_ntag};
 
 /// With a parity of its own and a few bits after the last whole byte, and without either.
 fn frames() -> [Frame; 2] {
@@ -67,7 +67,15 @@ pub fn each_request() -> Vec<Vec<u8>> {
     let crossed = all.into_iter().map(|request| {
         let bytes = as_bytes(request);
         assert_eq!(Reader::new(&bytes).take(), Ok(request));
-        [as_bytes(Request::Nfc(Rest::FOLLOWS)), bytes].concat()
+        let whole = [as_bytes(Request::Nfc(Rest::FOLLOWS)), bytes].concat();
+        // Whoever reads nothing else finds this one, and only this one.
+        let Ok(Request::Nfc(rest)) = Reader::new(&whole).take() else { panic!("it is about NFC") };
+        let ntag = match request {
+            NfcRequest::Be(role @ Role::Ntag { .. }) => Some(role),
+            _ => None,
+        };
+        assert_eq!(read_ntag(rest), ntag);
+        whole
     });
     crossed.collect()
 }
