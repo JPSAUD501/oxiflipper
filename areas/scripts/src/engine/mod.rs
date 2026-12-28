@@ -54,6 +54,7 @@ mod serial;
 mod signals;
 mod storage;
 mod store;
+mod subghz;
 mod texts;
 mod things;
 mod usbdisk;

@@ -22,17 +22,25 @@ struct Some {
 }
 
 enum Run {
-    Count { next: u32, last: u32 },
+    Count {
+        next: u32,
+        last: u32,
+    },
     Lamp,
     Glow,
     Mark,
     Stuck,
-    Take { left: usize },
+    Take {
+        left: usize,
+    },
     Say(String),
     Long(usize),
+    /// A game on the card, with what was typed after its name.
+    Card(String),
 }
 
-const COMMANDS: List = List::These(&[
+const COMMANDS: List = List::Both(&HERE, &List::ByName(Command::new("<game>", "", "A game on the card, by its name")));
+const HERE: List = List::These(&[
     Command::new("count", "<last>", "Counts, one each second"),
     Command::new("lamp", "", "Has a light on until Ctrl+C").alone(),
     Command::new("mark", "", "Makes a mark"),
@@ -60,13 +68,15 @@ impl Commands for Some {
             ("take", _) => Run::Take { left: arguments.number().ok_or(Wrong::Say("how many?"))? as usize },
             ("say", None) => Run::Say(arguments.rest().into()),
             ("long", _) => Run::Long(0),
+            ("<game>", _) if arguments.rest().contains('/') => return Err(Wrong::Unknown),
+            ("<game>", _) => Run::Card(arguments.rest().into()),
             _ => Run::Say("deep".into()),
         })
     }
 
     fn effect(run: &Run) -> Effect {
         match run {
-            Run::Lamp | Run::Glow | Run::Mark | Run::Stuck => Effect::Changes,
+            Run::Lamp | Run::Glow | Run::Mark | Run::Stuck | Run::Card(_) => Effect::Changes,
             Run::Take { .. } => Effect::Reads,
             _ => Effect::Open,
         }
@@ -113,6 +123,15 @@ impl Commands for Some {
             }
             Run::Say(text) => {
                 page.text(text);
+                Next::Done
+            }
+            Run::Card(line) => {
+                let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
+                if !["snake", "say"].contains(&name) {
+                    page.text(name);
+                    return Next::Unknown;
+                }
+                page.text("plays ").text(name).text(" with ").text(rest);
                 Next::Done
             }
             Run::Long(count) => {
@@ -424,6 +443,27 @@ fn some_commands_wait_until_the_app_is_closed() {
     terminal.shell.set_app(true);
     assert!(terminal.types("lamp\r").contains("cannot be run while an application is open"));
     assert!(terminal.types("say no\r").contains("\r\nno\r\n"));
+}
+
+#[test]
+fn a_name_that_is_no_command_can_be_on_the_card() {
+    let mut terminal = Terminal::ready();
+    assert_eq!(terminal.types("snake level 3\r"), "snake level 3\r\nplays snake with level 3\r\n>: ");
+    // What the device has itself wins.
+    assert_eq!(terminal.types("say no\r"), "say no\r\nno\r\n>: ");
+    assert!(terminal.types("mork 1\r").contains("could not find command `mork`, did you mean `mark`?"));
+    assert!(terminal.types("games/snake\r").contains("could not find command `games/snake`"));
+    let help = terminal.types("help\r");
+    assert!(help.contains("stuck") && help.contains("A game on the card, by its name\r\n`help <command>`"), "{help}");
+    // An inner command line has only its own.
+    assert!(terminal.types("deep\rsnake\r").contains("could not find command `snake`"));
+
+    let mut terminal = Terminal::open(Trust::Asks);
+    terminal.after(100);
+    terminal.types("snake\r");
+    assert_eq!(terminal.work, Work::Ask(Effect::Changes));
+    terminal.shell.decide(Trust::No);
+    assert!(!terminal.see().contains("plays"));
 }
 
 #[test]

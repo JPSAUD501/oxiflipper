@@ -98,6 +98,7 @@ pub const fn can(one: Use) -> Both {
         Use::Files => Both("Can change files", "Pode mudar arquivos"),
         Use::Drive => Both("Shows a drive to the computer", "Mostra um disco ao computador"),
         Use::Pins => Both("Uses the pins", "Usa os pinos"),
+        Use::Listening => Both("Listens with the radio", "Escuta pelo rádio"),
         Use::Unsaid => Both("Uses something it does not say", "Usa algo que não diz"),
     }
 }
@@ -220,6 +221,26 @@ pub fn reason(why: Fault, about: &str, language: Language) -> Line {
             Some(Refusal::HasImage) => Both("It has a disk image open already", "Já abriu uma imagem de disco"),
             Some(Refusal::NoImage) => Both("It has no disk image open", "Não abriu uma imagem de disco"),
             Some(Refusal::BadImage) => Both("The disk image cannot be opened", "Não dá para abrir a imagem de disco"),
+            Some(Refusal::NotIdle) => {
+                Both("The radio listens. setIdle comes first", "O rádio escuta. Use setIdle antes")
+            }
+            Some(Refusal::OutOfReach) => {
+                Both("This radio cannot reach that frequency", "O rádio não chega a essa frequência")
+            }
+            Some(Refusal::NotInRegion) => Both("Not allowed in your region", "Proibido na sua região"),
+            Some(Refusal::NoRegion) => Both("Region not set", "Região não definida"),
+            Some(Refusal::RegionLimit(_)) => Both("Limit of your region: wait # min", "Limite da região: espere # min"),
+            Some(Refusal::NoOutsideRadio) => Both("Outside radio not found", "Rádio externo não encontrado"),
+            Some(Refusal::NoRadio) => Both("The radio does not answer", "O rádio não responde"),
+            Some(Refusal::NotASignal) => Both("This is not a saved signal", "Isto não é um sinal salvo"),
+            Some(Refusal::UnknownSignal) => Both("This kind of signal is unknown", "Tipo de sinal desconhecido"),
+            Some(Refusal::LacksField) => Both("The file has no ‹", "Falta ‹ no arquivo"),
+            Some(Refusal::BadSignal) => Both("The signal is damaged", "O sinal está com defeito"),
+            Some(Refusal::CannotBeSent) => Both("This signal cannot be sent", "Este sinal não pode ser enviado"),
+            Some(Refusal::NoMakerKey) => {
+                Both("No key of its maker on the SD card", "Cartão SD sem a chave do fabricante")
+            }
+            Some(Refusal::SlowCard) => Both("The SD card is too slow", "O cartão SD é lento demais"),
             Some(Refusal::Check) => Both("‹", "‹"),
         },
     };
@@ -227,7 +248,7 @@ pub fn reason(why: Fault, about: &str, language: Language) -> Line {
         (Fault::MissingArgument(index) | Fault::BadArgument(index) | Fault::WrongArgument { index, .. }, _) => {
             index + 1
         }
-        (_, Some(Refusal::WrongLength(length))) => length,
+        (_, Some(Refusal::WrongLength(number) | Refusal::RegionLimit(number))) => number,
         _ => 0,
     };
     let wanted = match (why, Refusal::of(why)) {

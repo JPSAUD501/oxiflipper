@@ -264,6 +264,11 @@ impl Console {
         all.after("", &|command| command.name == name && self.has(command))
     }
 
+    /// The one that looks elsewhere for a name that no command here has.
+    pub fn by_name(&self, all: &'static List) -> Option<&'static Command> {
+        all.by_name().filter(|command| self.has(command))
+    }
+
     /// The name that is closest to one that is no command.
     fn similar(&self, all: &'static List, name: &str) -> Option<&'static str> {
         let mut best = None;
@@ -277,6 +282,11 @@ impl Console {
             }
         }
         best
+    }
+
+    /// A page is the line again.
+    pub fn take_page(&mut self, length: usize) {
+        self.length = length;
     }
 
     pub fn say_unknown(&mut self, all: &'static List) {
@@ -310,6 +320,7 @@ impl Console {
     /// Writes the commands that fit, and gives the last of them.
     pub fn help(&mut self, all: &'static List, mut last: &'static str) -> (usize, Option<&'static str>) {
         const WIDTH: usize = 18;
+        let by_name = self.by_name(all);
         let mut length = 0;
         let mut is_first = last.is_empty();
         loop {
@@ -318,11 +329,13 @@ impl Console {
             if core::mem::take(&mut is_first) {
                 page.text("Available commands:\r\n");
             }
+            if let Some(command) = command.or(by_name) {
+                page.text("\x1b[32m").padded(command.name, WIDTH).text(RESET).text(command.about).text("\r\n");
+            }
             let Some(command) = command else {
                 page.text("`help <command>` says more about one of them");
                 return (length + page.len(), None);
             };
-            page.text("\x1b[32m").padded(command.name, WIDTH).text(RESET).text(command.about).text("\r\n");
             length += page.len();
             last = command.name;
             if self.line.len() - length < LONGEST_ROW {

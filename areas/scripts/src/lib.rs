@@ -328,7 +328,7 @@ impl Scripts {
         let mut lines = self.take_lines();
         lines.push(self.run.typed.as_str());
         self.body = Body::Lines(lines);
-        self.run.uses = self.run.uses.and(engine::uses_of(self.run.typed.as_str()));
+        self.run.uses = engine::uses_of(self.run.typed.as_str(), self.run.uses);
         if self.run.uses.need_yes() {
             self.screen = Screen::TrySends(Scroll::default());
             return Change::Opened.into();
@@ -667,7 +667,9 @@ impl Scripts {
     /// What the script does outside of its own screens, over its text. OK is the yes for these.
     fn notes(&self, sight: &Sight<'_, Options>) -> Line {
         let mut notes = Line::default();
-        let uses = Use::ALL.into_iter().filter(|one| self.run.uses.have(*one));
+        // Who sends is not asked whether it listens.
+        let is_plain = |one: &Use| *one != Use::Listening || !self.run.uses.have(Use::Radio);
+        let uses = Use::ALL.into_iter().filter(|one| self.run.uses.have(*one)).filter(is_plain);
         // Nothing that needs a yes is left out.
         for (one, at) in uses.zip(0..).filter(|(one, at)| *at < 3 || one.needs_yes()) {
             let between = if at == 0 { "" } else { "\n" };

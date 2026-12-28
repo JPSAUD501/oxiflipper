@@ -2245,7 +2245,9 @@ dependencies = [
  "oxiflipper-app",
  "oxiflipper-badusb",
  "oxiflipper-bluetooth",
+ "oxiflipper-cc1101",
  "oxiflipper-design",
+ "oxiflipper-files",
  "oxiflipper-hash",
  "oxiflipper-hid",
  "oxiflipper-ports",
@@ -2254,6 +2256,8 @@ dependencies = [
  "oxiflipper-script",
  "oxiflipper-script-library",
  "oxiflipper-storage",
+ "oxiflipper-subghz",
+ "oxiflipper-transmit",
  "oxiflipper-trash",
  "oxiflipper-ui",
 ]

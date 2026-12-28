@@ -89,7 +89,7 @@ impl<C: Takes> Commands for Taking<'_, C> {
             return Next::Done;
         }
         match next {
-            Next::Done => {
+            Next::Done | Next::Unknown => {
                 self.station.end().await;
                 run.is_on = false;
                 next

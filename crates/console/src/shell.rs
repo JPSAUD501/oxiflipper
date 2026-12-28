@@ -444,9 +444,16 @@ impl<C: Commands> Shell<C> {
         let line = self.console.text();
         let (name, rest) = line.split_once(' ').unwrap_or((line, ""));
         let mut arguments = Arguments::new(trim(rest));
-        let Some(command) = self.console.find(Self::ALL, name) else {
-            self.console.say_unknown(Self::ALL);
-            return self.done();
+        let command = match self.console.find(Self::ALL, name) {
+            Some(command) => command,
+            None => {
+                let Some(command) = self.console.by_name(Self::ALL) else {
+                    self.console.say_unknown(Self::ALL);
+                    return self.done();
+                };
+                arguments = Arguments::new(line);
+                command
+            }
         };
         if command.is_alone && self.has_app {
             return self.done_with("this command cannot be run while an application is open");
@@ -481,6 +488,7 @@ impl<C: Commands> Shell<C> {
                     match wrong {
                         Wrong::Argument(name, usage) => self.console.say_usage(name, usage, left),
                         Wrong::Say(text) => self.console.say_text(text),
+                        Wrong::Unknown => self.console.say_unknown(Self::ALL),
                     }
                     return self.done();
                 }
@@ -563,7 +571,7 @@ impl<C: Commands> Shell<C> {
         let until = match self.next {
             Next::At(at) if now < at => Some(at),
             Next::Listen => None,
-            Next::More | Next::At(_) | Next::Done | Next::Keeps => Some(now),
+            Next::More | Next::At(_) | Next::Done | Next::Keeps | Next::Unknown => Some(now),
         };
         if until != Some(now) && !has_news {
             return Work::Wait(until);
@@ -574,6 +582,12 @@ impl<C: Commands> Shell<C> {
         self.next = commands.next(run, Around { now, heard: &mut self.heard, page: &mut page }).await;
         self.is_stopping = false;
         let length = page.len();
+        if self.next == Next::Unknown {
+            self.console.take_page(length);
+            self.console.say_unknown(Self::ALL);
+            self.done();
+            return Work::Again;
+        }
         if length > 0 {
             self.console.say_page(length);
         }
