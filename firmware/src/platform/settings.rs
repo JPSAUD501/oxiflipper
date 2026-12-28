@@ -9,11 +9,11 @@ use embassy_futures::select::{Either, select};
 use embassy_time::Timer;
 use oxiflipper_card::Seen;
 use oxiflipper_choices::{Choices, Said, Why};
-use oxiflipper_ports::{Files, Store};
+use oxiflipper_ports::Files;
 use oxiflipper_services::log::Level;
 use oxiflipper_storage::Error;
 
-use super::region::Country;
+use super::{region::Country, trash};
 use crate::{card::Keeper, log, ports::files::OwnDesk};
 
 /// Reads each card from here on, and tells the country what file it has. Whoever has the shell gave it what the store has
@@ -23,12 +23,10 @@ pub fn start(
     tasks: Spawner,
     keeper: &'static Keeper,
     desk: OwnDesk,
-    store: &'static dyn Store,
+    choices: &'static Choices,
     country: &'static Country,
-) -> &'static Choices {
-    let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
+) {
     tasks.spawn(defmt::unwrap!(run(choices, keeper, desk, country)));
-    choices
 }
 
 #[embassy_executor::task]
@@ -36,9 +34,9 @@ async fn run(choices: &'static Choices, keeper: &'static Keeper, mut desk: OwnDe
     let mut listener = defmt::unwrap!(keeper.listen());
     let mut news = listener.next().await;
     loop {
-        news = if matches!(news, Seen::Ready { .. }) {
+        news = if let Seen::Ready { serial } = news {
             // A card that goes ends what was read of it, and the next one is read from the start.
-            match select(listener.next(), read(choices, &mut desk, country)).await {
+            match select(listener.next(), read(serial, choices, &mut desk, country)).await {
                 Either::First(news) => news,
                 Either::Second(never) => never,
             }
@@ -49,7 +47,8 @@ async fn run(choices: &'static Choices, keeper: &'static Keeper, mut desk: OwnDe
 }
 
 /// For as long as this card is there.
-async fn read(choices: &Choices, desk: &mut OwnDesk, country: &Country) -> ! {
+async fn read(serial: u32, choices: &Choices, desk: &mut OwnDesk, country: &Country) -> ! {
+    trash::look(serial, &mut Files::new(desk.card())).await;
     let mut why = Why::Card;
     loop {
         match choices.read(&mut Files::new(desk.card()), why, &|said| say(said, country)).await {

@@ -142,7 +142,7 @@ impl Subghz {
         };
         let empty =
             Message { picture: Picture::Icon(Icon::Turn), heading: sight.say(NOTHING_HEARD), body: "", progress: None };
-        let list = List { count: self.count(), selected: self.row(), row: &row, empty: Some(empty) };
+        let list = List { count: self.rows.count(Of::Repeated), selected: self.row(), row: &row, empty: Some(empty) };
         to.view("repeated", &View::new(sight.say(REPEATED), Content::List(list)));
     }
 }

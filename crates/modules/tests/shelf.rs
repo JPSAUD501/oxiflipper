@@ -33,11 +33,11 @@ proptest! {
             match step {
                 Do::Take { size, align, is_last } => {
                     let align = 1 << align;
-                    let is_free = |start: usize| {
-                        let wanted = start..start + size;
+                    let is_free = |start: &usize| {
+                        let wanted = *start..start + size;
                         held.iter().all(|other| wanted.end <= other.start || other.end <= wanted.start)
                     };
-                    let mut places = (START..=START + SIZE - size).filter(|start| start % align == 0 && is_free(*start));
+                    let mut places = (START..=START + SIZE - size).filter(|start| start % align == 0 && is_free(start));
                     let place = if is_last { places.next_back() } else { places.next() };
                     let place = place.filter(|_| held.len() < 8).map(|start| start..start + size);
                     let taken = if is_last { shelf.take_last(size, align) } else { shelf.take(size, align) };

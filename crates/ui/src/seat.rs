@@ -5,6 +5,7 @@
 use core::mem::needs_drop;
 use oxiflipper_stays::Stays;
 
+use oxiflipper_app::Needs;
 use oxiflipper_design::Touch;
 use oxiflipper_protocol::oxi::{JobFound, ProblemCode, Reply, Request};
 
@@ -59,6 +60,7 @@ impl<A: Area> Default for Room<A> {
 /// What its code said last before it went, for whoever has to know while it is not there.
 #[derive(Stays)]
 struct Rests {
+    /// None as well on the way to another part, which said nothing yet.
     spot: Option<Spot>,
     is_unsaved: bool,
     /// The card went in or out since then.
@@ -129,10 +131,12 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
         const {
             assert!(!needs_drop::<Room<AreaOf<R, LINE>>>() && !needs_drop::<HeldOf<R, LINE>>());
         }
-        let code = Some(load(LINE as u8, part, memory)?);
+        // Its room comes first. Nobody waits for code then that has no room to work with, and what is left for the room is
+        // still there when the code came.
         let no_room = |why| Lack::new(why, Lack::Room);
         let room = memory.place().map_err(no_room)?;
         let held = Some(memory.place().map_err(no_room)?);
+        let code = Some(load(LINE as u8, part, memory)?);
         Ok(Self { room, held, code, part })
     }
 
@@ -153,6 +157,10 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Seat<R, LINE, M> {
     pub fn wake(&mut self, memory: &mut M) -> Result<(), Lack> {
         if self.is_awake() {
             return Ok(());
+        }
+        if let Some(code) = &self.code {
+            let is_unsaved = code.is_unsaved(&self.room.area);
+            self.room.rests = Some(Rests { spot: None, is_unsaved, has_card_news: false });
         }
         self.code = None;
         self.part = self.room.area.part();
@@ -262,6 +270,7 @@ fn own<'a, R: OnLine<LINE>, const LINE: usize>(
 pub trait Screens<R: Registry> {
     fn open(&mut self, to: To<'_>, with: &mut With<'_, '_, R>) -> Option<()>;
     fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode>;
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>>;
     fn card(&self) -> &'static Card;
     /// The one that has the screen that is on.
     fn part(&self) -> PartId;
@@ -275,7 +284,7 @@ pub trait Screens<R: Registry> {
     fn lists_changed(&mut self, with: &mut With<'_, '_, R>) -> Step;
     fn again(&mut self, with: &mut With<'_, '_, R>) -> Step;
     /// See [`Area::retreat`].
-    fn retreat(&mut self) -> bool;
+    fn retreat(&mut self, with: &mut With<'_, '_, R>) -> bool;
     /// Where to begin it again when it makes room, or nothing when that would lose something.
     fn spot(&self) -> Option<Spot>;
     fn is_unsaved(&self) -> bool;
@@ -285,6 +294,8 @@ pub trait Screens<R: Registry> {
     fn renew(&mut self, last: &mut u32);
     /// What its screen wanted then.
     fn work(&self) -> Option<Ticket>;
+    /// What its screen wants now needs this.
+    fn needs(&self) -> Needs;
     /// Somebody keeps the ticket of what its screen wants now, until that begins.
     fn keeps(&mut self);
     /// This one is given to whoever does it. `is_new` is whether it begins, or goes on with another value.
@@ -309,6 +320,10 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
     fn ask(&mut self, request: &Request<'_>, with: &mut With<'_, '_, R>) -> Result<(), ProblemCode> {
         let code = self.code.as_ref().ok_or(ProblemCode::Unsupported)?;
         code.ask(&mut self.room.area, request, &mut with.around(<R as OnLine<LINE>>::options_mut))
+    }
+
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        self.at_work().and_then(|(code, area, _)| code.takes(area, request))
     }
 
     fn card(&self) -> &'static Card {
@@ -361,8 +376,8 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
         self.does(with, |code, area, around| code.again(area, around))
     }
 
-    fn retreat(&mut self) -> bool {
-        self.room.area.retreat()
+    fn retreat(&mut self, with: &mut With<'_, '_, R>) -> bool {
+        self.room.area.retreat(&mut with.around(<R as OnLine<LINE>>::options_mut))
     }
 
     fn spot(&self) -> Option<Spot> {
@@ -399,6 +414,11 @@ impl<R: OnLine<LINE>, const LINE: usize, M: Memory> Screens<R> for Seat<R, LINE,
     fn work(&self) -> Option<Ticket> {
         self.there()?;
         self.room.works.now().map(|kept| self.ticket(kept))
+    }
+
+    fn needs(&self) -> Needs {
+        debug_assert!(self.is_awake(), "no lead of this area is to the part that does what was asked for");
+        self.there().and_then(|(code, area)| code.work(area)).map_or(Needs::NOTHING, |work| crate::Work::needs(&work))
     }
 
     fn keeps(&mut self) {

@@ -52,6 +52,8 @@ pub enum News<'e> {
     Counted(u32),
     /// How strong the air is in a test, in dBm.
     Strength(i16),
+    /// The second core does not do the test from [`Host::test`], so nothing goes on.
+    TestRefused,
     /// The second core does not send the beacon from [`Host::beacon`], so none goes out.
     BeaconRefused,
 }
@@ -903,6 +905,7 @@ impl Host {
                     (self.test_on, self.strength_at) = (Some(test), now + STRENGTH_EVERY);
                 } else {
                     self.test = None;
+                    return Some(News::TestRefused);
                 }
             }
             Asked::TestOff(test) => {

@@ -11,8 +11,9 @@ use embassy_sync::{
     signal::Signal,
 };
 use embassy_time::{Duration, Instant, Timer};
-use oxiflipper_design::{Color, Pattern};
+use oxiflipper_design::{Color, Pattern, Text};
 use oxiflipper_parts::light::{self, ADDRESS};
+use oxiflipper_ports::bench::{Refused, Wrong};
 use oxiflipper_services::{
     battery::Use,
     colors::{LIGHTS, Look, Rgb, Told},
@@ -54,9 +55,17 @@ static STATE: CriticalSectionMutex<State> = CriticalSectionMutex::new(State {
     trial: None,
 });
 /// Nobody but the firmware sets the lights.
-pub const NO_GUEST: Guest = Guest { color: None, display: None, is_alone: false };
+pub const NO_GUEST: Guest = Guest { color: None, display: None, is_alone: false, blinks: false };
+/// What was wrong when a guest that is alone last set them.
+static TROUBLE: CriticalSectionMutex<Option<Trouble>> = CriticalSectionMutex::new(None);
 static CHANGED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 static WENT_OUT: Signal<CriticalSectionRawMutex, ()> = Signal::new();
+
+#[derive(Clone)]
+enum Trouble {
+    NoAnswer,
+    Wrong(Wrong),
+}
 
 fn change(act: impl FnOnce(&mut State)) {
     STATE.lock(|state| {
@@ -76,7 +85,18 @@ pub fn wish(wish: Wish) {
 
 /// How an app that is on the screen sets both, or a test of them.
 pub fn lend(guest: Guest) {
+    TROUBLE.lock(|trouble| *trouble = None);
     change(|state| state.layers.guest = guest);
+}
+
+/// Why the lights are not as the guest that is alone wants them, as far as the part said so by now.
+#[expect(dead_code, reason = "no test is opened yet")]
+pub fn check() -> Result<(), Refused> {
+    match TROUBLE.lock(|trouble| trouble.clone()) {
+        None => Ok(()),
+        Some(Trouble::NoAnswer) => Err(Refused::Failed),
+        Some(Trouble::Wrong(wrong)) => Err(Refused::Wrong(wrong)),
+    }
 }
 
 /// Says this over the screen. One that lasts goes on until there is another, or none.
@@ -147,11 +167,12 @@ pub fn has_colors() -> bool {
     STATE.lock(|state| state.has_wire)
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "light")]
 pub async fn run(bus: &'static Bus, motor: &'static Turns<Motor>) {
     let mut told = Told::default();
     loop {
         let Err(error) = shine(bus, motor, &mut told).await;
+        TROUBLE.lock(|trouble| *trouble = Some(Trouble::NoAnswer));
         // The device works in the dark too, so it goes on.
         log::say!(Level::Warning, "light", "it does not answer: {error:?}");
         Timer::after_secs(1).await;
@@ -178,6 +199,43 @@ fn age(now: Instant, since: Instant) -> u32 {
     now.saturating_duration_since(since).as_millis() as u32
 }
 
+/// The part begins or ends to blink by itself.
+async fn set_blinking(bus: &Bus, color: Option<Rgb>) -> Result<(), Error> {
+    let writes = match color {
+        Some(color) => {
+            let (lets_in, program, runs) = light::blink(color.into());
+            bus.write(ADDRESS, &lets_in).await?;
+            Timer::after_millis(light::READY_AFTER).await;
+            bus.write(ADDRESS, &program).await?;
+            runs
+        }
+        None => light::STEADY,
+    };
+    for write in writes {
+        bus.write(ADDRESS, &write).await?;
+    }
+    Ok(())
+}
+
+/// What the part has, when that is not what it was told.
+async fn differs(bus: &Bus, shown: &Shown, white: u8) -> Result<Option<Wrong>, Error> {
+    let Rgb { red, green, blue } = shown.color;
+    let is = |what, measured: u8, expected: u8| {
+        let wrong = || Wrong { what: Text::of(what), measured: measured.into(), expected: expected.into() };
+        (measured != expected).then(wrong)
+    };
+    let has: [u8; 3] = bus.read(ADDRESS, light::COLOR).await?;
+    let [display] = bus.read(ADDRESS, light::DISPLAY).await?;
+    let [map] = bus.read(ADDRESS, light::MAP).await?;
+    let wanted = if shown.blinks { light::blinking(shown.color.into()) } else { 0 };
+    // By their names in its data sheet.
+    Ok(is("LP5562 R_PWM", has[2], red)
+        .or(is("LP5562 G_PWM", has[1], green))
+        .or(is("LP5562 B_PWM", has[0], blue))
+        .or(is("LP5562 W_PWM", display, white))
+        .or(is("LP5562 LED_MAP", map, wanted)))
+}
+
 async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infallible, Error> {
     let _ = bus.write(ADDRESS, &light::RESET).await;
     for write in light::START {
@@ -188,6 +246,9 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
     const STEP: Duration = Duration::from_millis(10);
     const MINUTE: Duration = Duration::from_secs(60);
     let (mut colors, mut level, mut white) = (light::color(None, 0), 0, 0);
+    let mut blinks = None;
+    // What was last looked at, for who is alone with them.
+    let mut looked = None;
     let (mut hue, mut moved) = (0, Instant::now());
     loop {
         let now = Instant::now();
@@ -204,6 +265,12 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
                 bus.write(ADDRESS, &write).await?;
             }
             colors = newer;
+        }
+
+        let newer = shown.blinks.then_some(shown.color);
+        if blinks != newer {
+            set_blinking(bus, newer).await?;
+            blinks = newer;
         }
 
         let has_night = comfort.night.is_some() && shown.display != 0;
@@ -237,6 +304,15 @@ async fn shine(bus: &Bus, motor: &Turns<Motor>, told: &mut Told) -> Result<Infal
         let is_told = told.lacks(wanted).is_none();
         if is_told && look.is_none() {
             STATE.lock(|state| state.has_wire = state.colors.is_some());
+        }
+
+        let alone = STATE.lock(|state| state.layers.guest.is_alone).then_some((shown, white));
+        if level == end && looked != alone {
+            looked = alone;
+            if alone.is_some() {
+                let wrong = differs(bus, &shown, white).await?;
+                TROUBLE.lock(|trouble| *trouble = wrong.map(Trouble::Wrong));
+            }
         }
 
         let is_done = level == end && is_told && !is_saying;

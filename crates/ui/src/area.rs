@@ -439,6 +439,9 @@ pub enum Step {
     /// Another area comes over this one, which hears with [`Area::returned`] what came of it. Nothing may go on here.
     /// It only comes of a touch, because nothing opens over what the person sees by itself.
     Go(Route),
+    /// The same for what comes by itself, and only from an area that gave its display away, once whoever had it says where
+    /// the person goes from there. It is their key that ends a mod with another screen after it.
+    Led(Route),
     /// The card is in the way of what goes on here. A screen that is the same for all areas says so, over this one, until
     /// the card is there again or the person leaves. See [`CardTrouble::of`].
     Card(CardTrouble),
@@ -534,8 +537,8 @@ pub trait Area: Default + Stays + Sized {
     /// Back, while the code of the screen that is on is on its way or does not come: puts the screen back that led to it,
     /// and says whether there is one. So the person is where they were, and nothing in here is lost. Like [`Area::part`] it
     /// is asked without that code, and is only for an area that is in parts. When it says no, Back waits for the code, and
-    /// leaves the area when that does not come.
-    fn retreat(&mut self) -> bool {
+    /// leaves the area when that does not come and nothing in here [is unsaved](Area::is_unsaved).
+    fn retreat(&mut self, _: &mut Around<'_, '_, Self::Options>) -> bool {
         false
     }
 
@@ -628,12 +631,13 @@ pub trait Area: Default + Stays + Sized {
     }
 
     /// Whether something in here would be lost with it, and does not come again when somebody asks for it: a remote that
-    /// was learned, a card that was read, a text that was typed. No program closes the area then.
+    /// was learned, a card that was read, a text that was typed. No program closes the area then, and neither does Back
+    /// where the code does not come. A part is asked for it also about a scene of another one that it led to.
     fn is_unsaved(&self) -> bool;
 
-    /// Where to begin this again so that the person finds it as it is now, or nothing when something would be lost by that.
-    /// There is room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back.
-    /// One that has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
+    /// Where to begin this again so that the person finds it as it is now, or nothing when there is no such place. There is
+    /// room for only a few areas. When one more opens, the lowest one makes room, and opens again on the way back. One that
+    /// has nothing to say here, or [is unsaved](Area::is_unsaved), is on the card as it was until then.
     fn fold(&self) -> Option<Spot> {
         None
     }
@@ -659,6 +663,12 @@ pub trait Area: Default + Stays + Sized {
     /// What to tell the person of this find of a [`Beside`] that [lasts](Beside::lasts), when the area is not open: that it
     /// went off by itself, and why.
     fn unheard(_: &Self::Found) -> Option<Arrival> {
+        None
+    }
+
+    /// Takes what a program brings for the work that it asked for and that goes on, such as bytes for the port that is
+    /// open. [`Area::work`] has it from then on. There is no answer when this work has no use for the request.
+    fn takes(&mut self, _: &Request<'_>) -> Option<Result<(), ProblemCode>> {
         None
     }
 

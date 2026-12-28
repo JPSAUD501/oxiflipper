@@ -29,8 +29,11 @@ mod held;
 mod interface;
 mod interrupts;
 mod kept;
+#[expect(dead_code, reason = "no task runs the jobs yet")]
+mod jobs;
 mod keys;
 mod light;
+mod loader;
 mod log;
 mod placed;
 mod platform;
@@ -51,6 +54,8 @@ mod sleep;
 mod speaker;
 mod start;
 mod strip;
+#[expect(dead_code, reason = "no test is opened yet")]
+mod tasks;
 mod time;
 mod trial;
 mod turns;
@@ -59,6 +64,12 @@ mod urgent;
 mod usb;
 mod voice;
 mod watch;
+
+/// What was made with this firmware by `cargo modules` or `cargo bundle`. It knows no part without them.
+mod made {
+    #![allow(dead_code, reason = "only an example has the files themselves")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
 
 #[cortex_m_rt::entry]
 fn main() -> ! {

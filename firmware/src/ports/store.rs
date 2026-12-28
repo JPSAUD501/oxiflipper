@@ -374,7 +374,7 @@ impl ports::Store for Store {
 }
 
 /// Writes what waits, one value after the other.
-#[embassy_executor::task]
+#[embassy_executor::task(name = "store")]
 pub async fn run(store: &'static Store) -> ! {
     let mut there = kept::Store::open(&KeptPages);
     if let Some(there) = &mut there

@@ -88,6 +88,15 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Foreman<R,
     /// What a person asks for gets its room from what goes on beside it, and nobody is asked what to close. A program never
     /// pushes aside what the person has there: it hears that the device is busy.
     pub fn round<M: Memory>(&self, shell: &mut Shell<System<R, M>>) {
+        if let Err((number, ending)) = self.look_for_a_job(shell) {
+            shell.tell(number, Told::Over(ending));
+        }
+    }
+
+    /// Apart, because the job is moved about in here, and what the shell does when it is told of one is deep enough by
+    /// itself.
+    #[inline(never)]
+    fn look_for_a_job<M: Memory>(&self, shell: &mut Shell<System<R, M>>) -> Result<(), (u32, Ending)> {
         let front = self.runners.front();
         if let Some(number) = front
             && !shell.wants(number)
@@ -95,19 +104,17 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Foreman<R,
             self.runners.stop(number, if shell.ends_at_once() { Why::Person } else { Why::LetGo });
         }
         // Asked in any case, because the shell keeps a short press for when there is room.
-        let Some(order) = shell.order(|_| front.is_none().then(|| self.number())) else { return };
+        let Some(order) = shell.order(|_| front.is_none().then(|| self.number())) else { return Ok(()) };
         let number = order.number;
-        let Some(order) = shell.whole(order) else {
-            shell.tell(number, Told::Over(Ending::Stopped));
-            return;
-        };
+        let order = shell.whole(order).ok_or((number, Ending::Stopped))?;
         let needs = order.work.needs();
         let is_the_persons = |side: usize| self.beside[side].by.get() == By::Person;
         let is_refused = order.by == By::Agent && self.runners.in_the_way(needs).any(|(side, _)| is_the_persons(side));
         let job = Job { number, effect: order.work.effect(), needs, work: order };
         if is_refused || self.runners.start_over(job).is_err() {
-            shell.tell(number, Told::Over(Ending::Failed(ProblemCode::Busy)));
+            return Err((number, Ending::Failed(ProblemCode::Busy)));
         }
+        Ok(())
     }
 
     /// Begins this in a place beside the front. It takes nothing from anybody.
@@ -138,6 +145,8 @@ impl<R: Registry + OnLine<0>, const FACTS: usize, const SIDES: usize> Foreman<R,
         poll_fn(|cx| self.poll_news(cx)).await
     }
 
+    /// Apart, for the same reason as the job that begins.
+    #[inline(never)]
     pub fn poll_news(&self, cx: &mut Context<'_>) -> Poll<Heard<R::Found>> {
         // Once the end was taken, its place is free.
         let beside: [_; SIDES] = array::from_fn(|side| self.runners.beside(side));

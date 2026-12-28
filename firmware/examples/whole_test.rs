@@ -40,6 +40,7 @@ mod arena;
 #[path = "../src/bench.rs"]
 mod bench;
 #[path = "../src/beside.rs"]
+#[allow(unused_imports, reason = "it has no shell in there")]
 mod beside;
 #[path = "../src/bluetooth.rs"]
 mod bluetooth;
@@ -81,6 +82,8 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -115,6 +118,8 @@ mod sleep;
 mod speaker;
 #[path = "../src/strip.rs"]
 mod strip;
+#[path = "../src/tasks.rs"]
+mod tasks;
 #[path = "../src/time.rs"]
 mod time;
 #[path = "../src/trial.rs"]

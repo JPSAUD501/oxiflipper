@@ -14,7 +14,7 @@ Nothing here ran on a device yet. Which driver is behind which port is said in o
 
 **A key that is let go is not Back.** What sends ends the code that is on its way when the key goes up, because half a code is one that no receiver understands. That holds before the job had its first turn too, or it would be up to the order of the tasks whether a short tap opens the gate. Back, the lock and a lost link stop it at once, in the middle of a pulse if need be. Something that writes to a tag ends between two blocks. Whatever was told to stop has one second, a starting point, and is dropped then. Only a job that would leave the device or a tag broken is not stopped, and it is marked as `Critical` from the start. The link knows that too, so a program that wants to stop it hears that it goes on.
 
-**One number for each job, whoever started it.** The link counts them, for a person with `Link::begin`. So a program that asks what goes on sees the person's job too, and is told `BUSY` with its number. It may also stop it, as it may do whatever a person can. When the link stops a job it says why, and that reason goes with the job to its end. So the screen and the program hear the same one. The lock and the end of a connection do not stop a person's job through the link, since only the shell knows whether they should.
+**One number for each job, whoever started it.** The link counts them, for a person with `Link::begin`. So a program that asks what goes on sees the person's job too, and is told `BUSY` with its number when that is in the way. It may also stop it, as it may do whatever a person can. When the link stops a job it says why, and that reason goes with the job to its end. So the screen and the program hear the same one. The lock and the end of a connection do not stop a person's job through the link, since only the shell knows whether they should.
 
 **What fits together is counted, not listed.** A job names the parts of the chip that it needs, by the table of [who takes turns](hardware.md#who-takes-turns), and two fit when they share none. So Sub-GHz runs beside a GPS on the header, and not beside another radio. [`Runners`](../../crates/app/src/runners.rs) has the one in front and a place for each that goes on beside it. When the one in front needs a part that another has, what only listens gives way, with `Why::GaveWay`, and what does more, such as 5 V on a pin, keeps it: then the one in front is told who has it. In the firmware the drivers borrow the parts themselves, and two that want the same do not compile together. This is the same rule for who has to say "in use" before it comes to that.
 
@@ -101,7 +101,7 @@ Measured with the compiler for the chip, `-Zprint-type-sizes`, on the three jobs
 | Learn, save, send: the job while it goes on | 760, 2,384, 872 |
 | The task that runs any of them, with the runner's part. Only the largest counts | 2,536 |
 | The runner, with room for four facts | 160 |
-| A desk of the card, of which the firmware has eight | 752 |
+| A desk of the card, of which the firmware has eight, and the sheet that all of them share | 256 and 512 |
 | The storage, and beside it the task that answers the desks | 3,388 and 4,064 |
 | The task that keeps what the person has at home, and the table between it and the screens | 3,448 and 2,176 |
 

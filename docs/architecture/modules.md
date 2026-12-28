@@ -2,25 +2,49 @@
 
 A module is a part of our own firmware that lies on the SD card and is put in memory while someone uses it, because not all of our code fits in flash ([why](overview.md#decisions)). This page is about how it gets there and what may cross between it and the firmware.
 
-It runs in the [emulator](emulator.md), and was never tried on a device. The firmware that a person gets loads nothing yet: the driver of the card is not there. The two modules that exist, infrared and BadUSB, are for the trial.
+The module of an area is one of its [parts](areas.md#parts). Loading them runs in the [emulator](emulator.md), and was never tried on a device. The firmware loads the parts of every area that is begun from the card ([`list`](../../firmware/modules/src/lib.rs)). Home, settings and whatever helps after a failure stay in the flash, so a device without a card always has those.
 
 ## How to use it
 
 ```sh
-cargo modules                                   # makes them, and prints what each takes
+cargo modules                                   # makes all of them, and prints what each takes
 cargo modules --example module_test             # also a firmware that can load these, and no others
 scripts/module-test/run.py target/thumbv7em-none-eabihf/release/examples/module_test EMULATOR
+cargo modules --example rooms_test --features oxiflipper-firmware/begun   # the shell, with all of them on a card
+scripts/rooms-test/run.py target/thumbv7em-none-eabihf/release/examples/rooms_test EMULATOR target/modules
+cargo budget badusb                             # which crates one is made of
+cargo bundle                                    # the whole update, with them in the files for the card
 ```
 
-A module is a file in [`firmware/modules/src/bin`](../../firmware/modules/src/bin) with one line, which names an area. The files for the card end up in `target/modules`.
+## To add a part
+
+Their one list is `parts!` in [`firmware/modules`](../../firmware/modules/src/lib.rs). An area says there once what its works are done with, and has a line for each of its parts: the number that `Area::code` knows it by, its file, and what does its works. An area in several parts gives all of them the same [ports](../../firmware/modules/src/ports.rs), and each takes its own of it:
+
+```rust
+Badusb, for<'p> BadusbPorts<'p> {
+    0, "badusb.mod", |job| badusb::work(job.work, job.ports.files, job.ports.random, job.stop, &job.tell);
+    1, "badusb-script.mod", |job| badusb::work_script(job.work, job.permit, job.ports.script(), job.held, job.stop, &mut || (job.change)(), &job.tell);
+}
+```
+
+A new area also goes in the `Cargo.toml` beside it, and nothing else has to know. The lines are checked against `Area::PARTS`. The tool, the budget and the update find the parts by themselves, and the firmware asks with `Listed::of`, which has nothing for an area whose code is in flash.
+
+- **What the works are done with is behind `dyn`.** A part that is generic over a driver has that driver in it.
+- **Each part names a function of its own,** which knows only the works of its own scenes. One function for all of them brings the code of all of them into each part, and the cut saved nothing.
+
+## How they are made
+
+All parts are compiled once, into one static library, and the linker takes each out of it by its name. So another part costs the time to link it, and a part has nothing of the others but what it uses too. [`tools/modules`](../../tools/modules/src/parts.rs) links them at the same time, and does not write again what is the same as before, so nothing that depends on it is built again. They are made smaller than the firmware (`opt-level = "z"`), because they share the RAM with what is open and wait for a person.
 
 ## Only from the same build
 
-**The firmware has the SHA-256 of each module in its flash,** and what is on the card is compared with that. So `cargo modules` makes the modules first and then the firmware, in one go. A firmware that was built in any other way knows no module and refuses them all. This is what allows plain Rust types to cross. Rust does not promise how a type lies in memory, but one compiler with the same source and settings always does it the same way (**Assumed**: nothing in Rust's own documents says so of two builds, and the trial would show the opposite). So a crate whose types cross has no optional features, because the two builds could choose them differently. A signature instead of a hash would let a module be newer than the firmware, and would cost a stable C interface for everything that crosses.
+**The firmware has the SHA-256 of each module in its flash,** and what is on the card is compared with that. So `cargo modules` and `cargo bundle` make the modules first and then the firmware, in one go. A firmware that was built in any other way knows no module and refuses them all. This is what allows plain Rust types to cross. Rust does not promise how a type lies in memory, but one compiler with the same source always does it the same way, also when it optimizes for something else (**Assumed**: nothing in Rust's own documents says so of two builds, and the trial would show the opposite). So a crate whose types cross has no optional features, because the two builds could choose them differently. A signature instead of a hash would let a module be newer than the firmware, and would cost a stable C interface for everything that crosses.
+
+A file begins with a mark, the number of its build and the version of the firmware that it was made with. The number comes from the hashes of all parts, so two builds that gave the same parts have the same one. On the card they are in `oxiflipper/parts`, with a list for whoever looks at a package: name, version, length and SHA-256.
 
 | The answer | When |
 | --- | --- |
-| `OtherBuild` | The file is a module, of another build. |
+| `OtherBuild` | The file is a module of another build. Its version comes with it, so that a screen can say which. |
 | `Cut` | It ends too early. |
 | `Changed` | Anything else about it is not as it was made, down to one bit. |
 | `NoRoom` | What is open leaves too little memory. An area can also say so when it opens, because only then it is known what it holds. |
@@ -31,7 +55,7 @@ What a person sees then, and how the files come back, is in [Update and recovery
 
 Until every byte is right, nothing of the file runs, and after a refusal its memory is free. The hash is also there to find a mistake of a card. It does not keep out someone who can write to flash.
 
-**While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 50,000 instructions, so other work waits for about a millisecond at most, however large the module is. Back can stop it there, and then its memory is free too.
+**While a module loads, everything else goes on.** The loader gives way after each 512 bytes, also when the file never makes it wait. To hash that many takes 20,000 instructions, so other work waits for well under a millisecond, however large the module is. Back can stop it there, and then its memory is free too.
 
 **A module is not an app.** It is ours, so it is trusted, and runs with every right that the firmware has. An app of anybody runs in the [sandbox](sandbox.md).
 
@@ -61,7 +85,7 @@ Nobody has to trust that this finds every address: the tool links each module a 
 
 **Calls only go through pointers, and never to a name.** A module that uses a function of the firmware by its name does not get that function, but a copy of it. For plain code that only costs memory. For a `static` it is wrong: the waker of an interrupt, the count of who uses a clock, the queue of `embassy-time` or the logger would be there twice. So a module has no driver, no `embassy-time`, no `defmt` and no critical section of its own, and gets time, files and radios lent, as ports.
 
-**A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built once too, from the same two areas, and then thrown away (bytes on the card):
+**A port is a trait that works behind `dyn`,** so what waits is a function that is asked again, `poll_*`. The author of an area never sees that, because beside each port are `async` functions that call it. The other ways were built once too, from two small modules that are gone, and then thrown away (bytes on the card):
 
 | | Infrared | BadUSB |
 | --- | --- | --- |
@@ -93,7 +117,7 @@ What hears weather sensors, tires and pages is behind [`Ears`](../../crates/ears
 
 ## What it costs
 
-- **In flash:** the loader takes 3,352 bytes. 642 of them are the SHA-256 of `crates/hash`, which others use too.
-- **In time:** 2.5 million instructions for infrared, so at least 40 ms on the chip, and then the card, which nobody has measured.
-- **In RAM:** infrared takes 25 KB for itself and 10 KB for what it holds while it is open. BadUSB takes 16 KB and less than 1.
-- **To open it again** it is loaded again, because the first time changed its data.
+- **In flash:** the loader takes 3.3 KB, and what the firmware knows of a part some 90 bytes. 560 of them are the SHA-256 of `crates/hash`, which others use too.
+- **In time:** from OK to the first picture, 17 to 88 ms in the emulator: 44 for the computer, 75 for Bad USB, 88 for Pins, whose file has 99 KB. Two thirds of that is the hash, 38 instructions for each byte, and most of the rest is the way through the file system. An area that is not saved goes to the card first in 13 ms more. The emulator takes 16 ns for each instruction and no time for the card. **Assumed:** a real card adds about 25 ms for 99 KB at 32 MHz, and the chip some more for the wait states of its flash, so Pins would be close to the 150 ms after which the display says "Opening". Nobody has measured that.
+- **In RAM:** Bad USB takes 84,488 bytes and Pins 95,096. A work takes 3,136 and 2,080 more while it goes on. With 112 KB of arena, `cargo budget` finds both too large: a part may take 71,424.
+- **To open it again** nothing is loaded while the part is still there, and its state is not in it but in the room of the area. Once it is gone it comes from the card anew, with nothing of before.

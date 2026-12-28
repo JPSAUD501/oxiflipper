@@ -193,6 +193,8 @@ impl App for FmfToSub {
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
+    const OPENS: &'static [&'static str] = &[".fmf", "apps_data/music_player/*.txt"];
+
     const RIGHTS: Rights = Rights::NONE.with(Right::Write);
 
     const SCENES: &'static [Scene] = &[

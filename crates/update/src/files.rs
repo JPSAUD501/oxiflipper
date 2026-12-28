@@ -266,7 +266,7 @@ fn is_part(name: &str) -> bool {
 async fn missing_parts<F: Files>(files: &mut F, parts: &[Listed], room: &mut [u8]) -> Result<u32, Reason> {
     let mut missing = 0;
     for part in parts {
-        let path = Path::of(&[PARTS, "/", part.name, ".mod"]).ok_or(Reason::CardWrite)?;
+        let path = Path::of(&[PARTS, "/", part.name]).ok_or(Reason::CardWrite)?;
         let mut sum = Sha256::new();
         let is_there = read_all(files, &path, room, &mut |bytes| sum.update(bytes)).await?.is_some();
         if is_there && sum.finish() == part.hash {

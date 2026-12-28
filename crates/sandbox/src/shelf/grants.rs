@@ -6,12 +6,16 @@ use oxiflipper_hash::{Sha256, sha256};
 use oxiflipper_ports::{Files, mods::ModName};
 use oxiflipper_storage::{Error, File};
 
-use super::{OWN, path};
+use super::{
+    OWN, path,
+    tally::{Book, Tally},
+};
 use crate::package::{Allowed, Package};
 
 const FILE: &str = "/ext/.mods/allowed";
 const MARK: [u8; 8] = *b"OXIYES\0\x03";
-const HEAD: u64 = 12;
+/// The mark, how many there are, and the [`Book`].
+const HEAD: usize = 20;
 const SEAL: usize = 32;
 /// No card has as many. It is so that nobody makes the device read for minutes.
 const MOST: u32 = 2048;
@@ -46,9 +50,10 @@ pub(super) struct Grant {
 /// both get at the card, so the file has a seal that only this device can make. One without the right seal is as if there
 /// was none, and the person is asked again. So they are on another device too, which has another secret.
 ///
-/// An older file of the same device has the right seal. Whoever puts it back brings back what the person said once.
-pub(super) struct Grants {
-    secret: [u8; 32],
+/// An older file of the same device has the right seal too. So the device keeps how often it wrote the one on this card,
+/// and one that was written less often is as if there was none: what the person took back stays taken back.
+pub(super) struct Grants<'a> {
+    tally: Tally<'a>,
 }
 
 /// What is known of one package.
@@ -159,9 +164,9 @@ fn folders(wanted: &str) -> impl Iterator<Item = HomeName> {
     first.into_iter().chain(others.take_while(move |_| has_first))
 }
 
-impl Grants {
-    pub const fn new(secret: [u8; 32]) -> Self {
-        Self { secret }
+impl<'a> Grants<'a> {
+    pub const fn new(tally: Tally<'a>) -> Self {
+        Self { tally }
     }
 
     /// HMAC-SHA-256, over what `inner` began with.
@@ -177,29 +182,32 @@ impl Grants {
 
     fn pad(&self, with: u8) -> [u8; 64] {
         let mut pad = [with; 64];
-        pad.iter_mut().zip(self.secret).for_each(|(to, byte)| *to ^= byte);
+        pad.iter_mut().zip(self.tally.secret()).for_each(|(to, byte)| *to ^= byte);
         pad
     }
 
-    /// Gives each of them, and only then says whether the seal is right. With no file there are none.
-    async fn each(&self, files: &mut Files<'_>, mut each: impl FnMut(&Grant)) -> Result<Option<(File, u32)>, Error> {
+    /// Gives each of them, and only then says whether the seal is right and the file the last one. With no file there are
+    /// none.
+    async fn each(&self, files: &mut Files<'_>, mut each: impl FnMut(&Grant)) -> Result<Option<Old>, Error> {
         let mut file = match files.open(path(FILE)?).await {
             Ok(file) => file,
             Err(Error::NotFound) => return Ok(None),
             Err(error) => return Err(error),
         };
-        let mut head = [0; HEAD as usize];
-        if files.read(&mut file, 0, &mut head).await? < head.len() || head[..8] != MARK {
+        let mut head = [0; HEAD];
+        if files.read(&mut file, 0, &mut head).await? < head.len() {
             return Ok(None);
         }
-        let count = u32::from_le_bytes([head[8], head[9], head[10], head[11]]);
-        if count > MOST {
+        let Some((count, book)) = read_head(&head).filter(|(count, _)| *count <= MOST) else { return Ok(None) };
+        // One that was written more often is from when the power went before the device could keep that.
+        let is_last = self.tally.books().iter().any(|kept| kept.number == book.number && kept.written <= book.written);
+        if !is_last || book.number == 0 {
             return Ok(None);
         }
         let mut hash = self.begin();
         hash.update(&head);
         let mut bytes = [0; AT_ONCE * Grant::LENGTH];
-        let mut at = HEAD;
+        let mut at = HEAD as u64;
         let mut left = count as usize * Grant::LENGTH;
         while left > 0 {
             let part = &mut bytes[..left.min(AT_ONCE * Grant::LENGTH)];
@@ -213,7 +221,7 @@ impl Grants {
         }
         let mut seal = [0; SEAL];
         let is_whole = files.read(&mut file, at, &mut seal).await? == SEAL;
-        Ok((is_whole && seal == self.seal(hash)).then_some((file, count)))
+        Ok((is_whole && seal == self.seal(hash)).then_some(Old { file, count, book }))
     }
 
     /// What the person said about this package, and about one that it could be a newer version of.
@@ -239,8 +247,9 @@ impl Grants {
         }
         for name in folders(card.folder) {
             let mut is_taken = false;
-            self.each(files, |grant| is_taken |= is_same(grant.folder.as_str(), name.as_str())).await?;
-            if !is_taken {
+            let takes = |grant: &Grant| is_taken |= is_same(grant.folder.as_str(), name.as_str());
+            let is_right = self.each(files, takes).await?.is_some();
+            if !is_taken || !is_right {
                 return Ok(Known { own: None, before, folder: Some(name) });
             }
         }
@@ -263,7 +272,7 @@ impl Grants {
         let mut has_it = false;
         let old = self.each(files, |grant| has_it |= is_same(grant.folder.as_str(), folder)).await?;
         has_it &= old.is_some();
-        let before = old.as_ref().map_or(0, |(_, count)| *count);
+        let before = old.as_ref().map_or(0, |old| old.count);
         let count = before + u32::from(new.is_some() && !has_it) - u32::from(new.is_none() && has_it);
         if count > MOST {
             return Err(Error::Full);
@@ -272,21 +281,29 @@ impl Grants {
             Ok(()) | Err(Error::Exists) => {}
             Err(error) => return Err(error),
         }
+        let books = self.tally.books();
+        let book = match &old {
+            Some(Old { book, .. }) => Book { written: book.written.checked_add(1).ok_or(Error::Full)?, ..*book },
+            None => {
+                let last = books.iter().map(|book| book.number).max().unwrap_or(0);
+                let book = Book { number: last.checked_add(1).ok_or(Error::Full)?, written: 1 };
+                self.tally.keep(book)?;
+                book
+            }
+        };
         let mut hash = self.begin();
-        let mut head = [0; HEAD as usize];
-        head[..8].copy_from_slice(&MARK);
-        head[8..].copy_from_slice(&count.to_le_bytes());
+        let head = write_head(count, book);
         hash.update(&head);
         let mut saving = files.save(path(FILE)?).await?;
         saving.write(&head).await?;
-        if let Some((mut file, _)) = old {
+        let is_new = old.is_none();
+        if let Some(Old { mut file, book: old, .. }) = old {
             // Somebody else could have written to it since it was looked at, so what is copied has to have the seal too.
             let mut copied = self.begin();
-            copied.update(&MARK);
-            copied.update(&before.to_le_bytes());
+            copied.update(&write_head(before, old));
             for at in 0..before {
                 let mut bytes = [0; Grant::LENGTH];
-                let place = HEAD + u64::from(at) * Grant::LENGTH as u64;
+                let place = HEAD as u64 + u64::from(at) * Grant::LENGTH as u64;
                 if saving.read(&mut file, place, &mut bytes).await? < bytes.len() {
                     return Err(Error::Changed);
                 }
@@ -299,7 +316,7 @@ impl Grants {
                 saving.write(&bytes).await?;
             }
             let mut seal = [0; SEAL];
-            saving.read(&mut file, HEAD + u64::from(before) * Grant::LENGTH as u64, &mut seal).await?;
+            saving.read(&mut file, HEAD as u64 + u64::from(before) * Grant::LENGTH as u64, &mut seal).await?;
             if seal != self.seal(copied) {
                 return Err(Error::Changed);
             }
@@ -309,6 +326,29 @@ impl Grants {
             saving.write(&new.to_bytes()).await?;
         }
         saving.write(&self.seal(hash)).await?;
-        saving.finish().await
+        saving.finish().await?;
+        // The file is there first. With the power gone in between it is still a right one.
+        if is_new { Ok(()) } else { self.tally.keep(book) }
     }
+}
+
+/// The file from before.
+struct Old {
+    file: File,
+    count: u32,
+    book: Book,
+}
+
+fn write_head(count: u32, book: Book) -> [u8; HEAD] {
+    let mut head = [0; HEAD];
+    head[..8].copy_from_slice(&MARK);
+    for (place, number) in head[8..].as_chunks_mut().0.iter_mut().zip([count, book.number, book.written]) {
+        *place = number.to_le_bytes();
+    }
+    head
+}
+
+fn read_head(head: &[u8; HEAD]) -> Option<(u32, Book)> {
+    let mut numbers = head.strip_prefix(&MARK)?.as_chunks().0.iter().map(|bytes| u32::from_le_bytes(*bytes));
+    Some((numbers.next()?, Book { number: numbers.next()?, written: numbers.next()? }))
 }

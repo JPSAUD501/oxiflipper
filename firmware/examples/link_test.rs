@@ -19,6 +19,7 @@ use core::{
     future::{Future, pending},
     mem::{self, MaybeUninit},
     sync::atomic::{AtomicU32, Ordering::Relaxed},
+    task::{Context, Poll},
 };
 
 use cortex_m::asm;
@@ -40,10 +41,10 @@ use oxiflipper_parts::{
     identity::{Identity, Panel},
     keys::{BOUNCE, Contacts},
 };
-use oxiflipper_ports::{Desk, Links, Permit};
+use oxiflipper_ports::{Answer, Ask, Card, Desk, Images, Links, Path, Permit};
 use oxiflipper_second_core::{About, Me, Shelf};
 use oxiflipper_services::log::Level;
-use oxiflipper_storage::Stamp;
+use oxiflipper_storage::{Error, Stamp};
 use oxiflipper_ui::{
     Ending, Language, Order, SdCard, Settings, Shell, Told, Work as _,
     oxi::{ProblemCode, ScreenSays},
@@ -96,6 +97,8 @@ mod kept;
 mod keys;
 #[path = "../src/light.rs"]
 mod light;
+#[path = "../src/loader.rs"]
+mod loader;
 #[path = "../src/log.rs"]
 mod log;
 #[path = "../src/placed.rs"]
@@ -111,6 +114,7 @@ mod platform {
     pub mod link;
     pub mod plug;
     pub mod roles;
+    pub mod trash;
 }
 #[path = "../src/ports"]
 mod ports {
@@ -165,6 +169,11 @@ mod usb;
 #[path = "../src/watch.rs"]
 mod watch;
 
+mod made {
+    #![allow(dead_code, reason = "nothing here opens a part")]
+    include!(concat!(env!("OUT_DIR"), "/modules.rs"));
+}
+
 use arena::Arena;
 use board::Board;
 use device::{Found, System, Work};
@@ -189,7 +198,7 @@ use ports::{
     update::Updates,
     updating::{self, Updating},
 };
-use rooms::Rooms;
+use rooms::{Rooms, Shelves};
 use shared::Shared;
 
 type App = System<Rooms>;
@@ -262,7 +271,8 @@ impl From<oxiflipper_area_files::Found> for Said {
     }
 }
 
-type Jobs = Runner<Order<Work>, Said, 4>;
+/// With the part of its area whose code does it.
+type Jobs = Runner<(Order<Work>, u8), Said, 4>;
 
 static EXECUTOR: InterruptExecutor = InterruptExecutor::new();
 /// A finger went onto Up, or left it.
@@ -414,7 +424,11 @@ fn shell(arena: &'static Arena) -> &'static mut Shell<App> {
     mem::forget(block);
     // SAFETY: the block is as large as this and lies as it has to, and it never goes back, so nobody else has it.
     let place = unsafe { &mut *place.as_ptr() };
-    let shell = Shell::new_in(place, || App::new(Rooms(arena)), Settings::new(Language::English, Turn::Landscape));
+    let shell = Shell::new_in(
+        place,
+        || App::new(Rooms(Shelves::start(arena, &made::MANIFEST))),
+        Settings::new(Language::English, Turn::Landscape),
+    );
     shell.start_up(millis(Instant::now()));
     shell
 }
@@ -456,6 +470,21 @@ async fn hold_the_card(keeper: &'static card::Keeper) {
     }
 }
 
+/// Nothing on this card is in a disk image.
+struct NoImages;
+
+impl Card for NoImages {
+    fn poll_ask(&self, _: &mut Context<'_>, _: &mut Ask<'_>) -> Poll<Result<Answer, Error>> {
+        Poll::Ready(Err(Error::NotFound))
+    }
+
+    fn give_up(&self) {}
+}
+
+impl Images for NoImages {
+    fn put(&self, _: Path<'_>) {}
+}
+
 /// Does what the screens and the programs want, one job after the other.
 #[embassy_executor::task]
 async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links, arena: &'static Arena) {
@@ -463,19 +492,25 @@ async fn work(jobs: &'static Jobs, mut desk: OwnDesk, links: &'static dyn Links,
         : oxiflipper_area_files::Held = oxiflipper_area_files::Held::default()
     ));
     loop {
-        let (running, order) = jobs.next().await;
+        let (running, (order, part)) = jobs.next().await;
         REPORT.jobs.fetch_add(1, Relaxed);
         let ending = running.run(&Ticking, || async {
             let (tell, permit) = (running.tell::<Said>(), order.permit.as_ref());
             match &order.work {
                 Work::Files(work) => {
-                    // It is as large as the window of a packed archive.
-                    let Some(mut space) = Kept::new(arena, || const { Workspace::new() }) else {
-                        return Ending::Failed(ProblemCode::Busy);
-                    };
                     let (card, stop, tell) = (desk.card(), running.stop(), &running.tell());
-                    let worker = oxiflipper_area_files::Worker { card, clock: &Ticking, stop, tell };
-                    worker.run(work, held, permit, &mut space).await
+                    let worker =
+                        oxiflipper_area_files::Worker { card, images: &NoImages, clock: &Ticking, stop, tell };
+                    match part {
+                        0 => worker.look(work, held).await,
+                        1 => worker.run_errand(work, held, permit).await,
+                        2 => worker.run_job(work, permit).await,
+                        // It is as large as the window of a packed archive.
+                        _ => match Kept::new(arena, || const { Workspace::new() }) {
+                            Some(mut space) => worker.run_unpacking(work, permit, &mut space).await,
+                            None => Ending::Failed(ProblemCode::Busy),
+                        },
+                    }
                 }
                 Work::Connection(work) => {
                     let permit = permit.map(|permit| permit as _);
@@ -533,11 +568,11 @@ impl People {
         if jobs.front().is_none()
             && let Some(order) = host.order(shell)
         {
-            let number = order.number;
+            let (number, part) = (order.number, order.work.part.part);
             match shell.whole(order) {
                 Some(order) => {
                     let effect = order.work.effect();
-                    defmt::assert!(jobs.start(Job { number, effect, needs: Needs::NOTHING, work: order }).is_ok());
+                    defmt::assert!(jobs.start(Job { number, effect, needs: Needs::NOTHING, work: (order, part) }).is_ok());
                 }
                 None => host.tell(number, Told::Over(Ending::Stopped), shell),
             }

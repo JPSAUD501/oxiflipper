@@ -279,7 +279,7 @@ async fn cable(room: &'static Room) {
     loop {
         let now = room.device.clock.time();
         if !room.is_in.get() {
-            shell.close(&mut commands, now).await;
+            shell.close(&mut commands, now, &mut || {}).await;
             return;
         }
         let first: Vec<u8> = room.typed.borrow().iter().copied().collect();

@@ -3080,7 +3080,8 @@ pub struct LockNow {
     #[prost(bool, tag = "2")]
     pub turn_off: bool,
 }
-/// Opens the lock. It is refused with LOCKED, unless the person lets this way work while the device is locked.
+/// Says whether the device is open. Only the person opens the lock, on the device, so on a locked one this is always refused
+/// with LOCKED, also where the person lets this way work while the device is locked.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct LockOpen {}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4923,6 +4924,20 @@ pub struct SerialReadResult {
     #[prost(uint32, tag = "3")]
     pub lost: u32,
 }
+/// Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the
+/// Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go
+/// out, and NOT_FOUND when no program has a port open: `serial.write` opens one itself.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialPass {
+    #[prost(bytes = "vec", tag = "1")]
+    pub data: ::prost::alloc::vec::Vec<u8>,
+}
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SerialPassResult {
+    /// The number of that `serial.open`.
+    #[prost(uint32, tag = "1")]
+    pub job: u32,
+}
 /// Asks each address of I2C which chip is there: data on pin 15, clock on pin 16.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ChipsFind {}
@@ -5257,6 +5272,10 @@ pub mod screen {
         pub is_selected: bool,
         #[prost(message, optional, tag = "5")]
         pub ok: ::core::option::Option<Action>,
+        /// It is not read yet, so its text says nothing. "screen.choose" goes to it and does nothing else, and a moment later
+        /// it is here, with those around it.
+        #[prost(bool, tag = "6")]
+        pub is_coming: bool,
     }
     #[derive(Clone, PartialEq, ::prost::Message)]
     pub struct Rows {
@@ -5272,6 +5291,17 @@ pub mod screen {
     pub struct Lines {
         #[prost(message, repeated, tag = "1")]
         pub lines: ::prost::alloc::vec::Vec<super::Text>,
+        /// How many there are, and the place of the first one here.
+        #[prost(uint32, tag = "2")]
+        pub count: u32,
+        #[prost(uint32, tag = "3")]
+        pub first: u32,
+        /// The screen has only a part of a long file. So many bytes of it are before that part and after it, and Up and Down
+        /// lead there.
+        #[prost(uint32, tag = "4")]
+        pub bytes_before: u32,
+        #[prost(uint32, tag = "5")]
+        pub bytes_after: u32,
     }
     #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
     #[repr(i32)]
@@ -5383,7 +5413,7 @@ pub mod screen {
 /// Reads the screen as data.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ScreenLook {
-    /// The first row to read, in a list that is longer than one answer.
+    /// The first row or line to read, where there are more than one answer has.
     #[prost(uint32, tag = "1")]
     pub first: u32,
 }
@@ -5496,6 +5526,21 @@ pub mod screen_press {
             }
         }
     }
+}
+/// Types a text on the keyboard that is on the screen, all of it or nothing, and gives the screen that comes after. OK is on
+/// its "Save" by then, when the text can be saved, and "screen.press" saves it. With no keyboard there it is NOT_FOUND. A
+/// password is only for the person to type, so that is REFUSED. A letter that this text cannot have, or more of them than it
+/// has room for, is INVALID.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ScreenType {
+    /// Of the screen that was read. 0 types it whatever the screen is.
+    #[prost(uint32, tag = "1")]
+    pub revision: u32,
+    #[prost(string, tag = "2")]
+    pub text: ::prost::alloc::string::String,
+    /// In the place of what is there before the cursor. The ending of the name of a file is after it, and stays.
+    #[prost(bool, tag = "3")]
+    pub is_instead: bool,
 }
 /// Sends something that is saved: a button of a remote, or a signal.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -7181,7 +7226,7 @@ pub mod message {
 pub struct Request {
     #[prost(
         oneof = "request::Operation",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 40, 41, 42, 60, 61, 62, 80, 81, 82, 120, 121, 122, 123, 124, 125, 126, 127, 130, 131, 140, 141, 142, 143, 160, 161, 180, 181, 182, 183, 184, 220, 221, 222, 223, 224, 225, 226, 227, 228, 240, 241, 242, 243, 244, 245, 246, 247, 248, 249, 250, 251, 252, 253, 260, 261, 262, 263, 264, 265, 266, 267, 268, 269, 270, 271, 272, 273, 274, 280, 281, 282, 283, 284, 285, 286, 287, 288, 289, 290, 291, 292, 300, 301, 302, 303, 304, 305, 306, 310, 311, 312, 313, 314, 315, 316, 317, 318, 319, 320, 321, 322, 323, 324, 325, 326, 327, 328, 329, 330, 331, 332, 333, 334, 335, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 355, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 380, 381, 382, 383, 384, 385, 386, 420, 421, 422, 423, 424, 425, 426, 427, 428, 429"
     )]
     pub operation: ::core::option::Option<request::Operation>,
 }
@@ -7219,6 +7264,8 @@ pub mod request {
         SignalSend(super::SignalSend),
         #[prost(message, tag = "15")]
         CardFormat(super::CardFormat),
+        #[prost(message, tag = "16")]
+        ScreenType(super::ScreenType),
         #[prost(message, tag = "20")]
         FileFind(super::FileFind),
         #[prost(message, tag = "21")]
@@ -7343,6 +7390,8 @@ pub mod request {
         SerialWrite(super::SerialWrite),
         #[prost(message, tag = "252")]
         SerialRead(super::SerialRead),
+        #[prost(message, tag = "253")]
+        SerialPass(super::SerialPass),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsList),
         #[prost(message, tag = "261")]
@@ -7564,7 +7613,7 @@ pub mod request {
 pub struct Reply {
     #[prost(
         oneof = "reply::Result",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 80, 81, 140, 141, 142, 143, 160, 161, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 16, 80, 81, 140, 141, 142, 143, 160, 161, 253, 260, 261, 262, 263, 264, 265, 266, 267, 340, 341, 342, 343, 344, 345, 346, 347, 348, 349, 350, 351, 352, 353, 354, 356, 357, 358, 359, 360, 361, 362, 363, 364, 365, 366, 367, 368, 423, 100, 101"
     )]
     pub result: ::core::option::Option<reply::Result>,
 }
@@ -7596,6 +7645,8 @@ pub mod reply {
         ScreenChoose(super::Screen),
         #[prost(message, tag = "12")]
         ScreenPress(super::Screen),
+        #[prost(message, tag = "16")]
+        ScreenType(super::Screen),
         #[prost(message, tag = "80")]
         ConnectionList(super::ConnectionListResult),
         #[prost(message, tag = "81")]
@@ -7612,6 +7663,8 @@ pub mod reply {
         LoginRead(super::LoginResult),
         #[prost(message, tag = "161")]
         LoginOpen(super::LoginResult),
+        #[prost(message, tag = "253")]
+        SerialPass(super::SerialPassResult),
         #[prost(message, tag = "260")]
         SettingsList(super::SettingsListResult),
         #[prost(message, tag = "261")]
@@ -7731,7 +7784,7 @@ pub mod problem {
         Busy = 6,
         /// What was asked makes no sense.
         Invalid = 7,
-        /// There is no such file, job or row.
+        /// There is no such file, job or row, or no keyboard on the screen.
         NotFound = 8,
         /// The screen is not the one that was read. Look again.
         Changed = 9,

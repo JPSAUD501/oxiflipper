@@ -153,7 +153,7 @@ impl Last {
     #[inline(never)]
     fn press(&self, event: Event<'_>, turn: Turn) -> Press {
         let Event::Touch { touch, is_ok } = event else { return Press::default() };
-        let (Touch::Press(key) | Touch::Repeat(key) | Touch::Hold(key) | Touch::Release(key)) = touch;
+        let Some(key) = touch.key() else { return Press::default() };
         let Ok(said) = self.said() else { return Press::default() };
         // The shell already waited for a long name to go by.
         let moment = Moment { age: 1_000_000, ..Moment::default() };
@@ -335,7 +335,7 @@ impl<C: Cage, F: Files, S: Sound, D: Device + Slots, H: Drivers> Guest<'_, C, F,
 
     /// Asks an app that is not open what is on the card in this file, which it may read for that and which it was told to
     /// [`files`](Self::files) before. It has nothing to do with the hardware meanwhile. After this the app is over.
-    pub async fn explain(mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
+    pub async fn explain(&mut self, now: Now, file: &str, hear: &mut dyn FnMut(Fact<'_>)) -> Result<(), End> {
         self.guard.close();
         let length = self.answer(Event::Explain { file }, None, now).await?;
         let mut bytes = [0; LONGEST_FACTS];

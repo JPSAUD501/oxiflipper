@@ -1,0 +1,35 @@
+{
+  "name": "serial.pass",
+  "description": "Passes bytes on to the pin of the `serial.open` that goes on, between those of the computer. The answer comes when the Flipper has them, and `to_pin` of that job counts them when they are out. BUSY is for as long as the ones before still go out, and NOT_FOUND when no program has a port open: `serial.write` opens one itself.",
+  "effect": "SENDS",
+  "isPlanned": true,
+  "tool": "send",
+  "inputSchema": {
+    "type": "object",
+    "properties": {
+      "data": {
+        "type": "string",
+        "contentEncoding": "base64",
+        "maxLength": 88
+      }
+    },
+    "required": [
+      "data"
+    ],
+    "additionalProperties": false
+  },
+  "outputSchema": {
+    "type": "object",
+    "properties": {
+      "job": {
+        "type": "integer",
+        "minimum": 0,
+        "maximum": 4294967295,
+        "description": "The number of that `serial.open`."
+      }
+    },
+    "required": [
+      "job"
+    ]
+  }
+}

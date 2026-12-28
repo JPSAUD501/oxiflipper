@@ -16,7 +16,7 @@ use embassy_sync::{
 use embassy_time::{Duration, Instant, Timer};
 use oxiflipper_expansion::{End, Host, Order, Port as ModulePort, PortUse, Power};
 use oxiflipper_header::{Line, Unfit};
-use oxiflipper_ports::{Connected, ModuleEnd, Taken};
+use oxiflipper_ports::{Connected, Holder, ModuleEnd, Taken};
 use oxiflipper_services::{
     Text,
     log::{LONGEST, Level, Read, Reader},
@@ -26,7 +26,7 @@ use super::{
     Header, Loose,
     edges::{self, Edges},
     five_volts::{Feed, fault},
-    owner::{Ask, Loan, Parts, Wish},
+    owner::{self, Ask, Loan, Parts, Wish},
     serial::{Came, Closed, Port, Which},
 };
 use crate::{
@@ -92,6 +92,14 @@ pub fn connected() -> Option<Connected> {
     PLUGGED.lock(|now| now.module.map(|(_, module)| module))
 }
 
+/// Who has the pins where the log has to go, when it is not the log. A module that is there has no name.
+pub fn log_user() -> Option<Holder> {
+    let (port, _) = SETTINGS.lock(|all| all.get().log)?;
+    let user = owner::user(port.parts())?;
+    let has_module = PLUGGED.lock(|now| now.module.is_some_and(|(place, _)| place == port));
+    (has_module || user.as_str() != MODULE).then_some(user)
+}
+
 /// Why the last one is not there any more.
 pub fn last_end() -> Option<ModuleEnd> {
     PLUGGED.lock(|now| now.last_end)
@@ -121,7 +129,7 @@ const fn seen(end: End) -> ModuleEnd {
     }
 }
 
-#[embassy_executor::task(pool_size = 2)]
+#[embassy_executor::task(name = "modules", pool_size = 2)]
 pub async fn run(port: Which, shared: &'static Shared) {
     let news = &NEWS[port as usize];
     let parts = port.parts().and(Parts::line(if port == Which::Usart { 7 } else { 0 }));

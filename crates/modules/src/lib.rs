@@ -14,8 +14,10 @@ mod file;
 mod load;
 mod moves;
 mod shelf;
+mod store;
 
-pub use file::{ALIGN, Build, FOLDER, HEADER, Listed, Manifest, header};
+pub use file::{ALIGN, Build, FOLDER, HEADER, Listed, Manifest, Version, header, origin};
 pub use load::{Bytes, Refusal, Unfilled, fill, read};
 pub use moves::{Mover, Moves, NotAMove};
 pub use shelf::Shelf;
+pub use store::{Away, Both, Files, Ground, Lack, Store, Trouble};

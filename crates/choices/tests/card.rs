@@ -56,6 +56,7 @@ groups! { Areas { badusb computer subghz } }
 impl App for Areas {
     type Work = NoWork;
     type Found = NoWork;
+    type Picture = &'static mut oxiflipper_ui::LentPicture;
 
     fn nature(&self) -> Nature {
         Nature::STILL

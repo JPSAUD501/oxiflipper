@@ -20,7 +20,7 @@ use crate::{
     sdcard::{CardProblem, CardTrouble, Next, SdCard, Stand},
     seat::{Lack, OnLine, Screens, Seat, Whose},
     settings::Settings,
-    shell::Lent,
+    shell::LentPicture,
     shown::Shown,
     ticket::{Kept, Ticket},
     words::Both,
@@ -31,6 +31,8 @@ use crate::{
 pub const OPEN: usize = 3;
 /// How many more can be under them, of which only a [`Spot`] is left, or which are on the card.
 const FOLDED: usize = 2;
+/// How many can be over the first screen.
+pub(crate) const DEEPEST_CHAIN: usize = OPEN + FOLDED;
 /// The area where parts of the device that are on the card are put back.
 const REPAIRS: &str = "parts";
 const _: () = assert!(OPEN < Place::MOST, "the shell does not know whose each of them is");
@@ -160,7 +162,7 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     rooms: [Option<(u32, R::Here<M>)>; OPEN],
     folded: [Option<Left<R, M>>; FOLDED],
     /// The last one is on, and has a room unless something waits: see [`System::last_folded`].
-    chain: [Option<Link>; OPEN + FOLDED],
+    chain: [Option<Link>; DEEPEST_CHAIN],
     /// How many have opened so far.
     openings: u32,
     /// A program opened the last one, and nobody did anything on it since. The next one that a program opens takes its
@@ -179,8 +181,6 @@ pub struct System<R: Registry + OnLine<0>, M: Memory> {
     last: u32,
     /// The works that are of no room, for as long as they go on: see [`apart`].
     apart: [Option<Kept<R::Work>>; 3],
-    /// What a program shows while it has the display.
-    lent: Option<M::Place<Lent>>,
     memory: M,
     pub options: R::Options,
 }
@@ -236,17 +236,34 @@ impl<R: Registry + OnLine<0>, M: Memory + Default> System<R, M> {
     }
 }
 
+/// The first screen, in the memory where the others come to be.
+pub struct Begun<R: Registry + OnLine<0>, M: Memory> {
+    first: Seat<R, 0, First<M>>,
+    memory: M,
+}
+
 impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     const LEADS: Leads = Leads(R::AREAS);
 
+    pub fn new(memory: M) -> Self {
+        Self::with(Self::begin(memory))
+    }
+
+    /// The first screen is by far the largest of what is made as the device starts. So a device makes it before all else,
+    /// while there is little on the stack, and gives it to [`System::with`].
+    #[inline(never)]
+    pub fn begin(mut memory: M) -> Begun<R, M> {
+        Begun { first: R::first(&mut memory), memory }
+    }
+
     /// Apart, or whoever gives it to the shell would have it on the stack twice.
     #[inline(never)]
-    pub fn new(mut memory: M) -> Self {
+    pub fn with(Begun { first, memory }: Begun<R, M>) -> Self {
         let mut system = Self {
-            first: R::first(&mut memory),
+            first,
             rooms: [const { None }; OPEN],
             folded: [const { None }; FOLDED],
-            chain: [None; OPEN + FOLDED],
+            chain: [None; DEEPEST_CHAIN],
             openings: 0,
             is_asked: false,
             loading: None,
@@ -256,7 +273,6 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             lacks: None,
             last: 0,
             apart: [const { None }; 3],
-            lent: None,
             memory,
             options: R::Options::default(),
         };
@@ -306,6 +322,10 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     /// Whether what opens waits for a work to give back what it has, and not for the card.
     pub(crate) fn waits_for_held(&self) -> bool {
         self.is_in_use && self.loading.as_ref().is_some_and(Loading::waits)
+    }
+
+    pub const fn memory(&self) -> &M {
+        &self.memory
     }
 
     fn links(&self) -> impl DoubleEndedIterator<Item = Link> {
@@ -400,6 +420,26 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         self.top_mut().0.stood().as_mut()
     }
 
+    /// What the area that is on wants after that, and whether it stands in front of another problem now. It is apart as
+    /// [`System::waits_to_open`] is.
+    #[inline(never)]
+    fn all_hear_of(&mut self, card: SdCard, device: &mut Device<'_>) -> (Step, bool) {
+        let before = self.card.replace(card);
+        let mut is_other = false;
+        let step = self.tell_all(device, |here, with, is_on| {
+            let step = here.sd_card(card, with);
+            let Some(stood) = here.stood() else { return step };
+            let is_another = stood.stand.hear(before, card);
+            stood.is_back = match card {
+                SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
+                _ => None,
+            };
+            is_other |= is_another && is_on;
+            step
+        });
+        (step, is_other)
+    }
+
     /// This comes over the screen that is on.
     fn stands(&mut self, stand: Stand) {
         let stood = Stood { stand, began_with: self.began_with, is_back: None };
@@ -473,6 +513,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
 
     /// The area is on again after something that was over it. While the card is in its way it does not hear of that: only
     /// what stands in for it asked for anything.
+    #[inline(never)]
     fn returned(&mut self, with: Returned<'_>, device: &mut Device<'_>) -> Change {
         if !self.has_code(|| Some(Came::of(with)), device) {
             return if self.waited() == Change::Opened { Change::Opened } else { Change::Returned };
@@ -581,9 +622,12 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         self.is_in_use = false;
         loop {
             match R::Here::make(part, &mut self.memory) {
-                Err(Lack::Code) if self.rest() || self.make_room(way) => {}
-                Err(Lack::Room) if self.make_room(way) => {}
+                Err(Lack::Code | Lack::Room) if self.rest() || self.make_room(way) => {}
                 Err(Lack::Code | Lack::Room) if self.is_in_use => return Err(Lack::Waits),
+                // To go back frees nothing, so nobody is told to.
+                Err(Lack::Code | Lack::Room) if self.rooms.iter().all(Option::is_none) => {
+                    return Err(Lack::Not(ProblemCode::Full));
+                }
                 made => return made,
             }
         }
@@ -657,7 +701,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         (self.folded[place], self.chain[link]) = (Some(left), Some(Link::Folded(place)));
         if let Some((lowest, _)) = lowest {
             self.chain[lowest..].rotate_left(1);
-            self.chain[OPEN + FOLDED - 1] = None;
+            self.chain[DEEPEST_CHAIN - 1] = None;
         }
         true
     }
@@ -724,11 +768,15 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             Err(lack) => lack,
         };
         match (lack, Self::part_of(&route)) {
-            (Lack::Waits | Lack::Missing(_), Some(part)) => {
-                self.waits_for(part, What::Opens { route }, lack, device.now)
-            }
+            (Lack::Waits | Lack::Missing(_), Some(part)) => self.waits_to_open(part, route, lack, device.now),
             _ => self.unfold(Returned::NotOpened(lack.code()), device),
         }
+    }
+
+    /// Apart, because the way there is moved about in here, and what opens is deep enough by itself.
+    #[inline(never)]
+    fn waits_to_open(&mut self, part: PartId, route: Route, lack: Lack, now: u32) -> Change {
+        self.waits_for(part, What::Opens { route }, lack, now)
     }
 
     fn go_to(&mut self, route: &Route, way: Way, device: &mut Device<'_>) -> Result<Change, Lack> {
@@ -775,6 +823,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
             // What is under it did not ask for what a program opened.
             Step::NotOpened(_) if self.is_asked => self.leave(Returned::Left, device),
             Step::NotOpened(code) => self.leave(Returned::NotOpened(code), device),
+            Step::Led(route) => self.goes(route, device),
             Step::Card(mut trouble) => {
                 if let CardTrouble { problem: CardProblem::Full(bytes), .. } = &mut trouble {
                     *bytes = bytes.or(self.lacks);
@@ -804,23 +853,12 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     /// is on. What was put on the card is never lost by itself: it waits there for the person.
     fn unfold(&mut self, mut with: Returned<'_>, device: &mut Device<'_>) -> Change {
         while let Some((_, place)) = self.last_folded() {
-            let (part, opened) = match &self.folded[place] {
-                Some(Left::Spot(spot)) => {
-                    let route = Route::Spot(spot.clone());
-                    (Self::part_of(&route), self.go_to(&route, Way::Back, device).map(|_| ()))
-                }
-                Some(Left::Away(away)) => (Some(R::Here::part_of(away)), self.bring_back(place)),
-                None => (None, Err(Lack::Not(ProblemCode::NotFound))),
-            };
+            let (part, opened) = self.unfold_one(place, device);
             let is_kept = matches!(self.folded[place], Some(Left::Away(_)));
             match (opened, part) {
                 (Ok(()), _) => break,
                 (Err(lack), Some(part)) if is_kept || matches!(lack, Lack::Waits | Lack::Missing(_)) => {
-                    let what = What::ComesBack { came: Came::of(with) };
-                    return match self.waits_for(part, what, lack, device.now) {
-                        Change::Stay => Change::Returned,
-                        change => change,
-                    };
+                    return self.waits_to_come_back(part, with, lack, device.now);
                 }
                 _ => self.forget_last(),
             }
@@ -830,6 +868,28 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
         self.returned(with, device)
     }
 
+    /// Apart, as what comes next: whatever opens an area is under this on the stack.
+    #[inline(never)]
+    fn unfold_one(&mut self, place: usize, device: &mut Device<'_>) -> (Option<PartId>, Result<(), Lack>) {
+        match &self.folded[place] {
+            Some(Left::Spot(spot)) => {
+                let route = Route::Spot(spot.clone());
+                (Self::part_of(&route), self.go_to(&route, Way::Back, device).map(|_| ()))
+            }
+            Some(Left::Away(away)) => (Some(R::Here::part_of(away)), self.bring_back(place)),
+            None => (None, Err(Lack::Not(ProblemCode::NotFound))),
+        }
+    }
+
+    #[inline(never)]
+    fn waits_to_come_back(&mut self, part: PartId, with: Returned<'_>, lack: Lack, now: u32) -> Change {
+        match self.waits_for(part, What::ComesBack { came: Came::of(with) }, lack, now) {
+            Change::Stay => Change::Returned,
+            change => change,
+        }
+    }
+
+    #[inline(never)]
     fn bring_back(&mut self, place: usize) -> Result<(), Lack> {
         let room = self.room(Way::Back).ok_or(Lack::Room)?;
         loop {
@@ -876,7 +936,7 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
     fn clear(&mut self) {
         self.rooms.fill_with(|| None);
         self.folded.fill_with(|| None);
-        self.chain = [None; OPEN + FOLDED];
+        self.chain = [None; DEEPEST_CHAIN];
         self.is_asked = false;
         *self.first.stood() = None;
         self.loading = None;
@@ -944,18 +1004,72 @@ impl<R: Registry + OnLine<0>, M: Memory> System<R, M> {
                 self.forget_last();
                 return self.unfold(Returned::Left, device);
             }
-            What::GoesOn { came: None, .. } if self.top_mut().0.retreat() => return Change::Returned,
-            What::GoesOn { .. } if has_failed => return self.leave(Returned::Left, device),
+            // The person saw that one before, so it is as if it came from under another. Back does not lead further than
+            // that, because nobody saw what is there now.
+            What::GoesOn { came: None, .. } if self.retreat(device) => {
+                let change = self.returned(Returned::Left, device);
+                // That one is not there either, which would look as if Back did nothing.
+                let is_no_better =
+                    self.loading.as_ref().is_some_and(|loading| !loading.waits() && self.can_leave(loading));
+                return if is_no_better { self.give_up(device) } else { change };
+            }
+            What::GoesOn { .. } if has_failed && !self.top().is_unsaved() => {
+                return self.leave(Returned::Left, device);
+            }
+            What::GoesOn { .. } if has_failed => {}
             What::GoesOn { is_back, .. } => *is_back = true,
         }
         self.loading = Some(loading);
         Change::Stay
     }
 
+    fn retreat(&mut self, device: &mut Device<'_>) -> bool {
+        let (top, options) = self.top_mut();
+        top.retreat(&mut With { options, device })
+    }
+
+    /// Whether Back leaves the area that waits, and does without what was there. It does not when something in there is
+    /// nowhere else.
+    fn can_leave(&self, loading: &Loading) -> bool {
+        match loading.what {
+            What::ComesBack { .. } => true,
+            What::GoesOn { came: Some(_), .. } => !self.top().is_unsaved(),
+            What::GoesOn { came: None, .. } | What::Opens { .. } | What::Asked => false,
+        }
+    }
+
     fn last_left(&self) -> Option<&Left<R, M>> {
         self.last_folded().and_then(|(_, place)| self.folded[place].as_ref())
     }
 
+    #[inline(never)]
+    fn touch_top(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
+        let step = self.on_top(device, |top, with| top.touch(touch, is_ok, with));
+        self.follow(step, device)
+    }
+
+    #[inline(never)]
+    fn touch_stand(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
+        let card = self.card;
+        let Some(stood) = self.stood_mut() else { return Change::Stay };
+        match stood.stand.touch(touch, is_ok, card, R::CARDS) {
+            Next::Here(change) => change,
+            Next::Leaves => self.leave_stand(device),
+            Next::Goes(route) => self.goes(route, device),
+            Next::Again => {
+                self.stands_no_more();
+                let step = self.on_top(device, |top, with| top.again(with));
+                self.follow_here(step, device)
+            }
+        }
+    }
+
+    fn leave_stand(&mut self, device: &mut Device<'_>) -> Change {
+        self.stands_no_more();
+        if self.top().work().is_some() { self.stop_under(device) } else { Change::Returned }
+    }
+
+    #[inline(never)]
     fn touch_loading(&mut self, touch: Touch, is_ok: bool, device: &mut Device<'_>) -> Change {
         if touch == Touch::Press(Key::Back) {
             return self.give_up(device);
@@ -1020,6 +1134,7 @@ fn parts(screen: &str) -> (&str, &str) {
 impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     type Work = Ticket;
     type Found = R::Found;
+    type Picture = M::Place<LentPicture>;
 
     fn nature(&self) -> Nature {
         if let Some(loading) = &self.loading {
@@ -1031,7 +1146,8 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     fn show(&self, to: &mut Shown<'_>, settings: &Settings, favorites: &Favorites) {
         if let Some(loading) = &self.loading {
             let title = R::CARDS.get(usize::from(loading.part.area)).map_or(Both("", ""), |card| card.title);
-            return loading.show(to, title, self.card, self.can_repair(loading), settings.language);
+            let (can_repair, can_leave) = (self.can_repair(loading), self.can_leave(loading));
+            return loading.show(to, title, self.card, can_repair, can_leave, settings.language);
         }
         match self.stand() {
             Some(stand) => stand.show(to, self.top().card(), self.card, R::CARDS, settings.language),
@@ -1046,21 +1162,10 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             let change = self.touch_loading(touch, is_ok, device);
             return self.done(change, device);
         }
-        let card = self.card;
-        let change = if let Some(stood) = self.stood_mut() {
-            match stood.stand.touch(touch, is_ok, card, R::CARDS) {
-                Next::Here(change) => change,
-                Next::Leaves => return self.stop(device),
-                Next::Goes(route) => self.follow(Step::Go(route), device),
-                Next::Again => {
-                    self.stands_no_more();
-                    let step = self.on_top(device, |top, with| top.again(with));
-                    self.follow_here(step, device)
-                }
-            }
+        let change = if self.stand().is_some() {
+            self.touch_stand(touch, is_ok, device)
         } else {
-            let step = self.on_top(device, |top, with| top.touch(touch, is_ok, with));
-            self.follow(step, device)
+            self.touch_top(touch, is_ok, device)
         };
         self.done(change, device)
     }
@@ -1078,8 +1183,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         let change = if self.loading.is_some() {
             self.give_up(device)
         } else if self.stand().is_some() {
-            self.stands_no_more();
-            if self.top().work().is_some() { self.stop_under(device) } else { Change::Returned }
+            self.leave_stand(device)
         } else {
             let step = self.on_top(device, |top, with| top.stop(with));
             self.follow_here(step, device)
@@ -1090,29 +1194,6 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
     fn home(&mut self, device: &mut Device<'_>) {
         self.close(device);
         self.renew();
-    }
-
-    /// It gets the room of what is under the screen that is on, as an area that a program opens does.
-    fn lend(&mut self) -> bool {
-        self.lent = loop {
-            match self.memory.place() {
-                Err(NotHere::NoRoom) if self.make_room(Way::ForProgram) => {}
-                place => break place.ok(),
-            }
-        };
-        self.lent.is_some()
-    }
-
-    fn lent(&self) -> Option<&Lent> {
-        self.lent.as_deref()
-    }
-
-    fn lent_mut(&mut self) -> Option<&mut Lent> {
-        self.lent.as_deref_mut()
-    }
-
-    fn end_lent(&mut self) {
-        self.lent = None;
     }
 
     fn work(&self) -> Option<Ticket> {
@@ -1207,19 +1288,7 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
 
     fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
         let is_between = self.last_folded().is_some();
-        let before = self.card.replace(card);
-        let mut is_other = false;
-        let step = self.tell_all(device, |here, with, is_on| {
-            let step = here.sd_card(card, with);
-            let Some(stood) = here.stood() else { return step };
-            let is_another = stood.stand.hear(before, card);
-            stood.is_back = match card {
-                SdCard::Ready { serial, .. } if stood.stand.trouble.problem == CardProblem::Unusable => Some(serial),
-                _ => None,
-            };
-            is_other |= is_another && is_on;
-            step
-        });
+        let (step, is_other) = self.all_hear_of(card, device);
         // The ones below hear of it when the person comes back to them.
         let change = match self.stood_mut().map(|stood| stood.is_back.take()) {
             None if is_between => Change::Stay,
@@ -1281,6 +1350,16 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
         self.done(change, device)
     }
 
+    /// It gets the room of what is under the screen that is on, as an area that a program opens does.
+    fn place_for_picture(&mut self) -> Option<M::Place<LentPicture>> {
+        loop {
+            match self.memory.place() {
+                Err(NotHere::NoRoom) if self.make_room(Way::ForProgram) => {}
+                place => return place.ok(),
+            }
+        }
+    }
+
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         let part = Self::LEADS.operation(request)?;
         self.admit_program()?;
@@ -1289,8 +1368,19 @@ impl<R: Registry + OnLine<0>, M: Memory> App for System<R, M> {
             self.clear();
             return Ok(self.done(Change::Opened, device));
         }
-        let opened = self.open_with(part, Way::ForProgram, |here, with| here.ask(request, with), device);
+        let ask = |here: &mut dyn Screens<R>, with: &mut With<'_, '_, R>| {
+            here.ask(request, with)?;
+            // Nobody saw it yet, so there is nothing to undo.
+            here.needs().and(with.device.taken).map(|_| ()).ok_or(ProblemCode::Busy)
+        };
+        let opened = self.open_with(part, Way::ForProgram, ask, device);
         self.opened_for_program(opened, part, device)
+    }
+
+    fn takes(&mut self, request: &Request<'_>) -> Option<Result<(), ProblemCode>> {
+        let taken = self.top_mut().0.takes(request);
+        self.renew();
+        taken
     }
 
     fn open(&mut self, name: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {

@@ -14,6 +14,8 @@ mod keeloq;
 mod protocols;
 mod receiver;
 mod sender;
+mod trial;
 
 pub use engine::Engine;
 pub use oxiflipper_codes::*;
+pub use trial::{TrialCounter, TrialSignal};

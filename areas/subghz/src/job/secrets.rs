@@ -15,7 +15,7 @@ use crate::{Brand, Found, Tables};
 pub async fn makers(files: &mut Files<'_>, cipher: &mut dyn Cipher) -> [bool; KEYS.len()] {
     let mut has_any = [false; KEYS.len()];
     for (path, has_any) in KEYS.into_iter().zip(&mut has_any) {
-        read_secrets(files, cipher, path, |secrets| {
+        read_secrets(files, cipher, path, &mut |secrets| {
             *has_any |= matches!(secrets, Secrets::Key(_));
             *has_any
         })

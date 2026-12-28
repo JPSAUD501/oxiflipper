@@ -146,6 +146,12 @@ impl Needs {
         if self.0 & other.0 == 0 { Some(Self(self.0 | other.0)) } else { None }
     }
 
+    /// All that either of them has.
+    #[must_use]
+    pub const fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
     /// Two things that one job does. It has a turn once for both of them, so only what a turn has once must not be the same:
     ///
     /// ```
@@ -154,7 +160,7 @@ impl Needs {
     /// ```
     #[must_use]
     pub const fn with(self, other: Self) -> Option<Self> {
-        if self.0 & other.0 & !Self::SHARED_IN_A_JOB.0 == 0 { Some(Self(self.0 | other.0)) } else { None }
+        if self.0 & other.0 & !Self::SHARED_IN_A_JOB.0 == 0 { Some(self.or(other)) } else { None }
     }
 
     /// Whether it has the bench, where the radios are.

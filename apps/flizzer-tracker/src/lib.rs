@@ -588,6 +588,8 @@ impl App for FlizzerTracker {
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
 
+    const OPENS: &'static [&'static str] = &[file::SONG, file::INSTRUMENT];
+
     const SCENES: &'static [Scene] = scenes::ALL;
     const HAS_LINKS: bool = false;
     const FILES: &'static [Shipped] = &[

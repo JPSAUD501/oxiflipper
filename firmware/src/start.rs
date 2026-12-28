@@ -5,14 +5,17 @@
 use cortex_m::peripheral::SCB;
 use embassy_executor::{InterruptExecutor, Spawner};
 use embassy_stm32::{Peri, interrupt, interrupt::InterruptExt, peripherals};
+use oxiflipper_choices::Choices;
 use oxiflipper_header::Line;
-use oxiflipper_parts::identity::Identity;
+use oxiflipper_parts::identity::{Identity, Region};
 use oxiflipper_ports::{KeyDesk, Pool};
 use oxiflipper_services::{kept::LogPort, log::Level};
+use oxiflipper_ui::Shell;
 
 use crate::{
+    areas::App,
     arena::Arena,
-    beside::beyond,
+    beside::{beside, beyond},
     bluetooth,
     board::{self, Board},
     cage::{self, Seat},
@@ -20,7 +23,7 @@ use crate::{
     header::{modules, serial::Which},
     interface::{self, Around},
     interrupts, keys, light, log,
-    platform::{self, beacon::Finder, cable::Users, chosen::Keepers, jobs, presence, roles::Roles},
+    platform::{self, beacon::Finder, cable::Users, chosen::Keepers, jobs, presence, region::Country, roles::Roles},
     ports::{
         self,
         given::{Absent, Given},
@@ -28,6 +31,7 @@ use crate::{
         store::Store,
     },
     power, radios,
+    rooms::{Rooms, Shelves},
     shared::Shared,
     sleep, watch,
 };
@@ -55,13 +59,25 @@ struct Parts {
     seat: Seat,
 }
 
+/// The shell, and what it is made with.
+struct First {
+    arena: &'static Arena,
+    store: &'static Store,
+    shelves: &'static Shelves,
+    shell: &'static mut Shell<App>,
+}
+
+// SAFETY: it is made before any task runs, and only the first task gets it. So all of it is used from their one interrupt.
+unsafe impl Send for First {}
+
 /// What has to be right before any task runs. What `main` has on the stack is never free again, so it only gets what it
 /// needs until the end.
 #[inline(never)]
 pub fn start() -> SCB {
     let (parts, core) = take_apart();
+    let first = cortex_m::interrupt::free(|_| make_first(parts.shared));
     interrupt::LCD.set_priority(interrupts::TASKS);
-    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts)));
+    EXECUTOR.start(interrupt::LCD).spawn(defmt::unwrap!(begin(parts, first)));
     core
 }
 
@@ -81,13 +97,34 @@ fn take_apart() -> (Parts, SCB) {
     (Parts { shared, identity, display, keys, card, mailbox, watchdog: services.watchdog, seat }, core)
 }
 
+/// Nothing takes more of the stack than a shell that is made. In a task it would be on top of `main` and the executor, with
+/// the interrupts of the drivers on top of itself, and the device would keep room for that moment, which comes once.
+#[inline(never)]
+fn make_first(shared: &'static Shared) -> First {
+    let arena = arena();
+    let store = store(shared, arena);
+    let shelves = Shelves::start(arena, &crate::made::MANIFEST);
+    let begun = App::begin(Rooms(shelves));
+    let place = defmt::unwrap!(beside!(Shell<App>, arena));
+    First { arena, store, shelves, shell: interface::shell(place, begun, store) }
+}
+
+/// Apart from what is made with it, which would need the room for a second one on the stack.
+#[inline(never)]
+fn arena() -> &'static Arena {
+    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
+    arena.share();
+    arena
+}
+
 /// The first task, which starts the others. They run once it is done. What only tasks share is made here: they take turns
 /// in one interrupt, so it does not have to be `Sync`.
-#[embassy_executor::task]
-async fn begin(parts: Parts) {
+#[embassy_executor::task(name = "start")]
+async fn begin(parts: Parts, first: First) {
     // SAFETY: this is a task, so who asks is its executor.
     let tasks = unsafe { Spawner::for_current_executor() }.await;
     let Parts { shared, identity, display, keys, card, mailbox, watchdog, .. } = parts;
+    let First { arena, store, shelves, shell } = first;
     crash::tell();
     let (version, name) = (identity.board.unwrap_or_default(), identity.name().unwrap_or_default());
     log::say!(Level::Info, "start", "{name}, board {version}, serial number {}", identity.serial);
@@ -99,9 +136,10 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(light::run(&shared.bus, &shared.motor)));
     tasks.spawn(defmt::unwrap!(power::run(&shared.bus)));
     tasks.spawn(defmt::unwrap!(feedback::run(&shared.motor, &shared.speaker)));
-    let Outside { cable, arena } = outside();
+    let cable = cable();
     let keeper = card_keeper(card, shared, arena);
     tasks.spawn(defmt::unwrap!(card::run(keeper)));
+    tasks.spawn(defmt::unwrap!(platform::rooms::run(shelves, keeper)));
     for port in Which::ALL {
         tasks.spawn(defmt::unwrap!(modules::run(port, shared)));
     }
@@ -110,7 +148,7 @@ async fn begin(parts: Parts) {
     // And one for each owner of what the drivers are for.
     tasks.spawn(defmt::unwrap!(platform::cable::run(cable, &shared.cable, arena, &Absent)));
     tasks.spawn(defmt::unwrap!(platform::plug::run(cable)));
-    let Owners { store, pool, cipher, foreman } = owners(shared, arena);
+    let Owners { pool, cipher, foreman } = owners(arena);
     tasks.spawn(defmt::unwrap!(ports::store::run(store)));
     tasks.spawn(defmt::unwrap!(platform::ending::run(store, keeper, shared)));
     tasks.spawn(defmt::unwrap!(ports::random::run(pool, &shared.random)));
@@ -119,8 +157,9 @@ async fn begin(parts: Parts) {
     let roles = presence::roles(shared, &identity, arena);
     let (finder, links) = air(roles, store, arena);
     presence::start(tasks, shared, roles, store, desks.pairings, &ports::clock::Ticking);
-    let country = platform::region::start(identity.region);
-    let choices = platform::settings::start(tasks, keeper, desks.settings, store, country);
+    let country = country(identity.region, arena);
+    let choices = choices(store);
+    platform::settings::start(tasks, keeper, desks.settings, choices, country);
     let given = Given {
         shared,
         clock: &ports::clock::Ticking,
@@ -138,28 +177,21 @@ async fn begin(parts: Parts) {
     tasks.spawn(defmt::unwrap!(jobs::front(foreman, store, given)));
     let wires = interface::Wires { display, panel: identity.panel, bus: &shared.display_and_card, keys };
     let settings = Keepers { store, choices, country };
-    let around = Around { foreman, settings, keeper, roles, arena };
+    let slot = platform::rooms::Slot::new(keeper);
+    let around = Around { shell, foreman, settings, keeper, roles, shelves, slot };
     tasks.spawn(defmt::unwrap!(interface::run(wires, around)));
 }
 
-struct Outside {
-    cable: &'static Users,
-    arena: &'static Arena,
-}
-
-/// Who has the cable, and the memory for what it is there.
+/// Who has the cable.
 #[inline(never)]
-fn outside() -> Outside {
+fn cable() -> &'static Users {
     let cable = defmt::unwrap!(cortex_m::singleton!(: Users = Users::new()));
     // Until there is a command line, a computer sees something only when a job asked for that.
     cable.close(true);
-    let arena: &Arena = defmt::unwrap!(cortex_m::singleton!(: Arena = defmt::unwrap!(Arena::take())));
-    arena.share();
-    Outside { cable, arena }
+    cable
 }
 
 struct Owners {
-    store: &'static Store,
     pool: &'static Pool,
     cipher: &'static KeyDesk,
     foreman: &'static jobs::Foreman,
@@ -167,19 +199,36 @@ struct Owners {
 
 /// Apart from the first task, which would need the room for a second one of each on the stack, also under what it calls.
 #[inline(never)]
-fn owners(shared: &'static Shared, arena: &'static Arena) -> Owners {
+fn owners(arena: &'static Arena) -> Owners {
     Owners {
-        store: defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core)),
-        pool: defmt::unwrap!(cortex_m::singleton!(: Pool = Pool::new())),
-        cipher: defmt::unwrap!(cortex_m::singleton!(: KeyDesk = KeyDesk::new())),
+        pool: defmt::unwrap!(beyond!(Pool, arena)).write(Pool::new()),
+        cipher: defmt::unwrap!(beyond!(KeyDesk, arena)).write(KeyDesk::new()),
         foreman: defmt::unwrap!(beyond!(jobs::Foreman, arena)).write(jobs::Foreman::new()),
     }
 }
 
 /// As the owners.
 #[inline(never)]
+fn store(shared: &'static Shared, arena: &'static Arena) -> &'static Store {
+    defmt::unwrap!(beyond!(Store, arena)).write(Store::new(&shared.flash, &shared.second_core))
+}
+
+/// As the owners.
+#[inline(never)]
 fn card_keeper(card: board::Card, shared: &'static Shared, arena: &'static Arena) -> &'static card::Keeper {
     defmt::unwrap!(beyond!(card::Keeper, arena)).write(card::keeper(card.detect, shared))
+}
+
+/// As the owners.
+#[inline(never)]
+fn choices(store: &'static Store) -> &'static Choices {
+    defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)))
+}
+
+/// As the owners.
+#[inline(never)]
+fn country(factory: Option<Region>, arena: &'static Arena) -> &'static Country {
+    defmt::unwrap!(beside!(Country, arena)).write(Country::new(factory))
 }
 
 /// What goes on by itself in the second core's radio, and who is there. The beacon that the person left on goes out from

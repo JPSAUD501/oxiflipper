@@ -88,6 +88,7 @@ fn plain() -> About {
         purpose: Text::of("How fast you go, from a GPS module"),
         trust: Trust::Unknown,
         file_bytes: None,
+        folder: Text::default(),
         rights: Rights::default(),
         wiring: Wiring { bus: Some(Bus::Serial), pins: [13, 14, 0, 0, 0, 0] },
         path: Text::of("/ext/apps/GPIO/GPS Speedometer.oxi"),

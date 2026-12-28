@@ -9,14 +9,13 @@
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
-use oxiflipper_design::{Icon, Signal, Touch, step};
-use oxiflipper_protocol::oxi::{Effect, JobFound, PinsPower, PinsPowerRail, ProblemCode, Request};
+use oxiflipper_design::{Icon, Touch, step};
+use oxiflipper_protocol::oxi::{Effect, Operation, ProblemCode};
 use oxiflipper_ui::{
-    Area, Around, Arrival, At, Beside, Card, Change, Ending, Entry, Nature, Returned, Route, Says, Shown, Sight, Spot,
-    Stays, Step, To, Told, Work as _,
+    Area, Around, Arrival, Beside, Card, Change, Ending, Entry, Lead, Route, Shown, Sight, Stays, Step, To, Told,
+    Work as _,
 };
 
-mod agent;
 mod baud;
 mod chips;
 mod control;
@@ -31,35 +30,43 @@ mod monitor;
 mod naming;
 mod options;
 mod over;
+mod own;
+mod part;
 mod serial;
 mod sfp;
 mod tool;
 mod tv;
+mod wired;
 mod words;
 mod work;
 
-use agent::Asked;
 use chips::Chips;
 use control::Control;
 use door::Door;
 pub use door::{Card as DoorCard, Code, Way};
 use home::Home;
-pub use job::{Parts, keep_five_volts, perform};
+pub use job::{
+    Parts, keep_five_volts, perform,
+    wired::{WiredParts, perform_wired},
+};
 use list::Header;
 use modules::Modules;
 use monitor::Monitor;
 use naming::{Naming, Next};
 pub use options::*;
-use over::{InUse, LostPower, Over, show_no_power, show_not_opened};
+use over::{InUse, LostPower, Over};
+use own::Own;
+use part::{Asked, Tools};
 use serial::Serial;
 use sfp::Sfp;
 pub use sfp::{Live, Module};
-use tool::{Place, Tool, Went, is_back, is_move};
+use tool::{Place, Went, is_back, is_move};
 pub use tv::{ForTv, TvColors};
+use wired::Wired;
 pub use work::{
     Bridge, Broken, ChipPart, Computer, Connected, Does, Drive, Expansion, Fault, Few, Found, Holder, Input, Keep,
-    Lengths, Look, Many, ModuleEnd, NoModule, Passed, Pin, PinSet, Pull, Raised, Reading, Register, SerialLine, Supply,
-    Taken, Talk, Unread, Until, Use, Wave, Work,
+    Lengths, Look, Many, ModuleEnd, NoModule, Outgoing, Passed, Pin, PinSet, Pull, Raised, Reading, Register,
+    SerialLine, Supply, Taken, Talk, Unread, Until, Use, Wave, Work,
 };
 
 #[derive(Stays)]
@@ -92,32 +99,7 @@ enum Current {
     Modules(Modules),
 }
 
-/// Does the same with whichever tool is there.
-macro_rules! each {
-    ($current:expr, $tool:ident => $does:expr) => {
-        match $current {
-            Current::Home($tool) => $does,
-            Current::Control($tool) => $does,
-            Current::Header($tool) => $does,
-            Current::Serial($tool) => $does,
-            Current::Monitor($tool) => $does,
-            Current::Chips($tool) => $does,
-            Current::Sfp($tool) => $does,
-            Current::Door($tool) => $does,
-            Current::Modules($tool) => $does,
-        }
-    };
-}
-
 impl Current {
-    fn tool(&self) -> &dyn Tool {
-        each!(self, tool => tool)
-    }
-
-    fn tool_mut(&mut self) -> &mut dyn Tool {
-        each!(self, tool => tool)
-    }
-
     /// This tool instead. Each is made where it stays, because the largest take too much of the stack.
     fn opens(&mut self, place: Place, options: &Options) {
         match place {
@@ -169,14 +151,7 @@ impl Pins {
     fn went(&mut self, went: Went, around: &Around<'_, '_, Options>) -> Step {
         match went {
             Went::Here(change) => change.into(),
-            Went::Back => {
-                let is_from_header = matches!(&self.tool, Current::Control(control) if control.from_header);
-                if self.is_direct && !is_from_header || !self.tool.goes_back() {
-                    return Step::Leave;
-                }
-                self.takes_over = false;
-                Change::Returned.into()
-            }
+            Went::Back => self.back(),
             Went::Open(place) => {
                 self.tool.opens(place, around.options);
                 self.takes_over = false;
@@ -190,6 +165,15 @@ impl Pins {
             Went::Card(trouble) => Step::Card(trouble),
             Went::Save(keep, name) => self.cover(Over::Naming(Naming::new(keep, name.as_str()))),
         }
+    }
+
+    fn back(&mut self) -> Step {
+        let is_from_header = matches!(&self.tool, Current::Control(control) if control.from_header);
+        if self.is_direct && !is_from_header || !self.tool.goes_back() {
+            return Step::Leave;
+        }
+        self.takes_over = false;
+        Change::Returned.into()
     }
 
     fn cover(&mut self, over: Over) -> Step {
@@ -212,15 +196,17 @@ impl Pins {
     }
 
     /// The person wants what could not begin after all, with a key that says so.
-    fn again(&mut self) -> Step {
+    fn again<T: Tools>(&mut self) -> Step {
         self.over = None;
-        self.tool.tool_mut().again();
+        if let Some(tool) = T::tool_mut(&mut self.tool) {
+            tool.again();
+        }
         Change::Opened.into()
     }
 
-    fn touch_over(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
+    fn touch_over<T: Tools>(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
         match &mut self.over {
-            Some(Over::Naming(naming)) => {
+            Some(Over::Naming(naming)) if T::SAVES => {
                 let next = naming.touch(touch, is_ok, around);
                 self.next(next)
             }
@@ -229,12 +215,12 @@ impl Pins {
                 self.over = None;
                 Change::Opened.into()
             }
-            Some(Over::NoPower { .. }) if is_ok => self.again(),
+            Some(Over::NoPower { .. }) if is_ok => self.again::<T>(),
             Some(Over::NoPower { .. } | Over::NotOpened(_)) if is_back(touch) => self.uncover(),
             Some(Over::InUse(question)) if is_ok || is_back(touch) => {
                 if question.is_yes && is_ok {
                     self.takes_over = true;
-                    self.again()
+                    self.again::<T>()
                 } else {
                     self.uncover()
                 }
@@ -247,11 +233,11 @@ impl Pins {
         }
     }
 
-    fn does(&self) -> Option<Does> {
+    fn does<T: Tools>(&self) -> Option<Does> {
         match &self.over {
-            Some(Over::Naming(naming)) => naming.does(),
+            Some(Over::Naming(naming)) if T::SAVES => naming.does(),
             Some(_) => None,
-            None => self.tool.tool().does(),
+            None => T::tool(&self.tool)?.does(),
         }
     }
 
@@ -265,12 +251,16 @@ impl Pins {
         self.cover(Over::NoPower { fault, is_switch: true })
     }
 
-    fn hear(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
-        if let Some(over) = &mut self.over {
-            let Over::Naming(naming) = over else { return Change::Stay.into() };
-            let next = naming.heard(told);
-            return self.next(next);
+    fn hear<T: Tools>(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
+        match &mut self.over {
+            Some(Over::Naming(naming)) if T::SAVES => {
+                let next = naming.heard(told);
+                return self.next(next);
+            }
+            Some(_) => return Change::Stay.into(),
+            None => {}
         }
+        let Some(tool) = T::tool_mut(&mut self.tool) else { return Change::Stay.into() };
         match told {
             Told::Found(Found::Taken(taken)) => {
                 self.taken = Some(taken);
@@ -280,12 +270,12 @@ impl Pins {
             Told::Over(Ending::Failed(ProblemCode::Busy)) if !matches!(work.does, Does::LowRail { .. }) => {
                 let taken = self.taken.take().unwrap_or_default();
                 // It never began, and the screen under the question says so.
-                self.tool.tool_mut().stop();
+                tool.stop();
                 let sends = work.effect() == Effect::Sends;
                 self.cover(Over::InUse(InUse { taken, sends, is_yes: false }))
             }
             told => {
-                let went = self.tool.tool_mut().heard(&work.does, told, around);
+                let went = tool.heard(&work.does, told, around);
                 self.went(went, around)
             }
         }
@@ -309,93 +299,78 @@ impl Area for Pins {
             Entry { name: "modules", words: words::MODULES },
         ],
         files: &[],
-        operations: agent::OPERATIONS,
+        operations: &[
+            Operation::PinsLook,
+            Operation::PinsSet,
+            Operation::PinsPower,
+            Operation::PinsWatch,
+            Operation::SerialOpen,
+            Operation::ChipsFind,
+            Operation::ChipsRead,
+            Operation::ChipsWrite,
+            Operation::SfpRead,
+            Operation::DoorRead,
+            Operation::ModulesLook,
+            Operation::SerialWrite,
+            Operation::SerialRead,
+            Operation::SerialPass,
+        ],
         guests: &[&over::LOST_POWER],
     };
+    const PARTS: u8 = part::COUNT;
+    const LEADS: &'static [(Lead, u8)] = &[
+        (Lead::Entry("serial"), Wired::PART),
+        (Lead::Entry("monitor"), Wired::PART),
+        (Lead::Entry("chips"), Wired::PART),
+        (Lead::Entry("sfp"), Wired::PART),
+        (Lead::Entry("door"), Wired::PART),
+        (Lead::Operation(Operation::SerialOpen), Wired::PART),
+        (Lead::Operation(Operation::SerialWrite), Wired::PART),
+        (Lead::Operation(Operation::SerialRead), Wired::PART),
+        (Lead::Operation(Operation::SerialPass), Wired::PART),
+        (Lead::Operation(Operation::ChipsFind), Wired::PART),
+        (Lead::Operation(Operation::ChipsRead), Wired::PART),
+        (Lead::Operation(Operation::ChipsWrite), Wired::PART),
+        (Lead::Operation(Operation::SfpRead), Wired::PART),
+        (Lead::Operation(Operation::DoorRead), Wired::PART),
+    ];
     type Options = Options;
     type Work = Work;
     type Found = Found;
     type Held = Held;
 
-    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
-        let options = &*around.options;
-        let To::Screen(At { entry, about: "", row }) = to else { return None };
-        match entry {
-            "" => self.tool = Current::Home(Home::new(row.unwrap_or(0))),
-            // Only a key that says so makes it begin.
-            "serial" => self.tool = Current::Serial(Serial::new(options)),
-            "pin" => self.tool.opens(Place::Control, options),
-            "chips" => self.tool.opens(Place::Chips, options),
-            "header" => self.tool = Current::Header(row.map_or_else(Header::first, Header::new)),
-            "monitor" => self.tool.opens(Place::Monitor, options),
-            "door" => self.tool.opens(Place::Door, options),
-            "sfp" => self.tool.opens(Place::Sfp, options),
-            "modules" => self.tool.opens(Place::Modules, options),
-            _ => return None,
+    fn part(&self) -> u8 {
+        match self.tool {
+            Current::Home(_) | Current::Header(_) | Current::Control(_) | Current::Modules(_) => Own::PART,
+            Current::Serial(_) | Current::Monitor(_) | Current::Chips(_) | Current::Sfp(_) | Current::Door(_) => {
+                Wired::PART
+            }
         }
-        self.is_direct = !entry.is_empty();
-        Some(())
     }
 
-    fn nature(&self) -> Nature {
-        match &self.over {
-            Some(Over::Naming(naming)) => naming.nature(),
-            Some(Over::NoPower { .. } | Over::NotOpened(_)) => {
-                Nature { says: Says::Signal(Signal::Failed), ..Nature::STILL }
-            }
-            Some(Over::InUse(_)) => Nature::STILL,
-            None => self.tool.tool().nature(),
-        }
+    fn code(part: u8) -> &'static dyn oxiflipper_ui::Door<Self> {
+        part::door(part)
+    }
+
+    /// This and the ones below are for whoever has all of the code.
+    fn open(&mut self, to: To<'_>, around: &mut Around<'_, '_, Options>) -> Option<()> {
+        Self::code(0).open(self, to, around)
     }
 
     fn show(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
-        match &self.over {
-            Some(Over::Naming(naming)) => naming.show(to, sight),
-            Some(Over::NoPower { fault, .. }) => show_no_power(*fault, to, sight),
-            Some(Over::NotOpened(why)) => show_not_opened(*why, to, sight),
-            Some(Over::InUse(question)) => question.show(to, sight),
-            None => self.tool.tool().show(to, sight),
-        }
+        Self::code(self.part()).show(self, to, sight);
     }
 
     fn touch(&mut self, touch: Touch, is_ok: bool, around: &mut Around<'_, '_, Options>) -> Step {
-        let before = (self.until != Until::Stopped).then(|| self.does());
-        let step = if self.over.is_some() {
-            self.touch_over(touch, is_ok, around)
-        } else {
-            let went = self.tool.tool_mut().touch(touch, is_ok, around);
-            self.went(went, around)
-        };
-        if before.is_some_and(|before| before != self.does()) {
-            self.until = Until::Stopped;
-        }
-        step
+        Self::code(self.part()).touch(self, touch, is_ok, around)
     }
 
-    fn end(&mut self, _: &mut Around<'_, '_, Options>) -> Step {
-        if let Some(Over::Naming(naming)) = &self.over {
-            let next = naming.end();
-            return self.next(next);
-        }
-        self.tool.tool_mut().end().into()
+    fn retreat(&mut self, _: &mut Around<'_, '_, Options>) -> bool {
+        !matches!(self.back(), Step::Leave)
     }
 
-    fn stop(&mut self, around: &mut Around<'_, '_, Options>) -> Step {
-        match &mut self.over {
-            Some(Over::Naming(naming)) => {
-                let next = naming.stop();
-                self.next(next)
-            }
-            Some(_) => self.uncover(),
-            None => {
-                let went = self.tool.tool_mut().stop();
-                self.went(went, around)
-            }
-        }
-    }
-
-    fn work(&self) -> Option<Work> {
-        self.does().map(|does| Work { does, takes_over: self.takes_over, until: self.until })
+    fn is_unsaved(&self) -> bool {
+        Self::code(self.part()).is_unsaved(self)
     }
 
     fn unheard(found: &Found) -> Option<Arrival> {
@@ -406,84 +381,6 @@ impl Area for Pins {
     fn lasting(beside: Beside, _: &Options) -> Option<Work> {
         let does = (beside == Beside::FiveVolts).then_some(Does::FiveVolts)?;
         Some(Work { does, takes_over: false, until: Until::Stopped })
-    }
-
-    fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, Options>) -> Step {
-        if let Returned::NotOpened(why) = with {
-            return self.cover(Over::NotOpened(why));
-        }
-        Change::Returned.into()
-    }
-
-    fn begins(&mut self, work: &Work) {
-        if self.over.is_none() {
-            self.tool.tool_mut().begins(&work.does);
-        }
-    }
-
-    fn heard(&mut self, work: &Work, told: Told<Found>, around: &mut Around<'_, '_, Options>) -> Step {
-        if work.does == Does::FiveVolts {
-            return self.hear_switch(told);
-        }
-        let is_over = matches!(told, Told::Over(_));
-        let step = self.hear(work, told, around);
-        if let Some(asked) = &mut self.asked {
-            let is_debug = around.settings().system.debug;
-            asked.see(&mut self.tool, around.options, is_debug);
-        }
-        if is_over {
-            self.until = Until::Stopped;
-        }
-        step
-    }
-
-    fn fold(&self) -> Option<Spot> {
-        if self.over.is_some() {
-            return None;
-        }
-        match &self.tool {
-            Current::Home(home) => Some(Spot::new("pins").on_row(home.selected)),
-            Current::Header(header) if self.is_direct => header.row().map(|row| Spot::new("pins.header").on_row(row)),
-            // A code that somebody showed does not come again.
-            Current::Door(_) | Current::Header(_) => None,
-            Current::Monitor(monitor) if monitor.has_heard() => None,
-            // The program has its answer, and what is wired is still there for the next look.
-            tool => self.asked.as_ref().map(|_| {
-                Spot::new(match tool {
-                    Current::Serial(_) => "pins.serial",
-                    Current::Control(_) => "pins.pin",
-                    Current::Chips(_) => "pins.chips",
-                    Current::Sfp(_) => "pins.sfp",
-                    Current::Monitor(_) => "pins.monitor",
-                    _ => "pins.modules",
-                })
-            }),
-        }
-    }
-
-    /// What was heard does not come again, and a name was typed.
-    fn is_unsaved(&self) -> bool {
-        matches!(self.over, Some(Over::Naming(_)))
-            || match &self.tool {
-                Current::Door(door) => !door.codes().is_empty(),
-                Current::Monitor(monitor) => monitor.has_heard(),
-                _ => false,
-            }
-    }
-
-    fn ask(&mut self, request: &Request<'_>, around: &mut Around<'_, '_, Options>) -> Result<(), ProblemCode> {
-        let is_debug = around.settings().system.debug;
-        self.until = agent::open(request, around.options, is_debug, &mut self.tool)?;
-        if let Request::PinsPower(PinsPower { is_on, rail: PinsPowerRail::FiveVolts }) = request {
-            // The work of the screen says what came of it, and the switch keeps it so.
-            around.turns(Beside::FiveVolts, *is_on);
-        }
-        (self.is_direct, self.asked) = (true, request.operation().map(Asked::new));
-        Ok(())
-    }
-
-    fn found(&self) -> JobFound<'_> {
-        self.asked.as_ref().map_or(JobFound::Unknown, |asked| asked.found(&self.tool))
     }
 
     fn scenes(give: &mut dyn FnMut(&'static str, Self)) {
@@ -497,6 +394,10 @@ impl Area for Pins {
         Sfp::scenes(&mut |words, tool| give(words, Self::new(Current::Sfp(tool))));
         Modules::scenes(&mut |words, tool| give(words, Self::new(Current::Modules(tool))));
 
+        Naming::scenes(&mut |words, naming| {
+            let over = Some(Over::Naming(naming));
+            give(words, Self { over, ..Self::new(Current::Chips(Chips::new())) });
+        });
         let mut over = |words, over| {
             give(words, Self { over: Some(over), ..Self::new(Current::Home(Home::new(0))) });
         };
@@ -511,7 +412,6 @@ impl Area for Pins {
         };
         over("", taken("", false));
         over("cable", taken("qFlipper", true));
-        Naming::scenes(&mut |words, naming| over(words, Over::Naming(naming)));
     }
 }
 

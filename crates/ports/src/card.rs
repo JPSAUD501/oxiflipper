@@ -2,6 +2,7 @@
 
 mod desk;
 mod files;
+mod image;
 mod path;
 
 use core::ops::{ControlFlow, Range};
@@ -9,8 +10,9 @@ use core::task::{Context, Poll};
 
 use oxiflipper_storage::{Error, File, Info, Place, Space, System};
 
-pub use desk::{Desk, DeskWith, ROOM, Sheet, refuse_late, serve};
+pub use desk::{Desk, DeskOf, ROOM, Sheet, refuse_late, serve};
 pub use files::{Files, Saving, Slot};
+pub use image::{Disk, Image, ImageSlot, Images, with_image};
 pub use path::{Folder, Path};
 
 /// The way to the files of the card. A job uses it through [`Files`].

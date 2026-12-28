@@ -44,24 +44,19 @@ const fn message<'a>(picture: Picture<'a>, heading: &'a str, body: &'a str) -> M
 }
 
 impl Badusb {
+    /// What is of the first part.
     pub(crate) fn show_screen(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
         let language = sight.language();
         let title = self.script.title(language);
         let view = |message| View::new(Name(title), Content::Message(message));
         let close = Some(Action::press(sight.say(CLOSE)));
-        let run = |words| Some(Action::press(sight.say(words)).sends().commits());
         let warning = Picture::Icon(Icon::Warning);
-        let is_own = !self.script.is_asked;
-        let other_keyboard = is_own.then_some(Action::press(sight.say(KEYBOARD)));
         match &self.screen {
             Screen::Start { selected } => self.show_start(*selected, to, sight),
             Screen::Another => {
                 let message = message(warning, sight.say(ANOTHER_WAITS), sight.say(IT_ENDS_FIRST));
                 let action = Some(Action::press(sight.say(END_IT)).commits());
                 to.view("paused.other", &View { action, ..view(message) });
-            }
-            Screen::Opening => {
-                to.view("opening", &View::new(Name(title), Content::Loading(sight.say(common::OPENING))));
             }
             Screen::Old { selected } => {
                 let answers = [Action::press(sight.say(LEAVE_IT)), Action::press(sight.say(MOVE_IT)).commits()];
@@ -95,6 +90,26 @@ impl Badusb {
             }
             Screen::Assigning(_) => {
                 to.view("saving", &View::new(Name(title), Content::Loading(sight.say(SAVING))));
+            }
+            Screen::Lost(lost) => self.show_lost(*lost, to, sight),
+            Screen::Choosing(choosing) => choosing.show(to, sight),
+            // The other part has them.
+            _ => {}
+        }
+    }
+
+    pub(crate) fn show_script(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let language = sight.language();
+        let title = self.script.title(language);
+        let view = |message| View::new(Name(title), Content::Message(message));
+        let close = Some(Action::press(sight.say(CLOSE)));
+        let is_own = !self.script.is_asked;
+        let run = |words| Some(Action::press(sight.say(words)).sends().commits());
+        let warning = Picture::Icon(Icon::Warning);
+        let other_keyboard = is_own.then_some(Action::press(sight.say(KEYBOARD)));
+        match &self.screen {
+            Screen::Opening => {
+                to.view("opening", &View::new(Name(title), Content::Loading(sight.say(common::OPENING))));
             }
             Screen::LayoutGone(Gone { name, why, .. }) => {
                 let file = Line::from_format(format_args!("{}.kl", name.as_str()));
@@ -192,26 +207,33 @@ impl Badusb {
                 let action = Some(Action::press(sight.say(CLOSE)).commits());
                 to.view("done", &View { action, right: other_keyboard, ..view(message) });
             }
-            Screen::Lost(lost) => {
-                let line = stopped_at(self.line(), language);
-                let (heading, body) = match lost {
-                    Lost::Computer => (CONNECTION_LOST, line.as_str()),
-                    Lost::Card => (card::GONE, line.as_str()),
-                    Lost::File => (DOES_NOT_OPEN, sight.say(CHECK_CARD)),
-                    Lost::TooMany => (DOES_NOT_OPEN, sight.say(common::TOO_MANY)),
-                    Lost::Radio => (NO_BLUETOOTH, sight.say(TRY_AGAIN)),
-                    Lost::Layout => (KEYBOARD, sight.say(NOT_THERE)),
-                    Lost::InUse => (IN_USE, self.script.way.words_of(language)),
-                    Lost::NotMoved => (NOT_MOVED, sight.say(REST_IN_BADKB)),
-                    Lost::LongPath => (NOT_SAVED, sight.say(NAME_TOO_LONG)),
-                    Lost::NotSaved => (NOT_SAVED, sight.say(CHECK_CARD)),
-                };
-                let message = message(warning, sight.say(heading), body);
-                let title = if *lost == Lost::NotMoved { "badkb" } else { title };
-                to.view("lost", &View { action: close, ..View::new(Name(title), Content::Message(message)) });
-            }
-            Screen::Choosing(choosing) => choosing.show(to, sight),
+            Screen::Lost(lost) => self.show_lost(*lost, to, sight),
+            // The first part has them.
+            _ => {}
         }
+    }
+
+    fn show_lost(&self, lost: Lost, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
+        let language = sight.language();
+        let title = self.script.title(language);
+        let close = Some(Action::press(sight.say(CLOSE)));
+        let warning = Picture::Icon(Icon::Warning);
+        let line = stopped_at(self.line(), language);
+        let (heading, body) = match lost {
+            Lost::Computer => (CONNECTION_LOST, line.as_str()),
+            Lost::Card => (card::GONE, line.as_str()),
+            Lost::File | Lost::NotOpened { is_full: false } => (DOES_NOT_OPEN, sight.say(CHECK_CARD)),
+            Lost::NotOpened { is_full: true } => (DOES_NOT_OPEN, sight.say(common::TOO_MANY)),
+            Lost::Radio => (NO_BLUETOOTH, sight.say(TRY_AGAIN)),
+            Lost::Layout => (KEYBOARD, sight.say(NOT_THERE)),
+            Lost::InUse => (IN_USE, self.script.way.words_of(language)),
+            Lost::NotMoved => (NOT_MOVED, sight.say(REST_IN_BADKB)),
+            Lost::LongPath => (NOT_SAVED, sight.say(NAME_TOO_LONG)),
+            Lost::NotSaved => (NOT_SAVED, sight.say(CHECK_CARD)),
+        };
+        let message = message(warning, sight.say(heading), body);
+        let title = if lost == Lost::NotMoved { "badkb" } else { title };
+        to.view("lost", &View { action: close, ..View::new(Name(title), Content::Message(message)) });
     }
 
     fn line(&self) -> u32 {
@@ -504,7 +526,7 @@ pub fn scenes(give: &mut dyn FnMut(&'static str, Badusb)) {
         ("", Lost::Computer),
         ("card", Lost::Card),
         ("file", Lost::File),
-        ("too-many", Lost::TooMany),
+        ("too-many", Lost::NotOpened { is_full: true }),
         ("radio", Lost::Radio),
         ("layout", Lost::Layout),
         ("in-use", Lost::InUse),

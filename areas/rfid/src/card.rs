@@ -3,12 +3,12 @@
 //! A card as a person knows it: by the numbers that are printed on it.
 
 use core::fmt::Write as _;
+use oxiflipper_ui::{Both, Choice, Language, Stays};
 
 use oxiflipper_design::{Icon, Line, Text};
 use oxiflipper_rfid::{Card, Facts, Format, HidProx, Jablotron, Keri, KeriNumbers, Protocol, RadioKey};
 use oxiflipper_rfid_words::{self as rfid_words, Style, Value, Words};
 use oxiflipper_tags::{Extra, Facts as Lines, Menu, Sort, Tag};
-use oxiflipper_ui::{Both, Choice, Language, Stays};
 
 /// The words of a card are the same for the screens and the apps, and come from one place.
 const fn both(words: Words) -> Both {

@@ -82,6 +82,8 @@ mod platform {
     #[allow(dead_code, reason = "nothing is sent here")]
     pub mod region;
     pub mod settings;
+    #[allow(dead_code, reason = "no shell asks for it here")]
+    pub mod trash;
 }
 #[path = "../src/ports"]
 #[allow(dead_code, reason = "this needs only some of it")]
@@ -203,6 +205,7 @@ groups! { Areas { computer subghz } }
 impl App for Areas {
     type Work = NoWork;
     type Found = NoWork;
+    type Picture = &'static mut oxiflipper_ui::LentPicture;
 
     fn nature(&self) -> Nature {
         Nature::STILL
@@ -283,8 +286,9 @@ async fn begin(parts: Parts) {
     let desks = platform::card::start(tasks, keeper, &ports::clock::Ticking);
 
     let shell = shell(store);
-    let country = platform::region::start(region);
-    let choices = platform::settings::start(tasks, keeper, desks.settings, store, country);
+    let country: &Country = defmt::unwrap!(cortex_m::singleton!(: Country = Country::new(region)));
+    let choices: &Choices = defmt::unwrap!(cortex_m::singleton!(: Choices = Choices::new(store)));
+    platform::settings::start(tasks, keeper, desks.settings, choices, country);
     tasks.spawn(defmt::unwrap!(run(shell, choices, store, country)));
 }
 

@@ -2,13 +2,13 @@
 
 use oxiflipper_hash::Sha256;
 
-/// Where the modules are on the card. Each is there by its name, with `.mod` at its end.
+/// Where the modules are on the card. Each is there by its name, which ends with `.mod`.
 pub const FOLDER: &str = "oxiflipper/parts";
 
 /// How a module starts, whatever build it is of.
 const MARK: [u8; 8] = *b"OXIFLIP\0";
-/// The mark and the build.
-pub const HEADER: usize = MARK.len() + 16;
+/// The mark, the build, the version and two bytes that say nothing.
+pub const HEADER: usize = MARK.len() + 16 + 8;
 /// Where an image may start: at any multiple of this.
 pub const ALIGN: usize = 8;
 
@@ -29,6 +29,9 @@ impl Build {
         Self(short)
     }
 }
+
+/// The number of a version of the firmware: 1.2.3. Two builds can have the same.
+pub type Version = [u16; 3];
 
 /// What the firmware knows of the modules that were made with it. It is in flash, so the files on a card are compared
 /// with it, and never the other way round.
@@ -63,14 +66,20 @@ impl Listed {
     }
 }
 
-pub fn header(build: Build) -> [u8; HEADER] {
+pub fn header(build: Build, version: Version) -> [u8; HEADER] {
     let mut header = [0; HEADER];
-    header[..MARK.len()].copy_from_slice(&MARK);
-    header[MARK.len()..].copy_from_slice(&build.0);
+    let (mark, rest) = header.split_at_mut(MARK.len());
+    mark.copy_from_slice(&MARK);
+    let (id, numbers) = rest.split_at_mut(build.0.len());
+    id.copy_from_slice(&build.0);
+    let places = numbers.as_chunks_mut().0;
+    places.iter_mut().zip(version).for_each(|(place, number)| *place = number.to_le_bytes());
     header
 }
 
-/// The build that a header names, when it is one.
-pub(crate) fn build_of(header: &[u8; HEADER]) -> Option<Build> {
-    header.strip_prefix(&MARK)?.try_into().ok().map(Build)
+/// The build and the version that a header names, when it is one.
+pub fn origin(header: &[u8; HEADER]) -> Option<(Build, Version)> {
+    let (id, numbers) = header.strip_prefix(&MARK)?.split_first_chunk()?;
+    let [first, second, third, _] = numbers.as_chunks().0 else { return None };
+    Some((Build(*id), [first, second, third].map(|number| u16::from_le_bytes(*number))))
 }

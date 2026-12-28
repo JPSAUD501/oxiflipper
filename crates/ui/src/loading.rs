@@ -106,6 +106,8 @@ enum Trouble {
     NotRead,
     Missing,
     Damaged,
+    /// Something that is open has to go there first, and does not fit.
+    Full,
     Other,
 }
 
@@ -146,6 +148,7 @@ impl Loading {
             (ProblemCode::NoCard | ProblemCode::CardUnreadable, _) => Trouble::NotRead,
             (ProblemCode::NotFound, _) => Trouble::Missing,
             (ProblemCode::Damaged | ProblemCode::Changed | ProblemCode::Unsupported, _) => Trouble::Damaged,
+            (ProblemCode::Full, _) => Trouble::Full,
             _ => Trouble::Other,
         })
     }
@@ -157,7 +160,9 @@ impl Loading {
             // It goes on by itself as soon as there is one, when somebody says how the card is.
             Trouble::NoCard => card.is_none().then_some(Lead::Again),
             Trouble::Missing | Trouble::Damaged if can_repair => Some(Lead::Repair),
-            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Other => Some(Lead::Again),
+            Trouble::NotRead | Trouble::Missing | Trouble::Damaged | Trouble::Full | Trouble::Other => {
+                Some(Lead::Again)
+            }
         }
     }
 
@@ -170,13 +175,15 @@ impl Loading {
         Nature { says, is_awaited: self.waits(), ..Nature::STILL }
     }
 
-    /// `title` is that of the area whose code it is.
+    /// `title` is that of the area whose code it is, and `can_leave` is whether Back does without what was there before, and
+    /// not only without what was to open.
     pub(crate) fn show(
         &self,
         to: &mut Shown<'_>,
         title: Both,
         card: Option<SdCard>,
         can_repair: bool,
+        can_leave: bool,
         language: Language,
     ) {
         let say = |words: Both| words.of(language);
@@ -190,15 +197,14 @@ impl Loading {
             Trouble::NotRead => ("not-read", Icon::SdCard, card::NOT_READ, card::TRY_ANOTHER),
             Trouble::Missing => ("missing", Icon::SdCard, PART_MISSING, NOT_ON_IT),
             Trouble::Damaged => ("damaged", Icon::SdCard, PART_DAMAGED, FILE_IS_ON_IT),
+            Trouble::Full => ("full", Icon::SdCard, card::FULL, card::DELETE_FIRST),
             Trouble::Other => ("failed", Icon::Warning, DOES_NOT_OPEN, HAD_PROBLEM),
         };
         let action = self.lead(card, can_repair).map(|lead| match lead {
             Lead::Again => Action::press(say(common::TRY_AGAIN)),
             Lead::Repair => Action::press(say(REPAIR)),
         });
-        // Back then does without what was there before, and not only without what was to open.
-        let leaves = matches!(self.what, What::ComesBack { .. } | What::GoesOn { came: Some(_), .. });
-        let back = leaves.then_some(say(card::LEAVE));
+        let back = can_leave.then_some(say(card::LEAVE));
         let message = Message { picture: Picture::Icon(icon), heading: say(heading), body: say(body), progress: None };
         to.view(name, &View { action, back, ..View::new(title, Content::Message(message)) });
     }
@@ -213,6 +219,7 @@ impl Loading {
             (Some(ProblemCode::CardUnreadable), READY),
             (Some(ProblemCode::NotFound), READY),
             (Some(ProblemCode::Damaged), READY),
+            (Some(ProblemCode::Full), READY),
             (Some(ProblemCode::Failed), READY),
         ] {
             give(card, Self { part, failed, what: What::Opens { route: Route::to(area) }, since: 0 });

@@ -53,6 +53,7 @@ use oxiflipper_tetris::Tetris;
 use report::Findings;
 
 #[path = "../src/arena.rs"]
+#[allow(dead_code, reason = "this needs only some of it")]
 mod arena;
 #[path = "../src/cage.rs"]
 mod cage;

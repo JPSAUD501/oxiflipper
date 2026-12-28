@@ -151,7 +151,7 @@ const fn digit(done: Result<(), Trouble>) -> u32 {
         Err(Trouble::Stuck) => 4,
         Err(Trouble::NoLock) => 5,
         Err(Trouble::Refused(_)) => 6,
-        Err(Trouble::Stranger) => 7,
+        Err(Trouble::Stranger { .. }) => 7,
     }
 }
 

@@ -33,6 +33,8 @@ pub(crate) const NOT_VALID: Both = Both("Not valid", "Inválido");
 #[derive(Stays)]
 pub(crate) struct Making {
     pub model: Model,
+    /// The model in words, for the screens of the parts that have no recipes.
+    pub title: Line,
     /// None until the dice were rolled, for which the card has to have what its maker needs.
     pub numbers: Option<Numbers>,
     /// The code on the keyboard is typed, and nobody knows yet whether a remote can have it.
@@ -48,7 +50,7 @@ fn short(model: Model) -> Line {
 }
 
 /// "CAME Atomo 433".
-fn whole(model: Model) -> Line {
+pub(crate) fn whole(model: Model) -> Line {
     let short = short(model);
     match model.recipe().band() {
         Some(band) => Line::from_format(format_args!("{} {band}", short.as_str())),
@@ -156,7 +158,13 @@ impl Subghz {
     }
 
     fn make(&mut self, model: Model) -> Step {
-        self.sheet = Sheet::Making(Making { model, numbers: None, is_typed: false, naming: Naming::default() });
+        self.sheet = Sheet::Making(Making {
+            model,
+            title: whole(model),
+            numbers: None,
+            is_typed: false,
+            naming: Naming::default(),
+        });
         self.go(Screen::Names(About::New))
     }
 
@@ -166,6 +174,16 @@ impl Subghz {
         match (models.len(), models.next()) {
             (1, Some(model)) => self.make(model),
             _ => self.go(Screen::Kinds(brand)),
+        }
+    }
+
+    pub(crate) fn make_rows(&self) -> usize {
+        match self.screen() {
+            Screen::Makers => Brand::ALL.len(),
+            Screen::Kinds(brand) => brand.models().len() + usize::from(brand.asks_for_frequency()),
+            Screen::Numbers => self.parts().len() + 1,
+            Screen::Made(_) => 2,
+            _ => 0,
         }
     }
 
@@ -271,7 +289,10 @@ impl Subghz {
     }
 
     pub(crate) fn title_of_new(&self) -> Line {
-        self.making().map_or_else(Line::default, |(model, _)| whole(model))
+        match &self.sheet {
+            Sheet::Making(making) => making.title.clone(),
+            _ => Line::default(),
+        }
     }
 
     pub(crate) fn show_make(&self, to: &mut Shown<'_>, sight: &Sight<'_, Options>) {
@@ -283,7 +304,7 @@ impl Subghz {
                     let row = Row::new(Name(brand.name()), choose);
                     show(if brand.models().len() > 1 { row.detail(Detail::More) } else { row });
                 };
-                let list = List { count: self.count(), selected: self.row(), row: &row, empty: None };
+                let list = List { count: self.make_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("new.brand", &View::new(sight.say(NEW_REMOTE), Content::List(list)));
             }
             Screen::Kinds(brand) => {
@@ -291,7 +312,7 @@ impl Subghz {
                     Some(model) => show(Row::new(Name(kind(model).as_str()), choose)),
                     None => show(Row::of(Action::press(sight.say(NOT_SURE))).detail(Detail::More)),
                 };
-                let list = List { count: self.count(), selected: self.row(), row: &row, empty: None };
+                let list = List { count: self.make_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("new.kind", &View::new(Name(brand.name()), Content::List(list)));
             }
             Screen::NoKeys => {
@@ -316,7 +337,7 @@ impl Subghz {
                     }
                     None => show(Row::of(Action::press(sight.say(NAME_IT)))),
                 };
-                let list = List { count: self.count(), selected: self.row(), row: &row, empty: None };
+                let list = List { count: self.make_rows(), selected: self.row(), row: &row, empty: None };
                 to.view("new.numbers", &View::new(Name(title.as_str()), Content::Menu(list)));
             }
             Screen::TypeNumber(part) => self.show_typing("new.number", part.words(), to, sight),

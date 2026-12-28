@@ -3,9 +3,10 @@
 use core::cell::Cell;
 
 use oxiflipper_design::{DELAY, Key, REPEAT, Touch};
-use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Request};
+use oxiflipper_protocol::oxi::{JobFound, Operation, ProblemCode, Reply, Request};
 use oxiflipper_ui::{
-    App, Change, Device, Favorites, Groups, Guest as Card, Nature, Place, Settings, Shell, Shown, Spot, Told,
+    App, Arrival, Backdrop, Beside as Lasting, Change, Device, Favorites, Groups, Guest as Card, Loading, Nature,
+    Place, SdCard, Settings, Shell, Shown, Spot, Told,
 };
 
 use crate::visit::{News, Visit};
@@ -40,12 +41,17 @@ impl<A: App, D: Door> Beside<A, D> {
         is_there.then(|| self.door.with(act)).flatten()
     }
 
+    /// What happened on the screen of the system, which the person does not see while the app is over it.
+    fn unless_under(&self, change: Change) -> Change {
+        if self.front(|_| ()).is_some() { Change::Stay } else { change }
+    }
+
     /// Whether each key goes to a game as it is pressed.
     pub fn is_playing(&self) -> bool {
         self.front(|visit| visit.is_playing()) == Some(true)
     }
 
-    /// The clock was set, or the person wants to read it in another way.
+    /// The clock was set. That the person writes the time in another way now the app hears from the settings.
     pub fn clock_set(&self) {
         self.door.with(|visit| visit.clock_set());
     }
@@ -77,6 +83,7 @@ pub fn catch_up<A: App, D: Door>(shell: &mut Shell<Beside<A, D>>) {
 impl<A: App, D: Door> App for Beside<A, D> {
     type Work = A::Work;
     type Found = A::Found;
+    type Picture = A::Picture;
 
     fn nature(&self) -> Nature {
         self.front(|visit| visit.nature()).unwrap_or_else(|| self.system.nature())
@@ -137,8 +144,79 @@ impl<A: App, D: Door> App for Beside<A, D> {
 
     fn heard(&mut self, work: &A::Work, told: Told<A::Found>, device: &mut Device<'_>) -> Change {
         let change = self.system.heard(work, told, device);
-        // The person sees the app, and not the screen under it.
-        if self.front(|_| ()).is_some() { Change::Stay } else { change }
+        self.unless_under(change)
+    }
+
+    fn keeps(&mut self) {
+        self.system.keeps();
+    }
+
+    fn changes(&mut self, work: &A::Work) {
+        self.system.changes(work);
+    }
+
+    fn stopped(&mut self, work: &A::Work, done: u32, device: &mut Device<'_>) -> Change {
+        let change = self.system.stopped(work, done, device);
+        self.unless_under(change)
+    }
+
+    fn beside(&self, beside: Lasting) -> Option<(A::Work, Place)> {
+        self.system.beside(beside)
+    }
+
+    fn backdrop(&self) -> Option<&dyn Backdrop> {
+        if self.front(|_| ()).is_some() { None } else { self.system.backdrop() }
+    }
+
+    fn lasting(&self, beside: Lasting) -> Option<A::Work> {
+        self.system.lasting(beside)
+    }
+
+    fn begins_beside(&mut self, beside: Lasting, place: Place, is_new: bool) {
+        self.system.begins_beside(beside, place, is_new);
+    }
+
+    fn heard_beside(
+        &mut self,
+        beside: Lasting,
+        work: &A::Work,
+        place: Option<Place>,
+        told: Told<A::Found>,
+        device: &mut Device<'_>,
+    ) -> Change {
+        let change = self.system.heard_beside(beside, work, place, told, device);
+        self.unless_under(change)
+    }
+
+    fn sd_card(&mut self, card: SdCard, device: &mut Device<'_>) -> Change {
+        self.door.with(|visit| visit.card_changed());
+        let change = self.system.sd_card(card, device);
+        self.unless_under(change)
+    }
+
+    fn lists_changed(&mut self, device: &mut Device<'_>) -> Change {
+        let change = self.system.lists_changed(device);
+        self.unless_under(change)
+    }
+
+    fn lacks(&mut self, bytes: u64) {
+        self.system.lacks(bytes);
+    }
+
+    fn does(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Option<Result<A::Work, ProblemCode>> {
+        self.system.does(request, device)
+    }
+
+    fn is_done(&mut self) {
+        self.system.is_done();
+    }
+
+    fn gave<'a>(&self, found: &'a A::Found) -> JobFound<'a> {
+        self.system.gave(found)
+    }
+
+    fn place_for_picture(&mut self) -> Option<A::Picture> {
+        self.system.place_for_picture()
     }
 
     fn ask(&mut self, request: &Request<'_>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
@@ -147,6 +225,30 @@ impl<A: App, D: Door> App for Beside<A, D> {
 
     fn open(&mut self, screen: &str, file: Option<&str>, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
         self.system.open(screen, file, device)
+    }
+
+    fn open_spot(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
+        self.system.open_spot(spot, device)
+    }
+
+    fn keep(&mut self) {
+        self.system.keep();
+    }
+
+    fn is_open(&self, place: Place) -> bool {
+        self.system.is_open(place)
+    }
+
+    fn close_for_program(&mut self, place: Place, device: &mut Device<'_>) -> Change {
+        self.system.close_for_program(place, device)
+    }
+
+    fn loading(&self) -> Option<&Loading> {
+        self.system.loading()
+    }
+
+    fn arrived(&mut self, how: Result<(), ProblemCode>, is_let: bool, device: &mut Device<'_>) -> Change {
+        self.system.arrived(how, is_let, device)
     }
 
     fn go(&mut self, spot: &Spot, device: &mut Device<'_>) -> Result<Change, ProblemCode> {
@@ -169,8 +271,20 @@ impl<A: App, D: Door> App for Beside<A, D> {
         self.system.options_mut()
     }
 
+    fn unheard(&self, work: &A::Work, found: &A::Found) -> Option<Arrival> {
+        self.system.unheard(work, found)
+    }
+
+    fn is_unsaved(&self) -> bool {
+        self.system.is_unsaved()
+    }
+
     fn found(&self) -> JobFound<'_> {
         self.system.found()
+    }
+
+    fn answer(&self, request: &Request<'_>, now: u32, give: &mut dyn FnMut(Reply<'_>)) -> bool {
+        self.system.answer(request, now, give)
     }
 }
 

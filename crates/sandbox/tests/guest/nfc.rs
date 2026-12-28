@@ -126,7 +126,7 @@ fn an_app_that_is_not_open_only_says_what_is_on_a_card() {
         let (screen, heard) = (Screen::new(), RefCell::new(Vec::new()));
         let guest =
             Guest::new(script(vec![read(), hears(Some(NO_RIGHT), gives(answer))]), room.home(), Mute, Mute, &screen);
-        let guest = guest.with_drivers(Echo(&heard), CARD, CARD);
+        let mut guest = guest.with_drivers(Echo(&heard), CARD, CARD);
         let mut found = Vec::new();
         let mut hear = |fact: Fact<'_>| found.push(fact.value.to_owned());
         assert_eq!(room.run(guest.explain(NOW, "/ext/nfc/Casa.nfc", &mut hear)), end);

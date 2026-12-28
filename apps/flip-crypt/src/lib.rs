@@ -593,6 +593,8 @@ impl App for FlipCrypt {
     const RIGHTS: Rights = Rights::NONE.with(Right::Card);
     const FILES: &'static [Shipped] = lessons::LESSONS;
 
+    const OPENS: &'static [&'static str] = &[ENDS];
+
     const SCENES: &'static [Scene] = scenes::SCENES;
 
     fn open(_file: Option<&str>, _with: &mut With<'_>) -> Self {

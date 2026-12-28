@@ -13,6 +13,7 @@ pub mod app_wires;
 pub mod backlight;
 pub mod battery;
 pub mod beacons;
+pub mod bench;
 pub mod bridge;
 pub mod built;
 pub mod card_reader;

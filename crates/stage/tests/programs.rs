@@ -427,10 +427,9 @@ fn what_is_typed_on_a_computer_goes_to_the_keyboard_or_to_the_app() {
     stage.type_on_computer("pão");
     stage.press(Key::Ok);
     stage.type_on_computer("de queijo");
-    // From the first letter of the keyboard to its Save.
-    for key in [Key::Up, Key::Up, Key::Left, Key::Ok] {
-        stage.press(key);
-    }
+    // Save is selected as soon as there is something to save, and is taken when there was time to read it.
+    stage.read();
+    stage.press(Key::Ok);
     let Notes { typed, word } = &stage.app().0;
     assert_eq!((typed.as_str(), word.as_str()), ("pão", "de queij"));
 }

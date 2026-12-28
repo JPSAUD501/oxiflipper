@@ -358,6 +358,8 @@ impl App for Barcode {
     /// The tables of Momentum's app are in the folder where it unpacks its own files.
     const RIGHTS: Rights = Rights::NONE.with(Right::AllFiles);
 
+    const OPENS: &'static [&'static str] = &["apps_data/barcodes/*.txt"];
+
     const SCENES: &'static [Scene] = &[
         Scene { name: "as it opens", card: EXAMPLES, steps: &[] },
         Scene { name: "a book, EAN-13", card: EXAMPLES, steps: &[Step::Press(Key::Ok), Step::Press(Key::Ok)] },

@@ -26,7 +26,8 @@ use oxiflipper_services::{
 
 use crate::{
     bus::Bus,
-    calendar, feedback, gauge,
+    calendar, feedback,
+    gauge::{self, Fault},
     header::five_volts,
     held::{Count, Held},
     light, log, sleep,
@@ -48,6 +49,10 @@ pub struct Choice {
 pub struct Known {
     /// None while the gauge does not answer, or does not know this battery.
     pub battery: Option<(Reading, Use)>,
+    /// Why there is no `battery`, once that was looked at.
+    pub trouble: Option<Trouble>,
+    /// What the charger last complained about. Whoever reads that takes it from the charger.
+    pub faults: Option<charger::Faults>,
     /// Power comes from outside. A charger that does not answer any more leaves it as it was.
     pub has_cable: bool,
     /// The charger answered when it was asked last.
@@ -68,6 +73,16 @@ impl Known {
     }
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum Trouble {
+    /// The charger or the gauge does not answer.
+    NoAnswer,
+    /// Something else answers in the place of the gauge.
+    IsNotTheGauge(u16),
+    /// The gauge answers, and does not get to where it knows this battery.
+    DoesNotLearn,
+}
+
 /// How many can wait for a cable: whoever has it, a session, and a job of each kind.
 const WAITING: usize = 4;
 
@@ -79,6 +94,8 @@ struct Watched {
 static KNOWN: CriticalSectionMutex<Watched> = CriticalSectionMutex::new(Watched {
     known: Known {
         battery: None,
+        trouble: None,
+        faults: None,
         has_cable: false,
         is_heard: true,
         is_limited: false,
@@ -102,6 +119,12 @@ static ASKED: Signal<CriticalSectionRawMutex, ()> = Signal::new();
 
 pub fn known() -> Known {
     KNOWN.lock(|state| state.known)
+}
+
+/// What is known is new right after this, for who shows it as it changes.
+#[expect(dead_code, reason = "no test is opened yet")]
+pub fn look_now() {
+    ASKED.signal(());
 }
 
 fn learn(change: impl FnOnce(&mut Known)) {
@@ -192,7 +215,7 @@ pub fn is_cut() -> bool {
 /// How often to try to start each part, as upstream does. After that something is broken.
 const TRIES: usize = 2;
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "power")]
 pub async fn run(bus: &'static Bus) {
     for _ in 0..TRIES {
         let Err(error) = start_charger(bus).await else { break };
@@ -202,7 +225,7 @@ pub async fn run(bus: &'static Bus) {
     let mut keeper = Keeper::default();
     // A gauge that has to learn the battery takes seconds, and the charger knows about the cable now.
     keeper.look(bus).await;
-    keeper.has_gauge = start_gauge(bus).await;
+    keeper.gauge = Some(start_gauge(bus).await);
     loop {
         if is_cut() {
             return;
@@ -230,16 +253,22 @@ async fn start_charger(bus: &Bus) -> Result<(), Error> {
 }
 
 /// A gauge that does not know the battery says any number, so then the person sees none.
-async fn start_gauge(bus: &Bus) -> bool {
+async fn start_gauge(bus: &Bus) -> Result<(), Trouble> {
+    let mut trouble = Trouble::NoAnswer;
     for left in (0..TRIES).rev() {
-        let Err(fault) = gauge::start(bus).await else { return true };
+        let Err(fault) = gauge::start(bus).await else { return Ok(()) };
         log::say!(Level::Error, "power", "the gauge is not ready: {fault:?}");
+        trouble = match fault {
+            Fault::Bus(_) => Trouble::NoAnswer,
+            Fault::IsNot(number) => Trouble::IsNotTheGauge(number),
+            Fault::Late(_) | Fault::Forgot => Trouble::DoesNotLearn,
+        };
         if left != 0 {
             // Upstream found that it does not answer for as long as this after something went wrong.
             Timer::after_secs(4).await;
         }
     }
-    false
+    Err(trouble)
 }
 
 async fn change(bus: &Bus, change: Change) -> Result<(), Error> {
@@ -261,7 +290,8 @@ pub async fn charger(bus: &Bus) -> Result<State, Error> {
 
 #[derive(Default)]
 struct Keeper {
-    has_gauge: bool,
+    /// None until it was started.
+    gauge: Option<Result<(), Trouble>>,
     cap: Cap,
     low: Low,
     empty: Empty,
@@ -275,12 +305,15 @@ struct Keeper {
 
 impl Keeper {
     async fn look(&mut self, bus: &Bus) {
-        let battery = self.read(bus).await.unwrap_or_else(|error| {
-            log::say!(Level::Warning, "power", "the battery could not be read: {error:?}");
-            None
-        });
+        let (battery, trouble) = match self.read(bus).await {
+            Ok(battery) => (battery, self.gauge.and_then(Result::err)),
+            Err(error) => {
+                log::say!(Level::Warning, "power", "the battery could not be read: {error:?}");
+                (None, Some(Trouble::NoAnswer))
+            }
+        };
         light::battery(battery.map(|(_, does)| does));
-        learn(|known| known.battery = battery);
+        learn(|known| (known.battery, known.trouble) = (battery, trouble));
     }
 
     async fn read(&mut self, bus: &Bus) -> Result<Option<(Reading, Use)>, Error> {
@@ -298,6 +331,7 @@ impl Keeper {
         }
         let (has_cable, choice) = (state.has_cable(), CHOICE.lock(|choice| *choice));
         learn(|known| {
+            known.faults = Some(state.faults);
             known.has_cable = has_cable;
             known.is_limited = choice.limit != Limit::NONE || choice.charge_up_to < MOST_CHARGE;
             if has_cable {
@@ -306,7 +340,7 @@ impl Keeper {
             }
         });
         self.is_unsure = self.supply(bus, &state).await?;
-        let reading = if self.has_gauge { Some(gauge::read(bus, state).await?) } else { None };
+        let reading = if self.gauge == Some(Ok(())) { Some(gauge::read(bus, state).await?) } else { None };
 
         let level = reading.map_or(0, |reading| reading.level);
         let may_charge = self.cap.may_charge(level, choice.limit, NO_CHARGING.is_held());

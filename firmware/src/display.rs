@@ -4,7 +4,7 @@
 //! with [`show`], and what changed goes out by DMA in an interrupt of its own, above all other tasks. So a picture that
 //! began to go out is whole within 2.2 ms, whatever the tasks are busy with, and the card has the bus back.
 
-use core::sync::atomic::{AtomicBool, Ordering::Relaxed};
+use core::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 
 use embassy_executor::InterruptExecutor;
 use embassy_stm32::{
@@ -55,6 +55,8 @@ struct Wanted {
 
 static WANTED: CriticalSectionMutex<Wanted> = CriticalSectionMutex::new(Wanted { contrast: 0, trial: None });
 
+/// How many pictures there were since the start.
+static PICTURES: AtomicU32 = AtomicU32::new(0);
 /// The newest picture. Only a picture that goes out keeps it for longer than it takes to write there.
 static GLASS: Mutex<CriticalSectionRawMutex, Glass> = Mutex::new(Glass::new());
 /// Some of it is not on the display yet.
@@ -84,6 +86,7 @@ pub fn start(wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) {
 pub async fn show(frame: &Frame) {
     let mut glass = GLASS.lock().await;
     if glass.take(frame) {
+        PICTURES.store(PICTURES.load(Relaxed).wrapping_add(1), Relaxed);
         IS_LATE.store(true, Relaxed);
         NEW.signal(());
     }
@@ -122,11 +125,16 @@ pub fn try_voltages(trial: Option<Voltages>) {
     NEW.signal(());
 }
 
+#[expect(dead_code, reason = "no test is opened yet")]
+pub fn pictures() -> u32 {
+    PICTURES.load(Relaxed)
+}
+
 fn wanted(panel: Panel) -> Voltages {
     WANTED.lock(|wanted| wanted.trial.unwrap_or_else(|| panel.voltages(wanted.contrast)))
 }
 
-#[embassy_executor::task]
+#[embassy_executor::task(name = "display")]
 async fn run(mut wires: Wires, bus: &'static Turns<DisplayAndCard>, panel: Panel) {
     while let Err(error) = follow(&mut wires, bus, panel).await {
         defmt::error!("the display starts again: {}", error);

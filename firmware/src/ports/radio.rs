@@ -120,7 +120,7 @@ impl<'b> SubGhz<'b> {
             self.used = to;
         }
         let Err(trouble) = tune(self.side()) else { return Ok(to) };
-        if to == Used::Outside && matches!(trouble, Trouble::Absent | Trouble::Stranger) {
+        if to == Used::Outside && matches!(trouble, Trouble::Absent | Trouble::Stranger { .. }) {
             // It is what most devices are like, so it is no news.
             self.asks_at = Instant::now() + ASKS_AGAIN;
             return Err(Untuned::NoModule);

@@ -21,7 +21,7 @@ use crate::{bus::Bus, log};
 const ANSWER: Duration = Duration::from_millis(2);
 
 #[derive(Debug)]
-#[expect(dead_code, reason = "the log prints what is inside")]
+#[allow(dead_code, reason = "the log prints what is inside")]
 pub enum Fault {
     Bus(Error),
     /// Something else answers at its address.

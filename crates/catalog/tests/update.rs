@@ -332,7 +332,7 @@ fn the_parts_of_the_firmware_are_put_back_without_a_question() {
     pretend.card.put("oxiflipper/parts/nfc.mod", b"half of a part");
     let listed = |name, text: &str| Listed { name, hash: sha256(&[text.as_bytes()]), image: 0, zeros: 0, moves: 0 };
     let mut room = Room::new(&pretend);
-    room.parts = vec![listed("nfc", good)];
+    room.parts = vec![listed("nfc.mod", good)];
 
     let mut stage = Stage::new(&room);
     let ask = Request::UpdateRepair(UpdateRepair { replaces_changed: false });

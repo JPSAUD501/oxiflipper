@@ -2,7 +2,7 @@
 
 use embedded_hal::spi::{Operation, SpiDevice};
 
-use crate::Fault;
+use crate::{Fault, IDENTITY, REVISION};
 use crate::registers::{Command, Interrupts, Register, SECOND_SPACE, fifo};
 
 /// The first byte of a transfer says what it is.
@@ -14,9 +14,6 @@ const TO_MEMORY_A: u8 = 0xA0;
 const TO_MEMORY_F: u8 = 0xA8;
 const TO_SECOND_SPACE: u8 = 0xFB;
 const TO_TEST_REGISTERS: u8 = 0xFC;
-
-/// The top five bits of [`Register::Identity`]. The others are the revision.
-const IDENTITY: u8 = 0b00101;
 
 pub(crate) struct Bus<S>(S);
 
@@ -67,7 +64,7 @@ impl<S: SpiDevice> Bus<S> {
     /// Whether the chip is there. It says so in any state.
     pub fn identify(&mut self) -> Result<(), Fault> {
         let [identity] = self.read(Register::Identity)?;
-        if identity >> 3 == IDENTITY { Ok(()) } else { Err(Fault::WrongChip) }
+        if identity & !REVISION == IDENTITY { Ok(()) } else { Err(Fault::WrongChip(identity)) }
     }
 
     pub fn command(&mut self, command: Command) -> Result<(), Fault> {

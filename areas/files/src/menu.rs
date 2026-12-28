@@ -8,6 +8,8 @@ use oxiflipper_ui::{Both, Stays, words::common};
 pub enum Do {
     Open,
     View,
+    /// With a mod, for what an area opens too.
+    OpenWith,
     Unpack,
     Find,
     NewFolder,
@@ -31,6 +33,7 @@ impl Do {
         match self {
             Self::Open => common::OPEN,
             Self::View => Both("View", "Ver"),
+            Self::OpenWith => Both("Open with", "Abrir com"),
             Self::Unpack => Both("Unpack", "Extrair"),
             Self::Find => Both("Find", "Procurar"),
             Self::NewFolder => Both("New folder", "Nova pasta"),
@@ -49,10 +52,22 @@ impl Do {
     }
 }
 
+/// Who opens a file.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    Area,
+    /// Files itself, or a mod that comes with the firmware.
+    Known,
+    /// Some mod of the card may, so what always works is before it.
+    Unknown,
+    /// It is in an image, where no other one gets at it.
+    Nobody,
+}
+
 /// What a menu is of.
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Of {
-    File { opens: bool, is_archive: bool },
+    File { opens: Opens, is_archive: bool },
     Folder { is_root: bool },
     InTrash,
 }
@@ -82,8 +97,12 @@ impl Menu {
             }
             Of::Folder { is_root: false } => add(&[Do::Find, Do::NewFolder, Do::Copy, Do::Options]),
             Of::File { opens, is_archive } => {
-                add(if opens { &[Do::Open] } else { &[] });
-                add(&[Do::View]);
+                add(match opens {
+                    Opens::Area => &[Do::Open, Do::View, Do::OpenWith],
+                    Opens::Known => &[Do::Open, Do::View],
+                    Opens::Unknown => &[Do::View, Do::Open],
+                    Opens::Nobody => &[Do::View],
+                });
                 add(if is_archive { &[Do::Unpack] } else { &[] });
                 add(&[Do::Copy]);
             }

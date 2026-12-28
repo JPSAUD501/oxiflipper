@@ -401,9 +401,9 @@ fn whoever_waits_for_a_reader_is_told_when_the_chip_is_gone() {
         let mut watching = run(&world, pin!(radio.watch()), &mut []).expect("it watches");
         assert_eq!(run(&world, pin!(watching.change()), &mut []), Ok(has_field));
         door.with(|chip| chip.is_gone = true);
-        assert_eq!(run(&world, pin!(watching.change()), &mut []), Err(Fault::WrongChip));
+        assert_eq!(run(&world, pin!(watching.change()), &mut []), Err(Fault::WrongChip(0xFF)));
         drop(watching);
-        assert_eq!(run(&world, pin!(radio.watch()), &mut []).err(), Some(Fault::WrongChip));
+        assert_eq!(run(&world, pin!(radio.watch()), &mut []).err(), Some(Fault::WrongChip(0xFF)));
 
         for guise in [Guise::A(identity(FOUR)), Guise::V] {
             door.with(|chip| chip.is_gone = false);
@@ -414,9 +414,25 @@ fn whoever_waits_for_a_reader_is_told_when_the_chip_is_gone() {
                 assert!(step(&world, emulating.as_mut(), &mut []).is_none(), "{guise:?}");
             }
             door.with(|chip| chip.is_gone = true);
-            assert_eq!(run(&world, emulating, &mut []), Err(Fault::WrongChip), "{guise:?}");
+            assert_eq!(run(&world, emulating, &mut []), Err(Fault::WrongChip(0xFF)), "{guise:?}");
         }
     }
+}
+
+#[test]
+fn a_field_with_nothing_on_it_stays_until_it_is_dropped() {
+    let world = world();
+    let (door, other_door) = (chip(&world), chip(&world));
+    let mut radio = started(&door);
+    let mut other = started(&other_door);
+    let mut watching = run(&world, pin!(other.watch()), &mut []).expect("it watches");
+    let mut next = || run(&world, pin!(watching.change()), &mut []);
+    assert_eq!(next(), Ok(false));
+    let mut shining = run(&world, pin!(radio.shine()), &mut []).expect("it goes on");
+    assert_eq!((next(), shining.is_on()), (Ok(true), Ok(true)));
+    drop(shining);
+    assert_eq!(next(), Ok(false));
+    assert!(door.is_at_rest());
 }
 
 /// A call can be dropped wherever it waits, by a person who leaves. The field is off then, and all goes on from there.

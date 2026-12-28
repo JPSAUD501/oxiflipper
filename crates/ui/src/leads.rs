@@ -20,6 +20,8 @@ pub enum Lead {
     /// Files, as its card has them: ".ir".
     File(&'static str),
     Operation(Operation),
+    /// The same, for one that finds what it is about in a file, when another part waits for it on the air.
+    FromFile(Operation),
     /// Of all areas, one does each kind.
     Errand(ErrandKind),
     /// What reads this kind of tag for `tag.read`. One area has each.
@@ -127,9 +129,16 @@ impl Leads {
             path => is_for_any || one.card.files.is_empty() || one.card.opens(path),
         };
         let (area, one) = areas.find(|(_, one)| takes(one)).ok_or(ProblemCode::Invalid)?;
-        let part = one.part(|lead| matches!(lead, Lead::Operation(one) if *one == operation));
+        let from_file = |lead: &Lead| matches!(lead, Lead::FromFile(one) if *one == operation);
+        let part = if is_from_file(request) { one.part(from_file) } else { None };
+        let part = part.or_else(|| one.part(|lead| matches!(lead, Lead::Operation(one) if *one == operation)));
         Ok(PartId { area, part: part.or_else(|| one.of_file(target)).unwrap_or(0) })
     }
+}
+
+/// Whether what it is to keep was recorded before.
+const fn is_from_file(request: &Request<'_>) -> bool {
+    matches!(request, Request::SubghzKeep(one) if !one.from.is_empty())
 }
 
 /// The file that it is about, or the kind of card, tag or key when that is in no file.
@@ -226,7 +235,7 @@ pub const fn leads_somewhere(area: &Resident, parts: u8) -> bool {
                 }
                 is_there
             }
-            Lead::Operation(operation) => {
+            Lead::Operation(operation) | Lead::FromFile(operation) => {
                 let mut is_there = false;
                 let mut at = 0;
                 while at < area.card.operations.len() {

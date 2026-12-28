@@ -88,7 +88,7 @@ pub trait World {
 
     fn stop_typist(&mut self);
 
-    /// Whether the device is locked, on every turn. They hear only what it is then.
+    /// Whether the device is locked for them, on every turn. They hear only what it is then.
     fn lock_typist(&mut self, is_locked: bool);
 }
 
@@ -237,8 +237,12 @@ impl<A: App> Programs<A> {
         shell: &mut Shell<A>,
         world: &mut impl World,
     ) -> bool {
+        let lock = &shell.settings.lock;
+        for way in [ActorWay::Usb, ActorWay::Bluetooth] {
+            link.lets_work_locked(way, lock.lets(way));
+        }
+        world.lock_typist(shell.is_locked() && !lock.lets(ActorWay::Usb));
         link.set_locked(shell.is_locked());
-        world.lock_typist(shell.is_locked());
         self.follow(now, link, shell, world);
         self.ask_about_typist(shell, world.typist().asks);
         self.ask(link, shell, world);
@@ -393,7 +397,7 @@ impl<A: App> Programs<A> {
                     // There is room for it, or the link had not given it out.
                     let _ = link.say(ticket, status, SaidMainContent::Empty, false);
                 }
-                Wanted::Start { job, .. } if self.wish.is_some() => {
+                Wanted::Start { job, .. } if self.wish.is_some() || self.next.is_some() => {
                     link.end(job, End::Failed(ProblemCode::Busy), JobFound::Unknown);
                 }
                 Wanted::Start { job, who, asked } => match begin(job, who, &asked, shell, world.links()) {
@@ -713,6 +717,10 @@ fn reply<A: App>(
             };
             shell.press_key(asked.revision, key, asked.is_held)?;
             shell.look(0).lend(|screen| give(Reply::ScreenPress(*screen)));
+        }
+        Request::ScreenType(asked) => {
+            shell.type_text(asked.revision, asked.text, asked.is_instead)?;
+            shell.look(0).lend(|screen| give(Reply::ScreenType(*screen)));
         }
         Request::ConnectionList(asked) => {
             list(world.links(), asked.first, |found| give(Reply::ConnectionList(*found)));

@@ -284,7 +284,7 @@ impl Tamagotchi {
         match touch {
             Touch::Press(key) => self.down |= 1 << key as usize,
             Touch::Release(key) => self.down &= !(1 << key as usize),
-            Touch::Repeat(_) | Touch::Hold(_) => return change,
+            Touch::Repeat(_) | Touch::Hold(_) | Touch::Letter(_) => return change,
         }
         self.toy.press(self.buttons());
         // Upright its keys are on the screen too.
@@ -429,6 +429,8 @@ impl App for Tamagotchi {
         },
     };
     const ICON: Option<oxiflipper_design::Drawing<'static>> = Some(icon::ICON);
+
+    const OPENS: &'static [&'static str] = &["apps_data/tama_p1/*.bin"];
 
     const SCENES: &'static [Scene] = scenes::ALL;
 

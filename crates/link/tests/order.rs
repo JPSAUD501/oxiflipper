@@ -14,7 +14,7 @@ use oxiflipper_link::{
 use oxiflipper_protocol::{
     app::AppState,
     gui::{InputKey, InputType, ScreenFrame},
-    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, StatusResult, TagReadResult},
+    oxi::{ActorWay, Effect, JobFound, Problem, ProblemCode, Reply, Request, StatusResult, TagReadResult},
     pb::{CommandStatus, SaidMainContent},
 };
 use prost::Message as _;
@@ -36,7 +36,9 @@ const AREAS: Areas = Areas::NONE
     .with(Area::Screen)
     .with(Area::Tags)
     .with(Area::Signals)
-    .with(Area::Diagnostics);
+    .with(Area::Diagnostics)
+    .with(Area::Format)
+    .with(Area::Lock);
 
 /// An [`Order`] that does not borrow.
 #[derive(Clone, Debug, PartialEq)]
@@ -860,15 +862,37 @@ fn a_device_that_locks_stops_the_job_and_hears_no_more() {
     let replies = device.replies(id);
     assert_eq!(replies[1].1["code"], "LOCKED");
     assert_eq!(replies[2].1, json!({ "version": 1, "is_paired": true, "is_locked": true, "boot": 7 }));
-    for way in [ActorWay::Bluetooth, ActorWay::Usb] {
-        assert_eq!(device.link.open(way, ASKS), None);
-        let allowed = device.link.open(way, Manners { asks: true, works_locked: true }).expect("a free place");
-        device.link.close(allowed);
-        device.settle();
-    }
-
+    // One that comes now is told the same, and goes on once the device is open.
+    let late = device.link.open(ActorWay::Usb, ASKS).expect("a free place");
+    device.ask(late, 1, "screen.look", json!({}));
     device.link.set_locked(false);
+    device.ask(late, 2, "screen.look", json!({}));
+    let codes = device.replies(late).into_iter().map(|(_, reply)| reply["code"].clone()).collect::<Vec<_>>();
+    assert_eq!(codes, [json!("LOCKED"), json!("NOT_PAIRED")]);
     assert!(matches!(device.ask(id, 5, "screen.look", json!({}))[..], [Did::Do(_)]));
+}
+
+/// The switches of the settings, for one that was connected before the person turned them.
+#[test]
+fn a_program_works_behind_the_lock_where_the_person_lets_it() {
+    let mut device = Device::new();
+    let id = device.paired();
+    device.link.set_locked(true);
+    assert_eq!(device.ask(id, 2, "tag.read", json!({})), []);
+    device.link.lets_work_locked(ActorWay::Bluetooth, true);
+    assert_eq!(device.ask(id, 3, "tag.read", json!({})), [], "it is for the other way");
+    device.link.lets_work_locked(ActorWay::Usb, true);
+    assert_eq!(device.ask(id, 4, "tag.read", json!({})), [Did::Start(1)]);
+    // The person has to see what they say yes to, and nobody else opens the lock.
+    assert_eq!(device.ask(id, 5, "card.format", json!({})), []);
+    assert_eq!(device.ask(id, 6, "lock.open", json!({})), []);
+    let codes = device.replies(id).into_iter().map(|(_, reply)| reply["code"].clone()).collect::<Vec<_>>();
+    assert_eq!(codes, [json!("LOCKED"), json!("LOCKED"), json!(null), json!("LOCKED"), json!("LOCKED")]);
+    assert_eq!(device.send(id, old(7, Content::DesktopUnlockRequest(pb_desktop::UnlockRequest {}))), []);
+    assert_eq!(device.statuses(id), [(7, Status::ErrorBusy)]);
+
+    device.link.lets_work_locked(ActorWay::Usb, false);
+    assert_eq!(device.settle(), [Did::Stop(1)]);
 }
 
 #[test]
@@ -898,10 +922,10 @@ fn a_device_that_locks_takes_back_what_a_program_has() {
 }
 
 #[test]
-fn one_job_at_a_time_and_none_forever() {
+fn one_job_that_does_something_at_a_time_and_none_forever() {
     let mut device = Device::new();
     let id = device.paired();
-    device.ask(id, 2, "tag.read", json!({}));
+    device.ask(id, 2, "signal.send", send_signal());
     assert_eq!(device.ask(id, 3, "signal.send", send_signal()), []);
     let busy = &device.replies(id)[1].1;
     assert_eq!((&busy["code"], &busy["job"]), (&json!("BUSY"), &json!(1)));
@@ -918,17 +942,16 @@ fn one_job_at_a_time_and_none_forever() {
 /// What takes the cable or the Bluetooth radio would take the way that a program asks on.
 #[test]
 fn a_test_does_not_cut_off_who_asks_for_it_or_another_program() {
-    let usb = |lasts| ("usb.set", json!({ "role": "KEYBOARD", "lasts_ms": lasts }));
+    let usb = ("usb.set", json!({ "role": "KEYBOARD", "lasts_ms": 1000 }));
     let radio = |operation, longest| (operation, json!({ "radio": "BLUETOOTH", "longest_ms": longest }));
     let card = || ("card.follow", json!({ "longest_ms": 1000 }));
     let subghz = ("radio.listen", json!({ "radio": "SUBGHZ", "kilohertz": 433_920 }));
     let (cable, phone) = (ActorWay::Usb, ActorWay::Bluetooth);
     let asked = [
-        (cable, usb(0), Some("INVALID"), Some("BUSY")),
-        // It comes back and reads what was found.
-        (cable, usb(1000), None, Some("BUSY")),
+        (cable, usb, Some("INVALID"), Some("BUSY")),
         (cable, card(), Some("INVALID"), Some("BUSY")),
         (phone, radio("radio.listen", 0), Some("INVALID"), Some("BUSY")),
+        // It comes back and reads what was found.
         (phone, radio("radio.listen", 1000), None, Some("BUSY")),
         (phone, radio("radio.send", 1000), Some("INVALID"), Some("BUSY")),
         (phone, subghz, None, None),
@@ -960,20 +983,75 @@ fn a_test_does_not_cut_off_who_asks_for_it_or_another_program() {
 }
 
 #[test]
+fn what_waits_for_its_code_begins_when_that_came_and_not_after_back() {
+    let mut device = Device::new();
+    let id = device.paired();
+    for is_stopped in [false, true] {
+        let request = oxiflipper_client::request("signal.send", send_signal()).expect("a request");
+        let main = old(2, Content::Oxi(Ours { body: Some(Body::Request(request)) }));
+        let bytes = main.encode_length_delimited_to_vec();
+        assert_eq!(device.link.feed(id, &bytes), bytes.len());
+        let Some(Order::Start { job, .. }) = device.link.next(device.now) else { panic!("it does not start") };
+        device.link.put_off();
+        assert_eq!(device.settle(), [], "it is only given once");
+        if is_stopped {
+            assert!(device.back());
+            assert_eq!(device.settle(), [Did::Stop(job)]);
+        }
+        let again = match device.link.again() {
+            Some(Order::Start { job, asked: Request::SignalSend(send), .. }) => {
+                Some((job, send.path == "/ext/subghz/gate.sub"))
+            }
+            None => None,
+            order => panic!("{order:?}"),
+        };
+        assert_eq!(again, (!is_stopped).then_some((job, true)));
+        device.link.end(job, End::Done, JobFound::default());
+        assert!(device.settle().is_empty());
+        device.received(id);
+    }
+}
+
+#[test]
+fn a_job_that_only_listens_leaves_room_for_another() {
+    let mut device = Device::new();
+    let id = device.paired();
+    assert_eq!(device.ask(id, 2, "tag.read", json!({})), [Did::Start(1)]);
+    // The results of these must not push out the one that goes on.
+    for (job, command) in (2..=6).zip(3..) {
+        assert_eq!(device.ask(id, command, "signal.send", send_signal()), [Did::Start(job)]);
+        device.link.end(job, End::Done, JobFound::Unknown);
+    }
+    device.replies(id);
+    assert_eq!(device.ask(id, 10, "tag.read", json!({})), [Did::Start(7)]);
+    assert_eq!(device.ask(id, 11, "tag.read", json!({})), []);
+    assert_eq!(device.replies(id)[1].1["code"], "BUSY");
+    // The person is not kept from what they do, and it is what a status says.
+    let job = device.link.begin("infrared.send", Effect::Sends).expect("only the ones of programs are full");
+    let [Did::Do(ticket)] = device.ask(id, 12, "status", json!({}))[..] else { panic!("it is asked") };
+    assert_eq!(device.link.reply(ticket, Reply::Status(StatusResult::default())), Ok(()));
+    assert_eq!(device.replies(id)[0].1["job"], json!(job));
+    // Each is stopped by its own number, and Back stops all that a program has.
+    assert_eq!(device.ask(id, 13, "job.stop", json!({ "job": 7 })), [Did::Stop(7)]);
+    assert!(device.link.stop(device.now));
+    assert_eq!(device.settle(), [Did::Stop(1)]);
+}
+
+#[test]
 fn a_job_of_the_person_has_a_number_like_any_other() {
     let mut device = Device::new();
     let id = device.paired();
     assert_eq!(device.ask(id, 2, "events.follow", json!({})), []);
-    let job = device.link.begin("infrared.learn", Effect::Listens).expect("nothing else runs");
+    let job = device.link.begin("infrared.send", Effect::Sends).expect("nothing else runs");
     device.received(id);
 
     // It is in the way of a program, which hears its number and can look at it.
-    assert_eq!(device.ask(id, 3, "tag.read", json!({})), []);
+    assert_eq!(device.ask(id, 3, "signal.send", send_signal()), []);
     let busy = &device.replies(id)[0].1;
     assert_eq!((&busy["code"], &busy["job"]), (&json!("BUSY"), &json!(job)));
     device.ask(id, 4, "job.get", json!({ "job": job }));
     let found = &device.replies(id)[0].1;
-    assert_eq!((&found["operation"], &found["by"]), (&json!("infrared.learn"), &json!(null)));
+    assert_eq!((&found["operation"], &found["by"]), (&json!("infrared.send"), &json!(null)));
 
     // Nobody acts for a program, so Back is a key. The lock and the end of a link are not about it either.
     assert_eq!(device.acting(), None);
@@ -984,9 +1062,9 @@ fn a_job_of_the_person_has_a_number_like_any_other() {
 
     device.link.end(job, End::Done, JobFound::default());
     let id = device.paired();
-    let [Did::Start(next)] = device.ask(id, 2, "tag.read", json!({}))[..] else { panic!("it starts") };
+    let [Did::Start(next)] = device.ask(id, 2, "signal.send", send_signal())[..] else { panic!("it starts") };
     assert_eq!(next, job + 1);
-    assert_eq!(device.link.begin("infrared.learn", Effect::Listens), Err(next));
+    assert_eq!(device.link.begin("infrared.send", Effect::Sends), Err(next));
 }
 
 #[test]

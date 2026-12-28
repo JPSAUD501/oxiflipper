@@ -19,7 +19,7 @@ mod work;
 use oxiflipper_design::{
     Alphabet, Icon, Key as Button, Keyboard, Line, Scroll, Signal, Text, Touch, Typing, leap, step,
 };
-use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Refusal, Right};
+use oxiflipper_ports::mods::{Delete, Installed, Key, Listed, ModName, Next, Refusal, Right};
 use oxiflipper_protocol::oxi::{AppDeleteResult, AppInstallResult, JobFound, Operation, ProblemCode, Request};
 use oxiflipper_ui::{
     Answer, Area, Around, At, Both, Card, CardTrouble, Change, Deed, End, Ending, Entry, Errand, ErrandKind, Favorites,
@@ -84,6 +84,15 @@ enum Screen {
         under: Under,
         what: What,
         how: How,
+    },
+    /// It closes for a file that another screen opens.
+    Leads {
+        under: Under,
+        next: Next,
+    },
+    /// That screen is over this one, and nothing comes back.
+    Led {
+        under: Under,
     },
     Unknown {
         under: Under,
@@ -282,6 +291,8 @@ impl Mods {
     fn under(&self) -> Under {
         match self.screen {
             Screen::Opening { under, .. }
+            | Screen::Leads { under, .. }
+            | Screen::Led { under }
             | Screen::Unknown { under, .. }
             | Screen::Newer { under, .. }
             | Screen::Transmits { under }
@@ -318,6 +329,8 @@ impl Mods {
             }
             Screen::Deleted { .. } => return self.after_delete(),
             Screen::Opening { under, .. }
+            | Screen::Leads { under, .. }
+            | Screen::Led { under }
             | Screen::Unknown { under, .. }
             | Screen::Newer { under, .. }
             | Screen::Transmits { under }
@@ -559,6 +572,12 @@ impl Mods {
                 self.screen = Screen::Problem { under: self.under(), refusal };
                 return Change::Opened.into();
             }
+            Found::Answered => {
+                if let Screen::Opening { how, .. } = &mut self.screen {
+                    *how = How::Asking;
+                }
+            }
+            Found::Next(next) => self.screen = Screen::Leads { under: self.under(), next },
             Found::Installed(installed) => {
                 self.screen = Screen::Installed(installed);
                 return Change::Opened.into();
@@ -571,6 +590,11 @@ impl Mods {
         Change::Stay.into()
     }
 
+    /// Whoever came for a file goes back to where it was, and not to the list of who opens it.
+    fn goes_back_to(&self, under: Under) -> Under {
+        if self.file().is_some() { Under::Nothing } else { under }
+    }
+
     /// The work of the screen is over, and gave what there was.
     fn is_done(&mut self, around: &mut Around<'_, '_, NoOptions>) -> Step {
         match &mut self.screen {
@@ -579,8 +603,24 @@ impl Mods {
                 let under = *under;
                 around.did(Deed::OpenedMod);
                 self.known = None;
-                // The person came for the file, and not for the list of who opens it.
-                self.back_to(if self.file().is_some() { Under::Nothing } else { under })
+                let under = self.goes_back_to(under);
+                self.back_to(under)
+            }
+            Screen::Leads { under, next } => {
+                let (under, Next { file, comes_back }) = (*under, next.clone());
+                self.known = None;
+                let under = self.goes_back_to(under);
+                self.screen = match self.key.clone() {
+                    Some(key) if comes_back => {
+                        if under == Under::Nothing {
+                            // The file that it was opened with was for the first time.
+                            self.among = Among::All;
+                        }
+                        Screen::Opening { under, what: What::Key(key), how: How::Asking }
+                    }
+                    _ => Screen::Led { under },
+                };
+                Step::Led(Route::File(file))
             }
             Screen::Rights { change, .. } => {
                 if let (Some((right, is_allowed)), Some(known)) = (change.take(), &mut self.known) {
@@ -660,6 +700,11 @@ impl Area for Mods {
                 Screen::List
             }
             To::Screen(At { entry: "find", .. }) => Self::find(),
+            // For a file that an area opens too, when the person wants a mod for it.
+            To::Screen(At { entry: "with", about, .. }) if !about.is_empty() => {
+                self.among = Among::For(Line::whole(about)?);
+                Screen::List
+            }
             // The two that need a mod are for a favorite, an arrow and the way back, and are no entries.
             // A favorite has the name of the area and the mod, and no more.
             To::Screen(At { entry: "" | "open", about, .. }) if !about.is_empty() => {
@@ -693,11 +738,10 @@ impl Area for Mods {
             Screen::Installed(_) | Screen::Deleted { .. } => {
                 Nature { says: Says::Signal(Signal::Done), end: Some(End::Screen(1000)), ..Nature::STILL }
             }
-            // What a mod may do is only said with a key of the device.
-            Screen::Rights { .. } => Nature { is_only_for_person: true, ..Nature::STILL },
-            // So is the yes to one that nobody known signed. A program can still say no.
-            Screen::Unknown { selected, .. } | Screen::Newer { selected, .. } => {
-                Nature { is_only_for_person: *selected == 1, ..Nature::STILL }
+            // What a mod may do is only said with a key of the device, and so is whether to trust one that nobody known
+            // signed, and which one it is. The no of a program is Back.
+            Screen::Rights { .. } | Screen::Unknown { .. } | Screen::Newer { .. } => {
+                Nature { is_only_for_person: true, ..Nature::STILL }
             }
             _ => Nature::STILL,
         }
@@ -785,7 +829,7 @@ impl Area for Mods {
                 (*change, self.known) = (None, None);
                 Change::Moved.into()
             }
-            Screen::Opening { under, .. } => {
+            Screen::Opening { under, .. } | Screen::Leads { under, .. } => {
                 let under = *under;
                 self.back_to(under)
             }
@@ -809,6 +853,11 @@ impl Area for Mods {
             }
             Screen::Opening { what, how, .. } => {
                 Some(Work::Open { what: what.clone(), file: self.file().cloned(), how: *how })
+            }
+            // It goes on until the mod has left.
+            Screen::Leads { .. } => {
+                let what = What::Key(self.key.clone()?);
+                Some(Work::Open { what, file: self.file().cloned(), how: How::Asking })
             }
             Screen::Rights { change: Some((right, is_allowed)), .. } => {
                 Some(Work::Allow { key: self.key.clone()?, right: *right, is_allowed: *is_allowed })
@@ -856,6 +905,7 @@ impl Area for Mods {
 
     fn returned(&mut self, with: Returned<'_>, _: &mut Around<'_, '_, NoOptions>) -> Step {
         match with {
+            Returned::Left if let Screen::Led { under } = self.screen => self.back_to(under),
             // Its files may be others by now.
             Returned::Left => {
                 match &mut self.screen {
