@@ -49,10 +49,20 @@ struct Slot {
     /// What it is about.
     path: Path,
     job: Option<(Ticket, Job)>,
+    /// A file that is not whole yet. Between two parts of it the program can ask for anything that is not about files, so
+    /// this is no job, and the path is still the one of the file then.
+    upload: Option<Upload>,
     /// There can be a hidden file with the number of this slot.
     has_hidden: bool,
     /// An archive can be open for it.
     unpacks: bool,
+}
+
+struct Upload {
+    ticket: Ticket,
+    part: Part,
+    /// A part goes to the card. As with [`Job::Begins`], nobody finds this unless the call was dropped.
+    is_adding: bool,
 }
 
 #[allow(clippy::large_enum_variant, reason = "each program has room for the largest one, and there is no heap")]
@@ -60,10 +70,6 @@ enum Job {
     Say(Answer),
     /// It is not begun to its end. Whoever finds this at the next call knows that it was dropped.
     Begins,
-    Write {
-        part: Part,
-        now: Writing,
-    },
     Facts {
         about: About,
         at: Option<usize>,
@@ -89,17 +95,6 @@ enum Job {
     Space,
     Sum(Sum),
     Unpack,
-}
-
-/// How far the last part is that came of a file.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Writing {
-    /// It goes to the card. As with [`Job::Begins`], nobody finds this unless the call was dropped.
-    Adds,
-    /// It is on the card, and the link does not know it yet.
-    Added,
-    /// The next part has to come first.
-    Waits,
 }
 
 struct Sum {
@@ -158,7 +153,8 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
     /// Build it where it stays, as with `StaticCell::init_with`.
     pub const fn new() -> Self {
         Self {
-            slots: [const { Slot { path: Path::EMPTY, job: None, has_hidden: false, unpacks: false } }; SESSIONS],
+            slots: [const { Slot { path: Path::EMPTY, job: None, upload: None, has_hidden: false, unpacks: false } };
+                SESSIONS],
             other: Path::EMPTY,
             room: [0; NAMES],
         }
@@ -204,7 +200,8 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
         let mut round = Round::default();
         for (index, slot) in self.slots.iter_mut().enumerate() {
             slot.job.take_if(|(ticket, _)| !link.borrow().waits_for(*ticket));
-            if slot.has_hidden && !matches!(slot.job, Some((_, Job::Write { .. }))) {
+            slot.upload.take_if(|upload| !link.borrow().waits_for(upload.ticket));
+            if slot.has_hidden && slot.upload.is_none() {
                 // Otherwise it goes with the next thing that this program asks for.
                 if let Ok(mut storage) = card.storage().await {
                     part::forget(&mut *storage, hidden(index)).await;
@@ -227,7 +224,7 @@ impl<const SESSIONS: usize> Messages<SESSIONS> {
                 }
             };
             round.has_moved |= way.has_moved;
-            round.goes_on |= !is_over && !way.is_full && !matches!(job, Job::Write { .. });
+            round.goes_on |= !is_over && !way.is_full;
             if is_over {
                 slot.job = None;
             }
@@ -246,27 +243,34 @@ async fn hear<const LINKED: usize, D: Device, C: Card>(
     device: &mut D,
     card: &mut C,
 ) {
-    let Slot { path, job: place, has_hidden, unpacks } = slot;
-    let Some((ticket, later, has_more)) = begin(index, path, place, other, link, device) else { return };
+    let Some((ticket, later, has_more)) = begin(index, slot, other, link, device) else { return };
     let result = match later {
-        Later::Write => write(card, path, place, (index, has_hidden), room, link, has_more).await,
-        Later::File(what) => carry_out(card, path, other, what).await.map(Some),
+        Later::Write => {
+            let result = write(card, ticket, slot, index, room, link, has_more).await;
+            if result.is_ok() && has_more {
+                let mut link = link.borrow_mut();
+                link.let_go(ticket);
+                link.go_on(ticket);
+                return;
+            }
+            slot.upload = None;
+            result.map(|()| Job::Say(Answer::Status(CommandStatus::Ok)))
+        }
+        Later::File(what) => carry_out(card, &mut slot.path, other, what).await,
         Later::Unpack => {
-            *unpacks = true;
-            Ok(Some(match card.unpack(path.on_card(), other.on_card()).await {
+            slot.unpacks = true;
+            Ok(match card.unpack(slot.path.on_card(), other.on_card()).await {
                 true => Job::Unpack,
                 false => Job::Say(Answer::Status(CommandStatus::ErrorStorageInvalidParameter)),
-            }))
+            })
         }
-        Later::Power(asked) => Ok(Some(Job::Facts { about: About::Power(device.power().await), at: Some(0), asked })),
+        Later::Power(asked) => Ok(Job::Facts { about: About::Power(device.power().await), at: Some(0), asked }),
         Later::PowerDebug(asked) => {
-            Ok(Some(Job::Facts { about: About::PowerDebug(device.power_debug().await), at: Some(0), asked }))
+            Ok(Job::Facts { about: About::PowerDebug(device.power_debug().await), at: Some(0), asked })
         }
     };
     link.borrow_mut().let_go(ticket);
-    if let Some(new) = result.unwrap_or_else(|failure| Some(failed(failure))) {
-        *place = Some((ticket, new));
-    }
+    slot.job = Some((ticket, result.unwrap_or_else(failed)));
 }
 
 const fn failed(failure: Failure) -> Job {
@@ -309,30 +313,29 @@ enum Does {
 #[inline(never)]
 fn begin<const LINKED: usize, D: Device>(
     index: usize,
-    path: &mut Path,
-    place: &mut Option<(Ticket, Job)>,
+    slot: &mut Slot,
     other: &mut Path,
     link: &RefCell<Link<'_, LINKED>>,
     device: &mut D,
 ) -> Option<(Ticket, Later, bool)> {
     let mut own = link.borrow_mut();
     let (ticket, What::Old(asked), has_more) = own.kept(index)? else { return None };
-    let is_this = |job: &(Ticket, Job)| job.0 == ticket;
-    let was_dropped = match place.as_ref().filter(|job| is_this(job)) {
-        Some((_, Job::Write { now, .. })) => *now == Writing::Adds,
-        other => other.is_some(),
-    };
+    let Slot { path, job, upload, .. } = slot;
+    // The program can have left it while something else waited for the card.
+    upload.take_if(|upload| !own.waits_for(upload.ticket));
+    if let Some(upload) = upload.as_mut().filter(|upload| upload.ticket == ticket && !upload.is_adding) {
+        // The path came with the first part.
+        upload.is_adding = true;
+        return Some((ticket, Later::Write, has_more));
+    }
+    let was_dropped =
+        job.as_ref().is_some_and(|job| job.0 == ticket) || upload.take_if(|upload| upload.ticket == ticket).is_some();
+    // Where that was dropped, what is left of it says that it went wrong.
+    *job = Some((ticket, Job::Begins));
     if was_dropped {
-        // What is left of it says that it went wrong.
         own.let_go(ticket);
         return None;
     }
-    if let Some((_, Job::Write { now, .. })) = place.as_mut().filter(|job| is_this(job)) {
-        // The path came with the first part.
-        *now = Writing::Adds;
-        return Some((ticket, Later::Write, has_more));
-    }
-    *place = Some((ticket, Job::Begins));
     let result = match read_file_request(path, other, &asked) {
         Some(Ok(Ok(later))) => Heard::Later(later),
         Some(Ok(Err(answer))) => Heard::Now(Job::Say(answer)),
@@ -341,10 +344,10 @@ fn begin<const LINKED: usize, D: Device>(
     };
     let now = match result {
         Heard::Later(later) => return Some((ticket, later, has_more)),
-        Heard::Now(job) => Some(job),
+        Heard::Now(now) => Some(now),
         Heard::Ends => None,
     };
-    *place = now.map(|job| (ticket, job));
+    *job = now.map(|now| (ticket, now));
     own.let_go(ticket);
     None
 }
@@ -370,11 +373,6 @@ impl<const LINKED: usize> Way<'_, '_, LINKED> {
         self.has_moved |= !self.is_full;
         !self.is_full
     }
-
-    fn go_on(&mut self) {
-        self.link.borrow_mut().go_on(self.ticket);
-        self.has_moved = true;
-    }
 }
 
 /// Does the next piece. True when that was the last one.
@@ -391,14 +389,9 @@ async fn step<const LINKED: usize, D: Device, C: Card>(
     use CommandStatus::Ok as Fine;
     match job {
         Job::Say(answer) => return Ok(say_answer(way, *answer, card.changed_at())),
-        Job::Begins | Job::Write { now: Writing::Adds, .. } => {
+        Job::Begins => {
             card.changed();
             *job = Job::Say(Answer::Status(CommandStatus::Error));
-        }
-        Job::Write { now, .. } => {
-            if core::mem::replace(now, Writing::Waits) == Writing::Added {
-                way.go_on();
-            }
         }
         Job::Facts { about, at, asked } => {
             while at.is_some() {
@@ -666,25 +659,29 @@ fn say_files<const LINKED: usize>(way: &mut Way<'_, '_, LINKED>, found: &[Seen],
     way.say(CommandStatus::Ok, SaidMainContent::StorageListResponse(messages::ListResponse { file }), has_more)
 }
 
-/// Puts a part of a file on the card, in the hidden file with this number until the last one is there. The file stays in
-/// the job meanwhile, or it would be in the future too, and that is the largest one that a session has.
+/// Puts a part of a file on the card, in the hidden file of this slot until the last one is there. The file stays in the
+/// slot meanwhile, or it would be in the future too, and that is the largest one that a session has.
 async fn write<const LINKED: usize, C: Card>(
     card: &mut C,
-    path: &mut Path,
-    place: &mut Option<(Ticket, Job)>,
-    (index, has_hidden): (usize, &mut bool),
+    ticket: Ticket,
+    slot: &mut Slot,
+    index: usize,
     room: &mut [u8; NAMES],
     link: &RefCell<Link<'_, LINKED>>,
     has_more: bool,
-) -> Result<Option<Job>, Failure> {
-    let Some((_, job)) = place else { return Err(Failure::Internal) };
+) -> Result<(), Failure> {
+    let Slot { path, job, upload, has_hidden, .. } = slot;
     let mut guard = card.storage().await?;
     let storage = &mut *guard;
-    if !matches!(job, Job::Write { .. }) {
-        *has_hidden = true;
-        *job = Job::Write { part: Part::create(storage, hidden(index), path).await?, now: Writing::Adds };
-    }
-    let Job::Write { part, now } = job else { return Err(Failure::Internal) };
+    let Upload { part, is_adding, .. } = match upload {
+        Some(upload) => upload,
+        None => {
+            *has_hidden = true;
+            let part = Part::create(storage, hidden(index), path).await?;
+            *job = None;
+            upload.insert(Upload { ticket, part, is_adding: true })
+        }
+    };
     let mut from = 0;
     loop {
         let count = copy(&link.borrow(), index, from, &mut room[..PART]).ok_or(Failure::Internal)?;
@@ -695,14 +692,14 @@ async fn write<const LINKED: usize, C: Card>(
         from += count;
     }
     if has_more {
-        *now = Writing::Added;
-        return Ok(None);
+        *is_adding = false;
+        return Ok(());
     }
     part.finish(storage, path, true).await?;
     *has_hidden = false;
     drop(guard);
     card.changed();
-    Ok(Some(Job::Say(Answer::Status(CommandStatus::Ok))))
+    Ok(())
 }
 
 /// Takes the paths of an archive, whose files come out with [`Job::Unpack`] once it is open.
